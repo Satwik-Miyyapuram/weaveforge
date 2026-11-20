@@ -113,3 +113,17 @@ test("the detail header extras render what the shell gave, and nothing without i
   );
   assert.equal(html, '<span data-dot="yes"></span>');
 });
+
+
+test("changes waiting to sync are counted in the text and the label", () => {
+  assert.deepEqual(syncDot({ kind: "idle", syncedAt: 5, pulled: false, waiting: 2 }, time), {
+    tone: "good",
+    text: "Synced T5 · 2 changes waiting",
+    label: "Git sync: synced at T5. 2 changes waiting to sync.",
+  });
+  assert.equal(syncDot({ kind: "idle", syncedAt: 5, pulled: false, waiting: 1 }, time)?.text, "Synced T5 · 1 change waiting");
+  assert.match(
+    syncDot({ kind: "error", message: "Pull first.", retryAt: 9, waiting: 3 }, time)?.label ?? "",
+    /3 changes waiting to sync\.$/,
+  );
+});

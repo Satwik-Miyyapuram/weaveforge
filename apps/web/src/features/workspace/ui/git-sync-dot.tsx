@@ -19,18 +19,24 @@ import { errorToastFor } from "../application/sync-error-toast";
 export type SyncDot = { tone: "good" | "info" | "muted" | "danger"; text: string; label: string };
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const changes = (n: number) => `${n} change${n === 1 ? "" : "s"}`;
 
 /** What the dot says for a state; null when it is not shown. */
 export function syncDot(state: AutoSyncState, time: (at: number) => string = clock): SyncDot | null {
   switch (state.kind) {
     case "off":
       return null;
-    case "idle":
+    case "idle": {
+      const pulled = state.pulled ? " · pulled changes" : "";
+      const waiting = state.waiting ? ` · ${changes(state.waiting)} waiting` : "";
       return {
         tone: "good",
-        text: `Synced ${time(state.syncedAt)}${state.pulled ? " · pulled changes" : ""}`,
-        label: `Git sync: synced at ${time(state.syncedAt)}${state.pulled ? ", and changes came in" : ""}.`,
+        text: `Synced ${time(state.syncedAt)}${pulled}${waiting}`,
+        label: `Git sync: synced at ${time(state.syncedAt)}${state.pulled ? ", and changes came in" : ""}.${
+          state.waiting ? ` ${changes(state.waiting)} waiting to sync.` : ""
+        }`,
       };
+    }
     case "syncing":
       return { tone: "info", text: "Syncing…", label: "Git sync: syncing." };
     case "offline":
@@ -39,7 +45,9 @@ export function syncDot(state: AutoSyncState, time: (at: number) => string = clo
       return {
         tone: "danger",
         text: `Sync failed: ${state.message}`,
-        label: `Git sync failed: ${state.message} Next try at ${time(state.retryAt)}.`,
+        label: `Git sync failed: ${state.message} Next try at ${time(state.retryAt)}.${
+          state.waiting ? ` ${changes(state.waiting)} waiting to sync.` : ""
+        }`,
       };
   }
 }

@@ -338,3 +338,54 @@ test("the shared view follows the shown engine, and retry reaches it", async () 
   off();
   sync.stop();
 });
+
+
+test("a commit before the next sync shows as a change waiting, and the sync clears it", async () => {
+  const remote = fakeRemote();
+  const sync = createAutoSync(remote.deps);
+  sync.nudge();
+  await flush();
+  sync.afterCommit();
+  assert.deepEqual(sync.state(), { kind: "idle", syncedAt: 1_000_000, pulled: false, waiting: 1 });
+  sync.afterCommit();
+  assert.deepEqual(sync.state(), { kind: "idle", syncedAt: 1_000_000, pulled: false, waiting: 2 });
+  await advance(afterCommitMs);
+  assert.equal(remote.syncs(), 2);
+  assert.deepEqual(sync.state(), { kind: "idle", syncedAt: 1_000_000 + afterCommitMs, pulled: false });
+  sync.stop();
+});
+
+test("a refused push keeps the count of commits the remote has not taken", async () => {
+  const remote = fakeRemote();
+  remote.queue(async () => ({
+    ...ok(),
+    pushed: {
+      url: "u",
+      hasToken: true,
+      status: { url: "u", branch: "main", ahead: 3, behind: 1 },
+      push: { kind: "rejected", reason: "Pull first." },
+    },
+  }));
+  const sync = createAutoSync(remote.deps);
+  sync.nudge();
+  await flush();
+  const state = sync.state();
+  assert.equal(state.kind, "error");
+  assert.equal(state.kind === "error" && state.waiting, 3);
+  sync.stop();
+});
+
+test("a sync that throws keeps the commits counted so far", async () => {
+  const remote = fakeRemote();
+  const sync = createAutoSync(remote.deps);
+  sync.nudge();
+  await flush();
+  sync.afterCommit();
+  remote.queue(async () => {
+    throw new Error("network down");
+  });
+  await advance(afterCommitMs);
+  const state = sync.state();
+  assert.equal(state.kind === "error" && state.waiting, 1);
+  sync.stop();
+});

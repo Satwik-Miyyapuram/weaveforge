@@ -22,10 +22,11 @@ export const AUTO_SYNC_TIMING = {
 
 export type AutoSyncState =
   | { kind: "off" }
-  | { kind: "idle"; syncedAt: number; pulled: boolean }
+  /** `waiting`: commits made since the last sync that the remote has not taken; present only when above zero. */
+  | { kind: "idle"; syncedAt: number; pulled: boolean; waiting?: number }
   | { kind: "syncing" }
   | { kind: "offline" }
-  | { kind: "error"; message: string; retryAt: number; conflict?: true };
+  | { kind: "error"; message: string; retryAt: number; conflict?: true; waiting?: number };
 
 export interface AutoSyncDeps {
   /** The remote as the shell holds it. */
@@ -69,6 +70,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
   let commitTimer: ReturnType<typeof setTimeout> | null = null;
   let backoffTimer: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
+  let waiting = 0;
   let running = false;
   let again = false;
   let stopped = false;
@@ -91,7 +93,13 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       backoffTimer = null;
       request();
     }, wait);
-    set({ kind: "error", message, retryAt: deps.now() + wait, ...(conflict ? { conflict: true as const } : {}) });
+    set({
+      kind: "error",
+      message,
+      retryAt: deps.now() + wait,
+      ...(conflict ? { conflict: true as const } : {}),
+      ...(waiting > 0 ? { waiting } : {}),
+    });
   };
 
   const once = async () => {
@@ -102,10 +110,19 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       set({ kind: "syncing" });
       const outcome = await deps.sync();
       const problem = problemOf(outcome);
-      if (problem) return fail(problem, outcome.pulled.pull?.kind === "conflict");
+      if (problem) {
+        if (outcome.pushed?.push?.kind === "rejected") waiting = outcome.pushed.status?.ahead ?? waiting;
+        return fail(problem, outcome.pulled.pull?.kind === "conflict");
+      }
       failures = 0;
+      waiting = outcome.pushed?.status?.ahead ?? 0;
       const kind = outcome.pulled.pull?.kind;
-      set({ kind: "idle", syncedAt: deps.now(), pulled: kind === "fast-forward" || kind === "merged" });
+      set({
+        kind: "idle",
+        syncedAt: deps.now(),
+        pulled: kind === "fast-forward" || kind === "merged",
+        ...(waiting > 0 ? { waiting } : {}),
+      });
     } catch (error) {
       fail(formatError(error));
     }
@@ -150,6 +167,8 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       clearBackoff();
     },
     afterCommit() {
+      waiting += 1;
+      if (current.kind === "idle" || current.kind === "error") set({ ...current, waiting });
       if (commitTimer) clearTimeout(commitTimer);
       commitTimer = setTimeout(() => {
         commitTimer = null;
