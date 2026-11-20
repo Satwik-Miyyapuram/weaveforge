@@ -1,10 +1,12 @@
 /**
  * CodeMirror glue for the markdown formatting actions. The action list, its keys and the
  * edits all come from Rust (`wf_core::markdown_format`); this file dispatches what Rust returns.
+ * Only the lines around the selection are sent (see markdown-format-slice).
  */
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { readyCore } from "@/lib/rust-core";
+import { sliceForFormat } from "./markdown-format-slice";
 
 /** One formatting action as Rust lists it: its id, its label and its keys. */
 export interface FormatAction {
@@ -25,17 +27,16 @@ export function markdownFormatActions(): readonly FormatAction[] {
 export function applyMarkdownAction(view: EditorView, id: string): boolean {
   if (view.state.readOnly) return false;
   const { selection } = view.state;
-  const outcome = readyCore().markdownFormatAction(
-    id,
+  const slice = sliceForFormat(
     view.state.doc.toString(),
     selection.ranges.map((range) => ({ from: range.from, to: range.to })),
-    selection.main.head,
   );
+  const outcome = readyCore().markdownFormatAction(id, slice.text, slice.ranges, selection.main.head - slice.start);
   if (!outcome) return false;
   view.dispatch({
-    changes: outcome.changes,
+    changes: outcome.changes.map(slice.toNote),
     selection: EditorSelection.create(
-      outcome.ranges.map((range) => EditorSelection.range(range.from, range.to)),
+      outcome.ranges.map(slice.rangeToNote).map((range) => EditorSelection.range(range.from, range.to)),
       outcome.main,
     ),
     userEvent: "input.format",
