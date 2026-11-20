@@ -43,9 +43,15 @@ pub fn text_hash(text: &str) -> String {
 /// own document, and only the last `#` marks the passage.
 #[must_use]
 pub fn document_id_of(passage: &str) -> String {
+    document_of(passage).to_owned()
+}
+
+/// [`document_id_of`] without the copy, for callers that only compare.
+#[must_use]
+pub fn document_of(passage: &str) -> &str {
     match passage.rfind('#') {
-        Some(at) => passage[..at].to_owned(),
-        None => passage.to_owned(),
+        Some(at) => &passage[..at],
+        None => passage,
     }
 }
 
