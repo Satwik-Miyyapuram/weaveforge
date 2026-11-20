@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Paper,
   PrismaCounts,
@@ -16,9 +16,18 @@ import {
 import { getContainer } from "@/bootstrap";
 import { formatError } from "@/lib/format-error";
 import { latestGate } from "@/lib/parts";
+import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
+import { useProject } from "@/features/projects";
 import { readyCore } from "@/lib/rust-core";
 import { Button } from "@/components/button";
 import { ToggleButton } from "@/components/controls";
+import { applyDecision, isTypingTarget, screeningKeyAction } from "./screening-keys";
+
+const SHORTCUT: Record<ScreeningState, string> = {
+  included: "I",
+  excluded: "E",
+  unsure: "M",
+};
 
 const STAGE_LABEL: Record<ScreeningStage, string> = {
   title_abstract: "Title & abstract",
@@ -60,8 +69,16 @@ export function ScreeningPanel({
   papers: Paper[];
   readOnly?: boolean;
 }) {
-  const [stage, setStage] = useState<ScreeningStage>("title_abstract");
+  const projectId = useProject().current?.id;
+  const [storedStage, setStage] = usePersistedState<ScreeningStage>(
+    projectScopedKey("thesis.screening.stage", projectId),
+    "title_abstract",
+  );
+  const stage: ScreeningStage = SCREENING_STAGES.includes(storedStage) ? storedStage : "title_abstract";
   const [items, setItems] = useState<ReadingListItem[]>([]);
+  // Keyboard focus over the rows: -1 until the user moves into the list.
+  const [focused, setFocused] = useState(-1);
+  const listRef = useRef<HTMLUListElement>(null);
   const [summary, setSummary] = useState<ScreenSummary | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [reason, setReason] = useState<Record<string, string>>({});
@@ -116,19 +133,43 @@ export function ScreeningPanel({
     setBusy(true);
     setError(null);
     try {
-      await getContainer().readingLists.screenItems.record({
+      const saved = await getContainer().readingLists.screenItems.record({
         itemId,
         reviewerId: me,
         stage,
         state,
         reason: reason[itemId],
       });
-      await reload();
+      // Show the decision now; the counts come from the server, so refresh them in the background.
+      setSummary((prev) => (prev ? { ...prev, decisions: applyDecision(prev.decisions, saved) } : prev));
+      void reload().catch((e) => setError(formatError(e)));
     } catch (e) {
       setError(formatError(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  // I / E / M decide the focused row; ArrowUp / ArrowDown move the focus. Keys
+  // typed into the reason box are text, so they are left alone.
+  const onRowsKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if (readOnly) return;
+    const action = screeningKeyAction({
+      key: e.key,
+      focused,
+      count: items.length,
+      modifier: e.ctrlKey || e.metaKey || e.altKey,
+      typing: isTypingTarget(e.target as HTMLElement),
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action.type === "move") {
+      setFocused(action.index);
+      listRef.current?.querySelectorAll<HTMLLIElement>("li.screening-row")[action.index]?.focus();
+      return;
+    }
+    const item = items[focused];
+    if (item) void decide(item.id, action.state);
   };
 
   const copyFigure = async () => {
@@ -182,16 +223,21 @@ export function ScreeningPanel({
       {items.length === 0 ? (
         <p className="hint-text">Nothing in this list to screen yet.</p>
       ) : (
-        <ul className="screening-rows">
-          {items.map((item) => {
+        <ul className="screening-rows" ref={listRef} onKeyDown={onRowsKeyDown}>
+          {items.map((item, index) => {
             const verdict = summary ? readyCore().verdictFor(summary.decisions, item.id, stage) : null;
             const mine = decisionsFor(item.id).find((d) => d.reviewerId === me);
             const others = decisionsFor(item.id).filter((d) => d.reviewerId !== me);
-            const title = (item.paperId && titleById.get(item.paperId)) || "Untitled record";
+            const rowTitle = (item.paperId && titleById.get(item.paperId)) || "Untitled record";
             return (
-              <li key={item.id} className="screening-row">
+              <li
+                key={item.id}
+                className="screening-row"
+                tabIndex={index === Math.max(focused, 0) ? 0 : -1}
+                onFocus={() => setFocused(index)}
+              >
                 <span className="screening-title">
-                  {title}
+                  {rowTitle}
                   {item.duplicateOfItemId && <em> — duplicate</em>}
                 </span>
                 <span className="screening-verdict">
@@ -207,15 +253,23 @@ export function ScreeningPanel({
                     <input
                       className="screening-reason"
                       placeholder="reason"
-                      aria-label={`Reason for ${title}`}
+                      aria-label={`Reason for ${rowTitle}`}
                       value={reason[item.id] ?? mine?.reason ?? ""}
                       onChange={(e) =>
                         setReason((prev) => ({ ...prev, [item.id]: e.target.value }))
                       }
                     />
-                    <span className="wf-seg" role="group" aria-label={`Decision for ${title}`}>
+                    <span className="wf-seg" role="group" aria-label={`Decision for ${rowTitle}`}>
                       {(Object.keys(STATE_LABEL) as ScreeningState[]).map((state) => (
-                        <ToggleButton key={state} pressed={mine?.state === state} disabled={busy} onClick={() => decide(item.id, state)}>
+                        <ToggleButton
+                          key={state}
+                          pressed={mine?.state === state}
+                          disabled={busy}
+                          onClick={() => decide(item.id, state)}
+                          aria-label={`${STATE_LABEL[state]}: ${rowTitle}`}
+                          aria-keyshortcuts={SHORTCUT[state]}
+                          title={`${STATE_LABEL[state]} (${SHORTCUT[state]})`}
+                        >
                           {STATE_LABEL[state]}
                         </ToggleButton>
                       ))}
