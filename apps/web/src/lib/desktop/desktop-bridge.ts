@@ -497,6 +497,8 @@ export interface DesktopAppUpdate {
   percent: number | null;
   /** Why the last check or install failed, fit to show. */
   error: string | null;
+  /** The offered release's notes ("What's new"), when it has any. */
+  notes: string | null;
 }
 
 /** One of the app's own folders: `artifacts`, `models` or `log`. */
