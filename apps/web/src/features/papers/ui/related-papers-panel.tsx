@@ -8,18 +8,8 @@ import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import type { RelatedKind } from "@/features/papers/application/parts-1";
-import { relationPlanFor } from "./related-relation";
-
-type RelatedHit = {
-  title: string;
-  authors: string[];
-  year?: number;
-  doi?: string;
-  arxivId?: string;
-  url?: string;
-  abstract?: string;
-  citationCount?: number;
-};
+import { showToast } from "@/lib/toast";
+import { addRelatedHit, addRelatedHits, type RelatedAddDeps, type RelatedHit } from "./related-add";
 
 /**
  * The seed is whatever the screen has open — the hydrated paper on the note
@@ -73,27 +63,39 @@ export function RelatedPapersPanel({
     }
   }
 
+  function addDeps(): RelatedAddDeps {
+    const c = getContainer();
+    return { addManual: (input) => c.papers.addPaper.addManual(input), addRelation: (plan) => c.graph.addRelation.add(plan) };
+  }
+
   async function addHit(hit: RelatedHit) {
     setBusy(true);
     setError(null);
     try {
-      const c = getContainer();
-      const added = await c.papers.addPaper.addManual({
-        title: hit.title,
-        authors: hit.authors,
-        year: hit.year,
-        doi: hit.doi,
-        arxivId: hit.arxivId,
-        url: hit.url,
-        abstract: hit.abstract,
-      });
-      // The link is a convenience: a failure here must not undo the paper that was added.
-      await c.graph.addRelation.add(relationPlanFor(kind, paper.id, added.id)).catch(() => undefined);
+      await addRelatedHit(addDeps(), kind, paper.id, hit);
       setMsg(`Added “${hit.title}”`);
       setHits((prev) => prev.filter((h) => h.title !== hit.title));
       onListChanged?.();
     } catch (err) {
       setError(formatError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addAll() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { added, failed } = await addRelatedHits(addDeps(), kind, paper.id, hits);
+      const done = new Set(added.map((h) => h.title));
+      setHits((prev) => prev.filter((h) => !done.has(h.title)));
+      if (added.length > 0) onListChanged?.();
+      showToast(
+        failed.length === 0
+          ? `Added ${added.length} paper${added.length === 1 ? "" : "s"}`
+          : `Added ${added.length}; ${failed.length} could not be added`,
+      );
     } finally {
       setBusy(false);
     }
@@ -111,6 +113,11 @@ export function RelatedPapersPanel({
         <div className="related-papers-panel">
           {error && <FormError>{error}</FormError>}
           {msg && <p className="muted">{msg}</p>}
+          {hits.length > 1 && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void addAll()}>
+              Add all {hits.length}
+            </Button>
+          )}
           <ul className="related-papers-list">
             {hits.map((h) => (
               <li key={`${h.doi ?? h.arxivId ?? h.title}`}>
