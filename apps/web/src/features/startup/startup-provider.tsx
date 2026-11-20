@@ -76,9 +76,13 @@ const startupWarn = (message: string) => (err: unknown) =>
 /**
  * The four org reads plus the project-list warm — one parallel round trip.
  * Each read keeps its fallback, and a fallback used is logged.
- * @internal `memberships` is a parameter for tests.
+ * @internal `memberships` and `standalone` are parameters for tests.
  */
-export async function loadOrgBatch(c: AppContainer, memberships = fetchMemberships): Promise<OrgBatch> {
+export async function loadOrgBatch(
+  c: AppContainer,
+  memberships = fetchMemberships,
+  standalone = continueStandalone,
+): Promise<OrgBatch> {
   const [mine, members, lab, labs] = await Promise.all([
     c.org.loadProfile().catch(loggedFallback("Profile", null)),
     c.org.loadTeam().catch(loggedFallback("Team", [] as Member[])),
@@ -98,10 +102,9 @@ export async function loadOrgBatch(c: AppContainer, memberships = fetchMembershi
   let labMembers = lab;
   if (readyCore().shouldSyncStandalone(profile, labs)) {
     try {
-      await continueStandalone();
-      profile = await c.org.loadProfile();
-      team = await c.org.loadTeam();
-      labMembers = await c.org.loadLab();
+      await standalone();
+      // Independent reads: one round trip, not three.
+      [profile, team, labMembers] = await Promise.all([c.org.loadProfile(), c.org.loadTeam(), c.org.loadLab()]);
     } catch (err) {
       // The display layer still resolves the standalone role.
       startupWarn("Standalone profile sync failed.")(err);
