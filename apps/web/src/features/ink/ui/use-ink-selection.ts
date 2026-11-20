@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect } from "react";
-import type { InkPage as InkPageModel } from "@weaveforge/core";
+import type { InkPage as InkPageModel, InkStroke } from "@weaveforge/core";
 import { fromWasmInkStrokes, readyCore, toWasmInkStrokes, typedCore } from "@/lib/rust-core";
+import { showToast } from "@/lib/toast";
 import type { InkWorkerMessage } from "../application/capture-protocol";
 import type { InkSheetInk } from "./use-ink-worker-rpc";
 
@@ -17,6 +18,8 @@ export interface UseInkSelectionOptions {
   sheetInk: InkSheetInk | null;
   pageSize: { width: number; height: number };
   wrapRef: React.RefObject<HTMLElement | null>;
+  /** Undo, which a delete's toast offers. */
+  onUndo: () => void;
 }
 
 /** A clipboard event the note should answer: focus is in it, not in a text field. */
@@ -35,6 +38,7 @@ export function useInkSelection({
   sheetInk,
   pageSize,
   wrapRef,
+  onUndo,
 }: UseInkSelectionOptions) {
   const onLasso = useCallback(
     (path: readonly number[]) => {
@@ -62,11 +66,17 @@ export function useInkSelection({
     [send],
   );
 
-  const onDeleteSelection = useCallback(() => {
+  const removeSelection = useCallback(() => {
     send({ type: "delete-selection" });
     setSelection([]);
     scheduleSave();
   }, [scheduleSave, send, setSelection]);
+
+  const onDeleteSelection = useCallback(() => {
+    const n = selection.length;
+    removeSelection();
+    showToast(`Deleted ${n} stroke${n === 1 ? "" : "s"}`, { label: "Undo", run: onUndo });
+  }, [onUndo, removeSelection, selection]);
 
   const onCopyAsText = useCallback(async () => {
     const model = await requestModel();
@@ -91,6 +101,41 @@ export function useInkSelection({
     }
   }, [selectedStrokes]);
 
+  /** A cut leaves the strokes on the clipboard, so it shows no toast. */
+  const onCut = useCallback(async () => {
+    const strokes = selectedStrokes();
+    if (strokes.length === 0) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(readyCore().strokeClipText(toWasmInkStrokes(strokes)));
+    }
+    removeSelection();
+  }, [removeSelection, selectedStrokes]);
+
+  const addPlaced = useCallback(
+    (strokes: InkStroke[]) => {
+      const placed = readyCore().pastedStrokesPlace(
+        toWasmInkStrokes(strokes),
+        toWasmInkStrokes(sheetInk?.strokes ?? []),
+        pageSize,
+      );
+      send({ type: "add-strokes", strokes: fromWasmInkStrokes(placed) });
+      scheduleSave();
+    },
+    [pageSize, scheduleSave, send, sheetInk],
+  );
+
+  /** The copy is stepped clear of the original, so it lands beside it. */
+  const onDuplicate = useCallback(() => {
+    const strokes = selectedStrokes();
+    if (strokes.length > 0) addPlaced(strokes);
+  }, [addPlaced, selectedStrokes]);
+
+  const onPasteStrokes = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    const clip = readyCore().parseStrokeClip(await navigator.clipboard.readText());
+    if (clip) addPlaced(fromWasmInkStrokes(clip));
+  }, [addPlaced]);
+
   // Ctrl+C copies the lassoed strokes; a paste of them lands in whichever note has focus.
   useEffect(() => {
     const onCopy = (event: ClipboardEvent) => {
@@ -100,27 +145,30 @@ export function useInkSelection({
       event.clipboardData.setData("text/plain", readyCore().strokeClipText(toWasmInkStrokes(strokes)));
       event.preventDefault();
     };
+    const onCutEvent = (event: ClipboardEvent) => {
+      if (!forInk(event, wrapRef.current)) return;
+      const strokes = selectedStrokes();
+      if (strokes.length === 0 || !event.clipboardData) return;
+      event.clipboardData.setData("text/plain", readyCore().strokeClipText(toWasmInkStrokes(strokes)));
+      event.preventDefault();
+      removeSelection();
+    };
     const onPaste = (event: ClipboardEvent) => {
       if (!forInk(event, wrapRef.current)) return;
       const clip = readyCore().parseStrokeClip(event.clipboardData?.getData("text/plain"));
       if (!clip) return;
-      const strokes = fromWasmInkStrokes(clip);
       event.preventDefault();
-      const placed = readyCore().pastedStrokesPlace(
-        toWasmInkStrokes(strokes),
-        toWasmInkStrokes(sheetInk?.strokes ?? []),
-        pageSize,
-      );
-      send({ type: "add-strokes", strokes: fromWasmInkStrokes(placed) });
-      scheduleSave();
+      addPlaced(fromWasmInkStrokes(clip));
     };
     window.addEventListener("copy", onCopy);
+    window.addEventListener("cut", onCutEvent);
     window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("copy", onCopy);
+      window.removeEventListener("cut", onCutEvent);
       window.removeEventListener("paste", onPaste);
     };
-  }, [pageSize, scheduleSave, selectedStrokes, send, sheetInk, wrapRef]);
+  }, [addPlaced, removeSelection, selectedStrokes, wrapRef]);
 
   return {
     onLasso,
@@ -129,5 +177,8 @@ export function useInkSelection({
     onDragSelection,
     onDeleteSelection,
     onCopyAsText,
+    onCut,
+    onDuplicate,
+    onPasteStrokes,
   };
 }

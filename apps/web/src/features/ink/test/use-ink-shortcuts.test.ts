@@ -49,18 +49,20 @@ function deps(tools: string[]): InkShortcutsDeps {
   };
 }
 
-function press(key: string, target: unknown) {
+function press(key: string, target: unknown, shiftKey = false): boolean {
+  let prevented = false;
   const event = {
     key,
     code: "",
     target,
     metaKey: false,
     ctrlKey: false,
-    shiftKey: false,
+    shiftKey,
     altKey: false,
-    preventDefault: () => {},
+    preventDefault: () => void (prevented = true),
   } as unknown as KeyboardEvent;
   for (const l of listeners) l(event);
+  return prevented;
 }
 
 const el = (tagName: string, isContentEditable = false) => ({ tagName, isContentEditable });
@@ -82,6 +84,52 @@ test("a key a field owns does not pick a tool", async () => {
   press("e", el("OPTION"));
   press("e", el("DIV", true));
   assert.deepEqual(tools, []);
+  await h.unmount();
+});
+
+test("arrows nudge the selection, Shift nudges it further", async () => {
+  const nudges: [number, number][] = [];
+  const h = await renderHook(
+    () =>
+      useInkShortcuts({
+        ...deps([]),
+        selectionCount: 2,
+        onNudgeSelection: (dx, dy) => void nudges.push([dx, dy]),
+      }),
+    undefined,
+  );
+  assert.equal(press("ArrowLeft", el("DIV")), true);
+  press("ArrowRight", el("DIV"));
+  press("ArrowUp", el("DIV"));
+  press("ArrowDown", el("DIV"), true);
+  assert.deepEqual(nudges, [[-10, 0], [10, 0], [0, -10], [0, 100]]);
+  await h.unmount();
+});
+
+test("arrows with nothing selected leave the page to scroll", async () => {
+  const nudges: [number, number][] = [];
+  const h = await renderHook(
+    () => useInkShortcuts({ ...deps([]), onNudgeSelection: (dx, dy) => void nudges.push([dx, dy]) }),
+    undefined,
+  );
+  assert.equal(press("ArrowDown", el("DIV")), false);
+  assert.deepEqual(nudges, []);
+  await h.unmount();
+});
+
+test("arrows in a field move its caret, not the strokes", async () => {
+  const nudges: [number, number][] = [];
+  const h = await renderHook(
+    () =>
+      useInkShortcuts({
+        ...deps([]),
+        selectionCount: 1,
+        onNudgeSelection: (dx, dy) => void nudges.push([dx, dy]),
+      }),
+    undefined,
+  );
+  press("ArrowLeft", el("INPUT"));
+  assert.deepEqual(nudges, []);
   await h.unmount();
 });
 

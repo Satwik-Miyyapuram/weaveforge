@@ -37,6 +37,9 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 
 export type { InkPageProps } from "./ink-page-props";
 
+/** How far, in page units, a tap may wander and still be a tap rather than a loop or a drag. */
+const TAP_SLOP = 15;
+
 /** A figure's corner, for the resize hit-test. */
 type FigureCorner = "nw" | "ne" | "se" | "sw";
 
@@ -56,6 +59,7 @@ export function InkPage({
   onLasso,
   selectionBounds,
   onMoveSelection,
+  onSelectionMenu,
   onDragSelection,
   penOnly,
   penSeen,
@@ -273,15 +277,27 @@ export function InkPage({
       const pressed = project(event.clientX, event.clientY);
       presses.current = pressed ? [...presses.current.slice(-1), pressed] : [];
       let figureHit: { index: number; corner: FigureCorner | null; from: { x: number; y: number } } | null = null;
+      // Select mode: a press on a figure grabs it, anywhere else loops strokes
+      // (the gesture's lasso route skips the figure check, so it is made here).
+      const cursorFigure = (() => {
+        if (!cursorMode || event.altKey || !onFigureChange) return null;
+        const at = project(event.clientX, event.clientY);
+        const hit = at !== null ? figureAt(at) : null;
+        return hit && at && figures[hit.index] ? { ...hit, from: at } : null;
+      })();
       // The pen's back tip erases whatever the bar says (eraser-tip.ts): the
       // decision is made once, here, and the route keeps it to the end.
       const route = inkGesture.current.down(event, {
-        tool: cursorMode ? "draw" : tool === "eraser" ? "eraser" : tool === "lasso" ? "lasso" : "draw",
+        tool: cursorMode ? (cursorFigure ? "draw" : "lasso") : tool === "eraser" ? "eraser" : tool === "lasso" ? "lasso" : "draw",
         tipErases: !cursorMode && tool !== "lasso",
         // A mouse over a figure reaches the figure, not the ink: with a writing
         // tool the mouse drags the figure, the same division of labour as the
         // pen (notes) and the hand (paper). Alt reaches the ink under it.
         intercept: () => {
+          if (cursorMode) {
+            figureHit = cursorFigure;
+            return figureHit !== null;
+          }
           if ((event.pointerType !== "mouse" && !cursorMode) || event.altKey || !onFigureChange) return false;
           const at = project(event.clientX, event.clientY);
           const hit = at !== null ? figureAt(at) : null;
@@ -515,6 +531,12 @@ export function InkPage({
               : project(event.clientX, event.clientY);
           const dx = to ? to.x - from.x : 0;
           const dy = to ? to.y - from.y : 0;
+          // A tap on the selection is not a move: it opens the menu.
+          if (Math.abs(dx) < TAP_SLOP && Math.abs(dy) < TAP_SLOP && event.type !== "pointercancel") {
+            onMoveSelection?.(0, 0);
+            onSelectionMenu?.({ clientX: event.clientX, clientY: event.clientY });
+            return;
+          }
           // Always, even by nothing: it ends the worker's drag preview.
           onMoveSelection?.(dx, dy);
           return;
@@ -522,13 +544,16 @@ export function InkPage({
         const path = lasso.current;
         lasso.current = [];
         publishLasso();
-        if (path.length >= 6) onLasso?.(path);
+        // A loop that never left its first point is a tap: the menu, not a lasso.
+        const tap = path.length > 0 && path.every((v, i) => Math.abs(v - path[i % 2]!) < TAP_SLOP);
+        if (tap && event.type !== "pointercancel") onSelectionMenu?.({ clientX: event.clientX, clientY: event.clientY });
+        else if (path.length >= 6) onLasso?.(path);
         return;
       }
       if (cursorMode) return;
       penHandlers.onPointerUp(event);
     },
-    [cursorMode, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
+    [cursorMode, onFigureDrop, onLasso, onMoveSelection, onSelectionMenu, penHandlers, project, publishLasso, tool, touchUp],
   );
 
   // One table for both surfaces that carry ink (`ink-page-pointer.ts`), so the
@@ -604,7 +629,10 @@ export function InkPage({
             const hit = readyCore().doubleClickFigure(figures, [...presses.current, at], editingFigure);
             if (hit !== null) onFigureActivate?.(hit);
           }}
-          onContextMenu={(event) => event.preventDefault()}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onSelectionMenu?.({ clientX: event.clientX, clientY: event.clientY });
+          }}
           aria-label={`Ink page ${pageIndex + 1}, drawing surface`}
           role="img"
         />

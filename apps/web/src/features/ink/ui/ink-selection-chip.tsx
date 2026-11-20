@@ -15,12 +15,14 @@ export interface InkSelectionChipProps {
   onCopy?: () => void;
   /** Copy the strokes' recognised text (the note's). */
   onCopyAsText?: () => void;
+  onCut?: () => void;
+  onDuplicate?: () => void;
   onDelete?: () => void;
   style?: CSSProperties;
 }
 
-export function InkSelectionChip({ count, onCopy, onCopyAsText, onDelete, style }: InkSelectionChipProps) {
-  if (count <= 0 || !(onCopy || onCopyAsText || onDelete)) return null;
+export function InkSelectionChip({ count, onCopy, onCopyAsText, onCut, onDuplicate, onDelete, style }: InkSelectionChipProps) {
+  if (count <= 0 || !(onCopy || onCopyAsText || onCut || onDuplicate || onDelete)) return null;
   const strokes = `${count} stroke${count === 1 ? "" : "s"}`;
   return (
     <div
@@ -31,6 +33,11 @@ export function InkSelectionChip({ count, onCopy, onCopyAsText, onDelete, style 
       // A press here is on the menu, not the page: no lasso, no drag.
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {onCut ? (
+        <Button variant="ghost" size="sm" onClick={onCut} title="Cut the selected strokes to paste into any note (Ctrl+X)">
+          Cut
+        </Button>
+      ) : null}
       {onCopy ? (
         <Button variant="ghost" size="sm" onClick={onCopy} title="Copy the selected strokes to paste into any note (Ctrl+C)">
           Copy
@@ -39,6 +46,11 @@ export function InkSelectionChip({ count, onCopy, onCopyAsText, onDelete, style 
       {onCopyAsText ? (
         <Button variant="ghost" size="sm" onClick={onCopyAsText} title="Copy the selected strokes' recognised text">
           Copy as text
+        </Button>
+      ) : null}
+      {onDuplicate ? (
+        <Button variant="ghost" size="sm" onClick={onDuplicate} title="Duplicate the selected strokes beside the originals">
+          Duplicate
         </Button>
       ) : null}
       {onDelete ? (

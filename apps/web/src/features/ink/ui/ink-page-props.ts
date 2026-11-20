@@ -54,6 +54,8 @@ export interface InkPageProps {
   selectionBounds?: readonly [number, number, number, number] | null;
   /** The drag ended: the selection moved by `dx, dy` page units. */
   onMoveSelection?: (dx: number, dy: number) => void;
+  /** A tap in select mode, or a right-click: the selection's menu, opened at the pointer. */
+  onSelectionMenu?: (at: { clientX: number; clientY: number }) => void;
   /** A drag in progress: the selection is shown `dx, dy` page units from where it is. */
   onDragSelection?: (dx: number, dy: number) => void;
   /** Whether touch may draw at all, which is what `touch-action` follows. */

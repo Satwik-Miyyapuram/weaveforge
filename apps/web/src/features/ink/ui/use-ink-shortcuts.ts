@@ -37,6 +37,8 @@ export interface InkShortcutsDeps {
   clearSelection: () => void;
   /** Delete the lassoed strokes. */
   onDeleteSelection: () => void;
+  /** Move the lassoed strokes by page units (the arrow keys). */
+  onNudgeSelection?: (dx: number, dy: number) => void;
   /** Recognise this page. */
   recognise: () => void;
   /** Print the page. */
@@ -62,6 +64,7 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
     selectionCount,
     clearSelection,
     onDeleteSelection,
+    onNudgeSelection,
     recognise,
     onPrint,
     onExportPng,
@@ -131,6 +134,21 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
             onDeleteSelection();
           }
           break;
+        case "arrowleft":
+        case "arrowright":
+        case "arrowup":
+        case "arrowdown":
+          // Arrows nudge a selection; with none they scroll the page as usual.
+          if (selectionCount > 0 && onNudgeSelection) {
+            event.preventDefault();
+            const step = event.shiftKey ? 100 : 10;
+            const key = event.key.toLowerCase();
+            onNudgeSelection(
+              key === "arrowleft" ? -step : key === "arrowright" ? step : 0,
+              key === "arrowup" ? -step : key === "arrowdown" ? step : 0,
+            );
+          }
+          break;
         case "escape":
           if (selectionCount > 0) {
             send({ type: "select-clear" });
@@ -172,6 +190,7 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
     selectionCount,
     clearSelection,
     onDeleteSelection,
+    onNudgeSelection,
     recognise,
     onPrint,
     onExportPng,
