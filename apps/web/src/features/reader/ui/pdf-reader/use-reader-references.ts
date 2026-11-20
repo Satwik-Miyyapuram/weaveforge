@@ -9,7 +9,7 @@ import type { ResolvedReference } from "../../application/parts-2";
 import type { MentionHit, ReferenceNotice, PageTextItem } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import type { AnchorBox } from "../reference-popover-layer";
-import { useDocumentAnalyzer } from "./use-document-analyzer";
+import { useDocumentAnalyzer, type ReaderInputPage } from "./use-document-analyzer";
 
 export interface OpenMention {
   hit: MentionHit;
@@ -20,9 +20,14 @@ export interface OpenMention {
 }
 
 export interface UseReaderReferencesInput {
-  pageItems: ReadonlyMap<number, readonly PageTextItem[]>;
+  /** null once the reader let its whole-document copy go (P3): the index stays. */
+  pageItems: ReadonlyMap<number, readonly PageTextItem[]> | null;
   pageLinks: ReadonlyMap<number, readonly PdfLink[]>;
   outline: readonly ReaderOutlineItem[];
+  /** Page count, so every page can be read again when the outline changes after `pageItems` went null. */
+  numPages?: number | undefined;
+  /** Reads one page's items on demand (the reader's page window), for that re-read. */
+  readPageItems?: ((pageNumber: number) => Promise<readonly PageTextItem[]>) | undefined;
   /** Falls back to this when the text layer yields no fingerprint. */
   contentHash: string;
   paperId?: string;
@@ -43,20 +48,34 @@ const containerLookup = (documentKey: string, entry: ParsedReference) =>
  * index: internal ones are citations, URL ones are the document's to keep.
  */
 export function useReaderReferences(input: UseReaderReferencesInput) {
-  const { pageItems, pageLinks, outline, contentHash, paperId, setPage, onFigureTarget } = input;
+  const { pageItems, pageLinks, outline, numPages = 0, readPageItems, contentHash, paperId, setPage, onFigureTarget } = input;
   const lookupRef = useRef(input.lookup ?? containerLookup);
   lookupRef.current = input.lookup ?? containerLookup;
 
   const referencePages = useMemo(
     () =>
-      [...pageItems]
-        .map(([pageNumber, items]) => ({ pageNumber, items, links: pageLinks.get(pageNumber) ?? [] }))
-        .sort((a, b) => a.pageNumber - b.pageNumber),
+      pageItems === null
+        ? null
+        : [...pageItems]
+            .map(([pageNumber, items]) => ({ pageNumber, items, links: pageLinks.get(pageNumber) ?? [] }))
+            .sort((a, b) => a.pageNumber - b.pageNumber),
     [pageItems, pageLinks],
   );
-  const { index, analysis, progress: analysisProgress, isAnalyzing } = useDocumentAnalyzer({
+  // Late bookmarks after the items went: read each page again, one at a time.
+  const reloadPages =
+    readPageItems && numPages > 0
+      ? async () => {
+          const again: ReaderInputPage[] = [];
+          for (let n = 1; n <= numPages; n++) {
+            again.push({ pageNumber: n, items: await readPageItems(n), links: pageLinks.get(n) ?? [] });
+          }
+          return again;
+        }
+      : undefined;
+  const { index, analysis, progress: analysisProgress, isAnalyzing, settled: analysisSettled } = useDocumentAnalyzer({
     pages: referencePages,
     outline,
+    reloadPages,
   });
 
   const documentKey = index.fingerprint || contentHash;
@@ -316,6 +335,7 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
     actions,
     analysisProgress,
     isAnalyzing,
+    analysisSettled,
   };
 }
 

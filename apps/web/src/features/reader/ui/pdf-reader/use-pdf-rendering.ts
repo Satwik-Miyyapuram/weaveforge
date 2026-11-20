@@ -8,12 +8,14 @@ import { createPdfTextLayer, measurePdfLinks } from "./pdf-text-layer";
 import { idle } from "./pdf-page-window";
 import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
+import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { savePdfTextDurably } from "@/features/search/application/parts-1";
 import { readStoredPdfBytes } from "../../application/parts-3";
+import { releaseGeometryItems } from "../../application/page-geometry-items";
 import { pdfObjectUrlBytes, pdfProxyNeedsToken } from "../../application/parts";
 import { useReaderViewport, type ReaderViewportApi } from "../use-reader-viewport";
 import type { ReaderOutlineItem } from "../reader-outline";
@@ -57,9 +59,16 @@ export interface PdfRendering {
   /**
    * Text runs of every page, indexed by page number, once extraction is done.
    * Unlike `pageGeometries` this covers pages that have not been rendered, so
-   * the citation index and its overlay can be built for the whole document.
+   * the citation index can be built for the whole document. null once that
+   * analysis has it (`releasePageItems`); overlays then read a page window.
    */
-  pageItems: Map<number, TextItemGeometry[]>;
+  pageItems: Map<number, TextItemGeometry[]> | null;
+  /** The text pass is over: texts, items and measured links are all in (P3). */
+  textPassDone: boolean;
+  /** Lets the whole-document items go once analysis has them (P3); pageItems turns null. */
+  releasePageItems: () => void;
+  /** The renderer holds this page's (shared) pdf.js proxy, painted or painting: nobody else may clean it up. */
+  rendererHolds: (pageNumber: number) => boolean;
   /** Rects of the document's own `/Link` annotations per page, PDF user space. */
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
@@ -139,7 +148,9 @@ export function usePdfRendering({
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<ReaderPageSize | null>(null);
   const [pageTexts, setPageTexts] = useState<DocumentPageText[]>([]);
-  const [pageItems, setPageItems] = useState<Map<number, TextItemGeometry[]>>(() => new Map());
+  const [pageItems, setPageItems] = useState<Map<number, TextItemGeometry[]> | null>(() => new Map());
+  const [textPassDone, setTextPassDone] = useState(false);
+  const releasePageItems = useCallback(() => setPageItems(null), []);
   const [pageLinks, setPageLinks] = useState<Map<number, PdfLink[]>>(() => new Map());
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const pageGeometries = useRef(new Map<number, PageTextGeometry>());
@@ -152,6 +163,10 @@ export function usePdfRendering({
   const textLayers = useRef(new Map<number, TextLayer>());
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
+  const rendererHolds = useCallback(
+    (pageNumber: number) => pageProxies.current.has(pageNumber) || renderingPages.current.has(pageNumber),
+    [],
+  );
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
@@ -220,6 +235,7 @@ useEffect(() => {
   setPageSize(null);
   setPageTexts([]);
   setPageItems(new Map());
+  setTextPassDone(false);
   setPageLinks(new Map());
   setOutline([]);
   setJump({ status: locus ? "searching" : "idle" });
@@ -287,13 +303,8 @@ useEffect(() => {
           const outlinePages: OutlineTextItem[][] = [];
           const itemsByPage = new Map<number, TextItemGeometry[]>();
           const unmeasuredLinks = new Map<number, PdfLink[]>();
-          const linksToMeasure: {
-            pageNumber: number;
-            page: Awaited<ReturnType<PdfDocument["getPage"]>>;
-            content: Awaited<ReturnType<Awaited<ReturnType<PdfDocument["getPage"]>>["getTextContent"]>>;
-            items: TextItemGeometry[];
-            found: PdfLink[];
-          }[] = [];
+          // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
+          const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
           // Named destinations recur: every `[13]` in a paper points at the
           // same `cite.smith2013`, and each resolution is a round trip to the
           // pdf.js worker. Resolve each name once.
@@ -338,13 +349,7 @@ useEffect(() => {
               }
               if (found.length && !cancelled) {
                 unmeasuredLinks.set(n, found);
-                linksToMeasure.push({
-                  pageNumber: n,
-                  page: p,
-                  content,
-                  items,
-                  found,
-                });
+                linksToMeasure.push({ pageNumber: n, items, found });
               }
             } catch {
               /* a page whose annotations will not load simply has none */
@@ -383,6 +388,8 @@ useEffect(() => {
           if (cancelled) return;
 
           detected = readyCore().outlineFromText(outlinePages);
+          // The outline is built; its per-page copies of every text item are not needed again.
+          outlinePages.length = 0;
           publishOutline();
           setPageTexts(texts);
           setPageItems(itemsByPage);
@@ -407,34 +414,24 @@ useEffect(() => {
             if (cancelled) return;
           }
 
-          const measuredLinks = new Map<number, PdfLink[]>(unmeasuredLinks);
-          try {
-            while (linksToMeasure.length > 0) {
-              if (cancelled) return;
-              await idle(cancelSignal);
-              if (cancelled) return;
-              const entry = linksToMeasure.shift()!;
-              try {
-                const measureStart = perfStart();
-                const measured = await measurePdfLinks(
-                  lib,
-                  entry.content,
-                  entry.page.getViewport({ scale: 1, rotation: 0 }),
-                  entry.items,
-                  entry.found,
-                );
-                perfEnd("pdf:measure-links", measureStart, entry.pageNumber);
-                measuredLinks.set(entry.pageNumber, measured);
-              } catch {
-                /* estimate instead */
-              }
-            }
-            if (!cancelled) {
-              setPageLinks(measuredLinks);
-            }
-          } finally {
-            linksToMeasure.length = 0;
+          const measured = await measureQueuedLinks(linksToMeasure, {
+            pause: () => idle(cancelSignal),
+            load: async (n) => {
+              const page = await doc.getPage(n);
+              return { content: await page.getTextContent(), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
+            },
+            measure: async (content, viewport, items, found) => {
+              const measureStart = perfStart();
+              const links = await measurePdfLinks(lib, content, viewport, items, found);
+              perfEnd("pdf:measure-links", measureStart);
+              return links;
+            },
+            isCancelled: () => cancelled,
+          });
+          if (measured && !cancelled) {
+            setPageLinks(new Map([...unmeasuredLinks, ...measured]));
           }
+          if (!cancelled) setTextPassDone(true);
         } catch {
           if (!cancelled) setPageTexts([]);
         }
@@ -527,6 +524,8 @@ useEffect(() => {
     renderedPages.current.delete(pageNumber);
     renderingPages.current.delete(pageNumber);
     paintedPages.current.delete(pageNumber);
+    // Its size stays for layout; a highlight reads the items again (P3).
+    releaseGeometryItems(pageGeometries.current, pageNumber);
     evicted.current.set(pageNumber, (evicted.current.get(pageNumber) ?? 0) + 1);
 
     const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
@@ -734,6 +733,9 @@ useEffect(() => {
     containerSize,
     pageTexts,
     pageItems,
+    textPassDone,
+    releasePageItems,
+    rendererHolds,
     pageLinks,
     outline,
     error,

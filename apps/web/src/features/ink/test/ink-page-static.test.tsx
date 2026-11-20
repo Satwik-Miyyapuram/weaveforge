@@ -113,7 +113,24 @@ function renderPage(props: Parameters<typeof InkPageStatic>[0]) {
             : null,
     });
   });
-  return { text: JSON.stringify(renderer!.toJSON()), ctx, drawn };
+  return { text: JSON.stringify(renderer!.toJSON()), tree: renderer!.toJSON() as RenderedNode, ctx, drawn };
+}
+
+interface RenderedNode {
+  type: string;
+  props: Record<string, unknown>;
+  children: (RenderedNode | string)[] | null;
+}
+
+/** The rendered nodes whose class list carries `className`, anywhere in the tree. */
+function withClass(node: RenderedNode, className: string): RenderedNode[] {
+  const found: RenderedNode[] = [];
+  const classes = typeof node.props.className === "string" ? node.props.className.split(" ") : [];
+  if (classes.includes(className)) found.push(node);
+  for (const child of node.children ?? []) {
+    if (typeof child !== "string") found.push(...withClass(child, className));
+  }
+  return found;
 }
 
 function renderText(props: Parameters<typeof InkPageStatic>[0]): string {
@@ -134,6 +151,21 @@ test("the sheet is the page's own size at the fit scale, with its paper and inde
   assert.match(text, /"data-page":3/);
   // The page number, 1-based, is the ghost label.
   assert.match(text, /4/);
+});
+
+test("the page break is a seam on every page after the first, and not on the first", () => {
+  const first = renderPage({ index: 0, pageSize: PAGE, scale: SCALE, paper: "blank" });
+  assert.equal(withClass(first.tree, "ink-page-break").length, 0);
+
+  const third = renderPage({ index: 2, pageSize: PAGE, scale: SCALE, paper: "blank" });
+  const breaks = withClass(third.tree, "ink-page-break");
+  assert.equal(breaks.length, 1);
+  // A direct child of the page, not inside the sheet, and out of the accessibility tree.
+  assert.ok(third.tree.children?.includes(breaks[0]!), "the seam is a direct child of .ink-page");
+  assert.equal(breaks[0]!.props["aria-hidden"], "true");
+  const label = withClass(breaks[0]!, "ink-page-break-label");
+  assert.equal(label.length, 1);
+  assert.deepEqual(label[0]!.children, ["Page 3"]);
 });
 
 test("a pen stroke is one filled outline around its points, in its own colour", () => {

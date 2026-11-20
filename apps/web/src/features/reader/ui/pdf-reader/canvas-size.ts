@@ -25,8 +25,34 @@ function smallFraction(ratio: number): [number, number] | null {
   return null;
 }
 
-export function canvasSize(width: number, height: number, ratio: number): CanvasSize {
-  const r = ratio > 0 ? ratio : 1;
+/**
+ * The most backing pixels one page canvas may hold (pdf.js's maxCanvasPixels).
+ * Past the browser's own limit a canvas renders blank, and each one this size
+ * is already 64 MB; a zoomed-in page past it gets fewer pixels and CSS scales
+ * it up, a little soft but never blank.
+ */
+export const MAX_CANVAS_PIXELS = 16_777_216;
+
+export function canvasSize(
+  width: number,
+  height: number,
+  ratio: number,
+  maxPixels: number = MAX_CANVAS_PIXELS,
+): CanvasSize {
+  let r = ratio > 0 ? ratio : 1;
+  const area = Math.floor(width) * Math.floor(height);
+  if (area > 0 && area * r * r > maxPixels) {
+    // Floored below, so the cap holds; no exact fraction, the page is being upscaled anyway.
+    r = Math.sqrt(maxPixels / area);
+    const cssWidth = Math.floor(width);
+    const cssHeight = Math.floor(height);
+    return {
+      cssWidth,
+      cssHeight,
+      pixelWidth: Math.max(1, Math.floor(cssWidth * r)),
+      pixelHeight: Math.max(1, Math.floor(cssHeight * r)),
+    };
+  }
   const fraction = smallFraction(r);
   if (!fraction) {
     const cssWidth = Math.floor(width);
