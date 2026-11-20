@@ -111,7 +111,7 @@ export default {
         { title: "Saved", text: "The card updates straight away.", hops: [3, 4, 5, 6, 7, 8, 9, 10] },
       ],
       chain: [
-        { n: 1, layer: "ui", fn: "PaperCard changeStatus", path: CARD, sym: "papers.updatePaper.setStatus(paper.id, status)" },
+        { n: 1, layer: "ui", fn: "PaperCard changeStatus", path: CARD, sym: "getContainer().papers.updatePaper.setStatus(id, st as PaperStatus)" },
         { n: 2, by: 1, layer: "service", fn: "UpdatePaperUseCase.setStatus", path: UPD, sym: "async setStatus(id: string, status: PaperStatus)" },
         { n: 3, by: 2, layer: "service", fn: "mutate (getById → save)", path: UPD, sym: "private mutate(id: string" },
         ...tail(4, 3, "get_by_id", "fn get_by_id(call: &RepoCall)"),
