@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/button";
 import { chooseDesktopFolder, folderSession, markFolderRestored } from "../application/workspace-folder";
+import { restoreNotice } from "../application/restore-notice";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { logToApp } from "@/lib/error-report/app-log";
 
@@ -23,13 +25,14 @@ import { logToApp } from "@/lib/error-report/app-log";
  * git preference when told not to reuse. A second run would be a second
  * connection attempt for no gain.
  *
- * Silent by construction. There is no folder to take up on a fresh install, a
- * remembered folder may be on a drive that is not plugged in, and neither is
- * something to interrupt the first paint over: both leave the session exactly as
- * it was, and the Workspace tab is where a reader goes to connect one.
+ * Quiet unless a remembered folder fails. There is no folder to take up on a
+ * fresh install, and that stays silent. A remembered folder that will not come
+ * back (an unplugged drive, a dead share) shows one notice with Reconnect and
+ * Dismiss, so the reader knows the folder is not connected.
  */
 export function WorkspaceFolderRestore() {
   const asked = useRef(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (asked.current) return;
@@ -42,8 +45,9 @@ export function WorkspaceFolderRestore() {
     void chooseDesktopFolder({ git: false, reuse: true })
       .catch((err: unknown) => {
         // A path that has gone — an unplugged drive, a dead network share —
-        // leaves `activeFs` as it was. Nothing on screen: the reader never
-        // asked. The log keeps it for a report.
+        // leaves `activeFs` as it was. The log keeps it for a report, and the
+        // notice below tells the reader.
+        setFailed(true);
         logToApp({
           level: "warn",
           source: "workspace",
@@ -55,5 +59,26 @@ export function WorkspaceFolderRestore() {
       .finally(markFolderRestored);
   }, []);
 
-  return null;
+  const notice = restoreNotice(failed);
+  if (!notice) return null;
+
+  const reconnect = () => {
+    // Retries the remembered folder; it stays on the notice if it is still missing.
+    chooseDesktopFolder({ git: false, retry: true })
+      .then((back) => setFailed(!back))
+      .catch(() => setFailed(true));
+  };
+
+  return (
+    <div className="release-notice-banner" role="alert">
+      <strong>{notice.title}</strong>
+      <p className="release-notice-body">{notice.body}</p>
+      <Button size="sm" onClick={reconnect}>
+        Reconnect
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setFailed(false)}>
+        Dismiss
+      </Button>
+    </div>
+  );
 }

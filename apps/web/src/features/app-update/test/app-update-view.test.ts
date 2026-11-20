@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { DesktopAppUpdate } from "@/lib/desktop/desktop-bridge";
 import { appUpdateView } from "../application/app-update-view";
 
-const base: DesktopAppUpdate = { phase: "idle", current: "0.9.1", version: null, percent: null, error: null };
+const base: DesktopAppUpdate = { phase: "idle", current: "0.9.1", version: null, percent: null, error: null, notes: null };
 const at = (patch: Partial<DesktopAppUpdate>): DesktopAppUpdate => ({ ...base, ...patch });
 
 test("an available release shows the one-click notice and an install button", () => {

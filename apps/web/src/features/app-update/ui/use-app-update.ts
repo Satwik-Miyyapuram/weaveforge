@@ -24,10 +24,13 @@ function failedStatus(error: string, prev?: DesktopAppUpdate | null): DesktopApp
  */
 export function useAppUpdate(): {
   status: DesktopAppUpdate | null;
+  /** A check or install was asked for this session, by the user. */
+  userStarted: boolean;
   check: () => void;
   install: () => void;
 } {
   const [status, setStatus] = useState<DesktopAppUpdate | null>(null);
+  const [userStarted, setUserStarted] = useState(false);
 
   useEffect(() => {
     const bridge = desktop();
@@ -52,6 +55,7 @@ export function useAppUpdate(): {
   }, []);
 
   const run = useCallback((action: "appUpdateCheck" | "appUpdateInstall") => {
+    setUserStarted(true);
     const bridge = desktop();
     const call = bridge?.[action];
     if (!bridge || !call) return;
@@ -66,6 +70,7 @@ export function useAppUpdate(): {
 
   return {
     status,
+    userStarted,
     check: useCallback(() => run("appUpdateCheck"), [run]),
     install: useCallback(() => run("appUpdateInstall"), [run]),
   };

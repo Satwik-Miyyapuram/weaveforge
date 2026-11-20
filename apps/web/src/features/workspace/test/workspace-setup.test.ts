@@ -38,7 +38,7 @@ test("a failed setup read asks nothing, so a broken shell never blocks the app",
   );
 });
 
-test("the question offers Choose folder and Skip, with Skip's folder named and no fixed path", () => {
+test("the question offers Choose folder and Choose later, with Choose later's folder named and no fixed path", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceSetupView, {
       defaultFolder: "D:\\Docs",
@@ -49,8 +49,9 @@ test("the question offers Choose folder and Skip, with Skip's folder named and n
     }),
   );
   assert.match(html, /Choose folder…/);
-  assert.match(html, />Skip</);
-  assert.match(html, /Skip uses D:\\Docs/);
+  assert.match(html, />Choose later</);
+  assert.match(html, /Choose later uses D:\\Docs/);
+  assert.match(html, /Settings, Workspace folder/);
   assert.equal(html.includes("Documents\\WeaveForge"), false);
   assert.doesNotMatch(html, /role="alert"/);
 });
@@ -65,7 +66,7 @@ test("without a Documents folder there is no Skip, no fixed path, and a failure 
       onSkip: () => {},
     }),
   );
-  assert.doesNotMatch(html, />Skip</);
+  assert.doesNotMatch(html, />Choose later</);
   assert.equal(html.includes("Documents\\WeaveForge"), false);
   assert.match(html, /role="alert"/);
   assert.match(html, /inside the WeaveForge app folder/);
