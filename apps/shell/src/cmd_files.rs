@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::Emitter as _;
 use wf_core::index::graph::{RelationGraph, relation_graph};
-use wf_core::index::{IndexEntry, IndexStore, scan::index_files};
+use wf_core::index::scan::{apply_file, index_files};
+use wf_core::index::{IndexEntry, IndexStore};
 use wf_core::sync::frontmatter::{FileKind, file_kind};
 use wf_core::sync::git_policy::is_local_meta;
 use wf_store::bases::BaseStore;
@@ -177,7 +178,8 @@ pub struct RescanReply {
     pub batches: u32,
 }
 
-/// The in-memory file index, built on first use and dropped when files change.
+/// The in-memory file index, built on first use. The app's own writes update it
+/// in place; external changes, a rescan or a pull drop it.
 #[derive(Clone, Default)]
 pub struct IndexSlot(Arc<Mutex<Option<IndexStore>>>);
 
@@ -187,8 +189,28 @@ impl IndexSlot {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
+    /// Brings a built index up to date with `paths` as they are now on disk
+    /// (0.9.6 perf R1). An index not yet built stays unbuilt; its first read sees
+    /// the change anyway.
+    pub fn refresh(&self, vault: &Vault, paths: &[&str]) {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(store) = slot.as_mut() else {
+            return;
+        };
+        for path in paths
+            .iter()
+            .filter(|path| indexable(path) && !is_local_meta(path))
+        {
+            let text = vault
+                .read_file_max(path, MAX_TEXT_BYTES)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok());
+            apply_file(store, path, text.as_deref());
+        }
+    }
+
     /// Runs `read` on the index, building it from `vault` first when needed.
-    fn with<T>(&self, vault: &Vault, read: impl FnOnce(&IndexStore) -> T) -> T {
+    pub fn with<T>(&self, vault: &Vault, read: impl FnOnce(&IndexStore) -> T) -> T {
         let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let store = slot.get_or_insert_with(|| build_index(vault));
         read(store)
@@ -301,7 +323,7 @@ pub async fn file_write(
             .map(FileWriteReply::from)
             .map_err(|e| e.to_string());
         let reply = settle_write(&watch, &path, reply)?;
-        index.invalidate();
+        index.refresh(vault, &[path.as_str()]);
         Ok(reply)
     })
     .await
@@ -363,11 +385,18 @@ pub async fn file_delete(
     let (watch, index) = (watch.inner().clone(), index.inner().clone());
     on_vault(state.inner(), move |vault| {
         watch.note_self_remove(&path);
+        let is_file = vault
+            .stat(&path)
+            .is_some_and(|entry| entry.kind == EntryKind::File);
         let trashed_to = vault
             .delete_to_trash(&path)
             .map_err(|e| e.to_string())
             .inspect_err(|_| watch.forget_self(&path))?;
-        index.invalidate();
+        if is_file {
+            index.refresh(vault, &[path.as_str()]);
+        } else {
+            index.invalidate();
+        }
         Ok(TrashReply { trashed_to })
     })
     .await
@@ -398,8 +427,9 @@ pub async fn file_rename(
         // The moved file is our write too. It is noted before the rename so the watcher cannot
         // report it as an external edit first. The conflict copy's name is only known after the
         // rename, so that one is noted right after it is made.
-        if let Ok(bytes) = vault.read_file(&from) {
-            watch.note_self_write(&to, &bytes);
+        let moved = vault.read_file(&from).ok();
+        if let Some(bytes) = &moved {
+            watch.note_self_write(&to, bytes);
         }
         let aside = vault
             .rename_checked(&from, &to)
@@ -413,7 +443,14 @@ pub async fn file_rename(
         {
             watch.note_self_write(copy, &bytes);
         }
-        index.invalidate();
+        // A folder moves every file under it; only a file is updated in place.
+        if moved.is_some() {
+            let mut paths = vec![from.as_str(), to.as_str()];
+            paths.extend(aside.as_deref());
+            index.refresh(vault, &paths);
+        } else {
+            index.invalidate();
+        }
         Ok(true)
     })
     .await

@@ -1,6 +1,8 @@
 //! Tests for `wf_core::index`: duplicates, conflict copies, renames, links, relations and read-only files.
 
-use wf_core::index::scan::{entry_from_file, index_files, relations_from_json, wiki_links};
+use wf_core::index::scan::{
+    apply_file, entry_from_file, index_files, relations_from_json, wiki_links,
+};
 use wf_core::index::{IndexStore, Relation};
 use wf_core::sync::frontmatter::FORMAT_VERSION;
 
@@ -165,4 +167,48 @@ fn wf4_entry_read_only() {
 
     assert!(entry.read_only);
     assert_eq!(entry.wf, Some(FORMAT_VERSION + 1));
+}
+
+/// Each step applied to a built index must leave it as a full rebuild of the
+/// files would (0.9.6 perf R1).
+#[test]
+fn apply_file_matches_a_rebuild() {
+    let a = note("n1", "A", "[[n2]]");
+    let b = note("n2", "B", "two");
+    let b2 = note("n1", "B again", "now a duplicate");
+    let rel = r#"[{"source_id":"n1","target_id":"n2","type":"cites"}]"#;
+    let mut store = index_files([("p/notes/a.md", a.as_str())]);
+
+    apply_file(&mut store, "p/notes/b.md", Some(b.as_str()));
+    assert_eq!(id_of(&store, "p/notes/b.md"), "n2");
+    assert_eq!(store.backlinks("n2").len(), 1);
+
+    apply_file(&mut store, "p/notes/b.md", Some(b2.as_str()));
+    assert!(store.get("n2").is_none(), "the old id is gone");
+    assert_eq!(store.duplicates().len(), 2);
+
+    apply_file(&mut store, "p/.weaveforge/relations.json", Some(rel));
+    assert_eq!(store.relations_of("n2").len(), 1);
+    apply_file(&mut store, "p/.weaveforge/relations.json", None);
+    assert!(store.relations_of("n2").is_empty());
+
+    apply_file(&mut store, "p/notes/b.md", None);
+    assert!(store.by_path("p/notes/b.md").is_none());
+    assert!(store.duplicates().is_empty());
+
+    apply_file(&mut store, "p/notes/missing.md", None);
+    apply_file(&mut store, "p/notes/c.md", Some("no frontmatter"));
+    let rebuilt = index_files([
+        ("p/notes/a.md", a.as_str()),
+        ("p/notes/c.md", "no frontmatter"),
+    ]);
+    assert_eq!(store.len(), rebuilt.len());
+    assert_eq!(
+        store.by_path("p/notes/a.md"),
+        rebuilt.by_path("p/notes/a.md")
+    );
+    assert_eq!(
+        store.by_path("p/notes/c.md"),
+        rebuilt.by_path("p/notes/c.md")
+    );
 }
