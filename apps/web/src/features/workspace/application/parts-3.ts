@@ -661,6 +661,15 @@ export function renamedFromPaths(diff: FolderDiff): Map<string, string> {
   return from;
 }
 
+/** Ids of the notes an apply took in: applied entries that kept an id, minus removed ones and the paths that moved. */
+export function takenNoteIds(diff: FolderDiff, moved: readonly string[]): string[] {
+  return diff.entries.flatMap((entry: ImportDiffEntry) =>
+    entry.entity.id && entry.action !== "removed" && entry.action !== "unchanged" && !moved.includes(entry.entity.path)
+      ? [entry.entity.id]
+      : [],
+  );
+}
+
 /** The part of a folder diff safe to take in without asking, the part a person must see, and why. */
 export function splitOutsideEdits(
   diff: FolderDiff,

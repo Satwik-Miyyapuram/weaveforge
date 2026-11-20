@@ -39,9 +39,9 @@ export function WorkspaceSetupView({
     <>
       <p id={BODY_ID} className="muted">
         Your notes, papers and drawings are saved as ordinary files in one folder you can open in any app.
-        Pick the folder.
+        Pick the folder now, or choose later and pick it in Settings, Workspace folder.
       </p>
-      {defaultFolder ? <p className="muted jump-to-meta">Skip uses {defaultFolder}</p> : null}
+      {defaultFolder ? <p className="muted jump-to-meta">Choose later uses {defaultFolder}</p> : null}
       <p role="status" aria-live="polite" className="muted">
         {notice ?? (busy ? "Choosing…" : "")}
       </p>
@@ -55,7 +55,7 @@ export function WorkspaceSetupView({
           <>
             {defaultFolder ? (
               <Button disabled={busy} onClick={onSkip}>
-                Skip
+                Choose later
               </Button>
             ) : null}
             <Button

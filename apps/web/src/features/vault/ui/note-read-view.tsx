@@ -32,6 +32,7 @@ export function NoteReadView({
   paperId = null,
   onSave,
   onClickCapture,
+  onAuxClickCapture,
   notes = [],
   papers = [],
   sections = [],
@@ -48,6 +49,8 @@ export function NoteReadView({
   onSave?: (body: string) => Promise<void>;
   /** A host's own link handling, ahead of the renderer's. */
   onClickCapture?: (event: React.MouseEvent<HTMLDivElement>) => void;
+  /** The same, for a middle-click. */
+  onAuxClickCapture?: (event: React.MouseEvent<HTMLDivElement>) => void;
   notes?: WikilinkEntry[];
   papers?: WikilinkEntry[];
   sections?: WikilinkEntry[];
@@ -60,7 +63,7 @@ export function NoteReadView({
     );
   }
   return (
-    <div className="document-read" onClickCapture={onClickCapture}>
+    <div className="document-read" onClickCapture={onClickCapture} onAuxClickCapture={onAuxClickCapture}>
       <ImageSizeControl body={body} onSave={onSave}>
         <VaultMarkdown
           body={body}

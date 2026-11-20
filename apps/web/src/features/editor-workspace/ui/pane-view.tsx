@@ -29,6 +29,16 @@ import { CloseButton } from "@/components/button";
 import { DocumentPresence } from "@/features/collab";
 import { groupLabel, groupMenuItems, TabGroupChip } from "./tab-group-chip";
 
+/** Tab menu items that act on the document, not the layout (N22). */
+export type TabExtraAction = "copy-link" | "copy-path" | "reveal" | "reopen-closed";
+
+const TAB_EXTRA_LABELS: Record<TabExtraAction, string> = {
+  "copy-link": "Copy link",
+  "copy-path": "Copy path",
+  reveal: "Reveal in explorer",
+  "reopen-closed": "Reopen closed tab",
+};
+
 export interface PaneActions {
   onActivate: (paneId: string, index: number) => void;
   onClose: (paneId: string, index: number) => void;
@@ -44,6 +54,8 @@ export interface PaneActions {
   onTogglePreview: () => void;
   /** A tab's right-click item. */
   onTabMenu?: (paneId: string, index: number, command: TabMenuCommand) => void;
+  /** A tab's right-click item the screen handles itself: copy, reveal, reopen. */
+  onTabExtra?: (tab: TabRef, action: TabExtraAction) => void;
 }
 
 /** A tab's right-click menu, in VS Code's order. */
@@ -52,6 +64,7 @@ export function tabMenuItems(
   count: number,
   run: (command: TabMenuCommand) => void,
   leaf?: PaneLeaf,
+  extra?: (action: TabExtraAction) => void,
 ): MenuItem[] {
   const groups = leaf ? groupMenuItems(leaf, index, run) : [];
   return [
@@ -67,6 +80,16 @@ export function tabMenuItems(
     { id: "split-right", label: "Split right", onSelect: () => run("split-right") },
     { id: "split-down", label: "Split down", onSelect: () => run("split-down") },
     ...groups,
+    ...(extra
+      ? [
+          { id: "sep-extra", label: "", kind: "separator" as const },
+          ...(Object.keys(TAB_EXTRA_LABELS) as TabExtraAction[]).map((action): MenuItem => ({
+            id: action,
+            label: TAB_EXTRA_LABELS[action],
+            onSelect: () => extra(action),
+          })),
+        ]
+      : []),
   ];
 }
 
@@ -185,6 +208,7 @@ function PaneLeafView({
   onDropTab,
   onSetMode,
   onTabMenu,
+  onTabExtra,
   focus,
   slot,
 }: TreeProps & { leaf: PaneLeaf }) {
@@ -246,7 +270,13 @@ function PaneLeafView({
                   if (!onTabMenu) return;
                   openContextMenu(
                     event,
-                    tabMenuItems(index, leaf.tabs.length, (command) => onTabMenu(leaf.id, index, command), leaf),
+                    tabMenuItems(
+                      index,
+                      leaf.tabs.length,
+                      (command) => onTabMenu(leaf.id, index, command),
+                      leaf,
+                      onTabExtra ? (action) => onTabExtra(tab, action) : undefined,
+                    ),
                   );
                 }}
               >

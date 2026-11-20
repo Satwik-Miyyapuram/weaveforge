@@ -318,13 +318,14 @@ pub const ACTIONS: &[Action] = &[
         "Ctrl+Shift+9",
         Format::List(ListKind::Task),
     ),
-    Action {
-        id: "quote",
-        label: "Quote",
-        key: None,
-        accelerator: None,
-        format: Format::List(ListKind::Quote),
-    },
+    // Docs has no quote key; Mod-Shift-. sits next to superscript's Mod-. and is free here.
+    bound(
+        "quote",
+        "Quote",
+        "Mod-Shift-.",
+        "Ctrl+Shift+.",
+        Format::List(ListKind::Quote),
+    ),
 ];
 
 /// The format behind an action id, or `None` for an unknown id.
@@ -1019,5 +1020,12 @@ mod tests {
         }
         let unique: BTreeSet<&str> = keys.iter().copied().collect();
         assert_eq!(unique.len(), keys.len(), "no key bound twice");
+    }
+
+    #[test]
+    fn quote_has_a_key_next_to_superscript() {
+        let quote = ACTIONS.iter().find(|action| action.id == "quote").unwrap();
+        assert_eq!(quote.key, Some("Mod-Shift-."));
+        assert_eq!(quote.accelerator, Some("Ctrl+Shift+."));
     }
 }

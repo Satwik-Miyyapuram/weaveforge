@@ -44,6 +44,7 @@ import {
   renamedFromPaths,
   renamedPaths,
   splitOutsideEdits,
+  takenNoteIds,
   writeMirrorManifest,
 } from "./parts-3";
 import { activeProject, activeProjectOrNull, isNoActiveProject, watchForLoss } from "./parts";
@@ -504,7 +505,7 @@ let external = new Set<string>();
 /** Why each listed path waits for review. */
 let externalReasons: HeldReasons = {};
 const externalListeners = new Set<(paths: string[]) => void>();
-const takenInListeners = new Set<(count: number) => void>();
+const takenInListeners = new Set<(count: number, paths: readonly string[], ids: readonly string[]) => void>();
 /** Wait after the last outside edit before taking edits in, so a burst of saves is read once. */
 export const AUTO_APPLY_DEBOUNCE_MS = 800;
 /** Longest a waiting edit is put off by later ones, so a folder that never goes quiet is still read. */
@@ -579,8 +580,11 @@ export function externalChangeReason(path: string): HeldReason | undefined {
   return externalReasons[path];
 }
 
-/** Hear how many outside edits an auto-apply took in, each time it took some. */
-export function onOutsideEditsTakenIn(listener: (count: number) => void): () => void {
+/**
+ * Hear how many outside edits an auto-apply took in, and which paths, each time it took some.
+ * `ids` are the notes taken in, for a toast that opens the one note.
+ */
+export function onOutsideEditsTakenIn(listener: (count: number, paths: readonly string[], ids: readonly string[]) => void): () => void {
   takenInListeners.add(listener);
   return () => takenInListeners.delete(listener);
 }
@@ -588,6 +592,14 @@ export function onOutsideEditsTakenIn(listener: (count: number) => void): () => 
 function announceExternal(): void {
   // A listener's problem is its own; the folder still changed.
   notifyEach(externalListeners, "external-changes", externalChanges());
+}
+
+/** Every path a diff would change: folder files and JSON data files alike. */
+function diffPaths(diff: FolderDiff): string[] {
+  return [
+    ...diff.entries.map((entry) => entry.entity.path),
+    ...(diff.json?.entries ?? []).map((entry) => entry.path),
+  ];
 }
 
 /**
@@ -618,6 +630,9 @@ function scheduleAutoApply(): void {
       const only = autoApplyPaths;
       autoApplyPaths = new Set();
       if (only.size === 0) return;
+      // The paths the apply actually took in; a path that moved is left out, as it is from the count.
+      let takenPaths: string[] = [];
+      let takenIds: string[] = [];
       try {
         const { applied } = await applyOutsideEdits({
           preview: () => previewFolderImport(only),
@@ -630,6 +645,8 @@ function scheduleAutoApply(): void {
         renamed: renamedPaths(diff),
         renamedFrom: renamedFromPaths(diff),
       });
+            takenPaths = diffPaths(diff).filter((path) => !result.moved.includes(path));
+            takenIds = takenNoteIds(diff, result.moved);
             // A note written in the app since the preview was left alone; the next look sees both sides moved.
             if (result.moved.length > 0) {
               for (const path of result.moved) autoApplyPaths.add(path);
@@ -641,7 +658,7 @@ function scheduleAutoApply(): void {
             if (activeFs === fs) settleExternalChanges(held, only);
           },
         });
-        if (applied > 0 && activeFs === fs) notifyEach(takenInListeners, "outside-edits-taken-in", applied);
+        if (applied > 0 && activeFs === fs) notifyEach(takenInListeners, "outside-edits-taken-in", applied, takenPaths, takenIds);
       } catch (error) {
         // The list keeps the paths, so the reader can still review them by hand.
         logToApp({ level: "warn", source: "workspace-sync", message: "outside edits not taken in", detail: formatError(error) });

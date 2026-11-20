@@ -3,15 +3,21 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/button";
 import { readStored, writeStored } from "@/lib/safe-storage";
+import { usePersistedState } from "@/lib/hooks/parts";
 import {
   folderRemoteSync,
   githubConnectAvailable,
   onGithubReauth,
 } from "@/features/workspace/application/parts-2";
+import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { GithubConnect } from "./github-connect";
+import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
+import { SKIP_COPY } from "../application/github-onboarding-copy";
 
 /** Set once the card is answered: "skipped" or "connected". */
 export const GITHUB_ONBOARDING_KEY = "weaveforge.githubOnboarding";
+/** When "Later" was pressed on the reauth card; the card stays away until then. */
+const SNOOZE_KEY = `${GITHUB_ONBOARDING_KEY}.snoozeUntil`;
 
 /**
  * GitHub sync is on by default: once a workspace folder is chosen and has no
@@ -25,6 +31,7 @@ export function GithubOnboarding() {
   const [show, setShow] = useState(false);
   const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState(false);
+  const [snoozedUntil, setSnoozedUntil] = usePersistedState<number>(SNOOZE_KEY, 0);
 
   useEffect(() => {
     if (!githubConnectAvailable()) return;
@@ -34,25 +41,33 @@ export function GithubOnboarding() {
       setDone(false);
       setShow(true);
     };
-    const answered = readStored(GITHUB_ONBOARDING_KEY);
-    // Rejects when no folder is chosen yet: nothing to sync, so no card.
-    void folderRemoteSync("settings")
-      .then((reply) => {
-        if (!live) return;
-        if (reply.needsReconnect) ask();
-        else if (!answered && !reply.url) setShow(true);
-      })
-      .catch(() => undefined);
+    // Run at start and again each time a workspace folder connects, so a
+    // folder chosen after mount is checked for a remote too.
+    const check = () => {
+      const answered = readStored(GITHUB_ONBOARDING_KEY);
+      // Rejects when no folder is chosen yet: nothing to sync, so no card.
+      void folderRemoteSync("settings")
+        .then((reply) => {
+          if (!live) return;
+          if (reply.needsReconnect) ask();
+          else if (!answered && !reply.url) setShow(true);
+        })
+        .catch(() => undefined);
+    };
+    check();
+    const offConnected = onFolderConnected(check);
     const stop = onGithubReauth(() => {
       if (live) ask();
     });
     return () => {
       live = false;
+      offConnected();
       stop();
     };
   }, []);
 
   if (!show) return null;
+  if (reauth && isSnoozed(Date.now(), snoozedUntil)) return null;
 
   const close = (answer: "skipped" | "connected") => {
     writeStored(GITHUB_ONBOARDING_KEY, answer);
@@ -67,7 +82,14 @@ export function GithubOnboarding() {
           needsReconnect
           onConnected={() => setDone(true)}
           extra={
-            <Button variant="ghost" title="Ask again on the next sync" onClick={() => setShow(false)}>
+            <Button
+              variant="ghost"
+              title="Ask again in 24 hours"
+              onClick={() => {
+                setSnoozedUntil(snoozeUntil(Date.now()));
+                setShow(false);
+              }}
+            >
               Later
             </Button>
           }
@@ -106,6 +128,9 @@ export function GithubOnboarding() {
           </Button>
         }
       />
+      <p className="release-notice-body">
+        {SKIP_COPY}
+      </p>
       {done && (
         <Button variant="secondary" onClick={() => close("connected")}>
           Done

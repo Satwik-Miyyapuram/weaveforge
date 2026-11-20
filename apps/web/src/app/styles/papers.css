@@ -67,6 +67,10 @@
   padding-left: 16px;
 }
 
+.papers-col-pick {
+  /* P24: checkbox only; right-click a picked row for the bulk menu. */
+  width: 1.5rem;
+}
 .papers-col-title {
   /* Wide enough that titles read; table scrolls horizontally on narrow viewports. */
   min-width: 16rem;

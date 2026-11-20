@@ -1,7 +1,8 @@
 /**
  * The banner over the page: it appears for a ready release, installs only when
- * the button is pressed, "Later" hides that release, a failure is an alert with
- * a retry, and nothing renders without the shell's one-click API.
+ * the button is pressed, "Later" hides that release, a failure the user started
+ * is a status line with a retry and a dismiss, a background failure is quiet,
+ * and nothing renders without the shell's one-click API.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -39,7 +40,7 @@ function stubWindow(initial: DesktopAppUpdate, actions: {
 }
 
 const status = (patch: Partial<DesktopAppUpdate>): DesktopAppUpdate => ({
-  phase: "idle", current: "0.9.1", version: null, percent: null, error: null, ...patch,
+  phase: "idle", current: "0.9.1", version: null, percent: null, error: null, notes: null, ...patch,
 });
 
 const textOf = (node: ReactTestInstance): string =>
@@ -89,21 +90,22 @@ test("Later hides the notice for that release", async () => {
   await act(async () => tree.unmount());
 });
 
-test("a failed install is an alert with a retry that installs again", async () => {
+test("a failed install the user pressed is a status line with a retry that installs again", async () => {
   const failed = status({ phase: "failed", version: "0.9.2", error: "The update did not install. Try again." });
-  const { calls } = stubWindow(failed, { install: () => Promise.resolve(failed) });
+  const { calls } = stubWindow(status({ phase: "available", version: "0.9.2" }), { install: () => Promise.resolve(failed) });
   const tree = await mount();
+  await act(async () => buttonLabelled(tree, "Update now").props.onClick());
   const banner = findBanner(tree)[0];
   assert.ok(banner, "the failed install shows a banner");
-  assert.equal(banner.props.role, "alert");
+  assert.equal(banner.props.role, "status");
   assert.match(textOf(banner), /did not install/);
   assert.match(textOf(banner), /The update did not install\. Try again\./);
   await act(async () => buttonLabelled(tree, "Try again").props.onClick());
-  assert.equal(calls.install, 1);
+  assert.equal(calls.install, 2);
   await act(async () => tree.unmount());
 });
 
-test("an unreachable shell is a retryable failure, never a stalled checking state", async () => {
+test("a background failure stays quiet until the user starts a check, and an unreachable shell can be dismissed", async () => {
   g.window = {
     weaveforge: {
       fetchTitle: () => Promise.resolve({}),
@@ -114,11 +116,20 @@ test("an unreachable shell is a retryable failure, never a stalled checking stat
     },
   };
   const tree = await mount();
-  const banner = findBanner(tree)[0];
-  assert.ok(banner, "an unreachable shell shows a banner");
-  assert.equal(banner.props.role, "alert");
-  assert.match(textOf(banner), /Could not reach the updater\. Try again\./);
+  assert.equal(findBanner(tree).length, 0, "a background failure is not shown");
   await act(async () => tree.unmount());
+
+  stubWindow(status({ phase: "available", version: "0.9.2" }), {
+    install: () => Promise.reject(new Error("ipc down")),
+  });
+  const again = await mount();
+  await act(async () => buttonLabelled(again, "Update now").props.onClick());
+  const banner = findBanner(again)[0];
+  assert.ok(banner, "the user's failed install shows a banner");
+  assert.match(textOf(banner), /Could not reach the updater\. Try again\./);
+  await act(async () => buttonLabelled(again, "Dismiss").props.onClick());
+  assert.equal(findBanner(again).length, 0);
+  await act(async () => again.unmount());
 });
 
 test("an up-to-date shell shows nothing in the banner", async () => {

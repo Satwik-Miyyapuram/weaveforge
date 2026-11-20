@@ -1,13 +1,15 @@
 "use client";
 
 import { Button } from "@/components/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormError } from "@/components/form-error";
+import { unsavedUpdateText } from "@/lib/unsaved-work";
 import { appUpdateView } from "../application/app-update-view";
 import { useAppUpdate } from "./use-app-update";
 
 /** The Settings block for the one-click update: the version, a check, and the same install button. */
 export function AppUpdateSettings({ version }: { version: string }) {
-  const { status, check, install } = useAppUpdate();
+  const { status, check, install, unsaved, confirmInstall, cancelInstall } = useAppUpdate();
   const view = status ? appUpdateView(status) : null;
 
   return (
@@ -35,6 +37,16 @@ export function AppUpdateSettings({ version }: { version: string }) {
         <Button variant="primary" onClick={install}>
           {view.installLabel}
         </Button>
+      ) : null}
+      {unsaved ? (
+        <ConfirmDialog
+          title="Update with unsaved changes?"
+          body={unsavedUpdateText(unsaved)}
+          confirmLabel="Update anyway"
+          danger
+          onConfirm={confirmInstall}
+          onClose={cancelInstall}
+        />
       ) : null}
     </div>
   );

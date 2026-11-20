@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { desktop, type DesktopAppUpdate } from "@/lib/desktop/desktop-bridge";
+import { settleUnsavedWork } from "@/lib/unsaved-work";
 
 const UNREACHABLE = "Could not reach the updater. Try again.";
 
@@ -13,6 +14,7 @@ function failedStatus(error: string, prev?: DesktopAppUpdate | null): DesktopApp
     version: prev?.version ?? null,
     percent: null,
     error,
+    notes: prev?.notes ?? null,
   };
 }
 
@@ -24,10 +26,18 @@ function failedStatus(error: string, prev?: DesktopAppUpdate | null): DesktopApp
  */
 export function useAppUpdate(): {
   status: DesktopAppUpdate | null;
+  /** A check or install was asked for this session, by the user. */
+  userStarted: boolean;
   check: () => void;
-  install: () => void;
+  /** Waits for unsaved work first; if some is left, sets `unsaved` instead of installing. */
+  install: () => Promise<void>;
+  /** Changes still unsaved when an install was asked for; null when not asking. */
+  unsaved: number | null;
+  confirmInstall: () => void;
+  cancelInstall: () => void;
 } {
   const [status, setStatus] = useState<DesktopAppUpdate | null>(null);
+  const [userStarted, setUserStarted] = useState(false);
 
   useEffect(() => {
     const bridge = desktop();
@@ -52,6 +62,7 @@ export function useAppUpdate(): {
   }, []);
 
   const run = useCallback((action: "appUpdateCheck" | "appUpdateInstall") => {
+    setUserStarted(true);
     const bridge = desktop();
     const call = bridge?.[action];
     if (!bridge || !call) return;
@@ -64,9 +75,25 @@ export function useAppUpdate(): {
       });
   }, []);
 
+  // The install restarts the app, so saves still in flight get a few seconds
+  // to land first; if some never do, the user is asked (S13).
+  const [unsaved, setUnsaved] = useState<number | null>(null);
+  const install = useCallback(async () => {
+    const left = await settleUnsavedWork();
+    if (left > 0) setUnsaved(left);
+    else run("appUpdateInstall");
+  }, [run]);
+
   return {
     status,
+    userStarted,
     check: useCallback(() => run("appUpdateCheck"), [run]),
-    install: useCallback(() => run("appUpdateInstall"), [run]),
+    install,
+    unsaved,
+    confirmInstall: useCallback(() => {
+      setUnsaved(null);
+      run("appUpdateInstall");
+    }, [run]),
+    cancelInstall: useCallback(() => setUnsaved(null), []),
   };
 }

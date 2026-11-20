@@ -55,7 +55,7 @@ test("a bare mark offers Comment, which opens the input in place and saves trimm
   const tree = mount("", "highlight", (c) => saved.push(c));
   assert.deepEqual(labels(tree).slice(-1), ["Comment"]);
   act(() => tree.root.find((n) => n.type === "button" && text(n) === "Comment").props.onClick());
-  const input = tree.root.find((n) => n.type === "input");
+  const input = tree.root.find((n) => n.type === "textarea");
   assert.equal(input.props.placeholder, "Add a comment…");
   act(() => input.props.onChange({ target: { value: "  why  " } }));
   act(() => tree.root.find((n) => n.type === "button" && text(n) === "Save").props.onClick());

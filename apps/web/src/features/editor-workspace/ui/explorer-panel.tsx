@@ -29,6 +29,16 @@ import {
   writeSections,
   type ExplorerSection,
 } from "../application/parts";
+import { rowMenuIds, type RowMenuId } from "../application/explorer-row-menu";
+import { linksHereLabel } from "../application/relink";
+import {
+  explorerEmptyAction,
+  nextTypeAheadBuffer,
+  typeAheadTarget,
+} from "../application/explorer-panel-state";
+import { openContextMenu } from "@/components/context-menu-store";
+import type { MenuItem } from "@/components/menu";
+import { showToast } from "@/lib/toast";
 import { EXPLORER_ROW_METRICS, EXPLORER_ROW_PX } from "./explorer-window-constants";
 import { findRow, useExplorerWindow } from "./use-explorer-window";
 import { useExplorerExpansion } from "./use-explorer-expansion";
@@ -40,7 +50,7 @@ import {
   InlineTitle,
   RefreshGlyph,
 } from "./explorer-glyphs";
-import { isMacPlatform } from "@/lib/parts";
+import { copyText, isMacPlatform } from "@/lib/parts";
 import { FoldButton } from "@/components/controls";
 import { Button, CloseButton, IconButton } from "@/components/button";
 
@@ -93,10 +103,14 @@ export function ExplorerPanel({
   onCreate,
   onRename,
   onMove,
+  onOpenSplit,
+  onDuplicate,
+  onDelete,
   onHide,
   onRefresh,
   gitStatus,
   listNames,
+  linksHere,
 }: {
   sections: readonly ExplorerSection[];
   /** The document currently focused in a pane, highlighted here. */
@@ -125,6 +139,12 @@ export function ExplorerPanel({
   onRename?: (node: WorkspaceTreeNode, title: string) => Promise<void>;
   /** A row dropped on another: `parentId` is `null` for a drop on the root. */
   onMove?: (node: WorkspaceTreeNode, parentId: string | null) => Promise<void>;
+  /** Opens a document beside the focused pane. */
+  onOpenSplit?: (node: WorkspaceTreeNode) => void;
+  /** Copies a note, opened beside. */
+  onDuplicate?: (node: WorkspaceTreeNode) => void;
+  /** Deletes a note, with an Undo toast. */
+  onDelete?: (node: WorkspaceTreeNode) => void;
   /** Puts the panel away; `⌘B` brings it back. */
   onHide?: () => void;
   onRefresh?: () => void;
@@ -132,6 +152,8 @@ export function ExplorerPanel({
   gitStatus?: ReadonlyMap<string, string>;
   /** Which lists a document belongs to, for the "N lists" hint. */
   listNames?: ReadonlyMap<string, string[]>;
+  /** How many notes link to a row, said beside its rename box. */
+  linksHere?: (node: WorkspaceTreeNode) => number;
 }) {
   const { expanded, setExpanded, openSections, setOpenSections } = useExplorerExpansion(sections);
   const [query, setQuery] = useState("");
@@ -143,6 +165,8 @@ export function ExplorerPanel({
   const [problem, setProblem] = useState<{ key: string; message: string } | null>(null);
   /** The row a drag is over and may drop on. */
   const [dropKey, setDropKey] = useState<string | null>(null);
+  /** The letters typed on a focused row, and when the last one came. */
+  const typeAhead = useRef({ buffer: "", at: 0 });
   // The filter narrows every section at once and opens whatever it matched.
   const filtered = useMemo(() => {
     const forced = new Set<string>();
@@ -397,10 +421,135 @@ export function ExplorerPanel({
       activate(node);
       return;
     }
+    if (
+      event.key === "Delete" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      event.target === event.currentTarget &&
+      canDelete(node)
+    ) {
+      event.preventDefault();
+      onDelete?.(node);
+      return;
+    }
+    // Type-ahead: letters jump to the next row whose name starts with them.
+    // Only keys aimed at the row itself, never at a rename box inside it.
+    if (
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      event.target === event.currentTarget
+    ) {
+      const now = Date.now();
+      typeAhead.current = {
+        buffer: nextTypeAheadBuffer(typeAhead.current.buffer, typeAhead.current.at, now, event.key.toLowerCase()),
+        at: now,
+      };
+      const index = typeAheadTarget(
+        flat.map((item) => item.node.label),
+        row.index,
+        typeAhead.current.buffer,
+      );
+      if (index !== null) {
+        event.preventDefault();
+        focusRow(flat[index]!.node.key);
+      }
+      return;
+    }
     if (event.key === "F2" && canRename(node)) {
       event.preventDefault();
       setProblem(null);
       setRenaming(node.key);
+    }
+  };
+
+  /** A vault note or ink page; a paper is vault-owned too but is not a page the vault page store removes or copies. */
+  const isVaultNote = (node: WorkspaceTreeNode) => node.kind === "vault_page" || node.kind === "ink_page";
+
+  /** A note with nothing under it that the vault owns: what the menu and the Delete key may delete. */
+  const canDelete = (node: WorkspaceTreeNode) =>
+    Boolean(onDelete) && Boolean(node.id) && isVaultNote(node) && node.children.length === 0 && canRename(node);
+
+  /** The right-click menu of a row: the same actions its hover buttons and F2 start. */
+  const rowMenu = (row: PaintedRow) => {
+    const { node } = row;
+    const labels: Record<RowMenuId, string> = {
+      open: "Open",
+      "open-split": "Open to the side",
+      rename: "Rename",
+      "new-note-here": "New note here",
+      duplicate: "Duplicate",
+      "move-to-top": "Move to top level",
+      "copy-link": "Copy link",
+      "copy-path": "Copy path",
+      delete: "Delete",
+    };
+    // The parent is the nearest row above with a smaller indent, as ArrowLeft climbs.
+    let parent: PaintedRow | undefined;
+    for (let i = row.index - 1; i >= 0; i--) {
+      if (flat[i]!.depth < row.depth) {
+        parent = flat[i];
+        break;
+      }
+    }
+    const ids = rowMenuIds({
+      document: isDocumentKind(node.kind) && !node.folder && Boolean(node.id),
+      renamable: Boolean(onRename) && canRename(node),
+      canCreateNote: Boolean(onDraft) && creatableUnder(node).includes("note"),
+      splittable: Boolean(onOpenSplit),
+      duplicable: Boolean(onDuplicate) && isVaultNote(node),
+      nested:
+        Boolean(onMove) &&
+        canRename(node) &&
+        parent !== undefined &&
+        Boolean(parent.node.id) &&
+        isDocumentKind(parent.node.kind),
+      deletable: canDelete(node),
+    });
+    const run = (id: RowMenuId) => {
+      if (id === "open") activate(node);
+      if (id === "open-split") onOpenSplit?.(node);
+      if (id === "duplicate") onDuplicate?.(node);
+      if (id === "delete") onDelete?.(node);
+      if (id === "move-to-top") void onMove?.(node, null).catch((e: unknown) => showToast(errorMessage(e)));
+      if (id === "rename") {
+        setProblem(null);
+        setRenaming(node.key);
+      }
+      if (id === "new-note-here") startDraft("note", node);
+      if (id === "copy-link") {
+        void copyText(`[[${node.label}]]`).then((ok) => showToast(ok ? "Link copied" : "Could not copy the link"));
+      }
+      if (id === "copy-path") {
+        void copyText(node.path).then((ok) => showToast(ok ? "Path copied" : "Could not copy the path"));
+      }
+    };
+    return ids.flatMap((id): MenuItem[] =>
+      id === "delete"
+        ? [
+            { id: "sep-delete", label: "", kind: "separator" as const },
+            { id, label: labels[id], onSelect: () => run(id) },
+          ]
+        : [{ id, label: labels[id], onSelect: () => run(id) }],
+    );
+  };
+
+  let visibleRows = 0;
+  for (const rows of filtered.byId.values()) visibleRows += rows.length;
+  const emptyAction = explorerEmptyAction(query, visibleRows);
+  /** New note from the empty tree, or a note named after the filter. */
+  const runEmptyAction = async () => {
+    if (!emptyAction) return;
+    if (emptyAction.kind === "new-note") {
+      startDraft("note");
+      return;
+    }
+    try {
+      await onCreate?.({ kind: "note", ...creationTarget("note", activeDoc, folderIds) }, emptyAction.title);
+    } catch (error) {
+      showToast(errorMessage(error));
     }
   };
 
@@ -562,6 +711,11 @@ export function ExplorerPanel({
                             activate(node);
                           }}
                           onKeyDown={(event) => painted && onKeyDown(event, painted)}
+                          onContextMenu={(event) => {
+                            if (renaming === node.key) return;
+                            setFocusKey(node.key);
+                            if (painted) openContextMenu(event, rowMenu(painted));
+                          }}
                           draggable={draggable}
                           onDragStart={(event) => {
                             event.dataTransfer.setData(EXPLORER_DRAG_TYPE, node.key);
@@ -612,16 +766,22 @@ export function ExplorerPanel({
                             )}
                           </span>
                           {renaming === node.key ? (
-                            <InlineTitle
-                              className="explorer-label"
-                              initial={node.label}
-                              placeholder="Title"
-                              onSubmit={(title) => submitRename(node, title)}
-                              onCancel={() => {
-                                setRenaming(null);
-                                setProblem(null);
-                              }}
-                            />
+                            <>
+                              <InlineTitle
+                                className="explorer-label"
+                                initial={node.label}
+                                placeholder="Title"
+                                onSubmit={(title) => submitRename(node, title)}
+                                onCancel={() => {
+                                  setRenaming(null);
+                                  setProblem(null);
+                                }}
+                              />
+                              {(() => {
+                                const hint = linksHereLabel(linksHere?.(node) ?? 0);
+                                return hint ? <span className="explorer-links-here">{hint}</span> : null;
+                              })()}
+                            </>
                           ) : (
                             <span className="explorer-label" title={node.label}>{node.label}</span>
                           )}
@@ -747,6 +907,11 @@ export function ExplorerPanel({
             );
           })}
         </ul>
+        {emptyAction && onDraft && (emptyAction.kind === "new-note" || onCreate) ? (
+          <Button variant="ghost" size="sm" onClick={() => void runEmptyAction()}>
+            {emptyAction.kind === "new-note" ? "New note" : `Create '${emptyAction.title}'`}
+          </Button>
+        ) : null}
       </div>
     </nav>
   );

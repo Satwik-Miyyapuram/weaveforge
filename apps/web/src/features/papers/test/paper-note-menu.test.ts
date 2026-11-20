@@ -13,6 +13,7 @@ function menu(over: Partial<PaperNoteMenu> = {}): PaperNoteMenu & { ran: string[
     hasReader: true,
     watching: false,
     canWatch: true,
+    editing: true,
     status: "to_read",
     statuses: ["to_read", "reading", "read"],
     statusLabel: (s: string) => s.toUpperCase(),
@@ -25,6 +26,8 @@ function menu(over: Partial<PaperNoteMenu> = {}): PaperNoteMenu & { ran: string[
     setStatus: (s: string) => ran.push(`status:${s}`),
     toggleWatch: () => ran.push("watch"),
     editIdentifiers: () => ran.push("ids"),
+    refreshDetails: () => ran.push("refresh-details"),
+    addHighlights: () => ran.push("add-highlights"),
     remove: () => ran.push("delete"),
     ...over,
   };
@@ -34,7 +37,7 @@ const ids = (items: readonly MenuItem[]) => items.filter((i) => i.kind !== "sepa
 
 test("an owner sees every action, delete last", () => {
   assert.deepEqual(ids(paperNoteMenuItems(menu())), [
-    "open-editor", "open-reader", "cite", "copy-reference", "copy-bibtex", "copy-title", "status", "watch", "ids", "delete",
+    "open-editor", "open-reader", "cite", "copy-reference", "copy-bibtex", "copy-title", "status", "watch", "ids", "refresh-details", "add-highlights", "delete",
   ]);
 });
 
@@ -64,4 +67,15 @@ test("watch names the next state, and needs an identifier", () => {
 test("while busy, changes are disabled", () => {
   const items = paperNoteMenuItems(menu({ busy: true }));
   for (const id of ["status", "delete"]) assert.equal(items.find((i: MenuItem) => i.id === id)!.disabled, true, id);
+});
+
+test("the note's details and highlights items show only while the note is open in Edit", () => {
+  const shown = ids(paperNoteMenuItems(menu({ editing: false })));
+  assert.ok(!shown.includes("refresh-details"));
+  assert.ok(!shown.includes("add-highlights"));
+  const m = menu();
+  const items = paperNoteMenuItems(m);
+  items.find((i: MenuItem) => i.id === "refresh-details")!.onSelect?.();
+  items.find((i: MenuItem) => i.id === "add-highlights")!.onSelect?.();
+  assert.deepEqual(m.ran, ["refresh-details", "add-highlights"]);
 });

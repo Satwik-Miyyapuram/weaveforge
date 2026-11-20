@@ -1,11 +1,14 @@
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import type { PasteSettings } from "@weaveforge/wasm";
 
 import type { MenuItem } from "@/components/menu";
 import { openContextMenu } from "@/components/context-menu-store";
 import { setSpellcheck, spellcheckOn } from "./spellcheck";
 import { actionsIn, applyMarkdownAction, type FormatAction } from "./markdown-format-commands";
-import { pastePlainText, pasteWithFormatting } from "./markdown-paste-cleanup";
+import { cleanupCommands, pastePlainText, pasteWithFormatting } from "./markdown-paste-cleanup";
+import { keyLabel } from "./markdown-key-label";
+import { linkAt } from "./markdown-link-at";
 
 /** Action ids per menu group. The labels and keys come from the Rust core. */
 const INLINE_IDS = ["bold", "italic", "underline", "strike", "code", "sup", "sub", "link", "clear"];
@@ -25,15 +28,37 @@ export interface EditorMenuContext {
   selectAll: () => void;
   spellcheck: boolean;
   toggleSpellcheck: () => void;
+  /** Prints Mac modifier symbols instead of Ctrl/Alt/Shift. Absent means not a Mac. */
+  isMac?: boolean;
+  /** The link under the caret, if any. "Copy link" is offered only when there is one. */
+  link?: string | null;
+  copyLink?: () => void;
+  /** The "Clean up text" submenu: the cleanup list, and the runner for one of them by id. */
+  cleanups?: readonly { id: string; label: string }[];
+  cleanup?: (id: string) => void;
 }
 
 const SEP = (id: string): MenuItem => ({ id, label: "", kind: "separator" });
+
+/** "Clean up text" submenu, shown with a selection. Empty when the editor has no cleanup list. */
+function cleanupItems(ctx: EditorMenuContext): MenuItem[] {
+  if (!ctx.cleanups || !ctx.cleanup) return [];
+  const run = ctx.cleanup;
+  const submenu: MenuItem[] = ctx.cleanups.map((c) => ({ id: c.id, label: c.label, disabled: ctx.readOnly, onSelect: () => run(c.id) }));
+  return [{ id: "clean-up", label: "Clean up text", disabled: ctx.readOnly, submenu }];
+}
+
+/** "Copy link" for the link under the caret; nothing when the caret is on no link. */
+function copyLinkItems(ctx: EditorMenuContext): MenuItem[] {
+  if (!ctx.link || !ctx.copyLink) return [];
+  return [{ id: "copy-link", label: "Copy link", onSelect: ctx.copyLink }];
+}
 
 function asItem(action: FormatAction, ctx: EditorMenuContext): MenuItem {
   return {
     id: action.id,
     label: action.label,
-    accelerator: action.accelerator ?? undefined,
+    accelerator: action.accelerator ? keyLabel(action.accelerator, ctx.isMac === true) : undefined,
     disabled: ctx.readOnly,
     onSelect: () => ctx.apply(action),
   };
@@ -69,23 +94,26 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
   ];
   if (ctx.hasSelection) {
     return [
-      { id: "cut", label: "Cut", accelerator: "Ctrl+X", disabled: ro, onSelect: ctx.cut },
-      { id: "copy", label: "Copy", accelerator: "Ctrl+C", onSelect: ctx.copy },
-      { id: "paste", label: "Paste", accelerator: "Ctrl+V", disabled: ro, onSelect: ctx.paste },
-      { id: "paste-formatted", label: "Paste with formatting", accelerator: "Ctrl+Shift+V", disabled: ro, onSelect: ctx.pasteFormatted },
-      { id: "paste-plain", label: "Paste as plain text", accelerator: "Ctrl+Alt+Shift+V", disabled: ro, onSelect: ctx.pastePlain },
+      { id: "cut", label: "Cut", accelerator: keyLabel("Ctrl+X", ctx.isMac === true), disabled: ro, onSelect: ctx.cut },
+      { id: "copy", label: "Copy", accelerator: keyLabel("Ctrl+C", ctx.isMac === true), onSelect: ctx.copy },
+      { id: "paste", label: "Paste", accelerator: keyLabel("Ctrl+V", ctx.isMac === true), disabled: ro, onSelect: ctx.paste },
+      { id: "paste-formatted", label: "Paste with formatting", accelerator: keyLabel("Ctrl+Shift+V", ctx.isMac === true), disabled: ro, onSelect: ctx.pasteFormatted },
+      { id: "paste-plain", label: "Paste as plain text", accelerator: keyLabel("Ctrl+Alt+Shift+V", ctx.isMac === true), disabled: ro, onSelect: ctx.pastePlain },
+      ...copyLinkItems(ctx),
       SEP("sep-clip"),
       ...actionsIn(INLINE_IDS).map((a) => asItem(a, ctx)),
       SEP("sep-inline"),
+      ...cleanupItems(ctx),
       ...blocks,
       ...spelling,
     ];
   }
   return [
-    { id: "paste", label: "Paste", accelerator: "Ctrl+V", disabled: ro, onSelect: ctx.paste },
-    { id: "paste-formatted", label: "Paste with formatting", accelerator: "Ctrl+Shift+V", disabled: ro, onSelect: ctx.pasteFormatted },
-    { id: "paste-plain", label: "Paste as plain text", accelerator: "Ctrl+Alt+Shift+V", disabled: ro, onSelect: ctx.pastePlain },
-    { id: "select-all", label: "Select all", accelerator: "Ctrl+A", onSelect: ctx.selectAll },
+    { id: "paste", label: "Paste", accelerator: keyLabel("Ctrl+V", ctx.isMac === true), disabled: ro, onSelect: ctx.paste },
+    { id: "paste-formatted", label: "Paste with formatting", accelerator: keyLabel("Ctrl+Shift+V", ctx.isMac === true), disabled: ro, onSelect: ctx.pasteFormatted },
+    { id: "paste-plain", label: "Paste as plain text", accelerator: keyLabel("Ctrl+Alt+Shift+V", ctx.isMac === true), disabled: ro, onSelect: ctx.pastePlain },
+    { id: "select-all", label: "Select all", accelerator: keyLabel("Ctrl+A", ctx.isMac === true), onSelect: ctx.selectAll },
+    ...copyLinkItems(ctx),
     SEP("sep-clip"),
     ...blocks,
     asItem(byId(actionsIn(INLINE_IDS), "link"), ctx),
@@ -98,12 +126,27 @@ function selectedText(view: EditorView): string {
 }
 
 /** The menu's context for a live editor. Clipboard goes through `navigator.clipboard`. */
-function liveContext(view: EditorView): EditorMenuContext {
+function liveContext(view: EditorView, settings: () => PasteSettings): EditorMenuContext {
   const readOnly = view.state.readOnly || !view.state.facet(EditorView.editable);
   const after = () => view.focus();
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const link = linkAt(line.text, head - line.from);
   return {
     hasSelection: view.state.selection.ranges.some((r) => !r.empty),
     readOnly,
+    isMac: /Mac|iPhone|iPad/.test(navigator.platform),
+    link,
+    copyLink: () => {
+      if (link) void navigator.clipboard?.writeText(link).catch(() => undefined);
+      after();
+    },
+    cleanups: cleanupCommands(settings).map(({ id, label }) => ({ id, label })),
+    cleanup: (id) => {
+      const command = cleanupCommands(settings).find((c) => c.id === id);
+      if (command) command.run({ state: view.state, dispatch: view.dispatch });
+      after();
+    },
     apply: (action) => {
       applyMarkdownAction(view, action.id);
       after();
@@ -159,14 +202,14 @@ export function opensAppMenu(event: { shiftKey: boolean }): boolean {
  * selection moves the caret there first, so the menu acts where you clicked.
  * With Shift held the event is left to the browser.
  */
-export const markdownContextMenu = EditorView.domEventHandlers({
+export const markdownContextMenu = (settings: () => PasteSettings) => EditorView.domEventHandlers({
   contextmenu(event, view) {
     if (!opensAppMenu(event)) return false;
     const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
     if (pos !== null && !view.state.selection.ranges.some((r) => r.from <= pos && pos <= r.to)) {
       view.dispatch({ selection: EditorSelection.cursor(pos) });
     }
-    openContextMenu(event, editorMenuItems(liveContext(view)));
+    openContextMenu(event, editorMenuItems(liveContext(view, settings)));
     return true;
   },
 });

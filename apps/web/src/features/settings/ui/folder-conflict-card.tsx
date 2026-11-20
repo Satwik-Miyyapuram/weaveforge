@@ -5,6 +5,7 @@ import type { ImportDiffEntry } from "@weaveforge/wasm";
 import { readyCore, type HunkPick } from "@/lib/rust-core";
 import type { ConflictPicks, ConflictResolution } from "@weaveforge/wasm";
 import { Button } from "@/components/button";
+import { isPicked, SIDE_LABEL } from "../application/conflict-sides";
 
 /**
  * One conflicted file, settled the way git settles one.
@@ -68,15 +69,15 @@ export function FolderConflictCard({
                   {(["ours", "theirs"] as const).map((side) => (
                     <Button
                       key={side}
-                      variant={(fields[dispute.field] ?? "ours") === side ? "secondary" : "ghost"}
-                      aria-pressed={(fields[dispute.field] ?? "ours") === side}
+                      variant={isPicked(fields, dispute.field, side) ? "secondary" : "ghost"}
+                      aria-pressed={isPicked(fields, dispute.field, side)}
                       onClick={() => {
                         const next = { ...fields, [dispute.field]: side };
                         setFields(next);
                         pick({ fields: next });
                       }}
                     >
-                      {side === "ours" ? "This app's" : "The folder's"}
+                      {SIDE_LABEL[side]}
                     </Button>
                   ))}
                 </div>
@@ -105,15 +106,15 @@ export function FolderConflictCard({
                   {(["ours", "theirs", "both"] as const).map((side) => (
                     <Button
                       key={side}
-                      variant={(hunks[hunk.index] ?? "ours") === side ? "secondary" : "ghost"}
-                      aria-pressed={(hunks[hunk.index] ?? "ours") === side}
+                      variant={isPicked(hunks, hunk.index, side) ? "secondary" : "ghost"}
+                      aria-pressed={isPicked(hunks, hunk.index, side)}
                       onClick={() => {
                         const next = { ...hunks, [hunk.index]: side };
                         setHunks(next);
                         pick({ hunks: next });
                       }}
                     >
-                      {side === "ours" ? "This app's" : side === "theirs" ? "The folder's" : "Both"}
+                      {SIDE_LABEL[side]}
                     </Button>
                   ))}
                 </div>

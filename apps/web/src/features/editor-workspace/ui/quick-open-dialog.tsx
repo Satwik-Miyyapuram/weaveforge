@@ -15,36 +15,53 @@ import {
 } from "@weaveforge/wasm";
 import type { WorkspaceTreeNode } from "@weaveforge/wasm";
 import { OptionButton } from "@/components/controls";
+import { filterItems, quickOpenMode, type QuickOpenItem, type QuickOpenMode } from "../application/quick-open-mode";
+
+/** A row of a prefixed list (`#`, `@`, `>`); picking it runs it. */
+export type PaletteAction = QuickOpenItem & { run: (options: { split: boolean }) => void };
 
 /**
  * The Ctrl/Cmd-P palette.
  *
  * Enter opens in the focused pane; Ctrl-Enter opens in a new split, which is
  * the fastest way to get two documents side by side without touching the mouse.
+ * A leading `#`, `@` or `>` lists tags, headings or commands from `extras`
+ * instead; a prefix with no list behind it is searched as a file name.
  */
 export function QuickOpenDialog({
   documents,
+  extras,
   onPick,
   onClose,
 }: {
   documents: readonly WorkspaceTreeNode[];
+  extras?: Partial<Record<Exclude<QuickOpenMode, "files">, readonly PaletteAction[]>>;
   onPick: (node: WorkspaceTreeNode, options: { split: boolean }) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
 
-  const results = useMemo(() => quickOpenResults(documents, query), [documents, query]);
+  const { mode, term } = quickOpenMode(query);
+  const list = mode === "files" ? undefined : extras?.[mode];
+  const actions = useMemo(() => (list ? filterItems(list, term) : null), [list, term]);
+  const results = useMemo(() => (actions ? [] : quickOpenResults(documents, query)), [actions, documents, query]);
   // The arrows walk the rows as painted (grouped), not in score order.
   const painted = useMemo(() => paintedOrder(results), [results]);
-  const active = Math.min(cursor, Math.max(results.length - 1, 0));
+  const count = actions ? actions.length : results.length;
+  const active = Math.min(cursor, Math.max(count - 1, 0));
+
+  const runAction = (action: PaletteAction, split: boolean) => {
+    onClose();
+    action.run({ split });
+  };
 
   return (
     <Modal variant="palette" title="Open document" onClose={onClose} className="quick-open">
       <input
         className="quick-open-input search-input"
         value={query}
-        placeholder="Go to file — try a name, a folder, or .report"
+        placeholder="Go to file — # tag, @ heading, > command"
         aria-label="Search documents"
         onChange={(event) => {
           setQuery(event.target.value);
@@ -53,24 +70,48 @@ export function QuickOpenDialog({
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
-            setCursor((c) => stepCursor(c, 1, results.length));
+            setCursor((c) => stepCursor(c, 1, count));
             return;
           }
           if (event.key === "ArrowUp") {
             event.preventDefault();
-            setCursor((c) => stepCursor(c, -1, results.length));
+            setCursor((c) => stepCursor(c, -1, count));
             return;
           }
           if (isPickEnter(event)) {
+            const split = event.ctrlKey || event.metaKey;
+            if (actions) {
+              const action = actions[active];
+              if (!action) return;
+              event.preventDefault();
+              runAction(action, split);
+              return;
+            }
             const picked = painted[active];
             if (!picked) return;
             event.preventDefault();
-            onPick(picked.node, { split: event.ctrlKey || event.metaKey });
+            onPick(picked.node, { split });
           }
         }}
       />
       <ul className="quick-open-results" role="listbox" aria-label="Matching documents">
-        {results.length === 0 ? (
+        {actions ? (
+          actions.length === 0 ? (
+            <li className="muted quick-open-empty">Nothing matches “{term}”.</li>
+          ) : (
+            actions.map((action, index) => (
+              <li key={action.key} role="presentation">
+                <OptionButton selected={index === active}
+                  onMouseEnter={() => setCursor(index)}
+                  onClick={(event) => runAction(action, event.ctrlKey || event.metaKey)}
+                >
+                  <span className="quick-open-title">{action.label}</span>
+                  {action.detail ? <span className="quick-open-path">{action.detail}</span> : null}
+                </OptionButton>
+              </li>
+            ))
+          )
+        ) : results.length === 0 ? (
           <li className="muted quick-open-empty">Nothing matches “{query}”.</li>
         ) : (
           // Results are grouped by kind, in root order, so Notes, Papers,
