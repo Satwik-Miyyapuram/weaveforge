@@ -8,7 +8,7 @@ import { useAuth } from "@/features/auth/ui/auth-provider";
 import { LoginScreen } from "@/features/auth/ui/login-screen";
 import { ThesisLoaderScreen } from "@/components/weaveforge-loader";
 import { ProjectProvider, ProjectSwitcher, ProjectsScreen, useProject } from "@/features/projects";
-import { ProfileProvider } from "@/features/org";
+import { ProfileProvider } from "@/features/org/ui/profile-provider";
 import { PrivacyDisclaimerGate } from "@/features/auth/ui/privacy-disclaimer-gate";
 import { ThemeSyncProvider } from "@/features/settings/ui/theme-sync-provider";
 import { OrgSetupGate } from "@/features/org/ui/org-setup-gate";

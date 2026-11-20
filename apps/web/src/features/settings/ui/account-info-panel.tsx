@@ -2,7 +2,7 @@
 
 import { ROLE_LABELS, type Role } from "@weaveforge/core";
 import { useAuth } from "@/features/auth";
-import { useProfile } from "@/features/org";
+import { useProfile } from "@/features/org/ui/profile-provider";
 import { Modal } from "@/components/modal";
 import { useState } from "react";
 import { formatError } from "@/lib/format-error";
