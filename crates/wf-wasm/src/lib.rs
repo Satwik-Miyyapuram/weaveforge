@@ -595,7 +595,6 @@ mod ink_native_stroke;
 mod ink_page_buffer;
 mod ink_page_history;
 mod ink_page_math;
-mod ink_page_scissor;
 mod ink_page_source;
 mod ink_print;
 mod ink_recognition_request;

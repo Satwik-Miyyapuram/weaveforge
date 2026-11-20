@@ -80,9 +80,9 @@ export function useInkUndo(
   annotationsRef.current = annotations;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  // Undo and redo are async; a second Ctrl+Z before the first lands would
-  // pop the wrong step. One at a time.
-  const busy = useRef(false);
+  // Undo and redo are async; a second Ctrl+Z before the first lands waits
+  // its turn (I18) rather than popping the wrong step or being dropped.
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
   const persistDraft = useCallback(
     async (draft: NewReaderAnnotation) => {
@@ -110,11 +110,13 @@ export function useInkUndo(
 
   const removeMany = useCallback(
     async (ids: readonly string[]) => {
-      const removed: ReaderAnnotation[] = [];
-      for (const id of ids) {
-        const ann = annotationsRef.current.find((a) => a.id === id);
-        if (ann && (await actionsRef.current.removeLocal(id))) removed.push(ann);
-      }
+      // All at once (I17): each write updates the list functionally, so they
+      // do not step on each other, and a big lasso no longer waits per mark.
+      const marks = ids
+        .map((id) => annotationsRef.current.find((a) => a.id === id))
+        .filter((a): a is ReaderAnnotation => Boolean(a));
+      const landed = await Promise.all(marks.map((a) => actionsRef.current.removeLocal(a.id)));
+      const removed = marks.filter((_, i) => landed[i]);
       if (removed.length > 0) {
         setState((s) => typedCore().pushInkUndo(s, { kind: "removeMany", annotations: removed }));
       }
@@ -169,10 +171,9 @@ export function useInkUndo(
       case "remove":
         return direction === "undo" ? recreate(entry.annotation as ReaderAnnotation) : remove(entry.annotation as ReaderAnnotation);
       case "removeMany":
-        for (const ann of entry.annotations as ReaderAnnotation[]) {
-          if (direction === "undo") await recreate(ann);
-          else await remove(ann);
-        }
+        await Promise.all(
+          (entry.annotations as ReaderAnnotation[]).map((ann) => (direction === "undo" ? recreate(ann) : remove(ann))),
+        );
         return;
       case "anchor": {
         const target = annotationsRef.current.find((a) => a.id === entry.id);
@@ -193,18 +194,18 @@ export function useInkUndo(
   }, [setState]);
 
   const step = useCallback(
-    async (direction: "undo" | "redo") => {
-      if (busy.current) return;
-      const taken =
-        direction === "undo" ? typedCore().takeInkUndo(stack.current) : typedCore().takeInkRedo(stack.current);
-      if (!taken) return;
-      setState(() => taken.state);
-      busy.current = true;
-      try {
+    (direction: "undo" | "redo") => {
+      const run = async () => {
+        const taken =
+          direction === "undo" ? typedCore().takeInkUndo(stack.current) : typedCore().takeInkRedo(stack.current);
+        if (!taken) return;
+        setState(() => taken.state);
         await apply(taken.entry, direction);
-      } finally {
-        busy.current = false;
-      }
+      };
+      // A failed step must not stall the ones queued behind it.
+      const next = queue.current.then(run);
+      queue.current = next.catch(() => {});
+      return next;
     },
     [apply, setState],
   );

@@ -31,6 +31,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { openContextMenu } from "@/components/context-menu-store";
 import { PromptDialog } from "@/components/prompt-dialog";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { INK_A4_HEIGHT, INK_A4_WIDTH, type InkHand, type InkPaper, type InkNoteMeta, type RecognisedLine } from "@weaveforge/core";
@@ -53,6 +54,7 @@ import { InkSelectionChip } from "./ink-selection-chip";
 import { InkFigures } from "./ink-figures";
 import { InkSheetTextUnderlay } from "./ink-sheet-underlay";
 import { useInkSelection } from "./use-ink-selection";
+import { inkSelectionMenuItems } from "./ink-selection-menu";
 import { InkPage } from "./ink-page";
 import { cachedRect } from "./rect-cache";
 import { InkRail } from "./ink-rail";
@@ -75,6 +77,7 @@ import { useInkMetaSetters } from "./use-ink-meta-setters";
 import { useInkPrefs } from "./use-ink-prefs";
 import { useInkPageHistory } from "./use-ink-page-history";
 import { useInkShortcuts } from "./use-ink-shortcuts";
+import { useQuickColours } from "./use-quick-colours";
 import { useInkWorkerRpc } from "./use-ink-worker-rpc";
 import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
@@ -510,19 +513,6 @@ export function InkHost({
   /** The file the image picker produced: a figure on the page it was picked for. */
   const onImageFile = useCallback((file: File) => void onAddFigure(file), [onAddFigure]);
 
-  const { onLasso, onMoveSelection, onDragSelection, onDeleteSelection, onCopyAsText, onCopyStrokes } =
-    useInkSelection({
-      send,
-      scheduleSave,
-      selection,
-      setSelection,
-      setSelectionBounds,
-      requestModel,
-      sheetInk,
-      pageSize,
-      wrapRef,
-    });
-
   /** Pan, pinch, erase, undo, redo (§use-ink-edit-actions). */
   const { onPan, onPinch, onErase, onUndo, onRedo } = useInkEditActions({
     send,
@@ -534,10 +524,51 @@ export function InkHost({
     restoreFigures: figureState.restoreFigures,
   });
 
+  const {
+    onLasso,
+    onMoveSelection,
+    onDragSelection,
+    onDeleteSelection,
+    onCopyAsText,
+    onCopyStrokes,
+    onCut,
+    onDuplicate,
+    onPasteStrokes,
+  } = useInkSelection({
+    send,
+    scheduleSave,
+    selection,
+    setSelection,
+    setSelectionBounds,
+    requestModel,
+    sheetInk,
+    pageSize,
+    wrapRef,
+    onUndo,
+  });
+
+  /** The selection's mini-menu, on a tap or right-click: the app's context menu. */
+  const onSelectionMenu = useCallback(
+    (at: { clientX: number; clientY: number }) =>
+      openContextMenu(
+        at,
+        inkSelectionMenuItems({
+          count: selection.length,
+          onCut: () => void onCut(),
+          onCopy: () => void onCopyStrokes(),
+          onPaste: () => void onPasteStrokes(),
+          onDuplicate,
+          onDelete: onDeleteSelection,
+        }),
+      ),
+    [onCopyStrokes, onCut, onDeleteSelection, onDuplicate, onPasteStrokes, selection.length],
+  );
+
   /**
    * The keyboard and the wheel (§use-ink-shortcuts): tools, undo, recognise,
    * print and export, the selection, and the zoom a ⌘/Ctrl wheel asks for.
    */
+  const [quickColours] = useQuickColours(tool === "highlighter" ? "highlighter" : "pen");
   useInkShortcuts({
     send,
     onUndo,
@@ -545,9 +576,11 @@ export function InkHost({
     setTool,
     onCursor: enterCursor,
     onColourChange,
+    quickColours,
     selectionCount: selection.length,
     clearSelection: () => setSelection([]),
     onDeleteSelection,
+    onNudgeSelection: onMoveSelection,
     recognise: () => void recognise(),
     onPrint: () => void onPrint(),
     onExportPng: () => void onExportPng(),
@@ -703,8 +736,9 @@ export function InkHost({
           onErase={onErase}
           onLasso={onLasso}
           selectionBounds={selectionBounds}
-          selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
+          selectionActions={<InkSelectionChip count={selection.length} onCut={() => void onCut()} onCopy={() => void onCopyStrokes()} onDuplicate={onDuplicate} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
           onMoveSelection={onMoveSelection}
+          onSelectionMenu={onSelectionMenu}
           onDragSelection={onDragSelection}
           penOnly={pen.penOnly}
           penSeen={pen.penSeen}
@@ -713,7 +747,7 @@ export function InkHost({
           // A file dropped on the sheet lands where it was dropped: an image
           // becomes a figure at the pointer, a PDF still becomes the page's
           // background, because its raster is a page.
-          onDropFile={(file, at) => void onAddFigure(file, at ?? undefined)}
+          onDropFile={(file, at) => onAddFigure(file, at ?? undefined)}
           figures={figures}
           editingFigure={figureControls}
           onFigureChange={onFigureChange}

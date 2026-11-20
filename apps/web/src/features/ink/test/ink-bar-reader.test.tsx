@@ -211,11 +211,11 @@ test("the reader's own quick colours are drawn, not the pen's saved ones", () =>
       .findAll((n) => n.type === "button")
       .map((n) => n.props["aria-label"]);
     assert.deepEqual(quick, [
-      "Ink colour: yellow",
-      "Ink colour: green",
-      "Ink colour: blue",
-      "Ink colour: red",
-      "Ink colour: purple",
+      "Ink colour: Yellow (1)",
+      "Ink colour: Green (2)",
+      "Ink colour: Blue (3)",
+      "Ink colour: Red (4)",
+      "Ink colour: Purple (5)",
     ]);
     act(() => tree.unmount());
   });

@@ -164,3 +164,23 @@ export function pointsAttribute(path: readonly number[]): string {
   return out.trim();
 }
 
+
+/**
+ * Several files dropped at once (I25): each lands in turn, the next a step
+ * down-right of the last so none hides under another. One that fails is
+ * skipped; the rest still land.
+ */
+export async function dropFilesInTurn<F>(
+  files: readonly F[],
+  at: { x: number; y: number } | null,
+  drop: (file: F, at: { x: number; y: number } | null) => void | Promise<void>,
+  step = 24,
+): Promise<void> {
+  for (const [i, file] of files.entries()) {
+    try {
+      await drop(file, at ? { x: at.x + i * step, y: at.y + i * step } : null);
+    } catch {
+      // One bad file does not stop the others.
+    }
+  }
+}

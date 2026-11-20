@@ -19,6 +19,7 @@
 import type { FigureClip } from "@weaveforge/wasm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fromWasmFigure, readyCore, typedCore } from "@/lib/rust-core";
+import { showToast } from "@/lib/toast";
 import { errorMessage, INK_A4_WIDTH, INK_A4_HEIGHT, encodeInkChunk, type FigureGeometry, type InkNoteMeta } from "@weaveforge/core";
 
 import { availableInkChunkCodec } from "../application/parts-1";
@@ -224,6 +225,31 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
     [askPdfPages, deps, inserting, writePageBackgroundChunk],
   );
 
+  /**
+   * Put a page's removed image back (I8): the attachment is still in the
+   * vault, so this is the insert flow without the upload.
+   */
+  const restorePageBackground = useCallback(
+    async (target: number, path: string) => {
+      try {
+        deps.textPagesRef.current = deps.textPagesRef.current.map((text, index) =>
+          index === target ? typedCore().withInkPageBackground(text, path) : text,
+        );
+        const background = typedCore().inkAttachmentIndex(deps.noteBody(), path);
+        await writePageBackgroundChunk(target, background);
+        if (target === deps.pageIndexRef.current) {
+          const image = await createImageBitmap(await deps.assets.fetchBlob(path));
+          deps.onBackgroundReady(image, background);
+          setBackgroundPath(path);
+        }
+        deps.scheduleSave();
+      } catch (error) {
+        deps.setUnavailable(`The image could not be put back: ${errorMessage(error)}`);
+      }
+    },
+    [deps, writePageBackgroundChunk],
+  );
+
   /** Take a page's image off, in the text layer and in the chunk (§4.8). */
   const onRemovePageBackground = useCallback(
     async (targetPageIndex?: number) => {
@@ -233,7 +259,8 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
         0,
         Math.min(targetPageIndex ?? deps.pageIndexRef.current, pages.length - 1),
       );
-      if (!typedCore().inkPageBackground(deps.textPagesRef.current[target] ?? "")) return;
+      const removed = typedCore().inkPageBackground(deps.textPagesRef.current[target] ?? "");
+      if (!removed) return;
       deps.textPagesRef.current = deps.textPagesRef.current.map((text, index) =>
         index === target ? typedCore().withInkPageBackground(text, null) : text,
       );
@@ -245,8 +272,12 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
         setBackgroundPath(null);
       }
       deps.scheduleSave();
+      showToast("Page image removed", {
+        label: "Undo",
+        run: () => void restorePageBackground(target, removed),
+      });
     },
-    [deps, writePageBackgroundChunk],
+    [deps, restorePageBackground, writePageBackgroundChunk],
   );
 
   /**

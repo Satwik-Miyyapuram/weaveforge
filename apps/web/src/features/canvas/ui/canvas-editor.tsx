@@ -15,6 +15,7 @@ import {
 } from "react";
 import { readyCore } from "@/lib/rust-core";
 import { formatError } from "@/lib/format-error";
+import { showToast } from "@/lib/toast";
 import { downloadBlob } from "@/lib/parts";
 import { isTextEntry, useSpaceHeld } from "./use-space-held";
 import { isPanPress, midpoint } from "../application/canvas-pan";
@@ -22,6 +23,7 @@ import { pointerSamples } from "../application/pointer-samples";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button, IconButton } from "@/components/button";
+import { openContextMenu } from "@/components/context-menu-store";
 import { Select } from "@/components/select";
 import {
   isPicturePath,
@@ -32,10 +34,24 @@ import {
   pictureOf,
   type CanvasFile,
 } from "../application/canvas-doc";
-import { addNode, addStroke, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
+import {
+  addNode,
+  addStroke,
+  copyItems,
+  idsInRect,
+  itemBoxes,
+  moveItems,
+  pasteItems,
+  patchNode,
+  removeItems,
+  strokesOf,
+  type PageBox,
+} from "../application/freeform-edit";
 import {
   MIN_SIZE,
+  fitView,
   pictureSize,
+  pinchView,
   placeText,
   resizeKeepAspect,
   screenToPage,
@@ -44,14 +60,23 @@ import {
   type Size,
 } from "../application/freeform-geometry";
 import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
-import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
+import {
+  CANVAS_PEN_COLOUR_KEY,
+  DEFAULT_PEN_COLOUR,
+  penColourFrom,
+  penSlotOf,
+  slotPenColour,
+} from "../application/pen-colour";
+import { InkQuickColours } from "@/features/ink/ui/ink-quick-colours";
+import { useQuickColours } from "@/features/ink/ui/use-quick-colours";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { canonicalInkColour, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
-import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
+import { canRedo, canUndo, createHistory, receive, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
-import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";
+import { canvasKeyAction, focusesOnPress, type CanvasMode } from "../application/canvas-keys";
 import { CanvasCard } from "./canvas-nodes";
+import { canvasMenuItems, type CanvasMenuCommand } from "./canvas-menu";
 import { EdgeLayer } from "./canvas-edges";
 import { InkLayer, type InkDraft } from "./canvas-ink";
 import { loadNaturalSize, type CanvasImages } from "../application/canvas-images";
@@ -73,7 +98,7 @@ export interface CanvasEditorProps {
   images: CanvasImages;
 }
 
-type Mode = "type" | "pen" | "eraser" | "select";
+type Mode = CanvasMode;
 
 interface Point {
   x: number;
@@ -82,12 +107,14 @@ interface Point {
 
 /** What a pointer is doing between press and release. `base` is the file at the start, for one history entry. */
 type Gesture =
-  /** `fingers`: a two-finger pan, which follows the midpoint of the two touches. */
-  | { kind: "pan"; screen: Point; view: PageView; fingers?: boolean }
+  /** `fingers`: a two-finger pan, which follows the midpoint of the two touches and zooms with their `spread`. */
+  | { kind: "pan"; screen: Point; view: PageView; fingers?: boolean; spread?: number }
   | { kind: "ink"; points: InkPoint[]; colour: string; width: number }
   | { kind: "erase"; base: CanvasFile }
   | { kind: "move"; base: CanvasFile; ids: ReadonlySet<string>; origin: Point }
-  | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean };
+  | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean }
+  /** A drag on empty page in select mode (I14): `kept` is the selection it adds to (Shift held). */
+  | { kind: "marquee"; origin: Point; kept: ReadonlySet<string> };
 
 const subscribeSettings = (listener: () => void) => workspaceSettings.subscribe(listener);
 const readPenColour = () => penColourFrom(workspaceSettings.get(CANVAS_PEN_COLOUR_KEY));
@@ -100,6 +127,10 @@ const DEFAULT_WIDTH = 4;
 /** The eraser reaches this many screen pixels, whatever the zoom. */
 const ERASER_RADIUS = 10;
 const CARD_SIZE: Size = { width: 320, height: 120 };
+/** The clipboard type for copied cards and strokes: a `.canvas` page of its own. */
+const CLIP_TYPE = "application/x-weaveforge-canvas";
+/** How far a paste lands from the copied items, in page pixels. */
+const PASTE_OFFSET = 24;
 const GROUP_SIZE: Size = { width: 320, height: 200 };
 
 function Glyph({ d }: { d: string }) {
@@ -116,6 +147,10 @@ const MODES: { mode: Mode; label: string; icon: ReactNode }[] = [
   { mode: "pen", label: "Pen", icon: <Glyph d="M4 20l1.2-4.2L15.8 5.2a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8L8.2 18.8z" /> },
   { mode: "eraser", label: "Eraser", icon: <Glyph d="M3 17l8.5-8.5a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L14 21H8zM7 12l5 5" /> },
 ];
+
+function spreadOf(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 function isImage(file: File): boolean {
   return file.type.startsWith("image/");
@@ -142,6 +177,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const [pictureError, setPictureError] = useState<string | null>(null);
   /** What the last Excalidraw import or export could not do, or the details it could not carry. */
   const [transferNote, setTransferNote] = useState<string | null>(null);
+  /** The broken-canvas card shows the file's text (I23). */
+  const [showRaw, setShowRaw] = useState(false);
   const drawingInputRef = useRef<HTMLInputElement>(null);
   const [hist, setHist] = useState<History<CanvasFile>>(() => createHistory(initial.file));
   const file = hist.present;
@@ -164,10 +201,13 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   // Kept in the workspace settings file, so the pen keeps its colour across sessions.
   const colour = useSyncExternalStore(subscribeSettings, readPenColour, serverPenColour);
   const setColour = useCallback((next: string) => workspaceSettings.set(CANVAS_PEN_COLOUR_KEY, next), []);
+  // The ink bar's own quick colours (I16): one palette across ink pages and freeform pages.
+  const [quickColours] = useQuickColours("pen");
   const ink = useThemeInk();
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [view, setView] = useState<PageView>(DEFAULT_VIEW);
   const [draft, setDraft] = useState<InkDraft | null>(null);
+  const [marquee, setMarquee] = useState<PageBox | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
   /** Space held: a drag with the left button pans (mouse or touch, never pen). */
   const spaceRef = useSpaceHeld();
@@ -187,14 +227,21 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       gestureRef.current = null;
       pointerRef.current = null;
       setDraft(null);
-      setHist(createHistory(next));
+      setMarquee(null);
+      // A change from elsewhere is one more undoable step (I9), unless the page
+      // never loaded: then there is nothing of ours to step back to.
+      setHist((h) =>
+        initial.error !== null && h.present === initial.file
+          ? createHistory(next)
+          : receive(h, next, (a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      );
       setSelected(new Set());
       setEditingId(null);
       setLoadError(null);
     } catch (err) {
       setLoadError(formatError(err));
     }
-  }, []);
+  }, [initial]);
   const [saver] = useState(
     () =>
       new CanvasSaver({
@@ -314,7 +361,15 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     return ids;
   }, []);
 
-  // Keys (see canvasKeyAction): delete, undo, redo, and arrows that nudge the selection. Never while typing.
+  /** Fits every card and stroke into the view (I13). */
+  const fitPage = useCallback(() => {
+    const rect = surfaceRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setView(fitView(itemBoxes(fileRef.current), { width: rect.width, height: rect.height }));
+  }, []);
+
+  // Keys (see canvasKeyAction): delete, undo, redo, arrows that nudge the selection, tool letters,
+  // Esc, Ctrl+A and Ctrl+0. Never while typing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = canvasKeyAction(
@@ -327,7 +382,28 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setHist((h) => (action.kind === "undo" ? undo(h) : redo(h)));
         return;
       }
+      if (action.kind === "mode") {
+        event.preventDefault();
+        setMode(action.mode);
+        return;
+      }
+      if (action.kind === "fit") {
+        event.preventDefault();
+        fitPage();
+        return;
+      }
+      if (action.kind === "selectAll") {
+        event.preventDefault();
+        const f = fileRef.current;
+        setSelected(new Set([...f.nodes.map((node) => node.id), ...strokesOf(f).map((stroke) => stroke.id)]));
+        return;
+      }
       if (live.size === 0) return;
+      if (action.kind === "deselect") {
+        event.preventDefault();
+        setSelected(new Set());
+        return;
+      }
       event.preventDefault();
       if (action.kind === "delete") {
         const ids = live;
@@ -340,7 +416,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [screenActive, focusWithin, editingId, live, withMembers]);
+  }, [screenActive, focusWithin, editingId, live, withMembers, fitPage]);
 
   // Plain wheel pans; Ctrl+wheel zooms about the pointer. Text being typed keeps its own scrolling.
   useEffect(() => {
@@ -387,13 +463,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     });
   };
 
-  /** A second finger turns the touch into a two-finger pan. Any draw or move in progress is dropped first. */
+  /** A second finger turns the touch into a two-finger pan and pinch. Any draw or move in progress is dropped first. */
   const startTwoFingerPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     const g = gestureRef.current;
     if (g?.kind === "ink") setDraft(null);
+    else if (g?.kind === "marquee") setMarquee(null);
     else if (g && (g.kind === "erase" || g.kind === "move" || g.kind === "resize")) commit(g.base);
     const [a, b] = [...touchesRef.current.values()];
-    gestureRef.current = { kind: "pan", screen: midpoint(a!, b!), view, fingers: true };
+    gestureRef.current = { kind: "pan", screen: midpoint(a!, b!), view, fingers: true, spread: spreadOf(a!, b!) };
     pointerRef.current = event.pointerId;
   };
 
@@ -459,8 +536,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       createText(at);
       return;
     }
-    // A pen on empty page never pans; it only clears the selection (no drag).
-    setSelected(new Set());
+    // In select mode a mouse or pen drag on empty page draws a marquee (I14);
+    // touch pans. A pen elsewhere never pans; it only clears the selection.
+    const kept: ReadonlySet<string> = event.shiftKey ? selected : new Set();
+    setSelected(kept);
+    if (mode === "select" && event.pointerType !== "touch") {
+      startGesture(event, { kind: "marquee", origin: at, kept });
+      return;
+    }
     if (event.pointerType === "pen") return;
     startGesture(event, { kind: "pan", screen, view });
   };
@@ -473,8 +556,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (g.kind === "pan" && g.fingers) {
       const [a, b] = [...touchesRef.current.values()];
       if (!a || !b) return;
-      const mid = midpoint(a, b);
-      setView({ ...g.view, x: g.view.x + mid.x - g.screen.x, y: g.view.y + mid.y - g.screen.y });
+      setView(pinchView(g.view, g.screen, g.spread ?? 0, midpoint(a, b), spreadOf(a, b)));
       return;
     }
     if (event.pointerId !== pointerRef.current) return;
@@ -490,6 +572,10 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       setDraft({ points: g.points.slice(), colour: g.colour, width: g.width, tool: "pen" });
     } else if (g.kind === "erase") {
       eraseAt(at);
+    } else if (g.kind === "marquee") {
+      const rect = { x: g.origin.x, y: g.origin.y, width: at.x - g.origin.x, height: at.y - g.origin.y };
+      setMarquee(rect);
+      setSelected(new Set([...g.kept, ...idsInRect(fileRef.current, rect)]));
     } else if (g.kind === "move") {
       const dx = at.x - g.origin.x;
       const dy = at.y - g.origin.y;
@@ -518,7 +604,9 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (!g || event.pointerId !== pointerRef.current) return;
     gestureRef.current = null;
     pointerRef.current = null;
-    if (g.kind === "ink") {
+    if (g.kind === "marquee") {
+      setMarquee(null);
+    } else if (g.kind === "ink") {
       setDraft(null);
       if (g.points.length > 0) {
         const stroke = encodeStroke({ id: newCanvasId(), width: g.width, colour: g.colour, points: g.points });
@@ -535,6 +623,32 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     createText(pageAt(event.clientX, event.clientY));
   };
 
+  /** Right-click (I10): the shared context menu, for the card or stroke under the pointer or the empty page. */
+  const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isTextEntry(event.target)) return;
+    const at = pageAt(event.clientX, event.clientY);
+    const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-node-id]") : null;
+    const hit = card?.dataset.nodeId ?? strokeAt(strokesOf(fileRef.current), at, ERASER_RADIUS / view.zoom);
+    let selection: ReadonlySet<string> = live;
+    if (hit && !live.has(hit)) {
+      selection = new Set([hit]);
+      setSelected(selection);
+    }
+    const run = (command: CanvasMenuCommand) => {
+      if (command === "duplicate") pasteClip(copyItems(fileRef.current, withMembers(selection)));
+      else if (command === "delete") {
+        edit((f) => removeItems(f, selection));
+        setSelected(new Set());
+      } else if (command === "select-all") {
+        const f = fileRef.current;
+        setSelected(new Set([...f.nodes.map((node) => node.id), ...strokesOf(f).map((stroke) => stroke.id)]));
+      } else if (command === "text") createText(at);
+      else if (command === "group") addGroup(at);
+      else fitPage();
+    };
+    openContextMenu(event, canvasMenuItems(hit ? selection.size : 0, run));
+  };
+
   /** Stores pictures and places each as a file node, one after another from `at`. */
   const addPictures = async (pictures: File[], at: Point) => {
     let spot = at;
@@ -545,6 +659,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         const raw = makeNode("file", spot, size, { file: `${prefix}${path}` });
         edit((f) => addNode(f, raw));
         setSelected(new Set([raw.id]));
+        setPictureError(null);
         spot = { x: spot.x + 24, y: spot.y + 24 };
       } catch (err) {
         setPictureError(formatError(err));
@@ -562,8 +677,48 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     event.preventDefault();
     void addPictures(pictures, pageAt(event.clientX, event.clientY));
   };
+  /** Adds a copied page beside its source as one undo step, and selects what was added. */
+  const pasteClip = (clip: CanvasFile) => {
+    const result = pasteItems(fileRef.current, clip, PASTE_OFFSET, PASTE_OFFSET);
+    if (result.ids.length === 0) return;
+    setHist((h) => record(h, result.file));
+    setSelected(new Set(result.ids));
+  };
+  /** Whether a copy or cut is ours: not while typing, nor when page text is selected (that copies as text). */
+  const copiesItems = (event: ClipboardEvent<HTMLDivElement>): boolean =>
+    !isTextEntry(event.target) && editingId === null && live.size > 0 && (window.getSelection()?.isCollapsed ?? true);
+  /** Puts the selected cards and strokes (with group members) on the clipboard, plus their text for other apps (I11). */
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>): ReadonlySet<string> => {
+    const ids = withMembers(live);
+    const clip = copyItems(fileRef.current, ids);
+    event.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
+    event.clipboardData.setData("text/plain", clip.nodes.flatMap((node) => (node.text ? [node.text] : [])).join("\n\n"));
+    event.preventDefault();
+    return ids;
+  };
+  const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (copiesItems(event)) copySelection(event);
+  };
+  const onCut = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (!copiesItems(event)) return;
+    const ids = copySelection(event);
+    edit((f) => removeItems(f, ids));
+    setSelected(new Set());
+  };
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     if (isTextEntry(event.target)) return;
+    const copied = event.clipboardData.getData(CLIP_TYPE);
+    if (copied) {
+      event.preventDefault();
+      let clip: CanvasFile;
+      try {
+        clip = parseCanvasFile(copied);
+      } catch {
+        return;
+      }
+      pasteClip(clip);
+      return;
+    }
     const pictures = Array.from(event.clipboardData.files).filter(isImage);
     if (pictures.length === 0) return;
     event.preventDefault();
@@ -584,8 +739,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     const at = { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
     setView((v) => zoomAt(v, at, factor));
   };
-  const addGroup = () => {
-    const at = centre();
+  const addGroup = (at: Point = centre()) => {
     const raw = makeNode("group", { x: at.x - 160, y: at.y - 100 }, GROUP_SIZE);
     edit((f) => addNode(f, raw));
     setSelected(new Set([raw.id]));
@@ -613,6 +767,27 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       <div className="canvas-editor canvas-editor--broken" role="alert">
         <p>This canvas cannot be shown, so it is left as it is.</p>
         <p className="muted">{loadError}</p>
+        <p>
+          <Button size="sm" onClick={() => setShowRaw((on) => !on)}>
+            {showRaw ? "Hide text" : "Show as text"}
+          </Button>{" "}
+          <Button
+            size="sm"
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(body)
+                .then(
+                  () => showToast("Canvas text copied"),
+                  (err: unknown) => showToast(`Could not copy the text: ${formatError(err)}`),
+                )
+            }
+          >
+            Copy text
+          </Button>
+        </p>
+        {showRaw ? (
+          <textarea readOnly aria-label="Canvas file text" value={body} rows={16} style={{ width: "100%" }} />
+        ) : null}
       </div>
     );
   }
@@ -642,6 +817,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   };
 
   const problem = loadError ?? saveError ?? pictureError ?? transferNote;
+  // A picture or Excalidraw note can be put away (I7); load and save errors stay until they clear.
+  const dismissable = !loadError && !saveError && problem !== null;
 
   return (
     <div
@@ -656,6 +833,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setFocusWithin(false);
         endEdit();
       }}
+      onCopy={onCopy}
+      onCut={onCut}
       onPaste={onPaste}
     >
       <div className="canvas-editor__bar" role="toolbar" aria-label="Canvas">
@@ -666,6 +845,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             </IconButton>
           ))}
         </div>
+        <InkQuickColours
+          colours={quickColours}
+          colour={penSlotOf(colour)}
+          onColour={(slot) => {
+            setColour(slotPenColour(slot));
+            chooseMode("pen");
+          }}
+        />
         <input
           type="color"
           aria-label="Pen colour"
@@ -692,10 +879,13 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         <IconButton label="Zoom in" size="sm" onClick={() => zoomBy(1.25)}>
           <Glyph d="M12 5v14M5 12h14" />
         </IconButton>
+        <IconButton label="Fit page (Ctrl+0)" size="sm" onClick={fitPage}>
+          <Glyph d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </IconButton>
         <Button size="sm" onClick={() => createText(centre())}>
           Text
         </Button>
-        <Button size="sm" onClick={addGroup}>
+        <Button size="sm" onClick={() => addGroup()}>
           Group
         </Button>
         <form onSubmit={addFile} className="canvas-editor__add">
@@ -742,6 +932,20 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         {problem ? (
           <span className="canvas-editor__status" role="alert">
             {problem}
+            {dismissable ? (
+              <>
+                {" "}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setPictureError(null);
+                    setTransferNote(null);
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </>
+            ) : null}
           </span>
         ) : issues.length > 0 ? (
           <span className="canvas-editor__status muted" title={issues.map((issue: { message: string }) => issue.message).join("\n")}>
@@ -758,6 +962,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
@@ -782,6 +987,17 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             );
           })}
           <InkLayer strokes={inkStrokes} selected={live} draft={draft} ink={ink} />
+          {marquee && (
+            <div
+              className="canvas-marquee"
+              style={{
+                left: Math.min(marquee.x, marquee.x + marquee.width),
+                top: Math.min(marquee.y, marquee.y + marquee.height),
+                width: Math.abs(marquee.width),
+                height: Math.abs(marquee.height),
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

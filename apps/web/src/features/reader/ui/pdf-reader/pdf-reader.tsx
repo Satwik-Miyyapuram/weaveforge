@@ -32,6 +32,7 @@ import {
   useToolColours,
 } from "@/features/ink";
 import { PAPER_INK_PALETTE } from "@/features/ink/render/resolve-ink-colour";
+import { inkPlainKey, type InkPlainKey } from "@/features/ink/ui/use-ink-shortcuts";
 import type { InkPalette } from "@/features/ink/render/parts-1";
 import { useReaderPrint } from "./use-reader-print";
 import { getContainer } from "@/bootstrap";
@@ -389,6 +390,8 @@ export function PdfReader({
   const screenActive = useScreenActive();
   const screenActiveRef = useRef(screenActive);
   screenActiveRef.current = screenActive;
+  /** The ink tool and colour keys (I5); set below, once the pen's handlers exist. */
+  const inkKeyRef = useRef<((key: InkPlainKey) => boolean) | null>(null);
   const keysRef = useRef({
     inkUndo,
     removeLocal,
@@ -451,6 +454,14 @@ export function PdfReader({
         setSelectedAnnId(null);
         void k.removeLocal(selected.id);
         return;
+      }
+      // P/H/E/L/V and 1-5, the same keys the ink note takes (I5).
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && k.canCreate) {
+        const plain = inkPlainKey(event.key);
+        if (plain && inkKeyRef.current?.(plain)) {
+          event.preventDefault();
+          return;
+        }
       }
 
       const command = readyCore().readerKeyboardCommand({
@@ -582,6 +593,27 @@ export function PdfReader({
       syncPenParam(false);
     }
     setCreateTool(tool);
+  };
+  const onInkTool = (tool: Parameters<typeof readerToolFor>[0]) => {
+    // Switching tool ends the mark in progress, so the next stroke
+    // never merges into one drawn with a different nib.
+    endInkGroup();
+    if (!penOpen) {
+      setPenOpen(true);
+      syncPenParam(true);
+    }
+    pen.setTool(readerToolFor(tool));
+  };
+  inkKeyRef.current = (plain) => {
+    if (plain.kind === "tool") onInkTool(plain.tool);
+    else if (plain.kind === "cursor") putPenAway("select");
+    else {
+      const chosen = quickColours[plain.slot];
+      if (!chosen) return false;
+      endInkGroup();
+      setToolColour(colourTool, chosen);
+    }
+    return true;
   };
   const pictures = usePdfPictures({
     canCreate,
@@ -1696,16 +1728,7 @@ export function PdfReader({
           onTextBox={canCreate ? () => putPenAway("text") : undefined}
           quickColours={quickColours}
           onQuickColour={setQuickColour}
-          onTool={(tool) => {
-            // Switching tool ends the mark in progress, so the next stroke
-            // never merges into one drawn with a different nib.
-            endInkGroup();
-            if (!penOpen) {
-              setPenOpen(true);
-              syncPenParam(true);
-            }
-            pen.setTool(readerToolFor(tool));
-          }}
+          onTool={onInkTool}
           onColour={(colour) => {
             endInkGroup();
             setToolColour(colourTool, colour);
