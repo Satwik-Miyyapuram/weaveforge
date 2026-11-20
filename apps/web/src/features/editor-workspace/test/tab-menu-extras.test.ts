@@ -30,5 +30,7 @@ test("with an extra handler the four items follow a separator and run their acti
 test("the workspace screen handles each extra action", () => {
   const src = readFileSync(new URL("../ui/workspace-screen.tsx", import.meta.url), "utf8");
   assert.match(src, /onTabExtra=\{/);
-  for (const action of ["copy-link", "copy-path", "reveal", "reopen-closed"]) assert.match(src, new RegExp(`"${action}"`));
+  for (const action of ["copy-link", "copy-path", "reveal"]) assert.match(src, new RegExp(`"${action}"`));
+  // reopen-closed is the fall-through branch of the handler, not a literal arm.
+  assert.match(src, /\} else \{\s*reopenTab\(\);/);
 });

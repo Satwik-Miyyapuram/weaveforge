@@ -80,7 +80,8 @@ test("a note gone from the store is skipped, and one failed save does not stop t
 });
 
 test("the screen relinks after a rename and the explorer shows the hint while renaming", () => {
-  const screen = readFileSync(new URL("../ui/workspace-screen.tsx", import.meta.url), "utf8");
+  // The rename handlers moved out of the screen into use-explorer-node-actions.
+  const screen = readFileSync(new URL("../ui/use-explorer-node-actions.ts", import.meta.url), "utf8");
   assert.match(screen, /relinkRenamed\(/);
   assert.match(screen, /linksHereCount\(/);
   const panel = readFileSync(new URL("../ui/explorer-panel.tsx", import.meta.url), "utf8");

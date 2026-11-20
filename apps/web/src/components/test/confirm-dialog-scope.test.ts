@@ -14,6 +14,9 @@ import { fileURLToPath } from "node:url";
 const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ALLOWED = [
   "components/local-api-tokens.tsx",
+  // Update anyway: an install restarts the app, so unsaved work is a loss undo cannot reach.
+  "features/app-update/ui/app-update-notice.tsx",
+  "features/app-update/ui/app-update-settings.tsx",
   "features/org/ui/org-screen.tsx",
   "features/projects/ui/projects-screen.tsx",
   "features/settings/ui/api-tokens-panel.tsx",

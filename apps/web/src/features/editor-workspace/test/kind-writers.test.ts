@@ -28,7 +28,8 @@ before(async () => {
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const screen = readFileSync(path.join(here, "..", "ui", "workspace-screen.tsx"), "utf8");
+// The save path's writers map moved out of the screen into use-document-save.
+const screen = readFileSync(path.join(here, "..", "ui", "use-document-save.ts"), "utf8");
 
 /** The kinds the save path has a writer for — the keys of its `writers` map. */
 function writerKinds(): string[] {

@@ -76,7 +76,8 @@ test("the command list leaves out chords other screens own and the palette itsel
 test("the dialog reads the prefix and the screen hands it tags, headings and commands", () => {
   const dialog = readFileSync(new URL("../ui/quick-open-dialog.tsx", import.meta.url), "utf8");
   assert.match(dialog, /quickOpenMode\(/);
-  const screen = readFileSync(new URL("../ui/workspace-screen.tsx", import.meta.url), "utf8");
+  // The palette's item builders moved out of the screen into workspace-screen-views.
+  const screen = readFileSync(new URL("../ui/workspace-screen-views.ts", import.meta.url), "utf8");
   assert.match(screen, /tagItems\(/);
   assert.match(screen, /headingItems\(/);
   assert.match(screen, /PALETTE_COMMANDS/);

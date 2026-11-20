@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
+import { ProjectContext } from "../../projects/ui/project-provider";
 import { AddLogEntryForm } from "../ui/add-log-entry-form";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +44,9 @@ test("an edited entry uses the same stack, not the bare fallback", () => {
 test("Create waits for words, since the editor is not a required field", () => {
   let tree!: ReactTestRenderer;
   act(() => {
-    tree = create(createElement(AddLogEntryForm, {}));
+    // The form reads the current project; an empty context is enough to render it.
+    const project = { projects: [], current: null, loading: false, setProject: () => {}, refresh: async () => [] };
+    tree = create(createElement(ProjectContext.Provider, { value: project }, createElement(AddLogEntryForm, {})));
   });
   const create_ = tree.root.find((n) => n.type === "button" && n.props.type === "submit");
   assert.equal(create_.props.disabled, true);
