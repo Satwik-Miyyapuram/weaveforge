@@ -12,6 +12,7 @@ import { formatAnnotationsMarkdown } from "../application/reader-copy-format";
 import type { AnnotationBacklinkTarget } from "@weaveforge/wasm";
 import { Select } from "@/components/select";
 import { Button, IconButton } from "@/components/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { openContextMenu } from "@/components/context-menu-store";
 import type { MenuItem } from "@/components/menu";
 import { RowButton, Swatch } from "@/components/controls";
@@ -101,10 +102,17 @@ export function AnnotationSidebar({
   function deleteFiltered() {
     const local = filtered.filter((a) => a.origin === "local");
     if (!onRemoveLocal || local.length === 0) return;
-    if (!window.confirm(`Delete ${local.length} filtered annotation(s)? This cannot be undone.`)) return;
-    for (const a of local) onRemoveLocal(a.id);
-    showToast(`Deleted ${local.length} annotation(s)`);
+    setPendingDelete(local.map((a) => a.id));
   }
+
+  function removeAnnotations(ids: string[]) {
+    if (!onRemoveLocal) return;
+    for (const id of ids) onRemoveLocal(id);
+    showToast(`Deleted ${ids.length} annotation(s)`);
+  }
+
+  /** Ids awaiting the in-app confirmation (not window.confirm, which ignores the theme). */
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
 
   /** One "⋯" menu for the filtered list: copy always, delete only when local marks can be removed. */
   function openFilteredMenu(event: MouseEvent<HTMLButtonElement>) {
@@ -323,6 +331,20 @@ export function AnnotationSidebar({
             ))}
           </ul>
         </div>
+      )}
+      {pendingDelete && (
+        <ConfirmDialog
+          title="Delete annotations"
+          body={`Delete ${pendingDelete.length} filtered annotation(s)? This cannot be undone.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => {
+            const ids = pendingDelete;
+            setPendingDelete(null);
+            removeAnnotations(ids);
+          }}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </aside>
   );
