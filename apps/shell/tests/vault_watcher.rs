@@ -6,12 +6,13 @@ use crate::common;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use common::TempDir;
 use weaveforge_shell_lib::vault_watcher::{
-    CANNOT_WATCH, ChangeSink, LostSink, VaultWatcher, WATCH_LOST, WatchSlot, is_ignored,
+    CANNOT_WATCH, ChangeSink, LostSink, VaultWatcher, WATCH_LOST, WatchSlot, is_ignored, offer,
     relative_path,
 };
 use wf_store::vault::TEMP_SUFFIX;
@@ -336,4 +337,16 @@ fn checked_write_links_and_device_files_are_ignored() {
     assert!(!is_ignored(".weaveforge/settings.json"));
     assert!(!is_ignored("proj/.weaveforge/relations.json"));
     assert!(!is_ignored("notes/a.md"));
+}
+
+#[test]
+fn a_full_event_queue_drops_the_event_and_asks_for_a_rescan() {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let dropped = AtomicBool::new(false);
+    offer(&tx, &dropped, 1);
+    assert!(!dropped.load(Ordering::Acquire));
+    offer(&tx, &dropped, 2);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(rx.try_recv().ok(), Some(1));
+    assert!(rx.try_recv().is_err());
 }
