@@ -23,6 +23,7 @@ import { pointerSamples } from "../application/pointer-samples";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button, IconButton } from "@/components/button";
+import { openContextMenu } from "@/components/context-menu-store";
 import { Select } from "@/components/select";
 import {
   isPicturePath,
@@ -67,6 +68,7 @@ import { canRedo, canUndo, createHistory, receive, record, redo, undo, type Hist
 import { CanvasSaver } from "../application/canvas-save";
 import { canvasKeyAction, focusesOnPress, type CanvasMode } from "../application/canvas-keys";
 import { CanvasCard } from "./canvas-nodes";
+import { canvasMenuItems, type CanvasMenuCommand } from "./canvas-menu";
 import { EdgeLayer } from "./canvas-edges";
 import { InkLayer, type InkDraft } from "./canvas-ink";
 import { loadNaturalSize, type CanvasImages } from "../application/canvas-images";
@@ -611,6 +613,32 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     createText(pageAt(event.clientX, event.clientY));
   };
 
+  /** Right-click (I10): the shared context menu, for the card or stroke under the pointer or the empty page. */
+  const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isTextEntry(event.target)) return;
+    const at = pageAt(event.clientX, event.clientY);
+    const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-node-id]") : null;
+    const hit = card?.dataset.nodeId ?? strokeAt(strokesOf(fileRef.current), at, ERASER_RADIUS / view.zoom);
+    let selection: ReadonlySet<string> = live;
+    if (hit && !live.has(hit)) {
+      selection = new Set([hit]);
+      setSelected(selection);
+    }
+    const run = (command: CanvasMenuCommand) => {
+      if (command === "duplicate") pasteClip(copyItems(fileRef.current, withMembers(selection)));
+      else if (command === "delete") {
+        edit((f) => removeItems(f, selection));
+        setSelected(new Set());
+      } else if (command === "select-all") {
+        const f = fileRef.current;
+        setSelected(new Set([...f.nodes.map((node) => node.id), ...strokesOf(f).map((stroke) => stroke.id)]));
+      } else if (command === "text") createText(at);
+      else if (command === "group") addGroup(at);
+      else fitPage();
+    };
+    openContextMenu(event, canvasMenuItems(hit ? selection.size : 0, run));
+  };
+
   /** Stores pictures and places each as a file node, one after another from `at`. */
   const addPictures = async (pictures: File[], at: Point) => {
     let spot = at;
@@ -638,6 +666,13 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (pictures.length === 0) return;
     event.preventDefault();
     void addPictures(pictures, pageAt(event.clientX, event.clientY));
+  };
+  /** Adds a copied page beside its source as one undo step, and selects what was added. */
+  const pasteClip = (clip: CanvasFile) => {
+    const result = pasteItems(fileRef.current, clip, PASTE_OFFSET, PASTE_OFFSET);
+    if (result.ids.length === 0) return;
+    setHist((h) => record(h, result.file));
+    setSelected(new Set(result.ids));
   };
   /** Whether a copy or cut is ours: not while typing, nor when page text is selected (that copies as text). */
   const copiesItems = (event: ClipboardEvent<HTMLDivElement>): boolean =>
@@ -671,10 +706,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       } catch {
         return;
       }
-      const result = pasteItems(fileRef.current, clip, PASTE_OFFSET, PASTE_OFFSET);
-      if (result.ids.length === 0) return;
-      setHist((h) => record(h, result.file));
-      setSelected(new Set(result.ids));
+      pasteClip(clip);
       return;
     }
     const pictures = Array.from(event.clipboardData.files).filter(isImage);
@@ -697,8 +729,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     const at = { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
     setView((v) => zoomAt(v, at, factor));
   };
-  const addGroup = () => {
-    const at = centre();
+  const addGroup = (at: Point = centre()) => {
     const raw = makeNode("group", { x: at.x - 160, y: at.y - 100 }, GROUP_SIZE);
     edit((f) => addNode(f, raw));
     setSelected(new Set([raw.id]));
@@ -836,7 +867,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         <Button size="sm" onClick={() => createText(centre())}>
           Text
         </Button>
-        <Button size="sm" onClick={addGroup}>
+        <Button size="sm" onClick={() => addGroup()}>
           Group
         </Button>
         <form onSubmit={addFile} className="canvas-editor__add">
@@ -913,6 +944,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
