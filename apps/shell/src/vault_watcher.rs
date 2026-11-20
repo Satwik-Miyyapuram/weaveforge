@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -37,6 +37,17 @@ pub const DIGEST_MAX_BYTES: u64 = crate::vault::MAX_BLOB_BYTES;
 /// The reason shown when the folder cannot be watched.
 pub const CANNOT_WATCH: &str = "This folder cannot be watched for outside changes.";
 
+/// Notify reports waiting for the watch thread. A burst beyond this (an `npm install` in the
+/// folder) is dropped and the page is told to rescan instead (0.9.6 R8).
+const EVENT_QUEUE: usize = 4096;
+
+/// Queues `item`, or notes in `dropped` that the queue was full and the item was lost.
+pub fn offer<T>(tx: &SyncSender<T>, dropped: &AtomicBool, item: T) {
+    if tx.try_send(item).is_err() {
+        dropped.store(true, Ordering::Release);
+    }
+}
+
 /// Messages the watch thread takes in: a notify report, or a request to stop.
 enum Msg {
     Event(notify::Result<notify::Event>),
@@ -46,7 +57,7 @@ enum Msg {
 /// A running folder watch. Dropping it stops the thread and the notify watcher.
 pub struct VaultWatcher {
     watcher: Option<RecommendedWatcher>,
-    tx: Sender<Msg>,
+    tx: SyncSender<Msg>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Mutex<VaultWatch>>,
     halted: Arc<AtomicBool>,
@@ -77,14 +88,16 @@ impl VaultWatcher {
         {
             roots.push(canonical);
         }
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(EVENT_QUEUE);
         let handler_tx = tx.clone();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let handler_dropped = Arc::clone(&dropped);
         // Symlinks are not followed: a link to a folder outside must not leak its names
         // to the page or have its files read.
         let config = notify::Config::default().with_follow_symlinks(false);
         let mut watcher = RecommendedWatcher::new(
             move |res: notify::Result<notify::Event>| {
-                let _ = handler_tx.send(Msg::Event(res));
+                offer(&handler_tx, &handler_dropped, Msg::Event(res));
             },
             config,
         )
@@ -108,7 +121,14 @@ impl VaultWatcher {
                     change: &sink,
                     lost: &thread_lost,
                 };
-                run(&rx, &roots, &thread_shared, &thread_halted, &sinks);
+                run(
+                    &rx,
+                    &roots,
+                    &thread_shared,
+                    &thread_halted,
+                    &dropped,
+                    &sinks,
+                );
             })
             .map_err(|_| CANNOT_WATCH.to_owned())?;
         Ok(Self {
@@ -130,7 +150,8 @@ impl VaultWatcher {
     /// caller silence the watch under a lock and pay for the join after letting go.
     pub fn halt(&self) {
         self.halted.store(true, Ordering::Release);
-        let _ = self.tx.send(Msg::Stop);
+        // Never blocks on a full queue: `halted` already silences the thread, and drop stops it.
+        let _ = self.tx.try_send(Msg::Stop);
     }
 
     /// The app just wrote `bytes` to `rel` (folder-relative); its echo is not reported.
@@ -295,6 +316,7 @@ fn run(
     roots: &[PathBuf],
     shared: &Mutex<VaultWatch>,
     halted: &AtomicBool,
+    dropped: &AtomicBool,
     sinks: &Sinks<'_>,
 ) {
     let mut digests = DigestCache::default();
@@ -319,6 +341,10 @@ fn run(
                 return;
             }
             Err(RecvTimeoutError::Timeout) => {}
+        }
+        // Reports were dropped on a full queue: the page must rescan, as on an OS overflow.
+        if dropped.swap(false, Ordering::AcqRel) {
+            lock(shared).saw(OVERFLOW_MARK, None, Instant::now());
         }
         let batch = lock(shared).flush(Instant::now());
         // A halted watch belongs to a folder no longer in use: its news must not reach the page.
