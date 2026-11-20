@@ -9,6 +9,7 @@ import { actionsIn, applyMarkdownAction, type FormatAction } from "./markdown-fo
 import { cleanupCommands, pastePlainText, pasteWithFormatting } from "./markdown-paste-cleanup";
 import { keyLabel } from "./markdown-key-label";
 import { linkAt } from "./markdown-link-at";
+import { printerFor } from "./markdown-print";
 
 /** Action ids per menu group. The labels and keys come from the Rust core. */
 const INLINE_IDS = ["bold", "italic", "underline", "strike", "code", "sup", "sub", "link", "clear"];
@@ -36,6 +37,8 @@ export interface EditorMenuContext {
   /** The "Clean up text" submenu: the cleanup list, and the runner for one of them by id. */
   cleanups?: readonly { id: string; label: string }[];
   cleanup?: (id: string) => void;
+  /** Prints the note; absent in an editor that is not a note, and then there is no Print item. */
+  print?: () => void;
 }
 
 const SEP = (id: string): MenuItem => ({ id, label: "", kind: "separator" });
@@ -92,6 +95,9 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
       onSelect: ctx.toggleSpellcheck,
     },
   ];
+  const printing: MenuItem[] = ctx.print
+    ? [SEP("sep-print"), { id: "print", label: "Print…", accelerator: "Ctrl+Shift+P", onSelect: ctx.print }]
+    : [];
   if (ctx.hasSelection) {
     return [
       { id: "cut", label: "Cut", accelerator: keyLabel("Ctrl+X", ctx.isMac === true), disabled: ro, onSelect: ctx.cut },
@@ -106,6 +112,7 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
       ...cleanupItems(ctx),
       ...blocks,
       ...spelling,
+      ...printing,
     ];
   }
   return [
@@ -118,6 +125,7 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
     ...blocks,
     asItem(byId(actionsIn(INLINE_IDS), "link"), ctx),
     ...spelling,
+    ...printing,
   ];
 }
 
@@ -132,6 +140,7 @@ function liveContext(view: EditorView, settings: () => PasteSettings): EditorMen
   const head = view.state.selection.main.head;
   const line = view.state.doc.lineAt(head);
   const link = linkAt(line.text, head - line.from);
+  const printer = printerFor(view.state);
   return {
     hasSelection: view.state.selection.ranges.some((r) => !r.empty),
     readOnly,
@@ -189,6 +198,7 @@ function liveContext(view: EditorView, settings: () => PasteSettings): EditorMen
       setSpellcheck(!spellcheckOn());
       after();
     },
+    print: printer ? () => printer(view.state.doc.toString()) : undefined,
   };
 }
 

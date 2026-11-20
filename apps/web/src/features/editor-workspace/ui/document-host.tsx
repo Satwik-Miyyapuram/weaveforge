@@ -358,6 +358,7 @@ function DocumentHostView({
       tags,
       imagePaste,
       citationFormat,
+      print: true,
       onCreateNote: canCreate
         ? (title: string, opts?: { open?: boolean }) => createRef.current?.(title, opts)
         : undefined,
