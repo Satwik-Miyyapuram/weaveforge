@@ -8,9 +8,11 @@ import type { PdfLocus } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import { getContainer } from "@/bootstrap";
 import { logToApp } from "@/lib/error-report/app-log";
+import { showToast } from "@/lib/toast";
 import { PaperPdfPane } from "./paper-pdf-pane";
 import { backToPaper } from "./back-to-paper";
 import { PaneErrorBoundary } from "./pane-error-boundary";
+import { safeReaderBackHref } from "../application/reader-back-target";
 import {
   appendActivityLog,
   type ActivityLogEntry,
@@ -124,9 +126,17 @@ export function ReaderScreen() {
     router.replace(`/reader?${next.toString()}`);
   }
 
+  // Known up front from the annotations, so the action is hidden when there is
+  // nothing to list (P18).
+  const imageRegionCount = useMemo(
+    () => readyCore().collectAnnotationImageRegions(annotations).length,
+    [annotations],
+  );
+
   function runBatchExtractImages() {
-    const regions = readyCore().collectAnnotationImageRegions(annotations);
-    logActivity("batch", `Listed ${regions.length} image region(s) for extract`);
+    const count = imageRegionCount;
+    logActivity("batch", `Listed ${count} image region(s) for extract`);
+    showToast(`Found ${count} image region(s)`);
     setShowActivity(true);
   }
 
@@ -136,7 +146,15 @@ export function ReaderScreen() {
           The page count, zoom and find sit in the reader's own bar below. */}
       <div className="reader-screen-bar">
         {paperId && (
-          <BackButton label="Paper" onClick={() => backToPaper(router, paperId)} />
+          <BackButton
+            label="Paper"
+            onClick={() => {
+              // A safe in-app `?from=` origin wins (P19); otherwise back to the paper without a loop.
+              const from = safeReaderBackHref(params.get("from"));
+              if (from) router.push(from);
+              else backToPaper(router, paperId);
+            }}
+          />
         )}
         <h1 className="reader-screen-title">{title ?? "Reader"}</h1>
         <div className="reader-screen-actions">
@@ -147,9 +165,11 @@ export function ReaderScreen() {
           >
             Activity
           </Button>
-          <Button variant="ghost" size="sm" onClick={runBatchExtractImages}>
-            List images
-          </Button>
+          {imageRegionCount > 0 && (
+            <Button variant="ghost" size="sm" onClick={runBatchExtractImages}>
+              List images
+            </Button>
+          )}
         </div>
       </div>
       {showActivity && (

@@ -12,7 +12,13 @@ import {
 import { errorMessage, type ReaderAnnotationType, type FigureTarget } from "@weaveforge/core";
 import type { DocumentSearchMatch, ReaderPageSize, TextSelectionRange, AnchorConfidence } from "@weaveforge/wasm";
 import { readyCore, typedCore } from "@/lib/rust-core";
-import { readStored, writeStored } from "@/lib/safe-storage";
+import { readStored, readStoredJson, writeStored, writeStoredJson } from "@/lib/safe-storage";
+import { usePersistedState } from "@/lib/hooks/parts";
+import {
+  clampReaderPage,
+  parseStoredReaderView,
+  readerViewKey,
+} from "../../application/reader-view-state";
 import { useNarrowWidth } from "./use-narrow-width";
 import type { InkColour, ReaderAnnotation } from "@weaveforge/core";
 // The ink note's own bar, palette and nibs: the reader draws no toolbar of its
@@ -126,7 +132,11 @@ export function PdfReader({
   const rootRef = useRef<HTMLDivElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<JumpState>({ status: locus ? "searching" : "idle" });
-  const [activeSideTab, setActiveSideTab] = useState<"outline" | "references" | "annotations">("outline");
+  // Remembered across papers and visits (P11): the tab the reader was left on.
+  const [activeSideTab, setActiveSideTab] = usePersistedState<"outline" | "references" | "annotations">(
+    "reader.sidebar.tab",
+    "outline",
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   /**
    * Phones: which folded part of the chrome is open. The two rows used to
@@ -351,6 +361,33 @@ export function PdfReader({
     pageNumber: number;
     confidence: AnchorConfidence;
   } | null>(null);
+  // The page and zoom this paper was left at (P5). A `?page=` or a locus in the
+  // URL wins. Otherwise restore once the page count is known, then keep saving.
+  const [viewReadyFor, setViewReadyFor] = useState<string | null>(null);
+  const viewRestoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paperId || numPages < 1 || viewRestoredFor.current === paperId) return;
+    viewRestoredFor.current = paperId;
+    const explicit = typeof page === "number" || Boolean(locus);
+    const saved = explicit
+      ? null
+      : parseStoredReaderView(readStoredJson<unknown>(readerViewKey(paperId), null));
+    if (saved) {
+      viewport.setPage(clampReaderPage(saved.page, numPages));
+      if (saved.fit === "custom") viewport.setCustomScale(saved.scale);
+      else if (saved.fit === "width") viewport.fitWidth();
+      else viewport.fitPage();
+    }
+    setViewReadyFor(paperId);
+  }, [paperId, numPages, page, locus, viewport]);
+  useEffect(() => {
+    if (!paperId || viewReadyFor !== paperId) return;
+    writeStoredJson(readerViewKey(paperId), {
+      page: viewport.page,
+      fit: viewport.fit,
+      scale: viewport.scale,
+    });
+  }, [paperId, viewReadyFor, viewport.page, viewport.fit, viewport.scale]);
   const sidePanel = hasSidePanel({ numPages, annotations: listed.length, canCreate });
   const scale = viewport.renderScale;
   const rotation = viewport.rotation;
@@ -1840,6 +1877,8 @@ export function PdfReader({
                 void createFromPending(type, color, comment);
               }}
               onCancel={() => setPendingCreate(null)}
+              quote={pendingCreate.quote}
+              paperTitle={paperTitle}
             />
           )}
           {!pendingCreate && canCreate && (!penOpen || markPopover?.ann.type === "text") && markPopover && (
@@ -1852,6 +1891,8 @@ export function PdfReader({
                 rememberRecolour(markPopover.ann.type, colour, inkPalette);
                 void updateLocal(markPopover.ann.id, { color: colour });
               }}
+              quote={markPopover.ann.text}
+              paperTitle={paperTitle}
               onComment={(comment) => {
                 setMarkAt(null);
                 void updateLocal(markPopover.ann.id, { comment });
