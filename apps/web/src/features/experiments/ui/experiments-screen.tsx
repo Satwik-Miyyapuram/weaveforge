@@ -14,7 +14,8 @@ import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { CardColumns } from "@/components/card-columns";
 import { ShareButton, usePinnedOwnerNames } from "@/features/sharing";
-import { usePersistedState } from "@/lib/hooks/parts";
+import { useProject } from "@/features/projects";
+import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
@@ -71,7 +72,8 @@ export function ExperimentsScreen() {
   const pinnedSharedBy = data?.pinnedSharedBy ?? emptyMap<string, string>();
   const ownerNames = data?.ownerNames ?? emptyMap<string, string>();
 
-  const [statusFilter, setStatusFilter] = usePersistedState<string[]>("thesis.experiments.status", []);
+  const projectId = useProject().current?.id;
+  const [statusFilter, setStatusFilter] = usePersistedState<string[]>(projectScopedKey("thesis.experiments.status", projectId), []);
   const [view, setView] = usePersistedState<string>("thesis.experiments.view", "list");
   const [search, setSearch] = useState("");
   const [composeOpen, setComposeOpen] = useState(false);
