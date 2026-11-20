@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -94,11 +95,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   }, [load]);
 
   const live = exp?.status === "running" && !readyCore().isStaleRunningExperiment(exp);
-  useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [live, load]);
+  useVisibleInterval(live, () => void load(), 5000);
 
   const [resultDraft, setResultDraft] = useState<string | null>(null);
   const [resultError, setResultError] = useState<string | null>(null);
