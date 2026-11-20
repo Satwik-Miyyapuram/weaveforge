@@ -37,7 +37,6 @@ Each file below owns one part:
 - `js_math`: JavaScript `Math` semantics where Rust differs, so geometry matches.
 - `one_euro`: the 1-Euro pen filter, a port of the TypeScript wrapper.
 - `page_background`: where a page background sits on the A4 sheet. `is_pdf` and `is_page_source` (wasm `inkIsPdf`, `inkIsPageSource`) say whether a file is a PDF, or any page source (a PDF or an image), by MIME or a `.pdf` name in any case.
-- `page_scissor`: the WebGL page scissor box, `[x, y, w, h]` in device pixels with GL's bottom-up rows (wasm `inkPageScissor`). The WebGL renderer was removed in 0.9.5, so the app no longer calls this export.
 - `page_history`: one undo order for a page's strokes and figures.
 - `page_math`: the fit, the selection's text and the figure hit test.
 - `page_text`: the page text once handwriting is recognised.
