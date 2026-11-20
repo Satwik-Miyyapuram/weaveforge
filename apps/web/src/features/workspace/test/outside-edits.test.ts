@@ -8,6 +8,7 @@ import {
   applyOutsideEdits,
   renamedPaths,
   splitOutsideEdits,
+  takenNoteIds,
   type FolderDiff,
   type SeenFile,
 } from "../application/parts-3";
@@ -391,4 +392,16 @@ test("each held file says why it was held; a file taken in has no reason", () =>
     "data/tags.json": "a data file that cannot go in whole",
     "data/both.json": "edited on both sides",
   });
+});
+
+test("S18: the ids taken in are the applied notes that kept an id, not moved or removed ones", () => {
+  const diff = diffOf([
+    note("updated", "a.md", "id-a"),
+    note("created", "new.md"),
+    note("updated", "b.md", "id-b"),
+    note("removed", "gone.md", "id-gone"),
+    note("unchanged", "same.md", "id-same"),
+  ]);
+  assert.deepEqual(takenNoteIds(diff, ["b.md"]), ["id-a"]);
+  assert.deepEqual(takenNoteIds(diffOf([]), []), []);
 });

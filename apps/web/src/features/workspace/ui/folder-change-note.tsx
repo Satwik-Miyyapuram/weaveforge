@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
 import { onOutsideEditsTakenIn } from "../application/workspace-folder";
 import { showToast } from "@/lib/toast/index";
@@ -16,12 +17,21 @@ export function folderChangedMessage(count: number, paths: readonly string[] = [
   return rest > 0 ? `Folder changed: ${shown} and ${rest} more reloaded.` : `Folder changed: ${shown} reloaded.`;
 }
 
-/** Say each auto-apply as a toast; answers with the way to stop. */
+/** Where "View" goes: the one note taken in, or nowhere when there are several or none known. */
+export function viewHref(ids: readonly string[] = []): string | null {
+  return ids.length === 1 ? `/notes?page=${encodeURIComponent(ids[0]!)}` : null;
+}
+
+/** Say each auto-apply as a toast, with View when one note came in; answers with the way to stop. */
 export function noteFolderChanges(
-  listen: (listener: (count: number, paths: readonly string[]) => void) => () => void = onOutsideEditsTakenIn,
-  show: (message: string) => void = showToast,
+  listen: (listener: (count: number, paths: readonly string[], ids?: readonly string[]) => void) => () => void = onOutsideEditsTakenIn,
+  show: (message: string, action?: { label: string; run: () => void }) => void = showToast,
+  go?: (href: string) => void,
 ): () => void {
-  return listen((count, paths) => show(folderChangedMessage(count, paths)));
+  return listen((count, paths, ids) => {
+    const href = go ? viewHref(ids) : null;
+    show(folderChangedMessage(count, paths), href && go ? { label: "View", run: () => go(href) } : undefined);
+  });
 }
 
 /**
@@ -29,6 +39,7 @@ export function noteFolderChanges(
  * any screen, not only in Settings, so nothing changes unseen. Paints nothing.
  */
 export function FolderChangeNote() {
-  useEffect(() => noteFolderChanges(), []);
+  const router = useRouter();
+  useEffect(() => noteFolderChanges(undefined, undefined, (href) => router.push(href)), [router]);
   return null;
 }

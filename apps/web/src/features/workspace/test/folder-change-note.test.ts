@@ -37,3 +37,35 @@ test("the app shell mounts the note on every screen", () => {
   const shell = readFileSync(new URL("../../../app/app-shell.tsx", import.meta.url), "utf8");
   assert.match(shell, /<FolderChangeNote \/>/);
 });
+
+test("S18: one note taken in gets a View button that opens it; several, or none known, get none", () => {
+  let heard: ((count: number, paths: readonly string[], ids?: readonly string[]) => void) | null = null;
+  const toasts: { message: string; action?: { label: string; run: () => void } }[] = [];
+  const went: string[] = [];
+  noteFolderChanges(
+    (listener) => {
+      heard = listener;
+      return () => undefined;
+    },
+    (message, action) => toasts.push({ message, action }),
+    (href) => went.push(href),
+  );
+  heard!(1, ["notes/a.md"], ["id/1"]);
+  heard!(2, ["a.md", "b.md"], ["x", "y"]);
+  heard!(1, ["new.md"], []);
+  heard!(1, ["old.md"]);
+  assert.equal(toasts[0]!.message, "Folder changed: notes/a.md reloaded.");
+  assert.equal(toasts[0]!.action?.label, "View");
+  toasts[0]!.action!.run();
+  assert.deepEqual(went, ["/notes?page=id%2F1"]);
+  assert.deepEqual(
+    toasts.slice(1).map((t) => t.action),
+    [undefined, undefined, undefined],
+  );
+});
+
+test("S18: the app-wide note opens the note through the router", () => {
+  const source = readFileSync(new URL("../ui/folder-change-note.tsx", import.meta.url), "utf8");
+  assert.match(source, /useRouter\(\)/);
+  assert.match(source, /router\.push\(/);
+});
