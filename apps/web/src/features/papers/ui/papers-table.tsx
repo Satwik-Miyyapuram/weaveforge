@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type MouseEvent } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { OpenIcon } from "@/components/view-icons";
@@ -9,6 +9,16 @@ import { StatusSelect } from "@/components/status-select";
 import { SortHeader } from "@/components/sort-header";
 import { Table } from "@/components/table";
 import { Button, IconButton } from "@/components/button";
+import { useProject } from "@/features/projects";
+import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
+import { openContextMenu } from "@/components/context-menu-store";
+import { runStatusChange } from "./status-change";
+import { paperRowMenuItems, rowHasRemoteReader } from "./paper-row-menu";
+import { copyPaperAs } from "./copy-paper";
+import { showToast } from "@/lib/toast/index";
+import { readyCore } from "@/lib/rust-core";
+import { useRouter } from "next/navigation";
+import { DEFAULT_TABLE_SORT, sanitizeTableSort, type TableSort, type TableSortKey } from "./table-sort";
 
 /**
  * Tabular list — same chrome as experiments Compare (`cmp-table`).
@@ -31,16 +41,18 @@ export function PapersTable({
   onOpen: (id: string) => void;
   onReplace: (p: Paper) => void;
 }) {
-  type SortKey = "title" | "authors" | "year" | "status";
-  const [sortKey, setSortKey] = useState<SortKey>("title");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  type SortKey = TableSortKey;
+  // Remembered per project, and read back through the sanitizer so a bad value falls back to the default.
+  const projectId = useProject().current?.id;
+  const [storedSort, setStoredSort] = usePersistedState<TableSort>(
+    projectScopedKey("thesis.papers.sort", projectId),
+    DEFAULT_TABLE_SORT,
+  );
+  const { key: sortKey, dir: sortDir } = sanitizeTableSort(storedSort);
 
   function toggleSort(key: SortKey) {
-    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortKey(key);
-      setSortDir(key === "year" ? "desc" : "asc");
-    }
+    if (sortKey === key) setStoredSort({ key, dir: sortDir === "asc" ? "desc" : "asc" });
+    else setStoredSort({ key, dir: key === "year" ? "desc" : "asc" });
   }
 
   const rows = useMemo(() => {
@@ -125,6 +137,7 @@ const PaperTableRow = memo(function PaperTableRow({
 }) {
   const [busy, setBusy] = useState(false);
   const open = () => onOpen(paper.id);
+  const router = useRouter();
   const link = paperExternalLink(paper);
   const authors =
     paper.authors.length === 0
@@ -133,17 +146,35 @@ const PaperTableRow = memo(function PaperTableRow({
         ? paper.authors[0]!
         : `${paper.authors[0]} et al.`;
 
-  async function changeStatus(status: PaperStatus) {
-    setBusy(true);
-    try {
-      onReplace(await getContainer().papers.updatePaper.setStatus(paper.id, status));
-    } finally {
-      setBusy(false);
-    }
+  function changeStatus(status: PaperStatus) {
+    void runStatusChange(
+      {
+        setStatus: (id, st) => getContainer().papers.updatePaper.setStatus(id, st as PaperStatus),
+        onReplace,
+        notify: (message) => showToast(message),
+        setBusy,
+      },
+      paper.id,
+      status,
+    );
+  }
+
+  // Same actions as the card's menu, so a row and a card offer the same things.
+  function showMenu(event: MouseEvent) {
+    openContextMenu(
+      event,
+      paperRowMenuItems({
+        hasReader: rowHasRemoteReader(paper),
+        openNote: open,
+        openReader: () => router.push(readyCore().buildLocusLink({ paperId: paper.id })),
+        copyReference: () => void copyPaperAs("reference", paper, getContainer().papers),
+        copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
+      }),
+    );
   }
 
   return (
-    <tr>
+    <tr onContextMenu={showMenu}>
       <td className="papers-col-title">
         <Button variant="link" onClick={open} title={paper.title}>
           <span className="papers-table-title">{paper.title}</span>

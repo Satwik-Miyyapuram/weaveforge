@@ -10,9 +10,12 @@ import { PaperCardThumbs } from "@/components/card-thumbs";
 import { PinnedPaperBadge } from "@/features/sharing";
 import { ListPicker } from "@/features/reading-lists";
 import { StatusSelect } from "@/components/status-select";
-import { removeLater } from "@/lib/toast/index";
+import { removeLater, showToast } from "@/lib/toast/index";
 import { readyCore } from "@/lib/rust-core";
 import { copyPaperAs } from "./copy-paper";
+import { runStatusChange } from "./status-change";
+import { paperRowMenuItems, rowHasRemoteReader } from "./paper-row-menu";
+import { useRouter } from "next/navigation";
 
 /** Compact paper card in the grid; clicking opens the full note page. */
 export function PaperCard({
@@ -40,14 +43,19 @@ export function PaperCard({
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
 
-  async function changeStatus(status: PaperStatus) {
-    setBusy(true);
-    try {
-      onReplace(await getContainer().papers.updatePaper.setStatus(paper.id, status));
-    } finally {
-      setBusy(false);
-    }
+  function changeStatus(status: PaperStatus) {
+    void runStatusChange(
+      {
+        setStatus: (id, st) => getContainer().papers.updatePaper.setStatus(id, st as PaperStatus),
+        onReplace,
+        notify: (message) => showToast(message),
+        setBusy,
+      },
+      paper.id,
+      status,
+    );
   }
 
   const remove = () => removePaper(paper, { onDeleted: onChanged });
@@ -110,8 +118,13 @@ export function PaperCard({
             deleteLabel={isPinned ? "Remove from library" : "Delete paper"}
             onDelete={isPinned ? unpin : readOnly ? undefined : remove}
             extraItems={[
-              { id: "copy-reference", label: "Copy reference", onSelect: () => void copyPaperAs("reference", paper, getContainer().papers) },
-              { id: "copy-bibtex", label: "Copy BibTeX", onSelect: () => void copyPaperAs("bibtex", paper, getContainer().papers) },
+              ...paperRowMenuItems({
+                hasReader: rowHasRemoteReader(paper),
+                openNote: onOpen,
+                openReader: () => router.push(readyCore().buildLocusLink({ paperId: paper.id })),
+                copyReference: () => void copyPaperAs("reference", paper, getContainer().papers),
+                copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
+              }).filter((i) => i.id !== "open-note"),
               ...(readOnly ? [] : [
                 { id: "list", label: "Add to list", onSelect: () => {}, submenu: () => <ListPicker target={{ kind: "paper", id: paper.id }} /> },
               ]),

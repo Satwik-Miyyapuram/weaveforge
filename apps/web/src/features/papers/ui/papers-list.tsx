@@ -17,6 +17,7 @@ import { AddPaperForm, addedPaperMessage } from "./add-paper-form";
 import { FilterRow } from "@/components/filter-row";
 import { ViewSwitch } from "@/components/view-switch";
 import { useProject } from "@/features/projects";
+import { formatZoteroSyncMessage } from "./zotero-sync-message";
 import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { useDetailBack, useDetailPushFlag } from "@/lib/hooks/use-detail-back";
@@ -133,12 +134,8 @@ export function PapersScreen() {
     setError(null);
     try {
       const { library, annotations, writeBack } = await getContainer().zotero.syncBibliography();
-      const { pushed, pulled, deletedLocal, deletesSkipped = 0 } = library;
-      const kept = deletesSkipped
-        ? ` · kept ${deletesSkipped} still in Zotero outside this sync (another collection or untitled)`
-        : "";
       setSyncMsg(
-        `Synced — pushed ${pushed}, pulled ${pulled}, removed ${deletedLocal}${kept} · ${annotations} annotations` +
+        `${formatZoteroSyncMessage(library)} ${annotations} annotations` +
           `${readyCore().zoteroWriteBackMessage(writeBack)}.`,
       );
       await load();
@@ -404,6 +401,8 @@ export function PapersScreen() {
               .then((p) => { if (p) replace(p); })
               .catch((err: unknown) => setError(formatError(err)));
           }}
+          library={papers}
+          onListChanged={() => void refresh()}
         />
       </section>
     );

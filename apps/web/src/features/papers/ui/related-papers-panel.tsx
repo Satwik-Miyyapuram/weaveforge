@@ -8,6 +8,7 @@ import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import type { RelatedKind } from "@/features/papers/application/parts-1";
+import { relationPlanFor } from "./related-relation";
 
 type RelatedHit = {
   title: string;
@@ -25,31 +26,46 @@ type RelatedHit = {
  * page, or a summary — and `fetchRelatedPapers` only reads its identifiers, so
  * the projection is enough here.
  */
-export function RelatedPapersPanel({ paper, onChanged }: { paper: PaperSummary; onChanged: () => void }) {
+export function RelatedPapersPanel({
+  paper,
+  library,
+  onListChanged,
+}: {
+  paper: PaperSummary;
+  /** The papers already loaded on the screen; read again only when absent. */
+  library?: readonly PaperSummary[];
+  /** Reloads the list behind the note. It must not close the note. */
+  onListChanged?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<RelatedKind>("related");
   const [hits, setHits] = useState<RelatedHit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function findRelated(kind: RelatedKind) {
+  async function findRelated(next: RelatedKind) {
     setBusy(true);
     setError(null);
     setMsg(null);
     setOpen(true);
+    setKind(next);
     try {
       const { fetchRelatedPapers } = await import(
         "@/features/papers/application/parts-1"
       );
       const c = getContainer();
-      const [library, settings] = await Promise.all([c.papers.loadScreenData(), c.settings.manageSettings.get()]);
-      const next = await fetchRelatedPapers(paper, library.papers, {
-        kind,
+      const [papers, settings] = await Promise.all([
+        library ? Promise.resolve(library) : c.papers.loadScreenData().then((s) => s.papers),
+        c.settings.manageSettings.get(),
+      ]);
+      const found = await fetchRelatedPapers(paper, papers, {
+        kind: next,
         apiKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "apiKey"),
         openAlexKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "openAlexKey"),
       });
-      setHits(next);
-      if (next.length === 0) setMsg(kind === "citedBy" ? "No citing papers found." : "No related papers found.");
+      setHits(found);
+      if (found.length === 0) setMsg(next === "citedBy" ? "No citing papers found." : "No related papers found.");
     } catch (err) {
       setError(formatError(err));
     } finally {
@@ -61,18 +77,21 @@ export function RelatedPapersPanel({ paper, onChanged }: { paper: PaperSummary; 
     setBusy(true);
     setError(null);
     try {
-      await getContainer().papers.addPaper.addManual({
+      const c = getContainer();
+      const added = await c.papers.addPaper.addManual({
         title: hit.title,
         authors: hit.authors,
         year: hit.year,
         doi: hit.doi,
         arxivId: hit.arxivId,
         url: hit.url,
-        summary: hit.abstract,
+        abstract: hit.abstract,
       });
+      // The link is a convenience: a failure here must not undo the paper that was added.
+      await c.graph.addRelation.add(relationPlanFor(kind, paper.id, added.id)).catch(() => undefined);
       setMsg(`Added “${hit.title}”`);
       setHits((prev) => prev.filter((h) => h.title !== hit.title));
-      onChanged();
+      onListChanged?.();
     } catch (err) {
       setError(formatError(err));
     } finally {
