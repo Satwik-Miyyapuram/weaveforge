@@ -5,6 +5,7 @@ import type { ReaderAnnotationType } from "@weaveforge/core";
 import { READER_ANNOTATION_COLORS } from "../application/parts";
 import { commentKeyAction } from "../application/comment-key-action";
 import { formatQuoteWithCitation } from "../application/reader-copy-format";
+import { appendToTodaysLog } from "@/features/logbook/application/append-to-today";
 import { copyText } from "@/lib/parts";
 import { showToast } from "@/lib/toast";
 import { Button, CloseButton } from "@/components/button";
@@ -53,6 +54,7 @@ const CREATE_ACTIONS = [
 ] as const;
 export const COMMENT_PATH = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
 const COPY_PATH = "M9 9h11v11H9zM5 15H4V4h11v1";
+const LOG_PATH = "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM9 9h6M9 13h4";
 
 /**
  * Copies a quote with its citation. Authors and year are not passed to the
@@ -61,6 +63,18 @@ const COPY_PATH = "M9 9h11v11H9zM5 15H4V4h11v1";
 export async function copyQuoteCite(quote: string, title: string): Promise<void> {
   const ok = await copyText(formatQuoteWithCitation({ quote, title }));
   showToast(ok ? "Copied quote with citation" : "Could not copy to the clipboard");
+}
+
+/** Adds the quote with its citation to today's log entry. */
+export async function addQuoteToLog(quote: string, title: string): Promise<void> {
+  try {
+    // Loaded on click: the container is not needed to draw the bar.
+    const { getContainer } = await import("@/bootstrap");
+    const done = await appendToTodaysLog(getContainer().logbook, formatQuoteWithCitation({ quote, title }));
+    if (done) showToast("Added to today's log");
+  } catch {
+    showToast("Could not add to the log");
+  }
 }
 
 // Drawn, not typed: icons keep the bar short, and the theme fonts render "×" as a speck.
@@ -124,7 +138,10 @@ export function SelectionCreateBar({
       ))}
       <CreateTool label="Comment" path={COMMENT_PATH} disabled={busy} onClick={() => setCommenting(true)} />
       {!!quote && (
-        <CreateTool label="Copy quote + cite" path={COPY_PATH} disabled={busy} onClick={() => void copyQuoteCite(quote, paperTitle ?? "")} />
+        <>
+          <CreateTool label="Copy quote + cite" path={COPY_PATH} disabled={busy} onClick={() => void copyQuoteCite(quote, paperTitle ?? "")} />
+          <CreateTool label="Add to today's log" path={LOG_PATH} disabled={busy} onClick={() => void addQuoteToLog(quote, paperTitle ?? "")} />
+        </>
       )}
       <span className="pdf-reader-create-vr" aria-hidden="true" />
       <CloseButton disabled={busy} onClick={onCancel} />
