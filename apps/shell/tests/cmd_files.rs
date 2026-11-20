@@ -87,3 +87,44 @@ fn the_index_reads_workspace_notes_and_skips_device_files() {
     assert!(store.get("hidden").is_none());
     IndexSlot::default().invalidate();
 }
+
+/// A write, delete or rename updates a built index in place instead of
+/// dropping it (0.9.6 perf R1).
+#[test]
+fn file_changes_update_a_built_index_in_place() {
+    let dir = TempDir::new();
+    let root = dir.path();
+    fs::create_dir_all(root.join("p")).unwrap();
+    fs::create_dir_all(root.join(".weaveforge/local")).unwrap();
+    fs::write(root.join("p/a.md"), "---\nid: n1\ntype: note\n---\nbody\n").unwrap();
+    let vault = Vault::new(root.to_path_buf());
+    let slot = IndexSlot::default();
+    assert_eq!(slot.with(&vault, |store| store.len()), 1);
+
+    fs::write(
+        root.join("p/b.md"),
+        "---\nid: n2\ntype: note\n---\n[[n1]]\n",
+    )
+    .unwrap();
+    slot.refresh(&vault, &["p/b.md"]);
+    let path = slot.with(&vault, |store| store.get("n2").map(|e| e.path.clone()));
+    assert_eq!(path.as_deref(), Some("p/b.md"));
+
+    fs::rename(root.join("p/b.md"), root.join("p/c.md")).unwrap();
+    slot.refresh(&vault, &["p/b.md", "p/c.md"]);
+    let path = slot.with(&vault, |store| store.get("n2").map(|e| e.path.clone()));
+    assert_eq!(path.as_deref(), Some("p/c.md"));
+
+    fs::remove_file(root.join("p/a.md")).unwrap();
+    slot.refresh(&vault, &["p/a.md"]);
+    assert!(slot.with(&vault, |store| store.get("n1").is_none()));
+
+    fs::write(
+        root.join(".weaveforge/local/x.md"),
+        "---\nid: hidden\ntype: note\n---\n",
+    )
+    .unwrap();
+    slot.refresh(&vault, &[".weaveforge/local/x.md"]);
+    assert!(slot.with(&vault, |store| store.get("hidden").is_none()));
+    assert_eq!(slot.with(&vault, |store| store.len()), 1);
+}
