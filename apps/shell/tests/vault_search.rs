@@ -74,6 +74,24 @@ fn dot_file_not_skipped() {
 }
 
 #[test]
+fn case_folding_beyond_ascii() {
+    let root = TempDir::new();
+    let session = session_at(root.path());
+    put(
+        &root.path().join("u.md"),
+        "ÉCOLE normale\nplain ascii\n\u{212A}elvin sign".as_bytes(),
+    );
+
+    let accented = search_vault(&session, "école", "");
+    assert_eq!(contexts(&accented[0]), vec!["ÉCOLE normale"]);
+    // The Kelvin sign lowercases to an ASCII `k`, so the line is not ASCII but matches.
+    let kelvin = search_vault(&session, "KELVIN", "");
+    assert_eq!(contexts(&kelvin[0]), vec!["\u{212A}elvin sign"]);
+    let ascii = search_vault(&session, "PLAIN Asc", "");
+    assert_eq!(contexts(&ascii[0]), vec!["plain ascii"]);
+}
+
+#[test]
 fn crlf_lines() {
     let root = TempDir::new();
     // Adopt the empty folder first: adopt refuses one that already has files.
