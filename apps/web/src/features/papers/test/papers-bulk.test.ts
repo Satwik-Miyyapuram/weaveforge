@@ -24,7 +24,7 @@ test("the bulk menu names the count and runs each action", () => {
   });
   const real = items.filter((i: MenuItem) => i.kind !== "separator");
   assert.deepEqual(real.map((i) => i.id), ["bulk-status", "bulk-bibtex", "bulk-clear"]);
-  assert.match(real[0]!.label, /3 papers/);
+  assert.match(String(real[0]!.label), /3 papers/);
   (real[0]!.submenu as MenuItem[])[1]!.onSelect?.();
   real[1]!.onSelect?.();
   real[2]!.onSelect?.();

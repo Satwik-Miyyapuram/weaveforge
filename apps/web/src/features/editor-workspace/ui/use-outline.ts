@@ -14,7 +14,7 @@ export function keepOutline(
 ): WorkspaceTreeNode[] {
   if (!prev || prev.length !== next.length) return next;
   const same = next.every(
-    (row, i) => row.key === prev[i].key && row.label === prev[i].label && row.headingLevel === prev[i].headingLevel,
+    (row, i) => row.key === prev[i]!.key && row.label === prev[i]!.label && row.headingLevel === prev[i]!.headingLevel,
   );
   return same ? (prev as WorkspaceTreeNode[]) : next;
 }

@@ -53,11 +53,11 @@ export function sliceForFormat(doc: string, ranges: readonly Span[]): FormatSlic
     if (last >= block.first && last <= block.last) last = block.last;
   }
   // A list stops at a fence: indented code would otherwise read as list continuation.
-  const isList = (i: number) => !inBlock(blocks, i) && listy(lines[i].text);
+  const isList = (i: number) => !inBlock(blocks, i) && listy(lines[i]!.text);
   if (isList(first)) first = extendList(lines, isList, first, -1);
   if (isList(last)) last = extendList(lines, isList, last, 1);
-  const start = lines[first].start;
-  const end = lines[last].start + lines[last].text.length;
+  const start = lines[first]!.start;
+  const end = lines[last]!.start + lines[last]!.text.length;
   return {
     text: doc.slice(start, end),
     start,
@@ -80,7 +80,7 @@ function splitLines(doc: string): Line[] {
 /** Index of the line that contains `offset`. */
 function lineIndex(lines: readonly Line[], offset: number): number {
   let index = 0;
-  for (let i = 0; i < lines.length; i++) if (lines[i].start <= offset) index = i;
+  for (let i = 0; i < lines.length; i++) if (lines[i]!.start <= offset) index = i;
   return index;
 }
 
@@ -90,11 +90,11 @@ function fenceBlocks(lines: readonly Line[]): Block[] {
   let open: { char: string; length: number; line: number } | null = null;
   for (let i = 0; i < lines.length; i++) {
     if (!open) {
-      const match = FENCE_OPEN.exec(lines[i].text);
-      if (match) open = { char: match[1][0], length: match[1].length, line: i };
+      const match = FENCE_OPEN.exec(lines[i]!.text);
+      if (match) open = { char: match[1]![0], length: match[1]!.length, line: i };
     } else {
-      const match = FENCE_CLOSE.exec(lines[i].text);
-      if (match && match[1][0] === open.char && match[1].length >= open.length) {
+      const match = FENCE_CLOSE.exec(lines[i]!.text);
+      if (match && match[1]![0] === open.char && match[1]!.length >= open.length) {
         blocks.push({ first: open.line, last: i });
         open = null;
       }
@@ -118,7 +118,7 @@ function extendList(lines: readonly Line[], isList: (i: number) => boolean, inde
   let i = index;
   for (;;) {
     if (inside(i + step) && isList(i + step)) i += step;
-    else if (inside(i + 2 * step) && BLANK.test(lines[i + step].text) && isList(i + 2 * step)) i += 2 * step;
+    else if (inside(i + 2 * step) && BLANK.test(lines[i + step]!.text) && isList(i + 2 * step)) i += 2 * step;
     else return i;
   }
 }
