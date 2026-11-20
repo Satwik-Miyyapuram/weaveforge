@@ -1,4 +1,4 @@
-/** The create bar: Highlight, Underline, Comment | Close; Comment turns into the input. */
+/** The create bar: Highlight, Underline, Comment | Close; Comment turns into the comment box. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -36,10 +36,10 @@ test("Comment opens the input and Save makes a highlight carrying it", () => {
     );
   });
   act(() => tree.root.find((n) => n.type === "button" && n.props["aria-label"] === "Comment").props.onClick());
-  const input = tree.root.find((n) => n.type === "input");
+  const input = tree.root.find((n) => n.type === "textarea");
   assert.equal(input.props.placeholder, "Comment on this…");
   act(() => input.props.onChange({ target: { value: " a note " } }));
-  act(() => input.props.onKeyDown({ key: "Enter", stopPropagation: () => {} }));
+  act(() => input.props.onKeyDown({ key: "Enter", shiftKey: false, nativeEvent: { isComposing: false }, preventDefault: () => {}, stopPropagation: () => {} }));
   assert.deepEqual(made, [["highlight", "#ff6666", "a note"]]);
   act(() => tree.unmount());
 });
@@ -63,8 +63,8 @@ test("Enter while a save is in flight saves nothing more (24-20)", () => {
     tree = create(render());
   });
   act(() => tree.root.find((n) => n.type === "button" && n.props["aria-label"] === "Comment").props.onClick());
-  act(() => tree.root.find((n) => n.type === "input").props.onKeyDown({ key: "Enter", stopPropagation: () => {} }));
-  act(() => tree.root.find((n) => n.type === "input").props.onKeyDown({ key: "Enter", stopPropagation: () => {} }));
+  act(() => tree.root.find((n) => n.type === "textarea").props.onKeyDown({ key: "Enter", shiftKey: false, nativeEvent: { isComposing: false }, preventDefault: () => {}, stopPropagation: () => {} }));
+  act(() => tree.root.find((n) => n.type === "textarea").props.onKeyDown({ key: "Enter", shiftKey: false, nativeEvent: { isComposing: false }, preventDefault: () => {}, stopPropagation: () => {} }));
   assert.equal(made.length, 1);
   act(() => tree.unmount());
 });
@@ -91,4 +91,54 @@ test("Underline is made in the underline colour, and Highlight in the highlight 
     ["highlight", "#ff6666"],
   ]);
   act(() => tree.unmount());
+});
+
+test("Shift+Enter in the comment box is a newline, not a save (P6)", () => {
+  const made: unknown[] = [];
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      createElement(SelectionCreateBar, {
+        at: { x: 0, top: 0, bottom: 0, below: false },
+        onCreate: (...args: unknown[]) => made.push(args),
+        onCancel: () => {},
+      }),
+    );
+  });
+  act(() => tree.root.find((n) => n.type === "button" && n.props["aria-label"] === "Comment").props.onClick());
+  let prevented = false;
+  act(() =>
+    tree.root.find((n) => n.type === "textarea").props.onKeyDown({
+      key: "Enter",
+      shiftKey: true,
+      nativeEvent: { isComposing: false },
+      preventDefault: () => (prevented = true),
+      stopPropagation: () => {},
+    }),
+  );
+  assert.equal(made.length, 0);
+  assert.equal(prevented, false);
+  act(() => tree.unmount());
+});
+
+test("Copy quote + cite shows only when there are selected words (P9)", () => {
+  const bar = (quote?: string) => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        createElement(SelectionCreateBar, {
+          at: { x: 0, top: 0, bottom: 0, below: false },
+          quote,
+          paperTitle: "A paper",
+          onCreate: () => {},
+          onCancel: () => {},
+        }),
+      );
+    });
+    const found = tree.root.findAll((n) => n.type === "button" && n.props["aria-label"] === "Copy quote + cite").length;
+    act(() => tree.unmount());
+    return found;
+  };
+  assert.equal(bar(), 0);
+  assert.equal(bar("some words"), 1);
 });

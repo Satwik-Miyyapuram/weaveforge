@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import type { MarkActions } from "@weaveforge/wasm";
-import { AnchoredBar, COMMENT_PATH, CommentField, Glyph, type SelectionAnchor } from "./selection-create-bar";
+import { AnchoredBar, COMMENT_PATH, CommentField, Glyph, copyQuoteCite, type SelectionAnchor } from "./selection-create-bar";
 import { Swatch } from "@/components/controls";
 import { Button, IconButton } from "@/components/button";
 
@@ -20,10 +20,13 @@ interface MarkPopoverProps {
   onComment: (comment: string) => void;
   onDelete: () => void;
   onClose: () => void;
+  /** The marked words, for Copy quote + cite. */
+  quote?: string;
+  paperTitle?: string;
 }
 
 /** What a tapped mark offers: its kind, colour, Delete, then its comment. */
-export function MarkPopover({ at, actions, colour, colours, onColour, onComment, onDelete, onClose }: MarkPopoverProps) {
+export function MarkPopover({ at, actions, colour, colours, onColour, onComment, onDelete, onClose, quote, paperTitle }: MarkPopoverProps) {
   const [editing, setEditing] = useState(false);
   return (
     <AnchoredBar at={at} label="Annotation" className="pdf-reader-mark-bar">
@@ -44,6 +47,13 @@ export function MarkPopover({ at, actions, colour, colours, onColour, onComment,
           </IconButton>
         </span>
       </div>
+      {!!quote && (
+        <div className="pdf-reader-pop-row">
+          <Button variant="ghost" size="sm" onClick={() => void copyQuoteCite(quote, paperTitle ?? "")}>
+            Copy quote + cite
+          </Button>
+        </div>
+      )}
       {actions.comment && (
         <div className="pdf-reader-pop-row">
           {editing ? (
