@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use git2::{
-    Delta, DiffOptions, ErrorCode, IndexAddOption, Oid, Repository, RepositoryInitOptions, Sort,
-    Status, StatusOptions,
+    Delta, ErrorCode, IndexAddOption, Oid, Repository, RepositoryInitOptions, Sort, Status,
+    StatusOptions,
 };
 
 use crate::checked_write::write_temp;
@@ -503,7 +503,7 @@ impl FolderRepo {
             }
             let commit = repo.find_commit(oid?)?;
             if let Some(wanted) = path
-                && !touches(&repo, &commit, wanted)?
+                && !touches(&commit, wanted)?
             {
                 continue;
             }
@@ -530,18 +530,26 @@ fn change_state(flags: Status) -> Option<FileState> {
     flags.intersects(changed).then_some(FileState::Modified)
 }
 
-/// Whether `commit` changed `path` against its first parent.
-fn touches(repo: &Repository, commit: &git2::Commit<'_>, path: &str) -> Result<bool, git2::Error> {
-    let tree = commit.tree()?;
-    let parent_tree = if commit.parent_count() > 0 {
-        Some(commit.parent(0)?.tree()?)
+/// Whether `commit` changed `path` against its first parent. Compares the entry's id and mode in
+/// both trees instead of diffing them: a folder's tree id changes whenever anything under it does
+/// (0.9.6 R7).
+fn touches(commit: &git2::Commit<'_>, path: &str) -> Result<bool, git2::Error> {
+    let now = entry_at(&commit.tree()?, path)?;
+    let before = if commit.parent_count() > 0 {
+        entry_at(&commit.parent(0)?.tree()?, path)?
     } else {
         None
     };
-    let mut options = DiffOptions::new();
-    let options = options.pathspec(path);
-    let diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(options))?;
-    Ok(diff.deltas().next().is_some())
+    Ok(now != before)
+}
+
+/// The id and file mode of the entry at `path` in `tree`, or `None` when there is none.
+fn entry_at(tree: &git2::Tree<'_>, path: &str) -> Result<Option<(Oid, i32)>, git2::Error> {
+    match tree.get_path(Path::new(path)) {
+        Ok(entry) => Ok(Some((entry.id(), entry.filemode()))),
+        Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn to_commit(commit: &git2::Commit<'_>) -> Commit {
