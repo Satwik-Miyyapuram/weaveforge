@@ -57,6 +57,31 @@ export function screenToPage(view: PageView, screen: { x: number; y: number }): 
   return { x: (screen.x - view.x) / view.zoom, y: (screen.y - view.y) / view.zoom };
 }
 
+/**
+ * The view that shows every box inside the viewport, `margin` screen pixels in
+ * from each edge, centred. Small content stays at 100% rather than being
+ * blown up; nothing to show means the start view.
+ */
+export function fitView(
+  boxes: readonly (Size & { x: number; y: number })[],
+  viewport: Size,
+  margin = 40,
+): PageView {
+  if (boxes.length === 0) return { x: 0, y: 0, zoom: 1 };
+  const left = Math.min(...boxes.map((b) => b.x));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  const room = { width: Math.max(1, viewport.width - 2 * margin), height: Math.max(1, viewport.height - 2 * margin) };
+  const fit = Math.min(room.width / Math.max(1, right - left), room.height / Math.max(1, bottom - top));
+  const zoom = Math.max(ZOOM_MIN, Math.min(1, fit));
+  return {
+    zoom,
+    x: viewport.width / 2 - ((left + right) / 2) * zoom,
+    y: viewport.height / 2 - ((top + bottom) / 2) * zoom,
+  };
+}
+
 /** Zooms by `factor` around the screen point, so the page point under it stays put. */
 export function zoomAt(view: PageView, screen: { x: number; y: number }, factor: number): PageView {
   const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, view.zoom * factor));

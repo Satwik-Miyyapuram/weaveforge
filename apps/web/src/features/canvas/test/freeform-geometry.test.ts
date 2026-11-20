@@ -13,7 +13,38 @@ import {
   resizeWidth,
   screenToPage,
   zoomAt,
+  fitView,
 } from "../application/freeform-geometry";
+
+test("fitting an empty page goes back to the start view", () => {
+  assert.deepEqual(fitView([], { width: 800, height: 600 }), { x: 0, y: 0, zoom: 1 });
+});
+
+test("fitting centres small content at 100%, never zooming in past it", () => {
+  const view = fitView([{ x: 100, y: 100, width: 200, height: 100 }], { width: 800, height: 600 });
+  assert.equal(view.zoom, 1);
+  // The content's centre (200, 150) lands on the viewport's centre (400, 300).
+  assert.equal(view.x + 200 * view.zoom, 400);
+  assert.equal(view.y + 150 * view.zoom, 300);
+});
+
+test("fitting zooms out so wide content fits inside the margin", () => {
+  const view = fitView(
+    [
+      { x: 0, y: 0, width: 100, height: 100 },
+      { x: 1900, y: 0, width: 100, height: 100 },
+    ],
+    { width: 1080, height: 600 },
+    40,
+  );
+  assert.equal(view.zoom, 0.5, "2000 page px into 1000 screen px");
+  assert.equal(view.x, 40);
+});
+
+test("fitting never zooms out past the minimum", () => {
+  const view = fitView([{ x: 0, y: 0, width: 1e6, height: 10 }], { width: 800, height: 600 });
+  assert.equal(view.zoom, ZOOM_MIN);
+});
 
 test("a new text box is 320 wide and starts at the pointer, rounded to whole page pixels", () => {
   assert.equal(TEXT_WIDTH, 320);

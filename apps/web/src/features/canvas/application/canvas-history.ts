@@ -22,6 +22,15 @@ export function record<T>(h: History<T>, next: T): History<T> {
   return { past: past.slice(-HISTORY_LIMIT), present: next, future: [] };
 }
 
+/**
+ * A snapshot that came from elsewhere (another device, an import): one more
+ * undoable step on top of ours, so the undo before it survives. One that
+ * matches the present (`same`) is not a change and leaves `h` as it is.
+ */
+export function receive<T>(h: History<T>, next: T, same: (a: T, b: T) => boolean): History<T> {
+  return same(next, h.present) ? h : record(h, next);
+}
+
 export function canUndo<T>(h: History<T>): boolean {
   return h.past.length > 0;
 }

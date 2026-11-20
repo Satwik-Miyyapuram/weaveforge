@@ -15,6 +15,7 @@ import {
 } from "react";
 import { readyCore } from "@/lib/rust-core";
 import { formatError } from "@/lib/format-error";
+import { showToast } from "@/lib/toast";
 import { downloadBlob } from "@/lib/parts";
 import { isTextEntry, useSpaceHeld } from "./use-space-held";
 import { isPanPress, midpoint } from "../application/canvas-pan";
@@ -35,6 +36,7 @@ import {
 import { addNode, addStroke, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
 import {
   MIN_SIZE,
+  fitView,
   pictureSize,
   placeText,
   resizeKeepAspect,
@@ -43,14 +45,14 @@ import {
   type PageView,
   type Size,
 } from "../application/freeform-geometry";
-import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
+import { decodeStroke, encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
 import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { canonicalInkColour, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
-import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
+import { canRedo, canUndo, createHistory, receive, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
-import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";
+import { canvasKeyAction, focusesOnPress, type CanvasMode } from "../application/canvas-keys";
 import { CanvasCard } from "./canvas-nodes";
 import { EdgeLayer } from "./canvas-edges";
 import { InkLayer, type InkDraft } from "./canvas-ink";
@@ -73,7 +75,7 @@ export interface CanvasEditorProps {
   images: CanvasImages;
 }
 
-type Mode = "type" | "pen" | "eraser" | "select";
+type Mode = CanvasMode;
 
 interface Point {
   x: number;
@@ -117,6 +119,21 @@ const MODES: { mode: Mode; label: string; icon: ReactNode }[] = [
   { mode: "eraser", label: "Eraser", icon: <Glyph d="M3 17l8.5-8.5a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L14 21H8zM7 12l5 5" /> },
 ];
 
+/** Every card and stroke on the page as a page-pixel box, for fitting the view (I13). */
+function contentBoxes(file: CanvasFile): (Size & { x: number; y: number })[] {
+  const boxes = file.nodes.map(nodeBox);
+  for (const stroke of strokesOf(file)) {
+    const points = decodeStroke(stroke);
+    if (points.length === 0) continue;
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const left = Math.min(...xs) - stroke.w / 2;
+    const top = Math.min(...ys) - stroke.w / 2;
+    boxes.push({ x: left, y: top, width: Math.max(...xs) + stroke.w / 2 - left, height: Math.max(...ys) + stroke.w / 2 - top });
+  }
+  return boxes;
+}
+
 function isImage(file: File): boolean {
   return file.type.startsWith("image/");
 }
@@ -142,6 +159,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const [pictureError, setPictureError] = useState<string | null>(null);
   /** What the last Excalidraw import or export could not do, or the details it could not carry. */
   const [transferNote, setTransferNote] = useState<string | null>(null);
+  /** The broken-canvas card shows the file's text (I23). */
+  const [showRaw, setShowRaw] = useState(false);
   const drawingInputRef = useRef<HTMLInputElement>(null);
   const [hist, setHist] = useState<History<CanvasFile>>(() => createHistory(initial.file));
   const file = hist.present;
@@ -187,14 +206,20 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       gestureRef.current = null;
       pointerRef.current = null;
       setDraft(null);
-      setHist(createHistory(next));
+      // A change from elsewhere is one more undoable step (I9), unless the page
+      // never loaded: then there is nothing of ours to step back to.
+      setHist((h) =>
+        initial.error !== null && h.present === initial.file
+          ? createHistory(next)
+          : receive(h, next, (a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      );
       setSelected(new Set());
       setEditingId(null);
       setLoadError(null);
     } catch (err) {
       setLoadError(formatError(err));
     }
-  }, []);
+  }, [initial]);
   const [saver] = useState(
     () =>
       new CanvasSaver({
@@ -314,7 +339,15 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     return ids;
   }, []);
 
-  // Keys (see canvasKeyAction): delete, undo, redo, and arrows that nudge the selection. Never while typing.
+  /** Fits every card and stroke into the view (I13). */
+  const fitPage = useCallback(() => {
+    const rect = surfaceRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setView(fitView(contentBoxes(fileRef.current), { width: rect.width, height: rect.height }));
+  }, []);
+
+  // Keys (see canvasKeyAction): delete, undo, redo, arrows that nudge the selection, tool letters,
+  // Esc, Ctrl+A and Ctrl+0. Never while typing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = canvasKeyAction(
@@ -327,7 +360,28 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setHist((h) => (action.kind === "undo" ? undo(h) : redo(h)));
         return;
       }
+      if (action.kind === "mode") {
+        event.preventDefault();
+        setMode(action.mode);
+        return;
+      }
+      if (action.kind === "fit") {
+        event.preventDefault();
+        fitPage();
+        return;
+      }
+      if (action.kind === "selectAll") {
+        event.preventDefault();
+        const f = fileRef.current;
+        setSelected(new Set([...f.nodes.map((node) => node.id), ...strokesOf(f).map((stroke) => stroke.id)]));
+        return;
+      }
       if (live.size === 0) return;
+      if (action.kind === "deselect") {
+        event.preventDefault();
+        setSelected(new Set());
+        return;
+      }
       event.preventDefault();
       if (action.kind === "delete") {
         const ids = live;
@@ -340,7 +394,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [screenActive, focusWithin, editingId, live, withMembers]);
+  }, [screenActive, focusWithin, editingId, live, withMembers, fitPage]);
 
   // Plain wheel pans; Ctrl+wheel zooms about the pointer. Text being typed keeps its own scrolling.
   useEffect(() => {
@@ -545,6 +599,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         const raw = makeNode("file", spot, size, { file: `${prefix}${path}` });
         edit((f) => addNode(f, raw));
         setSelected(new Set([raw.id]));
+        setPictureError(null);
         spot = { x: spot.x + 24, y: spot.y + 24 };
       } catch (err) {
         setPictureError(formatError(err));
@@ -613,6 +668,27 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       <div className="canvas-editor canvas-editor--broken" role="alert">
         <p>This canvas cannot be shown, so it is left as it is.</p>
         <p className="muted">{loadError}</p>
+        <p>
+          <Button size="sm" onClick={() => setShowRaw((on) => !on)}>
+            {showRaw ? "Hide text" : "Show as text"}
+          </Button>{" "}
+          <Button
+            size="sm"
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(body)
+                .then(
+                  () => showToast("Canvas text copied"),
+                  (err: unknown) => showToast(`Could not copy the text: ${formatError(err)}`),
+                )
+            }
+          >
+            Copy text
+          </Button>
+        </p>
+        {showRaw ? (
+          <textarea readOnly aria-label="Canvas file text" value={body} rows={16} style={{ width: "100%" }} />
+        ) : null}
       </div>
     );
   }
@@ -642,6 +718,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   };
 
   const problem = loadError ?? saveError ?? pictureError ?? transferNote;
+  // A picture or Excalidraw note can be put away (I7); load and save errors stay until they clear.
+  const dismissable = !loadError && !saveError && problem !== null;
 
   return (
     <div
@@ -691,6 +769,9 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         <span className="canvas-editor__zoom">{Math.round(view.zoom * 100)}%</span>
         <IconButton label="Zoom in" size="sm" onClick={() => zoomBy(1.25)}>
           <Glyph d="M12 5v14M5 12h14" />
+        </IconButton>
+        <IconButton label="Fit page (Ctrl+0)" size="sm" onClick={fitPage}>
+          <Glyph d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
         </IconButton>
         <Button size="sm" onClick={() => createText(centre())}>
           Text
@@ -742,6 +823,20 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         {problem ? (
           <span className="canvas-editor__status" role="alert">
             {problem}
+            {dismissable ? (
+              <>
+                {" "}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setPictureError(null);
+                    setTransferNote(null);
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </>
+            ) : null}
           </span>
         ) : issues.length > 0 ? (
           <span className="canvas-editor__status muted" title={issues.map((issue: { message: string }) => issue.message).join("\n")}>

@@ -45,6 +45,23 @@ test("arrow keys nudge the selection one pixel, ten with Shift", () => {
   assert.equal(canvasKeyAction(ready, press("a")), null);
 });
 
+test("V, T, P and E pick a tool, as in the PDF reader; other letters do nothing", () => {
+  assert.deepEqual(canvasKeyAction(ready, press("v")), { kind: "mode", mode: "select" });
+  assert.deepEqual(canvasKeyAction(ready, press("T")), { kind: "mode", mode: "type" });
+  assert.deepEqual(canvasKeyAction(ready, press("p")), { kind: "mode", mode: "pen" });
+  assert.deepEqual(canvasKeyAction(ready, press("e")), { kind: "mode", mode: "eraser" });
+  assert.equal(canvasKeyAction(ready, press("x")), null);
+  assert.equal(canvasKeyAction(ready, press("p", true)), null, "Ctrl+P is the app's, not a tool");
+  assert.equal(canvasKeyAction({ ...ready, textEntry: true }, press("p")), null, "typing a p stays a p");
+});
+
+test("Esc clears the selection, Ctrl+A selects everything, Ctrl+0 fits the page", () => {
+  assert.deepEqual(canvasKeyAction(ready, press("Escape")), { kind: "deselect" });
+  assert.deepEqual(canvasKeyAction(ready, press("a", true)), { kind: "selectAll" });
+  assert.deepEqual(canvasKeyAction(ready, press("0", true)), { kind: "fit" });
+  assert.equal(canvasKeyAction({ ...ready, editing: true }, press("a", true)), null, "Ctrl+A in a card selects its text");
+});
+
 test("a press takes focus into the canvas only while it is on show, never from a text field", () => {
   assert.equal(focusesOnPress({ screenActive: true, textEntry: false }), true);
   assert.equal(focusesOnPress({ screenActive: false, textEntry: false }), false, "a hidden canvas keeps focus where it is");
