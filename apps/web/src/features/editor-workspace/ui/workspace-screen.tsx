@@ -11,7 +11,6 @@ import { copyText } from "@/lib/parts";
 import { requestShortcuts } from "@/lib/parts-2";
 import { registerUnsavedWork } from "@/lib/unsaved-work";
 import { showToast } from "@/lib/toast";
-import { deletedMessage, removeLater } from "@/lib/toast/index";
 
 import { useProject } from "@/features/projects";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
@@ -35,16 +34,18 @@ import {
   writeHidden,
   writeLayout,
 } from "../application/parts";
-import { linksHereCount, relinkRenamed } from "../application/relink";
-import { headingItems, PALETTE_COMMANDS, tagItems, type ScreenCommand } from "../application/quick-open-mode";
+import type { ScreenCommand } from "../application/quick-open-mode";
 import { PaneNote, WorkspaceError } from "./pane-note";
+import { useDocumentSave } from "./use-document-save";
+import { useExplorerNodeActions } from "./use-explorer-node-actions";
+import { usePhoneLayout } from "./use-phone-layout";
+import { buildPaletteExtras, statusValues } from "./workspace-screen-views";
 import {
   breadcrumbs,
   creationKindFor,
   creationTarget,
   type Draft,
   draftMakes,
-  duplicatePlan,
   hasInkView,
   hasLazyBody,
   isCreatableKind,
@@ -62,6 +63,7 @@ import { CanvasDocument } from "./canvas-document";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useFocusMode } from "./use-focus-mode";
+import { keepOpen, store } from "./workspace-screen-support";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { useLinkTargets } from "./use-link-targets";
 import { useOutline } from "./use-outline";
@@ -70,26 +72,16 @@ import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useScreenShown } from "@/lib/screen-shown";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { holdOpenNotes } from "@/features/workspace/application/parts-3";
+import { useInkSaveStatus } from "./use-ink-save-status";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
-import { StatusBar, saveState, type SegmentKey } from "./status-bar";
+import { StatusBar, saveState } from "./status-bar";
 import { FormError } from "@/components/form-error";
-import { DESKTOP_BREAKPOINT_PX, isMacPlatform } from "@/lib/parts";
+import { isMacPlatform } from "@/lib/parts";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { IconButton } from "@/components/button";
 
-/** `byKey` without the entries of documents no longer open; `byKey` itself when nothing closed. */
-function keepOpen<T>(byKey: Record<string, T>, open: ReadonlySet<string>): Record<string, T> {
-  const keys = Object.keys(byKey);
-  if (keys.every((key) => open.has(key))) return byKey;
-  return Object.fromEntries(keys.filter((key) => open.has(key)).map((key) => [key, byKey[key]!]));
-}
-
 /** The image button with no document under it: greyed, so never pressed. */
-
-function store(): Storage | undefined {
-  return typeof localStorage === "undefined" ? undefined : localStorage;
-}
 
 /**
  * The desktop editor: the workspace as a stack of explorer sections and a set
@@ -137,19 +129,8 @@ export function WorkspaceScreen() {
   const [explorerWidth, setExplorerWidth] = useState(EXPLORER_WIDTH_DEFAULT);
   useEffect(() => setExplorerWidth(readExplorerWidth(store())), []);
   const keepExplorerWidth = useCallback((width: number) => writeExplorerWidth(store(), width), []);
-  // On a phone there is no room for the explorer beside a document: at 375px
-  // the two shared the width, the tree's labels truncated to a letter and the
-  // PDF's own toolbar sat over the page. There the explorer is a drawer over
-  // the document, closed once something is opened from it, and its state is
-  // not written back — a phone closing it must not hide it on the desktop.
-  const [phone, setPhone] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia(`(max-width: ${DESKTOP_BREAKPOINT_PX - 1}px)`);
-    const sync = () => setPhone(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
+  // On a phone the explorer is a drawer (see `usePhoneLayout`).
+  const phone = usePhoneLayout();
   const hasOpenTab = openTabs(layout).length > 0;
   // A note open here can hold typing not yet saved; an outside edit to it waits for review.
   const openNoteIds = openTabs(layout).flatMap((tab) => (hasInkView(tab.kind) ? [tab.id] : [])).join(" ");
@@ -199,6 +180,7 @@ export function WorkspaceScreen() {
   const [pending, setPending] = useState(0);
   // A write that failed leaves the document dirty — "Saved" would be a lie.
   const [dirty, setDirty] = useState(false);
+  const inkSave = useInkSaveStatus();
   // Read by the close guard, which is registered once.
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -319,81 +301,7 @@ export function WorkspaceScreen() {
   const documentsRef = useRef(documents);
   documentsRef.current = documents;
 
-  const save = useCallback(
-    async (tab: TabRef, body: string, meta?: { sessionDigests?: readonly string[]; baseBody?: string }): Promise<string | void> => {
-      // A body may only go back to the store once the full one has come in.
-      // The editor is not mounted before that, but an editor that saved the
-      // 320-character preview would overwrite the note with it — a loss the
-      // store cannot undo — so the door is barred here as well.
-      const doc = documentsRef.current?.find((d) => d.kind === tab.kind && d.id === tab.id);
-      if (hasLazyBody(tab.kind) && doc && !doc.hydrated) {
-        setError("This note is still loading; the edit was not saved.");
-        return;
-      }
-      const container = getContainer();
-      pendingRef.current += 1;
-      setPending(pendingRef.current);
-      try {
-        // Which use case writes a body, as a lookup rather than an
-        // `if (kind === …)` chain. It cannot live in `ui/kind.ts` — the values
-        // are container calls, and that table is pure data — but it is the same
-        // kind of per-kind column, and it is the one an ink note adds a row to.
-        // A note's save names the body its edit was built on (the canvas says
-        // which; else the last stored body, else the loaded one), so an edit
-        // someone else saved since is merged in or kept as a copy, never
-        // overwritten. It resolves the stored body, which differs when merged.
-        const saveNote = (id: string, next: string) =>
-          noteSaves.run(id, doc?.body, async (chained) => {
-            const base = meta?.baseBody ?? chained;
-            const saved = await container.vault.manageVaultPage.update(id, {
-              body: next,
-              ...(base !== undefined ? { baseBody: base } : {}),
-              ...(meta?.sessionDigests ? { sessionDigests: meta.sessionDigests } : {}),
-            });
-            if (saved.conflictCopyId) {
-              setError(
-                "Someone else changed this note at the same time. Your text was saved; theirs is kept as a conflict copy beside it.",
-              );
-              void reload();
-            }
-            return saved.body;
-          });
-        const writers: Record<string, (id: string, next: string) => Promise<unknown>> = {
-          vault_page: saveNote,
-          // An ink note is a vault page whose body starts with the ink header (§4.1).
-          ink_page: saveNote,
-          paper: (id, next) => container.papers.updatePaper.setSummary(id, next),
-          report_section: (id, next) => container.report.manageReportSection.setNotes(id, next),
-          // A log entry is markdown, so the editor's text *is* the entry's body.
-          // The kind is not ours to write: see LogbookFacade.saveEntryBody.
-          log_entry: (id, next) => container.logbook.saveEntryBody(id, next),
-        };
-        const result = await writers[tab.kind]?.(tab.id, body);
-        const stored = typeof result === "string" ? result : body;
-        setDirty(false);
-        // A note's queue keeps its stored body; another kind keeps the one sent.
-        if (hasLazyBody(tab.kind) && typeof result !== "string") hydrated.set(tab.id, body);
-        setDocuments((current) =>
-          (current ?? []).map((doc) =>
-            doc.kind === tab.kind && doc.id === tab.id ? { ...doc, body: stored, hydrated: true } : doc,
-          ),
-        );
-        return stored;
-      } catch (err) {
-        setDirty(true);
-        setError(formatError(err));
-        // The live editor and the canvas (the callers that pass `meta`)
-        // must know the save failed: they retry, or take back a saved-body mark, and
-        // keeps the edit dirty, and compaction must not trust the body.
-        // Others fire and forget, so for them the notice is the report.
-        if (meta) throw err;
-      } finally {
-        pendingRef.current -= 1;
-        setPending(pendingRef.current);
-      }
-    },
-    [hydrated, noteSaves, reload],
-  );
+  const save = useDocumentSave({ documentsRef, setDocuments, setError, setDirty, setPending, pendingRef, hydrated, noteSaves, reload });
 
   // The browser only honours the guard if the handler is registered before the
   // close is attempted, so it lives here rather than being added when a save
@@ -461,16 +369,7 @@ export function WorkspaceScreen() {
     [apply, documents, layout, reload],
   );
 
-  const duplicateDoc = useCallback(
-    async (doc: Document) => {
-      const plan = duplicatePlan(doc, documents ?? []);
-      if (!plan) return;
-      const { id } = await getContainer().vault.manageVaultPage.add({ ...plan, parentId: plan.parentId ?? undefined });
-      await reload();
-      apply(readyCore().openTab(layoutRef.current, { kind: doc.kind === "ink_page" ? "ink_page" : "vault_page", id }));
-    },
-    [apply, documents, reload],
-  );
+  const { duplicateDoc, renameNode, linksHere, deleteNode } = useExplorerNodeActions({ documents, documentsRef, layoutRef, apply, reload, noteSaves });
 
   // `⌘D`: a copy of the note on screen, beside it, opened.
   const duplicateActive = useCallback(async () => {
@@ -504,41 +403,7 @@ export function WorkspaceScreen() {
     [apply, createNote, layout, reload],
   );
 
-  const renameNode = useCallback(
-    async (node: WorkspaceTreeNode, title: string) => {
-      if (!node.id) return;
-      // Which surface owns this kind is the table's answer, not a condition
-      // here: a section is renamed by the report, every other document by the
-      // vault (§3.3).
-      if (kindOwner(node.kind) === "report") {
-        await getContainer().report.manageReportSection.setTitle(node.id, title);
-      } else {
-        const oldTitle =
-          documentsRef.current?.find((d) => d.kind === node.kind && d.id === node.id)?.title ?? node.label;
-        const vault = getContainer().vault;
-        await vault.manageVaultPage.update(node.id, { title });
-        // N1: the notes that linked to the old title follow the rename.
-        const noteIds = (documentsRef.current ?? []).filter((d) => d.kind === "vault_page").map((d) => d.id);
-        const changed = await relinkRenamed(noteIds, oldTitle, title, {
-          getBody: async (id) => (await vault.getPage(id))?.body ?? null,
-          saveBody: async (id, body, baseBody) => {
-            await noteSaves.run(id, baseBody, async () => (await vault.manageVaultPage.update(id, { body, baseBody })).body);
-          },
-        });
-        if (changed.length > 0) {
-          showToast(`Updated links in ${changed.length} note${changed.length === 1 ? "" : "s"}`);
-        }
-      }
-      await reload();
-    },
-    [noteSaves, reload],
-  );
 
-  // N2: how many notes link to a row, for the hint beside its rename box.
-  const linksHere = useCallback(
-    (node: WorkspaceTreeNode) => (node.id ? linksHereCount(documentsRef.current ?? [], node.id) : 0),
-    [],
-  );
 
   const moveNode = useCallback(
     async (node: WorkspaceTreeNode, parentId: string | null) => {
@@ -553,20 +418,6 @@ export function WorkspaceScreen() {
     [reload],
   );
 
-  // N5: the explorer's Delete, with Undo (rule D-07): the delete runs when the toast closes.
-  const deleteNode = useCallback(
-    (node: WorkspaceTreeNode) => {
-      const id = node.id;
-      if (!id) return;
-      removeLater({
-        key: `explorer:${node.key}`,
-        message: deletedMessage(node.label, "Note"),
-        remove: () => getContainer().vault.manageVaultPage.remove(id),
-        onDeleted: () => void reload(),
-      });
-    },
-    [reload],
-  );
 
   const createFromLink = useCallback(
     (title: string, opts?: { open?: boolean }) => {
@@ -759,35 +610,10 @@ export function WorkspaceScreen() {
     [apply, duplicateActive, toggleExplorer, toggleFocus, reopenTab],
   );
 
-  // The palette's `#`, `@` and `>` lists (N21). Tags are read from the bodies
-  // loaded so far, so a tag past an unopened note's preview is not listed yet.
-  const paletteExtras = useMemo(() => {
-    if (!paletteOpen) return undefined;
-    const nodeOf = new Map(documentNodes.map((node) => [`${node.kind}:${node.id}`, node]));
-    const tagged = (documents ?? []).flatMap((doc) => {
-      const node = nodeOf.get(`${doc.kind}:${doc.id}`);
-      if (!node) return [];
-      const tags = [...readyCore().extractHashtags(doc.body), ...(doc.tags ?? [])];
-      return [{ key: node.key, title: doc.title, tags, node }];
-    });
-    const byNode = new Map(tagged.map((row) => [row.key, row.node]));
-    return {
-      tags: tagItems(tagged).map((item) => ({
-        ...item,
-        run: ({ split }: { split: boolean }) => {
-          const node = byNode.get(item.docKey);
-          if (node) openNode(node, { split });
-        },
-      })),
-      headings: headingItems(outline).map((item) => ({ ...item, run: () => jumpToHeading(item.node) })),
-      commands: PALETTE_COMMANDS.map(({ command, label }) => ({
-        key: command,
-        label,
-        match: label,
-        run: () => runCommand(command),
-      })),
-    };
-  }, [paletteOpen, documents, documentNodes, outline, jumpToHeading, openNode, runCommand]);
+  const paletteExtras = useMemo(
+    () => (paletteOpen ? buildPaletteExtras({ documents, documentNodes, outline, jumpToHeading, openNode, runCommand }) : undefined),
+    [paletteOpen, documents, documentNodes, outline, jumpToHeading, openNode, runCommand],
+  );
 
   // On the window, not the shell: CodeMirror stops propagation of many keys,
   // and a shortcut must still work with focus inside it.
@@ -821,22 +647,7 @@ export function WorkspaceScreen() {
   const activeTab = readyCore().activeTabRef(layout);
   const activeMode = activeTab ? readyCore().tabMode(activeTab) : undefined;
   const activeMetrics = activeKeyOf ? metrics[activeKeyOf] : undefined;
-  const activeBody = activeMetrics?.text ?? activeDoc?.body ?? "";
-  const core = readyCore();
-  const stats = core.bodyStats(activeBody);
-
-  // A canvas body is JSON: counting its words would count the JSON.
-  const activeCanvas = activeDoc !== undefined && isCanvasDocument(activeDoc);
-  const values: Partial<Record<SegmentKey, string>> = activeDoc
-    ? {
-        words: activeCanvas ? undefined : core.formatWords(stats.words),
-        chars: activeCanvas ? undefined : `${core.formatCount(stats.chars)} chars`,
-        cursor: activeMetrics?.cursor ? core.formatCursor(activeMetrics.cursor) : undefined,
-        encoding: "UTF-8",
-        language: activeCanvas ? "JSON Canvas" : "Markdown",
-        branch: undefined,
-      }
-    : {};
+  const values = statusValues(activeDoc, activeMetrics);
 
   return (
     <div
@@ -940,7 +751,7 @@ export function WorkspaceScreen() {
         onSetMode={(tab, mode) => apply(readyCore().setTabMode(layout, tab, mode))}
       />
       <StatusBar
-        save={saveState({ pending, dirty })}
+        save={saveState({ pending: pending + inkSave.pending, dirty: dirty || inkSave.failed })}
         segments={
           activeDoc
             ? segmentsFor(activeMode === "ink" && hasInkView(activeDoc.kind) ? "ink_page" : activeDoc.kind)
