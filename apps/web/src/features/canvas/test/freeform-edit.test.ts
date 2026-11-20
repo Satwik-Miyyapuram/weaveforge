@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { CanvasFile } from "../application/canvas-doc";
-import { addStroke, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
+import { addStroke, idsInRect, itemBoxes, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
 import type { InkStroke } from "../application/freeform-ink";
 
 const stroke: InkStroke = { id: "s1", x: 10, y: 10, w: 2, c: "#000000", t: "pen", p: [0, 0], r: [255] };
@@ -67,4 +67,18 @@ test("a wfInk value that is not a list survives edits", () => {
   const file = { ...sample(), wfInk: { future: true } } as unknown as CanvasFile;
   assert.deepEqual(removeItems(file, new Set(["a"])).wfInk, { future: true });
   assert.deepEqual(moveItems(file, new Set(["a"]), 1, 1).wfInk, { future: true });
+});
+
+test("every card and stroke has a page box; a stroke's box takes in its pen width", () => {
+  const line: InkStroke = { id: "s2", x: 10, y: 20, w: 4, c: "#000000", t: "pen", p: [0, 0, 300, 100], r: [255, 255] };
+  const boxes = itemBoxes({ ...sample(), wfInk: [line] });
+  assert.deepEqual(boxes.map((b) => b.id), ["a", "b", "s2"]);
+  assert.deepEqual(boxes[2], { id: "s2", x: 8, y: 18, width: 34, height: 14 });
+});
+
+test("a marquee picks only what lies wholly inside it, whichever way it was dragged", () => {
+  const file: CanvasFile = { ...sample(), wfInk: [stroke] };
+  assert.deepEqual(idsInRect(file, { x: -10, y: -10, width: 130, height: 60 }), ["a", "s1"]);
+  assert.deepEqual(idsInRect(file, { x: 120, y: 50, width: -130, height: -60 }), ["a", "s1"], "dragged up and left");
+  assert.deepEqual(idsInRect(file, { x: 50, y: -10, width: 200, height: 60 }), [], "half a card is not picked");
 });

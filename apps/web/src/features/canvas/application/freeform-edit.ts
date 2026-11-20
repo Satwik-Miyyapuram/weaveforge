@@ -4,8 +4,8 @@
  * whole-file snapshots (`canvas-history.ts`).
  */
 
-import { setInk, type CanvasFile, type RawCanvasNode } from "./canvas-doc";
-import { readInk, type InkStroke } from "./freeform-ink";
+import { nodeBox, setInk, type CanvasFile, type RawCanvasNode } from "./canvas-doc";
+import { decodeStroke, readInk, type InkStroke } from "./freeform-ink";
 
 /** The ink strokes the file holds, malformed ones dropped. */
 export function strokesOf(file: CanvasFile): InkStroke[] {
@@ -43,4 +43,42 @@ export function addNode(file: CanvasFile, node: RawCanvasNode): CanvasFile {
 
 export function addStroke(file: CanvasFile, stroke: InkStroke): CanvasFile {
   return setInk(file, [...strokesOf(file), stroke]);
+}
+
+/** A page-pixel box. */
+export interface PageBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Every card and stroke as a page box, cards first; a stroke's box takes in its pen width. */
+export function itemBoxes(file: CanvasFile): (PageBox & { id: string })[] {
+  const boxes = file.nodes.map((node) => ({ id: node.id, ...nodeBox(node) }));
+  for (const stroke of strokesOf(file)) {
+    const points = decodeStroke(stroke);
+    if (points.length === 0) continue;
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const half = stroke.w / 2;
+    const x = Math.min(...xs) - half;
+    const y = Math.min(...ys) - half;
+    boxes.push({ id: stroke.id, x, y, width: Math.max(...xs) + half - x, height: Math.max(...ys) + half - y });
+  }
+  return boxes;
+}
+
+/**
+ * The ids of the cards and strokes wholly inside `rect` (a marquee, I14). The
+ * rect may have a negative width or height, as when dragged up or left.
+ */
+export function idsInRect(file: CanvasFile, rect: PageBox): string[] {
+  const left = Math.min(rect.x, rect.x + rect.width);
+  const right = Math.max(rect.x, rect.x + rect.width);
+  const top = Math.min(rect.y, rect.y + rect.height);
+  const bottom = Math.max(rect.y, rect.y + rect.height);
+  return itemBoxes(file)
+    .filter((b) => b.x >= left && b.y >= top && b.x + b.width <= right && b.y + b.height <= bottom)
+    .map((b) => b.id);
 }

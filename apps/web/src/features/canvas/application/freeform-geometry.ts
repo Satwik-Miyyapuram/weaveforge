@@ -82,6 +82,24 @@ export function fitView(
   };
 }
 
+/**
+ * Two fingers on the page (I15): the zoom follows the change in their spread
+ * and the page point that was under their midpoint at the start stays under
+ * it. Equal spreads are a plain pan; a start spread of 0 keeps the zoom.
+ */
+export function pinchView(
+  start: PageView,
+  startMid: { x: number; y: number },
+  startSpread: number,
+  mid: { x: number; y: number },
+  spread: number,
+): PageView {
+  const factor = startSpread > 0 ? spread / startSpread : 1;
+  const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, start.zoom * factor));
+  const page = screenToPage(start, startMid);
+  return { zoom, x: mid.x - page.x * zoom, y: mid.y - page.y * zoom };
+}
+
 /** Zooms by `factor` around the screen point, so the page point under it stays put. */
 export function zoomAt(view: PageView, screen: { x: number; y: number }, factor: number): PageView {
   const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, view.zoom * factor));

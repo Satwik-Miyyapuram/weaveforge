@@ -33,11 +33,22 @@ import {
   pictureOf,
   type CanvasFile,
 } from "../application/canvas-doc";
-import { addNode, addStroke, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
+import {
+  addNode,
+  addStroke,
+  idsInRect,
+  itemBoxes,
+  moveItems,
+  patchNode,
+  removeItems,
+  strokesOf,
+  type PageBox,
+} from "../application/freeform-edit";
 import {
   MIN_SIZE,
   fitView,
   pictureSize,
+  pinchView,
   placeText,
   resizeKeepAspect,
   screenToPage,
@@ -45,7 +56,7 @@ import {
   type PageView,
   type Size,
 } from "../application/freeform-geometry";
-import { decodeStroke, encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
+import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
 import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { canonicalInkColour, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
@@ -84,12 +95,14 @@ interface Point {
 
 /** What a pointer is doing between press and release. `base` is the file at the start, for one history entry. */
 type Gesture =
-  /** `fingers`: a two-finger pan, which follows the midpoint of the two touches. */
-  | { kind: "pan"; screen: Point; view: PageView; fingers?: boolean }
+  /** `fingers`: a two-finger pan, which follows the midpoint of the two touches and zooms with their `spread`. */
+  | { kind: "pan"; screen: Point; view: PageView; fingers?: boolean; spread?: number }
   | { kind: "ink"; points: InkPoint[]; colour: string; width: number }
   | { kind: "erase"; base: CanvasFile }
   | { kind: "move"; base: CanvasFile; ids: ReadonlySet<string>; origin: Point }
-  | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean };
+  | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean }
+  /** A drag on empty page in select mode (I14): `kept` is the selection it adds to (Shift held). */
+  | { kind: "marquee"; origin: Point; kept: ReadonlySet<string> };
 
 const subscribeSettings = (listener: () => void) => workspaceSettings.subscribe(listener);
 const readPenColour = () => penColourFrom(workspaceSettings.get(CANVAS_PEN_COLOUR_KEY));
@@ -119,19 +132,8 @@ const MODES: { mode: Mode; label: string; icon: ReactNode }[] = [
   { mode: "eraser", label: "Eraser", icon: <Glyph d="M3 17l8.5-8.5a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L14 21H8zM7 12l5 5" /> },
 ];
 
-/** Every card and stroke on the page as a page-pixel box, for fitting the view (I13). */
-function contentBoxes(file: CanvasFile): (Size & { x: number; y: number })[] {
-  const boxes = file.nodes.map(nodeBox);
-  for (const stroke of strokesOf(file)) {
-    const points = decodeStroke(stroke);
-    if (points.length === 0) continue;
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    const left = Math.min(...xs) - stroke.w / 2;
-    const top = Math.min(...ys) - stroke.w / 2;
-    boxes.push({ x: left, y: top, width: Math.max(...xs) + stroke.w / 2 - left, height: Math.max(...ys) + stroke.w / 2 - top });
-  }
-  return boxes;
+function spreadOf(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 function isImage(file: File): boolean {
@@ -187,6 +189,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [view, setView] = useState<PageView>(DEFAULT_VIEW);
   const [draft, setDraft] = useState<InkDraft | null>(null);
+  const [marquee, setMarquee] = useState<PageBox | null>(null);
   const gestureRef = useRef<Gesture | null>(null);
   /** Space held: a drag with the left button pans (mouse or touch, never pen). */
   const spaceRef = useSpaceHeld();
@@ -206,6 +209,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       gestureRef.current = null;
       pointerRef.current = null;
       setDraft(null);
+      setMarquee(null);
       // A change from elsewhere is one more undoable step (I9), unless the page
       // never loaded: then there is nothing of ours to step back to.
       setHist((h) =>
@@ -343,7 +347,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const fitPage = useCallback(() => {
     const rect = surfaceRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setView(fitView(contentBoxes(fileRef.current), { width: rect.width, height: rect.height }));
+    setView(fitView(itemBoxes(fileRef.current), { width: rect.width, height: rect.height }));
   }, []);
 
   // Keys (see canvasKeyAction): delete, undo, redo, arrows that nudge the selection, tool letters,
@@ -441,13 +445,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     });
   };
 
-  /** A second finger turns the touch into a two-finger pan. Any draw or move in progress is dropped first. */
+  /** A second finger turns the touch into a two-finger pan and pinch. Any draw or move in progress is dropped first. */
   const startTwoFingerPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     const g = gestureRef.current;
     if (g?.kind === "ink") setDraft(null);
+    else if (g?.kind === "marquee") setMarquee(null);
     else if (g && (g.kind === "erase" || g.kind === "move" || g.kind === "resize")) commit(g.base);
     const [a, b] = [...touchesRef.current.values()];
-    gestureRef.current = { kind: "pan", screen: midpoint(a!, b!), view, fingers: true };
+    gestureRef.current = { kind: "pan", screen: midpoint(a!, b!), view, fingers: true, spread: spreadOf(a!, b!) };
     pointerRef.current = event.pointerId;
   };
 
@@ -513,8 +518,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       createText(at);
       return;
     }
-    // A pen on empty page never pans; it only clears the selection (no drag).
-    setSelected(new Set());
+    // In select mode a mouse or pen drag on empty page draws a marquee (I14);
+    // touch pans. A pen elsewhere never pans; it only clears the selection.
+    const kept: ReadonlySet<string> = event.shiftKey ? selected : new Set();
+    setSelected(kept);
+    if (mode === "select" && event.pointerType !== "touch") {
+      startGesture(event, { kind: "marquee", origin: at, kept });
+      return;
+    }
     if (event.pointerType === "pen") return;
     startGesture(event, { kind: "pan", screen, view });
   };
@@ -527,8 +538,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (g.kind === "pan" && g.fingers) {
       const [a, b] = [...touchesRef.current.values()];
       if (!a || !b) return;
-      const mid = midpoint(a, b);
-      setView({ ...g.view, x: g.view.x + mid.x - g.screen.x, y: g.view.y + mid.y - g.screen.y });
+      setView(pinchView(g.view, g.screen, g.spread ?? 0, midpoint(a, b), spreadOf(a, b)));
       return;
     }
     if (event.pointerId !== pointerRef.current) return;
@@ -544,6 +554,10 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       setDraft({ points: g.points.slice(), colour: g.colour, width: g.width, tool: "pen" });
     } else if (g.kind === "erase") {
       eraseAt(at);
+    } else if (g.kind === "marquee") {
+      const rect = { x: g.origin.x, y: g.origin.y, width: at.x - g.origin.x, height: at.y - g.origin.y };
+      setMarquee(rect);
+      setSelected(new Set([...g.kept, ...idsInRect(fileRef.current, rect)]));
     } else if (g.kind === "move") {
       const dx = at.x - g.origin.x;
       const dy = at.y - g.origin.y;
@@ -572,7 +586,9 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (!g || event.pointerId !== pointerRef.current) return;
     gestureRef.current = null;
     pointerRef.current = null;
-    if (g.kind === "ink") {
+    if (g.kind === "marquee") {
+      setMarquee(null);
+    } else if (g.kind === "ink") {
       setDraft(null);
       if (g.points.length > 0) {
         const stroke = encodeStroke({ id: newCanvasId(), width: g.width, colour: g.colour, points: g.points });
@@ -877,6 +893,17 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             );
           })}
           <InkLayer strokes={inkStrokes} selected={live} draft={draft} ink={ink} />
+          {marquee && (
+            <div
+              className="canvas-marquee"
+              style={{
+                left: Math.min(marquee.x, marquee.x + marquee.width),
+                top: Math.min(marquee.y, marquee.y + marquee.height),
+                width: Math.abs(marquee.width),
+                height: Math.abs(marquee.height),
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -14,6 +14,7 @@ import {
   screenToPage,
   zoomAt,
   fitView,
+  pinchView,
 } from "../application/freeform-geometry";
 
 test("fitting an empty page goes back to the start view", () => {
@@ -105,4 +106,22 @@ test("zoom is clamped between 0.1 and 4", () => {
   assert.equal(ZOOM_MAX, 4);
   assert.equal(zoomAt({ x: 0, y: 0, zoom: 3.9 }, { x: 0, y: 0 }, 10).zoom, 4);
   assert.equal(zoomAt({ x: 0, y: 0, zoom: 0.2 }, { x: 0, y: 0 }, 0.01).zoom, 0.1);
+});
+
+test("a two-finger pinch zooms by the change in finger spread about the midpoint", () => {
+  const next = pinchView({ x: 0, y: 0, zoom: 1 }, { x: 100, y: 100 }, 100, { x: 100, y: 100 }, 200);
+  assert.equal(next.zoom, 2);
+  // The page point under the fingers (100, 100) stays under them.
+  assert.equal(next.x + 100 * next.zoom, 100);
+  assert.equal(next.y + 100 * next.zoom, 100);
+});
+
+test("fingers that keep their spread just pan with the midpoint", () => {
+  const next = pinchView({ x: 10, y: 20, zoom: 1.5 }, { x: 100, y: 100 }, 80, { x: 130, y: 90 }, 80);
+  assert.deepEqual(next, { x: 40, y: 10, zoom: 1.5 });
+});
+
+test("a pinch stays inside the zoom limits and survives fingers that start together", () => {
+  assert.equal(pinchView({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0 }, 10, { x: 0, y: 0 }, 1000).zoom, ZOOM_MAX);
+  assert.equal(pinchView({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0 }, 0, { x: 0, y: 0 }, 50).zoom, 1);
 });
