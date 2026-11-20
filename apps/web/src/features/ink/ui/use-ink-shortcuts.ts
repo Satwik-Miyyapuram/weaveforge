@@ -31,6 +31,8 @@ export interface InkShortcutsDeps {
   onCursor?: () => void;
   /** Choose a colour, the way the bar's swatch does. */
   onColourChange: (colour: InkColour) => void;
+  /** The bar's quick colours: keys 1-5 pick these slots. */
+  quickColours?: readonly InkColour[];
   /** How many strokes the lasso holds. */
   selectionCount: number;
   /** Clear the selection's state, after the worker was told. */
@@ -53,6 +55,23 @@ export interface InkShortcutsDeps {
   setZoom: (next: (value: number) => number) => void;
 }
 
+/** A bare key's ink meaning, shared by the note and the PDF reader (I5). */
+export type InkPlainKey =
+  | { kind: "tool"; tool: InkBarTool }
+  | { kind: "cursor" }
+  | { kind: "slot"; slot: number };
+
+const TOOL_KEYS: Record<string, InkBarTool> = { p: "pen", h: "highlighter", e: "eraser", l: "lasso" };
+
+export function inkPlainKey(key: string): InkPlainKey | null {
+  const lower = key.toLowerCase();
+  const tool = TOOL_KEYS[lower];
+  if (tool) return { kind: "tool", tool };
+  if (lower === "v") return { kind: "cursor" };
+  if (/^[1-6]$/.test(lower)) return { kind: "slot", slot: Number(lower) - 1 };
+  return null;
+}
+
 export function useInkShortcuts(deps: InkShortcutsDeps) {
   const {
     send,
@@ -61,6 +80,7 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
     setTool,
     onCursor,
     onColourChange,
+    quickColours,
     selectionCount,
     clearSelection,
     onDeleteSelection,
@@ -84,6 +104,9 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
         if (key === "z") {
           event.preventDefault();
           (event.shiftKey ? onRedo : onUndo)();
+        } else if (key === "y" && !event.shiftKey) {
+          event.preventDefault();
+          onRedo();
         } else if (event.shiftKey && key === "r") {
           event.preventDefault();
           recognise();
@@ -108,25 +131,17 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
         }
         return;
       }
+      const plain = inkPlainKey(event.key);
+      if (plain?.kind === "tool") return setTool(plain.tool);
+      if (plain?.kind === "cursor") return onCursor?.();
+      if (plain?.kind === "slot") {
+        // The bar's quick slots when the host passes them; else the old six.
+        const palette: readonly InkColour[] = quickColours ?? ["text", "accent", "warn", "good", "info", "danger"];
+        const chosen = palette[plain.slot];
+        if (chosen) onColourChange(chosen);
+        return;
+      }
       switch (event.key.toLowerCase()) {
-        case "p":
-          setTool("pen");
-          break;
-        case "h":
-          setTool("highlighter");
-          break;
-        case "e":
-          setTool("eraser");
-          break;
-        case "l":
-          setTool("lasso");
-          break;
-        case "s":
-          setTool("shape");
-          break;
-        case "v":
-          onCursor?.();
-          break;
         case "delete":
         case "backspace":
           if (selectionCount > 0) {
@@ -155,24 +170,6 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
             clearSelection();
           }
           break;
-        case "1":
-        case "2":
-        case "3":
-        case "4":
-        case "5":
-        case "6": {
-          const palette: InkColour[] = [
-            "text",
-            "accent",
-            "warn",
-            "good",
-            "info",
-            "danger",
-          ];
-          const chosen = palette[Number(event.key) - 1];
-          if (chosen) onColourChange(chosen);
-          break;
-        }
         default:
           break;
       }
@@ -187,6 +184,7 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
     setTool,
     onCursor,
     onColourChange,
+    quickColours,
     selectionCount,
     clearSelection,
     onDeleteSelection,

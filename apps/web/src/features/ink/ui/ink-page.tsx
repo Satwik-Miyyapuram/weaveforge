@@ -23,6 +23,7 @@ import { readInkTuning } from "../application/ink-tuning";
 import { setWetLayerAbove } from "../application/wet-layer";
 import {
   claimPointer,
+  dropFilesInTurn,
   ERASER_CURSOR,
   inkToolCursor,
   pointsAttribute,
@@ -588,9 +589,9 @@ export function InkPage({
       onDrop={(e) => {
         e.preventDefault();
         setIsDragOver(false);
-        const file = e.dataTransfer.files?.[0];
-        if (file && onDropFile)
-          onDropFile(file, project(e.clientX, e.clientY));
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length > 0 && onDropFile)
+          void dropFilesInTurn(files, project(e.clientX, e.clientY), onDropFile);
       }}
     >
       {/*

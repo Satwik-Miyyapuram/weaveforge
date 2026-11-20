@@ -77,6 +77,7 @@ import { useInkMetaSetters } from "./use-ink-meta-setters";
 import { useInkPrefs } from "./use-ink-prefs";
 import { useInkPageHistory } from "./use-ink-page-history";
 import { useInkShortcuts } from "./use-ink-shortcuts";
+import { useQuickColours } from "./use-quick-colours";
 import { useInkWorkerRpc } from "./use-ink-worker-rpc";
 import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
@@ -564,6 +565,7 @@ export function InkHost({
    * The keyboard and the wheel (§use-ink-shortcuts): tools, undo, recognise,
    * print and export, the selection, and the zoom a ⌘/Ctrl wheel asks for.
    */
+  const [quickColours] = useQuickColours(tool === "highlighter" ? "highlighter" : "pen");
   useInkShortcuts({
     send,
     onUndo,
@@ -571,6 +573,7 @@ export function InkHost({
     setTool,
     onCursor: enterCursor,
     onColourChange,
+    quickColours,
     selectionCount: selection.length,
     clearSelection: () => setSelection([]),
     onDeleteSelection,
@@ -741,7 +744,7 @@ export function InkHost({
           // A file dropped on the sheet lands where it was dropped: an image
           // becomes a figure at the pointer, a PDF still becomes the page's
           // background, because its raster is a page.
-          onDropFile={(file, at) => void onAddFigure(file, at ?? undefined)}
+          onDropFile={(file, at) => onAddFigure(file, at ?? undefined)}
           figures={figures}
           editingFigure={figureControls}
           onFigureChange={onFigureChange}

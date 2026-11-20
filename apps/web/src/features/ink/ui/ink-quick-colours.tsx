@@ -8,12 +8,13 @@
  * is actually written in, so switching between them costs one tap and no menu.
  * There is one palette, not two: a colour picked there while a quick colour is
  * the pen's replaces that slot (`ink-bar.tsx`). The choice is kept on this
- * device (`use-quick-colours.ts`).
+ * device (`use-quick-colours.ts`). Keys 1-5 pick the slots (`use-ink-shortcuts.ts`).
  */
 
 import { INK_COLOURS } from "@weaveforge/core";
 import { Swatch } from "@/components/controls";
 import { INK_COLOUR_TOKENS } from "../render/parts-1";
+import { inkColourName } from "./ink-colour-name";
 
 type InkColour = (typeof INK_COLOURS)[number];
 
@@ -30,7 +31,7 @@ export function InkQuickColours({ colours, colour, onColour, disabled = false }:
       {colours.map((entry, slot) => (
         <Swatch
           key={slot}
-          label={`Ink colour: ${entry}`}
+          label={`Ink colour: ${inkColourName(entry)} (${slot + 1})`}
           selected={!disabled && colour === entry}
           colour={`var(${INK_COLOUR_TOKENS[entry]})`}
           disabled={disabled}

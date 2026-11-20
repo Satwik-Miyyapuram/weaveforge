@@ -20,7 +20,7 @@
  * and a highlighter ignores them because its nib is the tool's (§6.3).
  */
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   INK_COLOURS,
@@ -48,6 +48,8 @@ import {
   type InkInsertTool,
   type ViewMenuProps,
 } from "./ink-bar-view";
+import { inkColourName } from "./ink-colour-name";
+import { usePaletteFolded } from "./use-palette-folded";
 import { InkQuickColours } from "./ink-quick-colours";
 import { INK_COLOUR_TOKENS } from "../render/parts-1";
 import { useQuickColours } from "./use-quick-colours";
@@ -304,7 +306,7 @@ export function InkBar({
    * is shared with the reader, because it is the same palette
    * (`palette-dock.tsx`).
    */
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, toggleCollapsed] = usePaletteFolded();
   const [dock, setDock] = usePaletteDock();
   // One tab stop for the whole bar; arrows walk the tools and swatches (DA-120).
   const roving = useRovingToolbar();
@@ -349,7 +351,7 @@ export function InkBar({
       {/* 0. Handles, focus mode only (CSS): move the palette, fold it */}
       <div className="ink-palette-handles">
         <PaletteDockButton dock={dock} onDock={setDock} />
-        <PaletteFoldButton collapsed={collapsed} onToggle={() => setCollapsed((was) => !was)} />
+        <PaletteFoldButton collapsed={collapsed} onToggle={toggleCollapsed} />
       </div>
 
       {!viewOnly && !idle && (<>
@@ -413,7 +415,7 @@ export function InkBar({
                   {row.map((entry) => (
                     <Swatch
                       key={entry}
-                      label={`Ink colour: ${entry}`}
+                      label={`Ink colour: ${inkColourName(entry)}`}
                       selected={colour === entry}
                       colour={`var(${INK_COLOUR_TOKENS[entry]})`}
                       onClick={() => {
@@ -550,7 +552,7 @@ function UndoRedo({ onUndo, onRedo, undoOff, redoOff }: { onUndo: () => void; on
             <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
           </svg>
         </ToolButton>
-        <ToolButton label="Redo" tip={`Redo (${readyCore().shortcutLabel("⌘⇧Z", isMacPlatform())})`}
+        <ToolButton label="Redo" tip={`Redo (${isMacPlatform() ? readyCore().shortcutLabel("⌘⇧Z", true) : "Ctrl+Y"})`}
           onClick={onRedo}
           disabled={redoOff}
         >

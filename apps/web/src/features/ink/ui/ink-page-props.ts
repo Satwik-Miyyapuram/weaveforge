@@ -70,7 +70,7 @@ export interface InkPageProps {
    * it landed in page units — an image becomes a figure *there*, rather than
    * the middle its button lands on. `null` when the point is off the page.
    */
-  onDropFile?: (file: File, at: { x: number; y: number } | null) => void;
+  onDropFile?: (file: File, at: { x: number; y: number } | null) => void | Promise<void>;
   /**
    * Content under the canvas and over the paper: the page's figures, placed
    * images the writing goes over (§figure). The canvas is transparent except
