@@ -51,7 +51,8 @@ function getWorker(): Worker | null {
 }
 
 export interface UseDocumentAnalyzerInput {
-  pages: readonly ReaderInputPage[];
+  /** null: the reader let its copy of the pages go (P3); keep the last result. */
+  pages: readonly ReaderInputPage[] | null;
   outline: readonly ReaderOutlineItem[];
 }
 
@@ -87,6 +88,8 @@ export interface DocumentAnalyzerResult {
   analysis: DocumentAnalysis;
   progress: number; // 0 - 100
   isAnalyzing: boolean;
+  /** The analysis is over for exactly the pages last given, so they can go (P3). */
+  settled: boolean;
 }
 
 /**
@@ -103,6 +106,7 @@ export function useDocumentAnalyzer({
   const [analysis, setAnalysis] = useState<DocumentAnalysis>(EMPTY_ANALYSIS);
   const [progress, setProgress] = useState<number>(0);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [settledFor, setSettledFor] = useState<UseDocumentAnalyzerInput | null>(null);
   const activeId = useRef<number>(0);
 
   // Start the worker while the PDF is still being read, so the first
@@ -112,6 +116,11 @@ export function useDocumentAnalyzer({
   }, []);
 
   useEffect(() => {
+    if (pages === null) {
+      // Keep the result; drop the last reference to the pages so they can go.
+      setSettledFor(null);
+      return;
+    }
     if (!pages.length) {
       setIndex(EMPTY_INDEX);
       setAnalysis(EMPTY_ANALYSIS);
@@ -137,6 +146,7 @@ export function useDocumentAnalyzer({
           setProgress(100);
         }
         setIsAnalyzing(false);
+        setSettledFor({ pages, outline });
       }
       return;
     }
@@ -158,12 +168,14 @@ export function useDocumentAnalyzer({
         setIndex(readyCore().indexFromAnalysis<ParsedReference>(data.analysis, pages));
         setProgress(100);
         setIsAnalyzing(false);
+        setSettledFor({ pages, outline });
         cleanup();
       } else if (data.type === "error") {
         // Fall back to in-thread calculation on worker error
         fallBack();
         setProgress(100);
         setIsAnalyzing(false);
+        setSettledFor({ pages, outline });
         cleanup();
       }
     };
@@ -173,6 +185,7 @@ export function useDocumentAnalyzer({
       fallBack();
       setProgress(100);
       setIsAnalyzing(false);
+      setSettledFor({ pages, outline });
       cleanup();
     };
 
@@ -195,6 +208,7 @@ export function useDocumentAnalyzer({
     };
 
     function fallBack(): void {
+      if (pages === null) return;
       const result = analyzeInThread(pages, outline);
       if (!result) return;
       setIndex(result.index);
@@ -202,5 +216,6 @@ export function useDocumentAnalyzer({
     }
   }, [pages, outline]);
 
-  return { index, analysis, progress, isAnalyzing };
+  const settled = pages !== null && settledFor?.pages === pages && settledFor.outline === outline;
+  return { index, analysis, progress, isAnalyzing, settled };
 }

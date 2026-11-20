@@ -50,9 +50,11 @@ const noOutline: never[] = [];
 type Lookup = (key: string, entry: ParsedReference) => Promise<ResolvedReference>;
 type Refs = ReturnType<typeof useReaderReferences>;
 
-function mount(contentHash: string, lookup: Lookup, items = pageItems) {
+type Pages = typeof pageItems | null;
+
+function mount(contentHash: string, lookup: Lookup, items: Pages = pageItems) {
   let refs: Refs | null = null;
-  function Probe({ hash, pages }: { hash: string; pages: typeof pageItems }) {
+  function Probe({ hash, pages }: { hash: string; pages: Pages }) {
     refs = useReaderReferences({
       pageItems: pages,
       pageLinks: noLinks,
@@ -69,7 +71,7 @@ function mount(contentHash: string, lookup: Lookup, items = pageItems) {
   });
   return {
     get: () => refs!,
-    rerender: (hash: string, pages = items) =>
+    rerender: (hash: string, pages: Pages = items) =>
       act(() => root!.update(createElement(Probe, { hash, pages }))),
     unmount: () => act(() => root!.unmount()),
   };
@@ -141,5 +143,21 @@ test("a failed prefetch is logged and marked unresolved (24-17)", async () => {
   assert.equal(logs.length, 1);
   assert.equal(logs[0]!.source, "reader.references");
   assert.match(logs[0]!.detail ?? "", /lookup down/);
+  h.unmount();
+});
+test("the citation index outlives the page items once they are let go (P3)", () => {
+  const h = mount("doc", async () => found("x"));
+  assert.equal(h.get().index.references.length, 3);
+  assert.ok(h.get().index.mentionsByPage.size > 0);
+  // Settled for these very pages: the reader may let them go now.
+  assert.equal(h.get().analysisSettled, true);
+  // The reader drops its whole-document copy of the items after analysis.
+  h.rerender("doc", null);
+  assert.equal(h.get().analysisSettled, false);
+  assert.equal(h.get().index.references.length, 3);
+  assert.ok(h.get().index.mentionsByPage.size > 0);
+  // An empty document still clears it.
+  h.rerender("doc", new Map());
+  assert.equal(h.get().index.references.length, 0);
   h.unmount();
 });

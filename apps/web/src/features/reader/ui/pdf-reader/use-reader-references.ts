@@ -20,7 +20,8 @@ export interface OpenMention {
 }
 
 export interface UseReaderReferencesInput {
-  pageItems: ReadonlyMap<number, readonly PageTextItem[]>;
+  /** null once the reader let its whole-document copy go (P3): the index stays. */
+  pageItems: ReadonlyMap<number, readonly PageTextItem[]> | null;
   pageLinks: ReadonlyMap<number, readonly PdfLink[]>;
   outline: readonly ReaderOutlineItem[];
   /** Falls back to this when the text layer yields no fingerprint. */
@@ -49,12 +50,14 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
 
   const referencePages = useMemo(
     () =>
-      [...pageItems]
-        .map(([pageNumber, items]) => ({ pageNumber, items, links: pageLinks.get(pageNumber) ?? [] }))
-        .sort((a, b) => a.pageNumber - b.pageNumber),
+      pageItems === null
+        ? null
+        : [...pageItems]
+            .map(([pageNumber, items]) => ({ pageNumber, items, links: pageLinks.get(pageNumber) ?? [] }))
+            .sort((a, b) => a.pageNumber - b.pageNumber),
     [pageItems, pageLinks],
   );
-  const { index, analysis, progress: analysisProgress, isAnalyzing } = useDocumentAnalyzer({
+  const { index, analysis, progress: analysisProgress, isAnalyzing, settled: analysisSettled } = useDocumentAnalyzer({
     pages: referencePages,
     outline,
   });
@@ -316,6 +319,7 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
     actions,
     analysisProgress,
     isAnalyzing,
+    analysisSettled,
   };
 }
 

@@ -73,6 +73,10 @@ import { useInkUndo } from "./use-ink-undo";
 import { usePenPrefs, barToolFor, inkCursorFor, readerToolFor } from "./use-pen-prefs";
 import { colourToolFor, markColourTool, rememberRecolour, rememberToolColour } from "./colour-tools";
 import { useReaderReferences } from "./use-reader-references";
+import { usePageItemsWindow } from "./use-page-items-window";
+import { pageItemsRange } from "../../application/page-items-window";
+import { findMarksOnDemand, type FindMark } from "../../application/find-marks-on-demand";
+import { geometryWithItems } from "../../application/page-geometry-items";
 import { ReferencePopoverHost } from "./reference-popover-host";
 import { CitationTextLayer } from "./citation-text-layer";
 import { FindMarks, FindOverlay } from "../find-overlay";
@@ -84,6 +88,7 @@ import { ReferencesPanel } from "../references-panel";
 import type {
   JumpState,
   PdfReaderProps,
+  TextItemGeometry,
 } from "./types";
 import {
   EMPTY_ANNOTATIONS,
@@ -311,8 +316,11 @@ export function PdfReader({
     pdf,
     numPages,
     pageSize,
+    containerSize,
     pageTexts,
     pageItems,
+    textPassDone,
+    releasePageItems,
     pageLinks,
     outline,
     error,
@@ -1052,6 +1060,38 @@ export function PdfReader({
     setPage: viewport.setPage,
     onFigureTarget,
   });
+  // P3: once the citation index is built, the whole-document items go; the
+  // overlays read only the pages near the view, and other pages on demand.
+  const { analysisSettled } = refs;
+  useEffect(() => {
+    if (textPassDone && analysisSettled && pageItems !== null) releasePageItems();
+  }, [textPassDone, analysisSettled, pageItems, releasePageItems]);
+  const visiblePages = (() => {
+    const pageHeight = (pageSize?.height ?? 0) * scale;
+    return containerSize && pageHeight > 0 ? Math.ceil(containerSize.height / pageHeight) + 1 : 1;
+  })();
+  const itemsRange = pageItemsRange(viewport.page, visiblePages, numPages);
+  const nearItems = usePageItemsWindow(pdf, itemsRange.first, itemsRange.last);
+  const pageHeightOf = (n: number) => pageGeometries.current.get(n)?.pageHeight ?? pageSize?.height ?? 0;
+  // Scrollbar ticks read each page with a match once, then let its items go.
+  const [findTicks, setFindTicks] = useState<{ matches: typeof find.matches; marks: FindMark[] } | null>(null);
+  const findMatches = find.matches;
+  useEffect(() => {
+    if (!nearItems) return;
+    let stale = false;
+    void findMarksOnDemand(findMatches, numPages, {
+      height: (i) => pageHeightOf(i + 1),
+      read: (n) => nearItems.read(n),
+      isCancelled: () => stale,
+    }).then((marks) => {
+      if (marks && !stale) setFindTicks({ matches: findMatches, marks });
+    });
+    return () => {
+      stale = true;
+    };
+    // pageHeightOf reads a ref and the page size; neither should restart the reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findMatches, numPages, nearItems]);
   // The two callbacks are stable; `refs` itself is a new object every render.
   const { startPrefetch, stopPrefetch } = refs;
   useEffect(() => {
@@ -1424,8 +1464,13 @@ export function PdfReader({
     comment = "",
   ) {
     if (!pendingCreate) return;
-    const geometry = pageGeometries.current.get(pendingCreate.pageNumber);
-    if (!geometry) return;
+    const held = pageGeometries.current.get(pendingCreate.pageNumber);
+    if (!held) return;
+    // The page may have scrolled out and let its items go (P3): read them again.
+    const pageNumber = pendingCreate.pageNumber;
+    const geometry = await geometryWithItems(held, () =>
+      nearItems ? nearItems.read(pageNumber) : Promise.resolve([]),
+    );
     const draft = draftFromTextSelection({
       type,
       color,
@@ -1734,15 +1779,21 @@ export function PdfReader({
             they stay put while the pages move. */}
         <div className="pdf-reader-scroll-wrap">
         <FindMarks
-          marks={readyCore().findMarks(
-            find.matches,
-            numPages,
-            Array.from({ length: numPages }, (_, i) => ({
-              pageIndex: i,
-              items: pageItems.get(i + 1),
-              height: pageGeometries.current.get(i + 1)?.pageHeight ?? pageSize?.height ?? 0,
-            })),
-          )}
+          marks={
+            findTicks?.matches === find.matches
+              ? findTicks.marks
+              : // Until every page with a match is read, the near pages place theirs.
+                readyCore().findMarks(
+                  find.matches,
+                  numPages,
+                  Array.from({ length: numPages }, (_, i) => ({
+                    pageIndex: i,
+                    // Read-only here; findMarks does not write to it.
+                    items: nearItems?.get(i + 1) as TextItemGeometry[] | undefined,
+                    height: pageHeightOf(i + 1),
+                  })),
+                )
+          }
           active={find.active}
         />
         <div
@@ -1898,21 +1949,21 @@ export function PdfReader({
                 )}
                 {/* Inside the page, because it decorates the page's own text
                     layer rather than painting a sibling layer over it. */}
-                {pageSize && refs.index.mentionsByPage.has(n) && pageItems.has(n) && (
+                {pageSize && refs.index.mentionsByPage.has(n) && nearItems?.get(n) && (
                   <CitationTextLayer
                     mentions={refs.index.mentionsByPage.get(n)!}
-                    items={pageItems.get(n)!}
+                    items={nearItems.get(n)!}
                     onOpen={refs.openMention}
                     onPrefetch={refs.prefetchMention}
                     selectedKey={refs.open?.hit.key ?? null}
                   />
                 )}
-                {pageSize && find.matches.length > 0 && pageItems.has(n) && (
+                {pageSize && find.matches.length > 0 && nearItems?.get(n) && (
                   <FindOverlay
                     matches={find.matches}
                     active={find.active}
                     pageIndex={n - 1}
-                    items={pageItems.get(n)!}
+                    items={nearItems.get(n)!}
                     projection={pageProjection(n)}
                   />
                 )}
@@ -2003,8 +2054,8 @@ export function PdfReader({
                 references={refs.index.references}
                 resolutions={refs.resolutions}
                 pageNumber={viewport.page}
-                loading={pageItems.size < numPages}
-                parseFailed={pageItems.size >= numPages && refs.index.references.length === 0}
+                loading={pageTexts.length < numPages}
+                parseFailed={pageTexts.length >= numPages && refs.index.references.length === 0}
                 annotations={annotations}
                 onJumpToMention={(ref) => {
                   // Land on the first mention itself, not just its page: the

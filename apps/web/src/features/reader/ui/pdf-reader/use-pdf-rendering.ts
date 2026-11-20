@@ -15,6 +15,7 @@ import { readyCore } from "@/lib/rust-core";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { savePdfTextDurably } from "@/features/search/application/parts-1";
 import { readStoredPdfBytes } from "../../application/parts-3";
+import { releaseGeometryItems } from "../../application/page-geometry-items";
 import { pdfObjectUrlBytes, pdfProxyNeedsToken } from "../../application/parts";
 import { useReaderViewport, type ReaderViewportApi } from "../use-reader-viewport";
 import type { ReaderOutlineItem } from "../reader-outline";
@@ -58,9 +59,14 @@ export interface PdfRendering {
   /**
    * Text runs of every page, indexed by page number, once extraction is done.
    * Unlike `pageGeometries` this covers pages that have not been rendered, so
-   * the citation index and its overlay can be built for the whole document.
+   * the citation index can be built for the whole document. null once that
+   * analysis has it (`releasePageItems`); overlays then read a page window.
    */
-  pageItems: Map<number, TextItemGeometry[]>;
+  pageItems: Map<number, TextItemGeometry[]> | null;
+  /** The text pass is over: texts, items and measured links are all in (P3). */
+  textPassDone: boolean;
+  /** Lets the whole-document items go once analysis has them (P3); pageItems turns null. */
+  releasePageItems: () => void;
   /** Rects of the document's own `/Link` annotations per page, PDF user space. */
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
@@ -140,7 +146,9 @@ export function usePdfRendering({
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<ReaderPageSize | null>(null);
   const [pageTexts, setPageTexts] = useState<DocumentPageText[]>([]);
-  const [pageItems, setPageItems] = useState<Map<number, TextItemGeometry[]>>(() => new Map());
+  const [pageItems, setPageItems] = useState<Map<number, TextItemGeometry[]> | null>(() => new Map());
+  const [textPassDone, setTextPassDone] = useState(false);
+  const releasePageItems = useCallback(() => setPageItems(null), []);
   const [pageLinks, setPageLinks] = useState<Map<number, PdfLink[]>>(() => new Map());
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const pageGeometries = useRef(new Map<number, PageTextGeometry>());
@@ -221,6 +229,7 @@ useEffect(() => {
   setPageSize(null);
   setPageTexts([]);
   setPageItems(new Map());
+  setTextPassDone(false);
   setPageLinks(new Map());
   setOutline([]);
   setJump({ status: locus ? "searching" : "idle" });
@@ -416,6 +425,7 @@ useEffect(() => {
           if (measured && !cancelled) {
             setPageLinks(new Map([...unmeasuredLinks, ...measured]));
           }
+          if (!cancelled) setTextPassDone(true);
         } catch {
           if (!cancelled) setPageTexts([]);
         }
@@ -508,6 +518,8 @@ useEffect(() => {
     renderedPages.current.delete(pageNumber);
     renderingPages.current.delete(pageNumber);
     paintedPages.current.delete(pageNumber);
+    // Its size stays for layout; a highlight reads the items again (P3).
+    releaseGeometryItems(pageGeometries.current, pageNumber);
     evicted.current.set(pageNumber, (evicted.current.get(pageNumber) ?? 0) + 1);
 
     const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
@@ -715,6 +727,8 @@ useEffect(() => {
     containerSize,
     pageTexts,
     pageItems,
+    textPassDone,
+    releasePageItems,
     pageLinks,
     outline,
     error,
