@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "@/features/org/ui/profile-provider";
+import { useProfile } from "@/features/org/profile";
 import { useProject } from "@/features/projects";
 import { formatError } from "@/lib/format-error";
 

@@ -22,7 +22,7 @@ import { ScreenHead } from "@/components/screen-head";
 import { sharedItemTypeLabel } from "@/features/sharing/ui/shared-item-routes";
 import { Modal } from "@/components/modal";
 import { ShareButton } from "@/features/sharing/ui/share-button";
-import { useProfile } from "@/features/org/ui/profile-provider";
+import { useProfile } from "@/features/org/profile";
 import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
