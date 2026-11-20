@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Member, Share, ShareableType, ShareAccess } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "@/features/org";
+import { useProfile } from "@/features/org/ui/profile-provider";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { MemberPicker } from "./member-picker";

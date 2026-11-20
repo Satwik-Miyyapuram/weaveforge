@@ -5,7 +5,7 @@ import type { Comment, CommentAnchor, Member } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { CommentsIcon, DeleteIcon } from "@/components/view-icons";
 import { FormError } from "@/components/form-error";
-import { useProfile } from "@/features/org";
+import { useProfile } from "@/features/org/ui/profile-provider";
 import { formatError } from "@/lib/format-error";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { readStored, writeStored } from "@/lib/safe-storage";
