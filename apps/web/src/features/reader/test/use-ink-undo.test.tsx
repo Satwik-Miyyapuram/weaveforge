@@ -243,3 +243,90 @@ test("the reader edits marks through the undo stack, never the raw writes (DA-11
   }
   assert.match(src, /\{[^}]*updateLocal[^}]*\} = inkUndo;/);
 });
+
+/** Writes that wait until `release` is called, to see what runs at once. */
+function heldWrites(log: string[]) {
+  const waiting: (() => void)[] = [];
+  const hold = () => new Promise<void>((r) => waiting.push(r));
+  const writes: Writes = {
+    persistDraft: async (d: NewReaderAnnotation) => {
+      log.push(`create:${d.id}`);
+      await hold();
+      return ann(d.id ?? "new");
+    },
+    removeLocal: async (id: string) => {
+      log.push(`remove:${id}`);
+      await hold();
+      return true;
+    },
+    saveAnchor: async () => true,
+  };
+  const release = async () => {
+    await new Promise((r) => setTimeout(r, 0));
+    while (waiting.length > 0) {
+      for (const r of waiting.splice(0)) r();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  return { writes, release };
+}
+
+test("a lasso delete sends every delete at once, not one after another (I17)", async () => {
+  const log: string[] = [];
+  const { writes, release } = heldWrites(log);
+  const get = mount(writes, [ann("a"), ann("b"), ann("c")]);
+  let done: Promise<void> | null = null;
+  act(() => {
+    done = get().removeMany(["a", "b", "c"]);
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(log, ["remove:a", "remove:b", "remove:c"], "all three in flight");
+  await act(async () => {
+    await release();
+    await done;
+  });
+  log.length = 0;
+  let undone: Promise<void> | null = null;
+  act(() => {
+    undone = get().undo();
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(log, ["create:a", "create:b", "create:c"], "undo brings all back at once");
+  await act(async () => {
+    await release();
+    await undone;
+  });
+  assert.equal(get().canRedo, true);
+});
+
+test("a second Ctrl+Z while the first is landing is queued, not dropped (I18)", async () => {
+  const log: string[] = [];
+  const { writes, release } = heldWrites(log);
+  const get = mount(writes, [ann("a"), ann("b")]);
+  for (const id of ["a", "b"]) {
+    let p: Promise<unknown> | null = null;
+    act(() => {
+      p = get().removeLocal(id);
+    });
+    await act(async () => {
+      await release();
+      await p;
+    });
+  }
+  log.length = 0;
+  let first: Promise<void> | null = null;
+  let second: Promise<void> | null = null;
+  act(() => {
+    first = get().undo();
+    second = get().undo();
+  });
+  await act(async () => {
+    await release();
+    await first;
+    await release();
+    await second;
+  });
+  assert.deepEqual(log, ["create:b", "create:a"]);
+  assert.equal(get().canUndo, false);
+  assert.equal(get().canRedo, true);
+});
