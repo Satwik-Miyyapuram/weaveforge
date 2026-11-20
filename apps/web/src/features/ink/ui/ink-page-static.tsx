@@ -133,6 +133,14 @@ export const InkPageStatic = memo(function InkPageStatic({
         ) : null}
         <span className="ink-ghost-label">{index + 1}</span>
       </div>
+      {/* The dashed seam above every page after the first, with its number
+          just below, drawn over the live layer so ink near the break shows
+          where the page ends. As wide as the sheet, not the pane. */}
+      {index > 0 ? (
+        <div className="ink-page-break" aria-hidden="true" style={{ width: `${width}px` }}>
+          <span className="ink-page-break-label">{`Page ${index + 1}`}</span>
+        </div>
+      ) : null}
     </div>
   );
 });

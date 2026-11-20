@@ -2817,6 +2817,38 @@
 /* Desk between pages, from the ink bar's page spacing (`--ink-page-gap`). */
 .ink-page-scroll > .ink-page + .ink-page { margin-top: var(--ink-page-gap, 0px); }
 
+/* The page break: a dashed seam at the top of every page after the first,
+   centred in the desk gap (none by default, so on the seam itself), with the
+   page's number just below it. Over the live layer (z-index 2) so the seam
+   shows while writing; never takes a pointer. Tokens only, so every theme
+   (CRT included) draws it in its own colours. */
+.ink-page-break {
+  position: absolute;
+  /* The sheet's width (inline), centred as the slot centres the sheet; a
+     zoomed sheet wider than the pane starts at the left, as the sheet does. */
+  inset-inline: 0;
+  margin-inline: auto;
+  top: calc(var(--ink-page-gap, 0px) / -2);
+  height: 0;
+  border-top: 1px dashed var(--border-strong);
+  z-index: 3;
+  pointer-events: none;
+}
+.ink-page-break-label {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 8px;
+  color: var(--faint);
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  line-height: 1.2;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  border-radius: var(--r-pill);
+  padding: 0 6px;
+}
+/* The rail's seam carries the number; the sheet's old corner label is the reader's. */
+.ink-rail-container .ink-ghost-label { display: none; }
+
 /*
  * The workspace while another screen is up (`workspace-host.tsx`): mounted, not
  * shown. Fixed at the size it has on `/workspace` — the rail beside it — so its
