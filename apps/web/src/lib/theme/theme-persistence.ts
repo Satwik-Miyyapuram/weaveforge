@@ -39,6 +39,7 @@ import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { singleFlight } from "@/lib/cache/parts";
 import { removeStored, writeStored } from "@/lib/safe-storage";
 import { readyCore } from "@/lib/rust-core";
+import { showToast } from "@/lib/toast";
 
 let hydrating = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -134,6 +135,14 @@ function scheduleAppearanceSave(appearance: UserAppearance): void {
   }, 600);
 }
 
+const SAVE_FAILED_NOTICE = "Could not save the theme to your account; it stays on this device";
+let saveNoticeShown = false;
+
+/** The notice for a failed server save, or null while the app is still starting (no container yet). */
+export function appearanceSaveNotice(error: unknown): string | null {
+  return /container not ready/i.test(describeRejection(error)) ? null : SAVE_FAILED_NOTICE;
+}
+
 /** Best-effort server copy: a failure is logged, never thrown into the timer. */
 async function saveAppearance(appearance: UserAppearance): Promise<void> {
   try {
@@ -145,6 +154,12 @@ async function saveAppearance(appearance: UserAppearance): Promise<void> {
       message: "Saving the appearance to the server failed",
       detail: describeRejection(error),
     });
+    const notice = appearanceSaveNotice(error);
+    // Once per session: a broken connection would otherwise toast on every theme click.
+    if (notice && !saveNoticeShown) {
+      saveNoticeShown = true;
+      showToast(notice);
+    }
   }
 }
 
