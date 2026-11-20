@@ -18,7 +18,7 @@ test("no side is pressed until the person picks it", () => {
 
 test("only the side that was picked for that field or hunk is pressed", () => {
   const picks = { title: "theirs" as const };
-  assert.equal(isPicked(picks, "title", "theirs"), true);
-  assert.equal(isPicked(picks, "title", "ours"), false);
-  assert.equal(isPicked(picks, "body", "theirs"), false);
+  assert.equal(isPicked<string>(picks, "title", "theirs"), true);
+  assert.equal(isPicked<string>(picks, "title", "ours"), false);
+  assert.equal(isPicked<string>(picks, "body", "theirs"), false);
 });

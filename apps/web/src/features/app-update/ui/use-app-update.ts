@@ -13,6 +13,7 @@ function failedStatus(error: string, prev?: DesktopAppUpdate | null): DesktopApp
     version: prev?.version ?? null,
     percent: null,
     error,
+    notes: prev?.notes ?? null,
   };
 }
 
