@@ -5,6 +5,10 @@ import { EditorView, type Command, type KeyBinding } from "@codemirror/view";
 import type { CommaPlacement, PasteSettings, PdfTextOptions } from "@weaveforge/wasm";
 import { afterUrlPaste, type RemotePasteOptions } from "@/components/markdown/markdown-remote-paste";
 import { readyCore } from "@/lib/rust-core";
+import { showToast } from "@/lib/toast";
+
+/** Shown when the browser refuses the clipboard. The native paste still works. */
+export const CLIPBOARD_BLOCKED_MESSAGE = "Clipboard blocked; use Ctrl+V";
 
 /**
  * Paste cleanup for the note editor.
@@ -214,6 +218,25 @@ const selectionToTable: StateCommand = transformSelection(
   (text) => readyCore().tabSeparatedToMarkdownTable(text).text,
 );
 
+/** One on-demand cleanup as the "Clean up text" submenu lists it. */
+export interface CleanupCommand {
+  id: string;
+  label: string;
+  run: StateCommand;
+}
+
+/** The on-demand cleanups, in menu order. Each one runs on the selection, or the whole note. */
+export function cleanupCommands(settings: () => PasteSettings): CleanupCommand[] {
+  return [
+    { id: "clean", label: "Clean up pasted text", run: cleanSelection(settings) },
+    { id: "terminal", label: "Rejoin terminal lines", run: cleanTerminalSelection },
+    { id: "pdf", label: "Repair text copied from a PDF", run: cleanPdfSelection({ removePageNumbers: false, singleParagraph: false }) },
+    { id: "table", label: "Tab-separated to table", run: selectionToTable },
+    { id: "commas-inside", label: "Move commas inside quotes", run: moveCommas("inside") },
+    { id: "commas-outside", label: "Move commas outside quotes", run: moveCommas("outside") },
+  ];
+}
+
 /**
  * What "Paste with formatting" inserts. Pure so it is testable without a
  * clipboard: the HTML becomes Markdown, unless there is none, it converts to
@@ -251,6 +274,7 @@ async function readClipboard(): Promise<{ html: string | null; plain: string }> 
   try {
     return { html: null, plain: await clipboard.readText() };
   } catch {
+    showToast(CLIPBOARD_BLOCKED_MESSAGE);
     return { html: null, plain: "" };
   }
 }
@@ -263,9 +287,8 @@ export const pastePlainText: Command = (view) => {
       if (text) insertAsOneStep(view, text);
     })
     .catch(() => {
-      // No clipboard permission. The browser's own paste still works, and this
-      // command simply does nothing rather than reporting a failure the reader
-      // cannot act on.
+      // No clipboard permission. Say so, and point at the paste that still works.
+      showToast(CLIPBOARD_BLOCKED_MESSAGE);
     });
   return true;
 };
