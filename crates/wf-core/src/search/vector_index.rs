@@ -12,10 +12,11 @@
 //! ```
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fmt;
 
 use super::embedding::normalize_vector;
+use super::semantic_fingerprint::document_of;
 
 /// One ranked match. `score` is cosine similarity in [-1, 1].
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -198,6 +199,31 @@ impl VectorIndex {
             };
             self.swap_out(slot);
         }
+    }
+
+    /// The documents the held passages belong to, each once, in slot order.
+    /// One call instead of a `document_id_of` per passage from JS (0.9.6 N8).
+    #[must_use]
+    pub fn document_ids(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.ids
+            .iter()
+            .map(|id| document_of(id))
+            .filter(|doc| seen.insert(*doc))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Remove every passage of `docs`; unknown documents are ignored.
+    pub fn remove_documents(&mut self, docs: &[String]) {
+        let docs: HashSet<&str> = docs.iter().map(String::as_str).collect();
+        let gone: Vec<String> = self
+            .ids
+            .iter()
+            .filter(|id| docs.contains(document_of(id)))
+            .cloned()
+            .collect();
+        self.remove(&gone);
     }
 
     /// Drop every vector.
@@ -405,6 +431,42 @@ mod tests {
             index.add(&names(&[*id]), values).unwrap();
         }
         index
+    }
+
+    #[test]
+    fn document_ids_lists_each_document_once_in_slot_order() {
+        let index = index_with(
+            2,
+            &[
+                ("note:a#0", &[1.0, 0.0]),
+                ("pdf:p1:12#0", &[0.0, 1.0]),
+                ("note:a#1", &[1.0, 1.0]),
+                ("plain", &[1.0, 0.0]),
+            ],
+        );
+        assert_eq!(
+            index.document_ids(),
+            names(&["note:a", "pdf:p1:12", "plain"])
+        );
+        assert!(VectorIndex::new(2).unwrap().document_ids().is_empty());
+    }
+
+    #[test]
+    fn remove_documents_drops_every_passage_of_those_documents_only() {
+        let mut index = index_with(
+            2,
+            &[
+                ("note:a#0", &[1.0, 0.0]),
+                ("note:ab#0", &[0.0, 1.0]),
+                ("note:a#1", &[1.0, 1.0]),
+                ("note:b#0", &[1.0, 0.0]),
+            ],
+        );
+        index.remove_documents(&names(&["note:a", "note:missing"]));
+        assert_eq!(index.size(), 2);
+        assert!(!index.has("note:a#0") && !index.has("note:a#1"));
+        assert!(index.has("note:ab#0") && index.has("note:b#0"));
+        assert_eq!(index.vector_of("note:b#0").map(|v| v.len()), Some(2));
     }
 
     #[test]
