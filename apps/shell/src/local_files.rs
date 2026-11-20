@@ -111,8 +111,8 @@ pub async fn local_file_read(
     path: String,
 ) -> Result<Option<String>, ShellError> {
     let files = files.inner().clone();
-    let bytes = blocking(move || files.read(&bucket, &path)).await?;
-    Ok(bytes.map(|b| STANDARD.encode(b)))
+    // Encoding a large file is CPU work: keep it off the async runtime too (0.9.6 R4).
+    blocking(move || Ok(files.read(&bucket, &path)?.map(|b| STANDARD.encode(b)))).await
 }
 
 /// Writes one offline file from standard base64.
@@ -127,9 +127,12 @@ pub async fn local_file_write(
     path: String,
     bytes: String,
 ) -> Result<(), ShellError> {
-    let bytes = crate::cmd_vault::decode_bytes(&bytes)?;
     let files = files.inner().clone();
-    blocking(move || files.write(&bucket, &path, &bytes)).await
+    blocking(move || {
+        let bytes = crate::cmd_vault::decode_bytes(&bytes)?;
+        files.write(&bucket, &path, &bytes)
+    })
+    .await
 }
 
 /// Removes one offline file; a missing one is fine.
