@@ -169,6 +169,15 @@
   font-size: var(--fs-micro);
 }
 
+/* N2: "3 notes link here" beside a rename box; their links follow the rename. */
+.explorer-links-here {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+
 .explorer-row:hover .explorer-in-lists,
 .explorer-row.is-active .explorer-in-lists {
   display: inline;
@@ -1357,6 +1366,17 @@
 .workspace-error {
   grid-column: 1 / -1;
   padding: 0.4rem 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pane-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 /* Frame comes from `.modal--palette`; the input sits flush on its top edge. */

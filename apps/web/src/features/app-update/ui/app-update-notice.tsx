@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { Button } from "@/components/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { usePersistedState } from "@/lib/hooks/parts";
+import { unsavedUpdateText } from "@/lib/unsaved-work";
 import { appUpdateView } from "../application/app-update-view";
 import { shouldShowNotice } from "../application/notice-policy";
 import { releaseNotesPreview } from "../application/release-notes-preview";
@@ -19,7 +21,7 @@ const LATER_KEY = "weaveforge.appUpdate.later";
  * installs until the button is pressed.
  */
 export function AppUpdateNotice() {
-  const { status, userStarted, install } = useAppUpdate();
+  const { status, userStarted, install, unsaved, confirmInstall, cancelInstall } = useAppUpdate();
   const [laterVersion, setLaterVersion] = usePersistedState<string | null>(LATER_KEY, null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   if (!status) return null;
@@ -54,6 +56,16 @@ export function AppUpdateNotice() {
         <Button size="sm" onClick={() => setDismissedError(view.error)}>
           Dismiss
         </Button>
+      ) : null}
+      {unsaved ? (
+        <ConfirmDialog
+          title="Update with unsaved changes?"
+          body={unsavedUpdateText(unsaved)}
+          confirmLabel="Update anyway"
+          danger
+          onConfirm={confirmInstall}
+          onClose={cancelInstall}
+        />
       ) : null}
     </div>
   );

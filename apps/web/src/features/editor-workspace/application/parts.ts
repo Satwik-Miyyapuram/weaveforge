@@ -4,7 +4,7 @@ import { activeProjectRoot } from "@/features/workspace/application/parts";
 import { logToApp } from "@/lib/error-report/app-log";
 import { type CiteCompletion } from "@/lib/hooks/use-cite-links";
 import { readyCore } from "@/lib/rust-core";
-import type { PaneLayout, SectionState, WorkspaceTreeNode } from "@weaveforge/wasm";
+import type { PaneLayout, SectionState, TabRef, WorkspaceTreeNode } from "@weaveforge/wasm";
 
 // --- explorer-state ---
 /**
@@ -323,6 +323,55 @@ export function writeLayout(
   } catch {
     // Storage disabled. The layout still holds for this session.
   }
+}
+
+/** How many closed tabs `⌘⇧T` can bring back. */
+export const CLOSED_TABS_KEPT = 20;
+
+/** Where a project's closed tabs are kept: beside its layout. */
+export function closedTabsKey(projectId?: string | null): string {
+  return `${readyCore().layoutStorageKey(projectId ?? undefined)}.closed`;
+}
+
+/** The project's closed tabs, oldest first; anything unreadable reads as none. */
+export function readClosedTabs(store: KeyValueStore | undefined, projectId?: string | null): TabRef[] {
+  try {
+    const parsed: unknown = JSON.parse(store?.getItem(closedTabsKey(projectId)) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is TabRef => typeof t === "object" && t !== null && typeof (t as TabRef).kind === "string" && typeof (t as TabRef).id === "string")
+      .slice(-CLOSED_TABS_KEPT);
+  } catch {
+    return [];
+  }
+}
+
+export function writeClosedTabs(store: KeyValueStore | undefined, tabs: readonly TabRef[], projectId?: string | null): void {
+  try {
+    store?.setItem(closedTabsKey(projectId), JSON.stringify(tabs.slice(-CLOSED_TABS_KEPT)));
+  } catch {
+    // Storage disabled. The list still holds for this session.
+  }
+}
+
+/** How a link click opens its target (N7). */
+export type LinkOpen = "here" | "split" | "background";
+
+/** Plain click: here. Ctrl/Cmd-click: a split to the right. Middle-click: a tab behind the current one. */
+export function linkOpenFor(event: { button: number; ctrlKey: boolean; metaKey: boolean }): LinkOpen | null {
+  if (event.button === 1) return "background";
+  if (event.button !== 0) return null;
+  return event.ctrlKey || event.metaKey ? "split" : "here";
+}
+
+/** The layout after opening `tab` the way `how` says. */
+export function layoutForLink(layout: PaneLayout, tab: TabRef, how: LinkOpen): PaneLayout {
+  const core = readyCore();
+  if (how === "split") return core.openTab(core.splitPane(layout, layout.focusedPaneId, "row"), tab);
+  if (how === "here") return core.openTab(layout, tab);
+  const leaf = core.leaves(layout.root).find((l) => l.id === layout.focusedPaneId);
+  const opened = core.openTab(layout, tab);
+  return leaf && leaf.tabs.length > 0 ? core.activateTab(opened, layout.focusedPaneId, leaf.activeIndex) : opened;
 }
 
 // --- workspace-load ---

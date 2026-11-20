@@ -49,7 +49,7 @@ import type { DocumentMode, TabRef } from "@weaveforge/wasm";
 import { ImageSizeControl } from "@/components/image-size-control";
 import { useMdPreviewMode } from "@/lib/hooks/use-md-preview-mode";
 import { LivePreview } from "./md-live-preview";
-import type { Document } from "../application/parts";
+import { linkOpenFor, type Document, type LinkOpen } from "../application/parts";
 
 /** What the active renderer tells the pane about itself. */
 export interface DocumentMetrics {
@@ -101,7 +101,7 @@ export interface DocumentHostProps {
    * Read mode: a wikilink that resolves opens the document it names as a tab
    * rather than leaving for that document's own screen.
    */
-  onOpenLink?: (tab: TabRef) => void;
+  onOpenLink?: (tab: TabRef, how?: LinkOpen) => void;
   /**
    * A `[[title]]` that names no note. Read mode calls it for a click on an
    * unresolved link; Edit mode for the "Create note" completion row and for a
@@ -348,10 +348,13 @@ export function DocumentHost({
   // mark; left to the browser it is a full navigation, and the workspace
   // reloads for a document one tab away. Any in-app target opens as a tab;
   // any other root-relative one goes through the router, never the browser.
+  // Ctrl/Cmd-click opens the tab in a split, middle-click opens it behind the current tab.
   const router = useRouter();
   const onReadClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) return;
+      if (event.defaultPrevented) return;
+      const how = linkOpenFor(event);
+      if (!how) return;
       const anchor = (event.target as HTMLElement).closest("a[href]");
       if (!anchor || anchor.hasAttribute("data-create") || anchor.getAttribute("target")) return;
       const href = anchor.getAttribute("href") ?? "";
@@ -360,9 +363,10 @@ export function DocumentHost({
       if (target && onOpenLink) {
         event.preventDefault();
         event.stopPropagation();
-        onOpenLink(target);
+        onOpenLink(target, how);
         return;
       }
+      if (how !== "here") return;
       event.preventDefault();
       event.stopPropagation();
       router.push(href);
@@ -453,6 +457,7 @@ export function DocumentHost({
         body={body}
         onSave={saveOnly}
         onClickCapture={onReadClick}
+        onAuxClickCapture={onReadClick}
         notes={links?.notes ?? []}
         papers={links?.papers ?? []}
         sections={links?.sections ?? []}
@@ -464,7 +469,7 @@ export function DocumentHost({
 
   if (renderer === "markdown") {
     return (
-      <div className="document-read" onClickCapture={onReadClick}>
+      <div className="document-read" onClickCapture={onReadClick} onAuxClickCapture={onReadClick}>
         <ImageSizeControl body={body} onSave={saveOnly}>
           {renderMarkdown(body)}
         </ImageSizeControl>
@@ -480,7 +485,7 @@ export function DocumentHost({
       // The live preview is a read view too: a wikilink clicked there opens
       // the target's tab, not the vault route the renderer would push.
       preview={(text) => (
-        <div className="md-live-read" onClickCapture={onReadClick}>
+        <div className="md-live-read" onClickCapture={onReadClick} onAuxClickCapture={onReadClick}>
           {renderMarkdown(text)}
         </div>
       )}

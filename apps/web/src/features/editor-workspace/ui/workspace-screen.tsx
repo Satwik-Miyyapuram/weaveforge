@@ -7,25 +7,37 @@ import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
 import { readyCore } from "@/lib/rust-core";
+import { copyText } from "@/lib/parts";
 import { requestShortcuts } from "@/lib/parts-2";
+import { registerUnsavedWork } from "@/lib/unsaved-work";
+import { showToast } from "@/lib/toast";
+import { deletedMessage, removeLater } from "@/lib/toast/index";
 
 import { useProject } from "@/features/projects";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
 import {
+  CLOSED_TABS_KEPT,
   commandForChord,
   type Document,
   isTypingTarget,
+  layoutForLink,
+  type LinkOpen,
   loadWorkspace,
   NoteSaves,
   EXPLORER_WIDTH_DEFAULT,
+  readClosedTabs,
   readExplorerWidth,
   readHidden,
   readLayout,
   type WorkspaceData,
+  writeClosedTabs,
   writeExplorerWidth,
   writeHidden,
   writeLayout,
 } from "../application/parts";
+import { linksHereCount, relinkRenamed } from "../application/relink";
+import { headingItems, PALETTE_COMMANDS, tagItems, type ScreenCommand } from "../application/quick-open-mode";
+import { PaneNote, WorkspaceError } from "./pane-note";
 import {
   breadcrumbs,
   creationKindFor,
@@ -77,9 +89,6 @@ function keepOpen<T>(byKey: Record<string, T>, open: ReadonlySet<string>): Recor
 function store(): Storage | undefined {
   return typeof localStorage === "undefined" ? undefined : localStorage;
 }
-
-/** How many closed tabs `⌘⇧T` can bring back. */
-const CLOSED_TABS_KEPT = 20;
 
 /**
  * The desktop editor: the workspace as a stack of explorer sections and a set
@@ -232,6 +241,7 @@ export function WorkspaceScreen() {
         // The restored tabs' note bodies load alongside the workspace, not
         // after it, so the tabs open with their text rather than a loader.
         const saved = readLayout(store(), projectId);
+        closedRef.current = readClosedTabs(store(), projectId);
         for (const tab of readyCore().closedTabs(saved, readyCore().emptyLayout())) {
           if (hasLazyBody(tab.kind)) hydrate(tab);
         }
@@ -269,7 +279,10 @@ export function WorkspaceScreen() {
 
   const apply = useCallback((next: PaneLayout) => {
     const gone = readyCore().closedTabs(layoutRef.current, next);
-    if (gone.length > 0) closedRef.current = [...closedRef.current, ...gone].slice(-CLOSED_TABS_KEPT);
+    if (gone.length > 0) {
+      closedRef.current = [...closedRef.current, ...gone].slice(-CLOSED_TABS_KEPT);
+      writeClosedTabs(store(), closedRef.current, projectId);
+    }
     writeLayout(store(), next, projectId);
     setLayout(next);
     return next;
@@ -389,6 +402,8 @@ export function WorkspaceScreen() {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
+  // The same count, for "Update now", which restarts the app without a close (S13).
+  useEffect(() => registerUnsavedWork(() => pendingRef.current + (dirtyRef.current ? 1 : 0)), []);
 
   const active = readyCore().activeTabRef(layout);
   const activeKeyOf = active ? readyCore().tabKey(active) : undefined;
@@ -396,11 +411,11 @@ export function WorkspaceScreen() {
   const { links, tags } = useLinkTargets(documents);
 
   const openLink = useCallback(
-    (tab: TabRef) => {
+    (tab: TabRef, how: LinkOpen = "here") => {
       // A wikilink in Read mode opens the target's tab. There is no
       // click-to-edit at the caret: source and rendered positions do not map,
       // and pretending they do is where live-preview editors go wrong.
-      apply(readyCore().openTab(layout, tab));
+      apply(layoutForLink(layout, tab, how));
     },
     [apply, layout],
   );
@@ -441,15 +456,22 @@ export function WorkspaceScreen() {
     [apply, documents, layout, reload],
   );
 
+  const duplicateDoc = useCallback(
+    async (doc: Document) => {
+      const plan = duplicatePlan(doc, documents ?? []);
+      if (!plan) return;
+      const { id } = await getContainer().vault.manageVaultPage.add({ ...plan, parentId: plan.parentId ?? undefined });
+      await reload();
+      apply(readyCore().openTab(layoutRef.current, { kind: doc.kind === "ink_page" ? "ink_page" : "vault_page", id }));
+    },
+    [apply, documents, reload],
+  );
+
   // `⌘D`: a copy of the note on screen, beside it, opened.
   const duplicateActive = useCallback(async () => {
     const doc = activeDocRef.current;
-    const plan = duplicatePlan(doc, documents ?? []);
-    if (!doc || !plan) return;
-    const { id } = await getContainer().vault.manageVaultPage.add({ ...plan, parentId: plan.parentId ?? undefined });
-    await reload();
-    apply(readyCore().openTab(layoutRef.current, { kind: doc.kind === "ink_page" ? "ink_page" : "vault_page", id }));
-  }, [apply, documents, reload]);
+    if (doc) await duplicateDoc(doc);
+  }, [duplicateDoc]);
 
   /**
    * The explorer's draft row, submitted. A note or folder goes through
@@ -486,11 +508,31 @@ export function WorkspaceScreen() {
       if (kindOwner(node.kind) === "report") {
         await getContainer().report.manageReportSection.setTitle(node.id, title);
       } else {
-        await getContainer().vault.manageVaultPage.update(node.id, { title });
+        const oldTitle =
+          documentsRef.current?.find((d) => d.kind === node.kind && d.id === node.id)?.title ?? node.label;
+        const vault = getContainer().vault;
+        await vault.manageVaultPage.update(node.id, { title });
+        // N1: the notes that linked to the old title follow the rename.
+        const noteIds = (documentsRef.current ?? []).filter((d) => d.kind === "vault_page").map((d) => d.id);
+        const changed = await relinkRenamed(noteIds, oldTitle, title, {
+          getBody: async (id) => (await vault.getPage(id))?.body ?? null,
+          saveBody: async (id, body, baseBody) => {
+            await noteSaves.run(id, baseBody, async () => (await vault.manageVaultPage.update(id, { body, baseBody })).body);
+          },
+        });
+        if (changed.length > 0) {
+          showToast(`Updated links in ${changed.length} note${changed.length === 1 ? "" : "s"}`);
+        }
       }
       await reload();
     },
-    [reload],
+    [noteSaves, reload],
+  );
+
+  // N2: how many notes link to a row, for the hint beside its rename box.
+  const linksHere = useCallback(
+    (node: WorkspaceTreeNode) => (node.id ? linksHereCount(documentsRef.current ?? [], node.id) : 0),
+    [],
   );
 
   const moveNode = useCallback(
@@ -506,6 +548,21 @@ export function WorkspaceScreen() {
     [reload],
   );
 
+  // N5: the explorer's Delete, with Undo (rule D-07): the delete runs when the toast closes.
+  const deleteNode = useCallback(
+    (node: WorkspaceTreeNode) => {
+      const id = node.id;
+      if (!id) return;
+      removeLater({
+        key: `explorer:${node.key}`,
+        message: deletedMessage(node.label, "Note"),
+        remove: () => getContainer().vault.manageVaultPage.remove(id),
+        onDeleted: () => void reload(),
+      });
+    },
+    [reload],
+  );
+
   const createFromLink = useCallback(
     (title: string, opts?: { open?: boolean }) => {
       void createNote({ title }, opts).catch((err) => setError(formatError(err)));
@@ -517,7 +574,9 @@ export function WorkspaceScreen() {
     (tab: TabRef) => {
       if (readyCore().isPreviewTab(tab)) {
         const source = previewOf ? byKey.get(readyCore().tabKey(previewOf)) : undefined;
-        if (!previewOf || !source?.hydrated) return <p className="muted">Open a note to preview it.</p>;
+        if (!previewOf || !source?.hydrated) {
+          return <PaneNote message="Open a note to preview it." actions={[{ label: "New note", run: () => setDraft({ kind: creationKindFor(undefined), ...creationTarget(creationKindFor(undefined), undefined, folderIdsRef.current) }) }]} />;
+        }
         return (
           <DocumentHost
             key={readyCore().tabKey(previewOf)}
@@ -537,7 +596,17 @@ export function WorkspaceScreen() {
       if (!doc && overleafPending && tab.kind === "overleaf") {
         return <ScreenLoader status="Loading Overleaf…" showTips={false} compact />;
       }
-      if (!doc) return <p className="muted">This document is no longer in the workspace.</p>;
+      if (!doc) {
+        return (
+          <PaneNote
+            message="This document is no longer in the workspace."
+            actions={[
+              { label: "Close tab", run: () => apply(readyCore().pruneLayout(layoutRef.current, (t) => readyCore().tabKey(t) !== key)) },
+              { label: "Find a note", run: () => setPaletteOpen(true) },
+            ]}
+          />
+        );
+      }
       if (!doc.hydrated) return <HydratingDocument tab={tab} hydrate={hydrate} />;
       if (isCanvasDocument(doc)) {
         return <CanvasDocument key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
@@ -560,7 +629,7 @@ export function WorkspaceScreen() {
         />
       );
     },
-    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, hydrate, previewOf, metrics, overleafPending],
+    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, hydrate, previewOf, metrics, overleafPending, apply],
   );
 
   // Insert ▾ → Picture in Text: a picture on disk at the caret of the focused
@@ -633,28 +702,14 @@ export function WorkspaceScreen() {
     while (closedRef.current.length > 0) {
       const tab = closedRef.current.at(-1)!;
       closedRef.current = closedRef.current.slice(0, -1);
+      writeClosedTabs(store(), closedRef.current, projectId);
       if (byKey.has(readyCore().tabKey(tab)) && !open.has(readyCore().tabKey(tab))) return void apply(readyCore().openTab(layoutRef.current, tab));
     }
-  }, [apply, byKey]);
+  }, [apply, byKey, projectId]);
 
-  // On the window, not the shell: CodeMirror stops propagation of many keys,
-  // and a shortcut must still work with focus inside it.
-  useEffect(() => {
-    // Hidden behind another screen (`workspace-host.tsx`): its chords are not ours.
-    if (!onScreen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Only a chord this screen acts on is claimed: a ⌘-number with no tab
-      // behind it falls through to the browser, which switches its own tabs.
-      const command = commandForChord(event, readyCore().focusedTabCount(layoutRef.current));
-      if (!command) return;
-      if (isTypingTarget(event.target as HTMLElement | null)) return;
-      // A key the document already handled (`⌘/` comment, `⌘B` bold, `⌘\`
-      // clear) is the document's; elsewhere the workspace meaning applies.
-      if (event.defaultPrevented) return;
-      // The palette and the app sidebar own these and listen for them unhandled.
-      if (command === "command-palette" || command === "workspace-search" || command === "toggle-sidebar") return;
-      event.preventDefault();
-
+  /** A workspace command, from its chord or from the palette's `>` list. */
+  const runCommand = useCallback(
+    (command: ScreenCommand) => {
       if (command === "quick-open") return setPaletteOpen(true);
       if (command === "duplicate-note") return void duplicateActive().catch((e) => setError(formatError(e)));
       if (command === "rename-doc") return void (setExplorerHidden(false), setRenameRequest((n) => n + 1));
@@ -674,11 +729,63 @@ export function WorkspaceScreen() {
       // Outside a state updater, so `apply`'s storage write runs once per chord.
       const next = readyCore().layoutForCommand(layoutRef.current, command);
       if (next !== layoutRef.current) apply(next);
+    },
+    [apply, duplicateActive, toggleExplorer, toggleFocus, reopenTab],
+  );
+
+  // The palette's `#`, `@` and `>` lists (N21). Tags are read from the bodies
+  // loaded so far, so a tag past an unopened note's preview is not listed yet.
+  const paletteExtras = useMemo(() => {
+    if (!paletteOpen) return undefined;
+    const nodeOf = new Map(documentNodes.map((node) => [`${node.kind}:${node.id}`, node]));
+    const tagged = (documents ?? []).flatMap((doc) => {
+      const node = nodeOf.get(`${doc.kind}:${doc.id}`);
+      if (!node) return [];
+      const tags = [...readyCore().extractHashtags(doc.body), ...(doc.tags ?? [])];
+      return [{ key: node.key, title: doc.title, tags, node }];
+    });
+    const byNode = new Map(tagged.map((row) => [row.key, row.node]));
+    return {
+      tags: tagItems(tagged).map((item) => ({
+        ...item,
+        run: ({ split }: { split: boolean }) => {
+          const node = byNode.get(item.docKey);
+          if (node) openNode(node, { split });
+        },
+      })),
+      headings: headingItems(outline).map((item) => ({ ...item, run: () => jumpToHeading(item.node) })),
+      commands: PALETTE_COMMANDS.map(({ command, label }) => ({
+        key: command,
+        label,
+        match: label,
+        run: () => runCommand(command),
+      })),
+    };
+  }, [paletteOpen, documents, documentNodes, outline, jumpToHeading, openNode, runCommand]);
+
+  // On the window, not the shell: CodeMirror stops propagation of many keys,
+  // and a shortcut must still work with focus inside it.
+  useEffect(() => {
+    // Hidden behind another screen (`workspace-host.tsx`): its chords are not ours.
+    if (!onScreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Only a chord this screen acts on is claimed: a ⌘-number with no tab
+      // behind it falls through to the browser, which switches its own tabs.
+      const command = commandForChord(event, readyCore().focusedTabCount(layoutRef.current));
+      if (!command) return;
+      if (isTypingTarget(event.target as HTMLElement | null)) return;
+      // A key the document already handled (`⌘/` comment, `⌘B` bold, `⌘\`
+      // clear) is the document's; elsewhere the workspace meaning applies.
+      if (event.defaultPrevented) return;
+      // The palette and the app sidebar own these and listen for them unhandled.
+      if (command === "command-palette" || command === "workspace-search" || command === "toggle-sidebar") return;
+      event.preventDefault();
+      runCommand(command);
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onScreen, apply, duplicateActive, toggleExplorer, toggleFocus, reopenTab]);
+  }, [onScreen, runCommand]);
 
   if (error && !documents) return <FormError>{error}</FormError>;
   if (!documents) return <ScreenLoader status="Loading workspace…" />;
@@ -754,7 +861,14 @@ export function WorkspaceScreen() {
         onDraft={setDraft}
         onCreate={createFromDraft}
         onRename={renameNode}
+        linksHere={linksHere}
         onMove={moveNode}
+        onOpenSplit={(node) => openNode(node, { split: true })}
+        onDuplicate={(node) => {
+          const doc = (documents ?? []).find((d) => d.kind === node.kind && d.id === node.id);
+          if (doc) void duplicateDoc(doc).catch((e) => setError(formatError(e)));
+        }}
+        onDelete={deleteNode}
         onHide={toggleExplorer}
       />
       {explorerHidden || phone || focus ? null : (
@@ -779,6 +893,20 @@ export function WorkspaceScreen() {
         onFocus={(paneId) => apply(readyCore().focusPane(layout, paneId))}
         onSplit={(paneId, direction) => apply(readyCore().splitPane(layout, paneId, direction))}
         onTabMenu={(paneId, index, command) => apply(readyCore().layoutForTabMenu(layout, paneId, index, command))}
+        onTabExtra={(tab, action) => {
+          if (action === "copy-link") {
+            void copyText(`[[${labelFor(tab)}]]`).then((ok) => showToast(ok ? "Link copied" : "Could not copy the link"));
+          } else if (action === "copy-path") {
+            const path = documentNodes.find((n) => n.key === readyCore().tabKey(tab))?.path;
+            if (!path) showToast("No path for this tab");
+            else void copyText(path).then((ok) => showToast(ok ? "Path copied" : "Could not copy the path"));
+          } else if (action === "reveal") {
+            setExplorerHidden(false);
+            apply(readyCore().openTab(layoutRef.current, tab));
+          } else {
+            reopenTab();
+          }
+        }}
         onToggleFocus={toggleFocus}
         onDropTab={(from, toPaneId, toIndex) => apply(readyCore().moveTab(layout, from, toPaneId, toIndex))}
         onRatio={(split: PaneSplit, ratio) => apply(readyCore().setRatio(layout, split, ratio))}
@@ -794,10 +922,11 @@ export function WorkspaceScreen() {
         }
         values={values}
       />
-      {error ? <p className="error workspace-error">{error}</p> : null}
+      {error ? <WorkspaceError message={error} onDismiss={() => setError(null)} /> : null}
       {paletteOpen ? (
         <QuickOpenDialog
           documents={documentNodes}
+          extras={paletteExtras}
           onPick={openNode}
           onClose={() => setPaletteOpen(false)}
         />
