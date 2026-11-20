@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -99,11 +100,8 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   // A hidden kept screen does not poll; the timer restarts when it is shown.
   const onScreen = useScreenActive();
   const live = exp?.status === "running" && !readyCore().isStaleRunningExperiment(exp);
-  useEffect(() => {
-    if (!live || !onScreen) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [live, onScreen, load]);
+  // Hidden window or a kept screen out of view: no polling (0.9.6 L4, M-kept screens).
+  useVisibleInterval(live && onScreen, () => void load(), 5000);
 
   const [resultDraft, setResultDraft] = useState<string | null>(null);
   // The result note the draft opened with. A running experiment reloads every few seconds, so

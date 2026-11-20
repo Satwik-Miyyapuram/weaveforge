@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useWhileShown } from "@/app/keep-alive";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
@@ -116,11 +117,8 @@ export function ExperimentsScreen() {
     () => items.some((e) => e.status === "running" && !readyCore().isStaleRunningExperiment(e)),
     [items],
   );
-  useEffect(() => {
-    if (!hasLiveRunning || !onScreen) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [hasLiveRunning, onScreen, load]);
+  // Hidden window or a kept screen out of view: no polling (0.9.6 L4, M-kept screens).
+  useVisibleInterval(hasLiveRunning && onScreen, () => void load(), 5000);
 
   // Stale-run cleanup, once per mount and deliberately *not* part of the load.
   //
