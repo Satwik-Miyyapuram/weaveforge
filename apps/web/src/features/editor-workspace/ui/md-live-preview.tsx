@@ -16,7 +16,7 @@
  * `DocumentModeSwitch`); the choice is shared app-wide (`useMdPreviewMode`).
  */
 
-import type { ReactNode } from "react";
+import { useDeferredValue, type ReactNode } from "react";
 
 import type { MdPreviewMode } from "@/lib/hooks/use-md-preview-mode";
 
@@ -49,6 +49,9 @@ export function LivePreview({
   /** The source editor. */
   children: ReactNode;
 }) {
+  // The preview parses the whole note; deferring its text lets a keystroke
+  // paint first and drops renders that typing overtakes (0.9.6 N9).
+  const shown = useDeferredValue(previewBody(liveBody, savedBody));
   if (mode === "off") {
     return <div className="md-live">{children}</div>;
   }
@@ -60,7 +63,7 @@ export function LivePreview({
         role="complementary"
         aria-label="Preview, rendered as you type"
       >
-        {preview(previewBody(liveBody, savedBody))}
+        {preview(shown)}
       </div>
     </div>
   );
