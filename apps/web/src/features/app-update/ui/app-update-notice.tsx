@@ -5,6 +5,7 @@ import { Button } from "@/components/button";
 import { usePersistedState } from "@/lib/hooks/parts";
 import { appUpdateView } from "../application/app-update-view";
 import { shouldShowNotice } from "../application/notice-policy";
+import { releaseNotesPreview } from "../application/release-notes-preview";
 import { useAppUpdate } from "./use-app-update";
 
 const LATER_KEY = "weaveforge.appUpdate.later";
@@ -24,11 +25,21 @@ export function AppUpdateNotice() {
   if (!status) return null;
   const view = appUpdateView(status);
   if (!shouldShowNotice(status, { laterVersion, dismissedError, userStarted })) return null;
+  const notes = status.phase === "available" ? releaseNotesPreview(status.notes) : null;
 
   return (
     <div className="release-notice-banner" role="status">
       <strong>{view.notice ?? view.error}</strong>
       {view.notice && view.error ? <p className="release-notice-body">{view.error}</p> : null}
+      {notes ? (
+        <details className="release-notice-body">
+          <summary>What&apos;s new</summary>
+          {notes.lines.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+          {notes.more > 0 ? <p className="muted">and {notes.more} more</p> : null}
+        </details>
+      ) : null}
       {view.canInstall ? (
         <Button size="sm" onClick={install}>
           {view.installLabel}
