@@ -5,6 +5,8 @@
 //! here reads and writes through [`crate::markdown_figure_alt`], so changing a width cannot drop a
 //! crop or an alignment.
 
+use std::sync::LazyLock;
+
 use regex_lite::Regex;
 use serde::{Deserialize, Deserializer};
 
@@ -13,6 +15,8 @@ use crate::markdown_figure_alt::{MdAlign, MdPlacement, parse_md_image_alt, with_
 /// Every image reference: alt captured in group 1, target in group 2. The target class is JS `\s`
 /// spelled out, because regex-lite's `\s` is ASCII only.
 const IMAGE_REF: &str = r"!\[([^\]]*)\]\(([^\t\n\x0B\x0C\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff})]+)\)";
+/// `IMAGE_REF` compiled once (0.9.6 R12).
+static IMAGE_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(IMAGE_REF).ok());
 
 /// A placement change: an absent field keeps what the alt already has, `null` clears it, and a
 /// value sets it.
@@ -83,7 +87,7 @@ pub fn set_image_placement(
     ordinal: usize,
     patch: &ImagePlacementPatch,
 ) -> String {
-    let Ok(re) = Regex::new(IMAGE_REF) else {
+    let Some(re) = IMAGE_REF_RE.as_ref() else {
         return body.to_owned();
     };
     let mut out = String::with_capacity(body.len());

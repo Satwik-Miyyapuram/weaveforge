@@ -3,6 +3,8 @@
 //! `apps/web/src/features/reader/application/reader-references.ts`. The analysis itself stays in
 //! `reader_analysis`; the `Map` shapes the overlay reads are rebuilt in TS from the lists returned.
 
+use std::sync::LazyLock;
+
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -160,6 +162,12 @@ impl CitationPart {
     }
 }
 
+/// A numeric range such as `3-5` inside a citation span; compiled once (0.9.6 R11).
+static RANGE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"[0-9]\s*[-–—]\s*[0-9]").ok());
+/// One run of digits inside a citation span; compiled once (0.9.6 R11).
+static NUMBER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[0-9]+").ok());
+
 /// `[2, 3, 4]` is one printed span but three papers. When every entry the cluster cites is printed
 /// as its own number, the mention is cut into one part per number. A range (`2–4`) prints only its
 /// ends, so it stays one mention listing all its entries.
@@ -173,26 +181,24 @@ fn split_numeric_cluster(
         return vec![CitationPart::whole(citation)];
     }
     let span = utf16_slice(text, citation.start, citation.end);
-    let is_range =
-        Regex::new(r"[0-9]\s*[-–—]\s*[0-9]").is_ok_and(|pattern| pattern.is_match(&span));
+    let is_range = RANGE_RE
+        .as_ref()
+        .is_some_and(|pattern| pattern.is_match(&span));
     if is_range {
         return vec![CitationPart::whole(citation)];
     }
     // Each number in the span: its value, and its UTF-16 offset and length within the span.
-    let numbers: Vec<(f64, f64, f64)> = Regex::new(r"[0-9]+").map_or_else(
-        |_| Vec::new(),
-        |pattern| {
-            pattern
-                .find_iter(&span)
-                .filter_map(|found| {
-                    let value = found.as_str().parse::<f64>().ok()?;
-                    let offset = as_f64(utf16_len(&span[..found.start()]));
-                    let length = as_f64(utf16_len(found.as_str()));
-                    Some((value, offset, length))
-                })
-                .collect()
-        },
-    );
+    let numbers: Vec<(f64, f64, f64)> = NUMBER_RE.as_ref().map_or_else(Vec::new, |pattern| {
+        pattern
+            .find_iter(&span)
+            .filter_map(|found| {
+                let value = found.as_str().parse::<f64>().ok()?;
+                let offset = as_f64(utf16_len(&span[..found.start()]));
+                let length = as_f64(utf16_len(found.as_str()));
+                Some((value, offset, length))
+            })
+            .collect()
+    });
     let mut parts = Vec::with_capacity(indexes.len());
     for &index in indexes {
         let Some(&(_, offset, length)) = numbers.iter().find(|(value, _, _)| *value == index)
