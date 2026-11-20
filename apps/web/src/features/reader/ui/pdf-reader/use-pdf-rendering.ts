@@ -10,6 +10,7 @@ import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
+import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
@@ -275,13 +276,8 @@ useEffect(() => {
           const outlinePages: OutlineTextItem[][] = [];
           const itemsByPage = new Map<number, TextItemGeometry[]>();
           const unmeasuredLinks = new Map<number, PdfLink[]>();
-          const linksToMeasure: {
-            pageNumber: number;
-            page: Awaited<ReturnType<PdfDocument["getPage"]>>;
-            content: Awaited<ReturnType<Awaited<ReturnType<PdfDocument["getPage"]>>["getTextContent"]>>;
-            items: TextItemGeometry[];
-            found: PdfLink[];
-          }[] = [];
+          // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
+          const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
           // Named destinations recur: every `[13]` in a paper points at the
           // same `cite.smith2013`, and each resolution is a round trip to the
           // pdf.js worker. Resolve each name once.
@@ -326,13 +322,7 @@ useEffect(() => {
               }
               if (found.length && !cancelled) {
                 unmeasuredLinks.set(n, found);
-                linksToMeasure.push({
-                  pageNumber: n,
-                  page: p,
-                  content,
-                  items,
-                  found,
-                });
+                linksToMeasure.push({ pageNumber: n, items, found });
               }
             } catch {
               /* a page whose annotations will not load simply has none */
@@ -371,6 +361,8 @@ useEffect(() => {
           if (cancelled) return;
 
           detected = readyCore().outlineFromText(outlinePages);
+          // The outline is built; its per-page copies of every text item are not needed again.
+          outlinePages.length = 0;
           publishOutline();
           setPageTexts(texts);
           setPageItems(itemsByPage);
@@ -395,33 +387,22 @@ useEffect(() => {
             if (cancelled) return;
           }
 
-          const measuredLinks = new Map<number, PdfLink[]>(unmeasuredLinks);
-          try {
-            while (linksToMeasure.length > 0) {
-              if (cancelled) return;
-              await idle(cancelSignal);
-              if (cancelled) return;
-              const entry = linksToMeasure.shift()!;
-              try {
-                const measureStart = perfStart();
-                const measured = await measurePdfLinks(
-                  lib,
-                  entry.content,
-                  entry.page.getViewport({ scale: 1, rotation: 0 }),
-                  entry.items,
-                  entry.found,
-                );
-                perfEnd("pdf:measure-links", measureStart, entry.pageNumber);
-                measuredLinks.set(entry.pageNumber, measured);
-              } catch {
-                /* estimate instead */
-              }
-            }
-            if (!cancelled) {
-              setPageLinks(measuredLinks);
-            }
-          } finally {
-            linksToMeasure.length = 0;
+          const measured = await measureQueuedLinks(linksToMeasure, {
+            pause: () => idle(cancelSignal),
+            load: async (n) => {
+              const page = await doc.getPage(n);
+              return { content: await page.getTextContent(), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
+            },
+            measure: async (content, viewport, items, found) => {
+              const measureStart = perfStart();
+              const links = await measurePdfLinks(lib, content, viewport, items, found);
+              perfEnd("pdf:measure-links", measureStart);
+              return links;
+            },
+            isCancelled: () => cancelled,
+          });
+          if (measured && !cancelled) {
+            setPageLinks(new Map([...unmeasuredLinks, ...measured]));
           }
         } catch {
           if (!cancelled) setPageTexts([]);
