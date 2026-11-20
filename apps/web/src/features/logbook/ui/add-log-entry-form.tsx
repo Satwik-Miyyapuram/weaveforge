@@ -1,18 +1,26 @@
 "use client";
 
-import { useState } from "react";
-import { useSubmit } from "@/lib/hooks/parts";
-import { type LogKind } from "@weaveforge/core";
+import { useEffect, useRef, useState } from "react";
+import { projectScopedKey, usePersistedState, useSubmit } from "@/lib/hooks/parts";
+import { type LogEntry, type LogKind } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { Select } from "@/components/select";
 import { FormError } from "@/components/form-error";
 import { bestEffort } from "../application/log-side-effects";
+import {
+  EMPTY_LOG_DRAFT,
+  appendToEntryBody,
+  findEntryForDay,
+  localDayOf,
+  type LogDraft,
+} from "../application/log-draft";
 import { Button } from "@/components/button";
 import { MarkdownField } from "@/components/markdown-field";
 import { logImageUpload } from "./log-image-upload";
 import { readyCore } from "@/lib/rust-core";
 import { showToast } from "@/lib/toast/index";
 import { formatError } from "@/lib/format-error";
+import { useProject } from "@/features/projects";
 
 /**
  * Add-log-entry form. UI only: it collects input and delegates to the
@@ -20,21 +28,64 @@ import { formatError } from "@/lib/format-error";
  * live here (SRP).
  */
 export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
-  const [body, setBody] = useState("");
-  const [kind, setKind] = useState<LogKind>("daily");
+  const projectId = useProject().current?.id;
+  // The unsent draft is kept per project, so closing the modal does not lose it.
+  const [draft, setDraft] = usePersistedState<LogDraft>(
+    projectScopedKey("log-draft", projectId),
+    EMPTY_LOG_DRAFT,
+  );
+  const { body, kind } = draft;
+  const setBody = (next: string) => setDraft({ ...draft, body: next });
+  const setKind = (next: LogKind) => setDraft({ ...draft, kind: next });
+  // Read by the async draft action, which may resolve after more typing.
+  const latestBody = useRef(body);
+  latestBody.current = body;
+
   const [imageError, setImageError] = useState<string | null>(null);
   // The entry has no id until Create, so its images go under a folder of
   // their own, made once per form.
   const [imagePaste] = useState(() => logImageUpload(crypto.randomUUID(), setImageError));
 
+  // Today's entry, if one exists: saving then appends to it rather than
+  // creating a second entry for the same day.
+  const [today, setToday] = useState<LogEntry | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    getContainer()
+      .logbook.loadEntries()
+      .then((entries) => {
+        if (!cancelled) setToday(findEntryForDay(entries, localDayOf(new Date())));
+      })
+      .catch(() => {
+        // Offline: no today entry to offer, so saving creates one.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Which save the next submit runs: the form's default is append when today has an entry.
+  const intent = useRef<"append" | "create">("create");
+
   const { busy, error, submit } = useSubmit(async () => {
     const logbook = getContainer().logbook;
-    const entry = await logbook.addLogEntry.add({ body, kind });
+    const appendTo = intent.current === "append" ? today : undefined;
+    const entry = appendTo
+      ? await logbook.addLogEntry.update(appendTo.id, {
+          body: appendToEntryBody(appendTo.body, body),
+          kind: appendTo.kind,
+        })
+      : await logbook.addLogEntry.add({ body, kind });
     await bestEffort("Git push", () => logbook.pushLog(entry));
-    await bestEffort("Chat post", () => logbook.notifyNewLog(entry));
-    setBody("");
+    if (!appendTo) await bestEffort("Chat post", () => logbook.notifyNewLog(entry));
+    setDraft(EMPTY_LOG_DRAFT);
     onAdded?.();
   });
+
+  function onFormSubmit(e: React.FormEvent) {
+    intent.current = today ? "append" : "create";
+    return submit(e);
+  }
 
   /** Today's reading as a draft below what is typed; nothing is saved until Create. */
   async function draftFromReading() {
@@ -49,14 +100,14 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
       ]);
       const draft = draftReadingLog(list, marks, new Date());
       if (!draft) return showToast("No reading recorded today");
-      setBody((b) => (b.trim() ? `${b.trimEnd()}\n\n${draft}` : draft));
+      setBody(appendToEntryBody(latestBody.current, draft));
     } catch (err) {
       setImageError(formatError(err));
     }
   }
 
   return (
-    <form className="card add-form" onSubmit={submit}>
+    <form className="card add-form" onSubmit={onFormSubmit}>
       <div className="field">
         <label id="log-new-body">What did you do?</label>
         <MarkdownField
@@ -82,13 +133,32 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
           ))}
         </Select>
       </div>
+      {today && <p className="hint-text">Today already has an entry.</p>}
       {(error ?? imageError) && <FormError>{error ?? imageError}</FormError>}
       <Button onClick={() => void draftFromReading()} disabled={busy}>
         Draft from today&apos;s reading
       </Button>
-      <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
-        {busy ? "Creating…" : "Create"}
-      </Button>
+      {today ? (
+        <>
+          <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
+            {busy ? "Saving…" : "Append to today's entry"}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              intent.current = "create";
+              void submit();
+            }}
+            disabled={busy || !body.trim()}
+          >
+            Create new entry
+          </Button>
+        </>
+      ) : (
+        <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
+          {busy ? "Creating…" : "Create"}
+        </Button>
+      )}
     </form>
   );
 }
