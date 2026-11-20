@@ -3,8 +3,8 @@
 
 use proptest::prelude::*;
 use wf_core::reading_lists::list_file::{
-    ListFileError, effective_decisions, holds_item, item_key, list_decisions, mark_missing, read_list_file,
-    record_decision, remove_decision,
+    ListFileError, effective_decisions, holds_item, item_key, list_decisions, mark_missing,
+    read_list_file, record_decision, remove_decision,
 };
 use wf_core::reading_lists::screening::{ScreeningDecision, ScreeningStage, ScreeningState};
 
