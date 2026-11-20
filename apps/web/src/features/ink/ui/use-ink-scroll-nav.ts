@@ -1,0 +1,193 @@
+"use client";
+
+/**
+ * The ink scroller's navigation, the way a notebook app scrolls: native wheel,
+ * ⌘/Ctrl+wheel zoom about the pointer, PgUp/PgDn/Home/End, and a mouse pan on
+ * the middle button or Space+drag. Shared by the editor's rail and the ink reader.
+ */
+
+import { useEffect, useRef } from "react";
+
+import { readyCore, typedCore } from "@/lib/rust-core";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
+
+import {
+  anchoredScroll,
+  isPanStart,
+  keyScrollTarget,
+  type ScrollPoint,
+  type ScrollSnapshot,
+} from "./ink-scroll-nav";
+
+export function useInkScrollNav(
+  scrollRef: { current: HTMLDivElement | null },
+  setZoom: (next: (value: number) => number) => void,
+): void {
+  const active = useScreenActive();
+  const spaceHeldRef = useRef<boolean>(false);
+
+  // Zoom about the pointer. Registered once on mount, as the scroller is measured once.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    let before: ScrollSnapshot | null = null;
+    let pointer: ScrollPoint = { x: 0, y: 0 };
+    let tries = 0;
+    let frame = 0;
+    // Waits for React to commit the new zoom, then keeps the pointer's content still.
+    const apply = () => {
+      const start = before;
+      if (!start) return;
+      if (element.scrollHeight === start.scrollHeight && element.scrollWidth === start.scrollWidth && tries < 3) {
+        tries++;
+        frame = requestAnimationFrame(apply);
+        return;
+      }
+      const next = anchoredScroll(
+        start,
+        { scrollHeight: element.scrollHeight, scrollWidth: element.scrollWidth },
+        pointer,
+      );
+      element.scrollTop = next.top;
+      element.scrollLeft = next.left;
+      before = null;
+      tries = 0;
+      frame = 0;
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      let dy = event.deltaY;
+      if (event.deltaMode === 1) dy *= 24;
+      else if (event.deltaMode === 2) dy *= 100;
+      dy = Math.max(-200, Math.min(200, dy));
+      const factor = Math.exp(-dy * 0.002);
+      const rect = element.getBoundingClientRect();
+      pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      if (!before) {
+        before = {
+          scrollTop: element.scrollTop,
+          scrollLeft: element.scrollLeft,
+          scrollHeight: element.scrollHeight,
+          scrollWidth: element.scrollWidth,
+        };
+      }
+      setZoom((value: number) => readyCore().clampInkZoom(value * factor));
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", onWheel);
+      cancelAnimationFrame(frame);
+    };
+    // The scroller is what it zooms inside; it is measured once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Page keys, and Space held as the pan modifier. Only while this screen is on show.
+  useEffect(() => {
+    if (!active) return;
+    const reduceMotion = () =>
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const element = scrollRef.current;
+      if (!element) return;
+      if (event.defaultPrevented || typedCore().isEditableReaderTarget(event.target)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Space on a focused button or link still presses it.
+      const onControl =
+        event.target instanceof Element && event.target.closest("button, a[href], select, [role='button']") !== null;
+      if ((event.code === "Space" || event.key === " ") && !onControl) {
+        spaceHeldRef.current = true;
+        element.style.cursor = "grab";
+        event.preventDefault();
+        return;
+      }
+      const target = keyScrollTarget(event.key, {
+        scrollTop: element.scrollTop,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+      });
+      if (target === null) return;
+      event.preventDefault();
+      element.scrollTo({ top: target, behavior: reduceMotion() ? "auto" : "smooth" });
+    };
+    // A drag in progress shows "grabbing", which is left alone.
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== "Space" && event.key !== " ") return;
+      spaceHeldRef.current = false;
+      const element = scrollRef.current;
+      if (element && element.style.cursor === "grab") element.style.cursor = "";
+    };
+    const onBlur = () => {
+      spaceHeldRef.current = false;
+      const element = scrollRef.current;
+      if (element) element.style.cursor = "";
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [active, scrollRef]);
+
+  // The mouse pan. Capture phase, so the pan wins over the page's own pointer handling.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    let pan: { id: number; x: number; y: number } | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!isPanStart(event.button, event.pointerType, spaceHeldRef.current)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        element.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Not capturable: the pan still follows while the pointer stays over the scroller.
+      }
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      element.style.cursor = "grabbing";
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!pan || event.pointerId !== pan.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      element.scrollTop -= event.clientY - pan.y;
+      element.scrollLeft -= event.clientX - pan.x;
+      pan.x = event.clientX;
+      pan.y = event.clientY;
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (!pan || event.pointerId !== pan.id) return;
+      event.stopPropagation();
+      try {
+        element.releasePointerCapture?.(event.pointerId);
+      } catch {
+        // Capture was never taken; nothing to release.
+      }
+      pan = null;
+      element.style.cursor = spaceHeldRef.current ? "grab" : "";
+    };
+    // Stops Windows' middle-click autoscroll from fighting the pan.
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 1) event.preventDefault();
+    };
+    element.addEventListener("pointerdown", onPointerDown, { capture: true });
+    element.addEventListener("pointermove", onPointerMove, { capture: true });
+    element.addEventListener("pointerup", onPointerEnd, { capture: true });
+    element.addEventListener("pointercancel", onPointerEnd, { capture: true });
+    element.addEventListener("mousedown", onMouseDown, { capture: true });
+    return () => {
+      element.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      element.removeEventListener("pointermove", onPointerMove, { capture: true });
+      element.removeEventListener("pointerup", onPointerEnd, { capture: true });
+      element.removeEventListener("pointercancel", onPointerEnd, { capture: true });
+      element.removeEventListener("mousedown", onMouseDown, { capture: true });
+    };
+    // Registered once on mount, as the wheel zoom is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
