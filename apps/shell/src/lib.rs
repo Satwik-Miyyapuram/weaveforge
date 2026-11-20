@@ -253,8 +253,10 @@ pub(crate) fn change_sink(app: &tauri::AppHandle) -> vault_watcher::ChangeSink {
     let emitter = app.clone();
     Arc::new(move |mut paths: Vec<String>| {
         use tauri::Manager as _;
-        if let Some(index) = emitter.try_state::<cmd_files::IndexSlot>() {
-            index.invalidate();
+        if paths.iter().any(|path| cmd_files::changes_index(path)) {
+            if let Some(index) = emitter.try_state::<cmd_files::IndexSlot>() {
+                index.invalidate();
+            }
         }
         let before = paths.len();
         paths.retain(|path| path != vault_watcher::OVERFLOW_MARK);
