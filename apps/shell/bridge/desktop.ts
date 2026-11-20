@@ -226,6 +226,7 @@ function toDesktopAppUpdate(status: AppUpdateStatus): AppUpdateStatus_Serialize 
     version: status.version ?? null,
     percent: status.percent ?? null,
     error: status.error ?? null,
+    notes: status.notes ?? null,
   };
 }
 

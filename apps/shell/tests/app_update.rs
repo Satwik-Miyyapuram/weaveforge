@@ -4,8 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use weaveforge_shell_lib::app_update::{
-    AppUpdateStatus, CHECK_FAILED, DownloadProgress, INSTALL_FAILED, Phase, can_check, can_install,
-    configured, percent,
+    AppUpdateStatus, CHECK_FAILED, DownloadProgress, INSTALL_FAILED, Phase, RELEASE_NOTES_MAX,
+    can_check, can_install, configured, percent, release_notes,
 };
 
 #[test]
@@ -92,12 +92,33 @@ fn phases_and_status_serialize_for_the_page() {
         version: Some("0.9.2".into()),
         percent: None,
         error: None,
+        notes: Some("Fixes.".into()),
     };
     let json = serde_json::to_value(&status).unwrap();
     assert_eq!(json["phase"], "available");
     assert_eq!(json["current"], "0.9.1");
     assert_eq!(json["version"], "0.9.2");
     assert!(json["percent"].is_null());
+    assert_eq!(json["notes"], "Fixes.");
+}
+
+#[test]
+fn release_notes_are_trimmed_and_blank_ones_dropped() {
+    assert_eq!(release_notes(None), None);
+    assert_eq!(release_notes(Some("")), None);
+    assert_eq!(release_notes(Some("  \n ")), None);
+    assert_eq!(
+        release_notes(Some("\n- Faster sync\n")),
+        Some("- Faster sync".to_owned())
+    );
+}
+
+#[test]
+fn long_release_notes_are_cut_on_a_char_boundary() {
+    let long = "é".repeat(RELEASE_NOTES_MAX + 10);
+    let notes = release_notes(Some(&long)).unwrap();
+    assert_eq!(notes.chars().count(), RELEASE_NOTES_MAX + 1);
+    assert!(notes.ends_with('…'));
 }
 
 #[test]

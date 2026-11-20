@@ -31,6 +31,10 @@ mod platform {
         update.version.clone()
     }
 
+    pub fn notes(update: &Pending) -> Option<String> {
+        super::release_notes(update.body.as_deref())
+    }
+
     pub async fn download_and_install<C, D>(
         update: Pending,
         on_chunk: C,
@@ -63,6 +67,10 @@ mod platform {
         match *update {}
     }
 
+    pub fn notes(update: &Pending) -> Option<String> {
+        match *update {}
+    }
+
     pub async fn download_and_install<C, D>(
         update: Pending,
         _on_chunk: C,
@@ -86,6 +94,8 @@ pub const FIRST_CHECK_AFTER: Duration = Duration::from_secs(30);
 pub const CHECK_FAILED: &str = "Could not check for an update.";
 /// Shown when the download or the installer failed. The page offers Try again.
 pub const INSTALL_FAILED: &str = "The update did not install. Try again.";
+/// Release notes longer than this many characters are cut with an ellipsis.
+pub const RELEASE_NOTES_MAX: usize = 4000;
 
 /// Where the shell is in the update cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
@@ -123,6 +133,8 @@ pub struct AppUpdateStatus {
     pub percent: Option<u8>,
     /// A message the page can show as it is.
     pub error: Option<String>,
+    /// The offered release's notes ("What's new"), when the manifest has any.
+    pub notes: Option<String>,
 }
 
 /// Whether the updater has a signing key to verify with. An empty key means
@@ -138,6 +150,20 @@ pub fn percent(downloaded: u64, total: Option<u64>) -> Option<u8> {
     let total = total.filter(|total| *total > 0)?;
     let value = downloaded.saturating_mul(100) / total;
     Some(u8::try_from(value.min(100)).unwrap_or(100))
+}
+
+/// The release notes to show: trimmed, `None` when blank, cut at
+/// [`RELEASE_NOTES_MAX`] characters with an ellipsis.
+#[must_use]
+pub fn release_notes(body: Option<&str>) -> Option<String> {
+    let body = body?.trim();
+    if body.is_empty() {
+        return None;
+    }
+    match body.char_indices().nth(RELEASE_NOTES_MAX) {
+        Some((cut, _)) => Some(format!("{}…", &body[..cut])),
+        None => Some(body.to_owned()),
+    }
 }
 
 /// A check may start unless one is running or an install is in progress.
@@ -178,6 +204,7 @@ impl AppUpdateState {
                 version: None,
                 percent: None,
                 error: None,
+                notes: None,
             }),
             pending: Mutex::new(None),
         }
@@ -249,12 +276,14 @@ pub async fn check(app: &AppHandle) -> AppUpdateStatus {
     match platform::fetch(app).await {
         Ok(Some(update)) => {
             let version = platform::version(&update);
+            let notes = platform::notes(&update);
             *guard(&state.pending) = Some(update);
             state.set(
                 app,
                 AppUpdateStatus {
                     phase: Phase::Available,
                     version: Some(version),
+                    notes,
                     ..before
                 },
             )
@@ -266,6 +295,7 @@ pub async fn check(app: &AppHandle) -> AppUpdateStatus {
                 AppUpdateStatus {
                     phase: Phase::UpToDate,
                     version: None,
+                    notes: None,
                     ..before
                 },
             )

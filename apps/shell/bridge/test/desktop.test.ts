@@ -365,7 +365,7 @@ test("onVaultWatchLost listens to vault-watch-lost and passes the reason on", as
 });
 
 test("the one-click update commands pass the status through without a Result wrapper", async () => {
-  const status = { phase: "available", current: "0.9.1", version: "0.9.2", percent: null, error: null };
+  const status = { phase: "available", current: "0.9.1", version: "0.9.2", percent: null, error: null, notes: "- Faster sync" };
   const plain = (value: unknown) => async () => value as Reply;
   const { cmds, calls } = fakeCommands({
     appUpdateStatus: plain(status),
