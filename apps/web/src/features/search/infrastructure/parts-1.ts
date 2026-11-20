@@ -127,13 +127,15 @@ export function supportsIndexWorker(): boolean {
 
 let worker: Worker | null = null;
 let nextId = 1;
+/** Builds still waiting on the worker; at zero its WASM heap is released. */
+let pending = 0;
 
 function ensureWorker(): Worker {
   worker ??= new Worker(new URL("./search-index-worker.ts", import.meta.url));
   return worker;
 }
 
-/** Free the worker's memory once a session is done with it. */
+/** Free the worker's memory once no build is waiting on it. */
 function disposeIndexWorker(): void {
   worker?.terminate();
   worker = null;
@@ -146,18 +148,22 @@ export function buildIndexInWorker(
 ): Promise<BuildResult> {
   const instance = ensureWorker();
   const id = nextId++;
+  pending++;
 
   return new Promise<BuildResult>((resolve, reject) => {
     const onMessage = (event: MessageEvent<BuildIndexResponse>) => {
       if (event.data.id !== id) return;
       instance.removeEventListener("message", onMessage);
       instance.removeEventListener("error", onError);
+      // Builds are rare (cold start, a distrusted index); idle, the worker is only heap.
+      if (--pending === 0 && worker === instance) disposeIndexWorker();
       if (event.data.type === "error") reject(new Error(event.data.message));
       else resolve(event.data);
     };
     const onError = (event: ErrorEvent) => {
       instance.removeEventListener("message", onMessage);
       instance.removeEventListener("error", onError);
+      pending--;
       // A worker that failed to start will fail again; drop it so the next
       // build takes the in-thread path rather than retrying a dead one.
       disposeIndexWorker();
