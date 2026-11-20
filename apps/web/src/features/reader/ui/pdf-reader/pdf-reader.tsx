@@ -321,6 +321,7 @@ export function PdfReader({
     pageItems,
     textPassDone,
     releasePageItems,
+    rendererHolds,
     pageLinks,
     outline,
     error,
@@ -1051,10 +1052,18 @@ export function PdfReader({
       setFlashPage((p) => (p === target.page ? null : p));
     }, 2200);
   }, [scale, pageSize, containerRef, pageGeometries]);
+  const visiblePages = (() => {
+    const pageHeight = (pageSize?.height ?? 0) * scale;
+    return containerSize && pageHeight > 0 ? Math.ceil(containerSize.height / pageHeight) + 1 : 1;
+  })();
+  const itemsRange = pageItemsRange(viewport.page, visiblePages, numPages);
+  const nearItems = usePageItemsWindow(pdf, itemsRange.first, itemsRange.last, rendererHolds);
   const refs = useReaderReferences({
     pageItems,
     pageLinks,
     outline,
+    numPages,
+    readPageItems: nearItems ? (n: number) => nearItems.read(n) : undefined,
     contentHash,
     paperId,
     setPage: viewport.setPage,
@@ -1066,12 +1075,6 @@ export function PdfReader({
   useEffect(() => {
     if (textPassDone && analysisSettled && pageItems !== null) releasePageItems();
   }, [textPassDone, analysisSettled, pageItems, releasePageItems]);
-  const visiblePages = (() => {
-    const pageHeight = (pageSize?.height ?? 0) * scale;
-    return containerSize && pageHeight > 0 ? Math.ceil(containerSize.height / pageHeight) + 1 : 1;
-  })();
-  const itemsRange = pageItemsRange(viewport.page, visiblePages, numPages);
-  const nearItems = usePageItemsWindow(pdf, itemsRange.first, itemsRange.last);
   const pageHeightOf = (n: number) => pageGeometries.current.get(n)?.pageHeight ?? pageSize?.height ?? 0;
   // Scrollbar ticks read each page with a match once, then let its items go.
   const [findTicks, setFindTicks] = useState<{ matches: typeof find.matches; marks: FindMark[] } | null>(null);

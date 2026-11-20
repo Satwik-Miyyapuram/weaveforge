@@ -91,6 +91,40 @@ test("a page outside the window is read on demand and not kept", async () => {
   assert.equal(doc.loads.filter((n) => n === 2).length, 1);
 });
 
+test("each page the window lets go is released, never one it still holds", async () => {
+  const doc = fakeDocument(200);
+  const released: number[] = [];
+  const window = new PageItemsWindow(doc.load, () => {}, (n) => released.push(n));
+  window.show(1, 4);
+  await tick();
+  window.show(3, 6);
+  await tick();
+  assert.deepEqual(released, [1, 2]);
+  // Read on demand and not kept: released once read.
+  await window.read(100);
+  assert.deepEqual(released, [1, 2, 100]);
+  // Held by the window: not released.
+  await window.read(4);
+  assert.deepEqual(released, [1, 2, 100]);
+  window.dispose();
+  assert.deepEqual(released.slice(3).sort((a, b) => a - b), [3, 4, 5, 6]);
+});
+
+test("a late answer for a page the window has left is released", async () => {
+  let answer: () => void = () => {};
+  const released: number[] = [];
+  const window = new PageItemsWindow<{ str: string }>(
+    (n) => new Promise((resolve) => (answer = () => resolve([{ str: `page ${n}` }]))),
+    () => {},
+    (n) => released.push(n),
+  );
+  window.show(1, 1);
+  window.show(50, 49);
+  answer();
+  await tick();
+  assert.deepEqual(released, [1]);
+});
+
 test("a page whose text will not load stays empty, and dispose drops everything", async () => {
   const doc = fakeDocument(3);
   const window = new PageItemsWindow(doc.load, () => {});

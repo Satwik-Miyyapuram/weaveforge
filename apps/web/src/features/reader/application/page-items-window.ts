@@ -32,6 +32,8 @@ export class PageItemsWindow<T> {
   constructor(
     private readonly load: (pageNumber: number) => Promise<readonly T[]>,
     private readonly onChange: () => void,
+    /** Called for each page whose items the window does not keep (dropped, read on demand, a late answer, dispose), so the caller can free that page. */
+    private readonly release: (pageNumber: number) => void = () => {},
   ) {}
 
   /** Keeps pages `first`..`last`: drops the rest and loads what is missing. */
@@ -43,6 +45,7 @@ export class PageItemsWindow<T> {
     for (const n of [...this.items.keys()]) {
       if (!this.holds(n)) {
         this.items.delete(n);
+        this.release(n);
         dropped = true;
       }
     }
@@ -60,7 +63,11 @@ export class PageItemsWindow<T> {
   /** Any page's items: the window's copy, else read now and not kept. */
   read(pageNumber: number): Promise<readonly T[]> {
     const held = this.items.get(pageNumber);
-    return held ? Promise.resolve(held) : this.load(pageNumber);
+    if (held) return Promise.resolve(held);
+    return this.load(pageNumber).then((items) => {
+      if (!this.holds(pageNumber)) this.release(pageNumber);
+      return items;
+    });
   }
 
   /** How many pages' items are held. */
@@ -70,6 +77,7 @@ export class PageItemsWindow<T> {
 
   dispose(): void {
     this.disposed = true;
+    for (const n of this.items.keys()) this.release(n);
     this.items.clear();
   }
 
@@ -84,6 +92,8 @@ export class PageItemsWindow<T> {
       if (!this.disposed && this.holds(n)) {
         this.items.set(n, items);
         this.onChange();
+      } else {
+        this.release(n);
       }
     } catch {
       // A page whose text will not load has no overlay.

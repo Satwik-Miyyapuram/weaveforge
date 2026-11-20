@@ -7,7 +7,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { ParsedReference } from "@weaveforge/core";
+import type { ParsedReference, ReaderOutlineItem } from "@weaveforge/core";
 
 import type { ResolvedReference } from "../application/parts-2";
 import { useReaderReferences } from "../ui/pdf-reader/use-reader-references";
@@ -159,5 +159,62 @@ test("the citation index outlives the page items once they are let go (P3)", () 
   // An empty document still clears it.
   h.rerender("doc", new Map());
   assert.equal(h.get().index.references.length, 0);
+  h.unmount();
+});
+
+test("bookmarks that arrive after the items went are analysed again from re-read pages (P3)", async () => {
+  let refs: Refs | null = null;
+  const reads: number[] = [];
+  const readPageItems = async (n: number) => {
+    reads.push(n);
+    return pageItems.get(n) ?? [];
+  };
+  function Probe({ pages, outline }: { pages: Pages; outline: readonly ReaderOutlineItem[] }) {
+    refs = useReaderReferences({
+      pageItems: pages,
+      pageLinks: noLinks,
+      outline,
+      contentHash: "doc",
+      setPage: () => {},
+      lookup: async () => found("x"),
+      numPages: 3,
+      readPageItems,
+    });
+    return null;
+  }
+  let root!: ReactTestRenderer;
+  act(() => {
+    root = create(createElement(Probe, { pages: pageItems, outline: noOutline }));
+  });
+  assert.equal(refs!.analysisSettled, true);
+  assert.notDeepEqual(refs!.analysis.sections.map((s) => s.title), ["Intro"]);
+  // The items go; the outline has not changed, so nothing is read again.
+  await act(async () => {
+    root.update(createElement(Probe, { pages: null, outline: noOutline }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  assert.deepEqual(reads, []);
+  // The PDF's own bookmarks land late: the analysis must take them in.
+  const bookmarks: ReaderOutlineItem[] = [{ title: "Intro", pageNumber: 1 }];
+  await act(async () => {
+    root.update(createElement(Probe, { pages: null, outline: bookmarks }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  assert.deepEqual(reads, [1, 2, 3]);
+  assert.deepEqual(refs!.analysis.sections.map((s) => s.title), ["Intro"]);
+  assert.equal(refs!.index.references.length, 3);
+  assert.equal(refs!.isAnalyzing, false);
+  act(() => root.unmount());
+});
+
+test("the analysis kept for a 200-page paper holds no page text (P3)", () => {
+  const body = Array.from({ length: 20 }, (_, i) => prose(700 - i * 12));
+  const many = new Map<number, readonly PageTextItem[]>(Array.from({ length: 200 }, (_, i) => [i + 1, body]));
+  const h = mount("doc", async () => found("x"), many);
+  const kept = h.get().analysis;
+  // 200 pages x 20 lines of prose is ~180 KB of text; none of it stays.
+  assert.equal("pages" in kept, false);
+  const size = JSON.stringify(kept).length;
+  assert.ok(size < 4096, `kept analysis is ${size} chars`);
   h.unmount();
 });

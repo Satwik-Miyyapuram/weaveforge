@@ -67,6 +67,8 @@ export interface PdfRendering {
   textPassDone: boolean;
   /** Lets the whole-document items go once analysis has them (P3); pageItems turns null. */
   releasePageItems: () => void;
+  /** The renderer holds this page's (shared) pdf.js proxy, painted or painting: nobody else may clean it up. */
+  rendererHolds: (pageNumber: number) => boolean;
   /** Rects of the document's own `/Link` annotations per page, PDF user space. */
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
@@ -161,6 +163,10 @@ export function usePdfRendering({
   const textLayers = useRef(new Map<number, TextLayer>());
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
+  const rendererHolds = useCallback(
+    (pageNumber: number) => pageProxies.current.has(pageNumber) || renderingPages.current.has(pageNumber),
+    [],
+  );
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
@@ -729,6 +735,7 @@ useEffect(() => {
     pageItems,
     textPassDone,
     releasePageItems,
+    rendererHolds,
     pageLinks,
     outline,
     error,
