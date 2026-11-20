@@ -28,6 +28,7 @@ import { imagePaste, type ImagePasteConfig } from "@/components/markdown/markdow
 import { pendingInsertSupport } from "@/components/markdown/markdown-pending-insert";
 import { markdownFormatKeymap } from "@/components/markdown/markdown-format-commands";
 import { markdownContextMenu } from "@/components/markdown/markdown-context-menu";
+import { notePrint } from "@/components/markdown/markdown-print";
 import { spellcheck } from "@/components/markdown/spellcheck";
 import { readPasteSettings } from "@/lib/paste-cleanup-preference";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
@@ -161,6 +162,11 @@ export interface MarkdownEditorExtensionOptions {
    * than "let the fetch fail".
    */
   remotePaste?: boolean;
+  /**
+   * A note's editor: Ctrl+Shift+P and right-click "Print…" print this note on
+   * A4. Off for fields, logbook entries and canvas cards.
+   */
+  print?: boolean;
 }
 
 /**
@@ -299,6 +305,7 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     keymap.of(pasteCleanupKeymap({ settings: () => pasteSettings.current })),
     // Google Docs' formatting keys, ahead of the default keymap so Mod-i and Mod-u are ours.
     keymap.of(markdownFormatKeymap()),
+    ...(opts.print ? [notePrint()] : []),
     markdownContextMenu,
     spellcheck,
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),

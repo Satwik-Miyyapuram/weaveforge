@@ -51,6 +51,8 @@ export interface CollabMarkdownEditing {
    * the person picks "Create note". Absent on a surface that cannot create.
    */
   onCreateNote?: (title: string, opts?: { open?: boolean }) => void;
+  /** A note's editor: Ctrl+Shift+P and right-click "Print…" print this note. */
+  print?: boolean;
 }
 
 export function CollabBodyHost({
@@ -148,6 +150,7 @@ export function CollabBodyHost({
             pasteSettingsRef,
             tagsRef,
             createNoteRef,
+            print: markdownEditing.print,
             imagePaste: markdownEditing.imagePaste
               ? {
                   upload: (file) => imagePasteRef.current!.upload(file),

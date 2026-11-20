@@ -6,6 +6,7 @@ import { openContextMenu } from "@/components/context-menu-store";
 import { setSpellcheck, spellcheckOn } from "./spellcheck";
 import { actionsIn, applyMarkdownAction, type FormatAction } from "./markdown-format-commands";
 import { pastePlainText, pasteWithFormatting } from "./markdown-paste-cleanup";
+import { printerFor } from "./markdown-print";
 
 /** Action ids per menu group. The labels and keys come from the Rust core. */
 const INLINE_IDS = ["bold", "italic", "underline", "strike", "code", "sup", "sub", "link", "clear"];
@@ -25,6 +26,8 @@ export interface EditorMenuContext {
   selectAll: () => void;
   spellcheck: boolean;
   toggleSpellcheck: () => void;
+  /** Prints the note; absent in an editor that is not a note, and then there is no Print item. */
+  print?: () => void;
 }
 
 const SEP = (id: string): MenuItem => ({ id, label: "", kind: "separator" });
@@ -67,6 +70,9 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
       onSelect: ctx.toggleSpellcheck,
     },
   ];
+  const printing: MenuItem[] = ctx.print
+    ? [SEP("sep-print"), { id: "print", label: "Print…", accelerator: "Ctrl+Shift+P", onSelect: ctx.print }]
+    : [];
   if (ctx.hasSelection) {
     return [
       { id: "cut", label: "Cut", accelerator: "Ctrl+X", disabled: ro, onSelect: ctx.cut },
@@ -79,6 +85,7 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
       SEP("sep-inline"),
       ...blocks,
       ...spelling,
+      ...printing,
     ];
   }
   return [
@@ -90,6 +97,7 @@ export function editorMenuItems(ctx: EditorMenuContext): MenuItem[] {
     ...blocks,
     asItem(byId(actionsIn(INLINE_IDS), "link"), ctx),
     ...spelling,
+    ...printing,
   ];
 }
 
@@ -101,6 +109,7 @@ function selectedText(view: EditorView): string {
 function liveContext(view: EditorView): EditorMenuContext {
   const readOnly = view.state.readOnly || !view.state.facet(EditorView.editable);
   const after = () => view.focus();
+  const printer = printerFor(view.state);
   return {
     hasSelection: view.state.selection.ranges.some((r) => !r.empty),
     readOnly,
@@ -146,6 +155,7 @@ function liveContext(view: EditorView): EditorMenuContext {
       setSpellcheck(!spellcheckOn());
       after();
     },
+    print: printer ? () => printer(view.state.doc.toString()) : undefined,
   };
 }
 
