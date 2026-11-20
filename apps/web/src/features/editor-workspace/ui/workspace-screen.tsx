@@ -26,6 +26,7 @@ import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan,
 import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
 import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
+import type { SaveBody } from "@/features/collab";
 import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
 import { CanvasDocument } from "./canvas-document";
 import { ExplorerPanel } from "./explorer-panel";
@@ -118,12 +119,16 @@ export function WorkspaceScreen() {
     }
     return handle;
   }, []);
+  const hostCallbacks = useRef(
+    new Map<string, { slot?: string; onSave: SaveBody; onMetrics: (metrics: DocumentMetrics) => void }>(),
+  );
   const [metrics, setMetrics] = useState<Record<string, DocumentMetrics>>({});
   // A closed tab's editor unmounts, so its handle and metrics go with it; a
   // tab switch hides rather than unmounts, and keeps both.
   useEffect(() => {
     const open = readyCore().openTabKeys(layout);
     for (const key of handles.current.keys()) if (!open.has(key)) handles.current.delete(key);
+    for (const key of hostCallbacks.current.keys()) if (!open.has(key)) hostCallbacks.current.delete(key);
     setMetrics((current) => keepOpen(current, open));
   }, [layout]);
   const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
@@ -503,6 +508,29 @@ export function WorkspaceScreen() {
     [createNote],
   );
 
+  // One save and one metrics callback per open document, kept across renders,
+  // so the memoised hosts of other tabs skip this tab's keystrokes (0.9.6 N2).
+  // `save` only reads the tab's kind and id, which its key fixes. A new `EditorBases` slot remounts
+  // the editor, so it gets new callbacks that save against that slot.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const callbacksFor = useCallback((tab: TabRef, slot: string | undefined) => {
+    const key = readyCore().tabKey(tab);
+    let callbacks = hostCallbacks.current.get(key);
+    if (!callbacks || callbacks.slot !== slot) {
+      callbacks = {
+        slot,
+        onSave: (body, meta) => saveRef.current(tab, body, meta, slot),
+        onMetrics: (next) => setMetrics((current) => ({ ...current, [key]: next })),
+      };
+      hostCallbacks.current.set(key, callbacks);
+    }
+    return callbacks;
+  }, []);
+  // Only the previewed document's live text, so typing elsewhere leaves
+  // renderDocument as it was.
+  const previewText = previewOf ? metrics[readyCore().tabKey(previewOf)]?.text : undefined;
+
   const renderDocument = useCallback(
     (tab: TabRef) => {
       if (readyCore().isPreviewTab(tab)) {
@@ -513,7 +541,7 @@ export function WorkspaceScreen() {
             key={readyCore().tabKey(previewOf)}
             tab={previewOf}
             mode="read"
-            body={metrics[readyCore().tabKey(previewOf)]?.text ?? source.body}
+            body={previewText ?? source.body}
             links={links}
             onSave={(body: string) => save(previewOf, body)}
             onOpenLink={openLink}
@@ -526,7 +554,7 @@ export function WorkspaceScreen() {
       const doc = byKey.get(key);
       if (!doc && overleafPending && tab.kind === "overleaf") {
         // The tab opens from its id alone; its sidebar row comes with the Overleaf rows.
-        return <DocumentHost tab={tab} mode={readyCore().tabMode(tab)} body="" onSave={(body, meta) => save(tab, body, meta)} onError={setError} inlinePreview={false} />;
+        return <DocumentHost tab={tab} mode={readyCore().tabMode(tab)} body="" onSave={callbacksFor(tab, undefined).onSave} onError={setError} inlinePreview={false} />;
       }
       if (!doc) return <p className="muted">This document is no longer in the workspace.</p>;
       if (!doc.hydrated) {
@@ -556,8 +584,8 @@ export function WorkspaceScreen() {
           links={links}
           completions={completions}
           tags={tags}
-          onSave={(body, meta) => save(tab, body, meta, slot)}
-          onMetrics={(next) => setMetrics((current) => ({ ...current, [key]: next }))}
+          onSave={callbacksFor(tab, slot).onSave}
+          onMetrics={callbacksFor(tab, slot).onMetrics}
           onOpenLink={openLink}
           onCreateNote={createMode === "create" ? createFromLink : undefined}
           handleRef={handleFor(tab)}
@@ -568,7 +596,7 @@ export function WorkspaceScreen() {
     },
     // `reseeds` is a trigger: editorBases mutates in place, so a reseed must rebuild this callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, hydrate, unavailable, retryBody, previewOf, metrics, overleafPending, editorBases, reseeds],
+    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, callbacksFor, hydrate, unavailable, retryBody, previewOf, previewText, overleafPending, editorBases, reseeds],
   );
 
   // Insert ▾ → Picture in Text: a picture on disk at the caret of the focused

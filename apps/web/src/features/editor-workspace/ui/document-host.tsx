@@ -20,7 +20,7 @@
  * is one more row there and one more case here when it lands.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { EditorView } from "@codemirror/view";
 
@@ -253,7 +253,13 @@ export function surfaceBody(saved: string, live: string | null): string {
   return live ?? saved;
 }
 
-export function DocumentHost({
+/**
+ * Memoised: the workspace re-renders on every metrics report, and each open
+ * tab's host (hidden ones too) used to render again with it (0.9.6 N2).
+ */
+export const DocumentHost = memo(DocumentHostView);
+
+function DocumentHostView({
   tab,
   mode,
   title,
