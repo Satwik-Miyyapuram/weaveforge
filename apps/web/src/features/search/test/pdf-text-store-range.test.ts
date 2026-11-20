@@ -1,7 +1,7 @@
 import { test, afterEach, before } from "node:test";
 import assert from "node:assert/strict";
 
-import { clearPdfTexts, loadPdfTexts } from "../infrastructure/parts-2";
+import { clearPdfTexts, loadPdfTexts, storedPdfTextIds } from "../infrastructure/parts-2";
 import { closeAppDb } from "@/lib/cache/parts-1";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
@@ -64,6 +64,15 @@ function installCursorDb(keys: string[]) {
           step();
           return req;
         },
+        getAllKeys(range?: Range) {
+          const req = { result: null as unknown, onsuccess: null as (() => void) | null };
+          later(() => {
+            req.result = [...rows.keys()].sort().filter((k) => !range || (k >= range.lower && k <= range.upper));
+            req.onsuccess?.();
+            later(() => tx.oncomplete?.());
+          });
+          return req;
+        },
         clear() {
           rows.clear();
           later(() => tx.oncomplete?.());
@@ -124,4 +133,11 @@ test("clearPdfTexts deletes only the project's rows and walks no others (27-06)"
   await clearPdfTexts("p2");
   assert.deepEqual([...fake.rows.keys()].sort(), ["-|g", "p10|c", "p1|a", "p1|b"]);
   assert.equal(fake.visited(), 3);
+});
+
+test("storedPdfTextIds answers from keys alone, reading no document (0.9.6 N12)", async () => {
+  const fake = installCursorDb(KEYS);
+  const out = await storedPdfTextIds("p1", ["a", "c", "z"]);
+  assert.deepEqual([...out].sort(), ["a"]);
+  assert.equal(fake.visited(), 0, "no row value was read");
 });

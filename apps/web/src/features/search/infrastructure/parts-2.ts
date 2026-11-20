@@ -229,6 +229,26 @@ export async function loadPdfTexts(projectId: string | null): Promise<PdfIndexSo
 }
 
 /**
+ * Which of `paperIds` have stored text, read from the keys alone. Loading the
+ * documents to learn this pulled every paper's page text into memory.
+ */
+export async function storedPdfTextIds(projectId: string | null, paperIds: readonly string[]): Promise<Set<string>> {
+  if (typeof indexedDB === "undefined" || paperIds.length === 0) return new Set();
+  try {
+    const db = await openAppDb();
+    const keys = await new Promise<Set<IDBValidKey>>((resolve, reject) => {
+      const tx = db.transaction(PDF_TEXT_STORE, "readonly");
+      const req = tx.objectStore(PDF_TEXT_STORE).getAllKeys(projectRange(projectId));
+      req.onsuccess = () => resolve(new Set(req.result));
+      tx.onerror = () => reject(tx.error);
+    });
+    return new Set(paperIds.filter((paperId) => keys.has(storeKey(projectId, paperId))));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
  * Drop stored text for papers that no longer exist.
  *
  * The store is keyed by paper id and nothing deletes from it when a paper is
