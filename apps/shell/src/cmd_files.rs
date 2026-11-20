@@ -202,6 +202,33 @@ pub fn indexable(path: &str) -> bool {
         || path.ends_with("/.weaveforge/relations.json")
 }
 
+/// File types a watcher batch can change without touching the index: binaries,
+/// ink strokes and per-item side files. Kept as a deny list so a path we cannot
+/// place (a folder, an unknown type, an overflow mark) still drops the index.
+const NOT_INDEXED_EXTENSIONS: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff",
+];
+
+/// Whether a changed path from a watcher batch may change the index (0.9.6 perf
+/// R2): PDF, image and ink churn no longer forces a full rebuild.
+#[must_use]
+pub fn changes_index(path: &str) -> bool {
+    if matches!(
+        file_kind(path),
+        FileKind::Ink
+            | FileKind::Annotations
+            | FileKind::Comments
+            | FileKind::MetricsChunk
+            | FileKind::AiAudit
+    ) {
+        return false;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    !name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| NOT_INDEXED_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
 /// Reads every indexable file of the workspace into a fresh index; this device's own
 /// `.weaveforge/` files and files over the text cap are skipped.
 #[must_use]

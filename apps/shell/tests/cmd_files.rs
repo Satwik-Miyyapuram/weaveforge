@@ -5,7 +5,7 @@ use crate::common;
 use std::fs;
 
 use weaveforge_shell_lib::cmd_files::{
-    ChangedFile, FileWriteReply, IndexItem, IndexSlot, build_index, indexable,
+    ChangedFile, FileWriteReply, IndexItem, IndexSlot, build_index, changes_index, indexable,
 };
 use wf_store::checked_write::WriteOutcome;
 use wf_store::vault::Vault;
@@ -36,6 +36,32 @@ fn only_notes_canvases_and_relation_tables_are_indexed() {
     assert!(indexable("p/.weaveforge/relations.json"));
     assert!(!indexable("p/paper.pdf"));
     assert!(!indexable("p/a.annotations.json"));
+}
+
+/// 0.9.6 perf R2: a watcher batch of PDFs, images or ink keeps the index; anything
+/// that may hold a note (or an overflow, or a folder) still drops it.
+#[test]
+fn only_batches_that_may_touch_notes_drop_the_index() {
+    for path in [
+        "p/paper.pdf",
+        "p/fig.png",
+        "p/a.webp",
+        "n/a.ink/1.inkb",
+        "p/a.annotations.json",
+    ] {
+        assert!(!changes_index(path), "{path}");
+    }
+    for path in [
+        "notes/a.md",
+        "p/board.canvas",
+        "p/.weaveforge/relations.json",
+        "notes",
+        "v1.2 notes",
+        "p/data.yaml",
+        weaveforge_shell_lib::vault_watcher::OVERFLOW_MARK,
+    ] {
+        assert!(changes_index(path), "{path}");
+    }
 }
 
 #[test]
