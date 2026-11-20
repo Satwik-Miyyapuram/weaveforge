@@ -20,7 +20,8 @@ type InkColour = (typeof INK_COLOURS)[number];
 
 export interface InkQuickColoursProps {
   colours: readonly InkColour[];
-  colour: InkColour;
+  /** The colour in use; none marks no swatch (a freeform page's custom pen colour). */
+  colour?: InkColour;
   onColour: (colour: InkColour) => void;
   disabled?: boolean;
 }

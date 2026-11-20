@@ -60,7 +60,15 @@ import {
   type Size,
 } from "../application/freeform-geometry";
 import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
-import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
+import {
+  CANVAS_PEN_COLOUR_KEY,
+  DEFAULT_PEN_COLOUR,
+  penColourFrom,
+  penSlotOf,
+  slotPenColour,
+} from "../application/pen-colour";
+import { InkQuickColours } from "@/features/ink/ui/ink-quick-colours";
+import { useQuickColours } from "@/features/ink/ui/use-quick-colours";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { canonicalInkColour, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
@@ -193,6 +201,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   // Kept in the workspace settings file, so the pen keeps its colour across sessions.
   const colour = useSyncExternalStore(subscribeSettings, readPenColour, serverPenColour);
   const setColour = useCallback((next: string) => workspaceSettings.set(CANVAS_PEN_COLOUR_KEY, next), []);
+  // The ink bar's own quick colours (I16): one palette across ink pages and freeform pages.
+  const [quickColours] = useQuickColours("pen");
   const ink = useThemeInk();
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [view, setView] = useState<PageView>(DEFAULT_VIEW);
@@ -835,6 +845,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             </IconButton>
           ))}
         </div>
+        <InkQuickColours
+          colours={quickColours}
+          colour={penSlotOf(colour)}
+          onColour={(slot) => {
+            setColour(slotPenColour(slot));
+            chooseMode("pen");
+          }}
+        />
         <input
           type="color"
           aria-label="Pen colour"
