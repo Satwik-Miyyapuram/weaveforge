@@ -89,6 +89,10 @@ pub struct ListFile {
     pub fields: Vec<(String, Value)>,
     /// The screening entries, in file order.
     pub entries: Vec<ListEntry>,
+    /// The raw text of each `items` line this app could not read as a decision (bad JSON,
+    /// or an item that is not a `[[link]]`). They are left out of `entries` and written
+    /// back unchanged on save, so one bad line never hides or drops the rest.
+    pub skipped: Vec<String>,
     /// The list's description.
     pub body: String,
 }
@@ -119,15 +123,17 @@ impl std::fmt::Display for ListFileError {
 
 impl std::error::Error for ListFileError {}
 
-/// Splits `text` into fields, entries and body.
+/// Splits `text` into fields, entries, skipped lines and body. An `items` line that is not
+/// a decision on a `[[link]]` is skipped (kept in [`ListFile::skipped`]), not an error.
 ///
 /// # Errors
 ///
-/// [`ListFileError::BadEntry`] when `items` holds something other than decisions.
+/// [`ListFileError::BadEntry`] when `items` is not a list at all.
 pub fn read_list_file(text: &str) -> Result<ListFile, ListFileError> {
     let parsed = read_frontmatter(text);
     let mut fields = Vec::new();
     let mut entries = Vec::new();
+    let mut skipped = Vec::new();
     for (key, value) in parsed.frontmatter {
         if key != ITEMS {
             fields.push((key, value));
@@ -141,17 +147,28 @@ pub fn read_list_file(text: &str) -> Result<ListFile, ListFileError> {
         };
         for line in lines {
             let raw = line.as_str().unwrap_or_default();
-            let entry: ListEntry =
-                serde_json::from_str(raw).map_err(|e| ListFileError::BadEntry(e.to_string()))?;
-            check_link(&entry.item)?;
-            entries.push(entry);
+            match serde_json::from_str::<ListEntry>(raw) {
+                Ok(entry) if check_link(&entry.item).is_ok() => entries.push(entry),
+                _ => skipped.push(raw.to_owned()),
+            }
         }
     }
     Ok(ListFile {
         fields,
         entries,
+        skipped,
         body: parsed.body,
     })
+}
+
+/// One `items` line as written back: the raw text when it is one line, otherwise a
+/// quoted string so a multi-line value still stays on one list item.
+fn skipped_line(raw: &str) -> Result<String, ListFileError> {
+    if raw.contains(['\n', '\r']) {
+        serde_json::to_string(raw).map_err(|e| ListFileError::BadEntry(e.to_string()))
+    } else {
+        Ok(raw.to_owned())
+    }
 }
 
 /// The note a `[[link]]` points at, in a form where links to the same note compare
@@ -197,11 +214,16 @@ pub fn render_list_file(file: &ListFile) -> Result<String, ListFileError> {
     let head = write_frontmatter(&fields, "");
     let open = head.strip_suffix("---\n").unwrap_or(&head);
     let mut out = open.to_owned();
-    if !file.entries.is_empty() {
+    if !file.entries.is_empty() || !file.skipped.is_empty() {
         out.push_str("items:\n");
         for entry in &file.entries {
             out.push_str("  - ");
             out.push_str(&entry_line(entry)?);
+            out.push('\n');
+        }
+        for raw in &file.skipped {
+            out.push_str("  - ");
+            out.push_str(&skipped_line(raw)?);
             out.push('\n');
         }
     }
@@ -252,10 +274,13 @@ fn splice_entries(text: &str, file: &ListFile) -> Result<String, ListFileError> 
         .map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned())
         .collect();
     let mut items: Vec<String> = Vec::new();
-    if !file.entries.is_empty() {
+    if !file.entries.is_empty() || !file.skipped.is_empty() {
         items.push(format!("{ITEMS}:"));
         for entry in &file.entries {
             items.push(format!("  - {}", entry_line(entry)?));
+        }
+        for raw in &file.skipped {
+            items.push(format!("  - {}", skipped_line(raw)?));
         }
     }
     match lines.iter().position(|l| is_items_key(l)) {

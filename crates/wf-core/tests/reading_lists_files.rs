@@ -44,23 +44,23 @@ fn screening_decision_saved_to_list_file() {
 fn list_holds_any_item_with_an_entry_not_only_the_decided_one() {
     let d = decision(
         "d1",
-        "item-1",
+        "[[Paper 1]]",
         ScreeningState::Included,
         "2026-11-19T10:00:00Z",
     );
     let text = record_decision(LIST, &d).unwrap();
-    assert!(holds_item(&text, "item-1").unwrap());
+    assert!(holds_item(&text, "[[Paper 1]]").unwrap());
     // Any entry counts, whatever its state: an excluded item is still in the list.
     let excluded = decision(
         "d2",
-        "item-2",
+        "[[Paper 2]]",
         ScreeningState::Excluded,
         "2026-11-19T11:00:00Z",
     );
     let text = record_decision(&text, &excluded).unwrap();
-    assert!(holds_item(&text, "item-2").unwrap());
-    assert!(!holds_item(&text, "item-3").unwrap());
-    assert!(!holds_item(LIST, "item-1").unwrap());
+    assert!(holds_item(&text, "[[Paper 2]]").unwrap());
+    assert!(!holds_item(&text, "[[Paper 3]]").unwrap());
+    assert!(!holds_item(LIST, "[[Paper 1]]").unwrap());
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn written_entry_is_one_complete_line() {
     // empty line that would silently drop it.
     let mut d = decision(
         "d1",
-        "item-1",
+        "[[Paper 1]]",
         ScreeningState::Excluded,
         "2026-11-19T10:00:00Z",
     );
@@ -218,20 +218,46 @@ fn newer_format_is_read_but_never_written() {
 }
 
 #[test]
-fn damaged_entry_is_refused_not_dropped() {
-    let damaged = "---\nwf: 3\nitems:\n  - {\"id\": \"d1\"\n---\n";
-    assert!(matches!(
-        list_decisions(damaged),
-        Err(ListFileError::BadEntry(_))
-    ));
-    let d = decision(
-        "d2",
+fn one_bad_entry_is_skipped_and_the_rest_still_screen() {
+    // Bad JSON, a plain id (not a [[link]]) and a good entry, in one list.
+    let good = decision(
+        "d1",
         "[[Paper 1]]",
         ScreeningState::Included,
         "2026-11-19T10:00:00Z",
     );
+    let text = record_decision(LIST, &good).unwrap();
+    let damaged = text.replace(
+        "items:\n",
+        "items:\n  - {\"id\": \"d9\"\n  - {\"id\": \"d8\", \"item\": \"i1\", \"reviewerId\": \"r1\", \"stage\": \"title_abstract\", \"state\": \"excluded\", \"added\": \"2026-11-19T10:00:00Z\"}\n",
+    );
+    // The good entry is still read and found; the two bad ones are counted as skipped.
+    assert_eq!(list_decisions(&damaged).unwrap(), vec![good.clone()]);
+    assert!(holds_item(&damaged, "[[Paper 1]]").unwrap());
+    assert_eq!(read_list_file(&damaged).unwrap().skipped.len(), 2);
+    // A write keeps the skipped lines as they were, so no data is lost on save.
+    let other = decision(
+        "d2",
+        "[[Paper 2]]",
+        ScreeningState::Excluded,
+        "2026-11-19T11:00:00Z",
+    );
+    let written = record_decision(&damaged, &other).unwrap();
+    assert!(written.contains("{\"id\": \"d9\""));
+    assert!(written.contains("\"id\": \"d8\""));
+    assert_eq!(list_decisions(&written).unwrap(), vec![good, other]);
+}
+
+#[test]
+fn recording_a_bad_link_is_still_refused() {
+    let d = decision(
+        "d2",
+        "item-1",
+        ScreeningState::Included,
+        "2026-11-19T10:00:00Z",
+    );
     assert!(matches!(
-        record_decision(damaged, &d),
+        record_decision(LIST, &d),
         Err(ListFileError::BadEntry(_))
     ));
 }
@@ -459,10 +485,9 @@ fn later_instant_wins_across_precision_and_offsets() {
 #[test]
 fn an_entry_names_its_paper_by_link_not_by_id() {
     let by_id = "---\nwf: 3\nitems:\n  - {\"id\":\"d1\",\"item\":\"item-1\",\"reviewer\":\"r1\",\"stage\":\"title_abstract\",\"decision\":\"unsure\",\"added\":\"2026-11-19T10:00:00Z\"}\n---\n";
-    assert!(matches!(
-        list_decisions(by_id),
-        Err(ListFileError::BadEntry(_))
-    ));
+    // The id entry is skipped (not read as a decision), and kept in the file on save.
+    assert!(list_decisions(by_id).unwrap().is_empty());
+    assert_eq!(read_list_file(by_id).unwrap().skipped.len(), 1);
     let d = decision(
         "d1",
         "item-1",
