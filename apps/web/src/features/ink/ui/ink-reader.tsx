@@ -33,6 +33,7 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 import { InkBar } from "./ink-bar";
 import { useWikilinkNavigation } from "@/lib/hooks/use-cite-links";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { useInkScrollNav } from "./use-ink-scroll-nav";
 
 export interface InkReaderProps {
   noteId: string;
@@ -186,24 +187,8 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
     [pageCount],
   );
 
-  // Support Ctrl/Cmd + Wheel / trackpad pinch zoom.
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        let dy = e.deltaY;
-        if (e.deltaMode === 1) dy *= 24;
-        else if (e.deltaMode === 2) dy *= 100;
-        dy = Math.max(-200, Math.min(200, dy));
-        const factor = Math.exp(-dy * 0.002);
-        setZoom((z) => readyCore().clampInkZoom(z * factor));
-      }
-    };
-    scroller.addEventListener("wheel", onWheel, { passive: false });
-    return () => scroller.removeEventListener("wheel", onWheel);
-  }, []);
+  // Wheel zoom about the pointer, page keys and the mouse pan, as in the editor.
+  useInkScrollNav(scrollRef, setZoom);
 
   // Keyboard zoom shortcuts (Ctrl++, Ctrl+-, Ctrl+0), while this screen is on show.
   const active = useScreenActive();
