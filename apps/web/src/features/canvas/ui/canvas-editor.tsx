@@ -36,9 +36,11 @@ import {
 import {
   addNode,
   addStroke,
+  copyItems,
   idsInRect,
   itemBoxes,
   moveItems,
+  pasteItems,
   patchNode,
   removeItems,
   strokesOf,
@@ -115,6 +117,10 @@ const DEFAULT_WIDTH = 4;
 /** The eraser reaches this many screen pixels, whatever the zoom. */
 const ERASER_RADIUS = 10;
 const CARD_SIZE: Size = { width: 320, height: 120 };
+/** The clipboard type for copied cards and strokes: a `.canvas` page of its own. */
+const CLIP_TYPE = "application/x-weaveforge-canvas";
+/** How far a paste lands from the copied items, in page pixels. */
+const PASTE_OFFSET = 24;
 const GROUP_SIZE: Size = { width: 320, height: 200 };
 
 function Glyph({ d }: { d: string }) {
@@ -633,8 +639,44 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     event.preventDefault();
     void addPictures(pictures, pageAt(event.clientX, event.clientY));
   };
+  /** Whether a copy or cut is ours: not while typing, nor when page text is selected (that copies as text). */
+  const copiesItems = (event: ClipboardEvent<HTMLDivElement>): boolean =>
+    !isTextEntry(event.target) && editingId === null && live.size > 0 && (window.getSelection()?.isCollapsed ?? true);
+  /** Puts the selected cards and strokes (with group members) on the clipboard, plus their text for other apps (I11). */
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>): ReadonlySet<string> => {
+    const ids = withMembers(live);
+    const clip = copyItems(fileRef.current, ids);
+    event.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
+    event.clipboardData.setData("text/plain", clip.nodes.flatMap((node) => (node.text ? [node.text] : [])).join("\n\n"));
+    event.preventDefault();
+    return ids;
+  };
+  const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (copiesItems(event)) copySelection(event);
+  };
+  const onCut = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (!copiesItems(event)) return;
+    const ids = copySelection(event);
+    edit((f) => removeItems(f, ids));
+    setSelected(new Set());
+  };
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     if (isTextEntry(event.target)) return;
+    const copied = event.clipboardData.getData(CLIP_TYPE);
+    if (copied) {
+      event.preventDefault();
+      let clip: CanvasFile;
+      try {
+        clip = parseCanvasFile(copied);
+      } catch {
+        return;
+      }
+      const result = pasteItems(fileRef.current, clip, PASTE_OFFSET, PASTE_OFFSET);
+      if (result.ids.length === 0) return;
+      setHist((h) => record(h, result.file));
+      setSelected(new Set(result.ids));
+      return;
+    }
     const pictures = Array.from(event.clipboardData.files).filter(isImage);
     if (pictures.length === 0) return;
     event.preventDefault();
@@ -750,6 +792,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setFocusWithin(false);
         endEdit();
       }}
+      onCopy={onCopy}
+      onCut={onCut}
       onPaste={onPaste}
     >
       <div className="canvas-editor__bar" role="toolbar" aria-label="Canvas">

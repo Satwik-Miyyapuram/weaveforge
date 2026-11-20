@@ -4,7 +4,7 @@
  * whole-file snapshots (`canvas-history.ts`).
  */
 
-import { nodeBox, setInk, type CanvasFile, type RawCanvasNode } from "./canvas-doc";
+import { newCanvasId, nodeBox, setInk, type CanvasFile, type RawCanvasNode } from "./canvas-doc";
 import { decodeStroke, readInk, type InkStroke } from "./freeform-ink";
 
 /** The ink strokes the file holds, malformed ones dropped. */
@@ -81,4 +81,48 @@ export function idsInRect(file: CanvasFile, rect: PageBox): string[] {
   return itemBoxes(file)
     .filter((b) => b.x >= left && b.y >= top && b.x + b.width <= right && b.y + b.height <= bottom)
     .map((b) => b.id);
+}
+
+/**
+ * The cards and strokes in `ids` as a page of their own, for the clipboard
+ * (I11). An edge comes along only when both its ends do.
+ */
+export function copyItems(file: CanvasFile, ids: ReadonlySet<string>): CanvasFile {
+  const nodes = file.nodes.filter((node) => ids.has(node.id));
+  const edges = file.edges.filter((edge) => ids.has(edge.fromNode) && ids.has(edge.toNode));
+  const strokes = strokesOf(file).filter((stroke) => ids.has(stroke.id));
+  return strokes.length > 0 ? { nodes, edges, wfInk: strokes } : { nodes, edges };
+}
+
+/**
+ * Adds a copied page to `file`, moved by (dx, dy), every card, edge and
+ * stroke under a fresh id. Returns the new file and the ids of the new cards
+ * and strokes, to select them.
+ */
+export function pasteItems(
+  file: CanvasFile,
+  clip: CanvasFile,
+  dx: number,
+  dy: number,
+  newId: () => string = newCanvasId,
+): { file: CanvasFile; ids: string[] } {
+  const strokes = strokesOf(clip);
+  if (clip.nodes.length === 0 && strokes.length === 0) return { file, ids: [] };
+  const renamed = new Map<string, string>();
+  const nodes = clip.nodes.map((node) => {
+    const id = newId();
+    renamed.set(node.id, id);
+    return { ...node, id, x: Math.round(node.x + dx), y: Math.round(node.y + dy) };
+  });
+  const edges = clip.edges.flatMap((edge) => {
+    const fromNode = renamed.get(edge.fromNode);
+    const toNode = renamed.get(edge.toNode);
+    return fromNode && toNode ? [{ ...edge, id: newId(), fromNode, toNode }] : [];
+  });
+  const pasted = strokes.map((stroke) => ({ ...stroke, id: newId(), x: stroke.x + dx, y: stroke.y + dy }));
+  const next = setInk({ ...file, nodes: [...file.nodes, ...nodes], edges: [...file.edges, ...edges] }, [
+    ...strokesOf(file),
+    ...pasted,
+  ]);
+  return { file: next, ids: [...nodes.map((node) => node.id), ...pasted.map((stroke) => stroke.id)] };
 }
