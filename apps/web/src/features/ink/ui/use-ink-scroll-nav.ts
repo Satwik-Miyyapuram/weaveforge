@@ -4,6 +4,8 @@
  * The ink scroller's navigation, the way a notebook app scrolls: native wheel,
  * ⌘/Ctrl+wheel zoom about the pointer, PgUp/PgDn/Home/End, and a mouse pan on
  * the middle button or Space+drag. Shared by the editor's rail and the ink reader.
+ * Keys and Space go to one view only, the one last pressed or focused
+ * (`ink-nav-owner`), so two views on show do not scroll together.
  */
 
 import { useEffect, useRef } from "react";
@@ -11,6 +13,7 @@ import { useEffect, useRef } from "react";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 
+import { claimInkNav, ownsInkNav, releaseInkNav } from "./ink-nav-owner";
 import {
   anchoredScroll,
   isPanStart,
@@ -78,7 +81,7 @@ export function useInkScrollNav(
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       element.removeEventListener("wheel", onWheel);
-      cancelAnimationFrame(frame);
+      if (frame) cancelAnimationFrame(frame);
     };
     // The scroller is what it zooms inside; it is measured once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,16 +90,20 @@ export function useInkScrollNav(
   // Page keys, and Space held as the pan modifier. Only while this screen is on show.
   useEffect(() => {
     if (!active) return;
+    // A screen coming back on show takes the keys from a view on a hidden one.
+    if (scrollRef.current) claimInkNav(scrollRef.current);
     const reduceMotion = () =>
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const onKeyDown = (event: KeyboardEvent) => {
       const element = scrollRef.current;
-      if (!element) return;
+      if (!element || !ownsInkNav(element)) return;
       if (event.defaultPrevented || typedCore().isEditableReaderTarget(event.target)) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       // Space on a focused button or link still presses it.
       const onControl =
-        event.target instanceof Element && event.target.closest("button, a[href], select, [role='button']") !== null;
+        typeof Element !== "undefined" &&
+        event.target instanceof Element &&
+        event.target.closest("button, a[href], select, [role='button']") !== null;
       if ((event.code === "Space" || event.key === " ") && !onControl) {
         spaceHeldRef.current = true;
         element.style.cursor = "grab";
@@ -139,7 +146,10 @@ export function useInkScrollNav(
     const element = scrollRef.current;
     if (!element) return;
     let pan: { id: number; x: number; y: number } | null = null;
+    claimInkNav(element);
+    const claim = () => claimInkNav(element);
     const onPointerDown = (event: PointerEvent) => {
+      claim();
       if (!isPanStart(event.button, event.pointerType, spaceHeldRef.current)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -180,7 +190,10 @@ export function useInkScrollNav(
     element.addEventListener("pointerup", onPointerEnd, { capture: true });
     element.addEventListener("pointercancel", onPointerEnd, { capture: true });
     element.addEventListener("mousedown", onMouseDown, { capture: true });
+    element.addEventListener("focusin", claim);
     return () => {
+      releaseInkNav(element);
+      element.removeEventListener("focusin", claim);
       element.removeEventListener("pointerdown", onPointerDown, { capture: true });
       element.removeEventListener("pointermove", onPointerMove, { capture: true });
       element.removeEventListener("pointerup", onPointerEnd, { capture: true });
