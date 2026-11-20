@@ -109,6 +109,11 @@ debug = false
 # Overflow checks stay on in release (plan §4.3); debug_assert! is off.
 debug-assertions = false
 overflow-checks = true
+# Smaller, faster shipped binaries (0.9.6 R5). Costs release build time: thin LTO and one codegen
+# unit make the final link slower; dev and test builds are not affected.
+lto = "thin"
+codegen-units = 1
+strip = true
 
 # "s", not "z": on 232k chars of prose, indexTerms runs in 17 ms instead of
 # 24 ms for ~3.2 KB more gzip (P1.7c). The size stays under the plan §4.5 budget.
@@ -119,3 +124,5 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+# Not inherited from release: wasm-bindgen reads custom sections that stripping removes.
+strip = false
