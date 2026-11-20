@@ -9,6 +9,8 @@ export interface PaperNoteMenu {
   watching: boolean;
   /** Citation alerts need a DOI or an arXiv ID. */
   canWatch: boolean;
+  /** The note is open in Edit, so its editor can take refreshed details or highlights. */
+  editing: boolean;
   status: string;
   statuses: readonly string[];
   statusLabel: (status: string) => string;
@@ -22,6 +24,8 @@ export interface PaperNoteMenu {
   setStatus: (status: string) => void;
   toggleWatch: () => void;
   editIdentifiers: () => void;
+  refreshDetails: () => void;
+  addHighlights: () => void;
   remove: () => void;
 }
 
@@ -61,6 +65,14 @@ export function paperNoteMenuItems(m: PaperNoteMenu): MenuItem[] {
   }
   items.push(
     { id: "ids", label: "Edit DOI / arXiv ID", onSelect: m.editIdentifiers },
+  );
+  if (m.editing) {
+    items.push(
+      { id: "refresh-details", label: "Refresh paper details", onSelect: m.refreshDetails },
+      { id: "add-highlights", label: "Add highlights from reader", onSelect: m.addHighlights },
+    );
+  }
+  items.push(
     SEPARATOR("sep-delete"),
     { id: "delete", label: "Delete paper", danger: true, disabled: m.busy, onSelect: m.remove },
   );

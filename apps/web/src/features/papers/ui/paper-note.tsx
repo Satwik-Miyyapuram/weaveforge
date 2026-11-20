@@ -369,6 +369,7 @@ export function PaperNote({
         hasReader: Boolean(readerHref),
         watching: Boolean(trackingCitations),
         canWatch: canTrackCitations && trackingCitations != null && !trackingBusy,
+        editing: mode === "edit" && !readOnly,
         status: paper.status,
         statuses: PAPER_STATUSES,
         statusLabel: (status) => statusLabel(status as PaperStatus),
@@ -381,6 +382,8 @@ export function PaperNote({
         setStatus: (status) => void changeStatus(status as PaperStatus),
         toggleWatch: () => void toggleCitationTracking(),
         editIdentifiers: () => setEditingIds(true),
+        refreshDetails: () => reRenderTemplate(),
+        addHighlights: () => void addHighlights(),
         remove: () => void remove(),
       }),
     );
@@ -571,6 +574,14 @@ export function PaperNote({
                 {canTrackCitations
                   ? "Resolve the identifier and WeaveForge will pull one in."
                   : "Add a DOI or arXiv ID and WeaveForge can pull one in."}
+                {!readOnly && (
+                  <>
+                    {" "}
+                    <Button variant="ghost" size="sm" onClick={() => setEditingIds(true)}>
+                      Edit DOI / arXiv ID
+                    </Button>
+                  </>
+                )}
               </RecordEmpty>
             )}
           </RecordSection>
