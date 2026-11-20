@@ -142,6 +142,20 @@ pub fn index_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> I
     store
 }
 
+/// Brings `store` up to date with one file: `Some(text)` is its content now,
+/// `None` means it is gone. The result equals what `index_files` would build
+/// from the files as they now are, so a write need not drop the whole index.
+pub fn apply_file(store: &mut IndexStore, path: &str, text: Option<&str>) {
+    if let Some(project) = relations_project(path) {
+        store.set_relations(project, text.map(relations_from_json).unwrap_or_default());
+        return;
+    }
+    let _ = store.remove_path(path);
+    if let Some(entry) = text.and_then(|text| entry_from_file(path, text)) {
+        store.upsert(entry);
+    }
+}
+
 /// The project a `<project>/.weaveforge/relations.json` path belongs to.
 fn relations_project(path: &str) -> Option<&str> {
     let parts: Vec<&str> = path.split('/').collect();

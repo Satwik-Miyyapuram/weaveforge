@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 /**
  * Masonry card layout that a browser can actually skip work for.
@@ -58,6 +58,18 @@ export function dealColumns<T>(
   return buckets;
 }
 
+/**
+ * Cards a deferred list mounts at first, and adds each time the user scrolls
+ * near the end. `content-visibility` skips layout for offscreen cards but not
+ * their React render or DOM, so 1500 notes still cost 2.3 s to open.
+ */
+export const MOUNT_PAGE = 120;
+
+/** The cards to mount: the first `limit` of a deferred list, else all of them. */
+export function firstMounted<T>(items: readonly T[], limit: number, defer: boolean | undefined): readonly T[] {
+  return defer && items.length > limit ? items.slice(0, limit) : items;
+}
+
 export function CardColumns<T>({
   items,
   getKey,
@@ -88,6 +100,26 @@ export function CardColumns<T>({
   // subtree. That state includes whether a card's dialog is open — a share
   // dialog opened the moment a list rendered would close itself again.
   const [columnCount, setColumnCount] = useState(0);
+  const [limit, setLimit] = useState(MOUNT_PAGE);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const shown = useMemo(() => firstMounted(items, limit, deferOffscreen), [items, limit, deferOffscreen]);
+  const hasMore = shown.length < items.length;
+
+  // Grow the mounted cards when the end of the list comes within a screen or
+  // so. The observer is made afresh after each step, so a sentinel still in
+  // view after the cards grew fires again.
+  useEffect(() => {
+    const sentinel = moreRef.current;
+    if (!hasMore || !sentinel || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setLimit((prev) => prev + MOUNT_PAGE);
+      },
+      { rootMargin: "1200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, limit]);
 
   // Column count follows the container, not the viewport: these grids sit next
   // to sidebars that open and close, and a media query cannot see that.
@@ -113,36 +145,39 @@ export function CardColumns<T>({
   }, [gap, minColumnWidth]);
 
   const columns = useMemo(
-    () => dealColumns(items, columnCount, getKey),
-    [items, columnCount, getKey],
+    () => dealColumns(shown, columnCount, getKey),
+    [shown, columnCount, getKey],
   );
 
   return (
-    <div
-      ref={hostRef}
-      className={className ? `card-columns ${className}` : "card-columns"}
-      style={{ gap }}
-    >
-      {columns.map((column, index) => (
-        <div
-          className="card-columns-col"
-          // Column index is the identity here. Card keys are scoped to their
-          // column, so a card that stays in its column keeps its state, but one
-          // dealt to another column when the count changes is remounted.
-          key={index}
-          style={{ gap }}
-        >
-          {column.map(({ item, key, hue }, itemIndex) => (
-            <div
-              className={deferOffscreen && itemIndex >= 4 ? "card-columns-item is-deferred" : "card-columns-item"}
-              data-card-hue={hue}
-              key={key}
-            >
-              {renderItem(item)}
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
+    <>
+      <div
+        ref={hostRef}
+        className={className ? `card-columns ${className}` : "card-columns"}
+        style={{ gap }}
+      >
+        {columns.map((column, index) => (
+          <div
+            className="card-columns-col"
+            // Column index is the identity here. Card keys are scoped to their
+            // column, so a card that stays in its column keeps its state, but one
+            // dealt to another column when the count changes is remounted.
+            key={index}
+            style={{ gap }}
+          >
+            {column.map(({ item, key, hue }, itemIndex) => (
+              <div
+                className={deferOffscreen && itemIndex >= 4 ? "card-columns-item is-deferred" : "card-columns-item"}
+                data-card-hue={hue}
+                key={key}
+              >
+                {renderItem(item)}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {hasMore && <div ref={moreRef} aria-hidden="true" />}
+    </>
   );
 }

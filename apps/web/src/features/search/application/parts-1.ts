@@ -4,6 +4,7 @@ import {
   resolvePaperPdfSourceForReader,
 } from "@/features/reader/application/parts-3";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { abortableDelay } from "@/lib/abortable-delay";
 import { registerSessionReset } from "@/lib/cache/parts";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { readyCore, typedCore } from "@/lib/rust-core";
@@ -183,9 +184,10 @@ export interface LibraryIndexResult {
 export async function papersNeedingIndex(): Promise<Paper[]> {
   const container = getContainer();
   const snapshot = await container.workspace.snapshot();
-  const { loadPdfTexts } = await import("../infrastructure/parts-2");
-  const already = new Set(
-    (await loadPdfTexts(container.projects.context.projectId)).map((entry) => entry.paperId),
+  const { storedPdfTextIds } = await import("../infrastructure/parts-2");
+  const already = await storedPdfTextIds(
+    container.projects.context.projectId,
+    snapshot.papers.map((paper) => paper.id),
   );
   // Whether a paper can be read, asked of the thing that does the reading.
   // `pdfPath` looked like the right field and is not: it is reserved for a
@@ -258,14 +260,7 @@ async function extractPages(bytes: ArrayBuffer): Promise<DocumentPageText[]> {
  */
 const FETCH_DELAY_MS = 3_000;
 
-const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    }, { once: true });
-  });
+const pause = abortableDelay;
 
 /**
  * Read and index the given papers, one at a time.
@@ -495,21 +490,6 @@ function recentFailures(): Record<string, number> {
 /** Forgetting means one extra retry, nothing worse. */
 function rememberFailures(failures: Record<string, number>): void {
   writeStoredJson(FAILED_KEY, failures);
-}
-
-/** Wait `ms`, or less if `signal` aborts first, so turning it off ends the run at once (27-10). */
-function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
 }
 
 /**

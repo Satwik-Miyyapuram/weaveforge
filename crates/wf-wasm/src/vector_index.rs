@@ -87,6 +87,27 @@ impl VectorIndex {
         Ok(())
     }
 
+    /// The documents the held passages belong to, each once, in slot order.
+    #[wasm_bindgen(js_name = documentIds, unchecked_return_type = "string[]")]
+    pub fn document_ids(&self) -> Result<JsValue, JsValue> {
+        encode(&self.inner.document_ids())
+    }
+
+    /// Remove every passage of the given documents; unknown ones are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `docs` is not a string array.
+    #[wasm_bindgen(js_name = removeDocuments)]
+    pub fn remove_documents(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string[]")] docs: JsValue,
+    ) -> Result<(), JsValue> {
+        let docs = ids_from(docs)?;
+        self.inner.remove_documents(&docs);
+        Ok(())
+    }
+
     /// The packed bytes; read back with `vectorIndexFromBytes`.
     #[wasm_bindgen(js_name = toBytes)]
     #[must_use]

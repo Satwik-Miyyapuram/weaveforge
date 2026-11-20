@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   EXPERIMENT_STATUSES,
@@ -113,11 +114,7 @@ export function ExperimentsScreen() {
     () => items.some((e) => e.status === "running" && !readyCore().isStaleRunningExperiment(e)),
     [items],
   );
-  useEffect(() => {
-    if (!hasLiveRunning) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [hasLiveRunning, load]);
+  useVisibleInterval(hasLiveRunning, () => void load(), 5000);
 
   // Stale-run cleanup, once per mount and deliberately *not* part of the load.
   //

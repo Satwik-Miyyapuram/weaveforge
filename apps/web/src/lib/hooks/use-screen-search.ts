@@ -54,30 +54,46 @@ export function rankedFilter<T>({
 
 const NO_HITS: WorkspaceSearchFn = () => [];
 
+/** Typing pause before the hybrid (encoder) search runs; keyword ranking does not wait. */
+export const SCREEN_HYBRID_DEBOUNCE_MS = 250;
+
 /**
  * A screen's search box, answered by the same index as the big search but only
  * for this screen's kinds. Without one (e.g. git commits) it matches text.
  * Returns a filter to run over the screen's items, ranked best first.
  */
 export function useScreenSearch(query: string, ...kindList: SearchKind[]) {
+  return useScreenSearchWith(query, kindList);
+}
+
+/** `useScreenSearch` with the container injectable, for tests. */
+export function useScreenSearchWith(
+  query: string,
+  kindList: readonly SearchKind[],
+  deps: Parameters<typeof useHybridSearchIndex>[1] = {},
+) {
   const q = query.trim();
   const key = kindList.join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by content, not the fresh rest array
   const kinds = useMemo(() => kindList, [key]);
   const indexed = kinds.length > 0;
   // Only a typed query builds the index; an untouched list never reads the project.
-  const { search: keywordSearch, searchHybrid, ready } = useHybridSearchIndex(indexed && q.length > 0);
+  const { search: keywordSearch, searchHybrid, ready } = useHybridSearchIndex(indexed && q.length > 0, deps);
   // The hybrid answer replaces keyword ranking once it lands, tagged with its
-  // query so a slow answer never overwrites a newer one.
+  // query so a slow answer never overwrites a newer one. It waits for a pause in
+  // typing: each ask is an encoder pass, and a stale one still costs the worker.
   const [hybrid, setHybrid] = useState<{ query: string; hits: ReturnType<WorkspaceSearchFn> } | null>(null);
   useEffect(() => {
     if (!indexed || !q || !ready) return;
     let live = true;
-    void searchHybrid(q, { kinds, limit: 500 }).then((hits) => {
-      if (live) setHybrid({ query: q, hits });
-    });
+    const timer = setTimeout(() => {
+      void searchHybrid(q, { kinds, limit: 500 }).then((hits) => {
+        if (live) setHybrid({ query: q, hits });
+      });
+    }, SCREEN_HYBRID_DEBOUNCE_MS);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [q, indexed, kinds, ready, searchHybrid]);
 

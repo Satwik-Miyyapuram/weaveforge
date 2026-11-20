@@ -41,6 +41,27 @@ test("every failed org read is logged and still falls back", async () => {
   assert.equal(logs.length, 5);
 });
 
+test("the standalone re-read asks profile, team and lab together (0.9.6 S4)", async () => {
+  let synced = false;
+  let inflight = 0;
+  let peakAfterSync = 0;
+  const read = <T,>(value: T) => async () => {
+    inflight += 1;
+    if (synced) peakAfterSync = Math.max(peakAfterSync, inflight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inflight -= 1;
+    return value;
+  };
+  const c = {
+    org: { loadProfile: read({ id: "u1", role: "student" }), loadTeam: read([]), loadLab: read([]) },
+    projects: { listProjects: async () => [] },
+  } as unknown as AppContainer;
+  const batch = await loadOrgBatch(c, async () => [], async () => void (synced = true));
+  assert.equal(synced, true, "this profile takes the standalone path");
+  assert.equal(peakAfterSync, 3);
+  assert.deepEqual(batch.team, []);
+});
+
 test("a batch that loads logs nothing", async () => {
   const c = {
     org: { loadProfile: async () => null, loadTeam: async () => [], loadLab: async () => [] },

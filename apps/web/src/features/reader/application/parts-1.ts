@@ -1,5 +1,6 @@
 import { getContainer } from "@/bootstrap";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { abortableDelay } from "@/lib/abortable-delay";
 import { readyCore } from "@/lib/rust-core";
 import type {
   OpenAccessCandidate,
@@ -337,14 +338,7 @@ export interface DownloadOptions {
   pauseMs?: number;
 }
 
-const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
+const pause = abortableDelay;
 
 export async function downloadLibraryPdfs(
   options: DownloadOptions = {},

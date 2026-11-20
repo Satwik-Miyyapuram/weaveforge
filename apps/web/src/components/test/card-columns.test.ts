@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CARD_HUE_COUNT, dealColumns } from "../card-columns";
+import { CARD_HUE_COUNT, MOUNT_PAGE, dealColumns, firstMounted } from "../card-columns";
 
 const key = (s: string) => s;
 
@@ -49,5 +49,19 @@ describe("dealColumns", () => {
 
   it("deals nothing before the container has been measured", () => {
     assert.deepEqual(dealColumns(["a", "b"], 0, key), []);
+  });
+});
+
+// 0.9.6 N4: a long list mounts a page of cards and grows as the user scrolls.
+describe("firstMounted", () => {
+  const many = Array.from({ length: MOUNT_PAGE * 3 }, (_, i) => `n${i}`);
+
+  it("keeps a long deferred list to the mounted limit", () => {
+    assert.deepEqual(firstMounted(many, MOUNT_PAGE, true), many.slice(0, MOUNT_PAGE));
+  });
+
+  it("returns the same array when nothing is cut, so the deal memo holds", () => {
+    assert.equal(firstMounted(many, many.length, true), many);
+    assert.equal(firstMounted(many, MOUNT_PAGE, false), many);
   });
 });

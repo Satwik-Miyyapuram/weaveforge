@@ -191,7 +191,7 @@ earest_docs).
     // prefix rather than by position — a shortened note must not leave its
     // former tail behind. Their hashes go too, so a checkpoint never claims them.
     const updating = new Set(docs.map((doc) => doc.id));
-    index.remove(index.allIds().filter((id) => updating.has(readyCore().documentIdOf(id))));
+    index.removeDocuments([...updating]);
     for (const id of updating) this.embedded.delete(id);
 
     const pieces = docs.map((doc) => ({
@@ -256,7 +256,7 @@ earest_docs).
     if (!index) return false;
 
     const present = new Set(docs.map((doc) => doc.id));
-    const gone = [...new Set(index.allIds().map((id) => readyCore().documentIdOf(id)))].filter((id) => owns(id) && !present.has(id));
+    const gone = index.documentIds().filter((id) => owns(id) && !present.has(id));
     if (gone.length > 0) this.removeDocuments(gone);
 
     const changed = docs.filter((doc) => this.embedded.get(doc.id) !== hashOf(doc));
@@ -268,8 +268,7 @@ earest_docs).
   removeDocuments(docIds: readonly string[]): void {
     const index = this.index;
     if (!index) return;
-    const dropping = new Set(docIds);
-    index.remove(index.allIds().filter((id) => dropping.has(readyCore().documentIdOf(id))));
+    index.removeDocuments([...docIds]);
     for (const id of docIds) this.embedded.delete(id);
   }
 
