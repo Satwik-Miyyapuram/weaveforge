@@ -78,6 +78,15 @@ begin
     total := total + n;
   end loop;
 
+  -- Milestone comments: authors not exported, or a comment written after the export.
+  select count(distinct c.author_id) into n
+    from public.comments c
+    left join public.profiles p on p.user_id = c.author_id
+   where c.resource_type = 'milestone'
+     and c.author_id is not null
+     and (p.exported_097_at is null or c.created_at > p.exported_097_at);
+  total := total + n;
+
   if total > 0 then
     raise exception '0167 refused: % owner(s) have rows that are not exported, or changed since the 0.9.7 export.', total;
   end if;
@@ -163,6 +172,17 @@ begin
   end loop;
 end
 $$;
+
+-- 2c. Milestone comments: copy to the archive (the table 0165 created), then remove them
+--     from the live table. Other personal comments were already moved by 0165.
+insert into legacy_archive.comments_personal
+  select c.* from public.comments c
+  where c.resource_type = 'milestone'
+    and not exists (
+      select 1 from legacy_archive.comments_personal a where a.id = c.id
+    );
+
+delete from public.comments where resource_type = 'milestone';
 
 -- 3. Move the ported tables.
 do $$
