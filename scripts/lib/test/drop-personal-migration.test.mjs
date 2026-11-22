@@ -289,6 +289,13 @@ test("0165 leaves milestone comments live; 0167 moves them", () => {
   assert.match(heldGuard, /from public\.comments[\s\S]*'milestone'[\s\S]*author_id/, "0167 guard must count milestone comment authors");
 });
 
+test("0165 comment guard also refuses comments written after the export", () => {
+  const guardText = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
+  const commentStep = guardText.slice(guardText.indexOf("from public.comments"));
+  assert.match(commentStep, /c\.created_at > p\.exported_097_at/, "comment guard needs the changed-after check");
+  assert.match(commentStep, /p\.exported_097_at is null or c\.created_at/);
+});
+
 test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
   const sql = code(forwardPath);
   const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
