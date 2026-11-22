@@ -363,6 +363,20 @@ test("rollback 0165 header says to roll back 0167 first", () => {
   assert.match(header, /roll back 0167 first/i);
 });
 
+test("0165 lists the functions to recheck and ships a read-only Dev pg_proc check", () => {
+  const sql = readFileSync(forwardPath, "utf8");
+  assert.match(
+    sql,
+    /Functions to recheck[\s\S]*?resource_owner[\s\S]*?compact_crdt_log[\s\S]*?delete_user_account_data[\s\S]*?can_edit_resource/,
+  );
+  const check = readFileSync(join(root, "scripts/check-archived-function-refs.sql"), "utf8");
+  assert.match(check, /pg_proc/);
+  assert.match(check, /prosrc/);
+  assert.match(check, /legacy_archive|archived/i);
+  for (const name of ARCHIVED) assert.match(check, new RegExp(`\\b${name}\\b`));
+  assert.doesNotMatch(check, /\b(insert|update|delete|drop|alter|create)\s/i, "check script must be read-only");
+});
+
 test("rollback 0165 documents the grants TODO and the validate-constraint follow-up", () => {
   const sql = readFileSync(rollbackPath, "utf8");
   assert.match(sql, /TODO[\s\S]{0,200}\\dp/, "grants must say to replay the Dev \\dp grants");
