@@ -278,7 +278,10 @@ begin
     -- Ported tables, children before parents. projects comes after every table that
     -- references it (project_integrations, project_keys, overleaf_linked_reports, milestones).
     'overleaf_linked_reports', 'overleaf_workshop_sessions', 'overleaf_connections',
-    'milestones', 'project_keys', 'projects', 'user_settings'
+    'milestones', 'project_keys', 'projects', 'user_settings',
+    -- Sync tombstones have a user_id and no FK to auth.users, so the 0159 purge trigger
+    -- (dropped above) no longer deletes them on account removal. Delete them here.
+    'sync_tombstones'
   ]
   loop
     stmt := case t
