@@ -7,9 +7,13 @@
 -- VALID, so existing rows are not re-checked) and re-creates the sync triggers 0167
 -- dropped. Tables 0165 moved (and their triggers) are left to the 0165 rollback.
 --
--- Grants: the moved tables get select, insert, update, delete for authenticated only.
--- anon gets no CRUD. RLS still decides every row. Same TODO as the 0165 rollback: replay
--- the exact pre-0167 grants from a Dev `\dp` dump.
+-- Grants (captured from dev `aclexplode(relacl)`, read-only, before 0167): authenticated =
+-- select, insert, update, delete; service_role = all (arwdDxt); owner implicit. Captured
+-- for user_settings, overleaf_connections, overleaf_linked_reports,
+-- overleaf_workshop_sessions, milestones and projects. NOT verified for project_keys:
+-- dev has no project_keys table, so its grants are the sibling default above. Confirm
+-- with `\dp project_keys` on the target before running. anon gets no CRUD. RLS still
+-- decides every row.
 --
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then notify pgrst.
 
@@ -22,7 +26,7 @@ insert into comments
     and not exists (select 1 from comments c where c.id = a.id);
 delete from legacy_archive.comments_personal where resource_type = 'milestone';
 
--- 2. Move the ported tables back to public, then restore their grants (authenticated only).
+-- 2. Move the ported tables back to public, then restore their grants (see header).
 do $$
 declare
   t text;
@@ -35,6 +39,7 @@ begin
     execute format('alter table if exists legacy_archive.%I set schema public', t);
     if to_regclass('public.' || t) is not null then
       execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+      execute format('grant all on public.%I to service_role', t);
     end if;
   end loop;
 end

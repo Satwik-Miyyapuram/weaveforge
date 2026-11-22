@@ -533,9 +533,10 @@ test("0165 lists the functions to recheck and ships a read-only Dev pg_proc chec
   assert.doesNotMatch(check, /\b(insert|update|delete|drop|alter|create)\s/i, "check script must be read-only");
 });
 
-test("rollback 0165 documents the grants TODO and the validate-constraint follow-up", () => {
+test("rollback 0165 documents the captured grants and the validate-constraint follow-up", () => {
   const sql = readFileSync(rollbackPath, "utf8");
-  assert.match(sql, /TODO[\s\S]{0,200}\\dp/, "grants must say to replay the Dev \\dp grants");
+  assert.doesNotMatch(sql, /TODO/, "the grants TODO is closed");
+  assert.match(sql, /Grants \(captured from dev/, "grants must name the dev capture");
   assert.match(sql, /-- Follow-up[^\n]*validate/i);
   assert.match(sql, /-- alter table experiments validate constraint experiments_related_paper_fkey;/);
   assert.match(sql, /-- alter table overleaf_linked_reports validate constraint overleaf_linked_reports_project_id_fkey;/);
@@ -637,4 +638,17 @@ test("rollback 0167 has no transaction control and reloads PostgREST", () => {
   const sql = code(rollback0167Path);
   assert.doesNotMatch(sql, /\b(begin|commit|rollback)\s*;/i, "the caller owns the transaction");
   assert.match(sql, /notify pgrst, 'reload schema';/);
+});
+
+test("every table each rollback moves gets its grant lines after the move (authenticated CRUD, service_role all)", () => {
+  for (const [label, path] of [["0165", rollbackPath], ["0167", rollback0167Path]]) {
+    const sql = code(path);
+    assert.ok(moveList(sql).length > 0, `${label} rollback moves tables`);
+    assert.match(sql, /grant select, insert, update, delete on public\.%I to authenticated/, label);
+    assert.match(sql, /grant all on public\.%I to service_role/, label);
+    const move = sql.indexOf("set schema public");
+    assert.ok(move > 0, `${label} rollback has a move to public`);
+    assert.ok(sql.indexOf("to authenticated", move) > move, `${label} authenticated grant follows the move`);
+    assert.ok(sql.indexOf("to service_role", move) > move, `${label} service_role grant follows the move`);
+  }
 });
