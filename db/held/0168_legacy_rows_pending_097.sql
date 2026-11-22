@@ -8,8 +8,11 @@
 -- Apply order: the 0.9.8 web old-user gate must use legacy_rows_pending_097() BEFORE 0165 is
 -- applied. After 0165 the rows sit in legacy_archive, and the gate falls back to this RPC
 -- when the tables are archived. The RPC is safe on either side of 0165: each table is looked
--- up in public first and then in legacy_archive, and a missing schema, table, parent table or
--- the 0164 column is skipped or returns false. It never raises for a missing schema.
+-- up in public first and then in legacy_archive. It never raises for a missing schema.
+--
+-- Return values: true or false for a known caller. NULL (never false) when the 0164 column is
+-- missing, or when any of the 21 tables, a parent table or an owner column is missing from both
+-- schemas. The web gate must treat anything other than a boolean as blocked (fail closed).
 --
 -- Depends on 0164 (profiles.exported_097_at). Rollback: db/migrations-rollback/0168_legacy_rows_pending_097.sql.
 --
@@ -37,12 +40,12 @@ begin
     return false;
   end if;
 
-  -- No 0164 column means no export marker to read: report nothing pending.
+  -- No 0164 column means no export marker to read. NULL, not false: the web gate fails closed on NULL.
   if not exists (
     select 1 from information_schema.columns
      where table_schema = 'public' and table_name = 'profiles' and column_name = 'exported_097_at'
   ) then
-    return false;
+    return null;
   end if;
 
   -- Dynamic SQL: a static reference would fail to resolve on a database without 0164.
@@ -61,8 +64,9 @@ begin
   ]
   loop
     sch := case when to_regclass(format('public.%I', t)) is not null then 'public' else 'legacy_archive' end;
+    -- Missing from both schemas is unexpected: NULL, never a silent skip (an undercount would read as allow).
     if to_regclass(format('%I.%I', sch, t)) is null then
-      continue;
+      return null;
     end if;
 
     if t = 'screening_decisions' then
@@ -75,7 +79,7 @@ begin
                    when 'paper_tags' then 'paper_id' else 'project_id' end;
       psch := case when to_regclass(format('public.%I', pt)) is not null then 'public' else 'legacy_archive' end;
       if to_regclass(format('%I.%I', psch, pt)) is null then
-        continue;
+        return null;
       end if;
       stmt := format(
         'select exists (select 1 from %I.%I x join %I.%I p on p.id = x.%I where p.user_id = $1)',
@@ -87,9 +91,9 @@ begin
          and c.column_name in ('user_id', 'owner_id', 'author_id')
        order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
        limit 1;
-      -- 0165 refuses to move a table with no owner column and no parent join, so this is unreachable.
+      -- 0165 refuses to move a table with no owner column and no parent join, so a miss means drift: NULL.
       if col is null then
-        continue;
+        return null;
       end if;
       stmt := format('select exists (select 1 from %I.%I where %I = $1)', sch, t, col);
     end if;
