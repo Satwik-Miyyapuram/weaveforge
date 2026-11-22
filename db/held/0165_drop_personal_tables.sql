@@ -195,8 +195,7 @@ create schema if not exists legacy_archive;
 revoke all on schema legacy_archive from public, anon, authenticated;
 
 -- 1. Comments on personal resources: copy them to the archive, then remove them from
---    the live table. Experiment, lab_snapshot and milestone comments stay (milestone
---    comments move in 0167, with the milestones table). LIKE ... INCLUDING ALL
+--    the live table. Experiment and lab_snapshot comments stay live. LIKE ... INCLUDING ALL
 --    keeps the primary key and indexes.
 create table if not exists legacy_archive.comments_personal
   (like public.comments including all);
