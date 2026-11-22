@@ -47,6 +47,15 @@
 -- Rollback FKs: the FKs dropped here are re-added NOT VALID by the rollback, so the
 -- rollback needs no row re-check.
 --
+-- Functions to recheck on Dev before apply. Each one's source must name no archived
+-- table after this migration. Run scripts/check-archived-function-refs.sql on Dev (read
+-- only) to list every public function that still names one:
+--  * resource_owner, can_view_resource, can_comment_resource, can_edit_resource
+--  * compact_crdt_log
+--  * delete_user_account_data
+--  * the 0044 realtime policy helpers that call them
+--
+--
 -- Static safety pass (grep over db/migrations/*.sql, last definition of each object):
 --  * experiments.related_paper -> papers (0009): FK dropped, so a live experiment never
 --    points into the archive.
