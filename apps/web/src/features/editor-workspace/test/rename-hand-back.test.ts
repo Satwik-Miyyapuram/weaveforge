@@ -42,11 +42,14 @@ test("F97-P2-4: a renamed note that is not open is saved with its rewritten body
   assert.deepEqual(stored, ["Self: [[Renamed]]"]);
 });
 
-test("F97-P2-4: nothing is handed back when no body was rewritten", async () => {
-  const { handle, replaced } = fakeEditor("[[Old]]");
+test("F97-P2-4: an open note whose saved body had no self-link still gets a [[Old]] typed since the save", async () => {
+  const { handle, replaced } = fakeEditor("typed since the last save [[Old]]");
+  await handBackRenamedBody({}, handle, async () => undefined, rewrite);
+  assert.deepEqual(replaced, ["typed since the last save [[Renamed]]"]);
+});
+
+test("F97-P2-4: a note that is not open and had no rewritten body is not saved", async () => {
   const stored: string[] = [];
-  await handBackRenamedBody({}, handle, async (body) => void stored.push(body), rewrite);
   await handBackRenamedBody({}, null, async (body) => void stored.push(body), rewrite);
-  assert.deepEqual(replaced, []);
   assert.deepEqual(stored, []);
 });

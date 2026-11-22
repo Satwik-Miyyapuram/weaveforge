@@ -14,13 +14,13 @@ export async function handBackRenamedBody(
   store: (body: string) => Promise<unknown>,
   rewriteOpen: (text: string) => string,
 ): Promise<void> {
-  const body = renamed.linkRewrittenBody;
-  if (body === undefined) return;
   if (editor) {
+    // Always, even when the saved body had no self-link: the user may have typed one since the save.
     const current = editor.text();
     const next = rewriteOpen(current);
     if (next !== current) editor.replaceAll(next);
-  } else {
-    await store(body);
+    return;
   }
+  const body = renamed.linkRewrittenBody;
+  if (body !== undefined) await store(body);
 }
