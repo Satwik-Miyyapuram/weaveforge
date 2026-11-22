@@ -416,10 +416,17 @@ test("0167 step-2 delete list equals the ported move list plus sync_tombstones; 
   const raw = readFileSync(held0167Path, "utf8");
   const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
   const names = (text) => [...text.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
-  // Step 0 guard and step 3 move both list the ported tables; the sync move lists the sync tables.
-  const portedMoves = [...sql.matchAll(/foreach t in array array\[\s*'user_settings'([\s\S]*?)\]/g)];
-  assert.equal(portedMoves.length, 2, "expected the guard list and the move list of ported tables");
-  const moved = names("'user_settings'" + portedMoves[1][1]);
+  // Pick the guard (step 0) and move (step 3) lists by their section anchors, not match order.
+  const listIn = (section, label) => {
+    const m = section.match(/foreach t in array array\[([\s\S]*?)\]/);
+    assert.ok(m, `${label} list not found`);
+    return names(m[1]);
+  };
+  // Anchors are comments, so slice the raw text (code() strips comments).
+  const guard = listIn(raw.slice(raw.indexOf("-- 0. Guard"), raw.indexOf("-- 1. Drop")), "0167 guard");
+  const moved = listIn(raw.slice(raw.indexOf("-- 3. Move the ported tables"), raw.indexOf("-- 4. No live")), "0167 move");
+  assert.deepEqual([...guard].sort(), [...moved].sort(),
+    "0167 guard list must equal the ported move list as sets, so a missing table fails");
   const syncMove = sql.match(/foreach t in array array\['sync_tables', 'sync_tombstones'\]/);
   assert.ok(syncMove, "0167 must move the sync tables");
   const syncMoved = names(syncMove[0]);
