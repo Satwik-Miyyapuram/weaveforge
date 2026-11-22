@@ -241,10 +241,13 @@ end;
 $$;
 
 -- 5. Move the personal tables. Order does not matter for SET SCHEMA. The kept-live
---    tables and the sync tables are not in this list (see the header).
+--    tables and the sync tables are not in this list (see the header). Before each
+--    move, drop the sync triggers (0118 stamp, 0134 and 0138 tombstone, 0158 untombstone):
+--    archived rows must not keep writing to the live sync feed.
 do $$
 declare
   t text;
+  g record;
 begin
   foreach t in array array[
     'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
@@ -254,6 +257,17 @@ begin
     'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
   ]
   loop
+    for g in
+      select tg.tgname
+        from pg_trigger tg
+        join pg_class c on c.oid = tg.tgrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        join pg_proc p on p.oid = tg.tgfoid
+       where n.nspname = 'public' and c.relname = t
+         and p.proname in ('sync_stamp', 'sync_tombstone', 'sync_untombstone')
+    loop
+      execute format('drop trigger %I on public.%I', g.tgname, t);
+    end loop;
     execute format('alter table if exists public.%I set schema legacy_archive', t);
   end loop;
 end

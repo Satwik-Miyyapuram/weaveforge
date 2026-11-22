@@ -137,6 +137,26 @@ test("rollback grants archived tables to authenticated only, never anon", () => 
   assert.match(rollback, /to authenticated/);
 });
 
+test("0165 drops the sync triggers on each archived table before moving it", () => {
+  const sql = code(forwardPath);
+  for (const fn of ["sync_stamp", "sync_tombstone", "sync_untombstone"]) {
+    assert.match(sql, new RegExp(`'${fn}'`), `${fn} must be matched by the trigger drop`);
+  }
+  const dropAt = sql.indexOf("pg_trigger");
+  const moveAt = sql.indexOf("set schema legacy_archive");
+  assert.ok(dropAt > 0 && moveAt > 0, "0165 must drop triggers and move tables");
+  assert.ok(dropAt < moveAt, "trigger drop must precede the SET SCHEMA move");
+  assert.match(sql, /drop trigger %I on public\.%I/);
+});
+
+test("rollback re-creates the sync triggers on every restored table that had them", () => {
+  const rollback = code(rollbackPath);
+  assert.match(rollback, /from sync_tables/);
+  for (const fn of ["sync_stamp", "sync_tombstone", "sync_untombstone"]) {
+    assert.match(rollback, new RegExp(`execute function ${fn}\\(\\)`));
+  }
+});
+
 test("0166 drops archive FKs before the table drops (held, static order)", () => {
   const sql = code(held0166Path);
   const fk = sql.indexOf("drop constraint");
