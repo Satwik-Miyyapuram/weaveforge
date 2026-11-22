@@ -505,6 +505,8 @@ mod tests {
         );
         let setup = call(&files, TRACKING_TOOL_NAME, json!({}), true, true);
         assert!(setup.get("isError").is_none());
+        // No run from this device: the folder is unexported, so it is read only, never files.
+        assert_eq!(folder_mode(&fx.vault, &fx.mode), Mode::DatabaseReadOnly);
     }
 
     #[test]
