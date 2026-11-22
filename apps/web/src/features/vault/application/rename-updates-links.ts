@@ -18,6 +18,8 @@ export type RenamedVaultPage = EditedVaultPage & {
   readonly linkRewrittenBody?: string;
   /** The title the note had before this rename, so a caller can rewrite links to it. */
   readonly previousTitle?: string;
+  /** Another note still has the old title, so no links were rewritten and no open editor is handed back. */
+  readonly ambiguous?: boolean;
 };
 
 /**
@@ -41,7 +43,7 @@ export function withRenameLinkRewrite<T extends VaultPages>(pages: T): T {
     const oldKey = core.normalizeTitleKey(before.title);
     const all = await pages.list();
     if (all.some((p) => p.id !== id && core.normalizeTitleKey(p.title) === oldKey)) {
-      return { ...saved, previousTitle: before.title };
+      return { ...saved, ambiguous: true };
     }
     const renames = new Map([[oldKey, saved.title]]);
     const failed: string[] = [];
