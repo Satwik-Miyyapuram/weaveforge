@@ -296,6 +296,51 @@ test("0165 comment guard also refuses comments written after the export", () => 
   assert.match(commentStep, /p\.exported_097_at is null or c\.created_at/);
 });
 
+/** [child, parent] FK pairs among `names`, read from every CREATE TABLE in db/migrations. */
+function fkEdges(names) {
+  const dir = join(root, "db/migrations");
+  const all = readdirSync(dir)
+    .filter((n) => n.endsWith(".sql"))
+    .map((n) => code(join(dir, n)))
+    .join("\n");
+  const edges = [];
+  for (const child of names) {
+    const block = all.match(new RegExp(`create table if not exists ${child} \\(([\\s\\S]*?)\\n\\);`));
+    if (!block) continue;
+    for (const r of block[1].matchAll(/references\s+(\w+)/g)) {
+      if (names.includes(r[1])) edges.push([child, r[1]]);
+    }
+  }
+  return edges;
+}
+
+test("0165 account deletion deletes archived tables children first, in FK order", () => {
+  const sql = code(forwardPath);
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  const m = fn.match(/foreach t in array array\[([\s\S]*?)\]/);
+  assert.ok(m, "delete function must loop over an ordered table list");
+  const order = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  assert.deepEqual([...order].sort(), [...ARCHIVED].sort(), "order must list every archived table once");
+  const edges = fkEdges(ARCHIVED);
+  assert.ok(edges.length >= 10, "FK edges must be read from the migrations");
+  for (const [child, parent] of edges) {
+    if (child === parent) continue;
+    assert.ok(order.indexOf(child) < order.indexOf(parent), `${child} must be deleted before ${parent}`);
+  }
+});
+
+test("0165 account deletion reaches owner-less archived rows through their parent, before live parents go", () => {
+  const sql = code(forwardPath);
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  assert.match(fn, /delete from legacy_archive\.paper_tags x using legacy_archive\.papers p/);
+  assert.match(fn, /delete from legacy_archive\.reading_list_items x using legacy_archive\.reading_lists p/);
+  assert.match(fn, /delete from legacy_archive\.project_integrations x using public\.projects p/);
+  assert.ok(
+    fn.indexOf("legacy_archive.project_integrations") < fn.indexOf("delete from projects"),
+    "archive deletes must run before the live projects delete",
+  );
+});
+
 test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
   const sql = code(forwardPath);
   const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
