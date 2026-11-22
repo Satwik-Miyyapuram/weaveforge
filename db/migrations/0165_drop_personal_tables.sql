@@ -160,7 +160,7 @@ begin
     from public.comments c
     left join public.profiles p on p.user_id = c.author_id
    where c.resource_type in (
-           'milestone', 'report_section', 'reading_list',
+           'report_section', 'reading_list',
            'paper', 'vault_page', 'log_entry'
          )
      and c.author_id is not null
@@ -177,7 +177,8 @@ create schema if not exists legacy_archive;
 revoke all on schema legacy_archive from public, anon, authenticated;
 
 -- 1. Comments on personal resources: copy them to the archive, then remove them from
---    the live table. Experiment and lab_snapshot comments stay. LIKE ... INCLUDING ALL
+--    the live table. Experiment, lab_snapshot and milestone comments stay (milestone
+--    comments move in 0167, with the milestones table). LIKE ... INCLUDING ALL
 --    keeps the primary key and indexes.
 create table if not exists legacy_archive.comments_personal
   (like public.comments including all);
@@ -185,7 +186,7 @@ create table if not exists legacy_archive.comments_personal
 insert into legacy_archive.comments_personal
   select c.* from public.comments c
   where c.resource_type in (
-    'milestone', 'report_section', 'reading_list',
+    'report_section', 'reading_list',
     'paper', 'vault_page', 'log_entry'
   )
   and not exists (
@@ -194,7 +195,7 @@ insert into legacy_archive.comments_personal
 
 delete from public.comments
 where resource_type in (
-  'milestone', 'report_section', 'reading_list',
+  'report_section', 'reading_list',
   'paper', 'vault_page', 'log_entry'
 );
 

@@ -274,6 +274,21 @@ test("0165 guard raises on an archived table that is missing and not on the know
   assert.doesNotMatch(guard, /if to_regclass\('public\.' \|\| t\) is null then\s+continue/);
 });
 
+test("0165 leaves milestone comments live; 0167 moves them", () => {
+  const sql = code(forwardPath);
+  const from = sql.indexOf("comments_personal");
+  const to = sql.indexOf("crdt_updates_personal");
+  assert.ok(from > 0 && to > from, "0165 comment step must be present");
+  assert.doesNotMatch(sql.slice(from, to), /'milestone'/, "0165 must not archive milestone comments");
+  const guardText = sql.slice(0, sql.indexOf("create schema if not exists legacy_archive"));
+  assert.doesNotMatch(guardText, /'milestone'/, "0165 guard must not count milestone comments");
+  const held = code(held0167Path);
+  assert.match(held, /legacy_archive\.comments_personal/, "0167 must move comments into the archive");
+  assert.match(held, /'milestone'/, "0167 must move milestone comments");
+  const heldGuard = held.slice(0, held.indexOf("-- 1. Drop the live foreign keys"));
+  assert.match(heldGuard, /from public\.comments[\s\S]*'milestone'[\s\S]*author_id/, "0167 guard must count milestone comment authors");
+});
+
 test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
   const sql = code(forwardPath);
   const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
