@@ -602,7 +602,7 @@ test("rollback 0167 is written and moves the ported tables back to public for au
   ]);
   assert.match(sql, /alter table if exists legacy_archive\.%I set schema public/);
   assert.match(sql, /grant select, insert, update, delete on public\.%I to authenticated/);
-  assert.doesNotMatch(sql, /\banon\b/i, "rollback 0167 must never grant anon");
+  assert.doesNotMatch(sql, /^\s*grant\b[^;]*\banon\b/im, "rollback 0167 must never grant anon");
 });
 
 test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the forward drops them", () => {
@@ -616,6 +616,35 @@ test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the for
       new RegExp(`alter table ${tbl}\\s+add constraint ${con}\\s+foreign key \\(project_id\\) references projects\\(id\\) on delete cascade not valid`),
       `${con} must be re-added NOT VALID`);
   }
+});
+
+test("rollback 0167 guards each project foreign key add with a pg_constraint check (rerun-safe)", () => {
+  const sql = code(rollback0167Path);
+  for (const con of [
+    "experiments_project_id_fkey",
+    "lab_snapshots_project_id_fkey",
+    "crdt_updates_project_id_fkey",
+  ]) {
+    assert.match(sql,
+      new RegExp(`if not exists \\(select 1 from pg_constraint where conname = '${con}'\\) then`),
+      `${con} add must be guarded by a pg_constraint check`);
+  }
+});
+
+test("rollback 0167 re-grants sync_tables and sync_tombstones (authenticated CRUD, service_role all) after the move", () => {
+  const sql = code(rollback0167Path);
+  assert.match(sql,
+    /array\['sync_tables', 'sync_tombstones'\][\s\S]*?grant select, insert, update, delete on public\.%I to authenticated[\s\S]*?grant all on public\.%I to service_role/,
+    "the forward 0167 revoke on legacy_archive strips these grants; the rollback must restore them");
+});
+
+test("rollback 0167 restores the 0165 delete_user_account_data body so account deletion covers milestones, overleaf and projects", () => {
+  const sql = code(rollback0167Path);
+  assert.match(sql, /create or replace function public\.delete_user_account_data\(p_user_id uuid\)/);
+  assert.match(sql, /delete from milestones where user_id = p_user_id;/);
+  assert.match(sql, /delete from overleaf_linked_reports where user_id = p_user_id;/);
+  assert.match(sql, /revoke all on function public\.delete_user_account_data\(uuid\) from public, anon, authenticated;/);
+  assert.match(sql, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role;/);
 });
 
 test("rollback 0167 restores milestone comments with OVERRIDING SYSTEM VALUE and removes the archive copies", () => {

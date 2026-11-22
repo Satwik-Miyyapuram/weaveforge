@@ -73,13 +73,42 @@ begin
 end
 $$;
 
+-- 3b. The forward 0167 revoked all on every legacy_archive table, which stripped the sync
+--     tables' grants. Restore them as on dev (captured before 0167): authenticated = select,
+--     insert, update, delete; service_role = all; no anon.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['sync_tables', 'sync_tombstones']
+  loop
+    if to_regclass('public.' || t) is not null then
+      execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+      execute format('grant all on public.%I to service_role', t);
+    end if;
+  end loop;
+end
+$$;
+
 -- 4. Re-add the foreign keys 0167 dropped. NOT VALID: existing rows are not re-checked.
-alter table experiments add constraint experiments_project_id_fkey
-  foreign key (project_id) references projects(id) on delete cascade not valid;
-alter table lab_snapshots add constraint lab_snapshots_project_id_fkey
-  foreign key (project_id) references projects(id) on delete cascade not valid;
-alter table crdt_updates add constraint crdt_updates_project_id_fkey
-  foreign key (project_id) references projects(id) on delete cascade not valid;
+--    Each add is skipped when the constraint already exists, so a rerun after a partial
+--    apply does not abort.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'experiments_project_id_fkey') then
+    alter table experiments add constraint experiments_project_id_fkey
+      foreign key (project_id) references projects(id) on delete cascade not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'lab_snapshots_project_id_fkey') then
+    alter table lab_snapshots add constraint lab_snapshots_project_id_fkey
+      foreign key (project_id) references projects(id) on delete cascade not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'crdt_updates_project_id_fkey') then
+    alter table crdt_updates add constraint crdt_updates_project_id_fkey
+      foreign key (project_id) references projects(id) on delete cascade not valid;
+  end if;
+end
+$$;
 
 -- 5. Re-create the sync triggers 0167 dropped, on every sync table now in public. The
 --    definitions are the same as 0118 (stamp), 0134 (tombstone) and 0158 (untombstone).
@@ -113,5 +142,90 @@ drop trigger if exists sync_tombstones_purge_user on auth.users;
 create trigger sync_tombstones_purge_user
   after delete on auth.users
   for each row execute function sync_tombstones_purge_user();
+
+-- 6. delete_user_account_data as it was in 0165 (held/0165), with its grants. The forward 0167
+--    rewrote it to delete only from the archive. With 0165 still applied, the live milestones,
+--    overleaf_* and projects/user_settings rows are in public again, so account deletion must
+--    reach them. 0165 rollback (run after this one) sets the 0028 version.
+create or replace function public.delete_user_account_data(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t text;
+  stmt text;
+  col text;
+begin
+  if p_user_id is null then
+    raise exception 'user id required';
+  end if;
+
+  -- 1. Archived rows first: copied comments and CRDT updates, then the archived tables
+  --    children before parents (FK order). Owner-less tables are reached through their
+  --    parent row. This runs before the live parents (projects) are deleted below.
+  delete from legacy_archive.comments_personal where author_id = p_user_id;
+  delete from legacy_archive.crdt_updates_personal u
+   where (u.resource_type = 'vault_page' and u.resource_id in (
+            select v.id from legacy_archive.vault_pages v where v.user_id = p_user_id))
+      or (u.resource_type = 'report_section' and u.resource_id in (
+            select r.id from legacy_archive.report_sections r where r.user_id = p_user_id))
+      or (u.resource_type = 'log_entry' and u.resource_id in (
+            select l.id from legacy_archive.log_entries l where l.user_id = p_user_id));
+
+  foreach t in array array[
+    'screening_decisions', 'reading_list_items', 'annotation_pins',
+    'annotation_quotation_types', 'paper_locus_anchors', 'paper_field_values',
+    'paper_tags', 'paper_relations', 'reader_annotations', 'citation_alert_tracks',
+    'ai_audit_records', 'project_integrations', 'library_pins', 'log_entries',
+    'vault_pages', 'report_sections', 'paper_field_defs', 'tags', 'ai_proposals',
+    'reading_lists', 'papers'
+  ]
+  loop
+    stmt := case t
+      when 'screening_decisions' then
+        'delete from legacy_archive.screening_decisions where reviewer_id = $1'
+      when 'reading_list_items' then
+        'delete from legacy_archive.reading_list_items x using legacy_archive.reading_lists p where x.list_id = p.id and p.user_id = $1'
+      when 'paper_tags' then
+        'delete from legacy_archive.paper_tags x using legacy_archive.papers p where x.paper_id = p.id and p.user_id = $1'
+      when 'project_integrations' then
+        'delete from legacy_archive.project_integrations x using public.projects p where x.project_id = p.id and p.user_id = $1'
+      else null
+    end;
+    if stmt is null then
+      select c.column_name into col
+        from information_schema.columns c
+       where c.table_schema = 'legacy_archive' and c.table_name = t
+         and c.column_name in ('user_id', 'owner_id', 'author_id')
+       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+       limit 1;
+      if col is null then
+        raise exception 'legacy_archive.% has no owner column and no parent join in delete_user_account_data', t;
+      end if;
+      stmt := format('delete from legacy_archive.%I where %I = $1', t, col);
+    end if;
+    execute stmt using p_user_id;
+  end loop;
+
+  -- 2. Live rows.
+  delete from comments where author_id = p_user_id;
+  delete from shares where owner_id = p_user_id or recipient_id = p_user_id;
+  delete from blob_objects where user_id = p_user_id;
+  delete from org_invite_codes where org_id in (select id from organizations where owner_id = p_user_id);
+  delete from org_memberships where user_id = p_user_id or org_id in (select id from organizations where owner_id = p_user_id);
+  delete from organizations where owner_id = p_user_id;
+  delete from milestones where user_id = p_user_id;
+  delete from overleaf_linked_reports where user_id = p_user_id;
+  delete from overleaf_workshop_sessions where user_id = p_user_id;
+  delete from overleaf_connections where user_id = p_user_id;
+  delete from projects where user_id = p_user_id;
+  delete from user_settings where user_id = p_user_id;
+end;
+$$;
+
+revoke all on function public.delete_user_account_data(uuid) from public, anon, authenticated;
+grant execute on function public.delete_user_account_data(uuid) to service_role;
 
 notify pgrst, 'reload schema';
