@@ -519,6 +519,21 @@ test("rollback 0165 header says to roll back 0167 first", () => {
   assert.match(header, /roll back 0167 first/i);
 });
 
+test("rollback 0165 guards each step 3 foreign key add with a pg_constraint check (rerun-safe)", () => {
+  const sql = readFileSync(rollbackPath, "utf8");
+  for (const name of ["experiments_related_paper_fkey", "overleaf_linked_reports_project_id_fkey"]) {
+    assert.match(
+      sql,
+      new RegExp(`if not exists \\(select 1 from pg_constraint where conname = '${name}'\\) then[\\s\\S]*?add constraint ${name}[\\s\\S]*?end if;`),
+      `${name} add must be inside a pg_constraint existence guard`,
+    );
+  }
+});
+test("rollback 0165 step 1 is rerun-safe: archive copies are restored only while they exist", () => {
+  const sql = readFileSync(rollbackPath, "utf8");
+  assert.match(sql, /to_regclass\('legacy_archive\.comments_personal'\) is not null/);
+  assert.match(sql, /to_regclass\('legacy_archive\.crdt_updates_personal'\) is not null/);
+});
 test("0165 lists the functions to recheck and ships a read-only Dev pg_proc check", () => {
   const sql = readFileSync(forwardPath, "utf8");
   assert.match(
