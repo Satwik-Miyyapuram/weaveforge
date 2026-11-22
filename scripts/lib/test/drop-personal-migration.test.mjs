@@ -163,6 +163,28 @@ test("rollback re-creates the sync triggers on every restored table that had the
   }
 });
 
+test("rollback 2b copies each sync trigger definition verbatim from the migration that first created it", () => {
+  const rollback = readFileSync(rollbackPath, "utf8");
+  const start = rollback.indexOf("2b. Re-create the sync triggers");
+  const end = rollback.indexOf("-- 3. Foreign keys");
+  assert.ok(start > 0 && end > start, "rollback 2b block not found");
+  const block = rollback.slice(start, end);
+  // 0158 replaced 0134's untombstone timing, so its literal is the one that counts.
+  const origins = [
+    ["0118_sync_change_feed.sql", "sync_stamp"],
+    ["0134_sync_tombstones.sql", "sync_tombstone"],
+    ["0158_sync_untombstone_guard.sql", "sync_untombstone"],
+  ];
+  for (const [file, fn] of origins) {
+    const src = readFileSync(join(root, "db/migrations", file), "utf8");
+    const line = src
+      .split("\n")
+      .find((l) => l.includes("create trigger") && l.includes(`execute function ${fn}()`));
+    assert.ok(line, `${file} must create the ${fn} trigger`);
+    assert.ok(block.includes(line.trim()), `rollback 2b must copy ${file}'s ${fn} definition verbatim`);
+  }
+});
+
 test("0166 drops archive FKs before the table drops (held, static order)", () => {
   const sql = code(held0166Path);
   const fk = sql.indexOf("drop constraint");
