@@ -221,22 +221,42 @@ test("0167 moves exactly the ported tables and keeps the same DO-block guard", (
   );
 });
 
-test("0167 re-creates delete_user_account_data without the ported tables by name", () => {
+test("0167 account deletion deletes ported rows in legacy_archive by owner column, children first", () => {
   const sql = code(held0167Path);
   const at = sql.indexOf("create or replace function public.delete_user_account_data");
   assert.ok(at > 0, "0167 must re-create delete_user_account_data");
   const fn = sql.slice(at);
-  for (const t of [
-    "milestones", "projects", "user_settings", "project_keys",
-    "overleaf_connections", "overleaf_linked_reports", "overleaf_workshop_sessions",
-    "sync_tombstones",
-  ]) {
-    assert.doesNotMatch(fn, new RegExp(`(delete from|from)\\s+${t}\\b`), `${t} still deleted by name`);
-    // Also catches a name held in a list and deleted through legacy_archive.%I.
-    assert.doesNotMatch(fn, new RegExp(`'${t}'`), `${t} is still named in the account delete function`);
+  const names = (text) => [...text.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  const list = names(fn.match(/foreach t in array array\[([\s\S]*?)\]/)[1]);
+  const order = [
+    "overleaf_linked_reports", "overleaf_workshop_sessions", "overleaf_connections",
+    "milestones", "project_keys", "projects", "user_settings",
+  ];
+  const idx = order.map((t) => list.indexOf(t));
+  order.forEach((t, i) => assert.ok(idx[i] >= 0, `${t} must be deleted in the legacy_archive loop`));
+  for (let i = 1; i < idx.length; i++) {
+    assert.ok(idx[i - 1] < idx[i], `${order[i - 1]} must be deleted before ${order[i]}`);
   }
-  assert.match(fn, /legacy_archive/);
+  assert.doesNotMatch(fn, /delete from public\.(milestones|projects|user_settings|project_keys|overleaf_)/,
+    "no ported table is deleted in public");
+  assert.match(fn,
+    /delete from legacy_archive\.project_keys x using legacy_archive\.projects p where x\.project_id = p\.id and p\.user_id = \$1/,
+    "project_keys has no owner column, so it is deleted through its project");
   assert.match(fn, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role/i);
+});
+
+test("every ported table has an account delete rule in 0167", () => {
+  const raw = readFileSync(held0167Path, "utf8");
+  const names = (text) => [...text.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  const moveSection = raw.slice(raw.indexOf("-- 3. Move the ported tables"), raw.indexOf("-- 4. No live"));
+  const moved = names(moveSection.match(/foreach t in array array\[([\s\S]*?)\]/)[1]);
+  const sql = code(held0167Path);
+  const fn = sql.slice(sql.indexOf("create or replace function public.delete_user_account_data"));
+  const deleted = names(fn.match(/foreach t in array array\[([\s\S]*?)\]/)[1]);
+  assert.ok(moved.length > 0, "0167 move list not found");
+  for (const t of moved) {
+    assert.ok(deleted.includes(t), `${t} moves to legacy_archive but has no delete rule in account deletion`);
+  }
 });
 
 test("0167 drops every sync trigger before the sync functions move, and checks none is left", () => {

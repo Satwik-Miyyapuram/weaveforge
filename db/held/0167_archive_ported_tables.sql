@@ -232,8 +232,9 @@ $$;
 
 -- 5. Account deletion. The 0165 version deletes milestones, projects, user_settings and
 --    overleaf_* by name in public, which stops existing once they move. This version
---    drops those deletes. The archive loop covers every moved table that has a user_id,
---    owner_id or author_id column.
+--    drops those deletes and deletes the moved rows in legacy_archive instead: by owner
+--    column (user_id, owner_id or author_id), except project_keys, which has no owner
+--    column and goes through its project.
 create or replace function public.delete_user_account_data(p_user_id uuid)
 returns void
 language plpgsql
@@ -273,7 +274,11 @@ begin
     'paper_tags', 'paper_relations', 'reader_annotations', 'citation_alert_tracks',
     'ai_audit_records', 'project_integrations', 'library_pins', 'log_entries',
     'vault_pages', 'report_sections', 'paper_field_defs', 'tags', 'ai_proposals',
-    'reading_lists', 'papers'
+    'reading_lists', 'papers',
+    -- Ported tables, children before parents. projects comes after every table that
+    -- references it (project_integrations, project_keys, overleaf_linked_reports, milestones).
+    'overleaf_linked_reports', 'overleaf_workshop_sessions', 'overleaf_connections',
+    'milestones', 'project_keys', 'projects', 'user_settings'
   ]
   loop
     stmt := case t
@@ -285,6 +290,8 @@ begin
         'delete from legacy_archive.paper_tags x using legacy_archive.papers p where x.paper_id = p.id and p.user_id = $1'
       when 'project_integrations' then
         'delete from legacy_archive.project_integrations x using legacy_archive.projects p where x.project_id = p.id and p.user_id = $1'
+      when 'project_keys' then
+        'delete from legacy_archive.project_keys x using legacy_archive.projects p where x.project_id = p.id and p.user_id = $1'
       else null
     end;
     if stmt is null then
