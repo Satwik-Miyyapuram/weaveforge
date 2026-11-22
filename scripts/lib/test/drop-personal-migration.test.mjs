@@ -350,3 +350,9 @@ test("every archive table array in 0165 lists the same 21 tables (guard and move
     assert.deepEqual([...names].sort(), [...ARCHIVED].sort());
   }
 });
+
+test("rollback 0165 header says to roll back 0167 first", () => {
+  const header = readFileSync(rollbackPath, "utf8").split("\n").slice(0, 12).join("\n");
+  assert.match(header, /0167/);
+  assert.match(header, /roll back 0167 first/i);
+});
