@@ -1,5 +1,8 @@
 -- Rollback for db/held/0165_drop_personal_tables.sql.
 --
+-- Order: if 0167 was applied, roll back 0167 first, then run this file. 0167 moves
+-- the ported tables into the archive, and this file expects them there.
+--
 -- Moves the archived personal tables back into public, restores the personal comments
 -- and crdt_updates rows, the two foreign keys 0165 dropped (NOT VALID, so existing rows
 -- are not re-checked), the resource_owner, compact_crdt_log and delete_user_account_data
