@@ -403,6 +403,17 @@ test("0165 account deletion reaches owner-less archived rows through their paren
   );
 });
 
+test("0165 account deletion clears copied comments and CRDT rows before the archived-table loop", () => {
+  const sql = code(forwardPath);
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  const loop = fn.indexOf("foreach t in array");
+  assert.ok(loop > 0, "archived-table loop must be present");
+  const crdt = fn.indexOf("delete from legacy_archive.crdt_updates_personal");
+  assert.ok(crdt > 0 && crdt < loop, "CRDT rows point at vault_pages, report_sections and log_entries, so they go first");
+  const comments = fn.indexOf("delete from legacy_archive.comments_personal");
+  assert.ok(comments > 0 && comments < loop, "copied comments go before the archived-table loop");
+});
+
 test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
   const sql = code(forwardPath);
   const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
