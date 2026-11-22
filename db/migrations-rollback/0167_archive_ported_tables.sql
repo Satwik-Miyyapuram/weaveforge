@@ -15,6 +15,10 @@
 -- with `\dp project_keys` on the target before running. anon gets no CRUD. RLS still
 -- decides every row.
 --
+-- Sync grants: sync_tables and sync_tombstones get authenticated CRUD and service_role all
+-- here, matching dev's real grants. The migration files (0118:44 and 0134:32) grant select
+-- only, so this is wider than the migrations. Check the target with `\dp sync_tables` and
+-- `\dp sync_tombstones` before running.
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then notify pgrst.
 
 -- 1. Milestone comments back to public. 0167 copied them to the archive, then deleted

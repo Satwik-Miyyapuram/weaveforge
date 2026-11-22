@@ -524,7 +524,7 @@ test("rollback 0165 guards each step 3 foreign key add with a pg_constraint chec
   for (const name of ["experiments_related_paper_fkey", "overleaf_linked_reports_project_id_fkey"]) {
     assert.match(
       sql,
-      new RegExp(`if not exists \\(select 1 from pg_constraint where conname = '${name}'\\) then[\\s\\S]*?add constraint ${name}[\\s\\S]*?end if;`),
+      new RegExp(`if not exists \\(select 1 from pg_constraint where conname = '${name}' and conrelid = '[a-z_]+'::regclass\\) then[\\s\\S]*?add constraint ${name}[\\s\\S]*?end if;`),
       `${name} add must be inside a pg_constraint existence guard`,
     );
   }
@@ -631,6 +631,100 @@ test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the for
       new RegExp(`alter table ${tbl}\\s+add constraint ${con}\\s+foreign key \\(project_id\\) references projects\\(id\\) on delete cascade not valid`),
       `${con} must be re-added NOT VALID`);
   }
+});
+
+// legacy_rows_pending_097(): the 0.9.8 web gate's row probe (wiring is a TODO).
+const pending097Path = join(root, "db/held/0168_legacy_rows_pending_097.sql");
+const rollbackPending097Path = join(root, "db/migrations-rollback/0168_legacy_rows_pending_097.sql");
+
+test("legacy_rows_pending_097 is held next to 0165, under db/held, never in db/migrations", () => {
+  assert.ok(existsSync(pending097Path), "db/held/0168_legacy_rows_pending_097.sql exists");
+  assert.ok(!existsSync(join(root, "db/migrations/0168_legacy_rows_pending_097.sql")));
+});
+
+test("legacy_rows_pending_097 is SECURITY DEFINER with an empty search_path and returns boolean", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /create or replace function public\.legacy_rows_pending_097\(\)\s+returns boolean/i);
+  assert.match(sql, /language plpgsql\s+security definer/i);
+  assert.match(sql, /set search_path = ''/);
+});
+
+test("legacy_rows_pending_097 reads only the caller's rows: uid from auth.uid(), null uid is false", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /uid uuid := auth\.uid\(\);/);
+  assert.match(sql, /if uid is null then\s+return false;/);
+  assert.match(sql, /execute stmt into hit using uid;/);
+});
+
+test("legacy_rows_pending_097 is false once profiles.exported_097_at is set, and false without 0164", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /exported_097_at is null/);
+  assert.match(sql, /column_name = 'exported_097_at'\s*\n?\s*\)\s*then\s+return false;/, "missing 0164 column returns false");
+});
+
+test("legacy_rows_pending_097 never raises: no raise statement in the body", () => {
+  assert.doesNotMatch(code(pending097Path), /\braise\b/i);
+});
+
+test("legacy_rows_pending_097 resolves each table to public while live and legacy_archive once moved", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /to_regclass\(format\('public\.%I', t\)\) is not null then 'public' else 'legacy_archive'/);
+  assert.match(sql, /format\('%I\.%I'/, "relation names are built with format('%I')");
+});
+
+test("legacy_rows_pending_097 checks exactly the 21 archived personal tables", () => {
+  const sql = code(pending097Path);
+  assert.deepEqual([...moveList(sql)].sort(), [...ARCHIVED].sort());
+});
+
+test("legacy_rows_pending_097 reaches owner-less tables through their parent, as the 0165 delete does", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /t = 'screening_decisions' then[\s\S]*x\.reviewer_id = \$1/);
+  assert.match(sql, /'reading_list_items' then 'reading_lists'/);
+  assert.match(sql, /'paper_tags' then 'papers'/);
+  assert.match(sql, /else 'projects' end/);
+  assert.match(sql, /join %I\.%I p on p\.id = x\.%I where p\.user_id = \$1/);
+});
+
+test("legacy_rows_pending_097 is executable by authenticated only: revoked from public and anon", () => {
+  const sql = code(pending097Path);
+  assert.match(sql, /revoke all on function public\.legacy_rows_pending_097\(\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.legacy_rows_pending_097\(\) to authenticated;/);
+  assert.doesNotMatch(sql, /grant execute[^;]*\sto\s+(anon|public)\b/);
+});
+
+test("legacy_rows_pending_097 has no transaction control and reloads PostgREST", () => {
+  const sql = code(pending097Path);
+  assert.doesNotMatch(sql, /\b(begin|commit|rollback)\s*;/i, "the caller owns the transaction");
+  assert.match(sql, /notify pgrst, 'reload schema';/);
+});
+
+test("legacy_rows_pending_097 leaves a TODO to wire the web gate in install-097-web-port, with no web code", () => {
+  const raw = readFileSync(pending097Path, "utf8");
+  assert.match(raw, /TODO[^\n]*install-097-web-port/);
+});
+
+test("0165 forward header says the web gate uses legacy_rows_pending_097 before 0165 is applied", () => {
+  const raw = readFileSync(forwardPath, "utf8");
+  assert.match(raw, /--[^\n]*web old-user gate[^\n]*legacy_rows_pending_097[\s\S]*?BEFORE this/);
+});
+
+test("rollback 0167 header says the sync grants are wider than the migrations and to check \\dp", () => {
+  const raw = readFileSync(rollback0167Path, "utf8");
+  assert.match(raw, /-- Sync grants:[\s\S]*?0118:44 and 0134:32[\s\S]*?\\dp/);
+});
+
+test("rollback 0165 step 3 matches each foreign key by conname AND conrelid", () => {
+  const sql = code(rollbackPath);
+  assert.match(sql, /conname = 'experiments_related_paper_fkey' and conrelid = 'experiments'::regclass/);
+  assert.match(sql, /conname = 'overleaf_linked_reports_project_id_fkey' and conrelid = 'overleaf_linked_reports'::regclass/);
+});
+
+test("rollback 0168 drops only legacy_rows_pending_097", () => {
+  const sql = code(rollbackPending097Path);
+  assert.match(sql, /drop function if exists public\.legacy_rows_pending_097\(\);/);
+  assert.doesNotMatch(sql, /\b(drop table|cascade|truncate)\b/i);
+  assert.doesNotMatch(sql, /\b(begin|commit|rollback)\s*;/i);
 });
 
 test("rollback 0167 guards each project foreign key add with a pg_constraint check (rerun-safe)", () => {
