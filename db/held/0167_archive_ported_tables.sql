@@ -110,9 +110,10 @@ begin
 end
 $$;
 
--- 2. Sync triggers on the kept tables, then the sync functions and tables.
-drop trigger if exists sync_tombstones_purge_user on auth.users;
-
+-- 2. Drop every sync trigger that calls a sync function, on any table in any schema
+--    (experiments and all remaining sync_tables entries included, not a fixed list).
+--    Then the sync tables and functions move. Step 4 checks that no trigger still calls
+--    an archived function.
 do $$
 declare
   r record;
@@ -123,12 +124,12 @@ begin
     join pg_class c on c.oid = t.tgrelid
     join pg_namespace n on n.oid = c.relnamespace
     join pg_proc p on p.oid = t.tgfoid
-    where n.nspname = 'public'
-      and p.proname in ('sync_stamp', 'sync_tombstone', 'sync_untombstone')
-      and c.relname in ('user_settings', 'overleaf_connections', 'overleaf_linked_reports',
-                        'overleaf_workshop_sessions', 'milestones', 'projects', 'project_keys')
+    where not t.tgisinternal
+      and p.proname in (
+        'sync_stamp', 'sync_tombstone', 'sync_untombstone', 'sync_tombstones_purge_user'
+      )
   loop
-    execute format('drop trigger %I on public.%I', r.trg, r.tbl);
+    execute format('drop trigger %I on %I.%I', r.trg, r.sch, r.tbl);
   end loop;
 end
 $$;
@@ -194,6 +195,17 @@ begin
      and fn.nspname = 'legacy_archive';
   if n > 0 then
     raise exception '0167 refused: % live foreign key(s) still reference the archive', n;
+  end if;
+
+  -- No trigger outside the archive may call an archived function.
+  select count(*) into n
+    from pg_trigger t
+    join pg_proc p on p.oid = t.tgfoid
+    join pg_namespace pn on pn.oid = p.pronamespace
+   where not t.tgisinternal
+     and pn.nspname = 'legacy_archive';
+  if n > 0 then
+    raise exception '0167 refused: % trigger(s) outside legacy_archive still call an archived function', n;
   end if;
 end
 $$;
