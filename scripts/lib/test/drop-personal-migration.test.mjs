@@ -656,10 +656,18 @@ test("legacy_rows_pending_097 reads only the caller's rows: uid from auth.uid(),
   assert.match(sql, /execute stmt into hit using uid;/);
 });
 
-test("legacy_rows_pending_097 is false once profiles.exported_097_at is set, and false without 0164", () => {
+test("legacy_rows_pending_097 is false once profiles.exported_097_at is set, and NULL without 0164", () => {
   const sql = code(pending097Path);
   assert.match(sql, /exported_097_at is null/);
-  assert.match(sql, /column_name = 'exported_097_at'\s*\n?\s*\)\s*then\s+return false;/, "missing 0164 column returns false");
+  assert.match(sql, /column_name = 'exported_097_at'\s*\n?\s*\)\s*then\s+return null;/, "missing 0164 column returns NULL (fail closed)");
+});
+
+test("legacy_rows_pending_097 returns NULL, never a silent skip, for a table, parent or owner column missing from both schemas", () => {
+  const sql = code(pending097Path);
+  assert.doesNotMatch(sql, /\bcontinue\b/, "a skipped table undercounts rows and would read as allow");
+  assert.match(sql, /to_regclass\(format\('%I\.%I', sch, t\)\) is null then\s+return null;/);
+  assert.match(sql, /to_regclass\(format\('%I\.%I', psch, pt\)\) is null then\s+return null;/);
+  assert.match(sql, /if col is null then\s+return null;/);
 });
 
 test("legacy_rows_pending_097 never raises: no raise statement in the body", () => {
