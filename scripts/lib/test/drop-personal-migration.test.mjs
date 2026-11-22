@@ -251,10 +251,15 @@ test("every ported table has an account delete rule in 0167", () => {
   const moveSection = raw.slice(raw.indexOf("-- 3. Move the ported tables"), raw.indexOf("-- 4. No live"));
   const moved = names(moveSection.match(/foreach t in array array\[([\s\S]*?)\]/)[1]);
   const sql = code(held0167Path);
+  // The sync tables move in their own block (step 1b), so read that list too.
+  const syncMoved = names(sql.match(/foreach t in array array\[('sync_tables'[\s\S]*?)\]/)[1]);
+  // sync_tables holds only config rows (no user data), so it has no account delete rule by design.
+  const exempt = new Set(["sync_tables"]);
   const fn = sql.slice(sql.indexOf("create or replace function public.delete_user_account_data"));
   const deleted = names(fn.match(/foreach t in array array\[([\s\S]*?)\]/)[1]);
   assert.ok(moved.length > 0, "0167 move list not found");
-  for (const t of moved) {
+  assert.ok(syncMoved.includes("sync_tombstones"), "sync_tombstones must move in 0167");
+  for (const t of [...moved, ...syncMoved.filter((t) => !exempt.has(t))]) {
     assert.ok(deleted.includes(t), `${t} moves to legacy_archive but has no delete rule in account deletion`);
   }
 });
