@@ -155,7 +155,7 @@ begin
     total := total + n;
   end loop;
 
-  -- Personal comments: owners not exported at all.
+  -- Personal comments: authors not exported, or a comment written after the export.
   select count(distinct c.author_id) into n
     from public.comments c
     left join public.profiles p on p.user_id = c.author_id
@@ -164,7 +164,7 @@ begin
            'paper', 'vault_page', 'log_entry'
          )
      and c.author_id is not null
-     and p.exported_097_at is null;
+     and (p.exported_097_at is null or c.created_at > p.exported_097_at);
   total := total + n;
 
   if total > 0 then
