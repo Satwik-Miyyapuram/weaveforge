@@ -13,6 +13,7 @@ For somebody using the app.
 - [The workspace folder](using/workspace-folder.md) — your notes as files on your own disk
 - [Storage and sync](using/sync.md) — where your work lives, and what syncs when
 - [Release notices](using/release-notices.md) — the what's-new banner after an update
+- [What changes in 1.0.0](using/release-1.0.0.md) — your work is files; the server keeps only what other people need to see
 - [Collaborative editing](using/collaborative-editing.md) — two people in one document
 - [Organisations](using/organisations.md) — labs: create or join with an invite code, roles, who sees whom
 - [Paste](using/paste.md) — what happens to what you paste in

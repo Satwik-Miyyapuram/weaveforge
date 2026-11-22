@@ -27,6 +27,19 @@ tracks at once.
 
 ### iOS
 
+## [1.0.0] - 2026-11-23
+
+Desktop (`v1.0.0`) and Android (`1.0.0`). Python SDK stays on 0.7.1; iOS stays on 0.8.0.
+Your work lives in your workspace folder, and the server keeps what other people need to see. Before you update, open WeaveForge 0.9.7 or later once, signed in, and let its upgrade finish. If it says it stopped or could not finish, stay on 0.9.7 and tell us in a [GitHub issue](https://github.com/Satwik-Miyyapuram/weaveforge/issues): nothing is moved off the server, for anyone, until every account with data there has finished the upgrade.
+
+### Desktop
+- **Changed:** Once every account with data on the server has finished the 0.9.7 upgrade, the server copies of your notes, papers, reading lists, report sections and logbook entries, and the comments on them, are moved out of reach. They are not deleted in this release.
+- **Kept:** Experiments, lab check-ins (with the copies of milestones and logbook entries they hold), comments on them, sharing, organisations and release notices stay on the server, because other people see them. Milestones and settings also stay for now.
+- **Changed:** Deleting your account also deletes the moved copies.
+
+### Android
+- **Changed:** Version 1.0.0. The Android app uses the same server, so the same changes apply: let the 0.9.7 upgrade finish first.
+
 ## [0.9.6] - 2026-11-21
 
 Desktop (`v0.9.6`). Python SDK stays on 0.7.1; Android stays on 0.8.2; iOS stays on 0.8.0.
