@@ -83,6 +83,12 @@ test("0165 guard refuses when profiles.exported_097_at is missing (0164 not appl
   assert.match(sql, /Apply 0164 first\./);
 });
 
+test("0165 guard checks that mark_exported_097() exists (0164 function)", () => {
+  const sql = code(forwardPath);
+  assert.match(sql, /to_regprocedure\('(public\.)?mark_exported_097\(\)'\)/);
+  assert.match(sql, /mark_exported_097\(\) is missing/);
+});
+
 test("0165 never uses CASCADE", () => {
   assert.doesNotMatch(code(forwardPath), /cascade/i);
 });

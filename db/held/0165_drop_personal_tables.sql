@@ -92,6 +92,10 @@ begin
     raise exception '0165 refused: profiles.exported_097_at is missing. Apply 0164 first.';
   end if;
 
+  if to_regprocedure('public.mark_exported_097()') is null then
+    raise exception '0165 refused: mark_exported_097() is missing. Apply 0164 first.';
+  end if;
+
   foreach t in array array[
     'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
     'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
