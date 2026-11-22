@@ -540,3 +540,22 @@ test("rollback 0165 documents the grants TODO and the validate-constraint follow
   assert.match(sql, /-- alter table experiments validate constraint experiments_related_paper_fkey;/);
   assert.match(sql, /-- alter table overleaf_linked_reports validate constraint overleaf_linked_reports_project_id_fkey;/);
 });
+
+test("every insert into a LIKE INCLUDING ALL archive table overrides the identity column", () => {
+  // LIKE ... INCLUDING ALL copies `id` as GENERATED ALWAYS, so an insert that
+  // carries the original id fails unless it says OVERRIDING SYSTEM VALUE.
+  const files = [forwardPath, held0167Path];
+  const sql = files.map((p) => code(p)).join("\n");
+  const likeTables = [...sql.matchAll(/create table if not exists legacy_archive\.(\w+)\s*\(like [\w.]+ including all\)/gi)]
+    .map((m) => m[1]);
+  assert.ok(likeTables.length >= 2, "expected the LIKE INCLUDING ALL archive tables");
+  const inserts = [...sql.matchAll(/insert into legacy_archive\.(\w+)\s+([\s\S]*?)\bselect\b/gi)];
+  const checked = [];
+  for (const [, table, between] of inserts) {
+    if (!likeTables.includes(table)) continue;
+    checked.push(table);
+    assert.match(between, /^\s*overriding system value\s*$/i,
+      `insert into legacy_archive.${table} must use OVERRIDING SYSTEM VALUE before select`);
+  }
+  assert.ok(checked.length >= 3, `expected 3 inserts into LIKE-copied tables, found ${checked.length}`);
+});

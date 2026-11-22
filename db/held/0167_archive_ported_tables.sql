@@ -176,6 +176,7 @@ $$;
 -- 2c. Milestone comments: copy to the archive (the table 0165 created), then remove them
 --     from the live table. Other personal comments were already moved by 0165.
 insert into legacy_archive.comments_personal
+  overriding system value
   select c.* from public.comments c
   where c.resource_type = 'milestone'
     and not exists (
