@@ -193,6 +193,21 @@ test("0167 moves exactly the ported tables and keeps the same DO-block guard", (
   );
 });
 
+test("0167 re-creates delete_user_account_data without the ported tables by name", () => {
+  const sql = code(held0167Path);
+  const at = sql.indexOf("create or replace function public.delete_user_account_data");
+  assert.ok(at > 0, "0167 must re-create delete_user_account_data");
+  const fn = sql.slice(at);
+  for (const t of [
+    "milestones", "projects", "user_settings", "project_keys",
+    "overleaf_connections", "overleaf_linked_reports", "overleaf_workshop_sessions",
+  ]) {
+    assert.doesNotMatch(fn, new RegExp(`(delete from|from)\\s+${t}\\b`), `${t} still deleted by name`);
+  }
+  assert.match(fn, /legacy_archive/);
+  assert.match(fn, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role/i);
+});
+
 test("0167 drops the live FKs into projects before projects moves", () => {
   const sql = code(held0167Path);
   for (const con of [

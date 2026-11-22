@@ -198,8 +198,47 @@ begin
 end
 $$;
 
--- 5. Account deletion no longer deletes the ported tables from public; the archive loop
---    in delete_user_account_data (0165) covers them.
+-- 5. Account deletion. The 0165 version deletes milestones, projects, user_settings and
+--    overleaf_* by name in public, which stops existing once they move. This version
+--    drops those deletes. The archive loop covers every moved table that has a user_id,
+--    owner_id or author_id column.
+create or replace function public.delete_user_account_data(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  t record;
+begin
+  if p_user_id is null then
+    raise exception 'user id required';
+  end if;
+
+  delete from comments where author_id = p_user_id;
+  delete from shares where owner_id = p_user_id or recipient_id = p_user_id;
+  delete from blob_objects where user_id = p_user_id;
+  delete from org_invite_codes where org_id in (select id from organizations where owner_id = p_user_id);
+  delete from org_memberships where user_id = p_user_id or org_id in (select id from organizations where owner_id = p_user_id);
+  delete from organizations where owner_id = p_user_id;
+
+  for t in
+    select distinct on (c.table_name) c.table_name, c.column_name
+    from information_schema.columns c
+    where c.table_schema = 'legacy_archive'
+      and c.column_name in ('user_id', 'owner_id', 'author_id')
+    order by c.table_name,
+      array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+  loop
+    execute format('delete from legacy_archive.%I where %I = $1', t.table_name, t.column_name)
+      using p_user_id;
+  end loop;
+end;
+$$;
+
+revoke all on function public.delete_user_account_data(uuid) from public, anon, authenticated;
+grant execute on function public.delete_user_account_data(uuid) to service_role;
+
 revoke all on all tables in schema legacy_archive from public, anon, authenticated;
 
 notify pgrst, 'reload schema';
