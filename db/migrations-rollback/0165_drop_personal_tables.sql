@@ -16,17 +16,25 @@
 -- all of legacy_archive, so this rollback must grant them back explicitly.
 
 -- 1. Restore the personal comments and crdt_updates rows, then drop the copies.
-insert into comments
-  overriding system value
-  select * from legacy_archive.comments_personal a
-  where not exists (select 1 from comments c where c.id = a.id);
-drop table if exists legacy_archive.comments_personal;
-
-insert into crdt_updates
-  overriding system value
-  select * from legacy_archive.crdt_updates_personal a
-  where not exists (select 1 from crdt_updates u where u.id = a.id);
-drop table if exists legacy_archive.crdt_updates_personal;
+-- Each copy is restored only while it exists, so a rerun after a partial apply does not abort.
+do $$
+begin
+  if to_regclass('legacy_archive.comments_personal') is not null then
+    insert into comments
+      overriding system value
+      select * from legacy_archive.comments_personal a
+      where not exists (select 1 from comments c where c.id = a.id);
+    drop table legacy_archive.comments_personal;
+  end if;
+  if to_regclass('legacy_archive.crdt_updates_personal') is not null then
+    insert into crdt_updates
+      overriding system value
+      select * from legacy_archive.crdt_updates_personal a
+      where not exists (select 1 from crdt_updates u where u.id = a.id);
+    drop table legacy_archive.crdt_updates_personal;
+  end if;
+end
+$$;
 
 -- 2. Move the tables back, then restore their grants (see header).
 do $$
@@ -81,10 +89,18 @@ end
 $$;
 
 -- 3. Foreign keys dropped by 0165. NOT VALID: existing rows are not re-checked.
-alter table experiments add constraint experiments_related_paper_fkey
-  foreign key (related_paper) references papers(id) on delete set null not valid;
-alter table overleaf_linked_reports add constraint overleaf_linked_reports_project_id_fkey
-  foreign key (project_id) references projects(id) on delete cascade not valid;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'experiments_related_paper_fkey') then
+    alter table experiments add constraint experiments_related_paper_fkey
+      foreign key (related_paper) references papers(id) on delete set null not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'overleaf_linked_reports_project_id_fkey') then
+    alter table overleaf_linked_reports add constraint overleaf_linked_reports_project_id_fkey
+      foreign key (project_id) references projects(id) on delete cascade not valid;
+  end if;
+end
+$$;
 
 -- Follow-up (not run here): once the rows are checked clean, validate the two FKs.
 -- alter table experiments validate constraint experiments_related_paper_fkey;
