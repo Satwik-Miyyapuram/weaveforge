@@ -259,6 +259,15 @@ test("every ported table has an account delete rule in 0167", () => {
   }
 });
 
+test("0165 header says reading_list_items and paper_tags are guarded only through their parent row", () => {
+  const raw = readFileSync(forwardPath, "utf8");
+  const header = raw.slice(0, raw.indexOf("create schema if not exists legacy_archive"));
+  assert.match(header, /reading_list_items and paper_tags have no timestamp columns/,
+    "the header must say these two tables have no timestamp to compare");
+  assert.match(header, /guarded only through (its|their) parent row/,
+    "the header must say a child-only edit is guarded through the parent row");
+});
+
 test("0167 drops every sync trigger before the sync functions move, and checks none is left", () => {
   const sql = code(held0167Path);
   const syncMove = sql.indexOf("'sync_tables', 'sync_tombstones'");

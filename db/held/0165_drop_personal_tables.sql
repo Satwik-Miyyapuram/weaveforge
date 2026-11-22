@@ -34,6 +34,12 @@
 --    triggers. Kept-live tables (milestones, projects, user_settings, ...) still carry
 --    sync triggers that write to sync_tombstones, so they cannot move yet.
 --
+-- Guard limit: reading_list_items and paper_tags have no timestamp columns, so the
+-- changed-after check means they are guarded only through their parent row
+-- (reading_lists, papers). An edit to a child row alone does not change the parent,
+-- so it is not caught. project_integrations is compared on its own updated_at, which the
+-- before-update trigger from 0128 sets.
+--
 -- Follow-up: db/held/0167_archive_ported_tables.sql moves the kept-for-1.0.x tables,
 -- project_keys and the sync tables and triggers into the archive after RELAY-PORT
 -- merges. It is held and never runs here.
