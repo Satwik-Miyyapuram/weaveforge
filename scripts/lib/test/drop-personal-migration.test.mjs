@@ -338,6 +338,14 @@ test("0165 leaves milestone comments live; 0167 moves them", () => {
   assert.match(heldGuard, /from public\.comments[\s\S]*'milestone'[\s\S]*author_id/, "0167 guard must count milestone comment authors");
 });
 
+test("0167 removes milestone comments from public before the milestones table moves", () => {
+  const held = code(held0167Path);
+  const del = held.indexOf("delete from public.comments where resource_type = 'milestone'");
+  assert.ok(del > 0, "0167 must delete milestone comments from the live table");
+  const move = held.indexOf("alter table if exists public.%I set schema legacy_archive", del);
+  assert.ok(move > del, "milestones must move after the milestone comment delete");
+});
+
 test("0165 comment guard also refuses comments written after the export", () => {
   const guardText = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
   const commentStep = guardText.slice(guardText.indexOf("from public.comments"));
