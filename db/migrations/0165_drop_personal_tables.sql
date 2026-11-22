@@ -1,93 +1,160 @@
 -- Migration: move the personal user-owned tables out of the live schema for 1.0.0.
 --
--- Personal notes, papers, projects, sync state and the features that moved to files
--- (citation alerts, overleaf links, screening, AI proposals, user settings) no longer
--- have a runtime caller on 0.9.8+. This migration does NOT drop them. It moves them
--- into the schema `legacy_archive`, which the API roles cannot reach. Nothing is lost,
--- and the rollback is db/migrations-rollback/0165_drop_personal_tables.sql. The hard
--- drop is db/held/0166_drop_legacy_archive.sql, for 1.0.x.
+-- Personal notes, papers, reading lists, vault pages and the features that moved to
+-- files (citation alerts, screening, AI proposals and audit, library pins, paper fields
+-- and annotations) no longer have a runtime caller on 0.9.8+. This migration does NOT
+-- drop them. It moves them into the schema `legacy_archive`, which the API roles cannot
+-- reach. Nothing is lost. The rollback is
+-- db/migrations-rollback/0165_drop_personal_tables.sql. The hard drop is
+-- db/held/0166_drop_legacy_archive.sql, for 1.0.x.
 --
--- Stays live (runtime callers): experiments, experiment_metric_*, lab_snapshots
--- (shared supervisor data), crdt_updates. Archiving them is a later migration, once
--- their callers are gone.
+-- PREREQUISITES. Do not apply until all of these hold:
+--  * 0164 is applied (it adds profiles.exported_097_at). The guard raises
+--    "apply 0164 first" if the column is missing.
+--  * RELAY-PORT (branch feat/098-relay-port) is merged and released. It removes the
+--    relay's use of user_settings, overleaf_*, milestones and projects.
+--  * The 0.9.7 auto-publish of plan feeds is live, and the sdk/projects route answers
+--    410, so no client still reads the archived tables.
+--  * A pg_dump is taken first. The dump is the backup for the archive too:
+--      docker exec weaveforge-postgres pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc > pre-0165.dump
 --
--- Kept in public: profiles, organizations, org_memberships, org_invite_codes,
--- shares, share_links, share_link_rate_limits, comments (personal-resource rows
--- are copied to legacy_archive.comments_personal, then removed), blob_objects,
--- crdt_updates, shared_docs, lab_snapshots, experiments, experiment_metric_*, the key
--- tables, api_tokens, sdk_inbox, release_notices, can_access, and the sharing/realtime
--- helpers.
+-- Kept live, not archived here (runtime callers or a route port still needed):
+--  * kept for 1.0.x: needs route port: user_settings, overleaf_connections,
+--    overleaf_linked_reports, overleaf_workshop_sessions, milestones, projects.
+--  * kept live (unreachable until 0167): project_keys.
+--  * kept live: experiments, experiment_metric_*, lab_snapshots (shared supervisor
+--    data), crdt_updates (for experiment and lab_snapshot), profiles, organizations,
+--    org_memberships, org_invite_codes, shares, share_links, share_link_rate_limits,
+--    blob_objects, shared_docs, api_tokens, sdk_inbox, release_notices, the key tables.
+--  * kept live: sync_tables, sync_tombstones and the sync_* functions with their
+--    triggers. Kept-live tables (milestones, projects, user_settings, ...) still carry
+--    sync triggers that write to sync_tombstones, so they cannot move yet.
 --
--- Moves use ALTER ... SET SCHEMA, so foreign keys, policies and grants travel with
--- their tables (the overleaf_linked_reports -> projects FK stays intact inside the
--- archive). No CASCADE and no DROP.
+-- Follow-up: db/held/0167_archive_ported_tables.sql moves the kept-for-1.0.x tables,
+-- project_keys and the sync tables and triggers into the archive after RELAY-PORT
+-- merges. It is held and never runs here.
+--
+-- Auth FK question: the GoTrue location of auth.users is not verified here. Nothing in
+-- this migration creates or drops an FK on auth.users. Verify on Dev before apply.
+--
+-- Shares: shares rows that point at archived resources stay live. They are on the 1.0.x
+-- cleanup list.
+--
+-- Rollback FKs: the FKs dropped here are re-added NOT VALID by the rollback, so the
+-- rollback needs no row re-check.
 --
 -- Static safety pass (grep over db/migrations/*.sql, last definition of each object):
---  * experiments.project_id -> projects and experiments.related_paper -> papers (0009):
---    FKs dropped, so a live experiment never points into the archive. Rollback re-adds
---    them NOT VALID.
---  * lab_snapshots.project_id -> projects (0108): FK dropped, same as above.
---  * project_keys.project_id -> projects (0038) and crdt_updates.project_id -> projects
---    (0042): FKs dropped, same as above.
---  * experiments sync triggers (0118 stamp, 0134 tombstone/untombstone): dropped, because
---    their functions and sync_tombstones move to the archive. Rollback recreates them.
---  * policies project_keys_owner_select/_write (0038, 0085) and key_epochs_owner_all
---    (0094) named projects: the project-scope branch is removed (no projects table
---    left). Rollback restores the old text.
+--  * experiments.related_paper -> papers (0009): FK dropped, so a live experiment never
+--    points into the archive.
+--  * overleaf_linked_reports.project_id -> projects (0075): FK dropped; projects stays
+--    live until 0167, and the FK would otherwise dangle after that move.
+--  * experiments, lab_snapshots, crdt_updates and project_keys -> projects: FKs stay,
+--    because projects stays live here.
+--  * experiments sync triggers (0118, 0134) and sync functions: untouched, see above.
 --  * resource_owner (0153) named archived tables: rewritten to keep only the experiment
 --    and lab_snapshot branches (both live). can_view_resource, can_comment_resource,
 --    can_edit_resource and the 0044 realtime policies call only resource_owner and the
---    shared_to_* helpers, which name no archived table, so they need no change.
+--    shared_to_* helpers, so they need no change.
 --  * compact_crdt_log (0132) mapped entity types to the archived tables: rewritten to
 --    refuse every type. Rollback restores 0132.
---  * delete_user_account_data (0028) named vault_pages, projects, user_settings: rewritten.
+--  * delete_user_account_data (0028) named archived tables: rewritten to delete the
+--    kept tables and every archived table with a user_id, owner_id or author_id column.
+--    Archive-to-archive FKs with NO ACTION can block that delete: Dev test item.
 --  * Views: experiment_metrics (0115) reads only live metric tables: unchanged.
 --  * shares and library_pins resource_type check constraints name no table: unchanged.
 --
--- Pre-check, run by hand against production BEFORE applying (commented on purpose;
--- not part of the migration). The first query must return 0. The second must return
--- the five foreign keys this migration drops (5 rows):
---
---   select count(*) from (
---     select user_id from projects
---     union select user_id from papers
---     union select user_id from log_entries
---     union select user_id from reading_lists
---     union select user_id from milestones
---     union select user_id from report_sections
---     union select user_id from vault_pages
---     union select user_id from user_settings
---     union select user_id from tags
---   ) owners
---   where not exists (
---     select 1 from profiles p
---     where p.user_id = owners.user_id and p.exported_097_at is not null
---   );
---
---   select conname from pg_constraint
---   where conname in ('experiments_project_id_fkey', 'experiments_related_paper_fkey',
---                     'project_keys_project_id_fkey', 'crdt_updates_project_id_fkey',
---                     'lab_snapshots_project_id_fkey');
---
--- The profiles.exported_097_at column is added by 0164 (another lane).
---
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then
 -- `notify pgrst, 'reload schema';`.
---
--- Before running on production: take a pg_dump first, e.g.
---   docker exec weaveforge-postgres pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc > pre-0165.dump
--- The dump is the backup for the archive too.
+
+-- 0. Guard. First statement on purpose: nothing moves unless every owner is exported.
+--    Counts owners of archived rows with no export marker, or whose rows changed after
+--    the export marker. Raises (and the transaction rolls back) if the count is above 0.
+do $$
+declare
+  t text;
+  col text;
+  ts text;
+  n bigint;
+  total bigint := 0;
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles'
+      and column_name = 'exported_097_at'
+  ) then
+    raise exception '0165 refused: profiles.exported_097_at is missing. Apply 0164 first.';
+  end if;
+
+  foreach t in array array[
+    'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
+    'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
+    'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
+    'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
+    'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
+  ]
+  loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+
+    select c.column_name into col
+      from information_schema.columns c
+     where c.table_schema = 'public' and c.table_name = t
+       and c.column_name in ('user_id', 'owner_id', 'author_id')
+     order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+     limit 1;
+    if col is null then
+      continue;
+    end if;
+
+    select 'greatest(' || string_agg(quote_ident(c.column_name), ', ') || ')' into ts
+      from information_schema.columns c
+     where c.table_schema = 'public' and c.table_name = t
+       and c.column_name in ('created_at', 'updated_at');
+    if ts is null then
+      ts := 'null::timestamptz';
+    end if;
+
+    execute format(
+      'select count(distinct x.uid) from (
+         select %1$I as uid, %2$s as changed from public.%3$I where %1$I is not null
+       ) x
+       left join public.profiles p on p.user_id = x.uid
+       where p.exported_097_at is null or x.changed > p.exported_097_at',
+      col, ts, t
+    ) into n;
+    total := total + n;
+  end loop;
+
+  -- Personal comments: owners not exported at all.
+  select count(distinct c.author_id) into n
+    from public.comments c
+    left join public.profiles p on p.user_id = c.author_id
+   where c.resource_type in (
+           'milestone', 'report_section', 'reading_list',
+           'paper', 'vault_page', 'log_entry'
+         )
+     and c.author_id is not null
+     and p.exported_097_at is null;
+  total := total + n;
+
+  if total > 0 then
+    raise exception '0165 refused: % owner(s) have personal rows that are not exported, or changed since the 0.9.7 export. Export them first.', total;
+  end if;
+end
+$$;
 
 create schema if not exists legacy_archive;
 revoke all on schema legacy_archive from public, anon, authenticated;
 
--- 1. Comments on personal resources: copy them to the archive, then remove them
---    from the live table. Experiment and lab_snapshot comments stay.
-create table if not exists legacy_archive.comments_personal as
-  select * from comments where false;
+-- 1. Comments on personal resources: copy them to the archive, then remove them from
+--    the live table. Experiment and lab_snapshot comments stay. LIKE ... INCLUDING ALL
+--    keeps the primary key and indexes.
+create table if not exists legacy_archive.comments_personal
+  (like public.comments including all);
 
 insert into legacy_archive.comments_personal
-  select c.* from comments c
+  select c.* from public.comments c
   where c.resource_type in (
     'milestone', 'report_section', 'reading_list',
     'paper', 'vault_page', 'log_entry'
@@ -96,76 +163,53 @@ insert into legacy_archive.comments_personal
     select 1 from legacy_archive.comments_personal a where a.id = c.id
   );
 
-delete from comments
+delete from public.comments
 where resource_type in (
   'milestone', 'report_section', 'reading_list',
   'paper', 'vault_page', 'log_entry'
 );
 
--- 2. Trigger on auth.users that purged sync tombstones (0159). Account deletion
---    would fail if it kept running after the table moved, so the trigger goes now.
---    The function moves with the archive; the rollback recreates the trigger.
-drop trigger if exists sync_tombstones_purge_user on auth.users;
+-- 1b. crdt_updates rows for the archived entity types: copy, then remove.
+create table if not exists legacy_archive.crdt_updates_personal
+  (like public.crdt_updates including all);
 
--- 3. Experiments carried the sync triggers (0118, 0134). Their functions move to the
---    archive, so the triggers go first. Rollback recreates them.
-drop trigger if exists experiments_sync_stamp on public.experiments;
-drop trigger if exists experiments_sync_tombstone on public.experiments;
-drop trigger if exists experiments_sync_untombstone on public.experiments;
-
--- 4. Foreign keys from live tables into projects and papers. Dropped so that live rows
---    do not reference archived rows. Rollback re-adds them NOT VALID.
-alter table experiments drop constraint if exists experiments_project_id_fkey;
-alter table experiments drop constraint if exists experiments_related_paper_fkey;
-alter table project_keys drop constraint if exists project_keys_project_id_fkey;
-alter table crdt_updates drop constraint if exists crdt_updates_project_id_fkey;
-alter table lab_snapshots drop constraint if exists lab_snapshots_project_id_fkey;
-
--- 5. Policies that named projects. The project-scope branch is removed; the user and
---    resource branches are unchanged.
-alter policy "project_keys_owner_select" on public.project_keys using (false);
-alter policy "project_keys_owner_write" on public.project_keys with check (false);
-
-drop policy if exists "key_epochs_owner_all" on public.key_epochs;
-create policy "key_epochs_owner_all" on public.key_epochs
-  for all
-  using (
-    (scope = 'user' and scope_id = (select auth.uid()))
-    or (scope = 'resource' and resource_owner(
-      split_part(reason, ':', 1),
-      scope_id
-    ) = (select auth.uid()))
-  )
-  with check (
-    (scope = 'user' and scope_id = (select auth.uid()))
-    or (scope = 'resource' and resource_owner(
-      split_part(reason, ':', 1),
-      scope_id
-    ) = (select auth.uid()))
+insert into legacy_archive.crdt_updates_personal
+  select u.* from public.crdt_updates u
+  where u.resource_type in ('vault_page', 'report_section', 'log_entry')
+  and not exists (
+    select 1 from legacy_archive.crdt_updates_personal a where a.id = u.id
   );
 
--- 6. Sync functions that serve only the archived tables. ALTER FUNCTION SET SCHEMA takes
---    them off the RPC surface; the rollback moves them back.
+delete from public.crdt_updates
+where resource_type in ('vault_page', 'report_section', 'log_entry');
+
+-- 2. Foreign keys from live tables into archived tables. Each must exist, or the
+--    migration refuses.
 do $$
 declare
-  r record;
+  c record;
 begin
-  for r in
-    select p.oid::regprocedure as sig
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
-      and p.proname in (
-        'sync_stamp', 'sync_prepare', 'sync_changes', 'sync_tombstone',
-        'sync_untombstone', 'sync_tombstones_purge_user'
-      )
+  for c in
+    select * from (values
+      ('experiments', 'experiments_related_paper_fkey'),
+      ('overleaf_linked_reports', 'overleaf_linked_reports_project_id_fkey')
+    ) as v(tbl, con)
   loop
-    execute 'alter function ' || r.sig || ' set schema legacy_archive';
+    if not exists (
+      select 1 from pg_constraint k
+      join pg_class r on r.oid = k.conrelid
+      join pg_namespace n on n.oid = r.relnamespace
+      where n.nspname = 'public' and r.relname = c.tbl
+        and k.conname = c.con and k.contype = 'f'
+    ) then
+      raise exception '0165 refused: foreign key %.% is missing', c.tbl, c.con;
+    end if;
+    execute format('alter table public.%I drop constraint %I', c.tbl, c.con);
   end loop;
 end
 $$;
 
--- 7. resource_owner (0153) named the archived tables. Only the experiment and
+-- 3. resource_owner (0153) named the archived tables. Only the experiment and
 --    lab_snapshot branches stay: both tables are live. Other resource types have no
 --    owner to resolve, so can_view_resource and can_comment_resource fall through to
 --    the shares.
@@ -178,7 +222,7 @@ as $$
   end
 $$;
 
--- 8. compact_crdt_log (0132) mapped the entity types to the archived tables. None of
+-- 4. compact_crdt_log (0132) mapped the entity types to the archived tables. None of
 --    its types has a live table, so every call refuses. The rollback restores 0132.
 create or replace function public.compact_crdt_log(
   p_resource_type text,
@@ -196,7 +240,8 @@ begin
 end;
 $$;
 
--- 9. Move the personal tables. Order does not matter for SET SCHEMA.
+-- 5. Move the personal tables. Order does not matter for SET SCHEMA. The kept-live
+--    tables and the sync tables are not in this list (see the header).
 do $$
 declare
   t text;
@@ -205,10 +250,8 @@ begin
     'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
     'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
     'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
-    'library_pins', 'overleaf_workshop_sessions', 'overleaf_linked_reports',
-    'overleaf_connections', 'ai_audit_records', 'ai_proposals', 'project_integrations',
-    'user_settings', 'vault_pages', 'log_entries', 'report_sections', 'milestones',
-    'tags', 'reading_lists', 'papers', 'projects', 'sync_tombstones', 'sync_tables'
+    'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
+    'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
   ]
   loop
     execute format('alter table if exists public.%I set schema legacy_archive', t);
@@ -216,14 +259,37 @@ begin
 end
 $$;
 
--- 10. Account deletion touches only the kept tables. The 0028 version also deleted
---    vault_pages, projects and user_settings, which are archived now.
+-- 5b. No live table may still reference an archived table. Raises on any such foreign
+--     key, so an unknown dependency aborts the transaction instead of dangling.
+do $$
+declare
+  n integer;
+begin
+  select count(*) into n
+    from pg_constraint k
+    join pg_class r  on r.oid = k.conrelid
+    join pg_namespace rn on rn.oid = r.relnamespace
+    join pg_class f  on f.oid = k.confrelid
+    join pg_namespace fn on fn.oid = f.relnamespace
+   where k.contype = 'f'
+     and rn.nspname = 'public'
+     and fn.nspname = 'legacy_archive';
+  if n > 0 then
+    raise exception '0165 refused: % live foreign key(s) still reference the archive', n;
+  end if;
+end
+$$;
+
+-- 6. Account deletion. Deletes the kept tables by name, then every archived table that
+--    has a user_id, owner_id or author_id column, so archived personal rows go too.
 create or replace function public.delete_user_account_data(p_user_id uuid)
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  t record;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -235,11 +301,31 @@ begin
   delete from org_invite_codes where org_id in (select id from organizations where owner_id = p_user_id);
   delete from org_memberships where user_id = p_user_id or org_id in (select id from organizations where owner_id = p_user_id);
   delete from organizations where owner_id = p_user_id;
+  delete from milestones where user_id = p_user_id;
+  delete from overleaf_linked_reports where user_id = p_user_id;
+  delete from overleaf_workshop_sessions where user_id = p_user_id;
+  delete from overleaf_connections where user_id = p_user_id;
+  delete from projects where user_id = p_user_id;
+  delete from user_settings where user_id = p_user_id;
+
+  for t in
+    select distinct on (c.table_name) c.table_name, c.column_name
+    from information_schema.columns c
+    where c.table_schema = 'legacy_archive'
+      and c.column_name in ('user_id', 'owner_id', 'author_id')
+    order by c.table_name,
+      array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+  loop
+    execute format('delete from legacy_archive.%I where %I = $1', t.table_name, t.column_name)
+      using p_user_id;
+  end loop;
 end;
 $$;
 
--- 11. Nothing in the archive is reachable through the API roles.
+revoke all on function public.delete_user_account_data(uuid) from public, anon, authenticated;
+grant execute on function public.delete_user_account_data(uuid) to service_role;
+
+-- 7. Nothing in the archive is reachable through the API roles.
 revoke all on all tables in schema legacy_archive from public, anon, authenticated;
-revoke all on all functions in schema legacy_archive from public, anon, authenticated;
 
 notify pgrst, 'reload schema';
