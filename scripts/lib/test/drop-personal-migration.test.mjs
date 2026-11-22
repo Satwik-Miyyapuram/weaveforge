@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const root =
   process.env.DROP_MIG_ROOT ??
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const forwardPath = join(root, "db/migrations/0165_drop_personal_tables.sql");
+const forwardPath = join(root, "db/held/0165_drop_personal_tables.sql");
 const rollbackPath = join(root, "db/migrations-rollback/0165_drop_personal_tables.sql");
 const held0166Path = join(root, "db/held/0166_drop_legacy_archive.sql");
 const held0167Path = join(root, "db/held/0167_archive_ported_tables.sql");

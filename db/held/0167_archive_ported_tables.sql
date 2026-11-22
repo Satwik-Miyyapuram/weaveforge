@@ -1,6 +1,6 @@
 -- HELD. Do not apply, do not run against any database until every item below holds.
 --
--- Follow-up to db/migrations/0165_drop_personal_tables.sql. Moves the tables that
+-- Follow-up to db/held/0165_drop_personal_tables.sql. Moves the tables that
 -- 0165 kept live because the relay and the web app still used them, and that RELAY-PORT
 -- (branch feat/098-relay-port) removes:
 --   user_settings, overleaf_connections, overleaf_linked_reports,
