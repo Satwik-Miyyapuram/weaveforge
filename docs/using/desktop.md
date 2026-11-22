@@ -208,8 +208,8 @@ Each computer keeps its own report, a file named `report-<device>.json` in the
 `.weaveforge/migration-0.9.7` folder inside your workspace folder.
 
 If the move does not finish, the screen says so, your old data is untouched,
-and it shows the path of the report. You can copy that path, then choose
-**Retry**, or **Keep using old data** to stay on the database for now.
+and it shows **Report:** with the path of the report. Choose **Copy report path**
+to copy it, then choose **Retry**, or **Keep using old data** to stay on the database for now.
 
 Your passwords and tokens (for example the Zotero key and the Overleaf token)
 move into your system keychain, not into the folder. If this machine has no
