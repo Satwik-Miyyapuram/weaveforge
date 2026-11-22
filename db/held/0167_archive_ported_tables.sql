@@ -285,6 +285,10 @@ begin
     'sync_tombstones'
   ]
   loop
+    -- Skip a table the 0167 move did not archive (absent on some databases, e.g. dev).
+    if to_regclass('legacy_archive.' || t) is null then
+      continue;
+    end if;
     stmt := case t
       when 'screening_decisions' then
         'delete from legacy_archive.screening_decisions where reviewer_id = $1'

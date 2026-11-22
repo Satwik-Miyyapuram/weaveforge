@@ -559,3 +559,13 @@ test("every insert into a LIKE INCLUDING ALL archive table overrides the identit
   }
   assert.ok(checked.length >= 3, `expected 3 inserts into LIKE-copied tables, found ${checked.length}`);
 });
+
+test("0167 account deletion skips ported tables that do not exist on this database", () => {
+  // The 0167 move skips a missing table, so the delete loop must skip it too.
+  // Dev has no project_keys; without this guard every account deletion fails.
+  const sql = code(held0167Path);
+  const fn = sql.slice(sql.indexOf("create or replace function public.delete_user_account_data"));
+  const loop = fn.slice(fn.indexOf("foreach t in array"));
+  assert.match(loop, /to_regclass\('legacy_archive\.'\s*\|\|\s*t\) is null\s+then\s+continue;/,
+    "the 0167 delete loop must skip a table missing from legacy_archive");
+});
