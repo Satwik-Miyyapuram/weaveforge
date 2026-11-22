@@ -30,6 +30,14 @@ pub(crate) fn device_id(app: &tauri::AppHandle) -> Result<String, ShellError> {
     crate::device_id::get_or_create(&data).map_err(|e| ShellError::from(e.to_string()))
 }
 
+/// Reads the migration state for `folder` from the app data dir `data`. Never writes: a missing
+/// device id is not created. With no id, the device is empty, which no run or removal entry
+/// matches, so the status reads as this device having no run.
+pub fn read_status(data: &std::path::Path, folder: &std::path::Path) -> MigrationStatus {
+    let device = crate::device_id::get_existing(data).unwrap_or_default();
+    migration_status(folder, &crate::native_root(data), &device)
+}
+
 /// Reads the migration state for `folder`. Never writes.
 #[tauri::command]
 #[specta::specta]
@@ -37,9 +45,11 @@ pub async fn migrate_097_status(
     app: tauri::AppHandle,
     folder: String,
 ) -> Result<MigrationStatus, ShellError> {
-    let root = pg_root(&app)?;
-    let device = device_id(&app)?;
-    Ok(migration_status(&PathBuf::from(folder), &root, &device))
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| ShellError::from(e.to_string()))?;
+    Ok(read_status(&data, &PathBuf::from(folder)))
 }
 
 /// Row counts for every personal table, plus the CRDT tail past each snapshot.

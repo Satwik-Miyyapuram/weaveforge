@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use weaveforge_shell_lib::migrate_097::cmd::read_status;
 use weaveforge_shell_lib::migrate_097::remove::{
     backup_name, old_db_removed, record_exported_to, record_verified_export, remove_old_data,
     removal_refusal, resume_on_launch, start_refusal,
@@ -1479,4 +1480,17 @@ fn a_reused_pid_of_a_non_postgres_program_does_not_block_removal_on_windows() {
     let mut stop = || Ok(());
     f.run(&mut stop).expect("a non-postgres PID must not block the removal");
     assert!(!f.pg_root.exists(), "cluster dir must be deleted");
+}
+#[test]
+fn status_on_an_empty_app_dir_creates_no_device_id_file() {
+    let base = std::env::temp_dir().join(format!("wf-m097-status-noid-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let data = base.join("app-data");
+    let folder = base.join("folder");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    let value = serde_json::to_value(read_status(&data, &folder)).unwrap();
+    assert_eq!(value["state"], "none");
+    assert!(!data.join("device-id").exists(), "status must not create a device id");
+    let _ = fs::remove_dir_all(&base);
 }
