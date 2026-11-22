@@ -249,6 +249,15 @@ test("0167 drops every sync trigger before the sync functions move, and checks n
     assert.match(trig, new RegExp(`'${fn}'`), `${fn} must be matched by the trigger drop`);
   }
   assert.match(sql, /raise exception '0167 refused: % trigger\(s\) outside legacy_archive still call/);
+  // Any table in any schema: no schema filter and no exclusion list, so experiments is covered.
+  assert.doesNotMatch(trig, /nspname\s*=\s*'public'/, "trigger drop must not be limited to public");
+  assert.doesNotMatch(trig, /\bnot in\b/i, "trigger drop must not exclude any table by name");
+  // The post-move check counts every trigger, on any table, whose function lives in legacy_archive.
+  assert.match(
+    sql,
+    /join pg_proc p on p\.oid = t\.tgfoid\s+join pg_namespace pn on pn\.oid = p\.pronamespace\s+where not t\.tgisinternal\s+and pn\.nspname = 'legacy_archive'/,
+    "step 4 must count triggers on any table that call a legacy_archive function",
+  );
 });
 
 test("0167 drops the live FKs into projects before projects moves", () => {
