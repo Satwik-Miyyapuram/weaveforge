@@ -244,7 +244,6 @@ declare
   t text;
   stmt text;
   col text;
-  r record;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -303,17 +302,20 @@ begin
     execute stmt using p_user_id;
   end loop;
 
-  -- 2. Ported archived tables with their own owner column (projects, milestones, ...).
-  for r in
-    select distinct on (c.table_name) c.table_name, c.column_name
-    from information_schema.columns c
-    where c.table_schema = 'legacy_archive'
-      and c.column_name in ('user_id', 'owner_id', 'author_id')
-    order by c.table_name,
-      array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+  -- 2. Ported tables, children first. FK edges from db/migrations: overleaf_linked_reports
+  --    -> projects and -> overleaf_connections, milestones -> projects, project_keys -> projects.
+  --    project_keys has no owner column, so it is reached through its project.
+  foreach t in array array[
+    'overleaf_linked_reports', 'overleaf_workshop_sessions', 'overleaf_connections',
+    'milestones', 'project_keys', 'projects', 'user_settings', 'sync_tombstones'
+  ]
   loop
-    execute format('delete from legacy_archive.%I where %I = $1', r.table_name, r.column_name)
-      using p_user_id;
+    if t = 'project_keys' then
+      execute 'delete from legacy_archive.project_keys x using legacy_archive.projects p where x.project_id = p.id and p.user_id = $1'
+        using p_user_id;
+    else
+      execute format('delete from legacy_archive.%I where user_id = $1', t) using p_user_id;
+    end if;
   end loop;
 end;
 $$;
