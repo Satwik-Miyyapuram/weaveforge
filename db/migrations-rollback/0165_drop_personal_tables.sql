@@ -9,11 +9,11 @@
 -- functions as they were before 0165, with their grants. Run only before
 -- db/held/0166 has run: once the archive is dropped, this rollback has nothing to move.
 --
--- Grants: the archived tables get select, insert, update, delete for authenticated only.
--- anon gets no CRUD. RLS still decides every row.
--- TODO (before this rollback runs on any database): replay the exact pre-0165 grants
--- from a Dev `\dp` dump of each archived table. The authenticated grants below are the
--- default only and may differ from what was there before 0165.
+-- Grants (captured from dev `aclexplode(relacl)` for all 21 tables, read-only, before
+-- 0165): authenticated = select, insert, update, delete; service_role = all (arwdDxt);
+-- owner = the table owner, implicit. No column-level or sequence ACLs exist on these
+-- tables. anon gets no CRUD. RLS still decides every row. 0165 revokes authenticated on
+-- all of legacy_archive, so this rollback must grant them back explicitly.
 
 -- 1. Restore the personal comments and crdt_updates rows, then drop the copies.
 insert into comments
@@ -28,7 +28,7 @@ insert into crdt_updates
   where not exists (select 1 from crdt_updates u where u.id = a.id);
 drop table if exists legacy_archive.crdt_updates_personal;
 
--- 2. Move the tables back, then restore their grants (authenticated only).
+-- 2. Move the tables back, then restore their grants (see header).
 do $$
 declare
   t text;
@@ -43,6 +43,7 @@ begin
   loop
     execute format('alter table if exists legacy_archive.%I set schema public', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
   end loop;
 end
 $$;
