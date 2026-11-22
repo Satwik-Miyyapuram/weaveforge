@@ -208,6 +208,18 @@ test("0167 re-creates delete_user_account_data without the ported tables by name
   assert.match(fn, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role/i);
 });
 
+test("0167 drops every sync trigger before the sync functions move, and checks none is left", () => {
+  const sql = code(held0167Path);
+  const syncMove = sql.indexOf("'sync_tables', 'sync_tombstones'");
+  const trig = sql.slice(sql.indexOf("pg_trigger"), syncMove);
+  assert.ok(sql.indexOf("pg_trigger") > 0 && syncMove > 0, "0167 must drop triggers, then move sync tables");
+  assert.doesNotMatch(trig, /relname in \(/, "trigger drop must not be limited to a fixed table list");
+  for (const fn of ["sync_stamp", "sync_tombstone", "sync_untombstone", "sync_tombstones_purge_user"]) {
+    assert.match(trig, new RegExp(`'${fn}'`), `${fn} must be matched by the trigger drop`);
+  }
+  assert.match(sql, /raise exception '0167 refused: % trigger\(s\) outside legacy_archive still call/);
+});
+
 test("0167 drops the live FKs into projects before projects moves", () => {
   const sql = code(held0167Path);
   for (const con of [
