@@ -39,6 +39,38 @@ begin
 end
 $$;
 
+-- 2b. Re-create the sync triggers 0165 dropped. Same definitions as 0118 (stamp),
+--     0134 (tombstone) and 0158 (untombstone). Only tables listed in sync_tables had them.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select s.table_name as t from sync_tables s
+     where s.table_name in (
+       'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
+       'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
+       'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
+       'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
+       'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
+     )
+  loop
+    execute format('drop trigger if exists %I on public.%I', r.t || '_sync_stamp', r.t);
+    execute format(
+      'create trigger %I before insert or update on public.%I for each row execute function sync_stamp()',
+      r.t || '_sync_stamp', r.t);
+    execute format('drop trigger if exists %I on public.%I', r.t || '_sync_tombstone', r.t);
+    execute format(
+      'create trigger %I after delete on public.%I for each row execute function sync_tombstone()',
+      r.t || '_sync_tombstone', r.t);
+    execute format('drop trigger if exists %I on public.%I', r.t || '_sync_untombstone', r.t);
+    execute format(
+      'create trigger %I before insert on public.%I for each row execute function sync_untombstone()',
+      r.t || '_sync_untombstone', r.t);
+  end loop;
+end
+$$;
+
 -- 3. Foreign keys dropped by 0165. NOT VALID: existing rows are not re-checked.
 alter table experiments add constraint experiments_related_paper_fkey
   foreign key (related_paper) references papers(id) on delete set null not valid;
