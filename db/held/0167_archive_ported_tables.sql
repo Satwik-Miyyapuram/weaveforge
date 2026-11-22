@@ -241,7 +241,10 @@ security definer
 set search_path = public
 as $$
 declare
-  t record;
+  t text;
+  stmt text;
+  col text;
+  r record;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -254,7 +257,54 @@ begin
   delete from org_memberships where user_id = p_user_id or org_id in (select id from organizations where owner_id = p_user_id);
   delete from organizations where owner_id = p_user_id;
 
-  for t in
+  -- 1. Archived rows, children first (FK order). Owner-less tables are reached through
+  --    their parent row, as in 0165. Then the generic pass covers the ported tables.
+  delete from legacy_archive.comments_personal where author_id = p_user_id;
+  delete from legacy_archive.crdt_updates_personal u
+   where (u.resource_type = 'vault_page' and u.resource_id in (
+            select v.id from legacy_archive.vault_pages v where v.user_id = p_user_id))
+      or (u.resource_type = 'report_section' and u.resource_id in (
+            select r.id from legacy_archive.report_sections r where r.user_id = p_user_id))
+      or (u.resource_type = 'log_entry' and u.resource_id in (
+            select l.id from legacy_archive.log_entries l where l.user_id = p_user_id));
+
+  foreach t in array array[
+    'screening_decisions', 'reading_list_items', 'annotation_pins',
+    'annotation_quotation_types', 'paper_locus_anchors', 'paper_field_values',
+    'paper_tags', 'paper_relations', 'reader_annotations', 'citation_alert_tracks',
+    'ai_audit_records', 'project_integrations', 'library_pins', 'log_entries',
+    'vault_pages', 'report_sections', 'paper_field_defs', 'tags', 'ai_proposals',
+    'reading_lists', 'papers'
+  ]
+  loop
+    stmt := case t
+      when 'screening_decisions' then
+        'delete from legacy_archive.screening_decisions where reviewer_id = $1'
+      when 'reading_list_items' then
+        'delete from legacy_archive.reading_list_items x using legacy_archive.reading_lists p where x.list_id = p.id and p.user_id = $1'
+      when 'paper_tags' then
+        'delete from legacy_archive.paper_tags x using legacy_archive.papers p where x.paper_id = p.id and p.user_id = $1'
+      when 'project_integrations' then
+        'delete from legacy_archive.project_integrations x using legacy_archive.projects p where x.project_id = p.id and p.user_id = $1'
+      else null
+    end;
+    if stmt is null then
+      select c.column_name into col
+        from information_schema.columns c
+       where c.table_schema = 'legacy_archive' and c.table_name = t
+         and c.column_name in ('user_id', 'owner_id', 'author_id')
+       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+       limit 1;
+      if col is null then
+        raise exception 'legacy_archive.% has no owner column and no parent join in delete_user_account_data', t;
+      end if;
+      stmt := format('delete from legacy_archive.%I where %I = $1', t, col);
+    end if;
+    execute stmt using p_user_id;
+  end loop;
+
+  -- 2. Ported archived tables with their own owner column (projects, milestones, ...).
+  for r in
     select distinct on (c.table_name) c.table_name, c.column_name
     from information_schema.columns c
     where c.table_schema = 'legacy_archive'
@@ -262,7 +312,7 @@ begin
     order by c.table_name,
       array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
   loop
-    execute format('delete from legacy_archive.%I where %I = $1', t.table_name, t.column_name)
+    execute format('delete from legacy_archive.%I where %I = $1', r.table_name, r.column_name)
       using p_user_id;
   end loop;
 end;

@@ -374,6 +374,22 @@ test("rollback 0165 re-creates sync triggers on the same 21 tables the forward d
   }
 });
 
+test("0167 account deletion keeps children-first order and reaches owner-less archived rows", () => {
+  const sql = code(held0167Path);
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  assert.match(fn, /delete from legacy_archive\.paper_tags x using legacy_archive\.papers p/);
+  assert.match(fn, /delete from legacy_archive\.reading_list_items x using legacy_archive\.reading_lists p/);
+  assert.match(fn, /delete from legacy_archive\.project_integrations x using legacy_archive\.projects p/);
+  const m = fn.match(/foreach t in array array\[([\s\S]*?)\]/);
+  assert.ok(m, "0167 delete must loop children-first over the archived tables");
+  const order = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  for (const t of ARCHIVED) assert.ok(order.includes(t), `${t} missing from the 0167 delete order`);
+  for (const [child, parent] of fkEdges(ARCHIVED)) {
+    if (child === parent) continue;
+    assert.ok(order.indexOf(child) < order.indexOf(parent), `${child} must be deleted before ${parent}`);
+  }
+});
+
 test("rollback 0165 header says to roll back 0167 first", () => {
   const header = readFileSync(rollbackPath, "utf8").split("\n").slice(0, 12).join("\n");
   assert.match(header, /0167/);
