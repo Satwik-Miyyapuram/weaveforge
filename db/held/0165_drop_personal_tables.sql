@@ -15,12 +15,20 @@
 -- PREREQUISITES. Do not apply until all of these hold:
 --  * 0164 is applied (it adds profiles.exported_097_at). The guard raises
 --    "apply 0164 first" if the column is missing.
+--  * 0168 is applied (legacy_rows_pending_097()). The guard runs that probe as each
+--    owner of a live personal row and refuses unless every answer is false (NULL refuses).
 --  * RELAY-PORT (branch feat/098-relay-port) is merged and released. It removes the
 --    relay's use of user_settings, overleaf_*, milestones and projects.
 --  * The 0.9.7 auto-publish of plan feeds is live, and the sdk/projects route answers
 --    410, so no client still reads the archived tables.
 --  * A pg_dump is taken first. The dump is the backup for the archive too:
 --      docker exec weaveforge-postgres pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc > pre-0165.dump
+--
+-- Reruns: safe. The file must run as one transaction (psql -1; the guard refuses
+-- otherwise), so it applies fully or not at all. A rerun after a full apply skips the
+-- tables already in legacy_archive, copies still-live comments and CRDT rows again
+-- (fresh), and does not require the dropped FKs. A rerun after 0167, even a partial
+-- one, refuses: roll back 0167 first.
 --
 -- Kept live, not archived here (runtime callers or a route port still needed):
 --  * kept for 1.0.x: needs route port: user_settings, overleaf_connections,
@@ -35,10 +43,18 @@
 --    sync triggers that write to sync_tombstones, so they cannot move yet.
 --
 -- Guard limit: reading_list_items and paper_tags have no timestamp columns, so the
--- changed-after check means they are guarded only through their parent row
--- (reading_lists, papers). An edit to a child row alone does not change the parent,
--- so it is not caught. project_integrations is compared on its own updated_at, which the
--- before-update trigger from 0128 sets.
+-- changed-after check sees them only through their parent row (papers for paper_tags;
+-- the list and the listed paper for reading_list_items). Adding a tag to an old paper,
+-- or an old paper to an old list, after the export is NOT caught. Such a row is still
+-- archived, not lost: it stays in legacy_archive until 0166. project_integrations is
+-- compared on its own updated_at, which the before-update trigger from 0128 sets.
+-- Tables with created_at but no updated_at, and comments (created_at, resolved_at), show
+-- inserts but not later edits, so an edit after the export to such a row is NOT caught
+-- either. It is archived as it is now, not lost. CRDT edits on archived documents are
+-- checked by their own created_at against the document owner's export. CRDT rows whose
+-- document no longer exists belong to no one who could export them; they are archived
+-- with the rest, not checked.
+-- Rows with no owner, and personal comments with no author, refuse the migration.
 --
 -- Follow-up: db/held/0167_archive_ported_tables.sql moves the kept-for-1.0.x tables,
 -- project_keys and the sync tables and triggers into the archive after RELAY-PORT
@@ -90,19 +106,92 @@
 -- that RPC when the tables are archived.
 
 -- 0. Guard. First statement on purpose: nothing moves unless every owner is exported.
---    Counts owners of archived rows with no export marker, or whose rows changed after
---    the export marker. Raises (and the transaction rolls back) if the count is above 0.
+--    Counts failed checks: owners of archived rows with no export marker, or whose rows
+--    changed after the export marker, plus owners the 0168 probe reports as pending.
+--    Raises (and the transaction rolls back) if the count is above 0.
+--    It first locks the 21 tables, comments and crdt_updates until commit, so no row can
+--    be written between the guard and the move. That needs one transaction (psql -1):
+--    the guard refuses when it runs as its own transaction.
 do $$
 declare
+  tables text[] := array[
+    'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
+    'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
+    'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
+    'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
+    'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
+  ];
+  -- Tables 0167 moves. Any of them in legacy_archive means 0167 ran, fully or in part.
+  ported text[] := array[
+    'user_settings', 'overleaf_connections', 'overleaf_linked_reports',
+    'overleaf_workshop_sessions', 'milestones', 'projects', 'project_keys',
+    'sync_tables', 'sync_tombstones'
+  ];
+  -- CRDT resource type : the archived table holding that document and its owner.
+  crdt_docs text[] := array['vault_page:vault_pages', 'report_section:report_sections', 'log_entry:log_entries'];
   t text;
-  col text;
+  cols text[];
   ts text;
   src text;
+  nullsql text;
   n bigint;
   total bigint := 0;
   -- Empty on purpose. Add a name only after checking it is absent in production.
   known_absent text[] := array[]::text[];
+  found uuid[];
+  owners uuid[] := array[]::uuid[];
+  u uuid;
+  prev_sub text;
+  oids oid[];
+  deps text;
 begin
+  -- psql -1 sends BEGIN first, so a statement inside it starts after its transaction.
+  if transaction_timestamp() = statement_timestamp() then
+    raise exception '0165 refused: run it inside one transaction (psql -1), so the guard''s locks hold until the move.';
+  end if;
+
+  -- A rerun after 0167 would put back the 0165 account-deletion body, which no longer
+  -- reaches the tables 0167 moved. Roll back 0167 first.
+  foreach t in array ported
+  loop
+    if to_regclass('legacy_archive.' || t) is not null then
+      raise exception '0165 refused: 0167 is applied (legacy_archive.% exists). Roll back 0167 before rerunning 0165.', t;
+    end if;
+  end loop;
+
+  -- Hold every source table until commit: no write can slip in after the checks below.
+  foreach t in array tables
+  loop
+    if to_regclass('public.' || t) is not null then
+      execute format('lock table public.%I in access exclusive mode', t);
+    end if;
+  end loop;
+  lock table public.comments, public.crdt_updates in exclusive mode;
+
+  -- A live view or a policy on a live table that reads an archived table would keep
+  -- reading it by OID after the move, as its owner, past the revoke on legacy_archive.
+  select coalesce(array_agg(to_regclass('public.' || x)::oid), array[]::oid[]) into oids
+    from unnest(tables) x
+   where to_regclass('public.' || x) is not null;
+  select string_agg(distinct s.obj, ', ') into deps
+    from (
+      select 'view ' || v.oid::regclass::text as obj
+        from pg_depend d
+        join pg_rewrite r on r.oid = d.objid
+        join pg_class v on v.oid = r.ev_class
+       where d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass
+         and d.refobjid = any(oids) and v.oid <> all(oids)
+      union all
+      select 'policy ' || pol.polname || ' on ' || pol.polrelid::regclass::text
+        from pg_depend d
+        join pg_policy pol on pol.oid = d.objid
+       where d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_class'::regclass
+         and d.refobjid = any(oids) and pol.polrelid <> all(oids)
+    ) s;
+  if deps is not null then
+    raise exception '0165 refused: live objects still read archived tables: %', deps;
+  end if;
+
   if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'profiles'
@@ -115,14 +204,20 @@ begin
     raise exception '0165 refused: mark_exported_097() is missing. Apply 0164 first.';
   end if;
 
-  foreach t in array array[
-    'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
-    'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
-    'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
-    'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
-    'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
-  ]
+  if to_regprocedure('public.legacy_rows_pending_097()') is null then
+    raise exception '0165 refused: legacy_rows_pending_097() is missing. Apply 0168 first.';
+  end if;
+
+  foreach t in array tables
   loop
+    -- Rerun: a table an earlier run already archived has no live rows to check.
+    if to_regclass('legacy_archive.' || t) is not null then
+      if to_regclass('public.' || t) is not null then
+        raise exception '0165 refused: % is in both public and legacy_archive', t;
+      end if;
+      continue;
+    end if;
+
     if to_regclass('public.' || t) is null then
       if t = any(known_absent) then
         continue;
@@ -130,30 +225,33 @@ begin
       raise exception '0165 refused: archived table public.% is missing and is not on the known-absent list', t;
     end if;
 
-    -- (uid, changed) rows for this table. Owner-less tables take the owner from a parent row.
+    -- (uid, changed) rows for this table. Owner-less tables take the owner from a parent
+    -- row; left joins keep an orphan child as a row with no owner, which refuses below.
     src := case t
       when 'paper_tags' then
         'select p.user_id as uid, greatest(p.created_at, p.updated_at) as changed
-           from public.paper_tags x join public.papers p on p.id = x.paper_id'
+           from public.paper_tags x left join public.papers p on p.id = x.paper_id'
       when 'reading_list_items' then
-        'select p.user_id as uid, p.created_at as changed
-           from public.reading_list_items x join public.reading_lists p on p.id = x.list_id'
+        'select p.user_id as uid, greatest(p.created_at, pp.created_at, pp.updated_at) as changed
+           from public.reading_list_items x
+           left join public.reading_lists p on p.id = x.list_id
+           left join public.papers pp on pp.id = x.paper_id'
       when 'project_integrations' then
         'select p.user_id as uid, greatest(p.created_at, x.updated_at) as changed
-           from public.project_integrations x join public.projects p on p.id = x.project_id'
+           from public.project_integrations x left join public.projects p on p.id = x.project_id'
       when 'screening_decisions' then
         'select x.reviewer_id as uid, x.decided_at as changed from public.screening_decisions x'
       else null
     end;
+    nullsql := format('select count(*) from (%s) o where o.uid is null', src);
 
     if src is null then
-      select c.column_name into col
+      -- Every owner column counts: a row is checked once per owner it names.
+      select array_agg(c.column_name::text order by c.column_name) into cols
         from information_schema.columns c
        where c.table_schema = 'public' and c.table_name = t
-         and c.column_name in ('user_id', 'owner_id', 'author_id')
-       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-       limit 1;
-      if col is null then
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
+      if cols is null then
         raise exception '0165 refused: public.% has no owner column and no parent join in the guard', t;
       end if;
 
@@ -165,10 +263,19 @@ begin
         ts := 'null::timestamptz';
       end if;
 
-      src := format(
-        'select %1$I as uid, %2$s as changed from public.%3$I x where %1$I is not null',
-        col, ts, t
+      select string_agg(format('select %I as uid, %s as changed from public.%I x', c, ts, t), ' union all ')
+        into src
+        from unnest(cols) c;
+      nullsql := format(
+        'select count(*) from public.%I where coalesce(%s) is null',
+        t, (select string_agg(quote_ident(c), ', ') from unnest(cols) c)
       );
+    end if;
+
+    -- A row no owner can export would be archived unexported: refuse.
+    execute nullsql into n;
+    if n > 0 then
+      raise exception '0165 refused: public.% has % row(s) with no owner, so no one can export them', t, n;
     end if;
 
     -- A row with no timestamp cannot be shown to predate the export, so it counts as changed.
@@ -180,7 +287,42 @@ begin
       src
     ) into n;
     total := total + n;
+
+    execute format('select array_agg(distinct o.uid) from (%s) o where o.uid is not null', src)
+      into found;
+    owners := owners || coalesce(found, array[]::uuid[]);
   end loop;
+
+  -- The 0.9.8 gate's own probe, run as each owner of a live personal row. Anything but
+  -- false (true, or NULL on schema drift) counts as pending: NULL never reads as clean.
+  -- The probe binds auth.uid(), so the guard borrows the legacy claim GUC per owner and
+  -- checks auth.uid() really reads it; otherwise the probe would see no caller and say false.
+  prev_sub := current_setting('request.jwt.claim.sub', true);
+  select coalesce(array_agg(distinct x), array[]::uuid[]) into owners from unnest(owners) x;
+  foreach u in array owners
+  loop
+    perform set_config('request.jwt.claim.sub', u::text, true);
+    if auth.uid() is distinct from u then
+      raise exception '0165 refused: auth.uid() does not read request.jwt.claim.sub, so legacy_rows_pending_097() cannot be checked';
+    end if;
+    if public.legacy_rows_pending_097() is distinct from false then
+      total := total + 1;
+    end if;
+  end loop;
+  perform set_config('request.jwt.claim.sub', coalesce(prev_sub, ''), true);
+
+  -- Personal comments with no author: no one can export them, and account deletion
+  -- could never reach the archived copy.
+  select count(*) into n
+    from public.comments c
+   where c.resource_type in (
+           'report_section', 'reading_list',
+           'paper', 'vault_page', 'log_entry'
+         )
+     and c.author_id is null;
+  if n > 0 then
+    raise exception '0165 refused: % personal comment(s) have no author, so no one can export them', n;
+  end if;
 
   -- Personal comments: authors not exported, or a comment written after the export.
   select count(distinct c.author_id) into n
@@ -195,8 +337,30 @@ begin
           or greatest(c.created_at, coalesce(c.resolved_at, c.created_at)) > p.exported_097_at);
   total := total + n;
 
+  -- CRDT edits on archived documents: checked against the document owner's export, as
+  -- the owner exports the document. An edit written after that export was never exported.
+  foreach t in array crdt_docs
+  loop
+    src := coalesce(
+      to_regclass('public.' || split_part(t, ':', 2)),
+      to_regclass('legacy_archive.' || split_part(t, ':', 2))
+    )::text;
+    if src is null then
+      raise exception '0165 refused: % is in neither public nor legacy_archive', split_part(t, ':', 2);
+    end if;
+    execute format(
+      'select count(distinct d.user_id) from public.crdt_updates u
+         join %s d on d.id = u.resource_id
+         left join public.profiles p on p.user_id = d.user_id
+        where u.resource_type = $1 and d.user_id is not null
+          and (p.exported_097_at is null or u.created_at > p.exported_097_at)',
+      src
+    ) into n using split_part(t, ':', 1);
+    total := total + n;
+  end loop;
+
   if total > 0 then
-    raise exception '0165 refused: % owner(s) have personal rows that are not exported, or changed since the 0.9.7 export. Export them first.', total;
+    raise exception '0165 refused: % owner check(s) failed: personal rows not exported, or changed since the 0.9.7 export. Export them first.', total;
   end if;
 end
 $$;
@@ -210,6 +374,11 @@ revoke all on schema legacy_archive from public, anon, authenticated;
 create table if not exists legacy_archive.comments_personal
   (like public.comments including all);
 
+-- Rerun: a copy whose live row still exists may be stale (comments has no updated_at).
+-- Drop it, so the live row is copied again as it is now.
+delete from legacy_archive.comments_personal a
+where exists (select 1 from public.comments c where c.id = a.id);
+
 insert into legacy_archive.comments_personal
   overriding system value
   select c.* from public.comments c
@@ -221,15 +390,21 @@ insert into legacy_archive.comments_personal
     select 1 from legacy_archive.comments_personal a where a.id = c.id
   );
 
-delete from public.comments
-where resource_type in (
+-- Only rows whose copy is in the archive leave the live table.
+delete from public.comments c
+where c.resource_type in (
   'report_section', 'reading_list',
   'paper', 'vault_page', 'log_entry'
-);
+)
+and exists (select 1 from legacy_archive.comments_personal a where a.id = c.id);
 
 -- 1b. crdt_updates rows for the archived entity types: copy, then remove.
 create table if not exists legacy_archive.crdt_updates_personal
   (like public.crdt_updates including all);
+
+-- Rerun: copy again any row that is still live (see the comments step).
+delete from legacy_archive.crdt_updates_personal a
+where exists (select 1 from public.crdt_updates u where u.id = a.id);
 
 insert into legacy_archive.crdt_updates_personal
   overriding system value
@@ -239,8 +414,9 @@ insert into legacy_archive.crdt_updates_personal
     select 1 from legacy_archive.crdt_updates_personal a where a.id = u.id
   );
 
-delete from public.crdt_updates
-where resource_type in ('vault_page', 'report_section', 'log_entry');
+delete from public.crdt_updates u
+where u.resource_type in ('vault_page', 'report_section', 'log_entry')
+and exists (select 1 from legacy_archive.crdt_updates_personal a where a.id = u.id);
 
 -- 2. Foreign keys from live tables into archived tables. Each must exist, or the
 --    migration refuses.
@@ -261,6 +437,10 @@ begin
       where n.nspname = 'public' and r.relname = c.tbl
         and k.conname = c.con and k.contype = 'f'
     ) then
+      -- Rerun: an earlier run dropped the key and archived papers. Nothing to do.
+      if to_regclass('legacy_archive.papers') is not null then
+        continue;
+      end if;
       raise exception '0165 refused: foreign key %.% is missing', c.tbl, c.con;
     end if;
     execute format('alter table public.%I drop constraint %I', c.tbl, c.con);
@@ -301,20 +481,23 @@ $$;
 
 -- 5. Move the personal tables. Order does not matter for SET SCHEMA. The kept-live
 --    tables and the sync tables are not in this list (see the header). Before each
---    move, drop the sync triggers (0118 stamp, 0134 and 0138 tombstone, 0158 untombstone):
+--    move, drop the sync triggers (0118 stamp, 0134 and 0138 tombstone, 0158 untombstone,
+--    and any other trigger whose function is a sync_* function or writes the sync feed):
 --    archived rows must not keep writing to the live sync feed.
 do $$
 declare
-  t text;
-  g record;
-begin
-  foreach t in array array[
+  tables text[] := array[
     'reader_annotations', 'annotation_pins', 'annotation_quotation_types',
     'paper_locus_anchors', 'paper_field_values', 'paper_field_defs', 'paper_tags',
     'paper_relations', 'reading_list_items', 'screening_decisions', 'citation_alert_tracks',
     'library_pins', 'ai_audit_records', 'ai_proposals', 'project_integrations',
     'vault_pages', 'log_entries', 'report_sections', 'tags', 'reading_lists', 'papers'
-  ]
+  ];
+  t text;
+  g record;
+  n integer;
+begin
+  foreach t in array tables
   loop
     for g in
       select tg.tgname
@@ -322,13 +505,28 @@ begin
         join pg_class c on c.oid = tg.tgrelid
         join pg_namespace n on n.oid = c.relnamespace
         join pg_proc p on p.oid = tg.tgfoid
-       where n.nspname = 'public' and c.relname = t
-         and p.proname in ('sync_stamp', 'sync_tombstone', 'sync_untombstone')
+       where n.nspname = 'public' and c.relname = t and not tg.tgisinternal
+         and (p.proname like 'sync\_%'
+              or p.prosrc ilike '%sync\_tombstones%'
+              or p.prosrc ilike '%sync\_seq%')
     loop
       execute format('drop trigger %I on public.%I', g.tgname, t);
     end loop;
     execute format('alter table if exists public.%I set schema legacy_archive', t);
   end loop;
+
+  select count(*) into n
+    from pg_trigger tg
+    join pg_class c on c.oid = tg.tgrelid
+    join pg_namespace ns on ns.oid = c.relnamespace
+    join pg_proc p on p.oid = tg.tgfoid
+   where ns.nspname = 'legacy_archive' and c.relname = any(tables) and not tg.tgisinternal
+     and (p.proname like 'sync\_%'
+          or p.prosrc ilike '%sync\_tombstones%'
+          or p.prosrc ilike '%sync\_seq%');
+  if n > 0 then
+    raise exception '0165 refused: % sync trigger(s) still on archived tables', n;
+  end if;
 end
 $$;
 
@@ -364,7 +562,7 @@ as $$
 declare
   t text;
   stmt text;
-  col text;
+  cond text;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -403,16 +601,15 @@ begin
       else null
     end;
     if stmt is null then
-      select c.column_name into col
+      -- A row goes when any of its owner columns names the user.
+      select string_agg(format('%I = $1', c.column_name), ' or ') into cond
         from information_schema.columns c
        where c.table_schema = 'legacy_archive' and c.table_name = t
-         and c.column_name in ('user_id', 'owner_id', 'author_id')
-       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-       limit 1;
-      if col is null then
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
+      if cond is null then
         raise exception 'legacy_archive.% has no owner column and no parent join in delete_user_account_data', t;
       end if;
-      stmt := format('delete from legacy_archive.%I where %I = $1', t, col);
+      stmt := format('delete from legacy_archive.%I where %s', t, cond);
     end if;
     execute stmt using p_user_id;
   end loop;
