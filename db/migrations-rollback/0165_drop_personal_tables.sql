@@ -17,11 +17,13 @@
 
 -- 1. Restore the personal comments and crdt_updates rows, then drop the copies.
 insert into comments
+  overriding system value
   select * from legacy_archive.comments_personal a
   where not exists (select 1 from comments c where c.id = a.id);
 drop table if exists legacy_archive.comments_personal;
 
 insert into crdt_updates
+  overriding system value
   select * from legacy_archive.crdt_updates_personal a
   where not exists (select 1 from crdt_updates u where u.id = a.id);
 drop table if exists legacy_archive.crdt_updates_personal;

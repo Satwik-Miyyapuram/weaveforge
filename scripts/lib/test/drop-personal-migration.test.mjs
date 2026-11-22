@@ -542,8 +542,10 @@ test("rollback 0165 documents the grants TODO and the validate-constraint follow
 });
 
 test("every insert into a LIKE INCLUDING ALL archive table overrides the identity column", () => {
-  // LIKE ... INCLUDING ALL copies `id` as GENERATED ALWAYS, so an insert that
-  // carries the original id fails unless it says OVERRIDING SYSTEM VALUE.
+  // LIKE ... INCLUDING ALL copies an identity `id` as GENERATED ALWAYS, so an insert
+  // that carries the original id fails unless it says OVERRIDING SYSTEM VALUE. Only
+  // identity columns need it (crdt_updates.id). comments.id is a plain uuid, so the
+  // comments_personal inserts here say it for consistency, not because they must.
   const files = [forwardPath, held0167Path];
   const sql = files.map((p) => code(p)).join("\n");
   const likeTables = [...sql.matchAll(/create table if not exists legacy_archive\.(\w+)\s*\(like [\w.]+ including all\)/gi)]
@@ -568,4 +570,71 @@ test("0167 account deletion skips ported tables that do not exist on this databa
   const loop = fn.slice(fn.indexOf("foreach t in array"));
   assert.match(loop, /to_regclass\('legacy_archive\.'\s*\|\|\s*t\) is null\s+then\s+continue;/,
     "the 0167 delete loop must skip a table missing from legacy_archive");
+});
+
+const rollback0167Path = join(root, "db/migrations-rollback/0167_archive_ported_tables.sql");
+
+test("every whole-row insert in db/migrations-rollback overrides the identity column", () => {
+  // A whole-row copy (no column list) carries the original id, so an identity column
+  // (crdt_updates.id) rejects it unless the insert says OVERRIDING SYSTEM VALUE.
+  // Inserts with an explicit column list do not copy id and are not checked.
+  const dir = join(root, "db/migrations-rollback");
+  let checked = 0;
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".sql"))) {
+    const sql = code(join(dir, name));
+    for (const [, table, between] of sql.matchAll(/insert into\s+(?:legacy_archive\.)?(\w+)\s+([\s\S]*?)\bselect\b/gi)) {
+      if (/^\s*\(/.test(between)) continue;
+      checked += 1;
+      assert.match(between, /^\s*overriding system value\s*$/i,
+        `${name}: insert into ${table} must use OVERRIDING SYSTEM VALUE before select`);
+    }
+  }
+  assert.ok(checked >= 2, `expected rollback inserts, found ${checked}`);
+});
+
+test("rollback 0167 is written and moves the ported tables back to public for authenticated only", () => {
+  assert.ok(existsSync(rollback0167Path), "db/migrations-rollback/0167_archive_ported_tables.sql must exist");
+  const sql = code(rollback0167Path);
+  assert.deepEqual(moveList(sql), [
+    "user_settings", "overleaf_connections", "overleaf_linked_reports",
+    "overleaf_workshop_sessions", "milestones", "projects", "project_keys",
+  ]);
+  assert.match(sql, /alter table if exists legacy_archive\.%I set schema public/);
+  assert.match(sql, /grant select, insert, update, delete on public\.%I to authenticated/);
+  assert.doesNotMatch(sql, /\banon\b/i, "rollback 0167 must never grant anon");
+});
+
+test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the forward drops them", () => {
+  const sql = code(rollback0167Path);
+  for (const [tbl, con] of [
+    ["experiments", "experiments_project_id_fkey"],
+    ["lab_snapshots", "lab_snapshots_project_id_fkey"],
+    ["crdt_updates", "crdt_updates_project_id_fkey"],
+  ]) {
+    assert.match(sql,
+      new RegExp(`alter table ${tbl}\\s+add constraint ${con}\\s+foreign key \\(project_id\\) references projects\\(id\\) on delete cascade not valid`),
+      `${con} must be re-added NOT VALID`);
+  }
+});
+
+test("rollback 0167 restores milestone comments with OVERRIDING SYSTEM VALUE and removes the archive copies", () => {
+  const sql = code(rollback0167Path);
+  assert.match(sql, /insert into (?:public\.)?comments\s+overriding system value\s+select/i);
+  assert.match(sql, /delete from legacy_archive\.comments_personal\s+where resource_type = 'milestone'/i);
+});
+
+test("rollback 0167 moves sync tables and functions back and re-creates the sync triggers", () => {
+  const sql = code(rollback0167Path);
+  assert.match(sql, /'sync_tables', 'sync_tombstones'/);
+  assert.match(sql, /'sync_stamp', 'sync_prepare', 'sync_changes'/);
+  assert.match(sql, /before insert or update on public\.%I for each row execute function sync_stamp\(\)/);
+  assert.match(sql, /after delete on public\.%I for each row execute function sync_tombstone\(\)/);
+  assert.match(sql, /before insert on public\.%I for each row execute function sync_untombstone\(\)/);
+  assert.match(sql, /create trigger sync_tombstones_purge_user\s+after delete on auth\.users/);
+});
+
+test("rollback 0167 has no transaction control and reloads PostgREST", () => {
+  const sql = code(rollback0167Path);
+  assert.doesNotMatch(sql, /\b(begin|commit|rollback)\s*;/i, "the caller owns the transaction");
+  assert.match(sql, /notify pgrst, 'reload schema';/);
 });
