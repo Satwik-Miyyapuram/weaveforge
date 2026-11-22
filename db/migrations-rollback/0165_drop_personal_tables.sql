@@ -14,25 +14,51 @@
 -- owner = the table owner, implicit. No column-level or sequence ACLs exist on these
 -- tables. anon gets no CRUD. RLS still decides every row. 0165 revokes authenticated on
 -- all of legacy_archive, so this rollback must grant them back explicitly.
+--
+-- Reruns: safe. Each step acts only on what is still in the archive.
+
+-- 0. Refuse while 0167 is applied: its tables would stay archived with no rollback path here.
+do $$
+declare
+  t text;
+begin
+  -- Any of the tables 0167 moves in the archive means 0167 ran, fully or in part.
+  foreach t in array array[
+    'user_settings', 'overleaf_connections', 'overleaf_linked_reports',
+    'overleaf_workshop_sessions', 'milestones', 'projects', 'project_keys',
+    'sync_tables', 'sync_tombstones'
+  ]
+  loop
+    if to_regclass('legacy_archive.' || t) is not null then
+      raise exception '0165 rollback refused: legacy_archive.% exists. Roll back 0167 first.', t;
+    end if;
+  end loop;
+end
+$$;
 
 -- 1. Restore the personal comments and crdt_updates rows, then drop the copies.
 -- Each copy is restored only while it exists, so a rerun after a partial apply does not abort.
+-- Columns are matched by name, so a column added to the live table later cannot shift data.
 do $$
+declare
+  t text;
+  cols text;
 begin
-  if to_regclass('legacy_archive.comments_personal') is not null then
-    insert into comments
-      overriding system value
-      select * from legacy_archive.comments_personal a
-      where not exists (select 1 from comments c where c.id = a.id);
-    drop table legacy_archive.comments_personal;
-  end if;
-  if to_regclass('legacy_archive.crdt_updates_personal') is not null then
-    insert into crdt_updates
-      overriding system value
-      select * from legacy_archive.crdt_updates_personal a
-      where not exists (select 1 from crdt_updates u where u.id = a.id);
-    drop table legacy_archive.crdt_updates_personal;
-  end if;
+  foreach t in array array['comments', 'crdt_updates']
+  loop
+    if to_regclass('legacy_archive.' || t || '_personal') is not null then
+      select string_agg(quote_ident(a.column_name), ', ' order by a.ordinal_position) into cols
+        from information_schema.columns a
+       where a.table_schema = 'legacy_archive' and a.table_name = t || '_personal';
+      execute format(
+        'insert into public.%1$I (%2$s) overriding system value
+           select %2$s from legacy_archive.%3$I a
+            where not exists (select 1 from public.%1$I c where c.id = a.id)',
+        t, cols, t || '_personal'
+      );
+      execute format('drop table legacy_archive.%I', t || '_personal');
+    end if;
+  end loop;
 end
 $$;
 
@@ -50,6 +76,9 @@ begin
   ]
   loop
     execute format('alter table if exists legacy_archive.%I set schema public', t);
+    if to_regclass('public.' || t) is null then
+      raise exception '0165 rollback refused: % is in neither legacy_archive nor public (0166 ran?)', t;
+    end if;
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
     execute format('grant all on public.%I to service_role', t);
   end loop;
@@ -191,6 +220,8 @@ revoke execute on function public.compact_crdt_log(text, uuid, bigint) from publ
 grant execute on function public.compact_crdt_log(text, uuid, bigint) to authenticated;
 
 -- 6. delete_user_account_data as it was in 0028, with the 0141 grants (service_role only).
+--    On purpose: a rollback restores the pre-0165 state exactly, including that body's
+--    gaps (it does not delete papers, reading_lists and the other restored tables).
 create or replace function public.delete_user_account_data(p_user_id uuid)
 returns void
 language plpgsql

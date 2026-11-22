@@ -42,6 +42,18 @@ const ARCHIVED = [
  */
 const ARCHIVED_HIT_BASELINE = 7;
 
+/**
+ * Tests from release/0.9.7 that name archived tables only to prove the file backends
+ * refuse database access. They never reach the server, so they do not count.
+ */
+const ARCHIVED_HIT_ALLOWED = [
+  "apps/web/src/container/test/browser-file-backend.test.ts",
+  "apps/web/src/container/test/desktop-file-backend-db-guard.test.ts",
+  "apps/web/src/container/test/org-db-guard.test.ts",
+  "apps/web/src/container/test/read-only-backend.test.ts",
+  "apps/web/src/container/test/read-only-db.test.ts",
+];
+
 /** SQL with `--` line comments removed, so prose in headers cannot trip a check. */
 function code(path) {
   return readFileSync(path, "utf8")
@@ -51,10 +63,26 @@ function code(path) {
 }
 
 /** Table names listed in the `foreach t in array array[ ... ]` move block. */
+/** Table names in each `foreach t in array array[...]` or `tables text[] := array[...]` list. */
+function tableArrays(sql) {
+  return [...sql.matchAll(/(?:foreach t in array array|tables text\[\] := array)\[([\s\S]*?)\]/g)].map((m) => ({
+    names: [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]),
+    block: sql.slice(m.index, sql.indexOf("$$", m.index)),
+  }));
+}
+
+/** The first `foreach t in array array[...]` table list. */
 function moveList(sql) {
   const match = sql.match(/foreach t in array array\[([\s\S]*?)\]/);
   assert.ok(match, "no `foreach t in array array[...]` move block found");
   return [...match[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+}
+
+/** The table list of the DO block that moves tables between schemas. */
+function setSchemaList(sql) {
+  const match = tableArrays(sql).find((a) => /set schema/.test(a.block));
+  assert.ok(match, "no table list feeding a SET SCHEMA move found");
+  return match.names;
 }
 
 /** All files under dir with the given extensions, skipping build output. */
@@ -130,10 +158,10 @@ test("0165 delete_user_account_data loops over archive tables with user/owner/au
 });
 
 test("every table 0165 moves into legacy_archive is moved back by the rollback", () => {
-  const forward = moveList(code(forwardPath));
+  const forward = setSchemaList(code(forwardPath));
   assert.ok(forward.length > 0);
   const rollback = code(rollbackPath);
-  const missing = forward.filter((name) => !moveList(rollback).includes(name));
+  const missing = forward.filter((name) => !setSchemaList(rollback).includes(name));
   assert.deepEqual(missing, []);
 });
 
@@ -145,9 +173,9 @@ test("rollback grants archived tables to authenticated only, never anon", () => 
 
 test("0165 drops the sync triggers on each archived table before moving it", () => {
   const sql = code(forwardPath);
-  for (const fn of ["sync_stamp", "sync_tombstone", "sync_untombstone"]) {
-    assert.match(sql, new RegExp(`'${fn}'`), `${fn} must be matched by the trigger drop`);
-  }
+  // Matched by function, so sync_stamp, sync_tombstone, sync_untombstone and any later
+  // sync helper are all dropped, whatever the trigger is called.
+  assert.match(sql, /p\.proname like 'sync\\_%'\s+or p\.prosrc ilike '%sync\\_tombstones%'/);
   const dropAt = sql.indexOf("pg_trigger");
   const moveAt = sql.indexOf("set schema legacy_archive");
   assert.ok(dropAt > 0 && moveAt > 0, "0165 must drop triggers and move tables");
@@ -269,7 +297,7 @@ test("0165 header says reading_list_items and paper_tags are guarded only throug
   const header = raw.slice(0, raw.indexOf("create schema if not exists legacy_archive"));
   assert.match(header, /reading_list_items and paper_tags have no timestamp columns/,
     "the header must say these two tables have no timestamp to compare");
-  assert.match(header, /guarded only through (its|their) parent row/,
+  assert.match(header, /(guarded|sees them) only through (its|their) parent row/,
     "the header must say a child-only edit is guarded through the parent row");
 });
 
@@ -319,7 +347,10 @@ test("relay and web reach archived tables only up to the recorded baseline", () 
     const text = readFileSync(f, "utf8");
     return patterns.some((p) => p.test(text));
   });
-  const shown = hits.map((h) => relative(root, h).replaceAll("\\", "/")).sort();
+  const shown = hits
+    .map((h) => relative(root, h).replaceAll("\\", "/"))
+    .filter((p) => !ARCHIVED_HIT_ALLOWED.includes(p))
+    .sort();
   assert.ok(
     shown.length <= ARCHIVED_HIT_BASELINE,
     `archived-table hits grew to ${shown.length} (baseline ${ARCHIVED_HIT_BASELINE}):\n${shown.join("\n")}`,
@@ -450,12 +481,9 @@ test("0165 account deletion clears copied comments and CRDT rows before the arch
 
 test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
   const sql = code(forwardPath);
-  const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
+  const arrays = tableArrays(sql);
   assert.ok(arrays.length >= 2, "guard and move must both list the tables");
-  for (const m of arrays) {
-    const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
-    assert.deepEqual([...names].sort(), [...ARCHIVED].sort());
-  }
+  for (const { names } of arrays) assert.deepEqual([...names].sort(), [...ARCHIVED].sort());
 });
 
 test("rollback 0165 re-creates sync triggers on the same 21 tables the forward drop covers", () => {
@@ -531,8 +559,8 @@ test("rollback 0165 guards each step 3 foreign key add with a pg_constraint chec
 });
 test("rollback 0165 step 1 is rerun-safe: archive copies are restored only while they exist", () => {
   const sql = readFileSync(rollbackPath, "utf8");
-  assert.match(sql, /to_regclass\('legacy_archive\.comments_personal'\) is not null/);
-  assert.match(sql, /to_regclass\('legacy_archive\.crdt_updates_personal'\) is not null/);
+  assert.match(sql, /foreach t in array array\['comments', 'crdt_updates'\]/);
+  assert.match(sql, /if to_regclass\('legacy_archive\.' \|\| t \|\| '_personal'\) is not null then/);
 });
 test("0165 lists the functions to recheck and ships a read-only Dev pg_proc check", () => {
   const sql = readFileSync(forwardPath, "utf8");
@@ -605,7 +633,8 @@ test("every whole-row insert in db/migrations-rollback overrides the identity co
         `${name}: insert into ${table} must use OVERRIDING SYSTEM VALUE before select`);
     }
   }
-  assert.ok(checked >= 2, `expected rollback inserts, found ${checked}`);
+  // 0165's rollback restores by column name; its own test checks OVERRIDING SYSTEM VALUE.
+  assert.ok(checked >= 1, `expected rollback inserts, found ${checked}`);
 });
 
 test("rollback 0167 is written and moves the ported tables back to public for authenticated only", () => {
@@ -797,4 +826,158 @@ test("every table each rollback moves gets its grant lines after the move (authe
     assert.ok(sql.indexOf("to authenticated", move) > move, `${label} authenticated grant follows the move`);
     assert.ok(sql.indexOf("to service_role", move) > move, `${label} service_role grant follows the move`);
   }
+});
+
+/** The first DO block of 0165: the guard. */
+function guardBlock() {
+  const sql = code(forwardPath).trimStart();
+  return sql.slice(0, sql.indexOf("$$;", sql.indexOf("$$") + 2));
+}
+
+test("0165 guard refuses when legacy_rows_pending_097() is missing (0168 not applied)", () => {
+  const guard = guardBlock();
+  assert.match(guard, /to_regprocedure\('public\.legacy_rows_pending_097\(\)'\) is null/);
+  assert.match(guard, /legacy_rows_pending_097\(\) is missing\. Apply 0168 first\./);
+});
+
+test("0165 guard runs legacy_rows_pending_097() as each owner and fails closed on NULL", () => {
+  const guard = guardBlock();
+  assert.match(guard, /set_config\('request\.jwt\.claim\.sub', \w+::text, true\)/);
+  assert.match(guard, /public\.legacy_rows_pending_097\(\)/);
+  // Anything other than false (true or NULL) is pending: NULL must never read as clean.
+  assert.match(guard, /is distinct from false/);
+  // The probe result feeds the same refusal.
+  const probe = guard.indexOf("public.legacy_rows_pending_097()", guard.indexOf("set_config('request.jwt.claim.sub'"));
+  assert.ok(probe > 0 && probe < guard.search(/if\s+total\s*>\s*0\s+then/i), "probe runs before the refusal");
+});
+
+test("0165 guard restores the caller claim it borrowed", () => {
+  const guard = guardBlock();
+  assert.match(guard, /current_setting\('request\.jwt\.claim\.sub', true\)/);
+  const sets = guard.match(/set_config\('request\.jwt\.claim\.sub'/g) ?? [];
+  assert.ok(sets.length >= 2, "the claim is set per owner and restored afterwards");
+});
+
+test("0165 is idempotent: a table already in legacy_archive is skipped by the guard, not refused", () => {
+  const guard = guardBlock();
+  assert.match(guard, /to_regclass\('legacy_archive\.' \|\| t\) is not null/);
+  // A table in both schemas is split state: refuse.
+  assert.match(guard, /is in both public and legacy_archive/);
+});
+
+test("0165 is idempotent: a missing live FK is skipped once 0165 has already run", () => {
+  const sql = code(forwardPath);
+  const fk = sql.slice(sql.indexOf("experiments_related_paper_fkey"));
+  assert.match(fk.slice(0, 1500), /to_regclass\('legacy_archive\.papers'\) is not null/);
+});
+
+/** Every table 0167 moves; any one in the archive means 0167 ran, fully or in part. */
+const PORTED_0167 = [
+  "user_settings", "overleaf_connections", "overleaf_linked_reports",
+  "overleaf_workshop_sessions", "milestones", "projects", "project_keys",
+  "sync_tables", "sync_tombstones",
+];
+
+test("0165 refuses to rerun after 0167 moved any of its tables", () => {
+  const guard = guardBlock();
+  for (const t of PORTED_0167) assert.match(guard, new RegExp(`'${t}'`), t);
+  assert.match(guard, /to_regclass\('legacy_archive\.' \|\| t\) is not null then\s+raise exception '0165 refused: 0167 is applied/);
+});
+
+test("rollback 0165 refuses while any 0167 table is archived", () => {
+  const sql = code(rollbackPath).trimStart();
+  assert.match(sql, /^do\s+\$\$/i, "first statement is the 0167 check");
+  const first = sql.slice(0, sql.indexOf("$$;", sql.indexOf("$$") + 2));
+  for (const t of PORTED_0167) assert.match(first, new RegExp(`'${t}'`), t);
+  assert.match(first, /roll back 0167 first/i);
+});
+
+test("0165 guard refuses outside one transaction, before it reads anything", () => {
+  const guard = guardBlock();
+  const check = guard.indexOf("transaction_timestamp() = statement_timestamp()");
+  assert.ok(check > 0, "single-transaction check present");
+  assert.ok(check < guard.indexOf("lock table"), "check comes before the locks");
+});
+
+test("0165 guard locks the 21 tables, comments and crdt_updates before any count", () => {
+  const guard = guardBlock();
+  assert.match(guard, /lock table public\.%I in access exclusive mode/);
+  assert.match(guard, /lock table public\.comments, public\.crdt_updates in exclusive mode/);
+  const firstCount = guard.search(/select count\(/);
+  assert.ok(guard.indexOf("lock table public.comments") < firstCount, "locks precede the counts");
+  const tables = guard.match(/tables text\[\] := array\[([\s\S]*?)\];/);
+  assert.ok(tables, "guard declares its table list");
+  for (const t of ARCHIVED) assert.match(tables[1], new RegExp(`'${t}'`), t);
+});
+
+test("0165 guard refuses when a live view or policy reads an archived table", () => {
+  const guard = guardBlock();
+  assert.match(guard, /join pg_rewrite r on r\.oid = d\.objid/);
+  assert.match(guard, /join pg_policy pol on pol\.oid = d\.objid/);
+  assert.match(guard, /live objects still read archived tables/);
+});
+
+test("0165 guard refuses rows with no owner and personal comments with no author", () => {
+  const guard = guardBlock();
+  assert.match(guard, /where coalesce\(%s\) is null/);
+  assert.match(guard, /where o\.uid is null/);
+  assert.match(guard, /row\(s\) with no owner/);
+  assert.match(guard, /and c\.author_id is null;/);
+  // Parent joins are left joins, so an orphan child shows up as a row with no owner.
+  assert.doesNotMatch(guard, /from public\.(paper_tags|reading_list_items|project_integrations) x join/);
+});
+
+test("0165 guard and account deletion use every owner column, not only the first", () => {
+  const sql = code(forwardPath);
+  assert.doesNotMatch(sql, /limit 1;/, "no first-column pick");
+  assert.match(guardBlock(), /' union all '/);
+  assert.match(sql, /string_agg\(format\('%I = \$1', c\.column_name\), ' or '\)/);
+});
+
+test("0165 guard checks auth.uid() reads the borrowed claim before trusting the probe", () => {
+  const guard = guardBlock();
+  const check = guard.indexOf("if auth.uid() is distinct from u then");
+  assert.ok(check > 0);
+  assert.ok(check < guard.indexOf("if public.legacy_rows_pending_097() is distinct from false then"));
+});
+
+test("0165 deletes live comments and CRDT rows only once their fresh copy is archived", () => {
+  const sql = code(forwardPath);
+  for (const [live, copy, alias] of [["comments", "comments_personal", "c"], ["crdt_updates", "crdt_updates_personal", "u"]]) {
+    const refresh = sql.indexOf(`delete from legacy_archive.${copy} a`);
+    const insert = sql.indexOf(`insert into legacy_archive.${copy}`);
+    const del = sql.indexOf(`delete from public.${live} ${alias}`);
+    assert.ok(refresh > 0 && refresh < insert && insert < del, `${live}: refresh, copy, then delete`);
+    assert.match(sql.slice(del, del + 400), new RegExp(`and exists \\(select 1 from legacy_archive\\.${copy} a where a\\.id = ${alias}\\.id\\)`));
+  }
+});
+
+test("0165 guard counts CRDT edits written after the document owner's export", () => {
+  const sql = code(forwardPath);
+  const check = sql.indexOf("from public.crdt_updates u\n         join %s d on d.id = u.resource_id");
+  assert.ok(check > 0, "crdt guard query missing");
+  assert.ok(check < sql.indexOf("if total > 0 then"), "crdt guard runs before the refusal");
+  assert.match(sql.slice(check, check + 400), /u\.created_at > p\.exported_097_at/);
+  assert.ok(sql.includes("raise exception '0165 refused: % is in neither public nor legacy_archive'"), "a missing document table refuses");
+  for (const pair of ["vault_page:vault_pages", "report_section:report_sections", "log_entry:log_entries"]) {
+    assert.ok(sql.includes(`'${pair}'`), `crdt guard covers ${pair}`);
+  }
+});
+
+test("0165 drops every sync trigger on the moved tables and checks none is left", () => {
+  const sql = code(forwardPath);
+  assert.match(sql, /p\.proname like 'sync\\_%'/);
+  assert.match(sql, /sync trigger\(s\) still on archived tables/);
+});
+
+test("rollback 0165 restores comments and crdt_updates by column name", () => {
+  const sql = code(rollbackPath);
+  assert.doesNotMatch(sql, /select \* from legacy_archive/);
+  assert.match(sql, /'insert into public\.%1\$I \(%2\$s\) overriding system value/);
+});
+
+test("rollback 0165 refuses a table found in neither schema before granting", () => {
+  const sql = code(rollbackPath);
+  const check = sql.indexOf("is in neither legacy_archive nor public");
+  assert.ok(check > 0 && check < sql.indexOf("grant select, insert, update, delete on public.%I"));
 });
