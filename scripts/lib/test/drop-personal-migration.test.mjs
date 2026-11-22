@@ -251,3 +251,35 @@ test("relay and web reach archived tables only up to the recorded baseline", () 
     `archived-table hits grew to ${shown.length} (baseline ${ARCHIVED_HIT_BASELINE}):\n${shown.join("\n")}`,
   );
 });
+
+test("0165 guard covers owner-less archived tables through their parent row", () => {
+  const guard = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
+  assert.match(guard, /x\.paper_id/, "paper_tags must join to papers");
+  assert.match(guard, /join public\.papers p on p\.id = x\.paper_id/);
+  assert.match(guard, /join public\.reading_lists p on p\.id = x\.list_id/, "reading_list_items must join to reading_lists");
+  assert.match(guard, /join public\.projects p on p\.id = x\.project_id/, "project_integrations must join to projects");
+  assert.match(guard, /x\.reviewer_id as uid/, "screening_decisions owner is reviewer_id");
+});
+
+test("0165 guard never skips an archived table that lacks an owner column", () => {
+  const guard = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
+  assert.doesNotMatch(guard, /if col is null then\s+continue/, "owner-less tables must not be skipped");
+  assert.match(guard, /has no owner column and no parent join/);
+});
+
+test("0165 guard raises on an archived table that is missing and not on the known-absent list", () => {
+  const guard = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
+  assert.match(guard, /known_absent/);
+  assert.match(guard, /is missing and is not on the known-absent list/);
+  assert.doesNotMatch(guard, /if to_regclass\('public\.' \|\| t\) is null then\s+continue/);
+});
+
+test("every archive table array in 0165 lists the same 21 tables (guard and move)", () => {
+  const sql = code(forwardPath);
+  const arrays = [...sql.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)];
+  assert.ok(arrays.length >= 2, "guard and move must both list the tables");
+  for (const m of arrays) {
+    const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+    assert.deepEqual([...names].sort(), [...ARCHIVED].sort());
+  }
+});

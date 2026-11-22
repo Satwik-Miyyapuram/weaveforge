@@ -74,8 +74,11 @@ declare
   t text;
   col text;
   ts text;
+  src text;
   n bigint;
   total bigint := 0;
+  -- Empty on purpose. Add a name only after checking it is absent in production.
+  known_absent text[] := array[]::text[];
 begin
   if not exists (
     select 1 from information_schema.columns
@@ -94,34 +97,60 @@ begin
   ]
   loop
     if to_regclass('public.' || t) is null then
-      continue;
+      if t = any(known_absent) then
+        continue;
+      end if;
+      raise exception '0165 refused: archived table public.% is missing and is not on the known-absent list', t;
     end if;
 
-    select c.column_name into col
-      from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = t
-       and c.column_name in ('user_id', 'owner_id', 'author_id')
-     order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-     limit 1;
-    if col is null then
-      continue;
+    -- (uid, changed) rows for this table. Owner-less tables take the owner from a parent row.
+    src := case t
+      when 'paper_tags' then
+        'select p.user_id as uid, greatest(p.created_at, p.updated_at) as changed
+           from public.paper_tags x join public.papers p on p.id = x.paper_id'
+      when 'reading_list_items' then
+        'select p.user_id as uid, p.created_at as changed
+           from public.reading_list_items x join public.reading_lists p on p.id = x.list_id'
+      when 'project_integrations' then
+        'select p.user_id as uid, p.created_at as changed
+           from public.project_integrations x join public.projects p on p.id = x.project_id'
+      when 'screening_decisions' then
+        'select x.reviewer_id as uid, x.decided_at as changed from public.screening_decisions x'
+      else null
+    end;
+
+    if src is null then
+      select c.column_name into col
+        from information_schema.columns c
+       where c.table_schema = 'public' and c.table_name = t
+         and c.column_name in ('user_id', 'owner_id', 'author_id')
+       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
+       limit 1;
+      if col is null then
+        raise exception '0165 refused: public.% has no owner column and no parent join in the guard', t;
+      end if;
+
+      select 'greatest(' || string_agg(quote_ident(c.column_name), ', ') || ')' into ts
+        from information_schema.columns c
+       where c.table_schema = 'public' and c.table_name = t
+         and c.column_name in ('created_at', 'updated_at');
+      if ts is null then
+        ts := 'null::timestamptz';
+      end if;
+
+      src := format(
+        'select %1$I as uid, %2$s as changed from public.%3$I x where %1$I is not null',
+        col, ts, t
+      );
     end if;
 
-    select 'greatest(' || string_agg(quote_ident(c.column_name), ', ') || ')' into ts
-      from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = t
-       and c.column_name in ('created_at', 'updated_at');
-    if ts is null then
-      ts := 'null::timestamptz';
-    end if;
-
+    -- A row with no timestamp cannot be shown to predate the export, so it counts as changed.
     execute format(
-      'select count(distinct x.uid) from (
-         select %1$I as uid, %2$s as changed from public.%3$I where %1$I is not null
-       ) x
-       left join public.profiles p on p.user_id = x.uid
-       where p.exported_097_at is null or x.changed > p.exported_097_at',
-      col, ts, t
+      'select count(distinct o.uid) from (%s) o
+         left join public.profiles p on p.user_id = o.uid
+        where o.uid is not null
+          and (p.exported_097_at is null or o.changed is null or o.changed > p.exported_097_at)',
+      src
     ) into n;
     total := total + n;
   end loop;
