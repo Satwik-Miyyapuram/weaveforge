@@ -219,6 +219,9 @@ test("0166 drops archive FKs before the table drops (held, static order)", () =>
   const table = sql.indexOf("drop table");
   assert.ok(fk > 0 && table > 0, "0166 must contain both steps");
   assert.ok(fk < table, "FK drops must precede table drops");
+  // A view on an archive table blocks that table's drop (no CASCADE), so views go first.
+  const view = sql.indexOf("drop view");
+  assert.ok(view >= 0 && view < table, "view drops must exist and precede table drops");
 });
 
 test("0166 hard drop lives only under db/held, never in db/migrations", () => {
@@ -227,6 +230,77 @@ test("0166 hard drop lives only under db/held, never in db/migrations", () => {
   );
   assert.deepEqual(inMigrations, []);
   assert.ok(existsSync(held0166Path));
+});
+
+/** The delete_user_account_data body (from its create line to the closing $$;) in sql. */
+function accountDeleteFn(sql) {
+  const at = sql.indexOf("create or replace function public.delete_user_account_data");
+  assert.ok(at >= 0, "delete_user_account_data is not re-created");
+  const bodyEnd = sql.indexOf("$$;", sql.indexOf("as $$", at));
+  return { at, fn: sql.slice(at, bodyEnd) };
+}
+
+test("0166 re-creates delete_user_account_data after the schema drop, before the notify", () => {
+  const sql = code(held0166Path);
+  const { at } = accountDeleteFn(sql);
+  assert.ok(sql.indexOf("drop schema legacy_archive;") < at, "re-create must follow the schema drop");
+  assert.ok(at < sql.indexOf("notify pgrst"), "re-create must precede the schema reload");
+  assert.match(sql, /revoke all on function public\.delete_user_account_data\(uuid\) from public, anon, authenticated;/);
+  assert.match(sql, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role;/);
+});
+
+test("0166 account deletion names nothing in legacy_archive (the schema is gone)", () => {
+  const { fn } = accountDeleteFn(code(held0166Path));
+  assert.doesNotMatch(fn, /legacy_archive/);
+});
+
+test("0166 account deletion keeps every live delete of the 0167 version", () => {
+  const live = (fn) =>
+    [...fn.matchAll(/delete from (?!legacy_archive\.)([a-z_]+(?: [a-z])?)\s+where ([^;]+);/g)].map((m) => `${m[1]} where ${m[2].replace(/\s+/g, " ")}`);
+  const before = live(accountDeleteFn(code(held0167Path)).fn);
+  const after = live(accountDeleteFn(code(held0166Path)).fn);
+  assert.ok(before.length >= 6, "0167 live deletes not found");
+  for (const d of before) assert.ok(after.includes(d), `0166 dropped the live delete: ${d}`);
+});
+
+test("0166 decision block deletes comments on the user's experiments and check-ins before the author delete", () => {
+  const raw = readFileSync(held0166Path, "utf8");
+  const start = raw.indexOf("-- DECISION BLOCK");
+  const end = raw.indexOf("-- END DECISION BLOCK");
+  assert.ok(start > 0 && end > start, "decision block markers missing");
+  const block = raw.slice(start, end);
+  assert.match(block, /resource_type = 'experiment'[\s\S]*from experiments e where e\.user_id = p_user_id/);
+  assert.match(block, /resource_type = 'lab_snapshot'[\s\S]*from lab_snapshots s where s\.user_id = p_user_id/);
+  assert.ok(end < raw.indexOf("delete from comments where author_id = p_user_id"), "block must run before the author delete");
+  assert.match(code(held0166Path), /if p_user_id is null then\s+raise exception 'user id required';/);
+});
+
+test("0166 account deletion removes the user's CRDT history on experiments and check-ins", () => {
+  const { fn } = accountDeleteFn(code(held0166Path));
+  assert.match(fn, /delete from crdt_updates u\s+where \(u\.resource_type = 'experiment' and u\.resource_id in \(\s*select e\.id from experiments e where e\.user_id = p_user_id\)\)/);
+  assert.match(fn, /or \(u\.resource_type = 'lab_snapshot' and u\.resource_id in \(\s*select s\.id from lab_snapshots s where s\.user_id = p_user_id\)\)/);
+  assert.match(fn, /set search_path = public, pg_temp/);
+});
+
+test("0166 sweeps already-orphaned experiment and check-in threads inside a marked block", () => {
+  const raw = readFileSync(held0166Path, "utf8");
+  const start = raw.indexOf("-- DECISION BLOCK (one-time sweep");
+  const end = raw.indexOf("-- END DECISION BLOCK", start);
+  assert.ok(start > 0 && end > start, "sweep block markers missing");
+  const block = raw.slice(start, end);
+  assert.match(block, /not exists \(select 1 from public\.experiments e where e\.id = c\.resource_id\)/);
+  assert.match(block, /not exists \(select 1 from public\.lab_snapshots s where s\.id = c\.resource_id\)/);
+  assert.match(block, /delete from public\.crdt_updates u[\s\S]*not exists \(select 1 from public\.experiments e where e\.id = u\.resource_id\)/);
+  assert.match(block, /not exists \(select 1 from public\.lab_snapshots s where s\.id = u\.resource_id\)/);
+  assert.ok(start > raw.indexOf("drop schema legacy_archive;"), "sweep runs after the archive is gone");
+});
+
+test("0166 refuses if any function still names legacy_archive", () => {
+  const sql = code(held0166Path);
+  const check = sql.indexOf("prosrc ilike '%legacy_archive%'");
+  assert.ok(check > accountDeleteFn(sql).at, "check must run after the re-create");
+  assert.ok(check < sql.indexOf("notify pgrst"), "check must precede the reload");
+  assert.match(sql, /raise exception '0166 refused: a function still names legacy_archive'/);
 });
 
 test("0167 is held: under db/held, never in db/migrations", () => {
