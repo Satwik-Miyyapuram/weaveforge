@@ -411,6 +411,29 @@ test("0167 deletes ported tables from an explicit children-first list that is a 
   }
 });
 
+test("0167 step-2 delete list equals the ported move list plus sync_tombstones; sync_tables is excluded by name with a reason", () => {
+  const sql = code(held0167Path);
+  const raw = readFileSync(held0167Path, "utf8");
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  const names = (text) => [...text.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  // Step 0 guard and step 3 move both list the ported tables; the sync move lists the sync tables.
+  const portedMoves = [...sql.matchAll(/foreach t in array array\[\s*'user_settings'([\s\S]*?)\]/g)];
+  assert.equal(portedMoves.length, 2, "expected the guard list and the move list of ported tables");
+  const moved = names("'user_settings'" + portedMoves[1][1]);
+  const syncMove = sql.match(/foreach t in array array\['sync_tables', 'sync_tombstones'\]/);
+  assert.ok(syncMove, "0167 must move the sync tables");
+  const syncMoved = names(syncMove[0]);
+  const step2 = fn.match(/foreach t in array array\[\s*'overleaf_linked_reports'([\s\S]*?)\]/);
+  assert.ok(step2, "0167 step-2 explicit list not found");
+  const deleted = names("'overleaf_linked_reports'" + step2[1]);
+  const expected = [...moved, ...syncMoved.filter((t) => t !== "sync_tables")];
+  assert.deepEqual([...deleted].sort(), [...expected].sort(),
+    "step-2 delete list must equal the ported move list plus sync_tombstones");
+  assert.ok(!deleted.includes("sync_tables"), "sync_tables must not be in the delete list");
+  assert.match(raw, /sync_tables is config[^\n]*no per-user rows/,
+    "0167 must state, next to the delete list, why sync_tables is excluded");
+});
+
 test("rollback 0165 header says to roll back 0167 first", () => {
   const header = readFileSync(rollbackPath, "utf8").split("\n").slice(0, 12).join("\n");
   assert.match(header, /0167/);

@@ -305,6 +305,8 @@ begin
   -- 2. Ported tables, children first. FK edges from db/migrations: overleaf_linked_reports
   --    -> projects and -> overleaf_connections, milestones -> projects, project_keys -> projects.
   --    project_keys has no owner column, so it is reached through its project.
+  --    sync_tables is config (table names, no per-user rows), so it has no delete rule here.
+  --    The list must otherwise equal the ported move list plus sync_tombstones.
   foreach t in array array[
     'overleaf_linked_reports', 'overleaf_workshop_sessions', 'overleaf_connections',
     'milestones', 'project_keys', 'projects', 'user_settings', 'sync_tombstones'
