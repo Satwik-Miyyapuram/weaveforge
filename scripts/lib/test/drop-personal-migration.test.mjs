@@ -678,11 +678,36 @@ test("legacy_rows_pending_097 is SECURITY DEFINER with an empty search_path and 
   assert.match(sql, /set search_path = ''/);
 });
 
-test("legacy_rows_pending_097 reads only the caller's rows: uid from auth.uid(), null uid is false", () => {
+test("legacy_rows_pending_097 reads only the caller's rows: uid from auth.uid(), null uid is NULL (fail closed)", () => {
   const sql = code(pending097Path);
   assert.match(sql, /uid uuid := auth\.uid\(\);/);
-  assert.match(sql, /if uid is null then\s+return false;/);
+  assert.match(sql, /if uid is null then\s+return null;/);
+  assert.doesNotMatch(sql, /if uid is null then\s+return false;/);
   assert.match(sql, /execute stmt into hit using uid;/);
+});
+
+/** The resource_type list of every `c.resource_type in (...)` in a SQL text. */
+function commentTypeLists(sql) {
+  return [...sql.matchAll(/c\.resource_type in \(([^)]*)\)/g)].map((m) =>
+    [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort(),
+  );
+}
+
+test("legacy_rows_pending_097 covers the caller's personal comments, live and archived", () => {
+  const sql = code(pending097Path);
+  const guardTypes = commentTypeLists(code(forwardPath));
+  assert.ok(guardTypes.length > 0, "0165 lists personal comment types");
+  const probeTypes = commentTypeLists(sql);
+  assert.equal(probeTypes.length, 1, "one personal comment type list in the probe");
+  for (const list of guardTypes) assert.deepEqual(probeTypes[0], list, "same types 0165 archives");
+  assert.match(sql, /from public\.comments c\s+where c\.author_id = uid\s/);
+  assert.match(sql, /from legacy_archive\.comments_personal c where c\.author_id = \$1/);
+  // The archive copy exists only after 0165: look it up, never reference it blind.
+  assert.match(sql, /if to_regclass\('legacy_archive\.comments_personal'\) is not null then/);
+  // No live comments table is drift: NULL, never a silent skip.
+  assert.match(sql, /if to_regclass\('public\.comments'\) is null then\s+return null;/);
+  // Comments are checked only for an unexported caller, after the marker check.
+  assert.ok(sql.indexOf("if not unexported then") < sql.indexOf("public.comments"));
 });
 
 test("legacy_rows_pending_097 is false once profiles.exported_097_at is set, and NULL without 0164", () => {

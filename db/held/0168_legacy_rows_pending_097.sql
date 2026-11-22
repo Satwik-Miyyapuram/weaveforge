@@ -2,16 +2,19 @@
 --
 -- Returns true when the caller has not marked the 0.9.7 export (profiles.exported_097_at is
 -- null; a caller with no profile row counts as unexported) AND owns at least one row in one
--- of the 21 personal tables that 0165 archives. Every owner filter binds auth.uid() only, so
--- another user's rows are never read. A null caller (auth.uid() is null) returns false.
+-- of the 21 personal tables that 0165 archives, or wrote a personal comment (a comment on a
+-- report_section, reading_list, paper, vault_page or log_entry, live or in
+-- legacy_archive.comments_personal). Every owner filter binds auth.uid() only, so another
+-- user's rows are never read.
 --
 -- Apply order: the 0.9.8 web old-user gate must use legacy_rows_pending_097() BEFORE 0165 is
 -- applied. After 0165 the rows sit in legacy_archive, and the gate falls back to this RPC
 -- when the tables are archived. The RPC is safe on either side of 0165: each table is looked
 -- up in public first and then in legacy_archive. It never raises for a missing schema.
 --
--- Return values: true or false for a known caller. NULL (never false) when the 0164 column is
--- missing, or when any of the 21 tables, a parent table or an owner column is missing from both
+-- Return values: true or false for a known caller. NULL (never false) when there is no caller
+-- (auth.uid() is null), when the 0164 column is missing, when public.comments is missing, or
+-- when any of the 21 tables, a parent table or an owner column is missing from both
 -- schemas. The web gate must treat anything other than a boolean as blocked (fail closed).
 --
 -- Depends on 0164 (profiles.exported_097_at). Rollback: db/migrations-rollback/0168_legacy_rows_pending_097.sql.
@@ -36,8 +39,9 @@ declare
   hit boolean;
   unexported boolean;
 begin
+  -- No caller: NULL, never false, so the web gate fails closed.
   if uid is null then
-    return false;
+    return null;
   end if;
 
   -- No 0164 column means no export marker to read. NULL, not false: the web gate fails closed on NULL.
@@ -53,6 +57,28 @@ begin
     into unexported using uid;
   if not unexported then
     return false;
+  end if;
+
+  -- Personal comments, the set 0165 archives: the caller's own, live or already archived.
+  if to_regclass('public.comments') is null then
+    return null;
+  end if;
+  select exists (
+    select 1
+      from public.comments c
+     where c.author_id = uid
+       and c.resource_type in ('report_section', 'reading_list', 'paper', 'vault_page', 'log_entry')
+  ) into hit;
+  if hit then
+    return true;
+  end if;
+  -- The archive copy exists only after 0165. Dynamic SQL: a static reference would not resolve before it.
+  if to_regclass('legacy_archive.comments_personal') is not null then
+    execute 'select exists (select 1 from legacy_archive.comments_personal c where c.author_id = $1)'
+      into hit using uid;
+    if hit then
+      return true;
+    end if;
   end if;
 
   foreach t in array array[
