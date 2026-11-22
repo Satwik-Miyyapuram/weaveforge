@@ -428,8 +428,14 @@ test("0167 step-2 delete list equals the ported move list plus sync_tombstones; 
     assert.ok(i >= 0, `0167 anchor not found: "${text}"`);
     return i;
   };
-  const guard = listIn(raw.slice(anchor("-- 0. Guard"), anchor("-- 1. Drop")), "0167 guard");
-  const moved = listIn(raw.slice(anchor("-- 3. Move the ported tables"), anchor("-- 4. No live")), "0167 move");
+  const section = (from, to) => {
+    const a = anchor(from);
+    const b = anchor(to);
+    assert.ok(a < b, `anchors out of order in 0167: "${from}" must come before "${to}"`);
+    return raw.slice(a, b);
+  };
+  const guard = listIn(section("-- 0. Guard", "-- 1. Drop"), "0167 guard");
+  const moved = listIn(section("-- 3. Move the ported tables", "-- 4. No live"), "0167 move");
   assert.deepEqual([...guard].sort(), [...moved].sort(),
     "0167 guard list must equal the ported move list as sets, so a missing table fails");
   const syncMove = sql.match(/foreach t in array array\['sync_tables', 'sync_tombstones'\]/);
