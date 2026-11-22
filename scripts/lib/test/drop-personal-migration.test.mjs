@@ -301,6 +301,15 @@ test("0165 guard covers owner-less archived tables through their parent row", ()
   assert.match(guard, /x\.reviewer_id as uid/, "screening_decisions owner is reviewer_id");
 });
 
+test("0165 guard compares project_integrations child updated_at, not only the parent project", () => {
+  const guard = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
+  const branch = guard.slice(
+    guard.indexOf("'project_integrations' then"),
+    guard.indexOf("'screening_decisions' then", guard.indexOf("'project_integrations' then")),
+  );
+  assert.match(branch, /x\.updated_at/, "a row edited after the export must count as changed");
+});
+
 test("0165 guard never skips an archived table that lacks an owner column", () => {
   const guard = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
   assert.doesNotMatch(guard, /if col is null then\s+continue/, "owner-less tables must not be skipped");
