@@ -362,6 +362,18 @@ test("every archive table array in 0165 lists the same 21 tables (guard and move
   }
 });
 
+test("rollback 0165 re-creates sync triggers on the same 21 tables the forward drop covers", () => {
+  const rollback = readFileSync(rollbackPath, "utf8");
+  const block = rollback.slice(rollback.indexOf("2b. Re-create the sync triggers"));
+  const list = block.match(/s\.table_name in \(([\s\S]*?)\)/);
+  assert.ok(list, "rollback must filter sync_tables by the archived list");
+  const names = [...list[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  assert.deepEqual([...names].sort(), [...ARCHIVED].sort());
+  for (const fn of ["sync_stamp", "sync_tombstone", "sync_untombstone"]) {
+    assert.match(block, new RegExp(`execute function ${fn}\\(\\)`));
+  }
+});
+
 test("rollback 0165 header says to roll back 0167 first", () => {
   const header = readFileSync(rollbackPath, "utf8").split("\n").slice(0, 12).join("\n");
   assert.match(header, /0167/);
