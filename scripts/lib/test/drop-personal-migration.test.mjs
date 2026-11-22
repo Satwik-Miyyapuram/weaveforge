@@ -362,3 +362,11 @@ test("rollback 0165 header says to roll back 0167 first", () => {
   assert.match(header, /0167/);
   assert.match(header, /roll back 0167 first/i);
 });
+
+test("rollback 0165 documents the grants TODO and the validate-constraint follow-up", () => {
+  const sql = readFileSync(rollbackPath, "utf8");
+  assert.match(sql, /TODO[\s\S]{0,200}\\dp/, "grants must say to replay the Dev \\dp grants");
+  assert.match(sql, /-- Follow-up[^\n]*validate/i);
+  assert.match(sql, /-- alter table experiments validate constraint experiments_related_paper_fkey;/);
+  assert.match(sql, /-- alter table overleaf_linked_reports validate constraint overleaf_linked_reports_project_id_fkey;/);
+});

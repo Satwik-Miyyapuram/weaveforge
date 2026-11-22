@@ -11,6 +11,9 @@
 --
 -- Grants: the archived tables get select, insert, update, delete for authenticated only.
 -- anon gets no CRUD. RLS still decides every row.
+-- TODO (before this rollback runs on any database): replay the exact pre-0165 grants
+-- from a Dev `\dp` dump of each archived table. The authenticated grants below are the
+-- default only and may differ from what was there before 0165.
 
 -- 1. Restore the personal comments and crdt_updates rows, then drop the copies.
 insert into comments
@@ -79,6 +82,10 @@ alter table experiments add constraint experiments_related_paper_fkey
   foreign key (related_paper) references papers(id) on delete set null not valid;
 alter table overleaf_linked_reports add constraint overleaf_linked_reports_project_id_fkey
   foreign key (project_id) references projects(id) on delete cascade not valid;
+
+-- Follow-up (not run here): once the rows are checked clean, validate the two FKs.
+-- alter table experiments validate constraint experiments_related_paper_fkey;
+-- alter table overleaf_linked_reports validate constraint overleaf_linked_reports_project_id_fkey;
 
 -- 4. resource_owner as it was in 0153.
 create or replace function resource_owner(rtype text, rid uuid)
