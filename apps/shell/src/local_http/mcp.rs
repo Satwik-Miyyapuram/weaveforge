@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn files_mode_without_a_query_still_offers_tracking() {
+    fn database_read_only_without_a_query_still_offers_tracking() {
         let fx = Fixture::new("tracking-files");
         let dir = fx.root.join(".weaveforge").join("migration-0.9.7");
         fs::create_dir_all(&dir).expect("migration dir");
