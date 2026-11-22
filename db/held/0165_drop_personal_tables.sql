@@ -207,6 +207,7 @@ create table if not exists legacy_archive.comments_personal
   (like public.comments including all);
 
 insert into legacy_archive.comments_personal
+  overriding system value
   select c.* from public.comments c
   where c.resource_type in (
     'report_section', 'reading_list',
@@ -227,6 +228,7 @@ create table if not exists legacy_archive.crdt_updates_personal
   (like public.crdt_updates including all);
 
 insert into legacy_archive.crdt_updates_personal
+  overriding system value
   select u.* from public.crdt_updates u
   where u.resource_type in ('vault_page', 'report_section', 'log_entry')
   and not exists (
