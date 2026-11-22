@@ -129,7 +129,7 @@ begin
         'select p.user_id as uid, p.created_at as changed
            from public.reading_list_items x join public.reading_lists p on p.id = x.list_id'
       when 'project_integrations' then
-        'select p.user_id as uid, p.created_at as changed
+        'select p.user_id as uid, greatest(p.created_at, x.updated_at) as changed
            from public.project_integrations x join public.projects p on p.id = x.project_id'
       when 'screening_decisions' then
         'select x.reviewer_id as uid, x.decided_at as changed from public.screening_decisions x'
