@@ -27,6 +27,17 @@ tracks at once.
 
 ### iOS
 
+## [0.9.7]
+
+Desktop (`v0.9.7`).
+Your workspace folder becomes the only home for your data. The local database is no longer used once a folder is upgraded.
+
+### Desktop
+- **Changed:** Your notes, papers, annotations and settings are files in your workspace folder. The first time 0.9.7 opens a folder, it moves the data across while an "Upgrading your workspace" screen waits. Keep WeaveForge open until it finishes.
+- **Changed:** Your passwords and tokens, such as the Zotero key and the Overleaf token, are kept in your system keychain, not in the folder. If this machine has no keychain, the upgrade keeps your old data until one is available.
+- **Changed:** "Remove old data" deletes the old local copy only after the move is checked and a backup is kept. It asks first, and WeaveForge never deletes it on its own.
+- **Changed:** Overleaf workshop sign-in is not moved. Sign in to Overleaf again.
+
 ## [0.9.6] - 2026-11-21
 
 Desktop (`v0.9.6`). Python SDK stays on 0.7.1; Android stays on 0.8.2; iOS stays on 0.8.0.

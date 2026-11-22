@@ -204,13 +204,22 @@ a local database. The first time 0.9.7 opens a folder, it moves the data across
 and shows an "Upgrading your workspace" screen until the move is checked. Keep
 WeaveForge open until it finishes.
 
+Each computer keeps its own report, a file named `report-<device>.json` in the
+`.weaveforge/migration-0.9.7` folder inside your workspace folder.
+
 If the move does not finish, the screen says so, your old data is untouched,
 and it shows the path of the report. You can copy that path, then choose
 **Retry**, or **Keep using old data** to stay on the database for now.
 
+Your passwords and tokens (for example the Zotero key and the Overleaf token)
+move into your system keychain, not into the folder. If this machine has no
+keychain, the upgrade keeps your old data and asks you to install or enable a
+keychain service, then try again.
+
 Once the move is verified, **Settings → Data → Remove old data** deletes the
 old local copy. It asks first and names the backup that stays behind. It only
-appears after a verified move to this folder.
+appears after a verified move to this folder, and WeaveForge never deletes the
+old copy on its own.
 
 ## Links
 
