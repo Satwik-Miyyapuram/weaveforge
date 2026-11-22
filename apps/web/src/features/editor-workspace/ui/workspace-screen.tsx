@@ -473,7 +473,8 @@ export function WorkspaceScreen() {
         const renamed: RenamedVaultPage = await getContainer().vault.manageVaultPage.update(node.id, { title });
         toastLinkRewriteFailed(renamed);
         const core = readyCore();
-        const oldTitle = node.title;
+        // A tree node may not carry its title; the rename result names the title it had before.
+        const oldTitle = node.title ?? renamed.previousTitle;
         const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
         await handBackRenamedBody(
           renamed,

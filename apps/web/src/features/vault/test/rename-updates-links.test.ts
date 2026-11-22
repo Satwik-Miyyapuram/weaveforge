@@ -89,6 +89,12 @@ test("links inside fenced or inline code are not rewritten", async () => {
   assert.equal(rows.get("one")!.body, "```\n[[Two]]\n```\n`[[Two]]` and [[Renamed]]");
 });
 
+test("a rename's result names the title the note had before it", async () => {
+  const { repo } = memoryPages([page("one", "One", "Body"), page("two", "Two", "Body")]);
+  const renamed = (await repo.update("two", { title: "Renamed" })) as { previousTitle?: string };
+  assert.equal(renamed.previousTitle, "Two");
+});
+
 test("a rename skips the rewrite while another note still has the old title", async () => {
   const { rows, updates, repo } = memoryPages([
     page("one", "One", "[[Two]]"),
