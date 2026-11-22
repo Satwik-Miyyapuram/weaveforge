@@ -390,6 +390,27 @@ test("0167 account deletion keeps children-first order and reaches owner-less ar
   }
 });
 
+test("0167 deletes ported tables from an explicit children-first list that is a topological order of the FK graph", () => {
+  const PORTED = [
+    "user_settings", "overleaf_connections", "overleaf_linked_reports",
+    "overleaf_workshop_sessions", "milestones", "projects", "project_keys", "sync_tombstones",
+  ];
+  const sql = code(held0167Path);
+  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
+  assert.doesNotMatch(fn, /select distinct on \(c\.table_name\)/, "0167 delete must not use the alphabetical catalogue pass");
+  const block = fn.match(/foreach t in array array\[\s*'overleaf_linked_reports'([\s\S]*?)\]/);
+  assert.ok(block, "0167 delete must loop over the ported tables from an explicit list");
+  const ported = [...("'overleaf_linked_reports'" + block[1]).matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  assert.deepEqual([...ported].sort(), [...PORTED].sort(), "explicit list must name each ported table exactly once");
+  const archivedOrder = [...fn.match(/foreach t in array array\[([\s\S]*?)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  const order = [...archivedOrder, ...ported];
+  for (const [child, parent] of fkEdges([...ARCHIVED, ...PORTED])) {
+    if (child === parent) continue;
+    assert.ok(order.indexOf(child) >= 0 && order.indexOf(parent) >= 0, `${child} and ${parent} must both be in the delete order`);
+    assert.ok(order.indexOf(child) < order.indexOf(parent), `${child} must be deleted before ${parent}`);
+  }
+});
+
 test("rollback 0165 header says to roll back 0167 first", () => {
   const header = readFileSync(rollbackPath, "utf8").split("\n").slice(0, 12).join("\n");
   assert.match(header, /0167/);
