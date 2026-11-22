@@ -298,8 +298,13 @@ test("0165 leaves milestone comments live; 0167 moves them", () => {
 test("0165 comment guard also refuses comments written after the export", () => {
   const guardText = code(forwardPath).slice(0, code(forwardPath).indexOf("create schema if not exists legacy_archive"));
   const commentStep = guardText.slice(guardText.indexOf("from public.comments"));
-  assert.match(commentStep, /c\.created_at > p\.exported_097_at/, "comment guard needs the changed-after check");
-  assert.match(commentStep, /p\.exported_097_at is null or c\.created_at/);
+  assert.match(
+    commentStep,
+    /greatest\(c\.created_at, coalesce\(c\.resolved_at, c\.created_at\)\) > p\.exported_097_at/,
+    "comment guard needs the changed-after check on the latest comment change (created or resolved)"
+  );
+  assert.match(commentStep, /p\.exported_097_at is null\s+or greatest\(/);
+  assert.doesNotMatch(commentStep, /updated_at/, "public.comments has no updated_at column");
 });
 
 /** [child, parent] FK pairs among `names`, read from every CREATE TABLE in db/migrations. */

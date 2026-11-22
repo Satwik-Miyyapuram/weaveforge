@@ -181,7 +181,8 @@ begin
            'paper', 'vault_page', 'log_entry'
          )
      and c.author_id is not null
-     and (p.exported_097_at is null or c.created_at > p.exported_097_at);
+     and (p.exported_097_at is null
+          or greatest(c.created_at, coalesce(c.resolved_at, c.created_at)) > p.exported_097_at);
   total := total + n;
 
   if total > 0 then
