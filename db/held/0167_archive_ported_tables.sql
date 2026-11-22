@@ -257,7 +257,7 @@ begin
   delete from organizations where owner_id = p_user_id;
 
   -- 1. Archived rows, children first (FK order). Owner-less tables are reached through
-  --    their parent row, as in 0165. Then the generic pass covers the ported tables.
+  --    their parent row, as in 0165. Ported tables are not deleted here (see header above).
   delete from legacy_archive.comments_personal where author_id = p_user_id;
   delete from legacy_archive.crdt_updates_personal u
    where (u.resource_type = 'vault_page' and u.resource_id in (
@@ -302,23 +302,6 @@ begin
     execute stmt using p_user_id;
   end loop;
 
-  -- 2. Ported tables, children first. FK edges from db/migrations: overleaf_linked_reports
-  --    -> projects and -> overleaf_connections, milestones -> projects, project_keys -> projects.
-  --    project_keys has no owner column, so it is reached through its project.
-  --    sync_tables is config (table names, no per-user rows), so it has no delete rule here.
-  --    The list must otherwise equal the ported move list plus sync_tombstones.
-  foreach t in array array[
-    'overleaf_linked_reports', 'overleaf_workshop_sessions', 'overleaf_connections',
-    'milestones', 'project_keys', 'projects', 'user_settings', 'sync_tombstones'
-  ]
-  loop
-    if t = 'project_keys' then
-      execute 'delete from legacy_archive.project_keys x using legacy_archive.projects p where x.project_id = p.id and p.user_id = $1'
-        using p_user_id;
-    else
-      execute format('delete from legacy_archive.%I where user_id = $1', t) using p_user_id;
-    end if;
-  end loop;
 end;
 $$;
 

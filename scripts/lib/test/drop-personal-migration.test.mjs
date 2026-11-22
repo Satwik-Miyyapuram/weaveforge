@@ -229,8 +229,11 @@ test("0167 re-creates delete_user_account_data without the ported tables by name
   for (const t of [
     "milestones", "projects", "user_settings", "project_keys",
     "overleaf_connections", "overleaf_linked_reports", "overleaf_workshop_sessions",
+    "sync_tombstones",
   ]) {
     assert.doesNotMatch(fn, new RegExp(`(delete from|from)\\s+${t}\\b`), `${t} still deleted by name`);
+    // Also catches a name held in a list and deleted through legacy_archive.%I.
+    assert.doesNotMatch(fn, new RegExp(`'${t}'`), `${t} is still named in the account delete function`);
   }
   assert.match(fn, /legacy_archive/);
   assert.match(fn, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role/i);
@@ -412,31 +415,8 @@ test("0167 account deletion keeps children-first order and reaches owner-less ar
   }
 });
 
-test("0167 deletes ported tables from an explicit children-first list that is a topological order of the FK graph", () => {
-  const PORTED = [
-    "user_settings", "overleaf_connections", "overleaf_linked_reports",
-    "overleaf_workshop_sessions", "milestones", "projects", "project_keys", "sync_tombstones",
-  ];
-  const sql = code(held0167Path);
-  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
-  assert.doesNotMatch(fn, /select distinct on \(c\.table_name\)/, "0167 delete must not use the alphabetical catalogue pass");
-  const block = fn.match(/foreach t in array array\[\s*'overleaf_linked_reports'([\s\S]*?)\]/);
-  assert.ok(block, "0167 delete must loop over the ported tables from an explicit list");
-  const ported = [...("'overleaf_linked_reports'" + block[1]).matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
-  assert.deepEqual([...ported].sort(), [...PORTED].sort(), "explicit list must name each ported table exactly once");
-  const archivedOrder = [...fn.match(/foreach t in array array\[([\s\S]*?)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
-  const order = [...archivedOrder, ...ported];
-  for (const [child, parent] of fkEdges([...ARCHIVED, ...PORTED])) {
-    if (child === parent) continue;
-    assert.ok(order.indexOf(child) >= 0 && order.indexOf(parent) >= 0, `${child} and ${parent} must both be in the delete order`);
-    assert.ok(order.indexOf(child) < order.indexOf(parent), `${child} must be deleted before ${parent}`);
-  }
-});
-
-test("0167 step-2 delete list equals the ported move list plus sync_tombstones; sync_tables is excluded by name with a reason", () => {
-  const sql = code(held0167Path);
+test("0167 guard list equals the ported move list as sets", () => {
   const raw = readFileSync(held0167Path, "utf8");
-  const fn = sql.slice(sql.indexOf("function public.delete_user_account_data"));
   const names = (text) => [...text.matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
   // Pick the guard (step 0) and move (step 3) lists by their section anchors, not match order.
   const listIn = (section, label) => {
@@ -460,18 +440,6 @@ test("0167 step-2 delete list equals the ported move list plus sync_tombstones; 
   const moved = listIn(section("-- 3. Move the ported tables", "-- 4. No live"), "0167 move");
   assert.deepEqual([...guard].sort(), [...moved].sort(),
     "0167 guard list must equal the ported move list as sets, so a missing table fails");
-  const syncMove = sql.match(/foreach t in array array\['sync_tables', 'sync_tombstones'\]/);
-  assert.ok(syncMove, "0167 must move the sync tables");
-  const syncMoved = names(syncMove[0]);
-  const step2 = fn.match(/foreach t in array array\[\s*'overleaf_linked_reports'([\s\S]*?)\]/);
-  assert.ok(step2, "0167 step-2 explicit list not found");
-  const deleted = names("'overleaf_linked_reports'" + step2[1]);
-  const expected = [...moved, ...syncMoved.filter((t) => t !== "sync_tables")];
-  assert.deepEqual([...deleted].sort(), [...expected].sort(),
-    "step-2 delete list must equal the ported move list plus sync_tombstones");
-  assert.ok(!deleted.includes("sync_tables"), "sync_tables must not be in the delete list");
-  assert.match(raw, /sync_tables is config[^\n]*no per-user rows/,
-    "0167 must state, next to the delete list, why sync_tables is excluded");
 });
 
 test("rollback 0165 header says to roll back 0167 first", () => {
