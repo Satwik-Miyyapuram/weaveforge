@@ -91,11 +91,11 @@ $$;
 -- 3. Foreign keys dropped by 0165. NOT VALID: existing rows are not re-checked.
 do $$
 begin
-  if not exists (select 1 from pg_constraint where conname = 'experiments_related_paper_fkey') then
+  if not exists (select 1 from pg_constraint where conname = 'experiments_related_paper_fkey' and conrelid = 'experiments'::regclass) then
     alter table experiments add constraint experiments_related_paper_fkey
       foreign key (related_paper) references papers(id) on delete set null not valid;
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'overleaf_linked_reports_project_id_fkey') then
+  if not exists (select 1 from pg_constraint where conname = 'overleaf_linked_reports_project_id_fkey' and conrelid = 'overleaf_linked_reports'::regclass) then
     alter table overleaf_linked_reports add constraint overleaf_linked_reports_project_id_fkey
       foreign key (project_id) references projects(id) on delete cascade not valid;
   end if;
