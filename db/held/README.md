@@ -19,3 +19,5 @@ header says what it waits for.
 | File | Waits for |
 | --- | --- |
 | `0163_legacy_write_revoke.sql` | The 0.9.4 release, with `SDK_INBOX=1` set on the relay first |
+| `0166_drop_legacy_archive.sql` | 1.0.0 in production for a full release cycle, no archive row needed, and a pg_dump taken. Irreversible |
+| `0167_archive_ported_tables.sql` | RELAY-PORT (`feat/098-relay-port`) merged and released, 0165 applied, the 0.9.7 plan-feed auto-publish live, sdk/projects answering 410, and a pg_dump taken |

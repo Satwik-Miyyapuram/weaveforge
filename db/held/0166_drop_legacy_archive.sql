@@ -13,6 +13,17 @@ do $$
 declare
   r record;
 begin
+  -- Foreign keys between archive tables go first, so the table drops below need no
+  -- CASCADE.
+  for r in
+    select k.conname, k.conrelid::regclass as tbl
+    from pg_constraint k
+    join pg_namespace n on n.oid = k.connamespace
+    where n.nspname = 'legacy_archive' and k.contype = 'f'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+
   for r in
     select c.relname as name
     from pg_class c

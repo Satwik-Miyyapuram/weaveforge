@@ -1,9 +1,10 @@
-// Static checks on the personal-table archive migration (0165) and its rollback.
+// Static checks on the personal-table archive migration (0165), its rollback,
+// and the held follow-ups (0166 hard drop, 0167 ported tables).
 // Nothing here touches a database: the SQL is only read and parsed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root =
@@ -11,6 +12,35 @@ const root =
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const forwardPath = join(root, "db/migrations/0165_drop_personal_tables.sql");
 const rollbackPath = join(root, "db/migrations-rollback/0165_drop_personal_tables.sql");
+const held0166Path = join(root, "db/held/0166_drop_legacy_archive.sql");
+const held0167Path = join(root, "db/held/0167_archive_ported_tables.sql");
+
+const KEPT_LIVE = [
+  "user_settings",
+  "overleaf_connections",
+  "overleaf_linked_reports",
+  "overleaf_workshop_sessions",
+  "project_keys",
+  "milestones",
+  "projects",
+];
+
+/** Tables 0165 archives (the 21 personal tables). */
+const ARCHIVED = [
+  "reader_annotations", "annotation_pins", "annotation_quotation_types",
+  "paper_locus_anchors", "paper_field_values", "paper_field_defs", "paper_tags",
+  "paper_relations", "reading_list_items", "screening_decisions", "citation_alert_tracks",
+  "library_pins", "ai_audit_records", "ai_proposals", "project_integrations",
+  "vault_pages", "log_entries", "report_sections", "tags", "reading_lists", "papers",
+];
+
+/**
+ * Baseline for the relay/web ratchet: files under apps/relay and apps/web/src that
+ * still reach an archived table by name (from('x'), rest/v1/x, "x"). RELAY-PORT
+ * (feat/098-relay-port) and the web route ports lower this number. It must never
+ * grow. Measured 2026-11-22 on fix/B08 base acc30860c plus this branch.
+ */
+const ARCHIVED_HIT_BASELINE = 7;
 
 /** SQL with `--` line comments removed, so prose in headers cannot trip a check. */
 function code(path) {
@@ -27,12 +57,70 @@ function moveList(sql) {
   return [...match[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 }
 
+/** All files under dir with the given extensions, skipping build output. */
+function walk(dir, exts, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === "target" || name === "dist") continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, exts, out);
+    else if (exts.some((e) => name.endsWith(e))) out.push(full);
+  }
+  return out;
+}
+
+test("0165 is a real DO block guard and runs before anything else", () => {
+  const sql = code(forwardPath).trimStart();
+  assert.match(sql, /^do\s+\$\$/i, "first statement must be a DO block");
+  const guard = sql.slice(0, sql.indexOf("$$;", sql.indexOf("$$") + 2));
+  assert.match(guard, /exported_097_at/);
+  assert.match(guard, /raise exception '0165 refused/);
+  assert.match(guard, /if\s+total\s*>\s*0\s+then/i);
+});
+
+test("0165 guard refuses when profiles.exported_097_at is missing (0164 not applied)", () => {
+  const sql = code(forwardPath);
+  assert.match(sql, /column_name = 'exported_097_at'/);
+  assert.match(sql, /Apply 0164 first\./);
+});
+
 test("0165 never uses CASCADE", () => {
   assert.doesNotMatch(code(forwardPath), /cascade/i);
 });
 
 test("0165 never drops a table", () => {
   assert.doesNotMatch(code(forwardPath), /drop\s+table/i);
+});
+
+test("0165 moves none of the kept-live tables into the archive", () => {
+  const moved = moveList(code(forwardPath));
+  for (const name of KEPT_LIVE) {
+    assert.ok(!moved.includes(name), `${name} must stay live in 0165`);
+  }
+});
+
+test("0165 archives exactly the 21 personal tables", () => {
+  assert.deepEqual([...moveList(code(forwardPath))].sort(), [...ARCHIVED].sort());
+});
+
+test("0165 copies personal comments and crdt_updates with LIKE INCLUDING ALL", () => {
+  const sql = code(forwardPath);
+  assert.match(sql, /legacy_archive\.comments_personal\s*\(?\s*like public\.comments including all/i);
+  assert.match(sql, /legacy_archive\.crdt_updates_personal\s*\(?\s*like public\.crdt_updates including all/i);
+});
+
+test("0165 drops the two live FKs into the archive-bound tables, by name", () => {
+  const sql = code(forwardPath);
+  assert.match(sql, /experiments_related_paper_fkey/);
+  assert.match(sql, /overleaf_linked_reports_project_id_fkey/);
+  assert.match(sql, /drop constraint/i);
+});
+
+test("0165 delete_user_account_data loops over archive tables with user/owner/author columns", () => {
+  const sql = code(forwardPath);
+  const fn = sql.slice(sql.indexOf("delete_user_account_data"));
+  assert.match(fn, /legacy_archive/);
+  assert.match(fn, /'user_id', 'owner_id', 'author_id'/);
+  assert.match(fn, /grant execute on function public\.delete_user_account_data\(uuid\) to service_role/i);
 });
 
 test("every table 0165 moves into legacy_archive is moved back by the rollback", () => {
@@ -43,10 +131,76 @@ test("every table 0165 moves into legacy_archive is moved back by the rollback",
   assert.deepEqual(missing, []);
 });
 
+test("rollback grants archived tables to authenticated only, never anon", () => {
+  const rollback = code(rollbackPath);
+  assert.doesNotMatch(rollback, /grant\s[^;]*\bto\s+anon\b/i);
+  assert.match(rollback, /to authenticated/);
+});
+
+test("0166 drops archive FKs before the table drops (held, static order)", () => {
+  const sql = code(held0166Path);
+  const fk = sql.indexOf("drop constraint");
+  const table = sql.indexOf("drop table");
+  assert.ok(fk > 0 && table > 0, "0166 must contain both steps");
+  assert.ok(fk < table, "FK drops must precede table drops");
+});
+
 test("0166 hard drop lives only under db/held, never in db/migrations", () => {
   const inMigrations = readdirSync(join(root, "db/migrations")).filter((n) =>
     n.startsWith("0166_"),
   );
   assert.deepEqual(inMigrations, []);
-  assert.ok(existsSync(join(root, "db/held/0166_drop_legacy_archive.sql")));
+  assert.ok(existsSync(held0166Path));
+});
+
+test("0167 is held: under db/held, never in db/migrations", () => {
+  const inMigrations = readdirSync(join(root, "db/migrations")).filter((n) =>
+    n.startsWith("0167_"),
+  );
+  assert.deepEqual(inMigrations, []);
+  assert.ok(existsSync(held0167Path));
+});
+
+test("0167 moves exactly the ported tables and keeps the same DO-block guard", () => {
+  const sql = code(held0167Path);
+  assert.match(sql, /exported_097_at/);
+  assert.match(sql, /raise exception '0167 refused/);
+  const moved = moveList(sql);
+  assert.deepEqual(
+    [...moved].sort(),
+    ["milestones", "overleaf_connections", "overleaf_linked_reports",
+     "overleaf_workshop_sessions", "projects", "project_keys", "user_settings"].sort(),
+  );
+});
+
+test("0167 drops the live FKs into projects before projects moves", () => {
+  const sql = code(held0167Path);
+  for (const con of [
+    "experiments_project_id_fkey",
+    "lab_snapshots_project_id_fkey",
+    "crdt_updates_project_id_fkey",
+  ]) {
+    assert.match(sql, new RegExp(con));
+  }
+});
+
+test("relay and web reach archived tables only up to the recorded baseline", () => {
+  const roots = [join(root, "apps/relay"), join(root, "apps/web/src")].filter(existsSync);
+  assert.ok(roots.length === 2, "apps/relay and apps/web/src must exist");
+  // Only unambiguous access forms: client .from('x') and PostgREST rest/v1/x.
+  // A bare quoted word is too broad (UI labels, enum values), so it is not matched.
+  const patterns = ARCHIVED.map((t) => [
+    new RegExp(`from\\(['"\`]${t}['"\`]\\)`),
+    new RegExp(`rest/v1/${t}\\b`),
+  ]).flat();
+  const files = roots.flatMap((r) => walk(r, [".ts", ".tsx", ".rs", ".mjs"]));
+  const hits = files.filter((f) => {
+    const text = readFileSync(f, "utf8");
+    return patterns.some((p) => p.test(text));
+  });
+  const shown = hits.map((h) => relative(root, h).replaceAll("\\", "/")).sort();
+  assert.ok(
+    shown.length <= ARCHIVED_HIT_BASELINE,
+    `archived-table hits grew to ${shown.length} (baseline ${ARCHIVED_HIT_BASELINE}):\n${shown.join("\n")}`,
+  );
 });
