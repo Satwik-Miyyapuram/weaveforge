@@ -1,4 +1,4 @@
--- Rollback for db/migrations/0165_drop_personal_tables.sql.
+-- Rollback for db/held/0165_drop_personal_tables.sql.
 --
 -- Moves the archived personal tables back into public, restores the personal comments
 -- and crdt_updates rows, the two foreign keys 0165 dropped (NOT VALID, so existing rows

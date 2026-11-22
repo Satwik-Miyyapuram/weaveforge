@@ -8,6 +8,10 @@
 -- db/migrations-rollback/0165_drop_personal_tables.sql. The hard drop is
 -- db/held/0166_drop_legacy_archive.sql, for 1.0.x.
 --
+-- Held here, not in db/migrations/: scripts/apply-migrations-oci.mjs reads only
+-- db/migrations and db/migrations-self-hosted-postgres, so this file is never applied
+-- automatically. It is applied by hand, after the prerequisites below.
+--
 -- PREREQUISITES. Do not apply until all of these hold:
 --  * 0164 is applied (it adds profiles.exported_097_at). The guard raises
 --    "apply 0164 first" if the column is missing.
