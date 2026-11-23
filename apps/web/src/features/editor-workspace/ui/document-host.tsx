@@ -34,7 +34,7 @@ import { CollabBodyHost } from "@/features/collab";
 // are theirs, not because this screen learned the prefixes.
 import { InkHost } from "@/features/ink";
 import { PaperMarkdown, paperImageMarkdown } from "@/features/papers";
-import { PaperPdfPane } from "@/features/reader";
+import { PaneErrorBoundary, PaperPdfPane } from "@/features/reader";
 import { ReportSectionMarkdown, reportImageMarkdown } from "@/features/report";
 import { NoteReadView, VaultMarkdown, type WikilinkEntry } from "@/features/vault";
 import { editorImageUpload } from "@/lib/editor-image-upload";
@@ -377,7 +377,11 @@ export function DocumentHost({
   if (renderer === "pdf" || renderer === "pdf_ink") {
     // The reader's paper half, in the tab. The route is the same component
     // with a header around it; the PDF is not loaded twice.
-    return <PaperPdfPane paperId={tab.id} inkRail={renderer === "pdf_ink"} />;
+    return (
+      <PaneErrorBoundary label="Reader">
+        <PaperPdfPane paperId={tab.id} inkRail={renderer === "pdf_ink"} />
+      </PaneErrorBoundary>
+    );
   }
 
   if (renderer === "markdown" && tab.kind !== "paper" && tab.kind !== "report_section") {
