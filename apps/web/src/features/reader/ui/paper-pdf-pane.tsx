@@ -43,6 +43,7 @@ import { formatError } from "@/lib/format-error";
 import type { PaperHtmlPage } from "../application/paper-html";
 import { describeFreeCopyFailure, isWebArticle, openAccessIdsOf } from "../application/find-free-copy";
 import { PaperHtmlView } from "./paper-html-view";
+import { paperGuard } from "./paper-guard";
 import { fetchServedPdf, routePdfHit, safeHostname } from "./pdf-hit-route";
 import { planWebArticle } from "./web-article-preview";
 
@@ -128,6 +129,9 @@ export function PaperPdfPane({
   // The ladder effect below starts a fetch without re-running when this changes.
   const findFreeRef = useRef(findFree);
   findFreeRef.current = findFree;
+  // The paper on screen now, for async work to check after each await (P2-167).
+  const paperIdRef = useRef(paperId ?? null);
+  paperIdRef.current = paperId ?? null;
 
   useEffect(() => onTitle?.(title), [onTitle, title]);
   useEffect(() => onAnnotations?.(annotations), [onAnnotations, annotations]);
@@ -407,21 +411,27 @@ export function PaperPdfPane({
    */
   async function findFree(paperTitle: string | null = title) {
     if (!paperId || !openAccessIds.current) return;
+    // A new search starts a new fetch: the card is not "ended" until this one ends.
+    setWebFetchEnded(false);
     setFreeBusy(true);
     setFreeStatus({
       text: isWebArticle(openAccessIds.current) ? "Fetching the page…" : "Asking the open-access indexes…",
       error: false,
     });
+    const stillOpen = paperGuard(paperIdRef, paperId);
     try {
       const { findFreeCopyInBrowser } = await import("../application/free-copy-browser");
       const outcome = await findFreeCopyInBrowser(paperId, openAccessIds.current);
       if (outcome.kind === "pdf") {
         const host = safeHostname(outcome.candidate.url);
         try {
+          // The link belongs to the paper the search was for, so it is kept even when
+          // another paper is open by now; only the view is skipped below.
           await getContainer().papers.updatePaper.setPdfSource(paperId, outcome.candidate.url);
         } catch {
           // The bytes are kept either way; the link is for next time.
         }
+        if (!stillOpen()) return;
         activityRef.current?.("reader", `Found a free PDF on ${host}; it is kept with this paper.`);
         setFreeStatus(null);
         setError(null);
@@ -429,6 +439,11 @@ export function PaperPdfPane({
         setLoading(true);
         setGeneration((n) => n + 1);
       } else if (outcome.kind === "html") {
+        // Searchable like a PDF's text. Best effort: the page is kept either way.
+        void import("@/features/search/application/index-library-pdfs")
+          .then(({ indexPaperHtmlPage }) => indexPaperHtmlPage(outcome.page, paperTitle ?? undefined))
+          .catch(() => undefined);
+        if (!stillOpen()) return;
         activityRef.current?.(
           "reader",
           outcome.candidate.source === "paper"
@@ -438,19 +453,19 @@ export function PaperPdfPane({
         setFreeStatus(null);
         setError(null);
         setHtmlPage(outcome.page);
-        // Searchable like a PDF's text. Best effort: the page is kept either way.
-        void import("@/features/search/application/index-library-pdfs")
-          .then(({ indexPaperHtmlPage }) => indexPaperHtmlPage(outcome.page, paperTitle ?? undefined))
-          .catch(() => undefined);
-      } else {
+      } else if (stillOpen()) {
         setFreeStatus({ text: describeFreeCopyFailure(outcome, isWebArticle(openAccessIds.current)), error: true });
       }
     } catch (err) {
-      setFreeStatus({ text: `The search for a free copy failed: ${formatError(err)}`, error: true });
+      if (stillOpen()) {
+        setFreeStatus({ text: `The search for a free copy failed: ${formatError(err)}`, error: true });
+      }
     } finally {
+      // Not guarded: nothing resets freeBusy on a paper change, so skipping this would leave the button stuck.
       setFreeBusy(false);
       // Ended with or without a page: the "Fetching the page…" card must not outlive it.
-      setWebFetchEnded(true);
+      // Guarded: a late end must not close the card of the paper now on screen.
+      if (stillOpen()) setWebFetchEnded(true);
     }
   }
 
