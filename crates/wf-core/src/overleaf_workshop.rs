@@ -160,7 +160,7 @@ pub fn pdf_domain_allowed(domain: &str, base: &str) -> bool {
         .iter()
         .any(|(site, hosts)| *site == base_host && hosts.contains(&host))
 }
-/// Session id as a string when `body.sessionId` is a valid UUID.
+/// Session id as a string when `body.sessionId` passes [`is_session_id`].
 fn session_id_field(body: &Value) -> Option<String> {
     body.get("sessionId")
         .and_then(Value::as_str)
@@ -168,9 +168,37 @@ fn session_id_field(body: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// UUID shape, case-insensitive hex, no surrounding whitespace.
+/// Start of a sealed session token: `wst1.<iv>.<ciphertext>`, both parts base64url.
+pub const SEALED_SESSION_PREFIX: &str = "wst1.";
+/// Longest sealed session token accepted, in bytes.
+pub const SEALED_SESSION_MAX_LEN: usize = 16 * 1024;
+
+/// A sealed session token, or a stored-session UUID while those phase out.
 #[must_use]
 pub fn is_session_id(id: &str) -> bool {
+    is_uuid(id) || is_sealed_session_token(id)
+}
+
+/// `wst1.` then two non-empty base64url parts split by one `.`, at most
+/// `SEALED_SESSION_MAX_LEN` bytes. Shape only: the relay opens and checks the token.
+fn is_sealed_session_token(id: &str) -> bool {
+    id.len() <= SEALED_SESSION_MAX_LEN
+        && id
+            .strip_prefix(SEALED_SESSION_PREFIX)
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(iv, sealed)| is_base64url(iv) && is_base64url(sealed))
+}
+
+/// Non-empty unpadded base64url text.
+fn is_base64url(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// UUID shape, case-insensitive hex, no surrounding whitespace.
+fn is_uuid(id: &str) -> bool {
     let bytes = id.as_bytes();
     bytes.len() == 36
         && bytes.iter().enumerate().all(|(i, b)| match i {
@@ -291,6 +319,51 @@ mod tests {
         assert!(!is_session_id(&format!("{SESSION}\n")));
         assert!(!is_session_id(&format!(" {SESSION}")));
         assert!(!is_session_id("0b7e1d2a-3c4f-4e5a-8b6c-7d8e9f0a1b2g"));
+    }
+
+    // it: a sealed session token is a session id too, while the stored-row UUIDs phase out
+    #[test]
+    fn sealed_session_token_shape_is_a_session_id() {
+        assert!(is_session_id("wst1.AbC-_0.xyZ_-9"));
+        assert!(is_session_id(&format!(
+            "{SEALED_SESSION_PREFIX}{}.{}",
+            "a".repeat(16),
+            "b".repeat(64)
+        )));
+        assert!(!is_session_id("wst1."));
+        assert!(!is_session_id("wst1.abc"));
+        assert!(!is_session_id("wst1..abc"));
+        assert!(!is_session_id("wst1.abc."));
+        assert!(!is_session_id("wst1.abc.def.ghi"));
+        assert!(!is_session_id("wst1.ab+c.def"));
+        assert!(!is_session_id("wst1.abc.de=f"));
+        assert!(!is_session_id("wst1.abc.de f"));
+        assert!(!is_session_id(" wst1.abc.def"));
+        assert!(!is_session_id("wst1.abc.def\n"));
+        assert!(!is_session_id("WST1.abc.def"));
+        assert!(!is_session_id("wst2.abc.def"));
+    }
+
+    // it: an over-long token is rejected before anything decodes it
+    #[test]
+    fn sealed_session_token_length_is_capped() {
+        let fits = format!(
+            "{SEALED_SESSION_PREFIX}a.{}",
+            "b".repeat(SEALED_SESSION_MAX_LEN - SEALED_SESSION_PREFIX.len() - 2)
+        );
+        assert_eq!(fits.len(), SEALED_SESSION_MAX_LEN);
+        assert!(is_session_id(&fits));
+        assert!(!is_session_id(&format!("{fits}b")));
+    }
+
+    // it: request bodies carrying a sealed token parse like ones carrying a UUID
+    #[test]
+    fn workshop_session_id_reads_a_sealed_token() {
+        let token = "wst1.aXY.Y2lwaGVy";
+        assert_eq!(
+            read_workshop_session_id(&json!({"sessionId": token})),
+            Ok(token.to_owned())
+        );
     }
 
     // it: projects drops malformed entries instead of rendering them

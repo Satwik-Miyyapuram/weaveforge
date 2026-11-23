@@ -15,11 +15,12 @@ use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 use wf_core::overleaf_workshop::{
-    WorkshopRequest, read_workshop_request, read_workshop_session_id, safe_overleaf_error,
+    SEALED_SESSION_PREFIX, WorkshopRequest, is_session_id, read_workshop_request,
+    read_workshop_session_id, safe_overleaf_error,
 };
 
 use crate::auth::Caller;
-use crate::credential_crypto::{open, seal};
+use crate::credential_crypto::{MISSING_KEY, open, seal};
 use crate::gotrue::utc_stamp;
 use crate::overleaf_api::{Identity, OverleafApi};
 use crate::postgrest::eq;
@@ -39,7 +40,13 @@ const NOT_FOUND: &str = "Overleaf session not found. Sign in again.";
 const LOGIN_FAILED: &str = "Failed to get User ID.";
 const COMPILE_FAILED: &str = "Overleaf compile request failed.";
 const SESSION_REQUIRED: &str = "Session id required.";
-const SAVE_FAILED: &str = "Could not save the Overleaf session.";
+const COOKIE_TOO_LONG: &str = "The Overleaf session cookie is too long.";
+const SEAL_FAILED: &str = "Could not seal the Overleaf session.";
+const CLOCK_FAILED: &str = "The server clock is before 1970.";
+/// Longest cookie accepted, so its sealed token stays under `SEALED_SESSION_MAX_LEN`.
+const MAX_COOKIE_BYTES: usize = 8 * 1024;
+/// The `k` claim: keeps other envelopes sealed under the same key from passing as a token.
+const TOKEN_KIND: &str = "overleaf-workshop";
 const LOAD_FAILED: &str = "Could not load the Overleaf session.";
 const REMOVE_FAILED: &str = "Could not remove the Overleaf session.";
 const NO_PDF: &str = "The compile produced no PDF.";
@@ -68,6 +75,9 @@ pub async fn session_post(
     if cookies.is_empty() {
         return error_response(400, COOKIE_REQUIRED);
     }
+    if cookies.len() > MAX_COOKIE_BYTES {
+        return error_response(400, COOKIE_TOO_LONG);
+    }
     let api = match api_client(&state) {
         Ok(api) => api,
         Err(response) => return response,
@@ -77,30 +87,95 @@ pub async fn session_post(
         Ok(None) => return error_response(401, LOGIN_FAILED),
         Err(response) => return response,
     }
-    // Seal before any database call so a missing key writes nothing.
-    let envelope = match seal(&cookies, state.settings.credential_key.as_deref()) {
-        Ok(envelope) => envelope,
+    let key = state.settings.credential_key.as_deref();
+    let token = match seal_token(&cookies, &caller.user_id, SystemTime::now(), key) {
+        Ok(token) => token,
         Err(message) => return safe_failure(&message, Some(&cookies)),
     };
-    let row = json!({"user_id": caller.user_id, "cookie_ciphertext": envelope});
-    let query = [("select", "id".to_string())];
-    let saved = user_db(&state, &caller)
-        .insert_returning(TABLE, &row, &query)
-        .await
-        .ok()
-        .and_then(|rows| {
-            rows.first()
-                .and_then(|saved_row| saved_row.get("id"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
-    match saved {
-        Some(session_id) => no_store(json_response(201, &json!({"sessionId": session_id}))),
-        None => error_response(502, SAVE_FAILED),
+    // Escaped cookie text can still outgrow the shape check every client applies.
+    if !is_session_id(&token) {
+        return error_response(400, COOKIE_TOO_LONG);
+    }
+    no_store(json_response(201, &json!({"sessionId": token})))
+}
+
+/// The sealed token for `cookies`, bound to `user_id` and valid for `SESSION_LIFETIME`:
+/// `wst1.<iv>.<ciphertext>`, the parts of a [`seal`] envelope.
+fn seal_token(
+    cookies: &str,
+    user_id: &str,
+    now: SystemTime,
+    key: Option<&str>,
+) -> Result<String, String> {
+    let now = unix_secs(now).ok_or_else(|| CLOCK_FAILED.to_string())?;
+    let claims = json!({
+        "k": TOKEN_KIND,
+        "u": user_id,
+        "exp": now.saturating_add(SESSION_LIFETIME.as_secs()),
+        "c": cookies,
+    });
+    let envelope: Value = serde_json::from_str(&seal(&claims.to_string(), key)?)
+        .map_err(|_| SEAL_FAILED.to_string())?;
+    let part = |name: &str| {
+        envelope
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    match (part("iv"), part("ciphertext")) {
+        (Some(iv), Some(sealed)) => Ok(format!("{SEALED_SESSION_PREFIX}{iv}.{sealed}")),
+        _ => Err(SEAL_FAILED.to_string()),
     }
 }
 
-/// `DELETE /api/overleaf/workshop/session?id=`: forget a stored session.
+/// The cookie inside the caller's sealed `token`. `Ok(None)` when it does not open under `key`,
+/// is not a Workshop token, belongs to another user, has expired, or claims more than one
+/// lifetime ahead. `Err` only when no key is configured.
+fn open_token(
+    token: &str,
+    user_id: &str,
+    now: SystemTime,
+    key: Option<&str>,
+) -> Result<Option<String>, String> {
+    if key.is_none() {
+        return Err(MISSING_KEY.to_string());
+    }
+    let Some((iv, sealed)) = token
+        .strip_prefix(SEALED_SESSION_PREFIX)
+        .and_then(|rest| rest.split_once('.'))
+    else {
+        return Ok(None);
+    };
+    let envelope = json!({"iv": iv, "ciphertext": sealed}).to_string();
+    let Ok(plain) = open(&envelope, key) else {
+        return Ok(None);
+    };
+    let Ok(claims) = serde_json::from_str::<Value>(&plain) else {
+        return Ok(None);
+    };
+    let Some(now) = unix_secs(now) else {
+        return Ok(None);
+    };
+    let exp = claims.get("exp").and_then(Value::as_u64).unwrap_or(0);
+    let valid = claims.get("k").and_then(Value::as_str) == Some(TOKEN_KIND)
+        && claims.get("u").and_then(Value::as_str) == Some(user_id)
+        && now < exp
+        && exp <= now.saturating_add(SESSION_LIFETIME.as_secs());
+    if !valid {
+        return Ok(None);
+    }
+    Ok(claims.get("c").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// Seconds since the epoch; `None` for a clock before it.
+fn unix_secs(now: SystemTime) -> Option<u64> {
+    now.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs())
+}
+
+/// `DELETE /api/overleaf/workshop/session?id=`: forget a stored session. A sealed token has no
+/// row: it stays usable until it expires, so the client forgetting it is the sign-out.
 pub async fn session_delete(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -113,6 +188,9 @@ pub async fn session_delete(
     let Some(id) = query_param(&uri, "id") else {
         return error_response(400, SESSION_REQUIRED);
     };
+    if id.starts_with(SEALED_SESSION_PREFIX) {
+        return json_response(200, &json!({"ok": true}));
+    }
     let query = [("id", eq(&id)), ("user_id", eq(&caller.user_id))];
     match user_db(&state, &caller).delete(TABLE, &query).await {
         Ok(()) => json_response(200, &json!({"ok": true})),
@@ -268,13 +346,19 @@ fn session_cutoff(now: SystemTime) -> String {
     format!("gt.{}Z", utc_stamp(floor))
 }
 
-/// The decrypted cookie of the caller's session `session_id`; `None` when no row matches or the
-/// session is older than `SESSION_LIFETIME`.
+/// The decrypted cookie of the caller's session `session_id`: a sealed token, or a stored row
+/// while those phase out. `None` when nothing valid matches or the session is older than
+/// `SESSION_LIFETIME`.
 async fn load_cookies(
     state: &AppState,
     caller: &Caller,
     session_id: &str,
 ) -> Result<Option<String>, Response> {
+    if session_id.starts_with(SEALED_SESSION_PREFIX) {
+        let key = state.settings.credential_key.as_deref();
+        return open_token(session_id, &caller.user_id, SystemTime::now(), key)
+            .map_err(|message| safe_failure(&message, None));
+    }
     let query = [
         ("select", "cookie_ciphertext".to_string()),
         ("id", eq(session_id)),
@@ -412,5 +496,102 @@ mod tests {
         // Less than a day after the epoch: the floor is before it, so nothing is kept.
         let cutoff = session_cutoff(UNIX_EPOCH + Duration::from_secs(60));
         assert_eq!(cutoff, "gt.9999-12-31T23:59:59Z");
+    }
+
+    const KEY: Option<&str> = Some("test-key");
+    const DAY: u64 = 24 * 60 * 60;
+
+    fn at(secs: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    /// A token sealed from hand-made claims, to reach checks a real token always passes.
+    fn token_of(claims: &Value) -> String {
+        let envelope: Value =
+            serde_json::from_str(&seal(&claims.to_string(), KEY).expect("seal")).expect("json");
+        format!(
+            "{SEALED_SESSION_PREFIX}{}.{}",
+            envelope["iv"].as_str().expect("iv"),
+            envelope["ciphertext"].as_str().expect("ciphertext")
+        )
+    }
+
+    #[test]
+    fn a_token_opens_for_its_user_within_a_day() {
+        let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
+        assert!(is_session_id(&token));
+        for now in [1_000_000, 1_000_000 + DAY - 1] {
+            assert_eq!(
+                open_token(&token, "user-1", at(now), KEY),
+                Ok(Some("sid=1".to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_is_gone_after_a_day() {
+        let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
+        assert_eq!(
+            open_token(&token, "user-1", at(1_000_000 + DAY), KEY),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn a_token_is_bound_to_its_user() {
+        let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
+        assert_eq!(open_token(&token, "user-2", at(1_000_000), KEY), Ok(None));
+    }
+
+    #[test]
+    fn claims_that_a_real_token_never_has_are_refused() {
+        let now = 1_000_000;
+        let base = json!({"k": TOKEN_KIND, "u": "user-1", "exp": now + DAY, "c": "sid=1"});
+        assert_eq!(
+            open_token(&token_of(&base), "user-1", at(now), KEY),
+            Ok(Some("sid=1".to_owned()))
+        );
+        let refused = [
+            json!({"u": "user-1", "exp": now + DAY, "c": "sid=1"}),
+            json!({"k": "other", "u": "user-1", "exp": now + DAY, "c": "sid=1"}),
+            json!({"k": TOKEN_KIND, "exp": now + DAY, "c": "sid=1"}),
+            json!({"k": TOKEN_KIND, "u": "user-1", "c": "sid=1"}),
+            json!({"k": TOKEN_KIND, "u": "user-1", "exp": "never", "c": "sid=1"}),
+            json!({"k": TOKEN_KIND, "u": "user-1", "exp": now + DAY + 1, "c": "sid=1"}),
+            json!({"k": TOKEN_KIND, "u": "user-1", "exp": now + DAY}),
+            json!({"k": TOKEN_KIND, "u": "user-1", "exp": now + DAY, "c": 5}),
+            json!("sid=1"),
+        ];
+        for claims in refused {
+            assert_eq!(
+                open_token(&token_of(&claims), "user-1", at(now), KEY),
+                Ok(None),
+                "{claims}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_needs_the_key() {
+        let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
+        assert_eq!(
+            open_token(&token, "user-1", at(1_000_000), None),
+            Err(MISSING_KEY.to_owned())
+        );
+        assert_eq!(
+            seal_token("sid=1", "user-1", at(1_000_000), None),
+            Err(MISSING_KEY.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_clock_before_the_epoch_seals_and_opens_nothing() {
+        let before = UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(
+            seal_token("sid=1", "user-1", before, KEY),
+            Err(CLOCK_FAILED.to_owned())
+        );
+        let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
+        assert_eq!(open_token(&token, "user-1", before, KEY), Ok(None));
     }
 }

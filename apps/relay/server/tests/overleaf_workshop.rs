@@ -10,9 +10,10 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use common::{Reply, Seen, Upstream, response, serve};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use wf_core::overleaf_workshop::{SEALED_SESSION_PREFIX, is_session_id};
 use wf_relay::relay::route::RelayConfig;
 use wf_relay_server::config::Config;
-use wf_relay_server::credential_crypto::{MISSING_KEY, open, seal};
+use wf_relay_server::credential_crypto::{MISSING_KEY, seal};
 use wf_relay_server::limiter::{PAGE_FETCH_LIMIT, PASTE_FETCH_LIMIT, RateLimiter};
 use wf_relay_server::routes::{AppState, app};
 use wf_relay_server::settings::SettingsConfig;
@@ -35,7 +36,7 @@ const SESSION_ID_INVALID: &str =
     "A valid Overleaf session id is required. Sign in to Overleaf first.";
 const PROJECT_ID_INVALID: &str = "A valid Overleaf project id is required.";
 const SESSION_REQUIRED: &str = "Session id required.";
-const SAVE_FAILED: &str = "Could not save the Overleaf session.";
+const COOKIE_TOO_LONG: &str = "The Overleaf session cookie is too long.";
 const LOAD_FAILED: &str = "Could not load the Overleaf session.";
 const REMOVE_FAILED: &str = "Could not remove the Overleaf session.";
 const NO_PDF: &str = "The compile produced no PDF.";
@@ -160,10 +161,6 @@ fn calls(up: &Upstream, prefix: &str) -> Vec<Seen> {
         .collect()
 }
 
-fn body_json(seen: &Seen) -> Value {
-    serde_json::from_slice(&seen.body).expect("json body")
-}
-
 fn work_body() -> String {
     format!(r#"{{"sessionId":"{ID}","projectId":"p1","rootResourcePath":"main.tex"}}"#)
 }
@@ -222,38 +219,171 @@ async fn session_missing_key_is_502_without_cookie() {
     assert!(calls(&up, TABLE).is_empty());
 }
 
+/// Signs in with `COOKIE` as `user-1` and returns the sealed session token the route hands back.
+async fn sealed_token() -> String {
+    let up = upstream(vec![]).await;
+    let body = json!({"cookies": COOKIE}).to_string();
+    let req = request("POST", &format!("{PREFIX}/session"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::CREATED);
+    json(&reply)["sessionId"]
+        .as_str()
+        .expect("sessionId")
+        .to_owned()
+}
+
 #[tokio::test]
-async fn session_stores_sealed_cookie_and_returns_id() {
-    let up = upstream(vec![(TABLE, vec![json_reply(201, r#"[{"id":"sess-1"}]"#)])]).await;
+async fn session_returns_a_sealed_token_and_stores_nothing() {
+    let up = upstream(vec![]).await;
     let body = json!({"cookies": COOKIE}).to_string();
     let req = request("POST", &format!("{PREFIX}/session"), &body, true);
     let (status, headers, reply) = call(&up, settings(&up, Some(KEY)), req).await;
     assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(json(&reply), json!({"sessionId": "sess-1"}));
     assert_eq!(header(&headers, "cache-control"), "no-store");
-    let sent = calls(&up, TABLE);
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].method, "POST");
-    let row = body_json(&sent[0]);
-    assert_eq!(row["user_id"], json!("user-1"));
-    let sealed = row["cookie_ciphertext"].as_str().expect("ciphertext");
-    assert!(!sealed.contains("secret-cookie"));
-    assert_eq!(open(sealed, Some(KEY)).expect("open"), COOKIE);
+    let token = json(&reply)["sessionId"]
+        .as_str()
+        .expect("sessionId")
+        .to_owned();
+    assert!(token.starts_with(SEALED_SESSION_PREFIX), "{token}");
+    assert!(is_session_id(&token), "{token}");
+    assert!(!token.contains("secret-cookie"));
+    assert!(calls(&up, TABLE).is_empty());
+    assert!(calls(&up, "/rest/v1").is_empty());
 }
 
 #[tokio::test]
-async fn session_insert_error_is_502_save_failed() {
-    let up = upstream(vec![(
-        TABLE,
-        vec![json_reply(500, r#"{"message":"boom"}"#)],
-    )])
-    .await;
-    let body = json!({"cookies": COOKIE}).to_string();
+async fn session_tokens_differ_for_the_same_cookie() {
+    assert_ne!(sealed_token().await, sealed_token().await);
+}
+
+#[tokio::test]
+async fn session_cookie_too_long_is_400_before_sign_in() {
+    let up = upstream(vec![]).await;
+    let long = format!("sid={}", "x".repeat(9 * 1024));
+    let body = json!({"cookies": long}).to_string();
     let req = request("POST", &format!("{PREFIX}/session"), &body, true);
     let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error_of(&reply), COOKIE_TOO_LONG);
+    assert!(calls(&up, "/project").is_empty());
+}
+
+#[tokio::test]
+async fn sealed_token_lists_projects_without_a_table_read() {
+    let token = sealed_token().await;
+    let projects = r#"{"projects":[{"_id":"p1","name":"Thesis"}]}"#;
+    let up = upstream(vec![("/user/projects", vec![json_reply(200, projects)])]).await;
+    let body = json!({"sessionId": token}).to_string();
+    let req = request("POST", &format!("{PREFIX}/projects"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json(&reply),
+        json!({"projects": [{"id": "p1", "name": "Thesis"}]})
+    );
+    let sent = calls(&up, "/user/projects");
+    assert_eq!(
+        sent[0].header("cookie"),
+        Some("sid=secret-cookie; connect.sid=abc")
+    );
+    assert!(calls(&up, TABLE).is_empty());
+}
+
+#[tokio::test]
+async fn sealed_token_compiles_and_downloads_the_pdf() {
+    let token = sealed_token().await;
+    let up = upstream(vec![
+        (COMPILE, vec![pdf_compile_reply()]),
+        ("/build/output.pdf", vec![response(200, &[], b"%PDF-1.7")]),
+    ])
+    .await;
+    let body =
+        json!({"sessionId": token, "projectId": "p1", "rootResourcePath": "main.tex"}).to_string();
+    let req = request("POST", &format!("{PREFIX}/compile"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json(&reply)["status"], json!("success"));
+    let req = request("POST", &format!("{PREFIX}/pdf"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reply, b"%PDF-1.7");
+    assert!(calls(&up, TABLE).is_empty());
+}
+
+#[tokio::test]
+async fn another_users_token_is_401_expired() {
+    let token = sealed_token().await;
+    let up = upstream(vec![(
+        AUTH_USER,
+        vec![json_reply(200, r#"{"id":"user-2"}"#)],
+    )])
+    .await;
+    let body = json!({"sessionId": token}).to_string();
+    let req = request("POST", &format!("{PREFIX}/projects"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json(&reply), json!({"error": NOT_FOUND, "expired": true}));
+    assert!(calls(&up, "/project").is_empty());
+}
+
+#[tokio::test]
+async fn tampered_or_rekeyed_token_is_401_expired() {
+    let token = sealed_token().await;
+    // A middle character of the ciphertext: every one of its six bits is used.
+    let mut tampered = token.clone().into_bytes();
+    let at = tampered.len() - 5;
+    tampered[at] = if tampered[at] == b'A' { b'B' } else { b'A' };
+    let tampered = String::from_utf8(tampered).expect("ascii");
+    for (sent, key) in [(tampered.as_str(), KEY), (token.as_str(), "other-key")] {
+        let up = upstream(vec![]).await;
+        let body = json!({"sessionId": sent}).to_string();
+        let req = request("POST", &format!("{PREFIX}/projects"), &body, true);
+        let (status, _, reply) = call(&up, settings(&up, Some(key)), req).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{key}");
+        assert_eq!(json(&reply), json!({"error": NOT_FOUND, "expired": true}));
+        assert!(calls(&up, "/project").is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_stored_row_envelope_is_not_a_token() {
+    // A cookie envelope from the old table, reshaped as a token, carries no token claims.
+    let sealed: Value =
+        serde_json::from_str(&seal(COOKIE, Some(KEY)).expect("seal")).expect("json");
+    let token = format!(
+        "{SEALED_SESSION_PREFIX}{}.{}",
+        sealed["iv"].as_str().expect("iv"),
+        sealed["ciphertext"].as_str().expect("ciphertext")
+    );
+    let up = upstream(vec![]).await;
+    let body = json!({"sessionId": token}).to_string();
+    let req = request("POST", &format!("{PREFIX}/projects"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json(&reply), json!({"error": NOT_FOUND, "expired": true}));
+}
+
+#[tokio::test]
+async fn sealed_token_without_key_is_502() {
+    let token = sealed_token().await;
+    let up = upstream(vec![]).await;
+    let body = json!({"sessionId": token}).to_string();
+    let req = request("POST", &format!("{PREFIX}/projects"), &body, true);
+    let (status, _, reply) = call(&up, settings(&up, None), req).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
-    assert_eq!(error_of(&reply), SAVE_FAILED);
-    assert!(!String::from_utf8_lossy(&reply).contains("secret-cookie"));
+    assert_eq!(error_of(&reply), MISSING_KEY);
+}
+
+#[tokio::test]
+async fn delete_of_a_sealed_token_is_ok_without_a_database_call() {
+    let token = sealed_token().await;
+    let up = upstream(vec![]).await;
+    let uri = format!("{PREFIX}/session?id={token}");
+    let req = request("DELETE", &uri, "", true);
+    let (status, _, reply) = call(&up, settings(&up, Some(KEY)), req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json(&reply), json!({"ok": true}));
+    assert!(calls(&up, "/rest/v1").is_empty());
 }
 
 #[tokio::test]
