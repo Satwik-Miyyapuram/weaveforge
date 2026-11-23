@@ -16,7 +16,6 @@ const JWT_HEADER: &str = r#"{"alg":"HS256","typ":"JWT"}"#;
 const NOT_AUTHENTICATED: &str = "Not authenticated.";
 const SESSION_REFUSED: &str = "Invalid session.";
 const API_TOKEN_REFUSED: &str = "Invalid or expired API token.";
-const PLAN_FEED_REFUSED: &str = "Unknown or revoked feed link.";
 const MCP_RELAY_REFUSED: &str = "Invalid or expired MCP token.";
 const MISSING_SECRET: &str = "Server is missing SUPABASE_JWT_SECRET for API token auth.";
 const SERVER_ERROR: &str = "Something went wrong on the server.";
@@ -76,7 +75,6 @@ pub async fn require_caller(
             "sdk",
             "resolve_api_token",
             API_TOKEN_REFUSED,
-            Some(MISSING_SECRET),
         )
         .await;
     }
@@ -133,34 +131,12 @@ pub async fn require_mcp_relay(
         "mcp_relay",
         "resolve_mcp_relay_token",
         MCP_RELAY_REFUSED,
-        Some(MISSING_SECRET),
-    )
-    .await
-}
-
-/// Authenticates a plan-feed link: a `plan_feed`-scoped API token only.
-pub async fn require_plan_feed(
-    client: &reqwest::Client,
-    config: &Config,
-    token: &str,
-) -> Result<Caller, AuthError> {
-    if !is_api_token(token) {
-        return Err(AuthError::new(401, PLAN_FEED_REFUSED));
-    }
-    scoped_token_user(
-        client,
-        config,
-        token,
-        "plan_feed",
-        "resolve_plan_feed_token",
-        PLAN_FEED_REFUSED,
-        None,
     )
     .await
 }
 
 /// Exchanges a token of `scope` for a minted JWT, then asks Supabase who it is.
-/// A missing JWT secret is `missing_secret` as a 503, or `refused` as a 401 when `None`.
+/// A missing JWT secret is a 503.
 async fn scoped_token_user(
     client: &reqwest::Client,
     config: &Config,
@@ -168,7 +144,6 @@ async fn scoped_token_user(
     scope: &str,
     resolve_rpc: &str,
     refused: &str,
-    missing_secret: Option<&str>,
 ) -> Result<Caller, AuthError> {
     // Scopes are read before any JWT is minted, so a token of the wrong scope
     // never reaches the resolve RPC.
@@ -179,10 +154,7 @@ async fn scoped_token_user(
     let secret = config
         .jwt_secret
         .as_deref()
-        .ok_or_else(|| match missing_secret {
-            Some(message) => AuthError::new(503, message),
-            None => AuthError::new(401, refused),
-        })?;
+        .ok_or_else(|| AuthError::new(503, MISSING_SECRET))?;
     let resolved = rpc(client, config, resolve_rpc, token).await?;
     let user_id = resolved
         .as_str()
