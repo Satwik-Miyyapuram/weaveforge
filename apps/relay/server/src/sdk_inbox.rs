@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::auth::{Caller, require_session};
 use crate::postgrest::UserDb;
 use crate::routes::AppState;
-use crate::sdk::{db_failure, error_response, json_response, query_param, user_db};
+use crate::sdk::{bad_json, db_failure, error_response, json_response, query_param, user_db};
 
 /// Most rows one claim returns.
 pub const INBOX_CLAIM_LIMIT: i64 = 100;
@@ -43,7 +43,7 @@ pub fn enabled() -> bool {
 /// over the limit answers 413.
 pub async fn enqueue(db: &UserDb<'_>, kind: &str, body: Option<Value>) -> Response {
     let Some(body) = body.filter(Value::is_object) else {
-        return error_response(400, "Invalid JSON body.");
+        return bad_json();
     };
     if BINARY_FIELDS.iter().any(|field| body.get(*field).is_some()) {
         return error_response(415, "Binary fields are not accepted while the inbox is on.");

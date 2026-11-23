@@ -17,7 +17,7 @@ use crate::auth::{Caller, require_session};
 use crate::org::{OrgError, OrgService};
 use crate::postgrest::UserDb;
 use crate::routes::AppState;
-use crate::sdk::{db_failure, error_response, json_response, query_param};
+use crate::sdk::{bad_json, db_failure, error_response, json_response, query_param};
 
 /// `GET /api/org/codes?code=`: the lab and role a join code leads to.
 pub async fn codes_get(
@@ -235,7 +235,7 @@ fn read_body(body: &[u8]) -> Result<Map<String, Value>, Response> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(fields)) => Ok(fields),
         Ok(_) => Err(error_response(400, "Body must be a JSON object.")),
-        Err(err) => Err(error_response(400, &format!("Invalid JSON body: {err}"))),
+        Err(_) => Err(bad_json()),
     }
 }
 

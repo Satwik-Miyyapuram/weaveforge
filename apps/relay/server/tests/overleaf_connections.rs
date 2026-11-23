@@ -176,7 +176,7 @@ async fn post_bad_json_is_400() {
     let up = upstream(vec![(TABLE, vec![json_reply(201, "[]")])]).await;
     let (status, _, body) = call(&up, keyed(), request("POST", PATH, "{", true)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(error_of(&body).starts_with("Invalid JSON body: "));
+    assert_eq!(error_of(&body), "Invalid JSON body.");
     assert!(calls(&up, TABLE).is_empty());
 }
 
@@ -272,4 +272,9 @@ async fn delete_filters_by_id() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, "DELETE");
     assert!(seen[0].target.contains("id=eq.c1"));
+    assert!(
+        seen[0].target.contains("user_id=eq.user-1"),
+        "{}",
+        seen[0].target
+    );
 }

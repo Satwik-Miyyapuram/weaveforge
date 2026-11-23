@@ -154,7 +154,7 @@ async fn invalid_json_is_400() {
     let (status, _, value) = reply(&up, post("{not json", Some(SESSION))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let message = value["error"].as_str().unwrap_or_default();
-    assert!(message.starts_with("Invalid JSON body: "), "{message}");
+    assert_eq!(message, "Invalid JSON body.");
 }
 
 #[tokio::test]

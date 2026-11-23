@@ -17,7 +17,7 @@ use crate::credential_crypto::seal;
 use crate::postgrest::eq;
 use crate::routes::AppState;
 use crate::sdk::{
-    caller, db_failure, error_response, json_response, no_store, query_param, user_db,
+    bad_json, caller, db_failure, error_response, json_response, no_store, query_param, user_db,
 };
 
 const TABLE: &str = "overleaf_connections";
@@ -52,7 +52,7 @@ pub async fn connections_post(
     };
     let parsed = match serde_json::from_slice::<Value>(&body) {
         Ok(parsed) => parsed,
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     let name = text_field(&parsed, "name");
     let token = text_field(&parsed, "token");
@@ -95,7 +95,7 @@ pub async fn connections_delete(
         return error_response(400, "Connection id required.");
     };
     match user_db(&state, &caller)
-        .delete(TABLE, &[("id", eq(&id))])
+        .delete(TABLE, &[("id", eq(&id)), ("user_id", eq(&caller.user_id))])
         .await
     {
         Ok(()) => json_response(200, &json!({"ok": true})),

@@ -21,7 +21,7 @@ use crate::credential_crypto::{open, seal};
 use crate::legacy_credentials::{legacy_guard, legacy_secrets, seal_patch};
 use crate::postgrest::eq;
 use crate::routes::AppState;
-use crate::sdk::{db_failure, error_response, json_response, session, user_db};
+use crate::sdk::{bad_json, db_failure, error_response, json_response, session, user_db};
 
 /// The trimmed secrets and the non-blank integration fields worth storing; everything else is dropped.
 #[must_use]
@@ -127,7 +127,7 @@ pub async fn credentials_post(
     };
     let parsed = match serde_json::from_slice::<Value>(&body) {
         Ok(parsed) => parsed,
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     if !parsed.is_object() {
         return error_response(400, "Body must be a JSON object.");

@@ -5,6 +5,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::blob_store;
+use crate::capped_body::{REPLY_CAP, read_capped};
 use crate::postgrest::{UserDb, eq};
 use crate::routes::AppState;
 use crate::safe_error::format_error_for_response;
@@ -169,7 +170,9 @@ async fn storage_call(
         .await
         .map_err(|_| unreachable())?;
     let status = response.status();
-    let bytes = response.bytes().await.map_err(|_| unreachable())?;
+    let bytes = read_capped(response, REPLY_CAP)
+        .await
+        .ok_or_else(unreachable)?;
     let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     if status.is_success() {
         Ok(value)

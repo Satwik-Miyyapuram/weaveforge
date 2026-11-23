@@ -289,6 +289,28 @@ async fn null_crossref_body_is_a_miss() {
 }
 
 #[tokio::test]
+async fn crossref_record_over_a_mebibyte_is_still_read() {
+    let base = serve(|path| {
+        if path.starts_with("/works/10.1145%2F123.456") {
+            let references = "x".repeat(2 * 1024 * 1024);
+            let body = format!(
+                r#"{{"message":{{"title":["Big"],"DOI":"10.1145/123.456","reference":["{references}"]}}}}"#
+            );
+            reply(200, "application/json", &body)
+        } else {
+            reply(404, "text/plain", "")
+        }
+    })
+    .await;
+    let (status, body) = call(
+        &upstreams_at(&base),
+        Some("https://doi.org/10.1145/123.456"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["title"], "Big");
+}
+#[tokio::test]
 async fn page_with_citation_tags_becomes_meta() {
     let base = serve(|_| reply(200, "text/html", PAPER_HTML)).await;
     let target = format!("http://site.test:{}/paper", port_of(&base));

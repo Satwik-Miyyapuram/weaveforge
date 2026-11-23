@@ -133,11 +133,7 @@ async fn invalid_json_is_400() {
     let up = upstream(vec![]).await;
     let (status, _, value) = call(&up, settings(&api_base(&up)), request("{not json", true)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(
-        value["error"]
-            .as_str()
-            .is_some_and(|msg| msg.starts_with("Invalid JSON body:"))
-    );
+    assert_eq!(value["error"], "Invalid JSON body.");
     assert!(zotero_calls(&up).is_empty());
 }
 

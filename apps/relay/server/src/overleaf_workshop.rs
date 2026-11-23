@@ -24,7 +24,7 @@ use crate::gotrue::utc_stamp;
 use crate::overleaf_api::{Identity, OverleafApi};
 use crate::postgrest::eq;
 use crate::routes::AppState;
-use crate::sdk::{caller, error_response, json_response, no_store, query_param, user_db};
+use crate::sdk::{bad_json, caller, error_response, json_response, no_store, query_param, user_db};
 
 const TABLE: &str = "overleaf_workshop_sessions";
 /// How long a stored Overleaf session is used after sign-in. The table has no last-used
@@ -235,8 +235,7 @@ fn session_gone() -> Response {
 
 /// Parses a JSON body, or the 400 reply when it is not JSON.
 fn parse_json(body: &[u8]) -> Result<Value, Response> {
-    serde_json::from_slice::<Value>(body)
-        .map_err(|err| error_response(400, &format!("Invalid JSON body: {err}")))
+    serde_json::from_slice::<Value>(body).map_err(|_| bad_json())
 }
 
 /// The compile/pdf body, validated; or the 400 reply.

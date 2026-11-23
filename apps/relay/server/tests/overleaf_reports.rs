@@ -178,7 +178,7 @@ async fn post_invalid_json_is_400() {
     let up = upstream(vec![]).await;
     let (status, _, body) = call(&up, request("POST", PATH, "{bad")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(error_of(&body).starts_with("Invalid JSON body: "));
+    assert_eq!(error_of(&body), "Invalid JSON body.");
 }
 
 #[tokio::test]

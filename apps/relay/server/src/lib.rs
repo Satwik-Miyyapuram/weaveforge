@@ -16,6 +16,7 @@ pub mod auth;
 pub mod blob_routes;
 pub mod blob_store;
 pub mod blob_token;
+pub mod capped_body;
 pub mod collab;
 pub mod config;
 pub mod credential_crypto;

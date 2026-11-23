@@ -11,6 +11,7 @@ use wf_core::org::{
 };
 use wf_core::sync::instant::format_instant;
 
+use crate::capped_body::{REPLY_CAP, read_capped};
 use crate::postgrest::{DbError, UserDb, eq, in_list};
 use crate::routes::AppState;
 use crate::safe_error::format_error_for_response;
@@ -163,6 +164,10 @@ impl<'a> OrgService<'a> {
         org_id: &str,
         target_role: &str,
     ) -> Result<Value, OrgError> {
+        // Checked before any database call: an unknown role must not revoke real codes.
+        if !ORG_INVITE_ROLES.contains(&target_role) {
+            return Err(OrgError::Validation("Unknown targetRole.".to_string()));
+        }
         let owners = self
             .db
             .select(
@@ -311,7 +316,7 @@ impl<'a> OrgService<'a> {
             .await
             .map_err(|_| not_found())?;
         let status = response.status();
-        let bytes = response.bytes().await.unwrap_or_default();
+        let bytes = read_capped(response, REPLY_CAP).await.unwrap_or_default();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
             // The auth server's own text is never passed on.

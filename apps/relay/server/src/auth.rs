@@ -7,6 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
+use crate::capped_body::{REPLY_CAP, read_capped};
 use crate::config::Config;
 
 const API_TOKEN_PREFIX: &str = "tt_";
@@ -312,8 +313,10 @@ async fn rpc(
     if !response.status().is_success() {
         return Err(server_error());
     }
-    let text = response.text().await.map_err(|_| server_error())?;
-    serde_json::from_str(&text).map_err(|_| server_error())
+    let bytes = read_capped(response, REPLY_CAP)
+        .await
+        .ok_or_else(server_error)?;
+    serde_json::from_slice(&bytes).map_err(|_| server_error())
 }
 
 /// The Supabase user behind a JWT (`auth.getUser`): `None` when Supabase refuses the token.
@@ -339,8 +342,10 @@ async fn get_user(
     if !status.is_success() {
         return Err(unavailable());
     }
-    let text = response.text().await.map_err(|_| unavailable())?;
-    let value: Option<serde_json::Value> = serde_json::from_str(&text).ok();
+    let bytes = read_capped(response, REPLY_CAP)
+        .await
+        .ok_or_else(unavailable)?;
+    let value: Option<serde_json::Value> = serde_json::from_slice(&bytes).ok();
     Ok(value
         .as_ref()
         .and_then(|value| value.get("id"))
