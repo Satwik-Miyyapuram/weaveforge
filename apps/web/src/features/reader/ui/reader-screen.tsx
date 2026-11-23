@@ -8,6 +8,7 @@ import { getContainer } from "@/bootstrap";
 import { PaperPdfPane } from "./paper-pdf-pane";
 import { sanitizePdfUrl, looksLikePdfUrl } from "../application/sanitize-reader-url";
 import { parseReaderSplitPane } from "../application/reader-split";
+import { PaneErrorBoundary } from "./pane-error-boundary";
 import {
   appendActivityLog,
   collectAnnotationImageRegions,
@@ -157,6 +158,7 @@ export function ReaderScreen() {
           <p>That PDF link is not allowed — only https PDF URLs can be opened.</p>
         </div>
       ) : (
+        <PaneErrorBoundary label="Reader">
         <PaperPdfPane
           paperId={paperId}
           pdfUrl={pdfFromParam}
@@ -178,6 +180,7 @@ export function ReaderScreen() {
             ) : undefined
           }
         />
+        </PaneErrorBoundary>
       )}
     </section>
   );
