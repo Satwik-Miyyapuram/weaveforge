@@ -23,7 +23,6 @@ import { pointerSamples } from "../application/pointer-samples";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button, IconButton } from "@/components/button";
-import { Select } from "@/components/select";
 import {
   isPicturePath,
   makeNode,
@@ -47,14 +46,15 @@ import {
 import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
 import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
-import { canonicalInkColour, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
+import { MoreMenu } from "@/features/ink/ui/ink-bar-more";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
 import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";
 import { CanvasCard } from "./canvas-nodes";
 import { EdgeLayer } from "./canvas-edges";
 import { InkLayer, type InkDraft } from "./canvas-ink";
+import { CanvasPenControls, canvasMoreSections } from "./canvas-bar";
 import { loadNaturalSize, type CanvasImages } from "../application/canvas-images";
 import { exportDrawing, importDrawing } from "../application/excalidraw-transfer";
 
@@ -96,7 +96,6 @@ const serverPenColour = () => DEFAULT_PEN_COLOUR;
 
 const EMPTY_FILE: CanvasFile = { nodes: [], edges: [] };
 const DEFAULT_VIEW: PageView = { x: 0, y: 0, zoom: 1 };
-const PEN_WIDTHS = [2, 4, 8, 16];
 const DEFAULT_WIDTH = 4;
 /** The eraser reaches this many screen pixels, whatever the zoom. */
 const ERASER_RADIUS = 10;
@@ -178,6 +177,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const pointerRef = useRef<number | null>(null);
   const [filePath, setFilePath] = useState("");
   const [url, setUrl] = useState("");
+  const [adding, setAdding] = useState<"file" | "link" | null>(null);
 
   // Puts a body from the store on screen.
   const show = useCallback((text: string) => {
@@ -195,7 +195,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     } catch (err) {
       setLoadError(formatError(err));
     }
-  }, []);
+  }, [setSelected]);
   const [saver] = useState(
     () =>
       new CanvasSaver({
@@ -605,6 +605,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     const at = centre();
     edit((f) => addNode(f, makeNode("file", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { file: path })));
     setFilePath("");
+    setAdding(null);
   };
   const addLink = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -613,6 +614,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     const at = centre();
     edit((f) => addNode(f, makeNode("link", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { url: address })));
     setUrl("");
+    setAdding(null);
   };
 
   if (broken) {
@@ -673,19 +675,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             </IconButton>
           ))}
         </div>
-        <input
-          type="color"
-          aria-label="Pen colour"
-          value={resolveInkColour(colour, ink)}
-          onChange={(event) => setColour(canonicalInkColour(event.target.value, ink.theme))}
-        />
-        <Select aria-label="Pen width" value={width} onChange={(event) => setWidth(Number(event.target.value))}>
-          {PEN_WIDTHS.map((w) => (
-            <option key={w} value={w}>
-              {w} px
-            </option>
-          ))}
-        </Select>
+        <CanvasPenControls colour={colour} onColour={setColour} width={width} onWidth={setWidth} />
         <IconButton label="Undo" size="sm" disabled={!canUndo(hist)} onClick={() => stepHistory(undo)}>
           <Glyph d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
         </IconButton>
@@ -705,32 +695,55 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         <Button size="sm" onClick={addGroup}>
           Group
         </Button>
-        <form onSubmit={addFile} className="canvas-editor__add">
-          <input
-            aria-label="Note or file path"
-            placeholder="Note or file…"
-            list="canvas-file-paths"
-            value={filePath}
-            onChange={(event) => setFilePath(event.target.value)}
-          />
-          <datalist id="canvas-file-paths">
-            {filePaths.map((path) => (
-              <option key={path} value={path} />
-            ))}
-          </datalist>
-          <Button type="submit" size="sm">
-            Add file
-          </Button>
-        </form>
-        <form onSubmit={addLink} className="canvas-editor__add">
-          <input aria-label="Web address" placeholder="https://…" type="url" value={url} onChange={(event) => setUrl(event.target.value)} />
-          <Button type="submit" size="sm">
-            Add link
-          </Button>
-        </form>
-        <Button size="sm" onClick={() => drawingInputRef.current?.click()}>
-          Import Excalidraw
-        </Button>
+        <MoreMenu
+          sections={canvasMoreSections({
+            onAddFile: () => setAdding("file"),
+            onAddLink: () => setAdding("link"),
+            onImport: () => drawingInputRef.current?.click(),
+            onExport: () => void exportDrawingFile(),
+          })}
+        />
+        {adding === "file" ? (
+          <form onSubmit={addFile} className="canvas-editor__add">
+            <input
+              aria-label="Note or file path"
+              placeholder="Note or file…"
+              list="canvas-file-paths"
+              autoFocus
+              value={filePath}
+              onChange={(event) => setFilePath(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setAdding(null);
+              }}
+            />
+            <datalist id="canvas-file-paths">
+              {filePaths.map((path) => (
+                <option key={path} value={path} />
+              ))}
+            </datalist>
+            <Button type="submit" size="sm">
+              Add file
+            </Button>
+          </form>
+        ) : null}
+        {adding === "link" ? (
+          <form onSubmit={addLink} className="canvas-editor__add">
+            <input
+              aria-label="Web address"
+              placeholder="https://…"
+              type="url"
+              autoFocus
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setAdding(null);
+              }}
+            />
+            <Button type="submit" size="sm">
+              Add link
+            </Button>
+          </form>
+        ) : null}
         <input
           ref={drawingInputRef}
           type="file"
@@ -743,9 +756,6 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
             if (drawing) void importDrawingFile(drawing);
           }}
         />
-        <Button size="sm" onClick={() => void exportDrawingFile()}>
-          Export Excalidraw
-        </Button>
         {problem ? (
           <span className="canvas-editor__status" role="alert">
             {problem}

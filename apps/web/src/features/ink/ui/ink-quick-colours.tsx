@@ -19,7 +19,8 @@ type InkColour = (typeof INK_COLOURS)[number];
 
 export interface InkQuickColoursProps {
   colours: readonly InkColour[];
-  colour: InkColour;
+  /** The pen's colour when it is one of the slots; null selects none. */
+  colour: InkColour | null;
   onColour: (colour: InkColour) => void;
   disabled?: boolean;
 }
