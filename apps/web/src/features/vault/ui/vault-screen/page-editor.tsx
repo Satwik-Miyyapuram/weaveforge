@@ -18,6 +18,7 @@ import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { DocumentBody } from "@/components/document-body";
 import { DocumentModeSwitch } from "@/components/document-mode-switch";
+import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { DocumentToolbar } from "@/components/document-toolbar";
 import { InkFocusButton, InkFocusExit, useInkFocus } from "@/components/ink-focus";
 import { RelatedPanel } from "@/components/related-panel";
@@ -215,6 +216,7 @@ export function PageEditor({
   );
   const canvasPaths = useMemo(() => canvasTargets.map((t) => t.path), [canvasTargets]);
   const canvasPictures = useMemo(() => canvasImages(page.id), [page.id]);
+  const [visual, setVisual] = useMdVisualMode();
   const openCanvasFile = useCallback(
     (path: string) => {
       const target = onOpenPage ? resolveCanvasFile(canvasTargets, path) : undefined;
@@ -381,7 +383,7 @@ export function PageEditor({
                   lead={
                     canEditBody ? (
                       <>
-                        <DocumentModeSwitch modes={NOTE_MODES} mode={view === "read" ? "edit" : view} onMode={chooseMode} />
+                        <DocumentModeSwitch modes={NOTE_MODES} mode={view === "read" ? "edit" : view} onMode={chooseMode} visual={visual} onVisual={setVisual} />
                         {view === "ink" && <InkFocusButton onClick={inkFocus.toggle} />}
                       </>
                     ) : undefined

@@ -27,6 +27,7 @@ import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { DocumentBody } from "@/components/document-body";
 import { DocumentModeSwitch } from "@/components/document-mode-switch";
+import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { InkFocusButton, InkFocusExit, useInkFocus } from "@/components/ink-focus";
 import { useCiteLinkCatalog } from "@/lib/hooks/use-cite-links";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
@@ -122,6 +123,7 @@ export function PaperNote({
   const [templateChoiceOpen, setTemplateChoiceOpen] = useState(false);
   const [editingIds, setEditingIds] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [visual, setVisual] = useMdVisualMode();
   // Filled in while the editor is on screen, so the button can insert at the caret.
   const editorHandle = useRef<EditorHandle | null>(null);
   const noteTextRef = useRef<HTMLDivElement>(null);
@@ -489,7 +491,7 @@ export function PaperNote({
                   lead={
                     !readOnly ? (
                       <>
-                        <DocumentModeSwitch modes={NOTE_MODES} mode={mode === "read" ? "edit" : mode} onMode={chooseMode} />
+                        <DocumentModeSwitch modes={NOTE_MODES} mode={mode === "read" ? "edit" : mode} onMode={chooseMode} visual={visual} onVisual={setVisual} />
                         {mode === "ink" && <InkFocusButton onClick={inkFocus.toggle} />}
                       </>
                     ) : undefined

@@ -166,3 +166,23 @@ test("the page number has no field box, like the zoom value beside it", () => {
   const css = readFileSync(fileURLToPath(new URL("../../app/styles/editor-workspace.css", import.meta.url)), "utf8");
   assert.match(css, /:root:root:root \.ink-page-input \{ border: 0; \}/);
 });
+
+test("Visual editing is a Text-only toggle that shows whether Live Preview is on", () =>
+  withStorage(() => {
+    const on = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    const btn = on.match(/<button[^>]*aria-label="Visual editing"[^>]*>/);
+    assert.ok(btn, "Visual editing is a named button");
+    assert.match(btn[0], /aria-pressed="true"/);
+  }));
+
+test("Visual editing is hidden on Ink, where there is no Markdown text to edit", () =>
+  withStorage(() => {
+    const ink = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="ink" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    assert.doesNotMatch(ink, /Visual editing/);
+  }));
+
+test("Visual editing is only shown when the caller passes onVisual", () =>
+  withStorage(() => {
+    const none = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} />);
+    assert.doesNotMatch(none, /Visual editing/);
+  }));
