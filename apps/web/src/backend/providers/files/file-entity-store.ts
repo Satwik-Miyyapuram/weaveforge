@@ -85,6 +85,8 @@ export class FileEntityStore<T extends { id: string }> {
   private readonly copies = new Map<string, { base: string; path: string; text: string }>();
   /** Per id, the end of the saves still running: the next save of that id waits for it. */
   private readonly queue = new Map<string, Promise<unknown>>();
+  /** Per path, the text last parsed and its row: a rescan parses only files whose text changed. */
+  private readonly parsed = new Map<string, { text: string; row: Record<string, unknown> | null }>();
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -117,7 +119,14 @@ export class FileEntityStore<T extends { id: string }> {
       try {
         if (read.status === "rejected") throw read.reason;
         text = read.value;
-        row = core.entityRowFromFile(this.kind, text);
+        const known = this.parsed.get(path);
+        if (known?.text === text) row = known.row;
+        else {
+          row = core.entityRowFromFile(this.kind, text);
+          this.parsed.set(path, { text, row });
+        }
+        // A copy: callers may change the row they get, never the cached one.
+        if (row) row = structuredClone(row);
       } catch (error) {
         console.warn(`Skipped ${path}: could not read it.`, error);
         held.push({ path, id: core.entityIdFromText(text) ?? null });
@@ -125,6 +134,8 @@ export class FileEntityStore<T extends { id: string }> {
       }
       if (row) found.push({ path, text, row: row as T });
     });
+    const seen = new Set(paths);
+    for (const path of this.parsed.keys()) if (!seen.has(path)) this.parsed.delete(path);
     return { found: found.sort((a, b) => a.path.localeCompare(b.path)), held };
   }
 

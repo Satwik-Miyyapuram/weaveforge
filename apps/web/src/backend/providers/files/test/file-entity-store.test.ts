@@ -1,5 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readyCore } from "@/lib/rust-core";
@@ -560,4 +562,27 @@ test("a save that loses a race to an outside edit keeps both: theirs in the file
   const copy = (await files(fs)).find((p) => p !== path);
   assert.ok(copy, "mine is kept in a copy");
   assert.match(await fs.readText(copy), /Mine/);
+});
+test("0.9.8: a rescan reuses parsed rows; a caller's edit to a row never leaks, and an outside edit is still picked up", async () => {
+  const { fs, store } = setup();
+  const one = row({ id: "0123456789abcdef", name: "One" });
+  const two = row({ id: "fedcba9876543210", name: "Two" });
+  await store.save(one);
+  await store.save(two);
+  const first = await store.all();
+  first[0]!.artifacts.push("leak");
+  first[0]!.name = "changed in memory";
+  const again = await store.all();
+  assert.deepEqual(again.map((r) => r.name).sort(), ["One", "Two"]);
+  assert.ok(again.every((r) => r.artifacts.length === 0), "the cached row is not the caller's");
+  const path = (await files(fs)).find((p) => p.includes("two") || p.includes("Two"))!;
+  await fs.writeFile(path, (await fs.readText(path)).replace("Two", "Two edited"));
+  assert.ok((await store.all()).some((r) => r.name === "Two edited"), "changed text is parsed again");
+});
+
+test("0.9.8: entity files are parsed only when their text changed since the last scan", () => {
+  const src = readFileSync(fileURLToPath(new URL("../file-entity-store.ts", import.meta.url)), "utf8");
+  assert.match(src, /if \(known\?\.text === text\) row = known\.row;\s*else \{\s*row = core\.entityRowFromFile/);
+  assert.match(src, /structuredClone\(row\)/);
+  assert.match(src, /if \(!seen\.has\(path\)\) this\.parsed\.delete\(path\)/, "deleted files leave the cache");
 });

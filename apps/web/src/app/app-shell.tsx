@@ -94,6 +94,10 @@ const MattermostSignedOutHost = dynamic(
 // Start fetching the Rust core as soon as this module runs, before React's first
 // paint; auth and CoreGate both await it. A failed load is retried by the next caller.
 if (typeof window !== "undefined") loadCore().catch(() => {});
+// Opened straight onto the workspace, its code loads while the core does, not after it.
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/workspace")) {
+  import("@/features/editor-workspace/ui/workspace-screen").catch(() => {});
+}
 
 /**
  * Top-level shell: gates on auth, then on a selected project. Brand header

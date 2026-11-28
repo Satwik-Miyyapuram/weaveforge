@@ -19,6 +19,8 @@ test("the document host takes the editor without its lazy boundary", () => {
 });
 
 test("every importer of the document host is itself lazy", () => {
-  assert.match(read("../ui/workspace-host.tsx"), /dynamic\(\s*\(\) => import\("\.\/workspace-screen"\)/);
+  const host = read("../ui/workspace-host.tsx");
+  assert.match(host, /const loadWorkspaceScreen = \(\) => import\("\.\/workspace-screen"\)/);
+  assert.match(host, /dynamic\(\s*\(\) => loadWorkspaceScreen\(\)/);
   assert.match(read("../../../components/document-body.tsx"), /dynamic\([\s\S]*?import\("@\/features\/editor-workspace\/ui\/document-host"\)/);
 });
