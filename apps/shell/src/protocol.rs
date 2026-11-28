@@ -723,7 +723,13 @@ mod tests {
         let dir = bundle_with_404("cache");
         std::fs::create_dir_all(dir.join("_next/static/chunks")).expect("create chunks");
         std::fs::write(dir.join("_next/static/chunks/a-1f2e.js"), "1").expect("write chunk");
-        let chunk = respond(&dir, Some("localhost"), "/_next/static/chunks/a-1f2e.js", None, None);
+        let chunk = respond(
+            &dir,
+            Some("localhost"),
+            "/_next/static/chunks/a-1f2e.js",
+            None,
+            None,
+        );
         assert_eq!(chunk.status, 200);
         assert_eq!(
             header(&chunk, "cache-control"),
