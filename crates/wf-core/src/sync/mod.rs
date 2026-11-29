@@ -38,7 +38,6 @@ pub mod repo_web_url;
 pub mod send_verdict;
 pub mod serialize;
 pub mod snapshot_delta;
-pub mod stamp_workspace_id;
 pub mod sync_dot;
 pub mod text_diff;
 pub mod text_merge;

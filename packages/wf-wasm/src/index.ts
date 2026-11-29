@@ -429,7 +429,6 @@ export {
   planArchiveEntries,
   readFrontmatter,
   safeWorkspacePath,
-  stampWorkspaceId,
   stripArchiveRoot,
   tagTone,
   tokenize,

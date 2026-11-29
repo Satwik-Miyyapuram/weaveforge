@@ -2,7 +2,7 @@
 
 The rules the workspace folder lives by: what a write, a trash, a rename, a read of a note and the git excludes may and may not do to the user's files. Each law is one line, binds named code, and has a test that fails when the code breaks it. The mutation column will record that test failing against a deliberate bug; the runs are pending (they need a build, done on the combined 0.9.6 branch).
 
-They exist because of the 2026-11-19 incident: the folder mirror deleted vault files that had left the database (`remove_departed`), and a stamp gave notes new ids. S5 forbids the first and V8 sends a user's delete to the trash; S2 and S4 forbid the second. A file is known by its path: the laws hold for files with or without an id.
+They exist because of the 2026-11-19 incident: the folder mirror deleted vault files that had left the database (`remove_departed`), and a stamp gave notes new ids. S5 forbids the first and V8 sends a user's delete to the trash; S2 forbids the second. A file is known by its path: the laws hold for files with or without an id.
 
 Run them with `cargo test -p wf-core --test laws_sync` and `cargo test -p wf-store --test laws`. The bounded checks inside `checked_write.rs` run with `cargo test -p wf-store --lib law_tests`.
 
@@ -15,7 +15,6 @@ Property tests in `crates/wf-core/tests/laws_sync.rs`, 256 cases each.
 | S1 | A canonical file survives a read and a re-render byte for byte. | `write_frontmatter`, `read_frontmatter` (`sync/frontmatter.rs`) | `s1_canonical_file_round_trips` | pending |
 | S2 | Reading a file never mints an id and never changes one it read: a file is known by its path, and a file without an id stays without one. | `parse_workspace_file` (`sync/deserialize.rs`) | `s2_parse_never_mints_an_id` | pending |
 | S3 | `created-at` comes from the file, unchanged. | `parse_workspace_file` | `s3_created_at_comes_from_the_file` | pending |
-| S4 | Stamping never changes an id it did not read: a file that declares one is left alone, with LF or CRLF, with or without a BOM. | `stamp_workspace_id`, `claims_id` (`sync/stamp_workspace_id.rs`) | `s4_stamp_never_changes_a_read_id` | pending |
 | S5 | The folder mirror never deletes: a file the snapshot no longer holds stays where it is, and no remove is attempted. | `mirror_workspace` (`sync/folder_mirror.rs`) | `sync_never_deletes_a_file_the_snapshot_no_longer_holds`, `a_departed_file_is_left_in_place_and_no_remove_is_attempted` (`sync_folder_mirror.rs`) | pending |
 
 S5 is a plain test, not a property: it binds the absence of a delete, which one departed file shows. It came with the `remove_departed` removal on `fix/095-l0-safety`.

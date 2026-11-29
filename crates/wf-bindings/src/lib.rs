@@ -915,7 +915,6 @@ fn batch_types(t: Types) -> Types {
         .register::<wf_core::workspace::outside_edits::NoteEntry>()
         .register::<wf_core::workspace::outside_edits::RowEntry>()
         .register::<wf_core::workspace::outside_edits::SplitVerdict>()
-        .register::<wf_core::workspace::folder_diff::ParsedEntity>()
         .register::<wf_core::reader::citation_spans::ItemRange>()
         .register::<wf_core::tag_row::TagRow>()
         .register::<wf_core::tag_row::PaperTagRow>()
@@ -987,7 +986,6 @@ fn wrapper_removal_types(t: Types) -> Types {
         .register::<wf_core::sync::pump_route::PumpRoute>()
         .register::<wf_core::sync::pump_route::SendStatus>()
         .register::<wf_core::sync::send_verdict::SendVerdict>()
-        .register::<wf_core::workspace::folder_diff::FolderSeen>()
         .register::<wf_core::workspace::outside_edits::SeenFile>()
 }
 

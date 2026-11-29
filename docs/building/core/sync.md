@@ -44,8 +44,6 @@ results in.
   bridge and the signed-out event stay in
   `apps/web/src/features/sync/infrastructure/parts.ts`.
 - `ink_note.rs`: `splitInkTextLayer` splits an ink note body into text layers.
-- `stamp_workspace_id.rs`: `stampWorkspaceId` writes the `weaveforge-id` line
-  into a hand-written file's frontmatter.
 - `pglite_sql.rs`: SQL-text helpers for the PGlite test harness. No shipped app runs PGlite from 0.9.8.
 - `workspace_snapshot.rs`: the snapshot types and counts that the serializer
   reads.
@@ -74,7 +72,7 @@ results in.
 The wasm exports live in `crates/wf-wasm/src` (`sync_folder_layout.rs` and
 others). The TypeScript wrappers in `packages/wf-wasm/src` import the raw names
 from `../pkg/wf_wasm.js` and re-export them. The main names are `digestText`,
-`planDelta`, `applyDelta`, `stampWorkspaceId`, `decideVaultCommit`,
+`planDelta`, `applyDelta`, `decideVaultCommit`,
 `describePush`, `redactSecret`, `splitInkTextLayer`,
 `folderTitleFromPath`, `holdsProjectLayout` and `unstampForCompare`.
 
