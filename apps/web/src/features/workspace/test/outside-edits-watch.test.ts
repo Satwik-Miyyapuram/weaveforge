@@ -89,6 +89,17 @@ test("an unreadable path (deleted file or directory) is not announced", async (t
   assert.deepEqual(heard, []);
 });
 
+test("an outside removal clears the cached screens, so the next open drops it", async (t) => {
+  const { shell } = await connect(t, {});
+  const key = screenCacheKey(null, "vault");
+  setScreenCache(key, { flat: [] }, Date.now());
+  shell.changed(["notes/gone.md"]);
+  for (let i = 0; i < 50 && getScreenCache(key) !== undefined; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(getScreenCache(key), undefined);
+});
+
 test("two edited files in one event are announced together", async (t) => {
   const { shell, heard } = await connect(t, { "notes/a.md": "one", "notes/b.md": "two" });
   shell.changed(["notes/a.md", "notes/b.md"]);
