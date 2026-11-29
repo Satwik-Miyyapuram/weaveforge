@@ -40,6 +40,8 @@ export interface FilePaperRepositoryOptions {
   writeIds?: boolean;
   /** Runs once, before the first read of this repository (the one-time id strip on open). */
   onOpen?: () => Promise<void>;
+  /** Runs after a share stamp is written: the paper's rows move from the path key to the stamped id. */
+  rekeyKey?: (from: string, to: string) => Promise<void>;
 }
 
 /** How often a write re-reads and tries again when the file changed under it. */
@@ -76,7 +78,10 @@ export class FilePaperRepository implements IPaperRepository {
   ) {
     this.writeIds = options.writeIds ?? false;
     this.onOpen = options.onOpen;
+    this.rekeyKey = options.rekeyKey;
   }
+
+  private readonly rekeyKey: ((from: string, to: string) => Promise<void>) | undefined;
 
   private readonly onOpen: (() => Promise<void>) | undefined;
   /** Each project folder's open, by folder: a folder switch runs its own pass. */
@@ -157,7 +162,10 @@ export class FilePaperRepository implements IPaperRepository {
       const id = crypto.randomUUID();
       const text = withIdLine(read.text, id);
       if (!text) throw new ConflictError(`Paper ${ref} has no frontmatter; not shared.`);
-      if (await this.writeIf(read.path, text, read.text)) return id;
+      if (await this.writeIf(read.path, text, read.text)) {
+        await this.rekeyKey?.(read.path, id);
+        return id;
+      }
     }
     throw new ConflictError(`Paper ${ref} kept changing on disk; not shared.`);
   }
@@ -389,8 +397,12 @@ function isStamped(read: PaperFileRead): boolean {
 function withIdLine(text: string, id: string): string | null {
   const eol = text.startsWith("---\r\n") ? "\r\n" : text.startsWith("---\n") ? "\n" : null;
   if (!eol) return null;
-  const open = `---${eol}`;
-  return `${open}weaveforge-id: ${JSON.stringify(id)}${eol}${text.slice(open.length)}`;
+  // Replace any existing id line (even an empty one) so the frontmatter keeps exactly one.
+  const lines = text.split(eol);
+  const close = lines.findIndex((line, index) => index > 0 && line === "---");
+  const end = close === -1 ? lines.length : close;
+  const kept = lines.slice(1, end).filter((line) => !/^weaveforge-id:/.test(line));
+  return [lines[0], `weaveforge-id: ${JSON.stringify(id)}`, ...kept, ...lines.slice(end)].join(eol);
 }
 
 function toRow(paper: Paper): Record<string, unknown> {

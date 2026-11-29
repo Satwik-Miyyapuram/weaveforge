@@ -1,6 +1,7 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
 import { changeJsonRows, readJsonRows } from "@/lib/json-rows-file";
+import { FileExperimentRepository } from "@/backend/providers/files/file-experiment-repo";
 import { logToApp, type AppLogInput } from "@/lib/error-report/app-log";
 import { rootOf, writeIfUnchanged, type RootLike } from "@/backend/providers/files/file-entity-store";
 import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
@@ -237,6 +238,14 @@ async function rekeyCitationAlert(settings: SettingsSection, id: string, path: s
   await settings.set(["citationAlerts", id], undefined);
 }
 
+/** Experiments linked to `from` link to `to` now. */
+async function rekeyExperiments(root: string, fs: IWorkspaceFs, from: string, to: string): Promise<void> {
+  const experiments = new FileExperimentRepository(fs, () => root);
+  for (const experiment of await experiments.list({ relatedPaper: from })) {
+    await experiments.patch(experiment.id, { relatedPaper: to });
+  }
+}
+
 /** Sidecar records that name `id` name `path` now. */
 async function rekeyAnnotations(fs: IWorkspaceFs, id: string, path: string): Promise<void> {
   const core = typedCore();
@@ -323,26 +332,27 @@ export async function rekeyMovedFolder(
 ): Promise<void> {
   for await (const file of fs.walk(to)) {
     if (!file.path.endsWith(".paper.md")) continue;
-    await rekeyMovedPaper(fs, settings, from + file.path.slice(to.length), file.path, to);
+    await rekeyPaperKey(fs, settings, to, from + file.path.slice(to.length), file.path);
   }
 }
 
 /**
- * One id-less paper moved from `oldKey` to `newPath` inside `root`: its pins, citation alert,
- * annotation rows and PDF/HTML follow it. A PDF or HTML clash at the new path keeps the paper's
- * artifacts where they are. A stamped paper is keyed by its uuid, so nothing matches `oldKey`.
+ * A paper's key changed from `from` to `to` inside `root`: its pins, citation alert, annotation
+ * rows, experiment links and PDF/HTML follow it. Used for a folder move (path to path) and for
+ * a share stamp (path to uuid). A PDF or HTML clash at the new key keeps the artifacts where they are.
  */
-export async function rekeyMovedPaper(
+export async function rekeyPaperKey(
   fs: IWorkspaceFs,
   settings: SettingsSection,
-  oldKey: string,
-  newPath: string,
   root: string,
+  from: string,
+  to: string,
 ): Promise<void> {
-  await rekeyPins(fs, root, oldKey, newPath);
-  await rekeyCitationAlert(settings, oldKey, newPath);
-  await rekeyAnnotations(fs, oldKey, newPath);
-  const moves = artifactMoves({ id: oldKey, path: newPath, text: "" }, root);
+  await rekeyPins(fs, root, from, to);
+  await rekeyCitationAlert(settings, from, to);
+  await rekeyAnnotations(fs, from, to);
+  await rekeyExperiments(root, fs, from, to);
+  const moves = artifactMoves({ id: from, path: to, text: "" }, root);
   if ((await artifactClash(fs, moves)) !== null) return;
   await copyArtifacts(fs, moves);
   await removeOldArtifacts(fs, moves, (entry) => logToApp(entry));

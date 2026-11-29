@@ -1,6 +1,6 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
-import { paperIdStripOnOpen, rekeyMovedFolder } from "@/features/papers/infrastructure/paper-id-strip";
+import { paperIdStripOnOpen, rekeyMovedFolder, rekeyPaperKey } from "@/features/papers/infrastructure/paper-id-strip";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 import { FileMilestoneRepository } from "@/features/plan/infrastructure/file-milestone-repo";
@@ -29,7 +29,7 @@ import {
   FileSettingsRepository,
 } from "./file-settings-repos";
 import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from "./file-tag-repo";
-import type { ProjectRoot } from "./file-entity-store";
+import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
 
 /**
@@ -95,7 +95,8 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const stripHook = parts.paperIdStrip
     ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice) }
     : {};
-  const papers = new FilePaperRepository(fs, root, stripHook);
+  const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to);
+  const papers = new FilePaperRepository(fs, root, { ...stripHook, rekeyKey });
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
   return {
     paperRepository: papers,

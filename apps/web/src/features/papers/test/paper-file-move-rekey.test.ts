@@ -5,7 +5,7 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 
 import { MemorySettings } from "@/backend/providers/files/test/memory-settings";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
-import { rekeyMovedPaper } from "@/features/papers/infrastructure/paper-id-strip";
+import { rekeyPaperKey } from "@/features/papers/infrastructure/paper-id-strip";
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
@@ -33,7 +33,7 @@ test("moving one id-less paper file rekeys its pins, citation alert and PDF to t
   await settings.set(["citationAlerts", OLD], { enabled: true });
   await fs.writeFile(core.paperPdfPath(OLD, ROOT), PDF_BYTES);
 
-  await rekeyMovedPaper(fs, settings, OLD, NEW, ROOT);
+  await rekeyPaperKey(fs, settings, ROOT, OLD, NEW);
 
   const pins = new FileAnnotationPinRepository(fs, () => ROOT);
   assert.equal((await pins.listForPaper(NEW)).length, 1, "the pin follows the file");
@@ -51,7 +51,7 @@ test("moving one stamped paper file leaves its uuid-keyed pin and alert alone", 
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
   await settings.set(["citationAlerts", "p-1"], { enabled: true });
 
-  await rekeyMovedPaper(fs, settings, OLD, NEW, ROOT);
+  await rekeyPaperKey(fs, settings, ROOT, OLD, NEW);
 
   assert.equal((await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper("p-1")).length, 1, "the uuid-keyed pin stays");
   assert.ok(settings.get(["citationAlerts", "p-1"]), "the uuid-keyed alert stays");
@@ -66,7 +66,7 @@ test("moving one id-less paper keeps its PDF at the old path when the new path a
   await fs.writeFile(core.paperPdfPath(OLD, ROOT), PDF_BYTES);
   await fs.writeFile(core.paperPdfPath(NEW, ROOT), new Uint8Array([9, 9, 9]));
 
-  await rekeyMovedPaper(fs, settings, OLD, NEW, ROOT);
+  await rekeyPaperKey(fs, settings, ROOT, OLD, NEW);
 
   assert.deepEqual(await fs.readFile(core.paperPdfPath(OLD, ROOT)), PDF_BYTES, "the old PDF is not dropped on a clash");
   assert.deepEqual(await fs.readFile(core.paperPdfPath(NEW, ROOT)), new Uint8Array([9, 9, 9]), "the clashing file is not overwritten");
