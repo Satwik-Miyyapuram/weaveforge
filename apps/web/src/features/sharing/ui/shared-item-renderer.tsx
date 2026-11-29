@@ -9,6 +9,7 @@ import { SharedPaperImages } from "@/features/sharing/ui/shared-paper-images";
 import { AddToLibraryButton } from "@/features/sharing/ui/add-to-library-button";
 import { DuplicateCopyButton } from "@/features/sharing/ui/duplicate-copy-button";
 import { sharedItemHref, sharedItemTypeLabel } from "@/features/sharing/ui/shared-item-routes";
+import { relayNoteHref } from "@/features/sharing/domain/relay-share";
 import { OpenIcon } from "@/components/view-icons";
 import { IconLink } from "@/components/button";
 import { Chip } from "@/components/controls";
@@ -27,8 +28,9 @@ export function SharedItemRenderer({
   ownerName: string;
   canComment?: boolean;
 }) {
-  const href = sharedItemHref(item);
-  const commentsOnCard = CARD_COMMENTS.has(item.kind);
+  // A relay note opens in the read-only viewer; its id is a share key, so no comments.
+  const href = item.relayKey ? relayNoteHref(item.relayKey) : sharedItemHref(item);
+  const commentsOnCard = CARD_COMMENTS.has(item.kind) && !item.relayKey;
 
   if (item.kind === "paper" && item.paper) {
     return (

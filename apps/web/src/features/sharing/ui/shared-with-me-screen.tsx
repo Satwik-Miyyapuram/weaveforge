@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
 import type {
@@ -9,6 +10,8 @@ import type {
 } from "@/features/sharing/application/parts";
 import { readyCore } from "@/lib/rust-core";
 import { SharedItemRenderer } from "@/features/sharing/ui/shared-item-renderer";
+import { RelaySharedNote } from "@/features/sharing/ui/relay-shared-note";
+import { isShareKey } from "@/features/sharing/infrastructure/relay-share-client";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { emptyArray, emptyMap } from "@/lib/parts";
 import { FormError } from "@/components/form-error";
@@ -45,7 +48,14 @@ type SharedWithMeView = {
  * Read-only (writes stay owner-only); each item opens a feedback thread so I can
  * comment where the share grants it.
  */
+/** `/shared`: the list, or with `?relay=<key>` one note received over the relay. */
 export function SharedWithMeScreen() {
+  const relayKey = useSearchParams().get("relay");
+  if (relayKey !== null && isShareKey(relayKey)) return <RelaySharedNote shareKey={relayKey} />;
+  return <SharedWithMeList />;
+}
+
+function SharedWithMeList() {
   const loadScreen = useCallback(async (): Promise<SharedWithMeView> => {
     const data = await getContainer().sharing.loadSharedWithMeScreen();
     return {

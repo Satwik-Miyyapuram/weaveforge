@@ -1,5 +1,7 @@
 import { getContainer } from "@/bootstrap";
 import type { ISharedReader, SharedItem } from "@/features/sharing/domain/shared-reader";
+import { isRelayShare } from "@/features/sharing/domain/relay-share";
+import { cachedNoteTitle } from "@/features/sharing/infrastructure/relay-note-title";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import type {
@@ -36,6 +38,8 @@ export type SharedItemDetail = SharedItem & {
   experiment?: Experiment;
   vaultPage?: VaultPage;
   canComment: boolean;
+  /** Set for a note received over the relay: its share key, opened read-only. */
+  relayKey?: string;
 };
 
 /**
@@ -137,12 +141,28 @@ export class LoadSharedWithMeScreenUseCase {
     const shares = await this.deps.sharing.listSharedWithMe();
     if (shares.length === 0) return { items: [], members: [], unavailable: [] };
     const members = await this.deps.members.listDirectory();
+    // Relay notes carry a share key where org shares carry a row id, so they
+    // never reach the org readers; they are listed from the relay grant alone.
+    const orgShares = shares.filter((s) => !isRelayShare(s));
+    const relayItems: SharedItemDetail[] = shares
+      .filter(isRelayShare)
+      .map((s) => ({
+        id: s.resourceId ?? "",
+        kind: "vault_page",
+        title: cachedNoteTitle(s.resourceId ?? ""),
+        status: "",
+        ownerId: s.ownerId,
+        canComment: false,
+        relayKey: s.resourceId ?? "",
+      }));
 
     // One read per type, settled apart, so one failing type does not hide the others.
     const types = readyCore().shareableTypes();
     const settled = await Promise.allSettled(
       types.map((type) => {
-        const { ids, owners } = readyCore().shareTargets(shares, type);
+        // Relay-only: no org row to read, so no org call either.
+        if (orgShares.length === 0) return Promise.resolve([]);
+        const { ids, owners } = readyCore().shareTargets(orgShares, type);
         return this.deps.sharedReader.read(type, ids, owners);
       }),
     );
@@ -179,12 +199,13 @@ export class LoadSharedWithMeScreenUseCase {
       vaultPages: this.deps.vaultPages,
       readingLists: this.deps.readingLists,
     });
-    const items = enriched.map((item) => ({
+    const orgItems = enriched.map((item) => ({
       ...item,
-      canComment: shares.some((s) =>
+      canComment: orgShares.some((s) =>
         readyCore().shareAllowsComment(s, item.kind, item.id, item.ownerId),
       ),
     }));
+    const items = [...orgItems, ...relayItems];
 
     return { items, members, unavailable };
   }

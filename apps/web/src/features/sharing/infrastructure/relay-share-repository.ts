@@ -4,6 +4,7 @@
  * and the blanket "every note" grant, stay on the org-server repository.
  */
 import type { IShareRepository, NewShareInput, Share, ShareableType } from "@weaveforge/core";
+import { RELAY_SHARE_PREFIX as RELAY } from "../domain/relay-share";
 import type { RelayGrant, RelayShareClient } from "./relay-share-client";
 
 /** A note's share key, kept in the note itself so it survives a rename. */
@@ -13,13 +14,10 @@ export interface NoteShareKeys {
   ensure(noteId: string): Promise<string>;
 }
 
-/** Relay grant ids get this prefix, so revoke knows which store holds the share. */
-const RELAY = "relay:";
-
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: {
-      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "revoke">;
+      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke">;
       keys: NoteShareKeys;
       /** The note's current body as a Yjs update. */
       seed: (noteId: string) => Promise<Uint8Array>;
@@ -49,9 +47,34 @@ export class RelayShareRepository implements IShareRepository {
     return (await this.deps.client.listGrants(key)).map((g) => toShare(g, resourceId!));
   }
 
-  /** Notes shared with me need a relay route that does not exist yet (S4); org shares still list. */
-  listSharedWithMe(resourceType?: ShareableType): Promise<Share[]> {
-    return this.deps.fallback.listSharedWithMe(resourceType);
+  /** Org shares, then the notes others shared over the relay (one row per note). */
+  async listSharedWithMe(resourceType?: ShareableType): Promise<Share[]> {
+    const org = await this.deps.fallback.listSharedWithMe(resourceType);
+    if (resourceType !== undefined && resourceType !== "vault_page") return org;
+    return [...org, ...(await this.receivedNotes())];
+  }
+
+  /**
+   * Relay grants naming me, newest first, one per note. A relay that does not
+   * serve the route yet (404), or cannot be reached, reads as no received notes,
+   * so the org shares still list without an error.
+   */
+  private async receivedNotes(): Promise<Share[]> {
+    let grants: RelayGrant[];
+    try {
+      grants = await this.deps.client.listReceived();
+    } catch {
+      return [];
+    }
+    const seen = new Set<string>();
+    const shares: Share[] = [];
+    for (const grant of grants) {
+      // Project-scope grants name a project, not a note; only note shares list here.
+      if (grant.scope === "project" || seen.has(grant.target_id)) continue;
+      seen.add(grant.target_id);
+      shares.push(toReceivedShare(grant));
+    }
+    return shares;
   }
 }
 
@@ -66,6 +89,19 @@ function toShare(grant: RelayGrant, noteId: string): Share {
     recipientId: grant.grantee_user,
     resourceType: "vault_page",
     resourceId: noteId,
+    access: grant.permission,
+    createdAt: "",
+  };
+}
+
+function toReceivedShare(grant: RelayGrant): Share {
+  return {
+    id: `${RELAY}${grant.id}`,
+    ownerId: grant.owner ?? "",
+    recipientId: grant.grantee_user,
+    resourceType: "vault_page",
+    // The item id on a relay grant is the note's share key, not its path.
+    resourceId: grant.target_id,
     access: grant.permission,
     createdAt: "",
   };

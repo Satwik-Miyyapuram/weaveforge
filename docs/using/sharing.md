@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/sharing
   - crates/wf-core/src/sharing.rs
   - apps/web/src/features/collab/infrastructure/relay-note-transport.ts
-checked: 2026-11-13
+checked: 2026-11-29
 ---
 # Sharing
 
@@ -89,8 +89,11 @@ If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
 unavailable. Your edits are still saved to the file.
 
-Not yet in 0.9.8: notes others shared with you do not show on `/shared`, and
-stopping a share from the dialog only removes the person.
+Notes others shared with you over the relay also list on `/shared`. Until you
+open one, its row reads **Shared note**; after that the row shows the note's
+first heading (remembered in this browser). Select **Open** to read the note.
+It opens read-only: its text comes from the relay, and nothing you do there is
+saved or sent back. Stopping a share from the dialog only removes the person.
 
 ## How it works
 
