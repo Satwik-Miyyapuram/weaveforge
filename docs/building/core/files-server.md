@@ -51,6 +51,26 @@ What happens on the server:
 5. **The save log is part of the document.** Who saved what and when is a map
    inside the Yjs doc itself, so it survives restarts like any other edit.
 
+### How the desktop app uses it (0.9.8)
+
+Notes are keyed by a share key, not their path: the relay only takes
+`[A-Za-z0-9_-]` ids, and a rename must keep the share. The key is a UUID kept
+in the note's frontmatter as `weaveforge-share`
+(`apps/web/src/backend/providers/files/note-share-keys.ts`).
+
+- **Share**: `RelayShareRepository.grant` writes the key if missing, posts the
+  note body as a Yjs update to `/shared-docs/{key}` (again is harmless), then
+  `POST /grants`. Other types still use the org server.
+- **Edit**: the editor reads the key. No key, no transport. With a key it opens
+  `RelayYjsProvider` and seeds from the body only after the server's sync step
+  2 (`onSynced`), so body and relay state are never added together. Offline or
+  denied before that first sync drops the relay and seeds from the file
+  (`relay-note-transport.ts`).
+- **Write-back**: for now the owner's open editor saves every edit, peers'
+  included. The lease (step 4 above) is not used yet.
+- **Not yet**: listing notes shared with me (`GET /grants` is owner-only, so
+  it needs a new route) and unshare/restore from the app.
+
 ### Stopping sharing
 
 `DELETE /shared-docs/{item_id}` (owner only):
