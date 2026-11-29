@@ -138,6 +138,7 @@ test.describe("release 0.9.8 sharing and papers", () => {
   // Pins in the reader are annotation pins on a PDF (features/papers/ui/paper-annotations.tsx:148), and they
   // need a PDF with text to pin against. No paper-level pin control exists to script safely here, so this skips.
   test("pins survive a paper open and close", async () => {
-    test.fixme(true, "pins are PDF annotation pins; no paper-level pin control to script safely");
+    // The pin select shows only for keyed annotations (paper-annotations.tsx:130); every Dev paper's annotations are imported comments with no key.
+  test.fixme(true, "pin select renders only for keyed PDF highlights; Dev has none to pin");
   });
 });
