@@ -4,6 +4,7 @@ import { changeJsonRows, readJsonRows } from "@/lib/json-rows-file";
 import { logToApp, type AppLogInput } from "@/lib/error-report/app-log";
 import { rootOf, writeIfUnchanged, type RootLike } from "@/backend/providers/files/file-entity-store";
 import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
+import { readLegacyIdMap, recordLegacyIds, rememberLegacyIds } from "./paper-id-map";
 
 /**
  * One-time pass (0.9.8, id strip phase 2b): a paper file stamped with `weaveforge-id`
@@ -40,6 +41,8 @@ export interface PaperIdStripOptions {
   isShared: (id: string) => Promise<boolean>;
   /** Where findings go; silent by default. */
   report?: (entry: AppLogInput) => void;
+  /** Told once per run, after the map is saved, which old ids became which paths (only when some did). */
+  onStripped?: (moved: Record<string, string>) => void | Promise<void>;
 }
 
 export interface PaperIdStripResult {
@@ -66,6 +69,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
   const { stamped, skipped } = await scanStamped(fs, root, options.isShared);
   let failed = 0;
   let stripped = 0;
+  const moved: Record<string, string> = {};
   for (const paper of stamped) {
     try {
       const moves = artifactMoves(paper, root);
@@ -82,6 +86,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
       await options.settings.flush?.();
       await dropId(fs, paper);
       stripped += 1;
+      moved[paper.id] = paper.path;
       await removeOldArtifacts(fs, moves, report);
     } catch (error) {
       failed += 1;
@@ -94,6 +99,10 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
     }
   }
   await options.settings.flush?.();
+  if (stripped > 0) {
+    await recordLegacyIds(fs, options.root, moved);
+    await options.onStripped?.(moved);
+  }
   for (const path of skipped) {
     report({ level: "info", source: "papers", message: `Paper id strip skipped ${path}.` });
   }
@@ -278,10 +287,12 @@ export function paperIdStripOnOpen(
   root: RootLike,
   settings: SettingsSection,
   isShared: (id: string) => Promise<boolean>,
+  onStripped?: PaperIdStripOptions["onStripped"],
 ): () => Promise<void> {
   return async () => {
     try {
-      await stripPaperIds({ fs, root, settings, isShared, report: logToApp });
+      await stripPaperIds({ fs, root, settings, isShared, report: logToApp, onStripped });
+      rememberLegacyIds(await readLegacyIdMap(fs, root));
     } catch (error) {
       logToApp({
         level: "warn",

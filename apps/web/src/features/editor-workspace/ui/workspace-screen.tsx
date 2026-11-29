@@ -10,6 +10,7 @@ import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
 
 import { useProject } from "@/features/projects";
+import { legacyPaperIds } from "@/features/papers";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
 import {
   commandForChord,
@@ -18,6 +19,7 @@ import {
   loadWorkspace,
   NoteSaves,
   readLayout,
+  remapPaperTabs,
   type WorkspaceData,
   writeLayout,
 } from "../application/parts";
@@ -214,7 +216,7 @@ export function WorkspaceScreen() {
         const bodyOf = new Map(loaded.map((doc) => [readyCore().tabKey(doc), doc.body]));
         // An Overleaf tab whose rows are still coming is kept, not pruned.
         const late = (tab: TabRef) => Boolean(data.withOverleaf) && tab.kind === "overleaf";
-        let restored = readyCore().pruneLayout(saved, (tab) => readyCore().isPreviewTab(tab) || open.has(readyCore().tabKey(tab)) || late(tab));
+        let restored = readyCore().pruneLayout(remapPaperTabs(saved, legacyPaperIds()), (tab) => readyCore().isPreviewTab(tab) || open.has(readyCore().tabKey(tab)) || late(tab));
         // `?open=kind:id` is how another screen hands a document over — the
         // note screen's Edit on a handwritten note, which only this screen can
         // write in. It opens on top of the restored panes, then leaves the URL

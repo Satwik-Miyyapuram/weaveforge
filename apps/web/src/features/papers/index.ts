@@ -11,3 +11,5 @@ export { PapersScreen } from "./ui/papers-list";
 export { PaperMarkdown } from "./ui/paper-markdown";
 export { paperImageMarkdown } from "./lib/parts";
 export { draftReadingLog } from "./application/parts-2";
+/** Old (pre-0.9.8) paper id to path, for per-device records that still hold the old id. */
+export { legacyPaperIds } from "./infrastructure/paper-id-map";

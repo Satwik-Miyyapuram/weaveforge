@@ -5,7 +5,8 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { typedCore } from "@/lib/rust-core";
 import { FilePaperRepository } from "../infrastructure/file-paper-repository";
-import { stripPaperIds, markerPath, removeIdLine } from "../infrastructure/paper-id-strip";
+import { stripPaperIds, markerPath, removeIdLine, paperIdStripOnOpen } from "../infrastructure/paper-id-strip";
+import { legacyPaperIds, readLegacyIdMap } from "../infrastructure/paper-id-map";
 
 before(async () => {
   await loadTestCore();
@@ -392,4 +393,37 @@ test("open: a second project folder gets its own pass, and a write waits for it"
   folder = "gamma";
   await repo.save({ id: "x", title: "New", abstract: "", createdAt: "", updatedAt: "" } as never);
   assert.deepEqual(opened, [ROOT, "beta", "gamma"]);
+});
+
+test("strip: the old id to path map is saved, survives the marker, and onStripped hears it", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [BETA]: stamped("p-2", "Beta") });
+  const heard: Record<string, string>[] = [];
+  const settings = memorySettings({}).section;
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings, onStripped: (moved) => void heard.push(moved) });
+  assert.deepEqual(heard, [{ "p-1": ALPHA, "p-2": BETA }]);
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA, "p-2": BETA });
+  const rerun = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings, onStripped: (moved) => void heard.push(moved) });
+  assert.equal(rerun.status, "already-done");
+  assert.equal(heard.length, 1, "nothing moved on the rerun");
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA, "p-2": BETA });
+});
+
+test("strip: a run that fails on one paper still saves the map of the ones it dropped", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [BETA]: stamped("p-2", "Beta") });
+  const broken = recordingFs(fs, (path) => path === BETA);
+  const result = await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: memorySettings({}).section });
+  assert.equal(result.status, "incomplete");
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA });
+});
+
+test("strip: a missing or unreadable map file reads as empty", async () => {
+  const fs = await fsWith({ [`${ROOT}/.weaveforge/paper-id-map.json`]: "not json" });
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), {});
+  assert.deepEqual(await readLegacyIdMap(await fsWith({}), ROOT), {});
+});
+
+test("open: the hook makes the old id to path map available to this session", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-open", "Alpha") });
+  await paperIdStripOnOpen(fs, ROOT, memorySettings({}).section, noneShared)();
+  assert.equal(legacyPaperIds().get("p-open"), ALPHA);
 });
