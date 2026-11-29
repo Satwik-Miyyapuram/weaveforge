@@ -35,9 +35,35 @@ let ready: RustCore | null = null;
  * eight for 2-5 s (0.9.8); `instantiate` on the bytes compiles lazily instead.
  */
 async function fetchWasm(url: URL): Promise<ArrayBuffer> {
+  const cache = await openWasmCache();
+  const hit = await cache?.match(url.href).catch(() => undefined);
+  if (cache) void dropOthers(cache, url.href);
+  if (hit) return hit.arrayBuffer();
   const res = await fetch(url);
   if (!res.ok) throw new Error(`failed to fetch Wasm: ${res.status} ${res.statusText} fetching '${res.url || url.href}'`);
+  if (cache) await cache.put(url.href, res.clone()).catch(() => undefined);
   return res.arrayBuffer();
+}
+
+/**
+ * WebView2's HTTP cache skips the 9 MB .wasm, so each open fetched it again over
+ * the custom protocol (~190 ms, 0.9.8). Cache Storage keeps it (~11 ms). The
+ * file name carries the build hash, so every other entry is an older build.
+ */
+async function openWasmCache(): Promise<Cache | null> {
+  try {
+    return typeof caches === "undefined" ? null : await caches.open("wf-core");
+  } catch {
+    return null;
+  }
+}
+
+async function dropOthers(cache: Cache, href: string): Promise<void> {
+  try {
+    for (const req of await cache.keys()) if (req.url !== href) await cache.delete(req);
+  } catch {
+    // A blocked cache only keeps an old build around.
+  }
 }
 
 export function loadCore(source?: BufferSource): Promise<RustCore> {

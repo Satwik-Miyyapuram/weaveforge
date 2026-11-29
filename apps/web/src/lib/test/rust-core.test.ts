@@ -57,6 +57,46 @@ test("with no bytes given, loadCore fetches the .wasm whole and never streams it
   });
 });
 
+// 0.9.8: WebView2's HTTP cache skips the 9 MB .wasm, so every open fetched it
+// again over the custom protocol (~190 ms). Cache Storage keeps it (~11 ms):
+// a hit never fetches, a miss stores the file, and other versions are dropped.
+const cacheScript = `
+const { readFileSync } = await import("node:fs");
+const bytes = readFileSync("../../packages/wf-wasm/pkg/wf_wasm_bg.wasm");
+const fetched = [];
+const store = new Map([["https://app.localhost/old.wasm", new Response("old")]]);
+const hit = process.env.HIT === "1";
+const cache = {
+  match: async (u) => store.get(String(u))?.clone(),
+  put: async (u, r) => { store.set(String(u), r); },
+  keys: async () => [...store.keys()].map((u) => new Request(u)),
+  delete: async (r) => store.delete(typeof r === "string" ? r : r.url),
+};
+globalThis.caches = { open: async (name) => { if (name !== "wf-core") throw new Error(name); return cache; } };
+globalThis.fetch = async (url) => { fetched.push(String(url)); return new Response(bytes, { headers: { "content-type": "application/wasm" } }); };
+const { loadCore } = await import("./src/lib/rust-core.ts");
+const real = (await import("@weaveforge/wasm")).wasmUrl().href;
+if (hit) store.set(real, new Response(bytes));
+const core = await loadCore();
+await new Promise((r) => setTimeout(r, 50));
+console.log(JSON.stringify({ fetched: fetched.length, kept: [...store.keys()].map((u) => u.split("/").pop()), info: core.coreInfo() }));
+`;
+
+for (const hit of [false, true]) {
+  test(`the .wasm is kept in Cache Storage (${hit ? "hit: no fetch" : "miss: fetch and store"}); other versions go`, () => {
+    const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", cacheScript], {
+      cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+      encoding: "utf8",
+      env: { ...process.env, HIT: hit ? "1" : "0" },
+    });
+    assert.deepEqual(JSON.parse(out.trim().split("\n").at(-1) ?? ""), {
+      fetched: hit ? 0 : 1,
+      kept: ["wf_wasm_bg.wasm"],
+      info: { version },
+    });
+  });
+}
+
 const failScript = `
 globalThis.fetch = async () => new Response("nope", { status: 404, statusText: "Not Found" });
 const { loadCore } = await import("./src/lib/rust-core.ts");
