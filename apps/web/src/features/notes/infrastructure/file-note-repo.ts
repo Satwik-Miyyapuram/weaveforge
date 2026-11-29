@@ -93,6 +93,44 @@ function changedSince(found: Found, seen: VaultPage | undefined, loadedText: str
   return JSON.stringify(before) !== JSON.stringify(found.page);
 }
 
+/** `[[Name]]`, `[[Name|alias]]` or `[[Name#heading]]`: Obsidian's link to a note by name. */
+const LINK = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/;
+
+/** The note file's name without `.note.md`: what a `[[Name]]` link names. */
+function noteName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1, -SUFFIX.length);
+}
+
+/** The one note a `[[Name]]` names: by file name, else by title, ignoring case; none when unclear. */
+function linked(all: readonly Found[], link: string): Found | undefined {
+  const name = LINK.exec(link)?.[1]?.trim().toLowerCase();
+  if (!name) return undefined;
+  for (const key of [(f: Found) => noteName(f.path), (f: Found) => f.page.title]) {
+    const hits = all.filter((f) => key(f).toLowerCase() === name);
+    if (hits.length) return hits.length === 1 ? hits[0] : undefined;
+  }
+  return undefined;
+}
+
+/** 0.9.8: `parent: "[[Name]]"` becomes that note's id; a link to no one note sits at the root. */
+function resolveLinkedParents(all: readonly Found[]): void {
+  for (const f of all) {
+    if (!f.page.parentId || !LINK.test(f.page.parentId)) continue;
+    const parent = linked(all, f.page.parentId);
+    if (parent) f.page.parentId = parent.page.id;
+    else delete f.page.parentId;
+  }
+}
+
+/** The `parent:` to write: the file's own link while it still names that parent; an id-less parent as `[[its name]]`. */
+function parentField(all: readonly Found[], old: unknown, parentId: string | undefined): string | undefined {
+  if (!parentId) return undefined;
+  if (typeof old === "string" && LINK.test(old) && linked(all, old)?.page.id === parentId) return old;
+  const parent = all.find((f) => f.page.id === parentId);
+  if (parent?.path === parentId && linked(all, `[[${noteName(parentId)}]]`) === parent) return `[[${noteName(parentId)}]]`;
+  return parentId;
+}
+
 function summary({ body, ...rest }: VaultPage): VaultPageSummary {
   return { ...rest, bodyPreview: body.slice(0, PREVIEW) };
 }
@@ -131,6 +169,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       if (parsed) found.push(parsed);
     });
     found.sort((a, b) => a.path.localeCompare(b.path));
+    resolveLinkedParents(found);
     // Two files can carry one id (a copied file, an old mirror's twin): the first one is the note, as `find` reads it.
     const ids = new Set<string>();
     for (const f of found) {
@@ -352,7 +391,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       ...stamp,
       ...old,
       title: page.title,
-      parent: page.parentId,
+      parent: parentField(all, old.parent, page.parentId),
       order: page.sortOrder,
       pinned: page.pinned || undefined,
       folder: page.folder || undefined,

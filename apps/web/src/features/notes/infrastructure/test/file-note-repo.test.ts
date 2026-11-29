@@ -628,3 +628,27 @@ test("0.9.8: editing a note with no id keeps it id-less at the same path", async
   assert.match(text, /tags:/);
   assert.equal((await repo.getById(path))?.title, "Better ideas");
 });
+
+test("0.9.8: parent: [[Name]] is the note with that file name, or else that title, and an edit keeps the link", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\n");
+  await fs.writeFile("thesis/notes/Child.note.md", '---\nparent: "[[Ideas]]"\n---\nc\n');
+  await fs.writeFile("thesis/notes/ByTitle.note.md", '---\nparent: "[[big ideas|alias]]"\n---\n');
+  await fs.writeFile("thesis/notes/Lost.note.md", '---\nparent: "[[Nowhere]]"\n---\n');
+  const tree = await repo.getTree();
+  const ideas = tree.find((n) => n.page.id === "thesis/notes/Ideas.note.md");
+  assert.deepEqual(ideas?.children.map((n) => n.page.id).sort(), ["thesis/notes/ByTitle.note.md", "thesis/notes/Child.note.md"]);
+  assert.ok(tree.some((n) => n.page.id === "thesis/notes/Lost.note.md"), "an unresolved link sits at the root");
+  await repo.update("thesis/notes/Child.note.md", { body: "edited\n" });
+  assert.match(await fs.readText("thesis/notes/Child.note.md"), /parent: "?\[\[Ideas\]\]"?/);
+});
+
+test("0.9.8: a note moved under an id-less note gets parent: [[its file name]], not a path", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\n");
+  await fs.writeFile("thesis/notes/Child.note.md", "---\ntitle: Child\n---\n");
+  await repo.update("thesis/notes/Child.note.md", { parentId: "thesis/notes/Ideas.note.md" });
+  const text = await fs.readText("thesis/notes/Child.note.md");
+  assert.match(text, /parent: "?\[\[Ideas\]\]"?/);
+  assert.equal((await repo.getById("thesis/notes/Child.note.md"))?.parentId, "thesis/notes/Ideas.note.md");
+});
