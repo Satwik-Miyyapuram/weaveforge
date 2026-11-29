@@ -40,10 +40,10 @@ function paper(id: string, title: string): Paper {
 
 test("a merged duplicate's file is gone, so a reload does not bring it back (B5)", async () => {
   const fs = new MemoryWorkspaceFs();
-  const papers = new FilePaperRepository(fs, ROOT);
+  const papers = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await papers.save(paper("p-1", "Attention Is All You Need"));
   await papers.save(paper("p-2", "Attention Is All You Need"));
-  assert.equal((await new FilePaperRepository(fs, ROOT).list()).length, 2);
+  assert.equal((await new FilePaperRepository(fs, ROOT, { writeIds: true }).list()).length, 2);
 
   let n = 0;
   const merge = new MergePapersUseCase({
@@ -59,7 +59,7 @@ test("a merged duplicate's file is gone, so a reload does not bring it back (B5)
   });
   await merge.execute("p-1", ["p-1", "p-2"]);
 
-  const reloaded = await new FilePaperRepository(fs, ROOT).list();
+  const reloaded = await new FilePaperRepository(fs, ROOT, { writeIds: true }).list();
   assert.deepEqual(reloaded.map((p) => p.id), ["p-1"]);
-  assert.equal(await new FilePaperRepository(fs, ROOT).getById("p-2"), null);
+  assert.equal(await new FilePaperRepository(fs, ROOT, { writeIds: true }).getById("p-2"), null);
 });

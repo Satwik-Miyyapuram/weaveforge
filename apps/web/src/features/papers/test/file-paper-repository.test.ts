@@ -30,7 +30,7 @@ function paper(overrides: Partial<Paper> = {}): Paper {
 
 function setup() {
   const fs = new MemoryWorkspaceFs();
-  return { fs, repo: new FilePaperRepository(fs, ROOT) };
+  return { fs, repo: new FilePaperRepository(fs, ROOT, { writeIds: true }) };
 }
 
 async function onlyFile(fs: MemoryWorkspaceFs): Promise<string> {
@@ -309,7 +309,7 @@ test("delete keeps a PDF another paper still uses, and never touches one outside
 
 test("delete never overwrites a trash file that appears after it looked (time-of-check gap)", async () => {
   const fs = new MemoryWorkspaceFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   const first = typedCore().trashPathFor(path, Date.now(), 1);
@@ -338,7 +338,7 @@ class RacingFs extends MemoryWorkspaceFs {
 
 test("setTags racing an outside edit keeps that edit", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   fs.race = async () => fs.writeFile(path, (await fs.readText(path)) + "Outside edit.\n");
@@ -350,7 +350,7 @@ test("setTags racing an outside edit keeps that edit", async () => {
 
 test("save racing a trash of the paper file throws ConflictError and does not bring the paper back", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   fs.race = async () => {
@@ -363,7 +363,7 @@ test("save racing a trash of the paper file throws ConflictError and does not br
 
 test("setTags racing a trash of the paper file throws ConflictError and writes nothing", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   fs.race = async () => {
     await repo.delete("p-1");
@@ -552,4 +552,20 @@ test("0.9.8: a later scan parses only the files whose text changed, and still se
   assert.notEqual(edited.get("p-2")!.authors, first.get("p-2")!.authors, "the edited file is parsed again");
   assert.equal(edited.get("p-1")!.authors, first.get("p-1")!.authors);
   assert.deepEqual(await repo.listPinnedIds(), []);
+});
+
+test("save: a new paper is written with no weaveforge-id and save() returns its path (0.9.8)", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const repo = new FilePaperRepository(fs, ROOT);
+  const stored = await repo.save(paper({ id: "generated-id" }));
+  const path = await onlyFile(fs);
+  assert.equal(stored, path);
+  assert.doesNotMatch(await fs.readText(path), /weaveforge-id/);
+  assert.equal((await repo.list())[0]?.id, path);
+});
+
+test("save: an existing stamped paper keeps its id and save() returns it (0.9.8)", async () => {
+  const { fs, repo } = setup();
+  await repo.save(paper({ id: "p-1" }));
+  assert.equal(await repo.save(paper({ id: "p-1", title: "Renamed" })), "p-1");
 });

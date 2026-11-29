@@ -63,11 +63,12 @@ test("a note round-trips through the OPFS-style workspace folder", async () => {
 test("a paper round-trips through the OPFS-style workspace folder", async () => {
   const wired = await wiredOver(new MemoryWorkspaceFs());
   const p = paper({ doi: "10.1/x", year: 2017 });
-  await wired.paperRepository.save(p);
-  assert.deepEqual(await wired.paperRepository.getById("p-1"), p);
+  // An id-less paper is known by the path it is written to (0.9.8).
+  const id = await wired.paperRepository.save(p);
+  assert.deepEqual(await wired.paperRepository.getById(id), { ...p, id });
   assert.deepEqual(
     (await wired.paperRepository.list()).map((x) => x.id),
-    ["p-1"],
+    [id],
   );
 });
 

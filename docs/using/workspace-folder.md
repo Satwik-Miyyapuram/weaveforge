@@ -48,9 +48,10 @@ in the folder, and 0.9.8 does not read them. See
 
 [How your work is stored and synced](sync.md) is the full picture.
 
-Every file carries a `weaveforge-id` in its frontmatter. **That id is the
-identity, and the filename is not.** Rename a note in Finder and it stays the
-same note.
+A file is identified by its place in the folder. New papers, notes and other
+items get no `weaveforge-id` in their frontmatter. An older file may still carry
+one; the app uses it only as the key when you share an item, so it does not
+decide which file is which.
 
 ## Which direction things flow
 

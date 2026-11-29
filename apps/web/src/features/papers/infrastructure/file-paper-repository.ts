@@ -33,9 +33,9 @@ export interface PaperFileFailure {
 /** Options for {@link FilePaperRepository}. */
 export interface FilePaperRepositoryOptions {
   /**
-   * Write `weaveforge-id` into new files (default true). When false a new file
-   * carries no id and the paper is known by its path; the id the caller passed to
-   * `save` is then not kept, so only use it once nothing keys data by paper id.
+   * Write `weaveforge-id` into new files (default false, 0.9.8). A new file then
+   * carries no id and the paper is known by its path; `save` returns that path, and
+   * the caller uses it as the paper's id. True stamps the caller's id (a share key only).
    */
   writeIds?: boolean;
 }
@@ -72,7 +72,7 @@ export class FilePaperRepository implements IPaperRepository {
     private readonly projectRoot: RootLike,
     options: FilePaperRepositoryOptions = {},
   ) {
-    this.writeIds = options.writeIds ?? true;
+    this.writeIds = options.writeIds ?? false;
   }
 
   async getById(id: string): Promise<Paper | null> {
@@ -135,8 +135,9 @@ export class FilePaperRepository implements IPaperRepository {
     return (await this.scan()).failures;
   }
 
-  async save(entity: Paper): Promise<void> {
-    await this.write(entity.id, () => toRow(entity), true);
+  /** Writes the paper; returns the id it is stored under (its path when the new file carries no id). */
+  async save(entity: Paper): Promise<string> {
+    return (await this.write(entity.id, () => toRow(entity), true)) ?? entity.id;
   }
 
   async setTags(id: string, tags: string[], updatedAt: string): Promise<void> {
@@ -237,20 +238,20 @@ export class FilePaperRepository implements IPaperRepository {
     id: string,
     rowFor: (current: Paper | null) => Record<string, unknown> | null,
     create: boolean,
-  ): Promise<void> {
+  ): Promise<string | null> {
     let seen = false;
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const read = await this.findById(id);
       // A file read on an earlier attempt and gone now was trashed or moved mid-save: never recreate it.
       if (!read && seen) throw new ConflictError(`Paper ${id} was removed on disk; not saved.`);
       seen = read !== null;
-      if (!read && !create) return;
+      if (!read && !create) return null;
       const row = rowFor(read?.paper ?? null);
-      if (!row) return;
+      if (!row) return null;
       if (!read && !this.writeIds) delete row.id;
       const text = typedCore().writePaperRow(read?.text ?? null, stripUndefined(row));
       const path = read?.path ?? (await this.newPath(String(row.title ?? "")));
-      if (await this.writeIf(path, text, read?.text ?? null)) return;
+      if (await this.writeIf(path, text, read?.text ?? null)) return fromRow(row, path).id;
     }
     throw new ConflictError(`Paper ${id} kept changing on disk; not saved.`);
   }

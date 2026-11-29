@@ -69,11 +69,12 @@ test("with the browser file overlay, a personal round trip makes zero network ca
   const backend = wire(config, { projectId: "Thesis" }, () => null);
   const spy = spyNetwork();
   try {
-    await backend.paperRepository.save(paper());
+    // An id-less paper is known by the path it is written to (0.9.8).
+    const id = await backend.paperRepository.save(paper());
     const listed = await backend.paperRepository.list();
     assert.deepEqual(
       listed.map((p) => p.id),
-      ["p-1"],
+      [id],
     );
     assert.deepEqual(spy.urls, []);
   } finally {
