@@ -80,7 +80,10 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // The 0.9.8 UI-layer lane (batched vault reads, lazy panes, note ink folders to
 // the trash, the collab seed gate) put /reset-password at 437 KB locally: measured
 // plus 2. Every route grew by the same 1-2 KB; no dependency arrived.
-const ROUTE_BUDGET_KB = 427;
+// The 0.9.8 stack (live-sync gate, canvas bar slot, visual markdown, shared with me,
+// id strip) put /reset-password at 442 KB locally: plus 2. Every route grew 1-4 KB;
+// no dependency arrived.
+const ROUTE_BUDGET_KB = 432;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
@@ -124,7 +127,8 @@ const ROUTE_ALLOWANCES_KB = {
   // design sweep (#527): +4 KB. No dependency arrived.
   // The 0.9.8 UI-layer lane plus the no-account member/comment stand-ins and the
   // request-log abort filter in the shared container: measured 501 KB plus 2.
-  "/settings": 491,
+  // The 0.9.8 stack (see the default): measured 505 KB plus 2.
+  "/settings": 495,
   // graph and experiments share the top navigation with live sync status indicators;
   // experiments added the image viewer, result editor and token create form, and
   // graph shares the chunk that carries them: +3 KB each.
@@ -135,14 +139,17 @@ const ROUTE_ALLOWANCES_KB = {
   // No dependency arrived; the code is the error paths that used to be empty.
   // The S13 sweep (#505) logs live-sync probe and listener failures in the shared
   // top navigation: +1 KB, again error paths and no new dependency.
-  "/experiments": 444,
+  // The 0.9.8 stack (see the default): measured 463 KB plus 2 on /experiments/[id],
+  // after the papers link helper stopped pulling the papers screen in (it was 498).
+  "/experiments": 453,
   // The review panel and the PDF reader shell each sit a little above the default.
   "/ai-review": 432,
   // The 0.9.8 text-layer rescale on zoom (pdf-text-layer.ts) measured 441 KB locally: plus 2.
   // The 0.9.8 relay "Shared with me" listing (relay client and the container's
   // received-notes wiring, which every route boots): +1. The 0.9.8 Cache Storage
   // copy of the core .wasm (rust-core.ts, in the shell): +1. No dependency arrived.
-  "/reader": 434,
+  // The 0.9.8 stack (see the default): measured 449 KB plus 2.
+  "/reader": 439,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so
@@ -150,20 +157,24 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.2 shared-row sync in the shell (see the default): +7 KB on every route.
   // The 0.9.8 memory branch (see the default): measured 459 KB plus 2.
   // The 0.9.8 UI-layer lane (see the default): measured 462 KB plus 2.
-  "/dashboard": 452,
+  // The 0.9.8 stack (see the default): measured 467 KB plus 2.
+  "/dashboard": 457,
   // Lists screen carries reading lists, membership management, and EntityCardMenu:
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 memory branch (see the default): measured 446 KB plus 2.
   // The 0.9.8 UI-layer lane (see the default): measured 450 KB plus 2.
-  "/lists": 440,
+  // The 0.9.8 stack (see the default): measured 455 KB plus 2.
+  "/lists": 445,
   // The 0.9.1 integration (old-database import, theme-aware logo) put the log
   // on 436 KB on CI: measured plus 2.
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 UI-layer lane (see the default): measured 445 KB plus 2.
-  "/log": 435,
+  // The 0.9.8 stack (see the default): measured 450 KB plus 2.
+  "/log": 440,
   // The 0.9.8 memory branch (see the default): measured 442 KB plus 2.
   // The 0.9.8 UI-layer lane (see the default): measured 445 KB plus 2.
-  "/plan": 435,
+  // The 0.9.8 stack (see the default): measured 450 KB plus 2.
+  "/plan": 440,
   // The pitch page itself did not change; it sits on the shell, and the 0.9
   // shell (Rust port wasm loading, release-notice banner) put it at 423 KB on
   // CI, 1 KB over the default. Measured plus 2 KB. No dependency arrived.
@@ -171,7 +182,8 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.1 integration (see /log) put it at 429 KB on CI: plus 2 again.
   // The 0.9.2 shared-row sync in the shell (see the default) put it at 434 KB on CI.
   // The 0.9.8 memory branch (see the default) put it at 440 KB: plus 2.
-  "/pitch": 430,
+  // The 0.9.8 stack (see the default): measured 449 KB plus 2.
+  "/pitch": 439,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
