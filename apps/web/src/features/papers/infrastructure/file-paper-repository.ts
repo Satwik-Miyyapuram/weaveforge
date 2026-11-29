@@ -79,12 +79,18 @@ export class FilePaperRepository implements IPaperRepository {
   }
 
   private readonly onOpen: (() => Promise<void>) | undefined;
-  private opened: Promise<void> | null = null;
+  /** Each project folder's open, by folder: a folder switch runs its own pass. */
+  private readonly opened = new Map<string, Promise<void>>();
 
-  /** Runs `onOpen` once; every read waits for it. */
+  /** Runs `onOpen` once per project folder; every read and write waits for it. */
   private open(): Promise<void> {
-    this.opened ??= this.onOpen ? this.onOpen() : Promise.resolve();
-    return this.opened;
+    const folder = rootOf(this.projectRoot);
+    let pending = this.opened.get(folder);
+    if (!pending) {
+      pending = this.onOpen ? this.onOpen() : Promise.resolve();
+      this.opened.set(folder, pending);
+    }
+    return pending;
   }
 
   async getById(id: string): Promise<Paper | null> {
@@ -149,6 +155,7 @@ export class FilePaperRepository implements IPaperRepository {
 
   /** Writes the paper; returns the id it is stored under (its path when the new file carries no id). */
   async save(entity: Paper): Promise<string> {
+    await this.open();
     return (await this.write(entity.id, () => toRow(entity), true)) ?? entity.id;
   }
 
@@ -225,6 +232,7 @@ export class FilePaperRepository implements IPaperRepository {
    * is not a workspace path.
    */
   async delete(id: string): Promise<void> {
+    await this.open();
     const read = await this.findById(id);
     if (!read) return;
     const core = typedCore();

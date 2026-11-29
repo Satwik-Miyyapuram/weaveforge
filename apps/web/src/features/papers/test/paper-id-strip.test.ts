@@ -373,3 +373,23 @@ test("strip: when the share check fails the pass changes nothing and writes no m
   assert.deepEqual(settings.data.citationAlerts, { "p-1": { seen: true } });
   assert.equal(await fs.stat(markerPath(ROOT)), null);
 });
+
+test("open: a second project folder gets its own pass, and a write waits for it", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [`beta/${ALPHA}`]: stamped("p-2", "Beta") });
+  let folder = ROOT;
+  const opened: string[] = [];
+  const repo = new FilePaperRepository(fs, () => folder, {
+    onOpen: async () => {
+      opened.push(folder);
+    },
+  });
+  await repo.list();
+  await repo.list();
+  folder = "beta";
+  await repo.list();
+  assert.deepEqual(opened, [ROOT, "beta"]);
+  // A save on a folder not yet opened runs that folder's pass before it writes.
+  folder = "gamma";
+  await repo.save({ id: "x", title: "New", abstract: "", createdAt: "", updatedAt: "" } as never);
+  assert.deepEqual(opened, [ROOT, "beta", "gamma"]);
+});
