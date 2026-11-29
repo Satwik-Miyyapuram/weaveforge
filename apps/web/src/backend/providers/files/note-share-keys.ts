@@ -37,4 +37,12 @@ export class FileNoteShareKeys implements NoteShareKeys {
     await writeIfUnchanged(this.fs, path, next, text);
     return key;
   }
+
+  async clear(noteId: string): Promise<void> {
+    const path = await this.notes.pathOf(noteId);
+    if (!path) return;
+    const text = await this.fs.readText(path);
+    if (frontmatterString(text, KEY) === null) return;
+    await writeIfUnchanged(this.fs, path, setFrontmatterKeys(text, { [KEY]: null }), text);
+  }
 }

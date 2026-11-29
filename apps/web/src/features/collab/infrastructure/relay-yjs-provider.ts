@@ -53,7 +53,7 @@ export interface RelayYjsProviderOptions {
 }
 
 /** Reasons after which reconnecting cannot help. */
-const FINAL_DENIALS = new Set(["revoked", "storage"]);
+export const FINAL_DENIALS = new Set(["revoked", "storage"]);
 
 export class RelayYjsProvider {
   private socket: RelaySocket | null = null;

@@ -18,12 +18,20 @@ export interface NoteShareKeys {
   find(noteId: string): Promise<string | null>;
   /** The key, written into the note first when it has none. */
   ensure(noteId: string): Promise<string>;
+  /** Drops the key once the note is no longer shared. */
+  clear(noteId: string): Promise<void>;
 }
+
+/**
+ * Relay share ids are `relay:<grant>:<note>`: the prefix tells revoke which store
+ * holds the share, and the note lets it stop the share when its last grant goes.
+ */
+const RELAY = "relay:";
 
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: {
-      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke">;
+      client: Pick<RelayShareClient, "share" | "unshare" | "grant" | "listGrants" | "listReceived" | "revoke">;
       keys: NoteShareKeys;
       /** The note's current body as a Yjs update. */
       seed: (noteId: string) => Promise<Uint8Array>;
@@ -42,8 +50,17 @@ export class RelayShareRepository implements IShareRepository {
   }
 
   async revoke(id: string): Promise<void> {
-    if (id.startsWith(RELAY)) await this.deps.client.revoke(id.slice(RELAY.length));
-    else await this.deps.fallback.revoke(id);
+    if (!id.startsWith(RELAY)) return this.deps.fallback.revoke(id);
+    const rest = id.slice(RELAY.length);
+    const cut = rest.indexOf(":");
+    await this.deps.client.revoke(cut < 0 ? rest : rest.slice(0, cut));
+    if (cut < 0) return;
+    // The last person removed: the relay copy goes and the note keeps to its folder again.
+    const noteId = rest.slice(cut + 1);
+    const key = await this.deps.keys.find(noteId);
+    if (!key || (await this.deps.client.listGrants(key)).length > 0) return;
+    await this.deps.client.unshare(key);
+    await this.deps.keys.clear(noteId);
   }
 
   async listForResource(resourceType: ShareableType, resourceId: string | null): Promise<Share[]> {
@@ -95,7 +112,7 @@ function isNote(type: ShareableType, id: string | null): boolean {
 
 function toShare(grant: RelayGrant, noteId: string): Share {
   return {
-    id: `${RELAY}${grant.id}`,
+    id: `${RELAY}${grant.id}:${noteId}`,
     ownerId: "",
     recipientId: grant.grantee_user,
     resourceType: "vault_page",
