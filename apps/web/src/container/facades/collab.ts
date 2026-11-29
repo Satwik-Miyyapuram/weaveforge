@@ -13,6 +13,8 @@ export class CollabFacade {
       projectId: () => string | null;
       /** Files mode with a relay: notes go live over it under their share key. */
       relay?: { origin: string; token: () => Promise<string | null>; keys: Pick<NoteShareKeys, "find"> };
+      /** Files mode: the only types still live over Realtime; any other type without a relay is local. */
+      liveTypes?: readonly string[];
     },
   ) {}
 
@@ -44,6 +46,8 @@ export class CollabFacade {
     const relay = this.inner.relay;
     if (relay && resourceType === "vault_page") {
       session.relay = { origin: relay.origin, token: relay.token, shareKey: () => relay.keys.find(resourceId) };
+    } else if (this.inner.liveTypes && !this.inner.liveTypes.includes(resourceType)) {
+      session.local = true;
     }
     this.sessionCache.set(cacheKey, session);
     return session;

@@ -211,6 +211,8 @@ export interface CollabSession {
   getSnapshotUpto: () => Promise<number>;
   /** 0.9.8 files mode: a note's live edits go over the relay, and only while it is shared. */
   relay?: CollabRelay;
+  /** Files mode with no relay for this type: the file is the only copy, nothing goes live. */
+  local?: boolean;
 }
 
 export interface CollabRelay {

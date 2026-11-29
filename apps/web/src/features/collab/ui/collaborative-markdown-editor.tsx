@@ -199,20 +199,27 @@ export function CollaborativeMarkdownEditor({
       reveal();
       host.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    const onError = (stage: string, detail: string) => setTransportError(`${stage}: ${detail}`);
+    const onError = (stage: string, detail: string) => {
+      // The detail is for the log; the banner stays plain.
+      console.warn(`[collab] live sync ${stage}: ${detail}`);
+      setTransportError(`${stage}: ${detail}`);
+    };
     const onConnected = () => setTransportError(null);
 
-    // 0.9.8 files mode: a shared note is live over the relay; an unshared one has no transport.
+    // 0.9.8 files mode: a shared note is live over the relay; an unshared one,
+    // or a local session, has no transport and only seeds from its file.
     const relay = session.relay;
-    const transport = relay
+    const shareKey = relay?.shareKey ?? (session.local ? async () => null : null);
+    const transport = shareKey
       ? connectRelayNote({
-          shareKey: relay.shareKey,
+          shareKey,
           open: (key, hooks) =>
             new RelayYjsProvider({
               doc,
               itemId: key,
-              relayOrigin: relay.origin,
-              token: relay.token,
+              // A key comes only from a relay, so open runs only with one.
+              relayOrigin: relay!.origin,
+              token: relay!.token,
               openSocket: (url, protocols) => new WebSocket(url, protocols) as unknown as RelaySocket,
               epoch: restart?.epoch,
               awareness,
@@ -224,7 +231,7 @@ export function CollaborativeMarkdownEditor({
           onRejoin: (epoch) => setRejoin({ key: docKey, epoch, body: yText.toString() }),
         })
       : null;
-    const provider = relay
+    const provider = transport
       ? null
       : new RealtimeYjsProvider({
           doc,
@@ -317,7 +324,7 @@ export function CollaborativeMarkdownEditor({
       ) : null}
       {transportError ? (
         <p className="muted collab-offline" role="status">
-          Live sync unavailable ({transportError}). Your edits are still saved.
+          Live sync is offline right now. Your edits are still saved.
         </p>
       ) : null}
       <div ref={hostRef} className={editorClassName} />
