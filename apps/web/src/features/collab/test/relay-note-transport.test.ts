@@ -72,6 +72,16 @@ test("a denial before the sync falls back to the body too", async () => {
   assert.deepEqual(log, ["open k1", "destroy", "error relay revoked", "seed"]);
 });
 
+// A denial is final (the provider stops): the note is no longer live.
+test("a denial after the sync drops the relay and keeps the note local", async () => {
+  const { log, transport, hooks } = setup("k1");
+  await tick();
+  hooks().onSynced();
+  hooks().onEvent({ type: "denied", reason: "revoked" });
+  assert.deepEqual(log, ["open k1", "connected", "seed", "destroy", "error relay revoked"]);
+  assert.equal(transport.live(), false);
+});
+
 // A restore, or a room retired during a save, sends rejoin and the provider stops:
 // the editor must start a fresh doc at the new epoch, or the note stays dead.
 test("rejoin drops the relay and hands the epoch to the editor", async () => {

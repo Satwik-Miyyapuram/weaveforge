@@ -5,7 +5,7 @@
  * is not shared or the relay goes away before it synced (then the note stays
  * local until it is reopened).
  */
-import type { RelayEvent } from "./relay-yjs-provider";
+import { FINAL_DENIALS, type RelayEvent } from "./relay-yjs-provider";
 
 export interface RelayHooks {
   onSynced: () => void;
@@ -62,7 +62,8 @@ export function connectRelayNote(deps: {
             return deps.onRejoin(event.epoch);
           }
           const problem = event.type === "offline" ? "offline" : event.type === "denied" ? event.reason : null;
-          if (problem && !seeded) fallBack(problem);
+          // A final denial stops the provider, so the note is local from here on.
+          if (problem && (!seeded || FINAL_DENIALS.has(problem))) fallBack(problem);
           else if (problem) deps.onError("relay", problem);
           else if (event.type === "hello" && seeded) deps.onConnected();
         },
