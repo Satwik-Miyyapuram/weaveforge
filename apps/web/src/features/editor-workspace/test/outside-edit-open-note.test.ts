@@ -10,11 +10,12 @@ import { fileURLToPath } from "node:url";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const screen = read("../ui/workspace-screen.tsx");
+const refresh = read("../ui/use-outside-edit-refresh.ts");
 const editor = read("../../collab/ui/collaborative-markdown-editor.tsx");
 
 test("an outside edit reads every opened note's body again", () => {
-  assert.match(screen, /onOutsideEditsTakenIn\(/);
-  assert.match(screen, /onOutsideEditsTakenIn\(\(\) => \{[\s\S]*?hydrate\(/);
+  assert.match(screen, /documentsRef = useOutsideEditRefresh\(documents, hydrate\)/);
+  assert.match(refresh, /onOutsideEditsTakenIn\(\(\) => \{[\s\S]*?hydrate\(/);
 });
 
 test("the open editor takes a new stored body only when it has nothing unsaved", () => {
