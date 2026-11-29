@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
 import type {
@@ -10,7 +11,6 @@ import type {
 } from "@/features/sharing/application/parts";
 import { readyCore } from "@/lib/rust-core";
 import { SharedItemRenderer } from "@/features/sharing/ui/shared-item-renderer";
-import { RelaySharedNote } from "@/features/sharing/ui/relay-shared-note";
 import { isShareKey } from "@/features/sharing/infrastructure/relay-share-client";
 import { cachedNoteTitle, pruneNoteTitles } from "@/features/sharing/infrastructure/relay-note-title";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
@@ -37,6 +37,13 @@ const SHARE_ALL: { type: ShareableType; title: string; desc: string }[] = [
   { type: "milestone", title: "Whole plan", desc: "Every milestone." },
   { type: "reading_list", title: "All reading lists", desc: "Every reading list." },
 ];
+
+// The relay note view opens a Yjs document, and the list never paints one:
+// loading it on demand keeps Yjs out of the route's first load.
+const RelaySharedNote = dynamic(
+  () => import("@/features/sharing/ui/relay-shared-note").then((m) => m.RelaySharedNote),
+  { ssr: false },
+);
 
 type SharedWithMeView = {
   items: SharedItemDetail[];
