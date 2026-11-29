@@ -22,12 +22,6 @@ export interface NoteShareKeys {
   clear(noteId: string): Promise<void>;
 }
 
-/**
- * Relay share ids are `relay:<grant>:<note>`: the prefix tells revoke which store
- * holds the share, and the note it belongs to.
- */
-const RELAY = "relay:";
-
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: {
