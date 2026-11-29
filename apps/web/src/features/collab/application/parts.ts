@@ -100,6 +100,11 @@ export class BodySaver<P = undefined> {
     return this.pending !== null || this.inFlight !== null;
   }
 
+  /** Seeded with no typing unsaved: a body stored from outside can replace the text. */
+  canTakeStored(): boolean {
+    return this.ready && !this.busy();
+  }
+
   /** The editor is going away: save `current` if this editor has an unsaved edit. */
   close(current: string): void {
     this.clearTimer();

@@ -17,6 +17,7 @@ import {
   reconcileWithBody,
   savedDigests,
   seedIfEmpty,
+  takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document";
 import { readyCore } from "@/lib/rust-core";
@@ -223,4 +224,21 @@ test("unmarkSaved: a save that failed is no longer claimed", () => {
   markSaved(doc, "failed");
   unmarkSaved(doc, "failed");
   assert.deepEqual(savedDigests(doc), ["kept"]);
+});
+
+test("a body stored from outside replaces the open text, as one already saved", () => {
+  const doc = new Y.Doc();
+  seedIfEmpty(doc, "first line");
+  const outside = "first line\n\nadded outside";
+  assert.equal(takeStoredBody(doc, outside, digest), true);
+  assert.equal(text(doc), outside);
+  assert.ok(savedDigests(doc).includes(digest(outside)));
+});
+
+test("a stored body the open text already holds changes nothing", () => {
+  const doc = new Y.Doc();
+  seedIfEmpty(doc, "same");
+  const before = Y.encodeStateVector(doc);
+  assert.equal(takeStoredBody(doc, "same", digest), false);
+  assert.deepEqual(Y.encodeStateVector(doc), before);
 });
