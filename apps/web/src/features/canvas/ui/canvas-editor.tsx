@@ -47,7 +47,7 @@ import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application
 import { CANVAS_PEN_COLOUR_KEY, DEFAULT_PEN_COLOUR, penColourFrom } from "../application/pen-colour";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
-import { MoreMenu } from "@/features/ink/ui/ink-bar-more";
+import { MoreMenu } from "@/features/ink";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
 import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";

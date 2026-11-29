@@ -9,10 +9,7 @@
 
 import type { InkColour } from "@weaveforge/core";
 import { PAPER_INK_SLOTS } from "@/features/ink/render/map-ink-colour";
-import { InkQuickColours } from "@/features/ink/ui/ink-quick-colours";
-import { NibRow } from "@/features/ink/ui/ink-bar";
-import { useQuickColours } from "@/features/ink/ui/use-quick-colours";
-import type { InkMenuSection } from "@/features/ink/ui/ink-bar-menus";
+import { InkQuickColours, NibRow, useQuickColours, type InkMenuSection } from "@/features/ink";
 
 /** The freeform page's pen widths, in screen pixels at 100 % zoom. */
 export const CANVAS_PEN_WIDTHS = [2, 4, 8, 16] as const;

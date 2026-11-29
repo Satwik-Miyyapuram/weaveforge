@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { PAPER_INK_SLOTS } from "@/features/ink/render/map-ink-colour";
-import { MenuSections } from "@/features/ink/ui/ink-bar-more";
+import { MenuSections } from "@/features/ink";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { CANVAS_PEN_WIDTHS, CanvasPenControls, canvasMoreSections, inkSlotOf } from "../ui/canvas-bar";
 
