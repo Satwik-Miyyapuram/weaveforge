@@ -39,9 +39,11 @@ function reposOver(fs: MemoryWorkspaceFs, settings: MemorySettings) {
   return wireFileBackend({ fs, settings, secrets: NO_SECRETS, projectRoot: () => DIR });
 }
 
-/** Seeded paper ids follow the order of SHOWCASE_PAPERS (see seed-showcase-files.ts). */
-function seededPaperId(title: string): string {
-  return `showcase-paper-${SHOWCASE_PAPERS.findIndex((p) => p.title === title) + 1}`;
+/** The id a seeded paper was stored under: papers are id-less, so it is the path the repository reads back. */
+async function seededPaperId(repos: ReturnType<typeof reposOver>, title: string): Promise<string> {
+  const paper = (await repos.paperRepository.list()).find((p) => p.title === title);
+  assert.ok(paper, `paper "${title}" is seeded`);
+  return paper.id;
 }
 
 async function filesUnder(fs: MemoryWorkspaceFs, dir: string): Promise<string[]> {
@@ -105,7 +107,7 @@ test("every title the demo tour opens is a seeded file", async () => {
 test("seed sets a paper field value the paper reads back", async () => {
   const { fs, settings } = await seeded();
   const repos = reposOver(fs, settings);
-  const paperId = seededPaperId(SHOWCASE_ANNOTATION_PINS[0]![0]);
+  const paperId = await seededPaperId(repos, SHOWCASE_ANNOTATION_PINS[0]![0]);
   const defs = await repos.paperFieldRepository.listDefs();
   const reproduced = defs.find((d) => d.name === "Reproduced");
   assert.ok(reproduced, "field definition \"Reproduced\" is seeded");
@@ -119,7 +121,8 @@ test("seed sets a paper field value the paper reads back", async () => {
 test("seed sets a quotation type on each pinned annotation the paper reads back", async () => {
   const { fs, settings } = await seeded();
   const [title, annotationKey] = SHOWCASE_ANNOTATION_PINS[0]!;
-  const rows = await reposOver(fs, settings).quotationTypeRepository.listForPaper(seededPaperId(title));
+  const repos = reposOver(fs, settings);
+  const rows = await repos.quotationTypeRepository.listForPaper(await seededPaperId(repos, title));
   const row = rows.find((r) => r.annotationKey === annotationKey);
   assert.ok(row, `annotation ${annotationKey} has a quotation type`);
   assert.equal(row.quotationType, "direct");

@@ -91,11 +91,9 @@ export async function seedShowcaseFiles(parts: SeedShowcaseFilesParts): Promise<
   const paperIds = new Map<string, string>();
   let pdfPaperId: string | undefined;
   for (const [i, p] of SHOWCASE_PAPERS.entries()) {
-    const id = `showcase-paper-${i + 1}`;
-    paperIds.set(p.title, id);
-    if (p.arxiv_id === SHOWCASE_PDF_ARXIV_ID) pdfPaperId = id;
-    await repos.paperRepository.save({
-      id,
+    // The stored id comes back from save: an id-less paper is known by its path.
+    const id = await repos.paperRepository.save({
+      id: `showcase-paper-${i + 1}`,
       title: p.title,
       authors: p.authors,
       year: p.year,
@@ -113,6 +111,8 @@ export async function seedShowcaseFiles(parts: SeedShowcaseFilesParts): Promise<
       createdAt: stamp,
       updatedAt: stamp,
     });
+    paperIds.set(p.title, id);
+    if (p.arxiv_id === SHOWCASE_PDF_ARXIV_ID) pdfPaperId = id;
   }
 
   for (const [from, to, relation, note] of SHOWCASE_RELATIONS) {
