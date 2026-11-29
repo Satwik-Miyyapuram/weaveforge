@@ -17,7 +17,7 @@ test("explorer rows ask rename and create checks with the row alone", () => {
 });
 
 test("pane breadcrumbs are worked out once per document while the trees stay the same", () => {
-  const screen = read("../ui/workspace-screen.tsx");
+  const screen = read("../ui/use-pane-chrome.ts");
   assert.match(screen, /const crumbsOf = useMemo\(\(\) => crumbCache\(tree, listsTree\), \[tree, listsTree\]\);/);
   assert.match(screen, /return shown \? crumbsOf\(shown\) : \[\];/);
 });

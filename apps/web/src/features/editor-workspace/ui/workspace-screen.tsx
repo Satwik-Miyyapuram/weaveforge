@@ -21,10 +21,9 @@ import {
   type WorkspaceData,
   writeLayout,
 } from "../application/parts";
-import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan, hasInkView } from "@weaveforge/wasm";
-import { hasLazyBody, isCreatableKind, isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor } from "@weaveforge/wasm";
-import type { PaneLayout, PaneSplit, TabRef, WorkspaceTreeNode } from "@weaveforge/wasm";
-import { crumbCache } from "./crumb-cache";
+import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan, hasInkView, hasLazyBody, isCreatableKind } from "@weaveforge/wasm";
+import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
+import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
 import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
 import { CanvasDocument } from "./canvas-document";
@@ -608,26 +607,7 @@ export function WorkspaceScreen() {
     [tree, listsTree, outline],
   );
 
-  // Breadcrumbs are per pane, because a split shows two documents and each
-  // one has its own path.
-  const crumbsOf = useMemo(() => crumbCache(tree, listsTree), [tree, listsTree]);
-  const crumbsFor = useCallback(
-    (tab: TabRef) => {
-      // The preview shows another document, so it shows that one's path.
-      const shown = readyCore().isPreviewTab(tab) ? previewOf : tab;
-      return shown ? crumbsOf(shown) : [];
-    },
-    [crumbsOf, previewOf],
-  );
-  // A canvas is a note kept as `.canvas`, so its suffix is the file's, not the note kind's.
-  const suffixFor = useCallback(
-    (tab: TabRef) => {
-      const doc = byKey.get(readyCore().tabKey(tab));
-      return doc && isCanvasDocument(doc) ? ".canvas" : readyCore().kindSuffix(tab.kind);
-    },
-    [byKey],
-  );
-
+  const { crumbsFor, suffixFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
 
   const openNode = useCallback(
     (node: WorkspaceTreeNode, options: { split: boolean }) => {
