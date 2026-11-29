@@ -9,7 +9,7 @@ export type PersonalBackend = WiredPostgrestBackend &
     /** Present when the build names a relay: where each note keeps its share key. */
     noteShareKeys?: NoteShareKeys;
     /** Present when the build names a relay: the notes others shared with me over it (not org rows). */
-    receivedRelayNotes?: () => Promise<Share[]>;
+    receivedRelayNotes?: () => Promise<Share[] | null>;
   };
 
 /**

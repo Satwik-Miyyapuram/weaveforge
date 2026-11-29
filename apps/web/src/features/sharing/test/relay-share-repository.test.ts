@@ -129,6 +129,7 @@ test("received relay notes list one row per note, as relay:<grant id>, with the 
     received({ id: "r2", target_id: "key-b", owner: "owner-2" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
+  assert.ok(shares);
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1", "relay:r2"]);
   assert.deepEqual(shares[0], {
     id: "relay:r1",
@@ -148,6 +149,7 @@ test("a note received twice (two grants) lists once", async () => {
     received({ id: "r2", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
+  assert.ok(shares);
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1"]);
 });
 
@@ -157,21 +159,27 @@ test("project-scope grants are not listed on /shared", async () => {
     received({ id: "r2", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
+  assert.ok(shares);
   assert.deepEqual(shares.map((s) => s.id), ["relay:r2"]);
 });
 
-test("an undeployed relay (404) reads as no received notes", async () => {
+test("an undeployed relay (404) reads as no answer (null), not as an empty answer", async () => {
   const { repo } = fakes(new RelayHttpError(404, "Not found."));
-  assert.deepEqual(await repo.listReceivedRelayNotes(), []);
+  assert.equal(await repo.listReceivedRelayNotes(), null);
 });
 
-test("an unreachable relay reads as no received notes", async () => {
+test("an unreachable relay reads as no answer (null)", async () => {
   const { repo } = fakes(new RelayUnreachableError(new TypeError("fetch failed")));
-  assert.deepEqual(await repo.listReceivedRelayNotes(), []);
+  assert.equal(await repo.listReceivedRelayNotes(), null);
 });
 
-test("a signed-out caller reads as no received notes, as before", async () => {
+test("a signed-out caller reads as no answer (null), as before", async () => {
   const { repo } = fakes(new RelaySignedOutError());
+  assert.equal(await repo.listReceivedRelayNotes(), null);
+});
+
+test("a relay that answers with no grants is an empty answer, not no answer", async () => {
+  const { repo } = fakes([]);
   assert.deepEqual(await repo.listReceivedRelayNotes(), []);
 });
 

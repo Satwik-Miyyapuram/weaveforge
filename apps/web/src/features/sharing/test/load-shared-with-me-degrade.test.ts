@@ -171,6 +171,6 @@ test("no shares (signed out or nothing shared): no directory or item reads, empt
     readingLists: noRows,
     receivedRelayNotes: async () => [],
   }).execute();
-  assert.deepEqual(data, { items: [], members: [], unavailable: [] });
+  assert.deepEqual(data, { items: [], members: [], unavailable: [], relayReached: true });
   assert.deepEqual(calls, []);
 });

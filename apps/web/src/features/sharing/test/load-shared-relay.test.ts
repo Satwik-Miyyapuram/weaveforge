@@ -35,7 +35,7 @@ const noRows = { getById: async () => null, listByIds: async () => [] } as never
 function useCase(
   shares: Share[],
   read: (kind: ShareableType, ids: string[]) => SharedItem[],
-  received: Share[] = [],
+  received: Share[] | null = [],
 ) {
   const sharedReader: ISharedReader = {
     async read(kind, ids) {
@@ -93,4 +93,15 @@ test("relay notes alone list without any org read", async () => {
   }, [relay("key-a")]).execute();
   assert.equal(data.items.length, 1);
   assert.deepEqual(seen, []);
+});
+
+test("a relay that did not answer (null) reports relayReached false; an answer with no notes reports true", async () => {
+  const unanswered = await useCase([orgPage("n1")], (kind, ids) =>
+    kind === "vault_page" ? ids.map((id) => ({ id, kind, title: "t", status: "", ownerId: "owner" })) : [],
+  null).execute();
+  assert.equal(unanswered.relayReached, false);
+  const answeredEmpty = await useCase([], () => [], []).execute();
+  assert.equal(answeredEmpty.relayReached, true);
+  const answeredWithNote = await useCase([], () => [], [relay("key-a")]).execute();
+  assert.equal(answeredWithNote.relayReached, true);
 });

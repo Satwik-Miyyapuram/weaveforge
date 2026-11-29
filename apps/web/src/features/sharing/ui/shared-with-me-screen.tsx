@@ -42,6 +42,7 @@ type SharedWithMeView = {
   items: SharedItemDetail[];
   nameOf: Map<string, string>;
   unavailable: ShareableType[];
+  relayReached: boolean;
 };
 
 /** `/shared`: the list, or with `?relay=<key>` one note received over the relay. */
@@ -63,6 +64,7 @@ function SharedWithMeList() {
       items: data.items,
       nameOf: readyCore().memberNameMap(data.members),
       unavailable: data.unavailable,
+      relayReached: data.relayReached,
     };
   }, []);
 
@@ -77,9 +79,10 @@ function SharedWithMeList() {
     [loaded],
   );
   // Received notes carry no title on the relay; this browser's cache names them.
-  // Titles of notes no longer received are forgotten once the list has loaded.
+  // Titles are forgotten only once the relay has answered with the list: a relay that
+  // did not answer says nothing about which notes are still received.
   useEffect(() => {
-    if (data) pruneNoteTitles(new Set(relayKeys));
+    if (data?.relayReached) pruneNoteTitles(new Set(relayKeys));
   }, [data, relayKeys]);
   const items = useMemo(
     () => loaded.map((it) => (it.relayKey ? { ...it, title: cachedNoteTitle(it.relayKey) } : it)),

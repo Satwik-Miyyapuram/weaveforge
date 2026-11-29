@@ -119,6 +119,8 @@ export interface LoadSharedWithMeScreenData {
   members: Member[];
   /** Types whose shared items could not be read this time; the rest are still in `items`. */
   unavailable: ShareableType[];
+  /** False when the relay did not answer; the screen then keeps cached note titles. */
+  relayReached: boolean;
 }
 
 export class LoadSharedWithMeScreenUseCase {
@@ -131,8 +133,8 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
-      /** Notes others shared over the relay; their share keys never reach the org readers. */
-      receivedRelayNotes: () => Promise<Share[]>;
+      /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[] | null>;
     },
   ) {}
 
@@ -140,9 +142,11 @@ export class LoadSharedWithMeScreenUseCase {
     // Org shares and relay notes are read apart. The directory only names owners of
     // shared items; with neither there is nothing to read (also the signed-out case).
     const orgShares = await this.deps.sharing.listSharedWithMe();
-    const relayShares = await this.deps.receivedRelayNotes();
+    const relayAnswer = await this.deps.receivedRelayNotes();
+    const relayReached = relayAnswer !== null;
+    const relayShares = relayAnswer ?? [];
     if (orgShares.length === 0 && relayShares.length === 0) {
-      return { items: [], members: [], unavailable: [] };
+      return { items: [], members: [], unavailable: [], relayReached };
     }
     const members = await this.deps.members.listDirectory();
     const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
@@ -207,7 +211,7 @@ export class LoadSharedWithMeScreenUseCase {
     }));
     const items = [...orgItems, ...relayItems];
 
-    return { items, members, unavailable };
+    return { items, members, unavailable, relayReached };
   }
 }
 

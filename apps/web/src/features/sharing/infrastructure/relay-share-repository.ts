@@ -63,17 +63,18 @@ export class RelayShareRepository implements IShareRepository {
   }
 
   /**
-   * Relay grants naming me, newest first, one per note. A relay that does not
-   * serve the route yet (404), or cannot be reached, reads as no received notes.
-   * Any other failure (401, 500) is an error the caller shows.
+   * Relay grants naming me, newest first, one per note. Null when the relay did not
+   * answer: it does not serve the route yet (404), cannot be reached, or there is no
+   * session. Callers must not treat null as an empty list. Any other failure (401,
+   * 500) is an error the caller shows.
    */
-  async listReceivedRelayNotes(): Promise<Share[]> {
+  async listReceivedRelayNotes(): Promise<Share[] | null> {
     let grants: RelayGrant[];
     try {
       grants = await this.deps.client.listReceived();
     } catch (error) {
-      if (error instanceof RelayUnreachableError || error instanceof RelaySignedOutError) return [];
-      if (error instanceof RelayHttpError && error.status === 404) return [];
+      if (error instanceof RelayUnreachableError || error instanceof RelaySignedOutError) return null;
+      if (error instanceof RelayHttpError && error.status === 404) return null;
       throw error;
     }
     const seen = new Set<string>();

@@ -61,7 +61,7 @@ function relayShares(
   postgrest: ReturnType<typeof wirePostgrestBackend>,
   fs: DesktopWorkspaceFs,
   notes: FileNoteRepository,
-): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys; receivedRelayNotes?: () => Promise<Share[]> } {
+): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys; receivedRelayNotes?: () => Promise<Share[] | null> } {
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: postgrest.shareRepository };
   const keys = new FileNoteShareKeys(fs, notes);
