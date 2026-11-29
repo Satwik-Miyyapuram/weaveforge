@@ -78,10 +78,9 @@ the remote.
 
 ## Canvases
 
-A [canvas](canvas.md) is written as a `.canvas` file in `notes/`. Because the file
-carries no frontmatter, the mirror records which canvas each file belongs to in
-`.weaveforge/canvas-ids.json`. Leave that file alone. If it cannot be read, your
-canvases are held, not imported, until you repair or remove it.
+A [canvas](canvas.md) is a `.canvas` file in `notes/`, in JSON Canvas format with
+no frontmatter. The file name is its title, so renaming the file renames the
+canvas.
 
 ## Letting other apps in
 

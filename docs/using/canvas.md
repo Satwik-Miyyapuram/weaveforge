@@ -20,8 +20,10 @@ Obsidian does not draw.
 ### Create a canvas
 
 Click **New page** in the Explorer header, or **New page here** in the menu of a
-folder or notes item. A canvas is a normal entry in the notes tree. You can
-rename, move, tag and delete it the same way as a note. A `.canvas` file already
+folder or notes item. Give it a name and press Enter; the canvas is saved as
+`<name>.canvas` in your notes folder. You can delete it the same way as a note.
+To rename it, rename its file in your workspace folder; the app picks the change
+up. A canvas sits at the top of the notes tree, not inside a note. A `.canvas` file already
 in your notes, for example one imported from an Obsidian vault, opens and saves
 as described below.
 
@@ -150,11 +152,10 @@ again.
 
 ### In your workspace folder
 
-With a [workspace folder](workspace-folder.md) connected, each canvas is written
-as a `.canvas` file in `notes/`, named after its title, with no frontmatter. You
-can edit it in Obsidian and the change comes back in. A canvas you rename in the
-folder is matched to its canvas by its content, and its file is never deleted
-on the way in. If both sides changed it, see
+Each canvas is a `.canvas` file in `notes/`, named after its title, with no
+frontmatter. The file is the canvas: its name is the title and its text is the
+page. You can edit it in Obsidian and the change comes in live. Renaming the
+file renames the canvas. If both sides changed it, see
 [a note or canvas edited in two places](sync.md#a-note-or-canvas-edited-in-two-places).
 
 ## Obsidian compatibility
