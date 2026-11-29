@@ -77,6 +77,9 @@ test.describe("notes", () => {
     // No reload, conflict, or outside-change toast appeared.
     const toasts: string[] = await app.evaluate(() => (window as any).__e2eToasts ?? []);
     expect(toasts.filter((t) => TOAST_BAD.test(t))).toEqual([]);
+    // A note nobody shares has no live channel, so no live-sync banner
+    // (features/collab/ui/collaborative-markdown-editor.tsx).
+    await expect(app.getByText(/Live sync/i)).toHaveCount(0);
 
     // The note's folder holds no conflict copy next to it.
     const hit = await findNoteFile(app, name);
