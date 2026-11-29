@@ -1,8 +1,11 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 
+import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { loadCore, readyCore } from "@/lib/rust-core";
 import { moveToTrash } from "@/lib/workspace-trash";
+
+import { forgetVaultPaths } from "../infrastructure/vault-read-cache";
 
 import { folderLock } from "./folder-lock";
 import { inkFolderShared } from "./parts-1";
@@ -23,6 +26,18 @@ export function folderTrash(fs: IWorkspaceFs, now: number): Trash {
     await fs.remove(path).catch(() => undefined);
   };
   return trash;
+}
+
+/**
+ * The desktop shell's trash. The shell notes the move as the app's own, so its
+ * watcher never reports it; the cached reads and screens are dropped here instead.
+ */
+export function shellTrash(trashVaultFile: (path: string) => Promise<void>): Trash {
+  return async (path) => {
+    await trashVaultFile(path);
+    forgetVaultPaths([path]);
+    clearAllScreenCaches();
+  };
 }
 
 /**
@@ -48,7 +63,7 @@ export function trashDeletedNote(notePath: string): Promise<void> {
     await loadCore();
     const shell = folderSession()?.kind === "desktop" ? desktop() : null;
     const trash: Trash = shell?.trashVaultFile
-      ? (path) => shell.trashVaultFile!(path)
+      ? shellTrash((path) => shell.trashVaultFile!(path))
       : folderTrash(fs, Date.now());
     await trashNoteFiles(fs, notePath, trash);
   });

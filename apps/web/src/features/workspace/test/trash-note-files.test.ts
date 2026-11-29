@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+import { getScreenCache, screenCacheKey, setScreenCache } from "@/lib/cache/parts-2";
 import type { RustCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
-import { folderTrash, trashNoteFiles } from "../application/trash-note-files";
+import { folderTrash, shellTrash, trashNoteFiles } from "../application/trash-note-files";
+import { cachedList, cachedStat, resetVaultCacheForTests, watchVault } from "../infrastructure/vault-read-cache";
 
 // A note deleted in the app leaves the folder: its file and its ink pages go to
 // `.weaveforge/trash`; nothing else in the folder changes.
@@ -76,4 +78,25 @@ test("a folder with a subfolder goes to the trash whole, nothing left behind", a
   const files = Object.keys(fs.toRecord());
   assert.deepEqual(files.filter((p) => p.startsWith("x/")), [], `left behind: ${files.join(", ")}`);
   assert.equal(files.filter((p) => p.startsWith(".weaveforge/trash/") && p.endsWith(".inkb")).length, 2);
+});
+
+test("a desktop trash drops the cached reads of the path, since the shell watcher stays quiet about it", async () => {
+  resetVaultCacheForTests();
+  watchVault({ onVaultChange: () => () => undefined });
+  const path = "p/papers/gone.paper.md";
+  const loads = { list: 0, stat: 0 };
+  const list = () => cachedList("p/papers", async () => (loads.list++, []));
+  const stat = () => cachedStat(path, async () => (loads.stat++, null));
+  await list();
+  await stat();
+  const screen = screenCacheKey(null, "papers");
+  setScreenCache(screen, { flat: [] }, Date.now());
+
+  await shellTrash(async () => undefined)(path);
+  await list();
+  await stat();
+  assert.equal(getScreenCache(screen), undefined);
+
+  assert.deepEqual(loads, { list: 2, stat: 2 });
+  resetVaultCacheForTests();
 });

@@ -413,16 +413,20 @@ function reportFolderChanges(paths: readonly string[]): void {
     const fs = activeFs;
     if (!fs) return;
     let outside = 0;
+    let removed = false;
     for (const path of candidates) {
       const text = await fs.readText(path).catch(() => null);
-      // Unreadable: a directory event or a removal, nothing to announce.
+      // Unreadable: a directory event or a removal, nothing to announce. The
+      // shell keeps quiet about the app's own removals, so this one came from outside.
+      if (text === null) removed = true;
       if (text === null || isOwnWrite(recordedAs(path), text)) continue;
       outside += 1;
     }
     // Folder closed meanwhile: these belong to a folder no longer shown.
-    if (activeFs !== fs || outside === 0) return;
-    // A screen cached before the edit would repaint without it on its next open.
-    clearAllScreenCaches();
+    if (activeFs !== fs) return;
+    // A screen cached before the change would repaint without it on its next open.
+    if (outside > 0 || removed) clearAllScreenCaches();
+    if (outside === 0) return;
     notifyEach(takenInListeners, "outside-edits-taken-in", outside);
     requestSync();
   })().catch((error: unknown) => {
