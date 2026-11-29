@@ -356,7 +356,7 @@ export function WorkspaceScreen() {
         setPending(pendingRef.current);
       }
     },
-    [hydrated, noteSaves, entitySaves, reload],
+    [hydrated, noteSaves, entitySaves, reload, documentsRef],
   );
 
   // The browser only honours the guard if the handler is registered before the
