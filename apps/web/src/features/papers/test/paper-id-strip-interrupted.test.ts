@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { before, test } from "node:test";
+
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+
+import { MemorySettings } from "@/backend/providers/files/test/memory-settings";
+import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
+import { recordLegacyIds } from "@/features/papers/infrastructure/paper-id-map";
+import { rekeyPaperKey, stripPaperIds } from "@/features/papers/infrastructure/paper-id-strip";
+import { readyCore } from "@/lib/rust-core";
+import { loadTestCore } from "@/lib/test/load-test-core";
+
+before(loadTestCore);
+
+const ROOT = "thesis";
+const PATH = `${ROOT}/papers/alpha.paper.md`;
+const NEW = `${ROOT}/papers/reading/alpha.paper.md`;
+const PDF_BYTES = new Uint8Array([37, 80, 68, 70, 9]);
+
+test("a paper whose id was dropped before its rows moved is finished by the next open", async () => {
+  const core = readyCore();
+  const fs = new MemoryWorkspaceFs();
+  const settings = new MemorySettings();
+  // The id line is gone (the drop ran) but the rows and the PDF still name "p-1": the run stopped in between.
+  await fs.writeFile(PATH, "---\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n");
+  await recordLegacyIds(fs, ROOT, { "p-1": PATH });
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
+  await settings.set(["citationAlerts", "p-1"], { enabled: true });
+  await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
+
+  await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  const pins = new FileAnnotationPinRepository(fs, () => ROOT);
+  assert.equal((await pins.listForPaper(PATH)).length, 1, "the pin moves to the path");
+  assert.equal((await pins.listForPaper("p-1")).length, 0, "no pin is left under the old id");
+  assert.ok(settings.get(["citationAlerts", PATH]), "the alert moves to the path");
+  assert.deepEqual(await fs.readFile(core.paperPdfPath(PATH, ROOT)), PDF_BYTES, "the PDF moves to the path");
+  assert.equal(await fs.stat(core.paperPdfPath("p-1", ROOT)), null, "the old PDF is removed");
+});
+
+test("moving a paper merges pins that share a key by keeping the newer row", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const settings = new MemorySettings();
+  // The moving row (PATH) is the newer one; the destination row (NEW) is stale and must not win.
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: NEW, annotationKey: "k1", reportSectionId: "stale", createdAt: "2026-01-01T00:00:00.000Z" });
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: PATH, annotationKey: "k1", reportSectionId: "newer", createdAt: "2026-02-01T00:00:00.000Z" });
+
+  await rekeyPaperKey(fs, settings, ROOT, PATH, NEW);
+
+  const rows = await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper(NEW);
+  assert.equal(rows.length, 1, "one pin for the key");
+  assert.equal(rows[0]?.reportSectionId, "newer", "the newer row is kept");
+});

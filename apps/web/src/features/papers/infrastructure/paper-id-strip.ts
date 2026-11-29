@@ -64,15 +64,18 @@ interface StampedPaper {
 
 /** Runs the pass unless its marker exists. Never throws for a single paper; see `incomplete`. */
 export async function stripPaperIds(options: PaperIdStripOptions): Promise<PaperIdStripResult> {
-  const { fs } = options;
+  // Pinned: a folder switch mid-pass cannot split its moves between two folders.
+  const fs = (options.fs as { pin?: () => IWorkspaceFs }).pin?.() ?? options.fs;
   const root = rootOf(options.root);
   const report = options.report ?? (() => undefined);
-  if (await fs.stat(markerPath(options.root))) return { status: "already-done", stripped: 0, skipped: [] };
+  if (await fs.stat(markerPath(root))) return { status: "already-done", stripped: 0, skipped: [] };
+
+  const finished = await finishDroppedIds(fs, root, options.settings, report);
+  const moved: Record<string, string> = { ...finished.done };
+  let failed = finished.failed;
 
   const { stamped, skipped } = await scanStamped(fs, root, options.isShared);
-  let failed = 0;
   let stripped = 0;
-  const moved: Record<string, string> = {};
   for (const paper of stamped) {
     try {
       const moves = artifactMoves(paper, root);
@@ -82,12 +85,12 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
         report({ level: "warn", source: "papers", message: `Paper id kept: ${clash} already exists with other content.` });
         continue;
       }
-      await rekeyPins(fs, root, paper.id, paper.path);
-      await rekeyCitationAlert(options.settings, paper.id, paper.path);
-      await rekeyAnnotations(fs, paper.id, paper.path);
       await copyArtifacts(fs, moves);
+      await rekeyPaperRows(fs, options.settings, root, paper.id, paper.path);
       await options.settings.flush?.();
+      // The id goes last: a stamped paper is retried whole, and an id-less paper's rows are already at its path.
       await dropId(fs, paper);
+      await recordLegacyIds(fs, root, { [paper.id]: paper.path });
       stripped += 1;
       moved[paper.id] = paper.path;
       await removeOldArtifacts(fs, moves, report);
@@ -102,18 +105,46 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
     }
   }
   await options.settings.flush?.();
-  if (stripped > 0) {
-    await recordLegacyIds(fs, options.root, moved);
-    await options.onStripped?.(moved);
-  }
+  if (Object.keys(moved).length > 0) await options.onStripped?.(moved);
   if (skipped.length + failed > 0) options.onNotice?.({ skipped: skipped.length, failed });
   for (const path of skipped) {
     report({ level: "info", source: "papers", message: `Paper id strip skipped ${path}.` });
   }
   if (failed > 0) return { status: "incomplete", stripped, skipped };
 
-  await writeMarker(fs, options.root, stripped);
+  await writeMarker(fs, root, stripped);
   return { status: "done", stripped, skipped };
+}
+
+/**
+ * A run that stopped after a drop left that paper's rows under its old id. The id map names those
+ * papers; one whose file has no id line now gets its rows and artifacts moved. A failure counts.
+ */
+async function finishDroppedIds(
+  fs: IWorkspaceFs,
+  root: string,
+  settings: SettingsSection,
+  report: (entry: AppLogInput) => void,
+): Promise<{ done: Record<string, string>; failed: number }> {
+  const done: Record<string, string> = {};
+  let failed = 0;
+  for (const [id, path] of Object.entries(await readLegacyIdMap(fs, root))) {
+    try {
+      if (!(await fs.stat(path))) continue;
+      if (removeIdLine(await fs.readText(path)) !== null) continue; // still stamped: the drop has not run
+      await rekeyPaperKey(fs, settings, root, id, path);
+      done[id] = path;
+    } catch (error) {
+      failed += 1;
+      report({
+        level: "warn",
+        source: "papers",
+        message: `Paper rows not moved yet: ${path}`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return { done, failed };
 }
 
 interface ArtifactMove {
@@ -212,21 +243,33 @@ async function scanStamped(
   return { stamped, skipped };
 }
 
-/** Pin rows of `id` move to `path`; a row the path already has for the same key is dropped. */
+/** Time of a pin row; a missing or unreadable time counts as the oldest. */
+function pinTime(row: { createdAt?: unknown }): number {
+  return Date.parse(String(row.createdAt ?? "")) || 0;
+}
+
+/**
+ * Pin rows of `id` move to `path`. Where both name the same annotation key, the newer row wins;
+ * a tie keeps the row already at the path.
+ */
 async function rekeyPins(fs: IWorkspaceFs, root: string, id: string, path: string): Promise<void> {
   const file = `${root ? `${root}/.weaveforge` : ".weaveforge"}/${PINS_NAME}`;
   const { rows } = await readJsonRows(fs, file);
   if (!rows.some((row) => row.paperId === id)) return;
-  await changeJsonRows(fs, file, (current) => {
-    const kept = current.filter(
-      (row) =>
-        !(
-          row.paperId === id &&
-          current.some((other) => other.paperId === path && other.annotationKey === row.annotationKey)
-        ),
-    );
-    return kept.map((row) => (row.paperId === id ? { ...row, paperId: path } : row));
-  });
+  await changeJsonRows(fs, file, (current) =>
+    current.flatMap((row) => {
+      if (row.paperId === path) {
+        const moving = current.find((other) => other.paperId === id && other.annotationKey === row.annotationKey);
+        return moving && pinTime(moving) > pinTime(row) ? [] : [row];
+      }
+      if (row.paperId === id) {
+        const existing = current.find((other) => other.paperId === path && other.annotationKey === row.annotationKey);
+        if (existing && pinTime(row) <= pinTime(existing)) return [];
+        return [{ ...row, paperId: path }];
+      }
+      return [row];
+    }),
+  );
 }
 
 /** The `citationAlerts` entry of `id` moves to `path`, unless the path already has one. */
@@ -332,16 +375,22 @@ export async function rekeyMovedFolder(
 ): Promise<void> {
   for await (const file of fs.walk(to)) {
     if (!file.path.endsWith(".paper.md")) continue;
-    await rekeyPaperKey(fs, settings, to, from + file.path.slice(to.length), file.path);
+    try {
+      await rekeyPaperKey(fs, settings, to, from + file.path.slice(to.length), file.path);
+    } catch (error) {
+      // One paper's failure does not stop the other papers or the folder move.
+      logToApp({
+        level: "warn",
+        source: "papers",
+        message: `Paper keys not moved: ${file.path}`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 }
 
-/**
- * A paper's key changed from `from` to `to` inside `root`: its pins, citation alert, annotation
- * rows, experiment links and PDF/HTML follow it. Used for a folder move (path to path) and for
- * a share stamp (path to uuid). A PDF or HTML clash at the new key keeps the artifacts where they are.
- */
-export async function rekeyPaperKey(
+/** The rows keyed by a paper's key: pins, citation alert, annotation rows and experiment links. */
+export async function rekeyPaperRows(
   fs: IWorkspaceFs,
   settings: SettingsSection,
   root: string,
@@ -352,6 +401,21 @@ export async function rekeyPaperKey(
   await rekeyCitationAlert(settings, from, to);
   await rekeyAnnotations(fs, from, to);
   await rekeyExperiments(root, fs, from, to);
+}
+
+/**
+ * A paper's key changed from `from` to `to` inside `root`: its rows and PDF/HTML follow it. Used for
+ * a folder move (path to path) and for a share stamp (path to uuid). A PDF or HTML clash at the new
+ * key keeps the artifacts where they are.
+ */
+export async function rekeyPaperKey(
+  fs: IWorkspaceFs,
+  settings: SettingsSection,
+  root: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  await rekeyPaperRows(fs, settings, root, from, to);
   const moves = artifactMoves({ id: from, path: to, text: "" }, root);
   if ((await artifactClash(fs, moves)) !== null) return;
   await copyArtifacts(fs, moves);

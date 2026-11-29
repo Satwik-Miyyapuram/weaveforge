@@ -30,3 +30,29 @@ test("wire: renaming a project through the wired backend moves an id-less paper'
   assert.equal((await new FileAnnotationPinRepository(fs, () => NEW).listForPaper(NEW_PAPER)).length, 1, "the pin follows the paper");
   assert.equal((await new FileAnnotationPinRepository(fs, () => NEW).listForPaper(OLD_PAPER)).length, 0, "no pin under the old path");
 });
+
+class FailingAlphaSettings extends MemorySettings {
+  failAlpha = false;
+  override async set(path: readonly string[], value: unknown): Promise<void> {
+    if (this.failAlpha && JSON.stringify(path).includes("alpha")) throw new Error("settings write refused");
+    return super.set(path, value);
+  }
+}
+
+test("wire: one paper that fails to rekey does not stop the others or the folder move", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const settings = new FailingAlphaSettings();
+  const OLD_BETA = `${OLD}/papers/beta.paper.md`;
+  const NEW_BETA = `${NEW}/papers/beta.paper.md`;
+  await fs.writeFile(OLD_PAPER, "---\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n");
+  await fs.writeFile(OLD_BETA, "---\nweaveforge-type: paper\ntitle: Beta\n---\nbody\n");
+  await settings.set(["citationAlerts", OLD_PAPER], { enabled: true });
+  const files = wireFileBackend({ fs, settings, secrets: new RefusingSecretsStore() });
+  await new FileAnnotationPinRepository(fs, () => OLD).save({ paperId: OLD_BETA, annotationKey: "k2", reportSectionId: "s2" });
+  settings.failAlpha = true;
+
+  await files.projectRepository.rename(PROJECT, NEW);
+
+  assert.ok(await fs.stat(NEW_BETA), "the folder moved");
+  assert.equal((await new FileAnnotationPinRepository(fs, () => NEW).listForPaper(NEW_BETA)).length, 1, "the other paper's pin still follows");
+});
