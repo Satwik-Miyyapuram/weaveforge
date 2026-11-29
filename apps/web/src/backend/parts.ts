@@ -223,7 +223,6 @@ function wireNoAccountLightBackend(): LightBackend {
     fs: new NoAccountWorkspaceFs(),
     settings: workspaceSettings,
     secrets: new DeviceSecretsStore(),
-    paperIdStrip: { isShared: async () => false },
   });
   return {
     auth: new NoAccountAuthService(),

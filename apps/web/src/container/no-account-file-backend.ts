@@ -12,7 +12,6 @@ import { readOnlyDb } from "./read-only-repositories";
 import { guardOrgDb } from "./org-db-guard";
 import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 import { FileModeBlobStore } from "./file-mode-blob-store";
-import { liveStripFollowups, showStripNotice } from "./paper-id-strip-followups";
 import { NoAccountCommentRepository, NoAccountMemberRepository } from "@/backend/providers/files/no-account-server-repos";
 
 /**
@@ -33,7 +32,6 @@ export function wireNoAccountBackend(
     projectRoot,
     settings: workspaceSettings,
     secrets: new DeviceSecretsStore(),
-    paperIdStrip: { isShared: async () => false, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice },
   });
   return {
     ...overlayFileRepositories(postgrest, files),
