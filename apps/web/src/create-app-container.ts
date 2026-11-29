@@ -647,6 +647,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       session: backend.session,
       projectId: pid,
       relay: collabRelay(backend),
+      liveTypes: filesMode ? FILES_MODE_CRDT_TYPES : undefined,
     }),
     experiments: new ExperimentsFacade({
       load: loadExperimentsScreen,

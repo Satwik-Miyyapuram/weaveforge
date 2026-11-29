@@ -21,3 +21,16 @@ test("without a relay no session has one", () => {
   const facade = new CollabFacade(base as never);
   assert.equal(facade.collabSession("vault_page", "n1").relay, undefined);
 });
+
+test("files mode: a personal type with no relay is local (no Realtime channel); a live-share type is not", () => {
+  const facade = new CollabFacade({ ...base, liveTypes: ["experiment"] } as never);
+  const note = facade.collabSession("vault_page", "n1");
+  assert.equal(note.relay, undefined);
+  assert.equal(note.local, true);
+  assert.equal(facade.collabSession("experiment", "e1").local, undefined);
+});
+
+test("outside files mode no session is local", () => {
+  const facade = new CollabFacade(base as never);
+  assert.equal(facade.collabSession("vault_page", "n1").local, undefined);
+});
