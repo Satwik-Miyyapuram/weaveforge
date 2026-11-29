@@ -427,3 +427,25 @@ test("open: the hook makes the old id to path map available to this session", as
   await paperIdStripOnOpen(fs, ROOT, memorySettings({}).section, noneShared)();
   assert.equal(legacyPaperIds().get("p-open"), ALPHA);
 });
+
+test("strip: onNotice hears the skipped and failed counts once, and not at all on a clean run", async () => {
+  const conflict = `${ROOT}/papers/alpha (conflict).paper.md`;
+  const conflictText = stamped("p-1", "Alpha").replace("weaveforge-id: p-1", "conflictOf: p-1");
+  const heard: { skipped: number; failed: number }[] = [];
+  const onNotice = (n: { skipped: number; failed: number }) => void heard.push(n);
+
+  const clean = await fsWith({ [BETA]: stamped("p-2", "Beta") });
+  await stripPaperIds({ isShared: noneShared, fs: clean, root: ROOT, settings: memorySettings({}).section, onNotice });
+  assert.deepEqual(heard, [], "a clean run says nothing");
+
+  const skipping = await fsWith({ [conflict]: conflictText, [BETA]: stamped("p-2", "Beta") });
+  await stripPaperIds({ isShared: noneShared, fs: skipping, root: ROOT, settings: memorySettings({}).section, onNotice });
+  assert.deepEqual(heard, [{ skipped: 1, failed: 0 }]);
+  await stripPaperIds({ isShared: noneShared, fs: skipping, root: ROOT, settings: memorySettings({}).section, onNotice });
+  assert.equal(heard.length, 1, "the marker stops a second notice");
+
+  const failing = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [BETA]: stamped("p-3", "Beta") });
+  const broken = recordingFs(failing, (path) => path === BETA);
+  await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: memorySettings({}).section, onNotice });
+  assert.deepEqual(heard[1], { skipped: 0, failed: 1 });
+});

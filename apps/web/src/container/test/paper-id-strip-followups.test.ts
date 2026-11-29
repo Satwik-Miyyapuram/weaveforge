@@ -18,3 +18,9 @@ test("followups: a failing index delete does not throw into the strip pass", asy
   });
   await assert.doesNotReject(done({ x: "y" }));
 });
+
+test("stripNoticeMessage counts skipped and failed papers together", async () => {
+  const { stripNoticeMessage } = await import("../paper-id-strip-followups");
+  assert.match(stripNoticeMessage({ skipped: 1, failed: 0 }), /^1 paper could not/);
+  assert.match(stripNoticeMessage({ skipped: 2, failed: 1 }), /^3 papers could not/);
+});

@@ -1,4 +1,5 @@
 import { logToApp } from "@/lib/error-report/app-log";
+import { showToast } from "@/lib/toast/index";
 
 /**
  * What else holds paper ids once the 0.9.8 id strip pass has moved some to paths.
@@ -38,4 +39,14 @@ export function liveStripFollowups(projectContext: { projectId: string | null })
       await removePdfTextsDurably(projectId, ids);
     },
   });
+}
+
+/** The one toast after a pass that left papers on their old id; the app log names each file. */
+export function stripNoticeMessage({ skipped, failed }: { skipped: number; failed: number }): string {
+  const n = skipped + failed;
+  return `${n} ${n === 1 ? "paper" : "papers"} could not be updated to the new paper ids. See the app log for which.`;
+}
+
+export function showStripNotice(counts: { skipped: number; failed: number }): void {
+  showToast(stripNoticeMessage(counts));
 }

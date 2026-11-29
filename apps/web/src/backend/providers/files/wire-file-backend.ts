@@ -78,7 +78,7 @@ export interface FileBackendParts {
    * Set only where the id strip pass may run (desktop with share state known, or no account).
    * Left out, the pass never runs over this folder (web/OPFS, the showcase seed).
    */
-  paperIdStrip?: { isShared: (id: string) => Promise<boolean>; onStripped?: (moved: Record<string, string>) => void | Promise<void> };
+  paperIdStrip?: { isShared: (id: string) => Promise<boolean>; onStripped?: (moved: Record<string, string>) => void | Promise<void>; onNotice?: (counts: { skipped: number; failed: number }) => void };
 }
 
 /**
@@ -93,7 +93,7 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
   const stripHook = parts.paperIdStrip
-    ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped) }
+    ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice) }
     : {};
   const papers = new FilePaperRepository(fs, root, stripHook);
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);

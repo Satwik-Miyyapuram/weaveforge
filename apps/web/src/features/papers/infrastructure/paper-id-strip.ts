@@ -43,6 +43,8 @@ export interface PaperIdStripOptions {
   report?: (entry: AppLogInput) => void;
   /** Told once per run, after the map is saved, which old ids became which paths (only when some did). */
   onStripped?: (moved: Record<string, string>) => void | Promise<void>;
+  /** Told once per run that left papers behind (skipped or failed); never on a clean run. */
+  onNotice?: (counts: { skipped: number; failed: number }) => void;
 }
 
 export interface PaperIdStripResult {
@@ -103,6 +105,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
     await recordLegacyIds(fs, options.root, moved);
     await options.onStripped?.(moved);
   }
+  if (skipped.length + failed > 0) options.onNotice?.({ skipped: skipped.length, failed });
   for (const path of skipped) {
     report({ level: "info", source: "papers", message: `Paper id strip skipped ${path}.` });
   }
@@ -288,10 +291,11 @@ export function paperIdStripOnOpen(
   settings: SettingsSection,
   isShared: (id: string) => Promise<boolean>,
   onStripped?: PaperIdStripOptions["onStripped"],
+  onNotice?: PaperIdStripOptions["onNotice"],
 ): () => Promise<void> {
   return async () => {
     try {
-      await stripPaperIds({ fs, root, settings, isShared, report: logToApp, onStripped });
+      await stripPaperIds({ fs, root, settings, isShared, report: logToApp, onStripped, onNotice });
       rememberLegacyIds(await readLegacyIdMap(fs, root));
     } catch (error) {
       logToApp({
