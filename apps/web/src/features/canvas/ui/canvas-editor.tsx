@@ -22,6 +22,7 @@ import { pointerSamples } from "../application/pointer-samples";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button, IconButton } from "@/components/button";
+import { ToolbarSlot } from "@/components/toolbar-slot";
 import {
   isPicturePath,
   makeNode,
@@ -650,105 +651,105 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       }}
       onPaste={onPaste}
     >
-      <div className="canvas-editor__bar" role="toolbar" aria-label="Canvas">
-        <div className="canvas-editor__modes" role="group" aria-label="Mode">
-          {MODES.map(({ mode: m, label, icon }) => (
-            <IconButton key={m} label={label} size="sm" aria-pressed={mode === m} onClick={() => chooseMode(m)}>
-              {icon}
-            </IconButton>
-          ))}
+      {/* In the Editor's top toolbar, like the ink bar; above the page anywhere else. */}
+      <ToolbarSlot>
+        <div className="canvas-editor__bar" role="toolbar" aria-label="Canvas">
+          <div className="canvas-editor__modes" role="group" aria-label="Mode">
+            {MODES.map(({ mode: m, label, icon }) => (
+              <IconButton key={m} label={label} size="sm" aria-pressed={mode === m} onClick={() => chooseMode(m)}>
+                {icon}
+              </IconButton>
+            ))}
+          </div>
+          <CanvasPenControls colour={colour} onColour={setColour} width={width} onWidth={setWidth} />
+          <IconButton label="Undo" size="sm" disabled={!canUndo(hist)} onClick={() => stepHistory(undo)}>
+            <Glyph d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+          </IconButton>
+          <IconButton label="Redo" size="sm" disabled={!canRedo(hist)} onClick={() => stepHistory(redo)}>
+            <Glyph d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" />
+          </IconButton>
+          <IconButton label="Zoom out" size="sm" onClick={() => zoomBy(1 / 1.25)}>
+            <Glyph d="M5 12h14" />
+          </IconButton>
+          <span className="canvas-editor__zoom">{Math.round(view.zoom * 100)}%</span>
+          <IconButton label="Zoom in" size="sm" onClick={() => zoomBy(1.25)}>
+            <Glyph d="M12 5v14M5 12h14" />
+          </IconButton>
+          <MoreMenu
+            sections={canvasMoreSections({
+              onAddText: () => createText(centre()),
+              onAddGroup: addGroup,
+              onAddFile: () => setAdding("file"),
+              onAddLink: () => setAdding("link"),
+              onImport: () => drawingInputRef.current?.click(),
+              onExport: () => void exportDrawingFile(),
+            })}
+          />
+          {adding === "file" ? (
+            <form onSubmit={addFile} className="canvas-editor__add">
+              <input
+                aria-label="Note or file path"
+                placeholder="Note or file…"
+                list="canvas-file-paths"
+                autoFocus
+                value={filePath}
+                onChange={(event) => setFilePath(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setAdding(null);
+                }}
+              />
+              <datalist id="canvas-file-paths">
+                {filePaths.map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+              <Button type="submit" size="sm">
+                Add file
+              </Button>
+            </form>
+          ) : null}
+          {adding === "link" ? (
+            <form onSubmit={addLink} className="canvas-editor__add">
+              <input
+                aria-label="Web address"
+                placeholder="https://…"
+                type="url"
+                autoFocus
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setAdding(null);
+                }}
+              />
+              <Button type="submit" size="sm">
+                Add link
+              </Button>
+            </form>
+          ) : null}
+          <input
+            ref={drawingInputRef}
+            type="file"
+            accept=".excalidraw,.md,.json,application/json"
+            hidden
+            aria-label="Excalidraw drawing"
+            onChange={(event) => {
+              const drawing = event.target.files?.[0];
+              event.target.value = "";
+              if (drawing) void importDrawingFile(drawing);
+            }}
+          />
         </div>
-        <CanvasPenControls colour={colour} onColour={setColour} width={width} onWidth={setWidth} />
-        <IconButton label="Undo" size="sm" disabled={!canUndo(hist)} onClick={() => stepHistory(undo)}>
-          <Glyph d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
-        </IconButton>
-        <IconButton label="Redo" size="sm" disabled={!canRedo(hist)} onClick={() => stepHistory(redo)}>
-          <Glyph d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" />
-        </IconButton>
-        <IconButton label="Zoom out" size="sm" onClick={() => zoomBy(1 / 1.25)}>
-          <Glyph d="M5 12h14" />
-        </IconButton>
-        <span className="canvas-editor__zoom">{Math.round(view.zoom * 100)}%</span>
-        <IconButton label="Zoom in" size="sm" onClick={() => zoomBy(1.25)}>
-          <Glyph d="M12 5v14M5 12h14" />
-        </IconButton>
-        <Button size="sm" onClick={() => createText(centre())}>
-          Text
-        </Button>
-        <Button size="sm" onClick={addGroup}>
-          Group
-        </Button>
-        <MoreMenu
-          sections={canvasMoreSections({
-            onAddFile: () => setAdding("file"),
-            onAddLink: () => setAdding("link"),
-            onImport: () => drawingInputRef.current?.click(),
-            onExport: () => void exportDrawingFile(),
-          })}
-        />
-        {adding === "file" ? (
-          <form onSubmit={addFile} className="canvas-editor__add">
-            <input
-              aria-label="Note or file path"
-              placeholder="Note or file…"
-              list="canvas-file-paths"
-              autoFocus
-              value={filePath}
-              onChange={(event) => setFilePath(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setAdding(null);
-              }}
-            />
-            <datalist id="canvas-file-paths">
-              {filePaths.map((path) => (
-                <option key={path} value={path} />
-              ))}
-            </datalist>
-            <Button type="submit" size="sm">
-              Add file
-            </Button>
-          </form>
-        ) : null}
-        {adding === "link" ? (
-          <form onSubmit={addLink} className="canvas-editor__add">
-            <input
-              aria-label="Web address"
-              placeholder="https://…"
-              type="url"
-              autoFocus
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setAdding(null);
-              }}
-            />
-            <Button type="submit" size="sm">
-              Add link
-            </Button>
-          </form>
-        ) : null}
-        <input
-          ref={drawingInputRef}
-          type="file"
-          accept=".excalidraw,.md,.json,application/json"
-          hidden
-          aria-label="Excalidraw drawing"
-          onChange={(event) => {
-            const drawing = event.target.files?.[0];
-            event.target.value = "";
-            if (drawing) void importDrawingFile(drawing);
-          }}
-        />
-        {problem ? (
-          <span className="canvas-editor__status" role="alert">
-            {problem}
-          </span>
-        ) : issues.length > 0 ? (
-          <span className="canvas-editor__status muted" title={issues.map((issue: { message: string }) => issue.message).join("\n")}>
-            {issues.length} {issues.length === 1 ? "issue" : "issues"} in this canvas
-          </span>
-        ) : null}
-      </div>
+      </ToolbarSlot>
+      {/* With the page, not the bar: the bar shows only while this tab has focus. */}
+      {problem ? (
+        <span className="canvas-editor__status" role="alert">
+          {problem}
+        </span>
+      ) : issues.length > 0 ? (
+        <span className="canvas-editor__status muted" title={issues.map((issue: { message: string }) => issue.message).join("\n")}>
+          {issues.length} {issues.length === 1 ? "issue" : "issues"} in this canvas
+        </span>
+      ) : null}
       <div
         className="canvas-surface"
         ref={surfaceRef}

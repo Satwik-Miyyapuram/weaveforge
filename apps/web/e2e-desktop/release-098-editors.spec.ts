@@ -10,9 +10,10 @@
  * - Markdown editor: `.pane-document` (hidden per pane) / `.cm-content` (editor-workspace/ui/pane-view.tsx:332).
  * - "New note" / "New page" buttons: editor-workspace/ui/explorer-panel.tsx:446 and :449.
  * - Name box for a new item: `input.explorer-inline-title` (editor-workspace/ui/explorer-glyphs.tsx:75).
- * - Canvas bar: `role="toolbar" aria-label="Canvas"` in features/canvas/ui/canvas-editor.tsx:653;
- *   its Mode group `aria-label="Mode"` at canvas-editor.tsx:654; the bar is built from canvas-bar.tsx
- *   (CanvasPenControls at canvas-editor.tsx:661, canvasMoreSections at canvas-bar.tsx:62).
+ * - Canvas bar: `role="toolbar" aria-label="Canvas"` in features/canvas/ui/canvas-editor.tsx:656, portaled into the
+ *   Editor's top toolbar (`.workspace-toolbar-doc`, workspace-toolbar.tsx:65) like the ink bar;
+ *   its Mode group `aria-label="Mode"` at canvas-editor.tsx:657; the bar is built from canvas-bar.tsx
+ *   (CanvasPenControls at canvas-editor.tsx:664, canvasMoreSections at canvas-bar.tsx:62).
  * - Quick colours: `role="group" aria-label="Quick colours"` in features/ink/ui/ink-quick-colours.tsx:30;
  *   swatches `label="Ink colour: <entry>"` at ink-quick-colours.tsx:34.
  * - Pen nib widths: `role="group" aria-label="Pen nib width"` in features/ink/ui/ink-bar.tsx:626;
@@ -153,6 +154,8 @@ test.describe("release 0.9.8 editors", () => {
 
       const bar = app.getByRole("toolbar", { name: "Canvas", exact: true });
       await expect(bar).toBeVisible({ timeout: 30_000 });
+      // Same top row as the note and PDF ink bar, not below the breadcrumb.
+      await expect(app.locator(".workspace-toolbar-doc").getByRole("toolbar", { name: "Canvas", exact: true })).toBeVisible();
 
       const barBox = await bar.boundingBox();
       expect(barBox?.height ?? Infinity).toBeLessThan(TOOLBAR_MAX_HEIGHT);

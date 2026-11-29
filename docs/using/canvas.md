@@ -37,7 +37,9 @@ A page imported from OneNote is also a canvas. See
 
 ### Modes
 
-The toolbar has four modes. The pressed one is the one in use.
+The canvas toolbar sits in the top row of the Editor, where a note's ink bar
+goes, while the page's tab has focus. The toolbar has four modes. The pressed
+one is the one in use.
 
 - **Select** moves, selects and resizes things. Drag the empty background to pan.
 - **Type** puts a text box where you click, open for typing.
@@ -46,14 +48,16 @@ The toolbar has four modes. The pressed one is the one in use.
 
 ### Add things
 
-- **Text** puts a text box in the middle of the view. In Select mode, double-click
+The **More** menu (⋯) at the end of the toolbar adds things.
+
+- **Text card** puts a text box in the middle of the view. In Select mode, double-click
   empty space to make one there.
 - Double-click a text box to write Markdown in it. Press Escape to finish.
 - **Group** adds a labelled frame. Type its label in place.
-- **Add file** adds a card for a note, paper or attachment by its path. Pick a
+- **Note or file…** adds a card for a note, paper or attachment by its path. Pick a
   path from the list or type one. Double-click the card to open that file. If it
   is not in this workspace, the card says so.
-- **Add link** adds a card for a web address. Only `http://` and `https://`
+- **Link…** adds a card for a web address. Only `http://` and `https://`
   addresses are allowed, and the address opens in your browser.
 - **Pictures** are added by pasting an image or dragging one onto the page. A
   picture is shown at its natural size, up to 640 px wide.
@@ -111,22 +115,24 @@ an editor or in Obsidian.
 
 ### Excalidraw drawings
 
-- **Import Excalidraw** adds a drawing to the page you have open. Pick an
+Both are under Excalidraw in the **More** menu (⋯).
+
+- **Import…** adds a drawing to the page you have open. Pick an
   `.excalidraw` file or an Obsidian `.excalidraw.md` file. Hand drawing, lines
   and shapes become pen strokes, text becomes text boxes, and pictures are
   stored with the page. What was already on the page stays. Undo removes the
   whole drawing in one step.
-- **Export Excalidraw** downloads the page as `page.excalidraw`, which opens
+- **Export** downloads the page as `page.excalidraw`, which opens
   on excalidraw.com or in Obsidian's Excalidraw plugin. Strokes, text boxes,
   pictures and arrows go across; other cards go as text.
 - What a drawing or a page has that the other side cannot show is named in
-  the status at the right of the toolbar, for example an element type the
+  the status above the page, for example an element type the
   canvas does not draw or a picture that could not be read.
 
 ### Save
 
 Changes save a moment after you stop editing. You do not need a save button.
-If the status at the right of the toolbar shows a count of issues, the file has
+If the status above the page shows a count of issues, the file has
 something the JSON Canvas format does not allow, such as an edge that points at a
 node that does not exist. Hover the count to see each issue. If a save fails, the
 error shows in the same place.
