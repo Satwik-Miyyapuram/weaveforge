@@ -19,11 +19,12 @@ Obsidian does not draw.
 
 ### Create a canvas
 
-Click **New page** in the Explorer header, or **New page here** in the menu of a
-folder or notes item. Give it a name and press Enter; the canvas is saved as
+Click **New page** in the Explorer header, or **New page here** in the menu of
+the Notes row. Give it a name and press Enter; the canvas is saved as
 `<name>.canvas` in your notes folder. You can delete it the same way as a note.
 To rename it, rename its file in your workspace folder; the app picks the change
-up. A canvas sits at the top of the notes tree, not inside a note. A `.canvas` file already
+up. A canvas sits at the top of the notes tree, not inside a folder or a note, so
+the Explorer does not offer Rename or drag for it. A `.canvas` file already
 in your notes, for example one imported from an Obsidian vault, opens and saves
 as described below.
 
