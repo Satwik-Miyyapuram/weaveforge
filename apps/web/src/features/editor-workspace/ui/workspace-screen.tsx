@@ -36,13 +36,13 @@ import { getInkSaveStatus } from "@/features/ink/application/parts";
 import { hasPendingBodySave } from "@/features/collab";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { useLinkTargets } from "./use-link-targets";
+import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
 import { useOutline } from "./use-outline";
 import { requestedTab, useReturnRefresh } from "./use-return-refresh";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useScreenShown } from "@/lib/screen-shown";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { holdOpenNotes } from "@/features/workspace/application/parts-3";
-import { onOutsideEditsTakenIn } from "@/features/workspace/application/workspace-folder";
 import type { RenamedVaultPage } from "@/features/vault/application/rename-updates-links";
 import { toastLinkRewriteFailed } from "@/features/vault/application/rename-link-toast";
 import { useInkSaveStatus } from "./use-ink-save-status";
@@ -267,20 +267,7 @@ export function WorkspaceScreen() {
     [byKey, previewOf],
   );
 
-  const documentsRef = useRef(documents);
-  documentsRef.current = documents;
-
-  // A file changed outside the app: read each loaded note's body again, so an
-  // open editor shows the new text (the editor keeps unsaved typing).
-  useEffect(
-    () =>
-      onOutsideEditsTakenIn(() => {
-        for (const doc of documentsRef.current ?? []) {
-          if (hasLazyBody(doc.kind) && doc.hydrated) hydrate({ kind: doc.kind, id: doc.id });
-        }
-      }),
-    [hydrate],
-  );
+  const documentsRef = useOutsideEditRefresh(documents, hydrate);
 
   const save = useCallback(
     async (tab: TabRef, body: string, meta?: { sessionDigests?: readonly string[]; baseBody?: string }): Promise<string | void> => {
