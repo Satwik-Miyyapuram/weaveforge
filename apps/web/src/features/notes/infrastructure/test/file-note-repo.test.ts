@@ -602,3 +602,29 @@ test("0.9.8: list reads the note files together and keeps them sorted by path (w
   assert.deepEqual((await repo.list()).map((p) => p.title), ["Alpha", "Beta", "Gamma"]);
   assert.equal(most, 3);
 });
+
+test("0.9.8: a note file with no weaveforge-id is the note at its path, titled from its name", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\nfirst\n");
+  await fs.writeFile("thesis/notes/sub/Plain.note.md", "just text\n");
+  await fs.writeFile("thesis/notes/Paper.note.md", "---\nweaveforge-type: paper\n---\nx\n");
+  const pages = await repo.list();
+  assert.deepEqual(pages.map((p) => [p.id, p.title]), [
+    ["thesis/notes/Ideas.note.md", "Big ideas"],
+    ["thesis/notes/sub/Plain.note.md", "Plain"],
+  ]);
+  assert.equal((await repo.getById("thesis/notes/sub/Plain.note.md"))?.body, "just text\n");
+});
+
+test("0.9.8: editing a note with no id keeps it id-less at the same path", async () => {
+  const { fs, repo } = setup();
+  const path = "thesis/notes/Ideas.note.md";
+  await fs.writeFile(path, "---\ntitle: Ideas\ntags: [x]\n---\nold\n");
+  const edited = await repo.update(path, { title: "Better ideas", body: "new\n" });
+  assert.equal(edited.id, path);
+  assert.deepEqual(await files(fs), [path]);
+  const text = await fs.readText(path);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  assert.match(text, /tags:/);
+  assert.equal((await repo.getById(path))?.title, "Better ideas");
+});

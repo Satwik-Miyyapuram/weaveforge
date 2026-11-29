@@ -57,11 +57,14 @@ function parse(path: string, text: string): Found | null {
   const core = readyCore();
   const { frontmatter, body } = core.readFrontmatter(text);
   const field = (key: string) => core.frontmatterString(frontmatter, key);
-  const id = field("weaveforge-id");
-  if (!id || field("weaveforge-type") !== TYPE) return null;
+  const stamped = field("weaveforge-id");
+  const type = field("weaveforge-type");
+  // 0.9.8: a note file without an id (hand-written, Obsidian) is the note at its path.
+  if (type === undefined ? stamped !== undefined : type !== TYPE) return null;
+  const id = stamped || path;
   const page: VaultPage = {
     id,
-    title: field("title") ?? id,
+    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -SUFFIX.length)),
     body,
     sortOrder: Number(field("order") ?? 0) || 0,
     createdAt: field("created-at") ?? "",
@@ -343,9 +346,10 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const found = all.find((f) => f.page.id === page.id);
     const path = found?.path ?? core.flatPath(TYPE, page.id, page.title, rootOf(this.root));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
+    // A file that carries no id keeps carrying none: its path is its id.
+    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": page.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
-      "weaveforge-id": page.id,
-      "weaveforge-type": TYPE,
+      ...stamp,
       ...old,
       title: page.title,
       parent: page.parentId,

@@ -72,13 +72,16 @@ function parse(path: string, text: string): Found | null {
   const core = readyCore();
   const { frontmatter, body } = core.readFrontmatter(text);
   const field = (key: string) => core.frontmatterString(frontmatter, key);
-  const id = field("weaveforge-id");
-  if (!id || field("weaveforge-type") !== TYPE) return null;
+  const stamped = field("weaveforge-id");
+  const type = field("weaveforge-type");
+  // 0.9.8: a milestone file without an id (hand-written) is the milestone at its path.
+  if (type === undefined ? stamped !== undefined : type !== TYPE) return null;
+  const id = stamped || path;
   const status = field("status") as MilestoneStatus | undefined;
   const description = body.trim();
   const milestone: Milestone = {
     id,
-    title: field("title") ?? id,
+    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -`.${TYPE}.md`.length)),
     status: status && STATUSES.includes(status) ? status : "planned",
     dependencies: asObjects(frontmatter.dependencies),
     compute: asObjects(frontmatter.compute),
@@ -174,9 +177,10 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     const found = (await this.readAll()).find((f) => f.milestone.id === milestone.id);
     const path = found?.path ?? core.flatPath(TYPE, milestone.id, milestone.title, rootOf(this.root));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
+    // A file that carries no id keeps carrying none: its path is its id.
+    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
-      "weaveforge-id": milestone.id,
-      "weaveforge-type": TYPE,
+      ...stamp,
       ...old,
       title: milestone.title,
       status: milestone.status,

@@ -279,3 +279,20 @@ test("a file that appears at the trash name during a delete is kept beside the t
   const texts = await Promise.all(all.map((p) => fs.readText(p)));
   assert.deepEqual(texts.sort(), [mine, "the other delete"].sort());
 });
+
+test("0.9.8: a milestone file with no weaveforge-id is the milestone at its path and stays id-less when saved", async () => {
+  const { fs, repo } = setup();
+  const path = "thesis/plan/Defend.milestone.md";
+  await fs.writeFile(path, "---\nstatus: in_progress\nnote: mine\n---\nPrepare slides\n");
+  await fs.writeFile("thesis/plan/Other.milestone.md", "---\nweaveforge-type: paper\n---\n");
+  const [found] = await repo.list();
+  assert.equal((await repo.list()).length, 1);
+  assert.equal(found!.id, path);
+  assert.equal(found!.title, "Defend");
+  assert.equal(found!.status, "in_progress");
+  await repo.save({ ...found!, status: "done" });
+  const text = await fs.readText(path);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  assert.match(text, /note: mine/);
+  assert.equal((await repo.getById(path))?.status, "done");
+});
