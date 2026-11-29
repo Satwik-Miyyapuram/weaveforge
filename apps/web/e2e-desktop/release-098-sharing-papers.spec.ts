@@ -139,6 +139,6 @@ test.describe("release 0.9.8 sharing and papers", () => {
   // need a PDF with text to pin against. No paper-level pin control exists to script safely here, so this skips.
   test("pins survive a paper open and close", async () => {
     // The pin select shows only for keyed annotations (paper-annotations.tsx:130); every Dev paper's annotations are imported comments with no key.
-  test.fixme(true, "pin select renders only for keyed PDF highlights; Dev has none to pin");
+    test.fixme(true, "pin select renders only for keyed PDF highlights; Dev has none to pin");
   });
 });
