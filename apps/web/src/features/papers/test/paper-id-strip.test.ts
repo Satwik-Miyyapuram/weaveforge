@@ -5,7 +5,7 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { typedCore } from "@/lib/rust-core";
 import { FilePaperRepository } from "../infrastructure/file-paper-repository";
-import { stripPaperIds, markerPath } from "../infrastructure/paper-id-strip";
+import { stripPaperIds, markerPath, removeIdLine } from "../infrastructure/paper-id-strip";
 
 before(async () => {
   await loadTestCore();
@@ -247,4 +247,58 @@ test("open: the repository runs the pass once, before its first read", async () 
     listed.map((paper) => paper.id),
     [ALPHA],
   );
+});
+
+test("removeIdLine: the id line is dropped when it is the last frontmatter key", () => {
+  const text = "---\nweaveforge-type: paper\nwf: 99\nweaveforge-id: p-1\n---\nbody\n";
+  assert.equal(removeIdLine(text), "---\nweaveforge-type: paper\nwf: 99\n---\nbody\n");
+});
+
+test("removeIdLine: CRLF frontmatter loses its id line and keeps the CRLF endings", () => {
+  const text = "---\r\nweaveforge-id: p-1\r\nweaveforge-type: paper\r\n---\r\nbody\r\n";
+  assert.equal(removeIdLine(text), "---\r\nweaveforge-type: paper\r\n---\r\nbody\r\n");
+});
+
+test("removeIdLine: a quoted id is removed, and a quoted id line is still recognised", () => {
+  const text = '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\n---\nbody\n';
+  assert.equal(removeIdLine(text), "---\nweaveforge-type: paper\n---\nbody\n");
+});
+
+test("removeIdLine: a body line that starts with weaveforge-id is never touched", () => {
+  const text = "---\nweaveforge-type: paper\n---\nweaveforge-id: not-frontmatter\n";
+  assert.equal(removeIdLine(text), null);
+});
+
+test("strip: settings are flushed before a paper's id is dropped", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
+  // Settings held in a buffer until flush(), as the file settings section does.
+  const durable: Record<string, unknown> = { citationAlerts: { "p-1": { seen: true } } };
+  let pending: Record<string, unknown> | null = null;
+  const buffered = {
+    get(key: readonly string[]): unknown {
+      let value: unknown = pending ?? durable;
+      for (const part of key) value = (value as Record<string, unknown> | undefined)?.[part];
+      return value;
+    },
+    set(key: readonly string[], value: unknown): void {
+      pending ??= structuredClone(durable);
+      let node = pending as Record<string, unknown>;
+      for (const part of key.slice(0, -1)) node = (node[part] ??= {}) as Record<string, unknown>;
+      const last = key[key.length - 1]!;
+      if (value === undefined) delete node[last];
+      else node[last] = value;
+    },
+    async flush(): Promise<void> {
+      if (pending) Object.assign(durable, pending);
+      pending = null;
+    },
+  };
+  // At the moment the paper's frontmatter is rewritten, the settings move must already be durable.
+  let durableAtDrop: unknown = "not written";
+  const probed = recordingFs(fs, (path) => {
+    if (path === ALPHA) durableAtDrop = structuredClone(durable.citationAlerts);
+    return false;
+  });
+  await stripPaperIds({ fs: probed.fs, root: ROOT, settings: buffered });
+  assert.deepEqual(durableAtDrop, { [ALPHA]: { seen: true } });
 });

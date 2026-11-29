@@ -67,6 +67,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
       await rekeyPins(fs, root, paper.id, paper.path);
       await rekeyCitationAlert(options.settings, paper.id, paper.path);
       await rekeyAnnotations(fs, paper.id, paper.path);
+      await options.settings.flush?.();
       await dropId(fs, paper);
     } catch (error) {
       failed += 1;
@@ -168,7 +169,7 @@ async function rekeyAnnotations(fs: IWorkspaceFs, id: string, path: string): Pro
 /** Removes the `weaveforge-id` line from the frontmatter, and checks the result still reads. */
 async function dropId(fs: IWorkspaceFs, paper: StampedPaper): Promise<void> {
   const next = removeIdLine(paper.text);
-  if (next === null) return;
+  if (next === null) throw new Error(`${paper.path}: no id line to drop.`);
   const row = typedCore().paperRowFromFile(next) as Record<string, unknown>;
   if (row.id !== undefined && row.id !== "") throw new Error(`${paper.path}: id line not removed.`);
   await writeIfUnchanged(fs, paper.path, next, paper.text);
@@ -186,8 +187,8 @@ export function removeIdLine(text: string): string | null {
   if (!text.startsWith("---")) return null;
   const close = text.indexOf("\n---", 3);
   if (close < 0) return null;
-  const head = text.slice(0, close);
-  const match = /^weaveforge-id:[^\n]*\n/m.exec(head);
+  const head = text.slice(0, close + 1);
+  const match = /^weaveforge-id:[^\r\n]*\r?\n/m.exec(head);
   if (!match) return null;
   return text.slice(0, match.index) + text.slice(match.index + match[0].length);
 }
