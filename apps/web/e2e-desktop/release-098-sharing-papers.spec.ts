@@ -112,11 +112,20 @@ test.describe("release 0.9.8 sharing and papers", () => {
     const rows = app.locator("h3.entity-card-title");
     await rows.first().waitFor({ timeout: 30_000 }).catch(() => {});
     // Three rows keep the run short; each open is a full reload of the papers screen.
-    const titles = (await rows.allInnerTexts()).map((t) => t.trim()).filter(Boolean).slice(0, 3);
+    // The test above trashes its paper through the raw bridge, which page caches never hear about.
+    const titles = (await rows.allInnerTexts())
+      .map((t) => t.trim())
+      .filter((t) => t && !t.startsWith("e2e-paper-"))
+      .slice(0, 3);
     test.skip(titles.length === 0, "this project has no papers to open");
 
     for (const title of titles) {
-      await app.getByRole("button", { name: title, exact: true }).first().click();
+      // The card's own title button is a hidden overlay, so click the visible heading. Right after a reload
+      // the list can paint before its click handlers attach, so retry until the URL names the paper.
+      await expect(async () => {
+        await rows.filter({ hasText: title }).first().click();
+        await app.waitForURL(/[?&]paper=/, { timeout: 3_000 });
+      }).toPass({ timeout: 30_000 });
       // The paper detail (PaperNote, record-title) renders once the paper hydrates; the reader title is the other detail screen.
       await app.locator("h1.record-title").or(app.locator("h1.reader-screen-title")).first().waitFor({ state: "visible", timeout: 30_000 });
       await expect(app.getByText("Opening paper…", { exact: true })).toHaveCount(0, { timeout: 30_000 });

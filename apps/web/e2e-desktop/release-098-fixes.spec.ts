@@ -58,11 +58,12 @@ test.describe("0.9.8 fixes", () => {
   test("opening a paper URL after a reload never shows Cannot open this source", async ({ app }) => {
     // Take the first paper from the papers list; a paper row click routes to /papers?paper=<id>.
     await openInProject(app, "/papers");
-    const card = app.locator("h3.entity-card-title").first();
+    // Skip papers other specs made and trashed through the raw bridge.
+    const card = app.locator("h3.entity-card-title").filter({ hasNotText: /^e2e-paper-/ }).first();
     await card.waitFor({ timeout: 30_000 }).catch(() => {});
     test.skip((await card.count()) === 0, "the open project has no paper to open");
-    const title = (await card.innerText()).trim();
-    await app.getByRole("button", { name: title, exact: true }).first().click();
+    // The card's own title button is a hidden overlay, so click the visible heading.
+    await card.click();
     await app.waitForURL(/[?&]paper=/, { timeout: 20_000 });
     const paperUrl = app.url();
 
