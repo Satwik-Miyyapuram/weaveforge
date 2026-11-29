@@ -112,6 +112,24 @@ export async function openRoute(page: Page, route: string): Promise<void> {
   await page.goto(ORIGIN + route.replace(/\/?$/, "/"), { waitUntil: "load" });
 }
 
+/**
+ * Expands the nav rail: the rail hides the project switcher in CSS (app/tabbar.tsx nav-account-row), and the
+ * sweep's safe-control clicks can leave it collapsed, a preference that outlives the run.
+ */
+export async function expandNav(page: Page): Promise<void> {
+  const toggle = page.getByRole("button", { name: /^(Expand|Collapse) menu$/ }).first();
+  if (!(await toggle.waitFor({ timeout: 15_000 }).then(() => true, () => false))) return;
+  if ((await toggle.getAttribute("aria-label")) !== "Expand menu") return;
+  console.log(`nav rail was collapsed on ${new URL(page.url()).pathname} at width ${await page.evaluate(() => innerWidth)}`);
+  await toggle.click();
+}
+
+/** Waits until `name` is the open project, by its switcher in the nav. */
+export async function waitForProject(page: Page, name: string): Promise<void> {
+  await expandNav(page);
+  await page.getByRole("button", { name: `Project: ${name}` }).waitFor({ timeout: 20_000 });
+}
+
 /** Name of the open project, or null when Dev shows the projects screen. */
 export async function currentProject(page: Page): Promise<string | null> {
   const switcher = page.getByRole("button", { name: /^Project: / });
@@ -122,6 +140,7 @@ export async function currentProject(page: Page): Promise<string | null> {
 /** Shows the projects screen ("All projects" in the project switcher). */
 export async function openProjectsScreen(page: Page): Promise<void> {
   await openRoute(page, "/dashboard");
+  await expandNav(page);
   const switcher = page.getByRole("button", { name: /^Project: / });
   await page.getByRole("button", { name: "New project", exact: true }).or(switcher).first().waitFor({ timeout: 30_000 });
   if ((await switcher.count()) === 0) return;
@@ -134,6 +153,7 @@ export async function openProjectsScreen(page: Page): Promise<void> {
 export async function openInProject(page: Page, route: string): Promise<void> {
   // Home always shows the switcher or the projects list; /workspace hides the switcher.
   await openRoute(page, "/dashboard");
+  await expandNav(page);
   const switcher = page.getByRole("button", { name: /^Project: / });
   const rows = page.locator("main li > button:first-child");
   await switcher.or(rows).first().waitFor({ timeout: 30_000 });
@@ -208,5 +228,5 @@ export async function deleteOpenNote(page: Page, title: string): Promise<void> {
 export async function openProject(page: Page, name: string): Promise<void> {
   await openProjectsScreen(page);
   await page.getByRole("button", { name, exact: true }).click();
-  await page.getByRole("button", { name: `Project: ${name}` }).waitFor({ timeout: 20_000 });
+  await waitForProject(page, name);
 }
