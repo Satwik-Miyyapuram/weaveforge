@@ -93,8 +93,9 @@ export class FilePaperRepository implements IPaperRepository {
     return pending;
   }
 
+  /** By id, or by the file's path: a stamped paper stays reachable by the path it had before the stamp. */
   async getById(id: string): Promise<Paper | null> {
-    return (await this.find((paper) => paper.id === id))?.paper ?? null;
+    return (await this.readAll()).find((read) => read.paper.id === id || read.path === id)?.paper ?? null;
   }
 
   async list(filter?: PaperFilter): Promise<Paper[]> {
@@ -141,6 +142,30 @@ export class FilePaperRepository implements IPaperRepository {
   /** The file that holds paper `id`, or null; refuses when more than one does. */
   async pathOf(id: string): Promise<string | null> {
     return (await this.findById(id))?.path ?? null;
+  }
+
+  /**
+   * The key a share of paper `ref` is filed under. An id-less paper (`ref` is its path) is
+   * stamped with a fresh uuid first, so the share survives a rename or move; a paper that
+   * already has an id keeps it. A `ref` that is no paper comes back unchanged.
+   */
+  async shareKey(ref: string): Promise<string> {
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const read = await this.findById(ref);
+      if (!read) return ref;
+      if (isStamped(read)) return read.paper.id;
+      const id = crypto.randomUUID();
+      const text = withIdLine(read.text, id);
+      if (!text) throw new ConflictError(`Paper ${ref} has no frontmatter; not shared.`);
+      if (await this.writeIf(read.path, text, read.text)) return id;
+    }
+    throw new ConflictError(`Paper ${ref} kept changing on disk; not shared.`);
+  }
+
+  /** The key `shareKey` would return, read only: never stamps. */
+  async shareKeyOf(ref: string): Promise<string> {
+    const read = await this.findById(ref);
+    return read && isStamped(read) ? read.paper.id : ref;
   }
 
   /** Each paper's id with the file that holds it, from one scan of the papers folder. */
@@ -300,9 +325,9 @@ export class FilePaperRepository implements IPaperRepository {
     return (await this.readAll()).find((read) => match(read.paper)) ?? null;
   }
 
-  /** The file of paper `id`; refuses when more than one file claims that id. */
+  /** The file of paper `id` (or of its path, once stamped); refuses when more than one file claims it. */
   private async findById(id: string): Promise<PaperFileRead | null> {
-    const reads = (await this.readAll()).filter((read) => read.paper.id === id);
+    const reads = (await this.readAll()).filter((read) => read.paper.id === id || read.path === id);
     if (reads.length > 1) {
       throw new ConflictError(
         `Paper ${id} is in more than one file (${reads.map((read) => read.path).join(", ")}); not saved.`,
@@ -351,6 +376,23 @@ export class FilePaperRepository implements IPaperRepository {
 }
 
 /** A paper as the row the Rust writer takes: absent fields are left out. */
+/** A paper whose file carries its own id; an id-less paper's id is its path (see fromRow). */
+function isStamped(read: PaperFileRead): boolean {
+  return read.paper.id !== read.path;
+}
+
+/**
+ * The text with a `weaveforge-id` line added as the first frontmatter key, the value as JSON
+ * (the codec's `key: <JSON>` form). `writePaperRow` cannot do this: it only rewrites a file
+ * whose id already matches the row. Null when the text has no frontmatter to add to.
+ */
+function withIdLine(text: string, id: string): string | null {
+  const eol = text.startsWith("---\r\n") ? "\r\n" : text.startsWith("---\n") ? "\n" : null;
+  if (!eol) return null;
+  const open = `---${eol}`;
+  return `${open}weaveforge-id: ${JSON.stringify(id)}${eol}${text.slice(open.length)}`;
+}
+
 function toRow(paper: Paper): Record<string, unknown> {
   return stripUndefined({ ...paper });
 }

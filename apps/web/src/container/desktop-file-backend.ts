@@ -17,6 +17,7 @@ import { FileModeBlobStore } from "./file-mode-blob-store";
 import { FileNoteShareKeys } from "@/backend/providers/files/note-share-keys";
 import { RelayShareClient } from "@/features/sharing/infrastructure/relay-share-client";
 import { RelayShareRepository, type NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import { PaperShareKeyRepository, type PaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { seedUpdate } from "@/features/collab/domain/seed-document";
 import type { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 
@@ -43,6 +44,7 @@ export function wireDesktopFileBackend(
     // The id strip runs only once the share list is read: a throw leaves the papers stamped and retried on the next open.
     const isShared = async (id: string): Promise<boolean> => (await postgrest.shareRepository.listForResource("paper", id)).length > 0;
     const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice } });
+    const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository);
     // Settings writes must reach the folder: the use case is rebuilt over the file repository.
     // The container's database client (db) stays live for org and sharing tables only. 0.9.8:
     // guardOrgDb refuses every table and rpc outside the org allowlist, read or write, before any
@@ -54,7 +56,7 @@ export function wireDesktopFileBackend(
       // Personal blobs go to the folder; only the share path's uploadShared reaches the server store.
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
-      ...relayShares(postgrest, fs, files.rawVaultPageRepository),
+      ...shares,
     };
   };
 }
@@ -64,16 +66,19 @@ function relayShares(
   postgrest: ReturnType<typeof wirePostgrestBackend>,
   fs: DesktopWorkspaceFs,
   notes: FileNoteRepository,
+  papers: PaperShareKeys,
 ): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys } {
+  // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
+  const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
   const relayOrigin = collabRelayOrigin();
-  if (!relayOrigin) return { shareRepository: postgrest.shareRepository };
+  if (!relayOrigin) return { shareRepository: orgShares };
   const keys = new FileNoteShareKeys(fs, notes);
   return {
     shareRepository: new RelayShareRepository({
       client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
       keys,
       seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
-      fallback: postgrest.shareRepository,
+      fallback: orgShares,
     }),
     noteShareKeys: keys,
   };
