@@ -93,15 +93,21 @@ test.describe("notes", () => {
     await expect.poll(() => findNoteFile(app, name), { timeout: 10_000 }).toBeNull();
   });
 
-  // The explorer has no delete action; the note editor's "Delete note"
-  // (features/vault/ui/vault-screen/page-editor.tsx) deletes the file note, since files mode wires
-  // container.vault to FileNoteRepository. Fill in the step against a live Dev, then drop fixme.
-  test.fixme("a deleted note stays deleted after reload", async ({ app }) => {
+  // The explorer has no delete action; the note card's "Delete note"
+  // (features/vault/ui/vault-screen/note-card.tsx:98) on /notes deletes the file note.
+  test("a deleted note stays deleted after reload", async ({ app }) => {
     const name = `e2e-delete-${Date.now()}`;
     await createNote(app, name);
-    // Delete step goes here once a UI action with a source selector exists.
+    await openInProject(app, "/notes");
+    await app.getByRole("button", { name: `More actions for ${name}`, exact: true }).click();
+    await app.getByText("Delete note", { exact: true }).click();
+    // Deferred delete commits when its toast closes (lib/toast/index.ts removeLater).
+    await expect(app.locator(".toast-message").filter({ hasText: name })).toHaveCount(0, { timeout: 20_000 });
+    await app.waitForTimeout(2_000);
     await app.reload();
     await app.waitForTimeout(5_000);
+    await expect(app.getByText(name, { exact: true }), "deleted note is not listed").toHaveCount(0);
+    await openInProject(app, "/workspace");
     await expect(app.getByRole("treeitem").filter({ hasText: name })).toHaveCount(0);
     const stillThere = await app.evaluate(async (stem) => {
       const root = await (window as any).weaveforge.listVaultFiles("");
