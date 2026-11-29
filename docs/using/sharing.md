@@ -89,6 +89,9 @@ If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
 unavailable. Your edits are still saved to the file.
 
+If the relay starts the shared note over (for example after a restore), the
+editor reconnects on its own and keeps the text you had.
+
 Not yet in 0.9.8: notes others shared with you do not show on `/shared`, and
 stopping a share from the dialog only removes the person.
 
