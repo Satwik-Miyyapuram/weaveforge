@@ -43,6 +43,7 @@ import {
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
 import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
+import { keyedCreateShareLink, keyedManageShareLinks } from "./container/facades/share-link-paper-keys";
 import { DeletePaperUseCase, ImportLocalZoteroUseCase, LoadPapersScreenUseCase } from "@/features/papers/application/parts-1";
 // Adding a paper also asks for its PDF, so a paper imported after the folder
 // was adopted reaches `papers/pdf/` without a restart (explorer plan §8).
@@ -329,6 +330,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   const shareLinkTokenHasher = new WebCryptoShareLinkTokenHasher();
   const shareLinkRepository =
     "db" in backend ? rustShareLinkRepository(backend.db) : null;
+  const paperShareKeys = asPaperShareKeys(paperRepository);
   const createShareLink =
     shareLinkRepository &&
     new CreateShareLinkUseCase({
@@ -719,11 +721,10 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     sharing: new SharingFacade({
       sharing: manageSharing,
       comments: manageComments,
-      createShareLink: createShareLink ?? null,
+      createShareLink: createShareLink ? keyedCreateShareLink(createShareLink, paperShareKeys) : null,
       redeemShareLink: redeemShareLink ?? null,
-      manageShareLinks: manageShareLinks ?? null,
+      manageShareLinks: manageShareLinks ? keyedManageShareLinks(manageShareLinks, paperShareKeys) : null,
       revokeShareLink: revokeShareLink ?? null,
-      paperKeys: asPaperShareKeys(paperRepository),
       session: backend.session,
       sharedReader: backend.sharedReader,
       members: backend.memberRepository,
