@@ -97,6 +97,9 @@ export function CollaborativeMarkdownEditor({
   const docRef = useRef<Y.Doc | null>(null);
   const [peers, setPeers] = useState<readonly Peer[]>([]);
   const [transportError, setTransportError] = useState<string | null>(null);
+  // Set when the relay replaced a shared note's document: the editor restarts on a
+  // fresh doc at the new epoch, seeded from the text it had (the mount body is stale).
+  const [rejoin, setRejoin] = useState<{ key: string; epoch: number; body: string } | null>(null);
 
   // Saves only real edits once the document is seeded, and tells compaction
   // (which deletes CRDT rows on the strength of the body) whether the newest
@@ -169,6 +172,8 @@ export function CollaborativeMarkdownEditor({
     saver.begin();
     const reveal = hideUntilSeeded(host);
 
+    const docKey = `${resourceType}:${resourceId}`;
+    const restart = rejoin?.key === docKey ? rejoin : null;
     const doc = new Y.Doc();
     docRef.current = doc;
     const yText = doc.getText("body");
@@ -188,7 +193,7 @@ export function CollaborativeMarkdownEditor({
     // it cannot show to be newer is rebuilt to it, so a stale log never
     // overwrites a newer body.
     const seed = () => {
-      const { saved, dirty } = reconcileWithBody(doc, initialBody, (text) => readyCore().digestText(text));
+      const { saved, dirty } = reconcileWithBody(doc, restart?.body ?? initialBody, (text) => readyCore().digestText(text));
       saver.seeded(saved);
       if (dirty) saver.schedule(yText.toString());
       reveal();
@@ -209,12 +214,14 @@ export function CollaborativeMarkdownEditor({
               relayOrigin: relay.origin,
               token: relay.token,
               openSocket: (url, protocols) => new WebSocket(url, protocols) as unknown as RelaySocket,
+              epoch: restart?.epoch,
               awareness,
               ...hooks,
             }),
           seed,
           onError,
           onConnected,
+          onRejoin: (epoch) => setRejoin({ key: docKey, epoch, body: yText.toString() }),
         })
       : null;
     const provider = relay
@@ -243,7 +250,6 @@ export function CollaborativeMarkdownEditor({
     // One entry per other person, by account id (see peersFromStates).
     // Awareness changes on every remote cursor move, so only a changed list
     // of people is passed on: anything else re-rendered the editor per move.
-    const docKey = `${resourceType}:${resourceId}`;
     let current: readonly Peer[] = [];
     const syncPeers = () => {
       const next = typedCore().peersFromStates(awareness.getStates(), { clientId: doc.clientID, authorId });
@@ -300,7 +306,7 @@ export function CollaborativeMarkdownEditor({
       doc.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount when resource or author changes
-  }, [resourceType, resourceId, authorId, session, extraExtensions, readOnly, saver]);
+  }, [resourceType, resourceId, authorId, session, extraExtensions, readOnly, saver, rejoin]);
 
   return (
     <div className={className}>

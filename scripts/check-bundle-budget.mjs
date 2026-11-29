@@ -139,7 +139,9 @@ const ROUTE_ALLOWANCES_KB = {
   // The review panel and the PDF reader shell each sit a little above the default.
   "/ai-review": 432,
   // The 0.9.8 text-layer rescale on zoom (pdf-text-layer.ts) measured 441 KB locally: plus 2.
-  "/reader": 431,
+  // The 0.9.8 Cache Storage copy of the core .wasm (rust-core.ts, in the shell)
+  // measured 444 KB locally: plus 2. No dependency arrived.
+  "/reader": 433,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so

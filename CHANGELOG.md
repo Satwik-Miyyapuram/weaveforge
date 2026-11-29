@@ -20,6 +20,16 @@ tracks at once.
 - **Fixed:** Renaming a note rewrites the `[[links]]` that point to it, leaving links inside code alone; any note it could not update is named in a message.
 - **Added:** Settings shows which repository the workspace backs up to, with a link to it.
 - **Fixed:** The privacy notice now says where your data really goes: your files on your device and in your workspace folder are the source of truth, GitHub holds a copy when GitHub sync is on, and the server holds only what you share and your lab's organisation data. It no longer claims encryption WeaveForge does not do, and says that the text of a PDF you opened can reach the AI when papers are an allowed source.
+- **Changed:** The workspace opens from the last load's snapshot and refreshes from the files after, so it shows in about 200 ms instead of about 900 ms. The Rust core's `.wasm` is kept in the browser cache between opens.
+- **Added:** Share a note from your workspace folder. The share key sits in the note's `weaveforge-share` property, so a rename or move keeps the share, and everyone with access edits the note live over the relay while your file stays the real copy. Removing the last person stops the share and removes the key. See [Sharing](docs/using/sharing.md).
+- **Changed:** Notes, milestones, papers and ink without a `weaveforge-id` are known by their path, and a note's parent is an Obsidian `[[Name]]` link.
+- **Changed:** Every top-level folder of the workspace is a project, and renaming a project moves its files to the new folder.
+- **Fixed:** Folder sync only commits the files, since they are the store, and no longer rewrites them in the old `slug--id` layout. Edits made outside the app show up live and are committed with the rest.
+- **Fixed:** A second file with the same id no longer turns typing into conflict copies.
+- **Fixed:** Ink corners are measured over distance, so a fast stroke keeps its sharp corners; PDF wet ink stays on the page until the stroke is saved.
+- **Fixed:** The note editor opens when you are signed out, and member and comment reads without an account answer locally instead of failing.
+- **Removed:** The database-era rows in Settings → Workspace.
+- **Changed:** Faster reader (zoom rescales the text layer, off-screen pages start empty), quick open, search and long read-only notes, and less memory in the background.
 
 ### Web
 - **Removed:** The web "Install 0.9.7 first." gate.

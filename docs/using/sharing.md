@@ -89,8 +89,14 @@ If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
 unavailable. Your edits are still saved to the file.
 
-Not yet in 0.9.8: notes others shared with you do not show on `/shared`, and
-stopping a share from the dialog only removes the person.
+If the relay starts the shared note over (for example after a restore), the
+editor reconnects on its own and keeps the text you had.
+
+When you remove the last person from a shared note, the share stops: the
+relay copy is deleted and the `weaveforge-share` key leaves the note's
+properties, so the note stays in your folder only.
+
+Not yet in 0.9.8: notes others shared with you do not show on `/shared`.
 
 ## How it works
 
