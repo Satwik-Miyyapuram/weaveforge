@@ -380,7 +380,7 @@ export interface IPaperIdentityLookup {
  */
 export interface IPaperRepository
   extends IReadableRepository<Paper, PaperFilter>,
-    IWritableRepository<Paper>,
+    IWritableRepository<Paper, string>,
     IPaperIdentityLookup {
   /**
    * The card projection every paper list paints from.
