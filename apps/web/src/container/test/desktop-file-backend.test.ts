@@ -152,3 +152,19 @@ test("a personal image written through the desktop blob store lands in the folde
   const fetched = await (backend.rawBlobStore as unknown as IBlobFetcher).fetchBytes("paper-images", "p1/figure.png");
   assert.equal(new TextDecoder().decode(fetched), "x");
 });
+
+test("notes share over the relay only when the build names one", async () => {
+  const { RelayShareRepository } = await import("@/features/sharing/infrastructure/relay-share-repository");
+  const saved = process.env.NEXT_PUBLIC_RELAY_URL;
+  try {
+    delete process.env.NEXT_PUBLIC_RELAY_URL;
+    const plain = wireBackend(config, { projectId: null }, () => null, wireDesktopFileBackend(memoryVault().bridge, settings));
+    assert.ok(!(plain.shareRepository instanceof RelayShareRepository), "no relay: org-server shares");
+    process.env.NEXT_PUBLIC_RELAY_URL = "https://relay.test/";
+    const relayed = wireBackend(config, { projectId: null }, () => null, wireDesktopFileBackend(memoryVault().bridge, settings));
+    assert.ok(relayed.shareRepository instanceof RelayShareRepository, "relay named: note shares go there");
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_RELAY_URL;
+    else process.env.NEXT_PUBLIC_RELAY_URL = saved;
+  }
+});

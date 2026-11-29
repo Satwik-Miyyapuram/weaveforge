@@ -1,4 +1,4 @@
-import { ManageSettingsUseCase } from "@weaveforge/core";
+import { ManageSettingsUseCase, type IShareRepository } from "@weaveforge/core";
 import { activeProjectFolder } from "@/backend/providers/files/active-project-folder";
 import type { BackendConfig } from "@/backend/parts";
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
@@ -7,12 +7,17 @@ import type { SecretsStore } from "@/features/settings/infrastructure/parts";
 import { DeviceSecretsStore } from "@/backend/device-secrets-store";
 import { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 import { DesktopWorkspaceFs, type VaultFileBridge } from "@/features/workspace/infrastructure/parts";
-import { systemClock } from "@/lib/parts";
+import { collabRelayOrigin, systemClock } from "@/lib/parts";
 import { overlayFileRepositories, type PersonalBackend } from "./with-file-repositories";
 import { readOnlyDb } from "./read-only-repositories";
 import { guardOrgDb } from "./org-db-guard";
 import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 import { FileModeBlobStore } from "./file-mode-blob-store";
+import { FileNoteShareKeys } from "@/backend/providers/files/note-share-keys";
+import { RelayShareClient } from "@/features/sharing/infrastructure/relay-share-client";
+import { RelayShareRepository } from "@/features/sharing/infrastructure/relay-share-repository";
+import { seedUpdate } from "@/features/collab/domain/seed-document";
+import type { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 
 /**
  * The desktop's personal-data backend for 0.9.7: the PostgREST backend with its
@@ -46,6 +51,23 @@ export function wireDesktopFileBackend(
       // Personal blobs go to the folder; only the share path's uploadShared reaches the server store.
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
+      shareRepository: relayShares(postgrest, fs, files.rawVaultPageRepository),
     };
   };
+}
+
+/** 0.9.8: notes share over the relay when the build names one; other shares stay on the org server. */
+function relayShares(
+  postgrest: ReturnType<typeof wirePostgrestBackend>,
+  fs: DesktopWorkspaceFs,
+  notes: FileNoteRepository,
+): IShareRepository {
+  const relayOrigin = collabRelayOrigin();
+  if (!relayOrigin) return postgrest.shareRepository;
+  return new RelayShareRepository({
+    client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
+    keys: new FileNoteShareKeys(fs, notes),
+    seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
+    fallback: postgrest.shareRepository,
+  });
 }

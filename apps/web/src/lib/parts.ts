@@ -506,6 +506,14 @@ function relayBase(): string | null {
   return base && desktop() === null ? base : null;
 }
 
+/**
+ * The relay that holds shared documents (0.9.8 sharing), or null when the build has none.
+ * Unlike `relayBase`, the desktop uses it too: its in-process relay has no shared documents.
+ */
+export function collabRelayOrigin(): string | null {
+  return process.env.NEXT_PUBLIC_RELAY_URL?.trim().replace(/\/+$/, "") || null;
+}
+
 // --- run-reported ---
 /**
  * Run a screen action and show its failure instead of leaving it unhandled:
