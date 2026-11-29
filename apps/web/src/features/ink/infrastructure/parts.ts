@@ -291,6 +291,12 @@ export class FolderInkNotes implements InkNoteLocator {
     const cached = this.paths.get(noteId);
     if (cached && (await idOfNote(fs, cached)) === noteId) return cached;
     this.paths.delete(noteId);
+    // 0.9.8: a note file with no id is known by its path.
+    if (noteId.endsWith(".md") && (await idOfNote(fs, noteId)) === noteId) {
+      const own = await this.ownFolder(fs, noteId);
+      if (own) this.paths.set(noteId, own);
+      return own;
+    }
     const named = await this.byFileName(fs, noteId);
     if (named) {
       this.paths.set(noteId, named);
@@ -317,7 +323,11 @@ export class FolderInkNotes implements InkNoteLocator {
       if (kind === "note" && baseName(entry.path).includes(tag) && (await idOfNote(fs, entry.path)) === noteId) hits.push(entry.path);
     });
     if (hits.length !== 1) return null;
-    const path = hits[0]!;
+    return this.ownFolder(fs, hits[0]!);
+  }
+
+  /** `path`, unless no strokes folder can be named for it or another note beside it shares that folder. */
+  private async ownFolder(fs: IWorkspaceFs, path: string): Promise<string | null> {
     let dir: string;
     try {
       dir = typedCore().inkStrokesDir(path);
@@ -596,12 +606,12 @@ function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/** The `weaveforge-id` of a note file, or `null` when it has none or cannot be read. */
+/** The `weaveforge-id` of a note file, its path when it has none (0.9.8), or `null` when it cannot be read. */
 async function idOfNote(fs: IWorkspaceFs, path: string): Promise<string | null> {
   try {
     if (!(await fs.stat(path))) return null;
     const id = typedCore().readFrontmatter(await fs.readText(path)).frontmatter["weaveforge-id"];
-    return typeof id === "string" && id ? id : null;
+    return typeof id === "string" && id ? id : path;
   } catch {
     return null;
   }

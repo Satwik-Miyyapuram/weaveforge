@@ -493,3 +493,34 @@ test("the first note opened after start is found by its file name, without readi
   const reads = calls.filter((c) => c.op === "readText");
   assert.ok(reads.length <= 2, `notes read: ${reads.length}`);
 });
+
+test("0.9.8: a note file with no weaveforge-id takes ink by its path, found with no full listing", async () => {
+  const plain = "thesis--2a3407/notes/Ideas.md";
+  const fs = await folderWith({ [plain]: "# Ideas\n", [NOTE_PATH]: noteText(ID) });
+  const calls: string[] = [];
+  const counted = new Proxy(fs, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== "function" || !["walk"].includes(String(key))) return value;
+      return (...args: unknown[]) => {
+        calls.push(String(key));
+        return value.apply(target, args);
+      };
+    },
+  });
+  const notes = new FolderInkNotes(() => counted, { report: () => {} });
+  const store = new FsInkChunkStore(() => counted, notes);
+  const page = typedCore().newInkChunkId();
+  await store.write(plain, page, bytes(7));
+  assert.deepEqual(Object.keys(await filesUnder(fs, "thesis--2a3407/notes/Ideas.ink")), [`thesis--2a3407/notes/Ideas.ink/${page}.inkb`]);
+  assert.deepEqual([...(await store.read(plain, page))!], [7]);
+  assert.deepEqual(calls, [], "a path id is checked directly, never by walking the folder");
+  assert.equal(await notes.pathOf(ID), NOTE_PATH, "notes with an id are still found by it");
+});
+
+test("0.9.8: an id-less x/foo.md beside a legacy x/foo.ink.md shares x/foo.ink, so it gets no strokes", async () => {
+  const plain = "thesis--2a3407/notes/losses.md";
+  const fs = await folderWith({ [NOTE_PATH]: noteText(ID), [plain]: "# Losses\n" });
+  const { store } = stores(fs);
+  await assert.rejects(store.write(plain, typedCore().newInkChunkId(), bytes(1)));
+});
