@@ -1,7 +1,7 @@
 # local_identity
 
 Rust home: `crates/wf-core/src/sync/local_identity.rs`. wasm: `crates/wf-wasm/src/sync_local_identity.rs`.
-TS caller: `apps/web/src/backend/providers/local/local-identity.ts`.
+TS caller: `apps/web/src/backend/providers/files/no-account-mode.ts` (uses `localModeKey` and `localIsLocalMode`).
 
 ## What moved
 
