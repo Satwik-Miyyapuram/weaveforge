@@ -11,10 +11,7 @@ results in.
 
 ## What lives in Rust
 
-- `folder_merge.rs`: settles a file that both sides changed, and counts the
-  import preview.
-- `folder_mirror.rs`: the mirror manifest. `jsonEditSince` tells whether a JSON
-  file was edited since the manifest recorded it. `unstampForCompare` blanks a
+- `folder_mirror.rs`: the mirror manifest. `unstampForCompare` blanks a
   README or manifest's export time, so two copies that differ only in it compare
   equal (the mirror's unchanged check).
 - `folder_layout.rs`: folder names and paths. `folderTitleFromPath` gives a note
@@ -71,22 +68,19 @@ results in.
   after an offline push, `shouldFetchNextPage` bounds the page loop, and
   `tableGroups` groups refused pulls by table (first-seen order, singletons
   dropped). The SQL batch and the held-row deletes stay in `domain/puller.ts`.
-- `panel_labels.rs`: `deviceLabel` names this machine from its platform for the
-  adoption suffix (ASCII lowercase).
 
 ## How the app calls it
 
-The wasm exports live in `crates/wf-wasm/src` (`sync_folder_merge.rs` and
+The wasm exports live in `crates/wf-wasm/src` (`sync_folder_layout.rs` and
 others). The TypeScript wrappers in `packages/wf-wasm/src` import the raw names
 from `../pkg/wf_wasm.js` and re-export them. The main names are `digestText`,
 `planDelta`, `applyDelta`, `stampWorkspaceId`, `decideVaultCommit`,
-`describePush`, `redactSecret`, `splitInkTextLayer`, `jsonEditSince`,
+`describePush`, `redactSecret`, `splitInkTextLayer`,
 `folderTitleFromPath`, `holdsProjectLayout` and `unstampForCompare`.
 
 Code in `apps/web` reads these through `readyCore()` or `typedCore()` from
 `apps/web/src/lib/rust-core.ts`. For example,
-`apps/web/src/features/workspace/application/parts-3.ts` calls
-`readyCore().jsonEditSince`, `folder-import-apply.ts` calls
+`apps/web/src/features/workspace/application/parts-1.ts` calls
 `readyCore().folderTitleFromPath`, and `file-project-repo.ts` calls
 `typedCore().holdsProjectLayout`. `ink-host.tsx` calls
 `typedCore().splitInkTextLayer`.
@@ -96,8 +90,8 @@ Code in `apps/web` reads these through `readyCore()` or `typedCore()` from
 - **The outbox and conflict store.** The outbox writes and the conflict store
   calls stay in `apps/web/src/features/offline-sync`. Rust picks the route; the
   app carries it out.
-- **The merge itself and file I/O.** `folder_merge.rs` decides the merge. The
-  file reads and writes stay in `apps/web/src/features/workspace/application/parts-1.ts`.
+- **File I/O.** The file reads and writes stay in
+  `apps/web/src/features/workspace/application/parts-1.ts`.
 - **Git and network.** Running git and sending the push stay in TypeScript.
   Rust only checks the URL and describes the result.
 - **The PGlite test harness.** `pglite_sql.rs` builds SQL text. The value encoding and

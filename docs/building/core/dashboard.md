@@ -62,8 +62,7 @@ Wasm exports (`crates/wf-wasm/src/dashboard_registry.rs`): `dashboardCardRegistr
 delegates to them. `cardLimits()` and `fitMaxHeights()` are functions, not constants, because a module-level
 call would run wasm before `loadCore()`. Tests: 9 Rust `#[test]`s, 3 of them ported from TS.
 
-Not regenerated yet: the new exports are untyped in `packages/wf-wasm/pkg` and `packages/wf-bindings`
-until `npm run bindings`; the TS side casts their results.
+The registry and card exports return `unknown` (`unchecked_return_type`); the TS side casts their results.
 
 ## Related
 

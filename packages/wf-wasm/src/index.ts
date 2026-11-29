@@ -251,8 +251,6 @@ export * from "./feature-wrappers.js";
 export { sessionClaims } from "../pkg/wf_wasm.js";
 export type {
   AnnotationSource,
-  ConflictPicks,
-  ConflictResolution,
   PdfSourceKind,
 } from "./bindings.js";
 export type {
