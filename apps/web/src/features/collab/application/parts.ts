@@ -209,6 +209,15 @@ export interface CollabSession {
   projectId: () => string | null;
   crdtUpdateStore: Pick<ICrdtUpdateStore, "compact">;
   getSnapshotUpto: () => Promise<number>;
+  /** 0.9.8 files mode: a note's live edits go over the relay, and only while it is shared. */
+  relay?: CollabRelay;
+}
+
+export interface CollabRelay {
+  origin: string;
+  token: () => Promise<string | null>;
+  /** The note's share key, or null when it is not shared (then nothing goes live). */
+  shareKey: () => Promise<string | null>;
 }
 
 export interface CollabSnapshotHelpers {

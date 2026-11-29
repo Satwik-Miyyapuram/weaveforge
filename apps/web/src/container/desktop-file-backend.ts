@@ -15,7 +15,7 @@ import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 import { FileModeBlobStore } from "./file-mode-blob-store";
 import { FileNoteShareKeys } from "@/backend/providers/files/note-share-keys";
 import { RelayShareClient } from "@/features/sharing/infrastructure/relay-share-client";
-import { RelayShareRepository } from "@/features/sharing/infrastructure/relay-share-repository";
+import { RelayShareRepository, type NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
 import { seedUpdate } from "@/features/collab/domain/seed-document";
 import type { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 
@@ -51,7 +51,7 @@ export function wireDesktopFileBackend(
       // Personal blobs go to the folder; only the share path's uploadShared reaches the server store.
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
-      shareRepository: relayShares(postgrest, fs, files.rawVaultPageRepository),
+      ...relayShares(postgrest, fs, files.rawVaultPageRepository),
     };
   };
 }
@@ -61,13 +61,17 @@ function relayShares(
   postgrest: ReturnType<typeof wirePostgrestBackend>,
   fs: DesktopWorkspaceFs,
   notes: FileNoteRepository,
-): IShareRepository {
+): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys } {
   const relayOrigin = collabRelayOrigin();
-  if (!relayOrigin) return postgrest.shareRepository;
-  return new RelayShareRepository({
-    client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
-    keys: new FileNoteShareKeys(fs, notes),
-    seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
-    fallback: postgrest.shareRepository,
-  });
+  if (!relayOrigin) return { shareRepository: postgrest.shareRepository };
+  const keys = new FileNoteShareKeys(fs, notes);
+  return {
+    shareRepository: new RelayShareRepository({
+      client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
+      keys,
+      seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
+      fallback: postgrest.shareRepository,
+    }),
+    noteShareKeys: keys,
+  };
 }

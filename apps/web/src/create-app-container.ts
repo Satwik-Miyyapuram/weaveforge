@@ -38,6 +38,7 @@ import {
   VaultAssetStore,
   WebCryptoShareLinkTokenHasher,
   wireBackend,
+  type WiredBackend,
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
@@ -99,7 +100,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
 import type { ProjectContext } from "@/lib/parts-2";
-import { randomBytes, readInkHapticsOn, systemClock, uuidIds } from "@/lib/parts";
+import { collabRelayOrigin, randomBytes, readInkHapticsOn, systemClock, uuidIds } from "@/lib/parts";
 import type { ProjectLwwInvalidator } from "@/lib/cache/parts-1";
 import { FetchingBlobStore } from "@/storage/fetching-blob-store";
 import { PaperImageStore } from "@/features/papers/infrastructure/parts-1";
@@ -130,6 +131,14 @@ export interface CreatedAppContainer {
    * joined private realtime channel.
    */
   dispose: () => void;
+}
+
+/** Shared notes go live over the relay when the build names one and the backend keeps share keys. */
+function collabRelay(backend: WiredBackend) {
+  const origin = collabRelayOrigin();
+  const keys = backend.noteShareKeys;
+  if (!origin || !keys) return undefined;
+  return { origin, token: () => backend.auth.getAccessToken(), keys };
 }
 
 export async function createAppContainer(): Promise<CreatedAppContainer> {
@@ -637,6 +646,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       db: backend.db,
       session: backend.session,
       projectId: pid,
+      relay: collabRelay(backend),
     }),
     experiments: new ExperimentsFacade({
       load: loadExperimentsScreen,

@@ -47,6 +47,8 @@ export interface RelayYjsProviderOptions {
   epoch?: number;
   awareness?: awarenessProtocol.Awareness;
   onEvent?: (event: RelayEvent) => void;
+  /** Called once, when the server's state has first been applied to the doc. */
+  onSynced?: () => void;
   timing?: { rejoinBaseMs?: number; rejoinMaxMs?: number };
 }
 
@@ -61,6 +63,7 @@ export class RelayYjsProvider {
   private readOnly = false;
   private epoch: number | undefined;
   private rejoins = 0;
+  private synced = false;
   private rejoinTimer: ReturnType<typeof setTimeout> | null = null;
   /** Local edits not yet sent; merged into one on the next open. */
   private pending: Uint8Array[] = [];
@@ -193,7 +196,11 @@ export class RelayYjsProvider {
     if (kind === MESSAGE_SYNC) {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.readSyncMessage(decoder, encoder, this.opts.doc, this);
+      const type = syncProtocol.readSyncMessage(decoder, encoder, this.opts.doc, this);
+      if (type === syncProtocol.messageYjsSyncStep2 && !this.synced) {
+        this.synced = true;
+        this.opts.onSynced?.();
+      }
       // A peer's step 1 asks for our diff; the server never sends one, but answer if it does.
       if (encoding.length(encoder) > 1 && !this.readOnly) this.socket?.send(encoding.toUint8Array(encoder));
     } else if (kind === MESSAGE_AWARENESS && this.opts.awareness) {

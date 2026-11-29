@@ -211,3 +211,20 @@ test("the second connect after hello carries the epoch", async () => {
   assert.match(hub.opened[1]!.url, /\?epoch=3$/);
   a.provider.destroy();
 });
+
+test("onSynced fires once, after the server's state is in the doc", async () => {
+  const hub = new FakeHub();
+  hub.doc.getText("t").insert(0, "server");
+  const doc = new Y.Doc();
+  const seen: string[] = [];
+  const p = new RelayYjsProvider({
+    doc, itemId: "k", relayOrigin: "https://relay.test", token: async () => "tok-a", openSocket: hub.open,
+    onSynced: () => seen.push(doc.getText("t").toString()),
+    timing: { rejoinBaseMs: 1, rejoinMaxMs: 4 },
+  });
+  await tick();
+  hub.opened[0]!.drop();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, ["server"], "once, with the server's text, not again on reconnect");
+  p.destroy();
+});
