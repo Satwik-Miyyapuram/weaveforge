@@ -32,7 +32,7 @@ import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, closeWouldLoseWork, keepOpen, store } from "./workspace-screen-support";
+import { CLOSED_TABS_KEPT, closeWouldLoseWork, keepOpen, readSnapshot, store, writeSnapshot } from "./workspace-screen-support";
 import { getInkSaveStatus } from "@/features/ink/application/parts";
 import { hasPendingBodySave } from "@/features/collab";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
@@ -150,15 +150,26 @@ export function WorkspaceScreen() {
   const entitySaves = entitySavesRef.current;
   // Each reload's number: late Overleaf rows apply only to the newest load.
   const loadRef = useRef(0);
+  // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
+  // goes out until the files have loaded.
+  const liveRef = useRef(false);
+  const show = useCallback((next: WorkspaceData) => {
+    setDocuments(next.documents);
+    setCompletions(next.completions);
+    setTree(next.tree);
+    setListsTree(next.listsTree);
+    setMembership(next.membership);
+  }, []);
   const reload = useCallback(async () => {
     const load = ++loadRef.current;
     const data = await loadWorkspace(hydrated);
     const put = (next: WorkspaceData) => {
-      setDocuments(next.documents);
-      setCompletions(next.completions);
-      setTree(next.tree);
-      setListsTree(next.listsTree);
-      setMembership(next.membership);
+      show(next);
+      liveRef.current = true;
+      // Kept for the next open, written once the screen is idle.
+      const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
+      if (typeof requestIdleCallback === "function") requestIdleCallback(keep, { timeout: 2000 });
+      else setTimeout(keep, 500);
     };
     put(data);
     setOverleafPending(Boolean(data.withOverleaf));
@@ -175,7 +186,7 @@ export function WorkspaceScreen() {
       },
     );
     return data;
-  }, [hydrated]);
+  }, [hydrated, show, projectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -186,6 +197,12 @@ export function WorkspaceScreen() {
         const saved = readLayout(store(), projectId);
         for (const tab of readyCore().closedTabs(saved, readyCore().emptyLayout())) {
           if (hasLazyBody(tab.kind)) hydrate(tab);
+        }
+        // The last session's explorer shows at once; the load below replaces it from the files.
+        const snapshot = readSnapshot(store(), projectId);
+        if (snapshot) {
+          liveRef.current = false;
+          show(snapshot);
         }
         const data = await reload();
         if (cancelled) return;
@@ -217,7 +234,7 @@ export function WorkspaceScreen() {
     return () => {
       cancelled = true;
     };
-  }, [reload, hydrate, projectId]);
+  }, [reload, hydrate, projectId, show]);
 
   const apply = useCallback((next: PaneLayout) => {
     const gone = readyCore().closedTabs(layoutRef.current, next);
@@ -259,6 +276,10 @@ export function WorkspaceScreen() {
       // The editor is not mounted before that, but an editor that saved the
       // 320-character preview would overwrite the note with it — a loss the
       // store cannot undo — so the door is barred here as well.
+      if (!liveRef.current) {
+        setError("The workspace is still loading; the edit was not saved.");
+        return;
+      }
       const doc = documentsRef.current?.find((d) => d.kind === tab.kind && d.id === tab.id);
       if (hasLazyBody(tab.kind) && doc && !doc.hydrated) {
         setError("This note is still loading; the edit was not saved.");
