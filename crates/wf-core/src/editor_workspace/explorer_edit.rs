@@ -130,10 +130,15 @@ fn has_id(node: &WorkspaceTreeNode) -> bool {
 }
 
 /// The kinds a draft under `node` may take; empty for Papers, lists, headings and notes.
+/// A canvas file sits at the top of Notes, so a folder never offers one.
 #[must_use]
 pub fn creatable_under(node: &WorkspaceTreeNode) -> Vec<CreateKind> {
     match root_of(node) {
-        Some(root) if holds_children(node, root) => creatable(root).to_vec(),
+        Some(root) if holds_children(node, root) => creatable(root)
+            .iter()
+            .copied()
+            .filter(|kind| *kind != CreateKind::Canvas || !has_id(node))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -150,9 +155,13 @@ pub fn creation_kind_for(active_kind: Option<&str>) -> CreateKind {
 }
 
 /// Whether a row can be renamed in place: any note or section, never a root or a paper.
+/// A canvas is renamed by renaming its file.
 #[must_use]
 pub fn can_rename(node: &WorkspaceTreeNode) -> bool {
-    has_id(node) && root_of(node).is_some() && (is_document_node(node) || node.folder)
+    has_id(node)
+        && !node.canvas
+        && root_of(node).is_some()
+        && (is_document_node(node) || node.folder)
 }
 
 /// Where a "new file" from the head or `⌘N` lands: the folder of the document on
@@ -170,7 +179,8 @@ pub fn creation_target(
     } else {
         EditableRoot::Notes
     };
-    if let Some(active) = active
+    if kind != CreateKind::Canvas
+        && let Some(active) = active
         && let Some(parent) = active.parent_id.as_deref().filter(|p| !p.is_empty())
     {
         let same_root = root_of_kind(&active.kind) == Some(root);
@@ -196,13 +206,14 @@ fn is_descendant(ancestor: &WorkspaceTreeNode, node: &WorkspaceTreeNode) -> bool
 }
 
 /// Whether `source` may be dropped on `target`: same root, a target that holds
-/// children, and not the source itself or anything beneath it.
+/// children, and not the source itself or anything beneath it. A canvas never
+/// moves: it sits at the top of Notes.
 #[must_use]
 pub fn can_drop(source: &WorkspaceTreeNode, target: &WorkspaceTreeNode) -> bool {
     let Some(root) = root_of(source) else {
         return false;
     };
-    if !has_id(source) || root_of(target) != Some(root) {
+    if !has_id(source) || source.canvas || root_of(target) != Some(root) {
         return false;
     }
     if target.key == source.key {
@@ -334,7 +345,7 @@ mod tests {
         assert!(creatable_under(&note).is_empty());
         assert_eq!(
             creatable_under(&folder),
-            vec![CreateKind::Note, CreateKind::Folder, CreateKind::Canvas]
+            vec![CreateKind::Note, CreateKind::Folder]
         );
         let section = node(
             "report_section:s2",
@@ -475,6 +486,35 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&CreateKind::Canvas).unwrap(),
             "\"canvas\""
+        );
+    }
+
+    #[test]
+    fn a_canvas_file_is_renamed_and_placed_only_by_its_file() {
+        let mut canvas = node("vault_page:c1", TreeNodeKind::VaultPage, Some("c1"), false);
+        canvas.canvas = true;
+        let folder = node("vault_page:n1", TreeNodeKind::VaultPage, Some("n1"), true);
+        let root = node("notes", TreeNodeKind::Folder, None, false);
+        assert!(!can_rename(&canvas), "renamed by renaming its file");
+        assert!(
+            !can_drop(&canvas, &folder),
+            "a canvas sits at the top of notes"
+        );
+        assert!(!can_drop(&canvas, &root), "nothing to move");
+        assert_eq!(
+            creatable_under(&folder),
+            vec![CreateKind::Note, CreateKind::Folder],
+            "a canvas is not made inside a folder"
+        );
+        assert!(creatable_under(&root).contains(&CreateKind::Canvas));
+        let folders: HashSet<String> = HashSet::from(["n1".to_owned()]);
+        let in_folder = ActiveDocument {
+            kind: "vault_page".to_owned(),
+            parent_id: Some("n1".to_owned()),
+        };
+        assert_eq!(
+            creation_target(CreateKind::Canvas, Some(&in_folder), &folders).parent_id,
+            None
         );
     }
 }
