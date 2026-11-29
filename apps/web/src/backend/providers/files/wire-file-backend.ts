@@ -74,6 +74,11 @@ export interface FileBackendParts {
   secrets: SecretsStore;
   /** The active project's folder, asked per call; "" (the workspace root) when left out. */
   projectRoot?: ProjectRoot;
+  /**
+   * Set only where the id strip pass may run (desktop with share state known, or no account).
+   * Left out, the pass never runs over this folder (web/OPFS, the showcase seed).
+   */
+  paperIdStrip?: { isShared: (id: string) => Promise<boolean> };
 }
 
 /**
@@ -87,7 +92,10 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const { settings, secrets } = parts;
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
-  const papers = new FilePaperRepository(fs, root, { onOpen: paperIdStripOnOpen(fs, root, settings) });
+  const stripHook = parts.paperIdStrip
+    ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared) }
+    : {};
+  const papers = new FilePaperRepository(fs, root, stripHook);
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
   return {
     paperRepository: papers,

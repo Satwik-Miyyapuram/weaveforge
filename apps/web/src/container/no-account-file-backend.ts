@@ -27,7 +27,13 @@ export function wireNoAccountBackend(
   const postgrest = wirePostgrestBackend(config, projectContext, pid, undefined, { filesMode: true }, readOnlyDb);
   const fs = new NoAccountWorkspaceFs();
   const projectRoot = activeProjectFolder(projectContext);
-  const files = wireFileBackend({ fs, projectRoot, settings: workspaceSettings, secrets: new DeviceSecretsStore() });
+  const files = wireFileBackend({
+    fs,
+    projectRoot,
+    settings: workspaceSettings,
+    secrets: new DeviceSecretsStore(),
+    paperIdStrip: { isShared: async () => false },
+  });
   return {
     ...overlayFileRepositories(postgrest, files),
     manageSettings: new ManageSettingsUseCase({ repository: files.settingsRepository, clock: systemClock }),

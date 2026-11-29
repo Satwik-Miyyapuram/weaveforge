@@ -33,8 +33,11 @@ export interface PaperIdStripOptions {
   fs: IWorkspaceFs;
   root: RootLike;
   settings: SettingsSection;
-  /** Ids that stay on their papers (shared or share-keyed). */
-  keepIds?: ReadonlySet<string>;
+  /**
+   * Whether the signed-in user has shared this stamped id; a shared paper keeps its id.
+   * A throw (share state unknown) stops the whole pass before any change.
+   */
+  isShared: (id: string) => Promise<boolean>;
   /** Where findings go; silent by default. */
   report?: (entry: AppLogInput) => void;
 }
@@ -60,7 +63,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
   const report = options.report ?? (() => undefined);
   if (await fs.stat(markerPath(options.root))) return { status: "already-done", stripped: 0, skipped: [] };
 
-  const { stamped, skipped } = await scanStamped(fs, root, options.keepIds ?? new Set());
+  const { stamped, skipped } = await scanStamped(fs, root, options.isShared);
   let failed = 0;
   let stripped = 0;
   for (const paper of stamped) {
@@ -163,7 +166,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 async function scanStamped(
   fs: IWorkspaceFs,
   root: string,
-  keep: ReadonlySet<string>,
+  isShared: (id: string) => Promise<boolean>,
 ): Promise<{ stamped: StampedPaper[]; skipped: string[] }> {
   const core = typedCore();
   const dir = core.entityDir("paper", root);
@@ -186,7 +189,7 @@ async function scanStamped(
       continue;
     }
     if (typeof row.id !== "string" || !row.id) continue;
-    if (keep.has(row.id)) continue;
+    if (await isShared(row.id)) continue;
     found.push({ path: entry.path, id: row.id, text });
   }
   const count = new Map<string, number>();
@@ -270,10 +273,15 @@ async function writeMarker(fs: IWorkspaceFs, root: RootLike, stripped: number): 
 }
 
 /** The hook a repository runs before its first read: the pass, with its findings in the app log. */
-export function paperIdStripOnOpen(fs: IWorkspaceFs, root: RootLike, settings: SettingsSection): () => Promise<void> {
+export function paperIdStripOnOpen(
+  fs: IWorkspaceFs,
+  root: RootLike,
+  settings: SettingsSection,
+  isShared: (id: string) => Promise<boolean>,
+): () => Promise<void> {
   return async () => {
     try {
-      await stripPaperIds({ fs, root, settings, report: logToApp });
+      await stripPaperIds({ fs, root, settings, isShared, report: logToApp });
     } catch (error) {
       logToApp({
         level: "warn",

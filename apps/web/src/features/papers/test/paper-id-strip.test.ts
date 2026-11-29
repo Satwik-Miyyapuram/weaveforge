@@ -12,6 +12,7 @@ before(async () => {
 });
 
 const ROOT = "thesis";
+const noneShared = async (): Promise<boolean> => false;
 const PINS = `${ROOT}/.weaveforge/annotation-pins.json`;
 const ALPHA = `${ROOT}/papers/alpha.paper.md`;
 const BETA = `${ROOT}/papers/beta.paper.md`;
@@ -96,7 +97,7 @@ function pinRow(id: string, paperId: string, annotationKey: string) {
 test("strip: a stamped paper loses its id and is still read by its path", async () => {
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
   const { section } = memorySettings({});
-  const result = await stripPaperIds({ fs, root: ROOT, settings: section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: section });
   assert.equal(result.status, "done");
   const text = await fs.readText(ALPHA);
   assert.doesNotMatch(text, /weaveforge-id/);
@@ -110,7 +111,7 @@ test("strip: pins are rekeyed from the stamped id to the path", async () => {
     [ALPHA]: stamped("p-1", "Alpha"),
     [PINS]: JSON.stringify([pinRow("pin-1", "p-1", "k1")]),
   });
-  await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
   const rows = JSON.parse(await fs.readText(PINS)) as { paperId: string; annotationKey: string }[];
   assert.deepEqual(
     rows.map((row) => [row.paperId, row.annotationKey]),
@@ -121,7 +122,7 @@ test("strip: pins are rekeyed from the stamped id to the path", async () => {
 test("strip: citation alerts are rekeyed to the path and the old key is gone", async () => {
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
   const settings = memorySettings({ citationAlerts: { "p-1": { paperId: "p-1", last: 3 } } });
-  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.deepEqual(settings.data.citationAlerts, { [ALPHA]: { paperId: "p-1", last: 3 } });
 });
 
@@ -132,7 +133,7 @@ test("strip: annotation records are rekeyed to the path of their paper", async (
     [ALPHA]: stamped("p-1", "Alpha"),
     [sidecar]: typedCore().renderAnnotationsFile(rows as never),
   });
-  await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
   const after = typedCore().parseAnnotationsFile(await fs.readText(sidecar)) as unknown as { paperId: string }[];
   assert.equal(after[0]!.paperId, ALPHA);
 });
@@ -144,7 +145,7 @@ test("strip: the paper's frontmatter id is dropped after its pins and settings a
   });
   const settings = memorySettings({ citationAlerts: { "p-1": { paperId: "p-1" } } });
   const rec = recordingFs(fs);
-  await stripPaperIds({ fs: rec.fs, root: ROOT, settings: settings.section });
+  await stripPaperIds({ isShared: noneShared, fs: rec.fs, root: ROOT, settings: settings.section });
   const pinWrite = rec.writes.findIndex((write) => write.path === PINS);
   const paperWrite = rec.writes.findIndex((write) => write.path === ALPHA);
   assert.ok(pinWrite >= 0 && paperWrite > pinWrite, `pins written at ${pinWrite}, paper at ${paperWrite}`);
@@ -154,10 +155,10 @@ test("strip: the paper's frontmatter id is dropped after its pins and settings a
 test("strip: a second run changes nothing once the marker is written", async () => {
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
   const settings = memorySettings({});
-  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.ok(await fs.stat(markerPath(ROOT)), "marker written");
   const rec = recordingFs(fs);
-  const again = await stripPaperIds({ fs: rec.fs, root: ROOT, settings: settings.section });
+  const again = await stripPaperIds({ isShared: noneShared, fs: rec.fs, root: ROOT, settings: settings.section });
   assert.equal(again.status, "already-done");
   assert.equal(rec.writes.length, 0);
 });
@@ -170,7 +171,7 @@ test("strip: a crash mid-pass leaves every paper readable, and a rerun finishes 
   const settings = memorySettings({});
   // The second paper's drop write fails, as a crash or disk error would.
   const broken = recordingFs(fs, (path) => path === BETA);
-  const first = await stripPaperIds({ fs: broken.fs, root: ROOT, settings: settings.section });
+  const first = await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: settings.section });
   assert.equal(first.status, "incomplete");
   assert.equal(await fs.stat(markerPath(ROOT)), null, "no marker after an incomplete pass");
   assert.doesNotMatch(await fs.readText(ALPHA), /weaveforge-id/);
@@ -179,7 +180,7 @@ test("strip: a crash mid-pass leaves every paper readable, and a rerun finishes 
   // The failed paper is still stamped, so the repository knows it by its old id.
   assert.equal((await repo.getById("p-2"))?.title, "Beta");
 
-  const rerun = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  const rerun = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.equal(rerun.status, "done");
   assert.doesNotMatch(await fs.readText(BETA), /weaveforge-id/);
   assert.ok(await fs.stat(markerPath(ROOT)));
@@ -190,7 +191,7 @@ test("strip: conflict copies are skipped and left byte-identical", async () => {
   // A conflict copy has `conflictOf:` in place of its `weaveforge-id:` line.
   const text = stamped("p-1", "Alpha").replace("weaveforge-id: p-1", "conflictOf: p-1");
   const fs = await fsWith({ [conflict]: text });
-  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
   assert.equal(await fs.readText(conflict), text);
   assert.deepEqual(result.skipped, [conflict]);
 });
@@ -202,7 +203,7 @@ test("strip: a paper whose id is kept keeps its id, pins and settings", async ()
     [PINS]: JSON.stringify([pinRow("pin-1", "p-2", "k1")]),
   });
   const settings = memorySettings({ citationAlerts: { "p-2": { paperId: "p-2" } } });
-  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section, keepIds: new Set(["p-2"]) });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section, isShared: async (id) => id === "p-2" });
   assert.equal(result.status, "done");
   assert.match(await fs.readText(BETA), /weaveforge-id: p-2/);
   assert.deepEqual(settings.data.citationAlerts, { "p-2": { paperId: "p-2" } });
@@ -216,7 +217,7 @@ test("strip: two files with the same id are both skipped, never guessed", async 
     [GAMMA]: stamped("p-1", "Gamma"),
   });
   const before = { alpha: await fs.readText(ALPHA), gamma: await fs.readText(GAMMA) };
-  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
   assert.equal(await fs.readText(ALPHA), before.alpha);
   assert.equal(await fs.readText(GAMMA), before.gamma);
   assert.deepEqual(result.skipped.sort(), [ALPHA, GAMMA].sort());
@@ -225,7 +226,7 @@ test("strip: two files with the same id are both skipped, never guessed", async 
 test("strip: papers without an id are untouched and not reported as skipped", async () => {
   const fs = await fsWith({ [ALPHA]: unstamped("Alpha") });
   const text = await fs.readText(ALPHA);
-  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
   assert.equal(await fs.readText(ALPHA), text);
   assert.deepEqual(result.skipped, []);
   assert.equal(result.status, "done");
@@ -237,7 +238,7 @@ test("open: the repository runs the pass once, before its first read", async () 
   const repo = new FilePaperRepository(fs, ROOT, {
     onOpen: async () => {
       opened += 1;
-      await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+      await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: memorySettings({}).section });
     },
   });
   const listed = await repo.list();
@@ -299,7 +300,7 @@ test("strip: settings are flushed before a paper's id is dropped", async () => {
     if (path === ALPHA) durableAtDrop = structuredClone(durable.citationAlerts);
     return false;
   });
-  await stripPaperIds({ fs: probed.fs, root: ROOT, settings: buffered });
+  await stripPaperIds({ isShared: noneShared, fs: probed.fs, root: ROOT, settings: buffered });
   assert.deepEqual(durableAtDrop, { [ALPHA]: { seen: true } });
 });
 
@@ -313,7 +314,7 @@ test("strip: the PDF moves beside the paper at its path, and the old copy goes a
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_PDF]: "" });
   await fs.writeFile(OLD_PDF, PDF_BYTES);
   const settings = memorySettings({});
-  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.equal(result.status, "done");
   assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
   assert.equal(await fs.stat(OLD_PDF), null, "old PDF removed once the paper is id-less");
@@ -324,7 +325,7 @@ test("strip: a PDF already at the path with other bytes is never overwritten, an
   await fs.writeFile(OLD_PDF, PDF_BYTES);
   await fs.writeFile(NEW_PDF, new Uint8Array([9, 9, 9]));
   const settings = memorySettings({});
-  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.deepEqual(await fs.readFile(NEW_PDF), new Uint8Array([9, 9, 9]), "other file untouched");
   assert.deepEqual(await fs.readFile(OLD_PDF), PDF_BYTES, "old PDF kept");
   assert.match(await fs.readText(ALPHA), /weaveforge-id: p-1/, "paper keeps its id so its PDF stays reachable");
@@ -336,10 +337,10 @@ test("strip: a PDF copied before a crash is not lost; the rerun finishes the mov
   await fs.writeFile(OLD_PDF, PDF_BYTES);
   const settings = memorySettings({});
   const broken = recordingFs(fs, (path) => path === ALPHA);
-  await stripPaperIds({ fs: broken.fs, root: ROOT, settings: settings.section });
+  await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: settings.section });
   assert.deepEqual(await fs.readFile(OLD_PDF), PDF_BYTES, "old PDF kept while the id is still stamped");
   assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
-  const rerun = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  const rerun = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.equal(rerun.status, "done");
   assert.equal(await fs.stat(OLD_PDF), null);
   assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
@@ -348,7 +349,27 @@ test("strip: a PDF copied before a crash is not lost; the rerun finishes the mov
 test("strip: the HTML cache moves beside the paper at its path, with the same collision rule", async () => {
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_HTML]: "<p>old</p>" });
   const settings = memorySettings({});
-  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
   assert.equal(await fs.readText(NEW_HTML), "<p>old</p>");
   assert.equal(await fs.stat(OLD_HTML), null);
+});
+
+test("strip: when the share check fails the pass changes nothing and writes no marker", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [PINS]: JSON.stringify([]) });
+  const before = await fs.readText(ALPHA);
+  const settings = memorySettings({ citationAlerts: { "p-1": { seen: true } } });
+  await assert.rejects(
+    stripPaperIds({
+      fs,
+      root: ROOT,
+      settings: settings.section,
+      isShared: async () => {
+        throw new Error("offline");
+      },
+    }),
+    /offline/,
+  );
+  assert.equal(await fs.readText(ALPHA), before);
+  assert.deepEqual(settings.data.citationAlerts, { "p-1": { seen: true } });
+  assert.equal(await fs.stat(markerPath(ROOT)), null);
 });

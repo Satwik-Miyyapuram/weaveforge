@@ -39,7 +39,9 @@ export function wireDesktopFileBackend(
     const postgrest = wirePostgrestBackend(config, projectContext, pid, undefined, { filesMode: true }, readOnlyDb);
     const fs = new DesktopWorkspaceFs(bridge);
     const projectRoot = activeProjectFolder(projectContext);
-    const files = wireFileBackend({ fs, projectRoot, settings, secrets });
+    // The id strip runs only once the share list is read: a throw leaves the papers stamped and retried on the next open.
+    const isShared = async (id: string): Promise<boolean> => (await postgrest.shareRepository.listForResource("paper", id)).length > 0;
+    const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared } });
     // Settings writes must reach the folder: the use case is rebuilt over the file repository.
     // The container's database client (db) stays live for org and sharing tables only. 0.9.8:
     // guardOrgDb refuses every table and rpc outside the org allowlist, read or write, before any
