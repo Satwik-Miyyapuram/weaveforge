@@ -204,7 +204,7 @@ test("strip: a paper whose id is kept keeps its id, pins and settings", async ()
     [PINS]: JSON.stringify([pinRow("pin-1", "p-2", "k1")]),
   });
   const settings = memorySettings({ citationAlerts: { "p-2": { paperId: "p-2" } } });
-  const result = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section, isShared: async (id) => id === "p-2" });
+  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section, isShared: async (id: string) => id === "p-2" });
   assert.equal(result.status, "done");
   assert.match(await fs.readText(BETA), /weaveforge-id: p-2/);
   assert.deepEqual(settings.data.citationAlerts, { "p-2": { paperId: "p-2" } });
@@ -400,7 +400,7 @@ test("strip: the old id to path map is saved, survives the marker, and onStrippe
   const heard: Record<string, string>[] = [];
   const settings = memorySettings({}).section;
   await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings, onStripped: (moved) => void heard.push(moved) });
-  assert.deepEqual(heard, [{ "p-1": ALPHA, "p-2": BETA }]);
+  assert.deepEqual([...heard], [{ "p-1": ALPHA, "p-2": BETA }]);
   assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA, "p-2": BETA });
   const rerun = await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings, onStripped: (moved) => void heard.push(moved) });
   assert.equal(rerun.status, "already-done");
