@@ -1,5 +1,6 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
+import { paperIdStripOnOpen } from "@/features/papers/infrastructure/paper-id-strip";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 import { FileMilestoneRepository } from "@/features/plan/infrastructure/file-milestone-repo";
@@ -86,7 +87,7 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const { settings, secrets } = parts;
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
-  const papers = new FilePaperRepository(fs, root);
+  const papers = new FilePaperRepository(fs, root, { onOpen: paperIdStripOnOpen(fs, root, settings) });
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
   return {
     paperRepository: papers,

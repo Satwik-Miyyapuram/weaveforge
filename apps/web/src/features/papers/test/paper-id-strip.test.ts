@@ -1,0 +1,250 @@
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import type { IWorkspaceFs } from "@weaveforge/core";
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+import { loadTestCore } from "@/lib/test/load-test-core";
+import { typedCore } from "@/lib/rust-core";
+import { FilePaperRepository } from "../infrastructure/file-paper-repository";
+import { stripPaperIds, markerPath } from "../infrastructure/paper-id-strip";
+
+before(async () => {
+  await loadTestCore();
+});
+
+const ROOT = "thesis";
+const PINS = `${ROOT}/.weaveforge/annotation-pins.json`;
+const ALPHA = `${ROOT}/papers/alpha.paper.md`;
+const BETA = `${ROOT}/papers/beta.paper.md`;
+const GAMMA = `${ROOT}/papers/gamma.paper.md`;
+
+/** A 0.9.7 paper file: its id stamped in the frontmatter. */
+function stamped(id: string, title: string, extra = ""): string {
+  return `---\nweaveforge-id: ${id}\nweaveforge-type: paper\nwf: 99\ntitle: ${title}\n${extra}---\nbody of ${title}\n`;
+}
+
+/** A 0.9.8 paper file: no id in the frontmatter. */
+function unstamped(title: string): string {
+  return `---\nweaveforge-type: paper\nwf: 99\ntitle: ${title}\n---\nbody of ${title}\n`;
+}
+
+/** A workspace holding these files. */
+async function fsWith(files: Record<string, string>): Promise<MemoryWorkspaceFs> {
+  const fs = new MemoryWorkspaceFs();
+  for (const [path, text] of Object.entries(files)) await fs.writeFile(path, text);
+  return fs;
+}
+
+/** Settings held in memory with the get/set shape the file settings section has. */
+function memorySettings(initial: Record<string, unknown>) {
+  const data = structuredClone(initial) as Record<string, unknown>;
+  const section = {
+    get(key: readonly string[]): unknown {
+      let value: unknown = data;
+      for (const part of key) value = (value as Record<string, unknown> | undefined)?.[part];
+      return value;
+    },
+    set(key: readonly string[], value: unknown): void {
+      let node = data as Record<string, unknown>;
+      for (const part of key.slice(0, -1)) {
+        node[part] ??= {};
+        node = node[part] as Record<string, unknown>;
+      }
+      const last = key[key.length - 1]!;
+      if (value === undefined) delete node[last];
+      else node[last] = value;
+    },
+  };
+  return { data, section };
+}
+
+/** Every write the pass makes, in order, with the text it wrote. */
+function recordingFs(fs: IWorkspaceFs, failOn?: (path: string, count: number) => boolean) {
+  const writes: { path: string; text: string }[] = [];
+  let failures = 0;
+  const wrap = (text: string, path: string): void => {
+    if (failOn?.(path, writes.length)) {
+      failures += 1;
+      throw new Error(`disk full at ${path}`);
+    }
+    writes.push({ path, text });
+  };
+  const proxy = new Proxy(fs, {
+    get(target, key) {
+      if (key === "writeTextIf") {
+        return async (path: string, text: string, expected: string | null) => {
+          wrap(text, path);
+          return target.writeTextIf!(path, text, expected);
+        };
+      }
+      if (key === "writeFile") {
+        return async (path: string, data: Uint8Array | string) => {
+          wrap(typeof data === "string" ? data : new TextDecoder().decode(data), path);
+          return target.writeFile(path, data);
+        };
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { fs: proxy as IWorkspaceFs, writes, failures: () => failures };
+}
+
+function pinRow(id: string, paperId: string, annotationKey: string) {
+  return { id, paperId, annotationKey, reportSectionId: "s1", createdAt: "2026-01-01T00:00:00.000Z" };
+}
+
+test("strip: a stamped paper loses its id and is still read by its path", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
+  const { section } = memorySettings({});
+  const result = await stripPaperIds({ fs, root: ROOT, settings: section });
+  assert.equal(result.status, "done");
+  const text = await fs.readText(ALPHA);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  assert.match(text, /title: Alpha/);
+  const repo = new FilePaperRepository(fs, ROOT);
+  assert.equal((await repo.getById(ALPHA))?.title, "Alpha");
+});
+
+test("strip: pins are rekeyed from the stamped id to the path", async () => {
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [PINS]: JSON.stringify([pinRow("pin-1", "p-1", "k1")]),
+  });
+  await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  const rows = JSON.parse(await fs.readText(PINS)) as { paperId: string; annotationKey: string }[];
+  assert.deepEqual(
+    rows.map((row) => [row.paperId, row.annotationKey]),
+    [[ALPHA, "k1"]],
+  );
+});
+
+test("strip: citation alerts are rekeyed to the path and the old key is gone", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
+  const settings = memorySettings({ citationAlerts: { "p-1": { paperId: "p-1", last: 3 } } });
+  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.deepEqual(settings.data.citationAlerts, { [ALPHA]: { paperId: "p-1", last: 3 } });
+});
+
+test("strip: annotation records are rekeyed to the path of their paper", async () => {
+  const sidecar = typedCore().annotationsFilePath(ALPHA);
+  const rows = [{ id: "a1", paperId: "p-1", pageIndex: 0, kind: "highlight", text: "x" }];
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [sidecar]: typedCore().renderAnnotationsFile(rows as never),
+  });
+  await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  const after = typedCore().parseAnnotationsFile(await fs.readText(sidecar)) as unknown as { paperId: string }[];
+  assert.equal(after[0]!.paperId, ALPHA);
+});
+
+test("strip: the paper's frontmatter id is dropped after its pins and settings are rekeyed", async () => {
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [PINS]: JSON.stringify([pinRow("pin-1", "p-1", "k1")]),
+  });
+  const settings = memorySettings({ citationAlerts: { "p-1": { paperId: "p-1" } } });
+  const rec = recordingFs(fs);
+  await stripPaperIds({ fs: rec.fs, root: ROOT, settings: settings.section });
+  const pinWrite = rec.writes.findIndex((write) => write.path === PINS);
+  const paperWrite = rec.writes.findIndex((write) => write.path === ALPHA);
+  assert.ok(pinWrite >= 0 && paperWrite > pinWrite, `pins written at ${pinWrite}, paper at ${paperWrite}`);
+  assert.deepEqual(Object.keys(settings.data.citationAlerts as object), [ALPHA]);
+});
+
+test("strip: a second run changes nothing once the marker is written", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
+  const settings = memorySettings({});
+  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.ok(await fs.stat(markerPath(ROOT)), "marker written");
+  const rec = recordingFs(fs);
+  const again = await stripPaperIds({ fs: rec.fs, root: ROOT, settings: settings.section });
+  assert.equal(again.status, "already-done");
+  assert.equal(rec.writes.length, 0);
+});
+
+test("strip: a crash mid-pass leaves every paper readable, and a rerun finishes it", async () => {
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [BETA]: stamped("p-2", "Beta"),
+  });
+  const settings = memorySettings({});
+  // The second paper's drop write fails, as a crash or disk error would.
+  const broken = recordingFs(fs, (path) => path === BETA);
+  const first = await stripPaperIds({ fs: broken.fs, root: ROOT, settings: settings.section });
+  assert.equal(first.status, "incomplete");
+  assert.equal(await fs.stat(markerPath(ROOT)), null, "no marker after an incomplete pass");
+  assert.doesNotMatch(await fs.readText(ALPHA), /weaveforge-id/);
+  assert.match(await fs.readText(BETA), /weaveforge-id: p-2/, "failed file keeps its id");
+  const repo = new FilePaperRepository(fs, ROOT);
+  // The failed paper is still stamped, so the repository knows it by its old id.
+  assert.equal((await repo.getById("p-2"))?.title, "Beta");
+
+  const rerun = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.equal(rerun.status, "done");
+  assert.doesNotMatch(await fs.readText(BETA), /weaveforge-id/);
+  assert.ok(await fs.stat(markerPath(ROOT)));
+});
+
+test("strip: conflict copies are skipped and left byte-identical", async () => {
+  const conflict = `${ROOT}/papers/alpha (conflict).paper.md`;
+  // A conflict copy has `conflictOf:` in place of its `weaveforge-id:` line.
+  const text = stamped("p-1", "Alpha").replace("weaveforge-id: p-1", "conflictOf: p-1");
+  const fs = await fsWith({ [conflict]: text });
+  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  assert.equal(await fs.readText(conflict), text);
+  assert.deepEqual(result.skipped, [conflict]);
+});
+
+test("strip: a paper whose id is kept keeps its id, pins and settings", async () => {
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [BETA]: stamped("p-2", "Beta"),
+    [PINS]: JSON.stringify([pinRow("pin-1", "p-2", "k1")]),
+  });
+  const settings = memorySettings({ citationAlerts: { "p-2": { paperId: "p-2" } } });
+  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section, keepIds: new Set(["p-2"]) });
+  assert.equal(result.status, "done");
+  assert.match(await fs.readText(BETA), /weaveforge-id: p-2/);
+  assert.deepEqual(settings.data.citationAlerts, { "p-2": { paperId: "p-2" } });
+  const rows = JSON.parse(await fs.readText(PINS)) as { paperId: string }[];
+  assert.equal(rows[0]!.paperId, "p-2");
+});
+
+test("strip: two files with the same id are both skipped, never guessed", async () => {
+  const fs = await fsWith({
+    [ALPHA]: stamped("p-1", "Alpha"),
+    [GAMMA]: stamped("p-1", "Gamma"),
+  });
+  const before = { alpha: await fs.readText(ALPHA), gamma: await fs.readText(GAMMA) };
+  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  assert.equal(await fs.readText(ALPHA), before.alpha);
+  assert.equal(await fs.readText(GAMMA), before.gamma);
+  assert.deepEqual(result.skipped.sort(), [ALPHA, GAMMA].sort());
+});
+
+test("strip: papers without an id are untouched and not reported as skipped", async () => {
+  const fs = await fsWith({ [ALPHA]: unstamped("Alpha") });
+  const text = await fs.readText(ALPHA);
+  const result = await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+  assert.equal(await fs.readText(ALPHA), text);
+  assert.deepEqual(result.skipped, []);
+  assert.equal(result.status, "done");
+});
+
+test("open: the repository runs the pass once, before its first read", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
+  let opened = 0;
+  const repo = new FilePaperRepository(fs, ROOT, {
+    onOpen: async () => {
+      opened += 1;
+      await stripPaperIds({ fs, root: ROOT, settings: memorySettings({}).section });
+    },
+  });
+  const listed = await repo.list();
+  await repo.list();
+  assert.equal(opened, 1);
+  assert.deepEqual(
+    listed.map((paper) => paper.id),
+    [ALPHA],
+  );
+});

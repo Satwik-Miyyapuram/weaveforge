@@ -38,6 +38,8 @@ export interface FilePaperRepositoryOptions {
    * the caller uses it as the paper's id. True stamps the caller's id (a share key only).
    */
   writeIds?: boolean;
+  /** Runs once, before the first read of this repository (the one-time id strip on open). */
+  onOpen?: () => Promise<void>;
 }
 
 /** How often a write re-reads and tries again when the file changed under it. */
@@ -73,6 +75,16 @@ export class FilePaperRepository implements IPaperRepository {
     options: FilePaperRepositoryOptions = {},
   ) {
     this.writeIds = options.writeIds ?? false;
+    this.onOpen = options.onOpen;
+  }
+
+  private readonly onOpen: (() => Promise<void>) | undefined;
+  private opened: Promise<void> | null = null;
+
+  /** Runs `onOpen` once; every read waits for it. */
+  private open(): Promise<void> {
+    this.opened ??= this.onOpen ? this.onOpen() : Promise.resolve();
+    return this.opened;
   }
 
   async getById(id: string): Promise<Paper | null> {
@@ -300,6 +312,7 @@ export class FilePaperRepository implements IPaperRepository {
    * A file that cannot be read is a failure too, so it never empties the list.
    */
   private async scan(): Promise<{ reads: PaperFileRead[]; failures: PaperFileFailure[] }> {
+    await this.open();
     const core = typedCore();
     const dir = core.entityDir("paper", rootOf(this.projectRoot));
     const reads: PaperFileRead[] = [];

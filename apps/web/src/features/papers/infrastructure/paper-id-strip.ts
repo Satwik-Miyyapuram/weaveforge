@@ -1,0 +1,216 @@
+import type { IWorkspaceFs } from "@weaveforge/core";
+import { typedCore } from "@/lib/rust-core";
+import { changeJsonRows, readJsonRows } from "@/lib/json-rows-file";
+import { logToApp, type AppLogInput } from "@/lib/error-report/app-log";
+import { rootOf, writeIfUnchanged, type RootLike } from "@/backend/providers/files/file-entity-store";
+import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
+
+/**
+ * One-time pass (0.9.8, id strip phase 2b): a paper file stamped with `weaveforge-id`
+ * (0.9.7 and older) becomes id-less, and is known by its path from then on.
+ *
+ * For each stamped paper, in this order, so the paper stays consistent at every step:
+ * 1. its pins (`annotation-pins.json`) and its annotation sidecar records move to the path;
+ * 2. its `citationAlerts` setting moves to the path;
+ * 3. its frontmatter `weaveforge-id` line is dropped, last.
+ * A crash between steps leaves that paper stamped and readable; the next open finishes it.
+ *
+ * Skipped, never changed: conflict copies (`conflictOf`), files that cannot be read, two
+ * files with the same id, and ids the caller keeps (shared papers). The marker
+ * `.weaveforge/paper-id-strip.json` is written only when every drop succeeded, so a run
+ * with a failed drop is retried on the next open.
+ */
+
+/** Where the pass records that it finished. */
+export function markerPath(root: RootLike): string {
+  const base = rootOf(root);
+  return `${base ? `${base}/.weaveforge` : ".weaveforge"}/paper-id-strip.json`;
+}
+
+const PINS_NAME = "annotation-pins.json";
+
+export interface PaperIdStripOptions {
+  fs: IWorkspaceFs;
+  root: RootLike;
+  settings: SettingsSection;
+  /** Ids that stay on their papers (shared or share-keyed). */
+  keepIds?: ReadonlySet<string>;
+  /** Where findings go; silent by default. */
+  report?: (entry: AppLogInput) => void;
+}
+
+export interface PaperIdStripResult {
+  status: "done" | "already-done" | "incomplete";
+  /** Papers whose id was dropped by this run. */
+  stripped: number;
+  /** Files the pass left alone, and why it did not touch them. */
+  skipped: string[];
+}
+
+interface StampedPaper {
+  path: string;
+  id: string;
+  text: string;
+}
+
+/** Runs the pass unless its marker exists. Never throws for a single paper; see `incomplete`. */
+export async function stripPaperIds(options: PaperIdStripOptions): Promise<PaperIdStripResult> {
+  const { fs } = options;
+  const root = rootOf(options.root);
+  const report = options.report ?? (() => undefined);
+  if (await fs.stat(markerPath(options.root))) return { status: "already-done", stripped: 0, skipped: [] };
+
+  const { stamped, skipped } = await scanStamped(fs, root, options.keepIds ?? new Set());
+  let failed = 0;
+  for (const paper of stamped) {
+    try {
+      await rekeyPins(fs, root, paper.id, paper.path);
+      await rekeyCitationAlert(options.settings, paper.id, paper.path);
+      await rekeyAnnotations(fs, paper.id, paper.path);
+      await dropId(fs, paper);
+    } catch (error) {
+      failed += 1;
+      report({
+        level: "warn",
+        source: "papers",
+        message: `Paper id not dropped yet: ${paper.path}`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  await options.settings.flush?.();
+  for (const path of skipped) {
+    report({ level: "info", source: "papers", message: `Paper id strip skipped ${path}.` });
+  }
+  if (failed > 0) return { status: "incomplete", stripped: stamped.length - failed, skipped };
+
+  await writeMarker(fs, options.root, stamped.length);
+  return { status: "done", stripped: stamped.length, skipped };
+}
+
+/** The stamped papers the pass may change, and the files it leaves alone. */
+async function scanStamped(
+  fs: IWorkspaceFs,
+  root: string,
+  keep: ReadonlySet<string>,
+): Promise<{ stamped: StampedPaper[]; skipped: string[] }> {
+  const core = typedCore();
+  const dir = core.entityDir("paper", root);
+  const skipped: string[] = [];
+  const found: StampedPaper[] = [];
+  if (!(await fs.stat(dir))) return { stamped: [], skipped };
+  for await (const entry of fs.walk(dir)) {
+    if (!entry.path.endsWith(".paper.md")) continue;
+    let text: string;
+    let row: Record<string, unknown>;
+    try {
+      text = await fs.readText(entry.path);
+      row = core.paperRowFromFile(text) as Record<string, unknown>;
+    } catch {
+      skipped.push(entry.path);
+      continue;
+    }
+    if (isConflictCopy(text)) {
+      skipped.push(entry.path);
+      continue;
+    }
+    if (typeof row.id !== "string" || !row.id) continue;
+    if (keep.has(row.id)) continue;
+    found.push({ path: entry.path, id: row.id, text });
+  }
+  const count = new Map<string, number>();
+  for (const paper of found) count.set(paper.id, (count.get(paper.id) ?? 0) + 1);
+  const stamped = found.filter((paper) => count.get(paper.id) === 1);
+  for (const paper of found) if ((count.get(paper.id) ?? 0) > 1) skipped.push(paper.path);
+  return { stamped, skipped };
+}
+
+/** Pin rows of `id` move to `path`; a row the path already has for the same key is dropped. */
+async function rekeyPins(fs: IWorkspaceFs, root: string, id: string, path: string): Promise<void> {
+  const file = `${root ? `${root}/.weaveforge` : ".weaveforge"}/${PINS_NAME}`;
+  const { rows } = await readJsonRows(fs, file);
+  if (!rows.some((row) => row.paperId === id)) return;
+  await changeJsonRows(fs, file, (current) => {
+    const kept = current.filter(
+      (row) =>
+        !(
+          row.paperId === id &&
+          current.some((other) => other.paperId === path && other.annotationKey === row.annotationKey)
+        ),
+    );
+    return kept.map((row) => (row.paperId === id ? { ...row, paperId: path } : row));
+  });
+}
+
+/** The `citationAlerts` entry of `id` moves to `path`, unless the path already has one. */
+async function rekeyCitationAlert(settings: SettingsSection, id: string, path: string): Promise<void> {
+  const map = settings.get(["citationAlerts"]);
+  if (!map || typeof map !== "object" || !Object.prototype.hasOwnProperty.call(map, id)) return;
+  const value = (map as Record<string, unknown>)[id];
+  if ((map as Record<string, unknown>)[path] === undefined) await settings.set(["citationAlerts", path], value);
+  await settings.set(["citationAlerts", id], undefined);
+}
+
+/** Sidecar records that name `id` name `path` now. */
+async function rekeyAnnotations(fs: IWorkspaceFs, id: string, path: string): Promise<void> {
+  const core = typedCore();
+  const sidecar = core.annotationsFilePath(path);
+  if (!(await fs.stat(sidecar))) return;
+  const text = await fs.readText(sidecar);
+  const rows = core.parseAnnotationsFile(text) as unknown as { paperId?: string }[];
+  if (!rows.some((row) => row.paperId === id)) return;
+  const next = core.renderAnnotationsFile(
+    rows.map((row) => (row.paperId === id ? { ...row, paperId: path } : row)) as never,
+  );
+  await writeIfUnchanged(fs, sidecar, next, text);
+}
+
+/** Removes the `weaveforge-id` line from the frontmatter, and checks the result still reads. */
+async function dropId(fs: IWorkspaceFs, paper: StampedPaper): Promise<void> {
+  const next = removeIdLine(paper.text);
+  if (next === null) return;
+  const row = typedCore().paperRowFromFile(next) as Record<string, unknown>;
+  if (row.id !== undefined && row.id !== "") throw new Error(`${paper.path}: id line not removed.`);
+  await writeIfUnchanged(fs, paper.path, next, paper.text);
+}
+
+/** A conflict copy: its frontmatter names `conflictOf:` (the id line was renamed, see file-entity-store). */
+function isConflictCopy(text: string): boolean {
+  if (!text.startsWith("---")) return false;
+  const close = text.indexOf("\n---", 3);
+  return close >= 0 && /^conflictOf:/m.test(text.slice(0, close));
+}
+
+/** The text without its frontmatter `weaveforge-id:` line, or null when there is none. */
+export function removeIdLine(text: string): string | null {
+  if (!text.startsWith("---")) return null;
+  const close = text.indexOf("\n---", 3);
+  if (close < 0) return null;
+  const head = text.slice(0, close);
+  const match = /^weaveforge-id:[^\n]*\n/m.exec(head);
+  if (!match) return null;
+  return text.slice(0, match.index) + text.slice(match.index + match[0].length);
+}
+
+async function writeMarker(fs: IWorkspaceFs, root: RootLike, stripped: number): Promise<void> {
+  const file = markerPath(root);
+  await fs.mkdirp(file.slice(0, file.lastIndexOf("/")));
+  await fs.writeFile(file, `${JSON.stringify({ version: 1, stripped, at: new Date().toISOString() })}\n`);
+}
+
+/** The hook a repository runs before its first read: the pass, with its findings in the app log. */
+export function paperIdStripOnOpen(fs: IWorkspaceFs, root: RootLike, settings: SettingsSection): () => Promise<void> {
+  return async () => {
+    try {
+      await stripPaperIds({ fs, root, settings, report: logToApp });
+    } catch (error) {
+      logToApp({
+        level: "warn",
+        source: "papers",
+        message: "Paper id strip did not run.",
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+}
+
