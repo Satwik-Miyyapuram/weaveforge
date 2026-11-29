@@ -1,3 +1,4 @@
+import type { Share } from "@weaveforge/core";
 import type { FileRepositories } from "@/backend/providers/files/wire-file-backend";
 import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 
@@ -7,6 +8,8 @@ export type PersonalBackend = WiredPostgrestBackend &
   Pick<FileRepositories, "integrationsStore"> & {
     /** Present when the build names a relay: where each note keeps its share key. */
     noteShareKeys?: NoteShareKeys;
+    /** Present when the build names a relay: the notes others shared with me over it (not org rows). */
+    receivedRelayNotes?: () => Promise<Share[]>;
   };
 
 /**

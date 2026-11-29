@@ -3,6 +3,8 @@ covers:
   - apps/web/src/features/sharing
   - crates/wf-core/src/sharing.rs
   - apps/web/src/features/collab/infrastructure/relay-note-transport.ts
+  - apps/web/src/features/collab/infrastructure/relay-note-view.ts
+  - apps/web/src/features/sharing/infrastructure/relay-note-title.ts
 checked: 2026-11-29
 ---
 # Sharing
@@ -94,6 +96,12 @@ open one, its row reads **Shared note**; after that the row shows the note's
 first heading (remembered in this browser). Select **Open** to read the note.
 It opens read-only: its text comes from the relay, and nothing you do there is
 saved or sent back. Stopping a share from the dialog only removes the person.
+
+The read-only view sends the relay only the first step of the sync handshake,
+so it never writes. It shows the note as offline until the relay confirms it is
+live, and it goes offline again when the connection drops or the relay asks it
+to close. Remembered row titles are forgotten once the note is no longer
+received.
 
 ## How it works
 

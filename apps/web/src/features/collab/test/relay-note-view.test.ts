@@ -100,6 +100,56 @@ test("a socket that would send a doc update is dropped at send; the handshake st
   assert.deepEqual(sent, [step1]);
 });
 
+test("the guard drops everything but a binary sync step 1, including ArrayBuffer and text frames", () => {
+  const sent: unknown[] = [];
+  const socket = {
+    binaryType: "arraybuffer",
+    readyState: 1,
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    send(data: unknown) {
+      sent.push(data);
+    },
+    close() {},
+    deliver() {},
+  } as unknown as RelaySocket;
+  guardReadOnly(socket);
+  const step1 = new Uint8Array([0, 0, 0]);
+  // Raw ArrayBuffer frames are not Uint8Array; the guard must drop them too.
+  const raw = (bytes: number[]) => new Uint8Array(bytes).buffer as unknown as Uint8Array;
+  socket.send(raw([0, 1, 0]));
+  socket.send(raw([0, 2, 0]));
+  socket.send(raw([0, 0, 0]));
+  socket.send(JSON.stringify({ type: "lease.request" }));
+  socket.send(new Uint8Array([1, 0, 0]));
+  socket.send(step1);
+  assert.deepEqual(sent, [step1]);
+});
+
+test("a rejoin or closing frame shows offline, never a stale live note", async () => {
+  const hub = new FakeHub();
+  hub.doc.getText("body").insert(0, "kept");
+  const states: NoteViewState[] = [];
+  const v = viewer(hub, states);
+  await tick();
+  await tick();
+  assert.deepEqual(last(states), { status: "live", text: "kept" });
+  hub.opened[0]!.deliver(JSON.stringify({ type: "rejoin", epoch: 2 }));
+  assert.deepEqual(last(states), { status: "offline" });
+  v.close();
+
+  const hub2 = new FakeHub();
+  hub2.doc.getText("body").insert(0, "kept");
+  const states2: NoteViewState[] = [];
+  const v2 = viewer(hub2, states2);
+  await tick();
+  await tick();
+  hub2.opened[0]!.deliver(JSON.stringify({ type: "closing" }));
+  assert.deepEqual(last(states2), { status: "offline" });
+  v2.close();
+});
+
 test("a denied note shows denied, not an empty note", async () => {
   const hub = new FakeHub();
   hub.doc.getText("body").insert(0, "secret");

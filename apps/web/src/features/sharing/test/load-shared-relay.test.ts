@@ -1,7 +1,7 @@
 /**
- * Relay notes on /shared: a received note lists read-only with the generic title,
- * its share key is carried for the viewer, and it never reaches the org readers
- * (its key is not a row id). An org share of the same type still reads normally.
+ * Relay notes on /shared: a received note lists read-only under its share key with
+ * no title here (the screen names it), and it never reaches the org readers (its
+ * key is not a row id). An org share of the same type still reads normally.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -32,7 +32,11 @@ const orgPage = (id: string): Share => ({
 
 const noRows = { getById: async () => null, listByIds: async () => [] } as never;
 
-function useCase(shares: Share[], read: (kind: ShareableType, ids: string[]) => SharedItem[]) {
+function useCase(
+  shares: Share[],
+  read: (kind: ShareableType, ids: string[]) => SharedItem[],
+  received: Share[] = [],
+) {
   const sharedReader: ISharedReader = {
     async read(kind, ids) {
       return read(kind, ids);
@@ -46,20 +50,21 @@ function useCase(shares: Share[], read: (kind: ShareableType, ids: string[]) => 
     experiments: noRows,
     vaultPages: noRows,
     readingLists: noRows,
+    receivedRelayNotes: async () => received,
   });
 }
 
-test("a received relay note lists read-only under its share key, with the generic title", async () => {
+test("a received relay note lists read-only under its share key, untitled for the screen to name", async () => {
   const seen: { kind: ShareableType; ids: string[] }[] = [];
-  const data = await useCase([relay("key-a")], (kind, ids) => {
+  const data = await useCase([], (kind, ids) => {
     seen.push({ kind, ids });
     return [];
-  }).execute();
+  }, [relay("key-a")]).execute();
   assert.deepEqual(data.items, [
     {
       id: "key-a",
       kind: "vault_page",
-      title: "Shared note",
+      title: "",
       status: "",
       ownerId: "owner",
       canComment: false,
@@ -71,11 +76,21 @@ test("a received relay note lists read-only under its share key, with the generi
 });
 
 test("org vault pages still read through the org reader next to a relay note", async () => {
-  const data = await useCase([relay("key-a"), orgPage("n1")], (kind, ids) =>
+  const data = await useCase([orgPage("n1")], (kind, ids) =>
     kind === "vault_page"
       ? ids.map((id) => ({ id, kind, title: `t-${id}`, status: "", ownerId: "owner" }))
       : [],
-  ).execute();
+  [relay("key-a")]).execute();
   const keys = data.items.map((i) => `${i.relayKey ?? "org"}:${i.id}`).sort();
   assert.deepEqual(keys, ["key-a:key-a", "org:n1"]);
+});
+
+test("relay notes alone list without any org read", async () => {
+  const seen: string[] = [];
+  const data = await useCase([], (kind) => {
+    seen.push(kind);
+    return [];
+  }, [relay("key-a")]).execute();
+  assert.equal(data.items.length, 1);
+  assert.deepEqual(seen, []);
 });

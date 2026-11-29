@@ -378,6 +378,40 @@ async fn memory_received_grants_lists_live_grants_to_recipient() {
 }
 
 #[tokio::test]
+async fn memory_received_grants_skips_project_scope() {
+    let store = MemoryStore::new();
+    store
+        .seed(&doc_row("item-1", "owner-1", vec![]))
+        .await
+        .unwrap();
+    store
+        .create_grant(&grant(
+            "owner-1",
+            "project",
+            "proj-1",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+    let item = store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-1",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+
+    let received = store.list_received_grants("u-guest").await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].id, item.id);
+    assert_eq!(received[0].scope, "item");
+}
+
+#[tokio::test]
 async fn memory_received_grants_empty_without_grants() {
     let store = MemoryStore::new();
     assert!(
@@ -433,4 +467,5 @@ async fn pg_received_grants_queries_live_grants_for_grantee() {
     assert!(target.contains("grantee_user=eq.u-guest"));
     assert!(target.contains("revoked_at=is.null"));
     assert!(target.contains("owner=neq.u-guest"));
+    assert!(target.contains("scope=eq.item"));
 }

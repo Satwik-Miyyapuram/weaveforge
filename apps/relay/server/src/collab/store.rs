@@ -154,8 +154,8 @@ pub trait SharedDocStore: Send + Sync {
         owner: &'a str,
         target_id: Option<&'a str>,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>>;
-    /// Live grants that name `grantee` as the recipient, newest first. Grants the
-    /// caller made to themselves and lapsed grants are left out.
+    /// Live item grants that name `grantee` as the recipient, newest first. Project
+    /// grants, grants the caller made to themselves and lapsed grants are left out.
     fn list_received_grants<'a>(
         &'a self,
         grantee: &'a str,
@@ -426,7 +426,8 @@ impl SharedDocStore for MemoryStore {
                 .iter()
                 .rev()
                 .filter(|g| {
-                    g.grantee_user.as_deref() == Some(grantee)
+                    g.scope == "item"
+                        && g.grantee_user.as_deref() == Some(grantee)
                         && g.owner != grantee
                         && g.revoked_at.is_none()
                         && !grant_lapsed(g, now)
@@ -799,6 +800,7 @@ impl SharedDocStore for PgStore {
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         Box::pin(async move {
             let query = [
+                ("scope", eq("item")),
                 ("grantee_user", eq(grantee)),
                 ("owner", format!("neq.{grantee}")),
                 ("revoked_at", "is.null".to_owned()),

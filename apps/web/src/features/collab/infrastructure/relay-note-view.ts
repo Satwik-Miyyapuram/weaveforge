@@ -17,19 +17,22 @@ export type NoteViewState =
   | { status: "offline" };
 
 const MESSAGE_SYNC = 0;
-const SYNC_STEP_2 = 1;
-const SYNC_UPDATE = 2;
+const SYNC_STEP_1 = 0;
 
-/** Drop every frame that would carry doc state from the viewer; the handshake passes. */
+/**
+ * Deny by default: a viewer's socket sends only the binary sync step 1 handshake.
+ * Every other frame (step 2, updates, awareness, text, ArrayBuffer) is dropped.
+ */
 export function guardReadOnly(socket: RelaySocket): RelaySocket {
   const send = socket.send.bind(socket);
   socket.send = (data) => {
-    if (data instanceof Uint8Array && data[0] === MESSAGE_SYNC && (data[1] === SYNC_STEP_2 || data[1] === SYNC_UPDATE)) {
-      return;
-    }
-    send(data);
+    if (isSyncStep1(data)) send(data);
   };
   return socket;
+}
+
+function isSyncStep1(data: unknown): boolean {
+  return data instanceof Uint8Array && data[0] === MESSAGE_SYNC && data[1] === SYNC_STEP_1;
 }
 
 /** The first Markdown heading of a note, or null when it has none. */
@@ -51,8 +54,17 @@ export function openRelayNoteView(opts: {
 }): () => void {
   const doc = new Y.Doc();
   const body = doc.getText("body");
-  let live = false;
-  const publish = () => opts.onState({ status: "live", text: body.toString() });
+  // "live" needs both: the relay greeted this connection, and the note has arrived once.
+  // The provider does not sync again after a reconnect, so `synced` outlives `connected`.
+  let connected = false;
+  let synced = false;
+  const publish = () => {
+    if (connected && synced) opts.onState({ status: "live", text: body.toString() });
+  };
+  const notLive = () => {
+    connected = false;
+    opts.onState({ status: "offline" });
+  };
 
   const provider = new RelayYjsProvider({
     doc,
@@ -61,20 +73,23 @@ export function openRelayNoteView(opts: {
     token: opts.token,
     openSocket: (url, protocols) => guardReadOnly(opts.openSocket(url, protocols)),
     onEvent: (event: RelayEvent) => {
-      if (event.type === "denied") opts.onState({ status: "denied", reason: event.reason });
-      else if (event.type === "offline") opts.onState({ status: "offline" });
-      // A rejoin greets again; show the relay's text again instead of staying offline.
-      else if (event.type === "hello" && live) publish();
+      if (event.type === "hello") {
+        connected = true;
+        publish();
+      } else if (event.type === "denied") {
+        connected = false;
+        opts.onState({ status: "denied", reason: event.reason });
+      } else if (event.type === "offline" || event.type === "rejoin" || event.type === "closing") {
+        notLive();
+      }
     },
     onSynced: () => {
-      live = true;
+      synced = true;
       publish();
     },
     timing: opts.timing,
   });
-  body.observe(() => {
-    if (live) publish();
-  });
+  body.observe(publish);
 
   return () => {
     provider.destroy();

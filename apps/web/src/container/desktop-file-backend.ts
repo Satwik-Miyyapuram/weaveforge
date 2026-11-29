@@ -1,4 +1,4 @@
-import { ManageSettingsUseCase, type IShareRepository } from "@weaveforge/core";
+import { ManageSettingsUseCase, type IShareRepository, type Share } from "@weaveforge/core";
 import { activeProjectFolder } from "@/backend/providers/files/active-project-folder";
 import type { BackendConfig } from "@/backend/parts";
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
@@ -61,17 +61,19 @@ function relayShares(
   postgrest: ReturnType<typeof wirePostgrestBackend>,
   fs: DesktopWorkspaceFs,
   notes: FileNoteRepository,
-): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys } {
+): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys; receivedRelayNotes?: () => Promise<Share[]> } {
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: postgrest.shareRepository };
   const keys = new FileNoteShareKeys(fs, notes);
+  const relay = new RelayShareRepository({
+    client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
+    keys,
+    seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
+    fallback: postgrest.shareRepository,
+  });
   return {
-    shareRepository: new RelayShareRepository({
-      client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
-      keys,
-      seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
-      fallback: postgrest.shareRepository,
-    }),
+    shareRepository: relay,
     noteShareKeys: keys,
+    receivedRelayNotes: () => relay.listReceivedRelayNotes(),
   };
 }

@@ -22,3 +22,18 @@ export function rememberNoteTitle(shareKey: string, title: string): void {
     // Blocked storage only means the list keeps the generic title.
   }
 }
+
+/** Drops cached titles of notes not in `keep` (the keys currently received), so the cache does not grow. */
+export function pruneNoteTitles(keep: ReadonlySet<string>): void {
+  try {
+    const storage = window.localStorage;
+    const stale: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(PREFIX) && !keep.has(key.slice(PREFIX.length))) stale.push(key);
+    }
+    for (const key of stale) storage.removeItem(key);
+  } catch {
+    // Blocked storage: nothing was cached to prune.
+  }
+}

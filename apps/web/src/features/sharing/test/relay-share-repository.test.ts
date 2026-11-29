@@ -7,9 +7,14 @@ import assert from "node:assert/strict";
 import type { IShareRepository, NewShareInput, Share } from "@weaveforge/core";
 
 import { RelayShareRepository } from "../infrastructure/relay-share-repository";
-import type { RelayGrant } from "../infrastructure/relay-share-client";
+import {
+  RelayHttpError,
+  RelaySignedOutError,
+  RelayUnreachableError,
+  type RelayGrant,
+} from "../infrastructure/relay-share-client";
 
-function fakes(received: RelayGrant[] | Error = []) {
+function fakes(received: RelayGrant[] | Error = [], org: Share[] = []) {
   const calls: string[] = [];
   const receivedCalls: string[] = [];
   const grants: RelayGrant[] = [];
@@ -51,7 +56,7 @@ function fakes(received: RelayGrant[] | Error = []) {
     },
     async listSharedWithMe() {
       fallbackCalls.push("withMe");
-      return [];
+      return org;
     },
   };
   const repo = new RelayShareRepository({
@@ -109,12 +114,21 @@ function received(over: Partial<RelayGrant> & { id: string; target_id: string })
   return { owner: "owner-1", scope: "item", grantee_user: "me", permission: "view", expires_at: null, ...over };
 }
 
-test("received relay notes list after org shares, one row per note, as relay:<grant id>", async () => {
+test("org callers never see relay share-key ids: listSharedWithMe returns only org rows, without a relay call", async () => {
+  const orgShare: Share = { id: "pg9", ownerId: "o", recipientId: "me", resourceType: "vault_page", resourceId: "org-note", access: "view", createdAt: "t" };
+  const { repo, receivedCalls } = fakes([received({ id: "r1", target_id: "key-a" })], [orgShare]);
+  assert.deepEqual(await repo.listSharedWithMe("vault_page"), [orgShare]);
+  assert.deepEqual(await repo.listSharedWithMe(), [orgShare]);
+  assert.deepEqual(await repo.listSharedWithMe("paper"), [orgShare]);
+  assert.deepEqual(receivedCalls, []);
+});
+
+test("received relay notes list one row per note, as relay:<grant id>, with the sharer as owner", async () => {
   const { repo } = fakes([
     received({ id: "r1", target_id: "key-a", permission: "edit" }),
     received({ id: "r2", target_id: "key-b", owner: "owner-2" }),
   ]);
-  const shares = await repo.listSharedWithMe();
+  const shares = await repo.listReceivedRelayNotes();
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1", "relay:r2"]);
   assert.deepEqual(shares[0], {
     id: "relay:r1",
@@ -133,7 +147,7 @@ test("a note received twice (two grants) lists once", async () => {
     received({ id: "r1", target_id: "key-a" }),
     received({ id: "r2", target_id: "key-a" }),
   ]);
-  const shares = await repo.listSharedWithMe();
+  const shares = await repo.listReceivedRelayNotes();
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1"]);
 });
 
@@ -142,24 +156,28 @@ test("project-scope grants are not listed on /shared", async () => {
     received({ id: "r1", target_id: "proj-1", scope: "project" }),
     received({ id: "r2", target_id: "key-a" }),
   ]);
-  const shares = await repo.listSharedWithMe();
+  const shares = await repo.listReceivedRelayNotes();
   assert.deepEqual(shares.map((s) => s.id), ["relay:r2"]);
 });
 
-test("an undeployed relay (404) or unreachable relay reads as no received notes, with org shares still listed", async () => {
-  const notFound = Object.assign(new Error("relay GET /grants/received failed (404)"), { status: 404 });
-  const { repo, fallbackCalls } = fakes(notFound);
-  assert.deepEqual(await repo.listSharedWithMe(), []);
-  assert.deepEqual(fallbackCalls, ["withMe"]);
-
-  const offline = new TypeError("fetch failed");
-  const { repo: repo2 } = fakes(offline);
-  assert.deepEqual(await repo2.listSharedWithMe(), []);
+test("an undeployed relay (404) reads as no received notes", async () => {
+  const { repo } = fakes(new RelayHttpError(404, "Not found."));
+  assert.deepEqual(await repo.listReceivedRelayNotes(), []);
 });
 
-test("listing shares of another type skips the relay", async () => {
-  const { repo, fallbackCalls, receivedCalls } = fakes([received({ id: "r1", target_id: "key-a" })]);
-  await repo.listSharedWithMe("paper");
-  assert.deepEqual(receivedCalls, []);
-  assert.deepEqual(fallbackCalls, ["withMe"]);
+test("an unreachable relay reads as no received notes", async () => {
+  const { repo } = fakes(new RelayUnreachableError(new TypeError("fetch failed")));
+  assert.deepEqual(await repo.listReceivedRelayNotes(), []);
+});
+
+test("a signed-out caller reads as no received notes, as before", async () => {
+  const { repo } = fakes(new RelaySignedOutError());
+  assert.deepEqual(await repo.listReceivedRelayNotes(), []);
+});
+
+test("a 401 or 500 from the relay is an error, not an empty list", async () => {
+  for (const status of [401, 500]) {
+    const { repo } = fakes(new RelayHttpError(status, `failed (${status})`));
+    await assert.rejects(repo.listReceivedRelayNotes(), (error) => error instanceof RelayHttpError && error.status === status);
+  }
 });

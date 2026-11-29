@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
@@ -12,6 +12,7 @@ import { readyCore } from "@/lib/rust-core";
 import { SharedItemRenderer } from "@/features/sharing/ui/shared-item-renderer";
 import { RelaySharedNote } from "@/features/sharing/ui/relay-shared-note";
 import { isShareKey } from "@/features/sharing/infrastructure/relay-share-client";
+import { cachedNoteTitle, pruneNoteTitles } from "@/features/sharing/infrastructure/relay-note-title";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { emptyArray, emptyMap } from "@/lib/parts";
 import { FormError } from "@/components/form-error";
@@ -43,11 +44,6 @@ type SharedWithMeView = {
   unavailable: ShareableType[];
 };
 
-/**
- * Everything other people have shared with me, grouped by who shared it.
- * Read-only (writes stay owner-only); each item opens a feedback thread so I can
- * comment where the share grants it.
- */
 /** `/shared`: the list, or with `?relay=<key>` one note received over the relay. */
 export function SharedWithMeScreen() {
   const relayKey = useSearchParams().get("relay");
@@ -55,6 +51,11 @@ export function SharedWithMeScreen() {
   return <SharedWithMeList />;
 }
 
+/**
+ * Everything other people have shared with me, grouped by who shared it.
+ * Read-only (writes stay owner-only); each item opens a feedback thread so I can
+ * comment where the share grants it.
+ */
 function SharedWithMeList() {
   const loadScreen = useCallback(async (): Promise<SharedWithMeView> => {
     const data = await getContainer().sharing.loadSharedWithMeScreen();
@@ -70,7 +71,20 @@ function SharedWithMeList() {
   const canSupervise = !!profile && profile.role !== "masters";
   const [hubOpen, setHubOpen] = useState(false);
   const [shareType, setShareType] = useState<ShareableType | null>(null);
-  const items = data?.items ?? emptyArray<LoadSharedWithMeScreenData["items"][number]>();
+  const loaded = data?.items ?? emptyArray<LoadSharedWithMeScreenData["items"][number]>();
+  const relayKeys = useMemo(
+    () => loaded.flatMap((it) => (it.relayKey ? [it.relayKey] : [])),
+    [loaded],
+  );
+  // Received notes carry no title on the relay; this browser's cache names them.
+  // Titles of notes no longer received are forgotten once the list has loaded.
+  useEffect(() => {
+    if (data) pruneNoteTitles(new Set(relayKeys));
+  }, [data, relayKeys]);
+  const items = useMemo(
+    () => loaded.map((it) => (it.relayKey ? { ...it, title: cachedNoteTitle(it.relayKey) } : it)),
+    [loaded],
+  );
   const nameOf = data?.nameOf ?? emptyMap<string, string>();
 
   const [kindFilter, setKindFilter] = useState<SharedItemDetail["kind"] | "all">("all");

@@ -1,7 +1,5 @@
 import { getContainer } from "@/bootstrap";
 import type { ISharedReader, SharedItem } from "@/features/sharing/domain/shared-reader";
-import { isRelayShare } from "@/features/sharing/domain/relay-share";
-import { cachedNoteTitle } from "@/features/sharing/infrastructure/relay-note-title";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import type {
@@ -14,6 +12,7 @@ import type {
   ManageSharingUseCase,
   Member,
   Paper,
+  Share,
   ShareableType,
   VaultPage,
 } from "@weaveforge/core";
@@ -132,29 +131,30 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
+      /** Notes others shared over the relay; their share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[]>;
     },
   ) {}
 
   async execute(): Promise<LoadSharedWithMeScreenData> {
-    // The directory only names owners of shared items. With no shares (also the
-    // signed-out case, where `profiles` answers 401) there is nothing to read.
-    const shares = await this.deps.sharing.listSharedWithMe();
-    if (shares.length === 0) return { items: [], members: [], unavailable: [] };
+    // Org shares and relay notes are read apart. The directory only names owners of
+    // shared items; with neither there is nothing to read (also the signed-out case).
+    const orgShares = await this.deps.sharing.listSharedWithMe();
+    const relayShares = await this.deps.receivedRelayNotes();
+    if (orgShares.length === 0 && relayShares.length === 0) {
+      return { items: [], members: [], unavailable: [] };
+    }
     const members = await this.deps.members.listDirectory();
-    // Relay notes carry a share key where org shares carry a row id, so they
-    // never reach the org readers; they are listed from the relay grant alone.
-    const orgShares = shares.filter((s) => !isRelayShare(s));
-    const relayItems: SharedItemDetail[] = shares
-      .filter(isRelayShare)
-      .map((s) => ({
-        id: s.resourceId ?? "",
-        kind: "vault_page",
-        title: cachedNoteTitle(s.resourceId ?? ""),
-        status: "",
-        ownerId: s.ownerId,
-        canComment: false,
-        relayKey: s.resourceId ?? "",
-      }));
+    const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
+      id: s.resourceId ?? "",
+      kind: "vault_page",
+      // Titles are kept per browser, so the screen names the note; this layer has only the key.
+      title: "",
+      status: "",
+      ownerId: s.ownerId,
+      canComment: false,
+      relayKey: s.resourceId ?? "",
+    }));
 
     // One read per type, settled apart, so one failing type does not hide the others.
     const types = readyCore().shareableTypes();

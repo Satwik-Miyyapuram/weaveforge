@@ -56,6 +56,7 @@ function useCase(sharedReader: ISharedReader) {
     experiments: noRows,
     vaultPages: noRows,
     readingLists: noRows,
+    receivedRelayNotes: async () => [],
   });
 }
 
@@ -108,6 +109,7 @@ test("a missing table outside the held-drop set (e.g. stale schema cache) is una
       experiments: noRows,
       vaultPages: noRows,
       readingLists: noRows,
+      receivedRelayNotes: async () => [],
     }).execute();
     assert.deepEqual(ids(data.items), ["vault_page:n1"]);
     assert.deepEqual(data.unavailable, ["experiment"]);
@@ -167,6 +169,7 @@ test("no shares (signed out or nothing shared): no directory or item reads, empt
     experiments: noRows,
     vaultPages: noRows,
     readingLists: noRows,
+    receivedRelayNotes: async () => [],
   }).execute();
   assert.deepEqual(data, { items: [], members: [], unavailable: [] });
   assert.deepEqual(calls, []);

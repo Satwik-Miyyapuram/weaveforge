@@ -23,6 +23,33 @@ export interface RelayGrant {
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
+/** The relay answered with a non-2xx status. `status` lets callers tell 404 (route missing) from 401/500. */
+export class RelayHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RelayHttpError";
+  }
+}
+
+/** No session token: the caller is signed out, so there is nothing to read from the relay. */
+export class RelaySignedOutError extends Error {
+  constructor() {
+    super("Sign in to share.");
+    this.name = "RelaySignedOutError";
+  }
+}
+
+/** The relay could not be reached at all (network failure, DNS, CORS-blocked preflight). */
+export class RelayUnreachableError extends Error {
+  constructor(cause: unknown) {
+    super("Relay unreachable.", { cause });
+    this.name = "RelayUnreachableError";
+  }
+}
+
 const SHARE_KEY = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** A new share key: a random UUID, which only uses the characters the relay accepts. */
@@ -94,16 +121,21 @@ export class RelayShareClient {
 
   private async call(method: string, path: string, body?: unknown): Promise<unknown> {
     const token = await this.deps.token();
-    if (!token) throw new Error("Sign in to share.");
+    if (!token) throw new RelaySignedOutError();
     const doFetch = this.deps.fetch ?? ((url, init) => fetch(url, init));
-    const response = await doFetch(`${this.deps.relayOrigin.replace(/\/$/, "")}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    let response: Response;
+    try {
+      response = await doFetch(`${this.deps.relayOrigin.replace(/\/$/, "")}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch (error) {
+      throw new RelayUnreachableError(error);
+    }
     const text = await response.text();
     let parsed: unknown = {};
     try {
@@ -113,7 +145,7 @@ export class RelayShareClient {
     }
     if (!response.ok) {
       const message = (parsed as { error?: string }).error ?? `Sharing failed (${response.status}).`;
-      throw new Error(message);
+      throw new RelayHttpError(response.status, message);
     }
     return parsed;
   }
