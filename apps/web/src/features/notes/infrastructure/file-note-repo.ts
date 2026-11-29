@@ -15,7 +15,7 @@
  * - A guarded `update` (one with `baseBody`) never drops an outside edit: the
  *   file's text is kept as a conflict copy, then the caller's text is written.
  *
- * Canvas notes live in `.canvas` files and are not saved here.
+ * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
 import {
   ConflictError,
@@ -35,9 +35,11 @@ import {
 import { readyCore } from "@/lib/rust-core";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
 
 const TYPE = "vault_page";
 const SUFFIX = ".note.md";
+const CANVAS = ".canvas";
 const PREVIEW = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
@@ -77,9 +79,19 @@ function parse(path: string, text: string): Found | null {
   return { path, text, page };
 }
 
+/** A `<Title>.canvas` file: its whole text is the body, its file name the title. */
+function parseCanvas(path: string, text: string): Found {
+  const page: VaultPage = { id: path, title: noteName(path), body: text, kind: "canvas", sortOrder: 0, createdAt: "", updatedAt: "" };
+  return { path, text, page };
+}
+
+function parseAny(path: string, text: string): Found | null {
+  return path.endsWith(CANVAS) ? parseCanvas(path, text) : parse(path, text);
+}
+
 /** The fields this repo owns, in a fixed order, so two pages compare by what the file stores. */
 function owned(p: VaultPage): string {
-  return JSON.stringify([p.title, lf(p.body), p.parentId ?? null, p.sortOrder, !!p.pinned, !!p.folder, p.createdAt, p.updatedAt]);
+  return JSON.stringify([p.title, lf(p.body), p.parentId ?? null, p.sortOrder, !!p.pinned, !!p.folder, p.createdAt, p.updatedAt, p.kind ?? null]);
 }
 
 /**
@@ -89,16 +101,16 @@ function owned(p: VaultPage): string {
 function changedSince(found: Found, seen: VaultPage | undefined, loadedText: string | undefined): boolean {
   if (seen !== undefined) return owned(seen) !== owned(found.page);
   if (loadedText === undefined || loadedText === found.text) return false;
-  const before = parse(found.path, loadedText)?.page;
+  const before = parseAny(found.path, loadedText)?.page;
   return JSON.stringify(before) !== JSON.stringify(found.page);
 }
 
 /** `[[Name]]`, `[[Name|alias]]` or `[[Name#heading]]`: Obsidian's link to a note by name. */
 const LINK = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/;
 
-/** The note file's name without `.note.md`: what a `[[Name]]` link names. */
+/** The note file's name without `.note.md` (or a canvas's without `.canvas`): what a `[[Name]]` link names. */
 function noteName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1, -SUFFIX.length);
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(note\.md|canvas)$/, "");
 }
 
 /** The one note a `[[Name]]` names: by file name, else by title, ignoring case; none when unclear. */
@@ -157,15 +169,22 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     return root ? `${root}/notes` : "notes";
   }
 
+  /** The file a canvas titled `title` is saved as. */
+  private canvasPath(title: string): string {
+    return `${this.dir}/${canvasName(title)}.canvas`;
+  }
+
   private async readAll(): Promise<Found[]> {
     if (!(await this.fs.stat(this.dir))) return [];
     const found: Found[] = [];
     const paths: string[] = [];
-    for await (const entry of this.fs.walk(this.dir)) if (entry.path.endsWith(SUFFIX)) paths.push(entry.path);
+    for await (const entry of this.fs.walk(this.dir)) {
+      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
+    }
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.all(paths.map((path) => this.fs.readText(path)));
     texts.forEach((text, i) => {
-      const parsed = parse(paths[i]!, text);
+      const parsed = parseAny(paths[i]!, text);
       if (parsed) found.push(parsed);
     });
     found.sort((a, b) => a.path.localeCompare(b.path));
@@ -267,10 +286,24 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   }
 
   async add(input: NewVaultPageInput): Promise<VaultPage> {
-    if (input.kind === "canvas") throw new Error("Canvas notes are saved as .canvas files, not here.");
-    const title = input.title.trim();
+    const title = input.kind === "canvas" ? canvasName(input.title.trim()) : input.title.trim();
     if (!title) throw new VaultPageValidationError("Page title is required.");
     const all = await this.readAll();
+    if (input.kind === "canvas") {
+      if (taken(all, title)) throw new VaultPageValidationError(`A note titled “${title}” already exists.`);
+      const now = this.now();
+      const page: VaultPage = {
+        id: this.canvasPath(title),
+        title,
+        body: lf(input.body ?? EMPTY_CANVAS_TEXT),
+        kind: "canvas",
+        sortOrder: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await this.put(all, page);
+      return page;
+    }
     if (input.parentId && !all.some((f) => f.page.id === input.parentId)) {
       throw new NotFoundError(`No vault page with id "${input.parentId}".`);
     }
@@ -367,17 +400,30 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private async conflictCopy(all: readonly Found[], of: VaultPage): Promise<string> {
     const now = this.now();
     const id = crypto.randomUUID();
-    const base = `${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`;
-    const title = [base, `${base} ${id.slice(0, 8)}`].find((t) => !taken(all, t)) ?? `${base} ${id}`;
-    const copy: VaultPage = { id, title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
-    if (of.parentId) copy.parentId = of.parentId;
+    // A canvas copy is a file, so its title is sanitised before the taken check.
+    const named = (t: string) => (of.kind === "canvas" ? canvasName(t) : t);
+    const base = named(`${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`);
+    const title = [base, `${base} ${id.slice(0, 8)}`].find((t) => !taken(all, t)) ?? named(`${base} ${id}`);
+    const copy: VaultPage =
+      of.kind === "canvas"
+        ? { id: this.canvasPath(title), title, body: of.body, kind: "canvas", sortOrder: 0, createdAt: now, updatedAt: now }
+        : { id, title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
+    if (of.parentId && of.kind !== "canvas") copy.parentId = of.parentId;
     await this.put(all, copy);
-    return id;
+    return copy.id;
   }
 
   /** Writes `page` over the file `all` read for it; throws ChangedOnDiskError when that file changed since. */
   private async put(all: readonly Found[], page: VaultPage): Promise<void> {
-    if (page.kind === "canvas") throw new Error("Canvas notes are saved as .canvas files, not here.");
+    if (page.kind === "canvas") {
+      const found = all.find((f) => f.page.id === page.id);
+      if (found && page.title !== found.page.title) throw new VaultPageValidationError("Rename a canvas by renaming its file.");
+      const text = lf(page.body);
+      if (text === found?.text) return;
+      await this.write(found?.path ?? page.id, text, found?.text ?? null);
+      this.loaded.set(page.id, text);
+      return;
+    }
     const core = readyCore();
     if (makesCycle(all, page.id, page.parentId)) {
       throw new Error(`Moving "${page.title}" there would make a parent cycle.`);
@@ -440,6 +486,11 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
 function lf(text: string): string {
   return text.replace(/\r\n?/g, "\n");
+}
+
+/** A canvas title as its file name: the characters a file name cannot hold become `-`. */
+function canvasName(title: string): string {
+  return title.replace(/[\\/:*?"<>|]/g, "-");
 }
 
 /** True when a note other than `exceptId` has `title`, case and spacing folded. */
