@@ -20,6 +20,19 @@ tracks at once.
 - **Fixed:** Renaming a note rewrites the `[[links]]` that point to it, leaving links inside code alone; any note it could not update is named in a message.
 - **Added:** Settings shows which repository the workspace backs up to, with a link to it.
 - **Fixed:** The privacy notice now says where your data really goes: your files on your device and in your workspace folder are the source of truth, GitHub holds a copy when GitHub sync is on, and the server holds only what you share and your lab's organisation data. It no longer claims encryption WeaveForge does not do, and says that the text of a PDF you opened can reach the AI when papers are an allowed source.
+- **Changed:** The workspace opens faster: the file tree shows from a saved snapshot in about 0.2 seconds, then refreshes from the folder.
+- **Changed:** The app uses less memory: long lists and the PDF reader draw only what is on screen, and the app frees memory after five minutes away.
+- **Added:** Notes can be shared live over the relay. People you share with edit the same note at the same time; your copy in your folder stays the one that counts.
+- **Added:** Markdown notes have a visual editing mode beside the code view.
+- **Changed:** The freeform page toolbar uses the same ink bar as notes and PDFs, with a "More" menu for the rest.
+- **Fixed:** Typing in a note no longer makes conflict copies and reloads the note.
+- **Fixed:** Renaming a project renames its folder.
+- **Fixed:** Merged duplicate papers no longer come back after a restart.
+- **Fixed:** Ink strokes no longer show small kinks along smooth curves.
+- **Fixed:** Signed out, notes open in the editor again.
+- **Fixed:** Opening the app straight onto a paper no longer says "Cannot open this source" while the folder reconnects, and the privacy notice no longer shows again on every start.
+- **Added:** A PDFium page renderer for the PDF reader, off by default. Turn it on with the `pdfEngine` flag.
+- **Added:** Notes others share with you over the relay show under Shared with me. They open read-only, titled "Shared note" until opened.
 
 ### Web
 - **Removed:** The web "Install 0.9.7 first." gate.
