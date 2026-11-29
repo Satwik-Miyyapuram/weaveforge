@@ -465,18 +465,31 @@ impl AssetScope {
     }
 }
 
-/// `papers/pdf/<paperId>.pdf` inside a project.
+/// The file beside an id-less paper, whose id is its `.paper.md` path: `x.paper.md` -> `x.<ext>`.
+fn beside_paper(paper_id: &str, ext: &str) -> Option<String> {
+    paper_id
+        .strip_suffix(".paper.md")
+        .map(|stem| format!("{stem}.{ext}"))
+}
+
+/// `papers/pdf/<paperId>.pdf` inside a project, or `x.pdf` beside an id-less paper's `x.paper.md`.
 #[must_use]
 pub fn paper_pdf_path(paper_id: &str, project_root: &str) -> String {
+    if let Some(path) = beside_paper(paper_id, "pdf") {
+        return path;
+    }
     format!(
         "{}/pdf/{paper_id}.pdf",
         entity_dir(WorkspaceEntityType::Paper, project_root)
     )
 }
 
-/// `papers/html/<paperId>.html` inside a project.
+/// `papers/html/<paperId>.html` inside a project, or `x.html` beside an id-less paper.
 #[must_use]
 pub fn paper_html_path(paper_id: &str, project_root: &str) -> String {
+    if let Some(path) = beside_paper(paper_id, "html") {
+        return path;
+    }
     format!(
         "{}/html/{paper_id}.html",
         entity_dir(WorkspaceEntityType::Paper, project_root)

@@ -237,6 +237,7 @@ pub(crate) fn id_of(entry: &Entry) -> Result<String, String> {
         entry.entity_type,
         WorkspaceEntityType::VaultPage
             | WorkspaceEntityType::InkPage
+            | WorkspaceEntityType::Paper
             | WorkspaceEntityType::Milestone
     ) {
         return Ok(entry.path.clone());
@@ -601,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn id_less_note_or_milestone_is_its_path_and_others_still_need_an_id() {
+    fn id_less_note_paper_or_milestone_is_its_path_and_others_still_need_an_id() {
         assert_eq!(
             id_of(&entry(Some("n-1"), WorkspaceEntityType::Paper)).expect("id"),
             "n-1"
@@ -609,6 +610,7 @@ mod tests {
         for kind in [
             WorkspaceEntityType::VaultPage,
             WorkspaceEntityType::InkPage,
+            WorkspaceEntityType::Paper,
             WorkspaceEntityType::Milestone,
         ] {
             assert_eq!(
@@ -620,7 +622,8 @@ mod tests {
                 "thesis/notes/Ideas.note.md"
             );
         }
-        let err = id_of(&entry(None, WorkspaceEntityType::Paper)).expect_err("papers need an id");
+        let err =
+            id_of(&entry(None, WorkspaceEntityType::ReadingList)).expect_err("lists need an id");
         assert!(err.contains("has no weaveforge-id yet"), "{err}");
     }
 
