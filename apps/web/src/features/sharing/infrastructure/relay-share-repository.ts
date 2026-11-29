@@ -24,14 +24,14 @@ export interface NoteShareKeys {
 
 /**
  * Relay share ids are `relay:<grant>:<note>`: the prefix tells revoke which store
- * holds the share, and the note lets it stop the share when its last grant goes.
+ * holds the share, and the note it belongs to.
  */
 const RELAY = "relay:";
 
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: {
-      client: Pick<RelayShareClient, "share" | "unshare" | "grant" | "listGrants" | "listReceived" | "revoke">;
+      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke">;
       keys: NoteShareKeys;
       /** The note's current body as a Yjs update. */
       seed: (noteId: string) => Promise<Uint8Array>;
@@ -53,14 +53,10 @@ export class RelayShareRepository implements IShareRepository {
     if (!id.startsWith(RELAY)) return this.deps.fallback.revoke(id);
     const rest = id.slice(RELAY.length);
     const cut = rest.indexOf(":");
+    // Only the grant goes. The relay copy and the note's key stay even after the
+    // last person is removed: unsharing deletes the copy, and with it any guest
+    // edits the owner has not opened yet. The owner pulls them on next open.
     await this.deps.client.revoke(cut < 0 ? rest : rest.slice(0, cut));
-    if (cut < 0) return;
-    // The last person removed: the relay copy goes and the note keeps to its folder again.
-    const noteId = rest.slice(cut + 1);
-    const key = await this.deps.keys.find(noteId);
-    if (!key || (await this.deps.client.listGrants(key)).length > 0) return;
-    await this.deps.client.unshare(key);
-    await this.deps.keys.clear(noteId);
   }
 
   async listForResource(resourceType: ShareableType, resourceId: string | null): Promise<Share[]> {
