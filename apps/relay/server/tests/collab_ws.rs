@@ -1325,6 +1325,12 @@ impl SharedDocStore for AccessFails {
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_grants(owner, target_id)
     }
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
+        self.inner.list_received_grants(grantee)
+    }
     fn revoke_grant<'a>(
         &'a self,
         owner: &'a str,
@@ -1405,6 +1411,12 @@ impl SharedDocStore for GatedSave {
         target_id: Option<&'a str>,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_grants(owner, target_id)
+    }
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
+        self.inner.list_received_grants(grantee)
     }
     fn revoke_grant<'a>(
         &'a self,
@@ -1700,6 +1712,12 @@ impl SharedDocStore for GatedAccess {
         target_id: Option<&'a str>,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_grants(owner, target_id)
+    }
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
+        self.inner.list_received_grants(grantee)
     }
     fn revoke_grant<'a>(
         &'a self,
@@ -2362,4 +2380,39 @@ async fn open_documents_per_user_are_capped() {
         .await
         .expect("a second socket on an open document");
     let _hello = next_json(&mut again).await;
+}
+
+#[tokio::test]
+async fn received_grants_route_lists_caller_grants() {
+    let dir = TempDir::new("received-grants");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let _grant = grant_edit(&store, ITEM).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let url = relay.url("/grants/received");
+    let (status, body) = http(reqwest::Method::GET, &url, GUEST_TOKEN, None).await;
+    assert_eq!(status, 200);
+    let grants = body["grants"].as_array().expect("grants array");
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0]["target_id"], ITEM);
+
+    let (owner_status, owner_body) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert_eq!(owner_status, 200);
+    assert_eq!(
+        owner_body["grants"].as_array().expect("grants array").len(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn received_grants_route_requires_sign_in() {
+    let dir = TempDir::new("received-grants-anon");
+    let store = Arc::new(MemoryStore::new());
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let response = reqwest::get(relay.url("/grants/received"))
+        .await
+        .expect("http call");
+    assert_eq!(response.status().as_u16(), 401);
 }

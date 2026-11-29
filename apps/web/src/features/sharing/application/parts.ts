@@ -12,6 +12,7 @@ import type {
   ManageSharingUseCase,
   Member,
   Paper,
+  Share,
   ShareableType,
   VaultPage,
 } from "@weaveforge/core";
@@ -36,6 +37,8 @@ export type SharedItemDetail = SharedItem & {
   experiment?: Experiment;
   vaultPage?: VaultPage;
   canComment: boolean;
+  /** Set for a note received over the relay: its share key, opened read-only. */
+  relayKey?: string;
 };
 
 /**
@@ -116,6 +119,8 @@ export interface LoadSharedWithMeScreenData {
   members: Member[];
   /** Types whose shared items could not be read this time; the rest are still in `items`. */
   unavailable: ShareableType[];
+  /** False when the relay did not answer; the screen then keeps cached note titles. */
+  relayReached: boolean;
 }
 
 export class LoadSharedWithMeScreenUseCase {
@@ -128,21 +133,40 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
+      /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[] | null>;
     },
   ) {}
 
   async execute(): Promise<LoadSharedWithMeScreenData> {
-    // The directory only names owners of shared items. With no shares (also the
-    // signed-out case, where `profiles` answers 401) there is nothing to read.
-    const shares = await this.deps.sharing.listSharedWithMe();
-    if (shares.length === 0) return { items: [], members: [], unavailable: [] };
+    // Org shares and relay notes are read apart. The directory only names owners of
+    // shared items; with neither there is nothing to read (also the signed-out case).
+    const orgShares = await this.deps.sharing.listSharedWithMe();
+    const relayAnswer = await this.deps.receivedRelayNotes();
+    const relayReached = relayAnswer !== null;
+    const relayShares = relayAnswer ?? [];
+    if (orgShares.length === 0 && relayShares.length === 0) {
+      return { items: [], members: [], unavailable: [], relayReached };
+    }
     const members = await this.deps.members.listDirectory();
+    const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
+      id: s.resourceId ?? "",
+      kind: "vault_page",
+      // Titles are kept per browser, so the screen names the note; this layer has only the key.
+      title: "",
+      status: "",
+      ownerId: s.ownerId,
+      canComment: false,
+      relayKey: s.resourceId ?? "",
+    }));
 
     // One read per type, settled apart, so one failing type does not hide the others.
     const types = readyCore().shareableTypes();
     const settled = await Promise.allSettled(
       types.map((type) => {
-        const { ids, owners } = readyCore().shareTargets(shares, type);
+        // Relay-only: no org row to read, so no org call either.
+        if (orgShares.length === 0) return Promise.resolve([]);
+        const { ids, owners } = readyCore().shareTargets(orgShares, type);
         return this.deps.sharedReader.read(type, ids, owners);
       }),
     );
@@ -179,14 +203,15 @@ export class LoadSharedWithMeScreenUseCase {
       vaultPages: this.deps.vaultPages,
       readingLists: this.deps.readingLists,
     });
-    const items = enriched.map((item) => ({
+    const orgItems = enriched.map((item) => ({
       ...item,
-      canComment: shares.some((s) =>
+      canComment: orgShares.some((s) =>
         readyCore().shareAllowsComment(s, item.kind, item.id, item.ownerId),
       ),
     }));
+    const items = [...orgItems, ...relayItems];
 
-    return { items, members, unavailable };
+    return { items, members, unavailable, relayReached };
   }
 }
 

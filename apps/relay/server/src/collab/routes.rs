@@ -76,6 +76,7 @@ pub fn router(state: Arc<CollabState>) -> Router {
         .route("/shared-docs/{item_id}", post(seed).delete(unshare))
         .route("/shared-docs/{item_id}/state", post(restore))
         .route("/grants", post(create_grant).get(list_grants))
+        .route("/grants/received", get(list_received_grants))
         .route("/grants/{id}", delete(revoke_grant))
         .with_state(state)
 }
@@ -415,6 +416,20 @@ async fn list_grants(
         .list_grants(&user, target)
         .await
         .map_err(|error| storage_failed("list grants", &error))?;
+    Ok(Json(json!({ "grants": grants })).into_response())
+}
+
+/// `GET /grants/received`: live grants that name the caller as the recipient.
+async fn list_received_grants(
+    State(state): State<Arc<CollabState>>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    let user = signed_in(&state, &headers).await?;
+    let grants = state
+        .store
+        .list_received_grants(&user)
+        .await
+        .map_err(|error| storage_failed("list received grants", &error))?;
     Ok(Json(json!({ "grants": grants })).into_response())
 }
 

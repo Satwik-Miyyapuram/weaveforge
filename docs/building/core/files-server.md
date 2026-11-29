@@ -19,6 +19,7 @@ access to someone else's document.
 | --- | --- |
 | `POST /grants` | Create a grant (`scope` item or project, `target_id`, `grantee_user`, `permission`, optional `expires_at`). Item grants need you to own the shared doc. |
 | `GET /grants?target_id=…` | List your grants for one item or project. |
+| `GET /grants/received` | List grants naming you (not your own; revoked and expired ones left out), newest first. Web `/shared` reads it; a relay without it answers 404 and the list shows no relay notes. |
 | `DELETE /grants/{id}` | Revoke. Everyone connected re-checks their access at once; a revoked user is told `revoked` and disconnected. |
 
 Revoked grants stop counting straight away. Expired grants stop counting on the
@@ -68,8 +69,10 @@ in the note's frontmatter as `weaveforge-share`
   (`relay-note-transport.ts`).
 - **Write-back**: for now the owner's open editor saves every edit, peers'
   included. The lease (step 4 above) is not used yet.
-- **Not yet**: listing notes shared with me (`GET /grants` is owner-only, so
-  it needs a new route) and unshare/restore from the app.
+- **Shared with me**: `GET /grants/received` lists the grants naming you. The
+  web opens a received note read-only over the relay (`/shared?relay=<key>`),
+  seeded from the relay only; it sends no update.
+- **Not yet**: unshare/restore from the app.
 
 ### Stopping sharing
 

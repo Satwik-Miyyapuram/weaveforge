@@ -1,4 +1,4 @@
-import { ManageSettingsUseCase, type IShareRepository } from "@weaveforge/core";
+import { ManageSettingsUseCase, type IShareRepository, type Share } from "@weaveforge/core";
 import { activeProjectFolder } from "@/backend/providers/files/active-project-folder";
 import type { BackendConfig } from "@/backend/parts";
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
@@ -71,19 +71,21 @@ function relayShares(
   fs: DesktopWorkspaceFs,
   notes: FileNoteRepository,
   papers: PaperShareKeys,
-): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys } {
+): { shareRepository: IShareRepository; noteShareKeys?: NoteShareKeys; receivedRelayNotes?: () => Promise<Share[] | null> } {
   // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: orgShares };
   const keys = new FileNoteShareKeys(fs, notes);
+  const relay = new RelayShareRepository({
+    client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
+    keys,
+    seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
+    fallback: orgShares,
+  });
   return {
-    shareRepository: new RelayShareRepository({
-      client: new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() }),
-      keys,
-      seed: async (id) => seedUpdate((await notes.getById(id))?.body ?? ""),
-      fallback: orgShares,
-    }),
+    shareRepository: relay,
     noteShareKeys: keys,
+    receivedRelayNotes: () => relay.listReceivedRelayNotes(),
   };
 }

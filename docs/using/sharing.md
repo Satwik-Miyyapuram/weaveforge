@@ -3,7 +3,9 @@ covers:
   - apps/web/src/features/sharing
   - crates/wf-core/src/sharing.rs
   - apps/web/src/features/collab/infrastructure/relay-note-transport.ts
-checked: 2026-11-13
+  - apps/web/src/features/collab/infrastructure/relay-note-view.ts
+  - apps/web/src/features/sharing/infrastructure/relay-note-title.ts
+checked: 2026-11-29
 ---
 # Sharing
 
@@ -89,8 +91,17 @@ If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
 unavailable. Your edits are still saved to the file.
 
-Not yet in 0.9.8: notes others shared with you do not show on `/shared`, and
-stopping a share from the dialog only removes the person.
+Notes others shared with you over the relay also list on `/shared`. Until you
+open one, its row reads **Shared note**; after that the row shows the note's
+first heading (remembered in this browser). Select **Open** to read the note.
+It opens read-only: its text comes from the relay, and nothing you do there is
+saved or sent back. Stopping a share from the dialog only removes the person.
+
+The read-only view sends the relay only the first step of the sync handshake,
+so it never writes. It shows the note as offline until the relay confirms it is
+live, and it goes offline again when the connection drops or the relay asks it
+to close. Remembered row titles are forgotten once the note is no longer
+received.
 
 ## How it works
 

@@ -154,6 +154,12 @@ pub trait SharedDocStore: Send + Sync {
         owner: &'a str,
         target_id: Option<&'a str>,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>>;
+    /// Live item grants that name `grantee` as the recipient, newest first. Project
+    /// grants, grants the caller made to themselves and lapsed grants are left out.
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>>;
     /// Revokes the owner's grant; `Some(target_id)` when it existed.
     fn revoke_grant<'a>(
         &'a self,
@@ -403,6 +409,32 @@ impl SharedDocStore for MemoryStore {
                 .map_err(|_| "store lock poisoned".to_owned())?;
             grants.push(row.clone());
             Ok(row)
+        })
+    }
+
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
+        Box::pin(async move {
+            let grants = self
+                .grants
+                .lock()
+                .map_err(|_| "store lock poisoned".to_owned())?;
+            let now = now_millis();
+            let found: Vec<GrantRow> = grants
+                .iter()
+                .rev()
+                .filter(|g| {
+                    g.scope == "item"
+                        && g.grantee_user.as_deref() == Some(grantee)
+                        && g.owner != grantee
+                        && g.revoked_at.is_none()
+                        && !grant_lapsed(g, now)
+                })
+                .cloned()
+                .collect();
+            Ok(found)
         })
     }
 
@@ -759,6 +791,35 @@ impl SharedDocStore for PgStore {
             rows.into_iter()
                 .map(|row| serde_json::from_value::<GrantRow>(row).map_err(|err| err.to_string()))
                 .collect::<Result<Vec<GrantRow>, String>>()
+        })
+    }
+
+    fn list_received_grants<'a>(
+        &'a self,
+        grantee: &'a str,
+    ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
+        Box::pin(async move {
+            let query = [
+                ("scope", eq("item")),
+                ("grantee_user", eq(grantee)),
+                ("owner", format!("neq.{grantee}")),
+                ("revoked_at", "is.null".to_owned()),
+                ("order", "created_at.desc".to_owned()),
+            ];
+            let rows = self
+                .db()
+                .select("grants", &query)
+                .await
+                .map_err(|err| log_line(&err, "collab store"))?;
+            let now = now_millis();
+            let parsed = rows
+                .into_iter()
+                .map(|row| serde_json::from_value::<GrantRow>(row).map_err(|err| err.to_string()))
+                .collect::<Result<Vec<GrantRow>, String>>()?;
+            Ok(parsed
+                .into_iter()
+                .filter(|g| !grant_lapsed(g, now))
+                .collect())
         })
     }
 

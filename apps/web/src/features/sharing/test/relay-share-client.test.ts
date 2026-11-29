@@ -4,7 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { RelayShareClient, isShareKey, newShareKey } from "../infrastructure/relay-share-client";
+import {
+  RelayHttpError,
+  RelayShareClient,
+  RelaySignedOutError,
+  RelayUnreachableError,
+  isShareKey,
+  newShareKey,
+} from "../infrastructure/relay-share-client";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 
@@ -91,4 +98,43 @@ test("share keys are UUIDs the relay accepts; paths are not", () => {
   assert.ok(!isShareKey(""));
   assert.ok(!isShareKey("x".repeat(129)));
   assert.ok(!isShareKey(42));
+});
+
+test("listReceived reads the grants that name the caller as recipient", async () => {
+  const grant = { id: "g1", owner: "owner-1", scope: "item", target_id: KEY, grantee_user: "me", permission: "view", expires_at: null };
+  const { calls, c } = client(() => ({ body: { grants: [grant] } }));
+  const received = await c.listReceived();
+  assert.equal(calls[0]!.url, "https://relay.test/grants/received");
+  assert.equal(calls[0]!.method, "GET");
+  assert.equal(calls[0]!.headers.Authorization, "Bearer tok");
+  assert.deepEqual(received, [grant]);
+});
+
+test("listReceived is empty when the relay returns no grants field", async () => {
+  const { c } = client(() => ({ body: {} }));
+  assert.deepEqual(await c.listReceived(), []);
+});
+
+test("a non-ok reply throws a RelayHttpError carrying the status", async () => {
+  for (const status of [401, 500]) {
+    const { c } = client(() => ({ status, body: { error: "nope" } }));
+    await assert.rejects(c.unshare(KEY), (error) => error instanceof RelayHttpError && error.status === status);
+  }
+});
+
+test("a network failure throws RelayUnreachableError, not a raw fetch error", async () => {
+  const c = new RelayShareClient({
+    relayOrigin: "https://relay.test/",
+    token: async () => "tok",
+    fetch: async () => {
+      throw new TypeError("fetch failed");
+    },
+  });
+  await assert.rejects(c.unshare(KEY), (error) => error instanceof RelayUnreachableError);
+});
+
+test("no session throws RelaySignedOutError before any request", async () => {
+  const { c, calls } = client(() => ({}), null);
+  await assert.rejects(c.unshare(KEY), (error) => error instanceof RelaySignedOutError);
+  assert.equal(calls.length, 0);
 });
