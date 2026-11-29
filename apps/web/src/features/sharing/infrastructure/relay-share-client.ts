@@ -11,6 +11,8 @@ export type ShareKind = "note" | "canvas" | "annotations";
 
 export interface RelayGrant {
   id: string;
+  /** The sharer. Present on grants the caller received; the relay sends it on every grant row. */
+  owner?: string;
   target_id: string;
   grantee_user: string;
   permission: SharePermission;
@@ -70,6 +72,12 @@ export class RelayShareClient {
   async listGrants(key?: string): Promise<RelayGrant[]> {
     const query = key ? `?target_id=${encodeURIComponent(this.key(key))}` : "";
     const body = (await this.call("GET", `/grants${query}`)) as { grants?: RelayGrant[] };
+    return body.grants ?? [];
+  }
+
+  /** Live grants that name the caller as the recipient (`GET /grants/received`). */
+  async listReceived(): Promise<RelayGrant[]> {
+    const body = (await this.call("GET", "/grants/received")) as { grants?: RelayGrant[] };
     return body.grants ?? [];
   }
 

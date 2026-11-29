@@ -92,3 +92,18 @@ test("share keys are UUIDs the relay accepts; paths are not", () => {
   assert.ok(!isShareKey("x".repeat(129)));
   assert.ok(!isShareKey(42));
 });
+
+test("listReceived reads the grants that name the caller as recipient", async () => {
+  const grant = { id: "g1", owner: "owner-1", scope: "item", target_id: KEY, grantee_user: "me", permission: "view", expires_at: null };
+  const { calls, c } = client(() => ({ body: { grants: [grant] } }));
+  const received = await c.listReceived();
+  assert.equal(calls[0]!.url, "https://relay.test/grants/received");
+  assert.equal(calls[0]!.method, "GET");
+  assert.equal(calls[0]!.headers.Authorization, "Bearer tok");
+  assert.deepEqual(received, [grant]);
+});
+
+test("listReceived is empty when the relay returns no grants field", async () => {
+  const { c } = client(() => ({ body: {} }));
+  assert.deepEqual(await c.listReceived(), []);
+});
