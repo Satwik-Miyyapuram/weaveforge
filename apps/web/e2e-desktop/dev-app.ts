@@ -60,6 +60,11 @@ export const test = base.extend<{ app: Page }, { dev: Browser }>({
       if (found) break;
     }
     if (!found) throw new Error("No WeaveForge Dev page at https://app.localhost found over CDP");
+    // A minimized window reports a tiny viewport and every click then waits out the test timeout.
+    const size = await found.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    if (size.w < 320 || size.h < 300) {
+      throw new Error(`Dev window is ${size.w}x${size.h}: restore it (not minimized) before running the suite`);
+    }
     await use(found);
   },
 });
