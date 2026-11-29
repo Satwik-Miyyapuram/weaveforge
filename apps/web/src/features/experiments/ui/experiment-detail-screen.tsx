@@ -14,6 +14,7 @@ import { readStored, writeStored } from "@/lib/safe-storage";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { ScreenLoader } from "@/components/weaveforge-loader";
+import { paperHref } from "@/features/papers";
 import { NoteComments, ShareButton } from "@/features/sharing";
 import { CommentsIcon } from "@/components/view-icons";
 import {
@@ -327,7 +328,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
                     ? ["Repo", <a key="repo" href={readyCore().repoWebUrl(exp.repoUrl)} target="_blank" rel="noreferrer">Open ↗</a>]
                     : null,
                   paperTitle && exp.relatedPaper
-                    ? ["Paper", <Link key="paper" href={`/papers/?paper=${exp.relatedPaper}`}>{paperTitle}</Link>]
+                    ? ["Paper", <Link key="paper" href={paperHref(exp.relatedPaper)}>{paperTitle}</Link>]
                     : null,
                 ]}
               />

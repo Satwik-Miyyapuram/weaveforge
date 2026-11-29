@@ -83,6 +83,11 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
   }
 }
 
+/**
+ * Keyed by paper id. The 0.9.8 id strip pass does not rekey this copy (it runs only over a
+ * workspace folder, which holds the page itself and moves it with the paper); an entry under an
+ * old id is a miss, and the page is fetched again.
+ */
 class IndexedDbPaperHtmlStore implements PaperHtmlStore {
   async get(paperId: string): Promise<PaperHtmlPage | null> {
     const row = await withStore<PaperHtmlPage | undefined>("readonly", (store) => store.get(paperId));
