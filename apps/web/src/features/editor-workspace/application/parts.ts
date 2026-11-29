@@ -332,13 +332,16 @@ export function writeLayout(
  */
 export function remapPaperTabs(layout: PaneLayout, legacy: ReadonlyMap<string, string>): PaneLayout {
   if (legacy.size === 0) return layout;
+  const core = readyCore();
+  // Keyed by the core's tab key, so a remap matches only a paper tab, never a tab of another kind.
+  const byKey = new Map([...legacy].map(([id, path]) => [core.tabKey({ kind: "paper", id }), path]));
   let changed = false;
   const walk = (node: unknown): unknown => {
     if (!node || typeof node !== "object") return node;
     const record = node as Record<string, unknown>;
     if (record.type === "leaf" && Array.isArray(record.tabs)) {
-      const tabs = record.tabs.map((tab: { kind?: string; id?: string }) => {
-        const path = tab.kind === "paper" && typeof tab.id === "string" ? legacy.get(tab.id) : undefined;
+      const tabs = record.tabs.map((tab: { kind: string; id: string }) => {
+        const path = byKey.get(core.tabKey(tab));
         if (path === undefined) return tab;
         changed = true;
         return { ...tab, id: path };
