@@ -413,7 +413,8 @@ test("strip: a run that fails on one paper still saves the map of the ones it dr
   const broken = recordingFs(fs, (path) => path === BETA);
   const result = await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: memorySettings({}).section });
   assert.equal(result.status, "incomplete");
-  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA });
+  // The map names a paper before its drop; a still-stamped entry is harmless (findById matches the path).
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": ALPHA, "p-2": BETA });
 });
 
 test("strip: a missing or unreadable map file reads as empty", async () => {
@@ -448,4 +449,18 @@ test("strip: onNotice hears the skipped and failed counts once, and not at all o
   const broken = recordingFs(failing, (path) => path === BETA);
   await stripPaperIds({ isShared: noneShared, fs: broken.fs, root: ROOT, settings: memorySettings({}).section, onNotice });
   assert.deepEqual(heard[1], { skipped: 0, failed: 1 });
+});
+
+test("the open hook records the id map of the root it started in, even when the root moves mid-pass", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-9", "Alpha") });
+  const settings = memorySettings({}).section;
+  let current = ROOT;
+  const hook = paperIdStripOnOpen(fs, () => current, settings, async () => {
+    current = "elsewhere";
+    return false;
+  });
+
+  await hook();
+
+  assert.equal(legacyPaperIds().get("p-9"), ALPHA, "the map of the starting root is remembered");
 });

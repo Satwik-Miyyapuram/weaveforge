@@ -1,7 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
-import type { Project } from "@weaveforge/core";
+import type { Project, WorkspaceStat } from "@weaveforge/core";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { renameProject } from "@/features/projects/application/rename-project";
 import { loadTestCore } from "@/lib/test/load-test-core";
@@ -55,4 +55,25 @@ test("wire: one paper that fails to rekey does not stop the others or the folder
 
   assert.ok(await fs.stat(NEW_BETA), "the folder moved");
   assert.equal((await new FileAnnotationPinRepository(fs, () => NEW).listForPaper(NEW_BETA)).length, 1, "the other paper's pin still follows");
+});
+
+class WalkFailingFs extends MemoryWorkspaceFs {
+  failWalkOf = "";
+  override async *walk(dir: string): AsyncIterable<WorkspaceStat> {
+    if (this.failWalkOf && dir === this.failWalkOf) throw new Error("walk refused");
+    yield* super.walk(dir);
+  }
+}
+
+test("wire: a folder rename whose paper walk fails still re-tags the project's paper field definitions", async () => {
+  const fs = new WalkFailingFs();
+  const settings = new MemorySettings();
+  await fs.writeFile(OLD_PAPER, "---\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n");
+  await settings.set(["paperFields", "field-1"], { projectId: OLD, name: "Status" });
+  const files = wireFileBackend({ fs, settings, secrets: new RefusingSecretsStore() });
+  fs.failWalkOf = NEW;
+
+  await assert.rejects(files.projectRepository.rename(PROJECT, NEW), /walk refused/);
+
+  assert.equal((settings.get(["paperFields", "field-1"]) as { projectId: string }).projectId, NEW, "the definition follows the folder");
 });

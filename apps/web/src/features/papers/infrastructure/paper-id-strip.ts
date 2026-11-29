@@ -78,22 +78,19 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
   let stripped = 0;
   for (const paper of stamped) {
     try {
-      const moves = artifactMoves(paper, root);
-      const clash = await artifactClash(fs, moves);
-      if (clash) {
+      const clash = await moveKey(fs, options.settings, root, paper.id, paper.path, paper.path, report, async () => {
+        await options.settings.flush?.();
+        // The map goes before the drop: a crash between the two leaves a still-stamped paper, which the next pass retries whole.
+        await recordLegacyIds(fs, root, { [paper.id]: paper.path });
+        await dropId(fs, paper);
+      });
+      if (clash !== null) {
         skipped.push(paper.path);
         report({ level: "warn", source: "papers", message: `Paper id kept: ${clash} already exists with other content.` });
         continue;
       }
-      await copyArtifacts(fs, moves);
-      await rekeyPaperRows(fs, options.settings, root, paper.id, paper.path);
-      await options.settings.flush?.();
-      // The id goes last: a stamped paper is retried whole, and an id-less paper's rows are already at its path.
-      await dropId(fs, paper);
-      await recordLegacyIds(fs, root, { [paper.id]: paper.path });
       stripped += 1;
       moved[paper.id] = paper.path;
-      await removeOldArtifacts(fs, moves, report);
     } catch (error) {
       failed += 1;
       report({
@@ -132,7 +129,7 @@ async function finishDroppedIds(
     try {
       if (!(await fs.stat(path))) continue;
       if (removeIdLine(await fs.readText(path)) !== null) continue; // still stamped: the drop has not run
-      await rekeyPaperKey(fs, settings, root, id, path);
+      await rekeyPaperKey(fs, settings, root, id, path, path);
       done[id] = path;
     } catch (error) {
       failed += 1;
@@ -170,14 +167,27 @@ async function artifactClash(fs: IWorkspaceFs, moves: ArtifactMove[]): Promise<s
   return null;
 }
 
-/** Copies each source to its target, unless the target already has it, and reads the copy back. */
-async function copyArtifacts(fs: IWorkspaceFs, moves: ArtifactMove[]): Promise<void> {
+/**
+ * The first PDF or HTML target that a share of `from` to `to` would clash with, or null. Read only:
+ * the share checks this before it stamps, so a refused share leaves the paper and its files as they were.
+ */
+export function shareArtifactClash(fs: IWorkspaceFs, root: string, from: string, to: string): Promise<string | null> {
+  return artifactClash(fs, artifactMoves({ id: from, path: to, text: "" }, root));
+}
+
+/**
+ * Copies each source to its target, unless the target already has it, and reads the copy back.
+ * A copy that does not read back as written returns its target: a concurrent writer owns that
+ * file, so it is left as it is and the caller stops before moving anything.
+ */
+async function copyArtifacts(fs: IWorkspaceFs, moves: ArtifactMove[]): Promise<string | null> {
   for (const move of moves) {
     if (!(await fs.stat(move.from))) continue;
     const bytes = await fs.readFile(move.from);
     if (!(await fs.stat(move.to))) await fs.writeFile(move.to, bytes);
-    if (!sameBytes(bytes, await fs.readFile(move.to))) throw new Error(`${move.to}: copy does not match.`);
+    if (!sameBytes(bytes, await fs.readFile(move.to))) return move.to;
   }
+  return null;
 }
 
 /** Removes the old copies once the paper's id is gone; a failure here leaves a spare file, not a loss. */
@@ -289,16 +299,16 @@ async function rekeyExperiments(root: string, fs: IWorkspaceFs, from: string, to
   }
 }
 
-/** Sidecar records that name `id` name `path` now. */
-async function rekeyAnnotations(fs: IWorkspaceFs, id: string, path: string): Promise<void> {
+/** The annotation sidecar of the paper file at `filePath` (it never moves on a share): rows that name `from` name `to` now. */
+async function rekeyAnnotations(fs: IWorkspaceFs, from: string, to: string, filePath: string): Promise<void> {
   const core = typedCore();
-  const sidecar = core.annotationsFilePath(path);
+  const sidecar = core.annotationsFilePath(filePath);
   if (!(await fs.stat(sidecar))) return;
   const text = await fs.readText(sidecar);
   const rows = core.parseAnnotationsFile(text) as unknown as { paperId?: string }[];
-  if (!rows.some((row) => row.paperId === id)) return;
+  if (!rows.some((row) => row.paperId === from)) return;
   const next = core.renderAnnotationsFile(
-    rows.map((row) => (row.paperId === id ? { ...row, paperId: path } : row)) as never,
+    rows.map((row) => (row.paperId === from ? { ...row, paperId: to } : row)) as never,
   );
   await writeIfUnchanged(fs, sidecar, next, text);
 }
@@ -346,9 +356,21 @@ export function paperIdStripOnOpen(
   onNotice?: PaperIdStripOptions["onNotice"],
 ): () => Promise<void> {
   return async () => {
+    // The root and the pinned handles are fixed here: a folder switch during the pass cannot split it.
+    const at = rootOf(root);
+    const pinnedFs = (fs as { pin?: () => IWorkspaceFs }).pin?.() ?? fs;
+    const pinnedSettings = (settings as { pin?: () => SettingsSection }).pin?.() ?? settings;
     try {
-      await stripPaperIds({ fs, root, settings, isShared, report: logToApp, onStripped, onNotice });
-      rememberLegacyIds(await readLegacyIdMap(fs, root));
+      await stripPaperIds({
+        fs: pinnedFs,
+        root: at,
+        settings: pinnedSettings,
+        isShared,
+        report: logToApp,
+        onStripped,
+        onNotice,
+      });
+      rememberLegacyIds(await readLegacyIdMap(pinnedFs, at));
     } catch (error) {
       logToApp({
         level: "warn",
@@ -376,7 +398,7 @@ export async function rekeyMovedFolder(
   for await (const file of fs.walk(to)) {
     if (!file.path.endsWith(".paper.md")) continue;
     try {
-      await rekeyPaperKey(fs, settings, to, from + file.path.slice(to.length), file.path);
+      await rekeyPaperKey(fs, settings, to, from + file.path.slice(to.length), file.path, file.path);
     } catch (error) {
       // One paper's failure does not stop the other papers or the folder move.
       logToApp({
@@ -396,17 +418,43 @@ export async function rekeyPaperRows(
   root: string,
   from: string,
   to: string,
+  filePath: string,
 ): Promise<void> {
   await rekeyPins(fs, root, from, to);
   await rekeyCitationAlert(settings, from, to);
-  await rekeyAnnotations(fs, from, to);
+  await rekeyAnnotations(fs, from, to, filePath);
   await rekeyExperiments(root, fs, from, to);
 }
 
 /**
+ * Moves a paper's rows and PDF/HTML from key `from` to key `to`; `filePath` is the paper's file.
+ * Returns the clashing target when one already holds other bytes: then nothing moves. `afterRows`
+ * runs once the rows have moved, before the old artifacts are removed.
+ */
+async function moveKey(
+  fs: IWorkspaceFs,
+  settings: SettingsSection,
+  root: string,
+  from: string,
+  to: string,
+  filePath: string,
+  report: (entry: AppLogInput) => void,
+  afterRows?: () => Promise<void>,
+): Promise<string | null> {
+  const moves = artifactMoves({ id: from, path: to, text: "" }, root);
+  const clash = (await artifactClash(fs, moves)) ?? (await copyArtifacts(fs, moves));
+  if (clash !== null) return clash;
+  await rekeyPaperRows(fs, settings, root, from, to, filePath);
+  await afterRows?.();
+  await removeOldArtifacts(fs, moves, report);
+  return null;
+}
+
+/**
  * A paper's key changed from `from` to `to` inside `root`: its rows and PDF/HTML follow it. Used for
- * a folder move (path to path) and for a share stamp (path to uuid). A PDF or HTML clash at the new
- * key keeps the artifacts where they are.
+ * a folder move (path to path) and for a share stamp (path to uuid). `filePath` is the paper's file: it
+ * defaults to `to`, the path after a move; a share passes its path. When the new key's PDF or HTML
+ * already holds other bytes, the whole rekey is skipped and logged, so no row moves ahead of its file.
  */
 export async function rekeyPaperKey(
   fs: IWorkspaceFs,
@@ -414,10 +462,13 @@ export async function rekeyPaperKey(
   root: string,
   from: string,
   to: string,
+  filePath = to,
 ): Promise<void> {
-  await rekeyPaperRows(fs, settings, root, from, to);
-  const moves = artifactMoves({ id: from, path: to, text: "" }, root);
-  if ((await artifactClash(fs, moves)) !== null) return;
-  await copyArtifacts(fs, moves);
-  await removeOldArtifacts(fs, moves, (entry) => logToApp(entry));
+  const clash = await moveKey(fs, settings, root, from, to, filePath, (entry) => logToApp(entry));
+  if (clash === null) return;
+  logToApp({
+    level: "warn",
+    source: "papers",
+    message: `Paper keys not moved: ${filePath} (${clash} already exists with other content).`,
+  });
 }

@@ -42,6 +42,8 @@ export interface FilePaperRepositoryOptions {
   onOpen?: () => Promise<void>;
   /** Runs after a share stamp is written: the paper's rows move from the path key to the stamped id. */
   rekeyKey?: (from: string, to: string) => Promise<void>;
+  /** Names the target a share would clash with (other bytes already there), or null. Runs before the stamp is written. */
+  checkShare?: (from: string, to: string) => Promise<string | null>;
 }
 
 /** How often a write re-reads and tries again when the file changed under it. */
@@ -79,9 +81,11 @@ export class FilePaperRepository implements IPaperRepository {
     this.writeIds = options.writeIds ?? false;
     this.onOpen = options.onOpen;
     this.rekeyKey = options.rekeyKey;
+    this.checkShare = options.checkShare;
   }
 
   private readonly rekeyKey: ((from: string, to: string) => Promise<void>) | undefined;
+  private readonly checkShare: ((from: string, to: string) => Promise<string | null>) | undefined;
 
   private readonly onOpen: (() => Promise<void>) | undefined;
   /** Each project folder's open, by folder: a folder switch runs its own pass. */
@@ -158,8 +162,14 @@ export class FilePaperRepository implements IPaperRepository {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const read = await this.findById(ref);
       if (!read) return ref;
-      if (isStamped(read)) return read.paper.id;
+      if (isStamped(read)) {
+        // A retry after a failed rekey lands here: the rekey is idempotent, so it runs again.
+        await this.rekeyKey?.(read.path, read.paper.id);
+        return read.paper.id;
+      }
       const id = crypto.randomUUID();
+      const clash = await this.checkShare?.(read.path, id);
+      if (clash) throw new ConflictError(`Can't share: a PDF already exists at ${clash}`);
       const text = withIdLine(read.text, id);
       if (!text) throw new ConflictError(`Paper ${ref} has no frontmatter; not shared.`);
       if (await this.writeIf(read.path, text, read.text)) {

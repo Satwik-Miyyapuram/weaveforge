@@ -5,7 +5,7 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 
 import { MemorySettings } from "@/backend/providers/files/test/memory-settings";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
-import { recordLegacyIds } from "@/features/papers/infrastructure/paper-id-map";
+import { readLegacyIdMap, recordLegacyIds } from "@/features/papers/infrastructure/paper-id-map";
 import { rekeyPaperKey, stripPaperIds } from "@/features/papers/infrastructure/paper-id-strip";
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
@@ -50,4 +50,61 @@ test("moving a paper merges pins that share a key by keeping the newer row", asy
   const rows = await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper(NEW);
   assert.equal(rows.length, 1, "one pin for the key");
   assert.equal(rows[0]?.reportSectionId, "newer", "the newer row is kept");
+});
+
+class DropFailingFs extends MemoryWorkspaceFs {
+  failDrop = true;
+  override async writeTextIf(path: string, text: string, expected: string | null): Promise<boolean> {
+    if (this.failDrop && path === PATH && !/^weaveforge-id:/m.test(text)) throw new Error("drop interrupted");
+    return super.writeTextIf(path, text, expected);
+  }
+}
+
+test("a crash between the map write and the id drop leaves the paper stamped, and the next pass finishes it", async () => {
+  const core = readyCore();
+  const fs = new DropFailingFs();
+  const settings = new MemorySettings();
+  await fs.writeFile(PATH, '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n');
+  await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
+
+  const first = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  assert.equal(first.status, "incomplete");
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), { "p-1": PATH }, "the map names the paper before its drop");
+  assert.match(await fs.readText(PATH), /weaveforge-id: "p-1"/, "the id line is still there");
+
+  fs.failDrop = false;
+  const second = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  assert.equal(second.status, "done");
+  assert.doesNotMatch(await fs.readText(PATH), /weaveforge-id:/, "the id line is dropped");
+  assert.deepEqual(await fs.readFile(core.paperPdfPath(PATH, ROOT)), PDF_BYTES, "the PDF moves to the path");
+});
+
+class ReadbackFs extends MemoryWorkspaceFs {
+  raceOn = "";
+  private raced = false;
+  override async writeFile(path: string, data: Uint8Array | string): Promise<void> {
+    await super.writeFile(path, data);
+    if (path === this.raceOn) this.raced = true;
+  }
+  override async readFile(path: string): Promise<Uint8Array> {
+    if (this.raced && path === this.raceOn) return new Uint8Array([0]); // another writer replaced the copy
+    return super.readFile(path);
+  }
+}
+
+test("a PDF copy that reads back other bytes keeps the paper's id and its old PDF", async () => {
+  const core = readyCore();
+  const fs = new ReadbackFs();
+  fs.raceOn = core.paperPdfPath(PATH, ROOT);
+  const settings = new MemorySettings();
+  await fs.writeFile(PATH, '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n');
+  await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
+
+  const result = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  assert.deepEqual(result.skipped, [PATH], "the paper is skipped");
+  assert.match(await fs.readText(PATH), /weaveforge-id: "p-1"/, "the id stays");
+  assert.deepEqual(await fs.readFile(core.paperPdfPath("p-1", ROOT)), PDF_BYTES, "the old PDF is kept");
 });

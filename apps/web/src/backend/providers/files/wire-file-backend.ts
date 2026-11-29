@@ -1,6 +1,6 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
-import { paperIdStripOnOpen, rekeyMovedFolder, rekeyPaperKey } from "@/features/papers/infrastructure/paper-id-strip";
+import { paperIdStripOnOpen, rekeyMovedFolder, rekeyPaperKey, shareArtifactClash } from "@/features/papers/infrastructure/paper-id-strip";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 import { FileMilestoneRepository } from "@/features/plan/infrastructure/file-milestone-repo";
@@ -95,8 +95,10 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const stripHook = parts.paperIdStrip
     ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice) }
     : {};
-  const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to);
-  const papers = new FilePaperRepository(fs, root, { ...stripHook, rekeyKey });
+  // A share moves the paper's key from its path (also its file path) to its new id.
+  const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to, from);
+  const checkShare = (from: string, to: string) => shareArtifactClash(fs, rootOf(root), from, to);
+  const papers = new FilePaperRepository(fs, root, { ...stripHook, rekeyKey, checkShare });
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
   return {
     paperRepository: papers,
@@ -108,8 +110,12 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     paperFieldRepository: paperFields,
     paperRelationRepository: new FilePaperRelationRepository(papers, fs, root),
     projectRepository: new FileProjectRepository(fs, async (from, to) => {
-      await rekeyMovedFolder(fs, settings, from, to);
-      await paperFields.moveProjectFolder(from, to);
+      try {
+        await rekeyMovedFolder(fs, settings, from, to);
+      } finally {
+        // The folder has already moved, so its field definitions follow it even when the paper walk fails.
+        await paperFields.moveProjectFolder(from, to);
+      }
     }),
     experimentRepository: new FileExperimentRepository(fs, root),
     metricRepository: new FileMetricRepository(fs, root),

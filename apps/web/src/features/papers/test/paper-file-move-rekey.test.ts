@@ -71,3 +71,18 @@ test("moving one id-less paper keeps its PDF at the old path when the new path a
   assert.deepEqual(await fs.readFile(core.paperPdfPath(OLD, ROOT)), PDF_BYTES, "the old PDF is not dropped on a clash");
   assert.deepEqual(await fs.readFile(core.paperPdfPath(NEW, ROOT)), new Uint8Array([9, 9, 9]), "the clashing file is not overwritten");
 });
+
+test("a PDF clash at the new key skips the whole rekey: the pins stay under the old key", async () => {
+  const core = readyCore();
+  const fs = new MemoryWorkspaceFs();
+  const settings = new MemorySettings();
+  await fs.writeFile(NEW, unstamped("Alpha"));
+  await fs.writeFile(core.paperPdfPath(OLD, ROOT), PDF_BYTES);
+  await fs.writeFile(core.paperPdfPath(NEW, ROOT), new Uint8Array([9, 9, 9]));
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: OLD, annotationKey: "k1", reportSectionId: "s1" });
+
+  await rekeyPaperKey(fs, settings, ROOT, OLD, NEW);
+
+  assert.equal((await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper(OLD)).length, 1, "the pin stays under the old key");
+  assert.equal((await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper(NEW)).length, 0, "no pin moves on a clash");
+});
