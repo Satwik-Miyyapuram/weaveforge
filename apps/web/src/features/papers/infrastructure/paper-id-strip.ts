@@ -62,13 +62,24 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
 
   const { stamped, skipped } = await scanStamped(fs, root, options.keepIds ?? new Set());
   let failed = 0;
+  let stripped = 0;
   for (const paper of stamped) {
     try {
+      const moves = artifactMoves(paper, root);
+      const clash = await artifactClash(fs, moves);
+      if (clash) {
+        skipped.push(paper.path);
+        report({ level: "warn", source: "papers", message: `Paper id kept: ${clash} already exists with other content.` });
+        continue;
+      }
       await rekeyPins(fs, root, paper.id, paper.path);
       await rekeyCitationAlert(options.settings, paper.id, paper.path);
       await rekeyAnnotations(fs, paper.id, paper.path);
+      await copyArtifacts(fs, moves);
       await options.settings.flush?.();
       await dropId(fs, paper);
+      stripped += 1;
+      await removeOldArtifacts(fs, moves, report);
     } catch (error) {
       failed += 1;
       report({
@@ -83,10 +94,69 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
   for (const path of skipped) {
     report({ level: "info", source: "papers", message: `Paper id strip skipped ${path}.` });
   }
-  if (failed > 0) return { status: "incomplete", stripped: stamped.length - failed, skipped };
+  if (failed > 0) return { status: "incomplete", stripped, skipped };
 
-  await writeMarker(fs, options.root, stamped.length);
-  return { status: "done", stripped: stamped.length, skipped };
+  await writeMarker(fs, options.root, stripped);
+  return { status: "done", stripped, skipped };
+}
+
+interface ArtifactMove {
+  from: string;
+  to: string;
+}
+
+/** The PDF and HTML cache files keyed by the stamped id, and where the path keys them. */
+function artifactMoves(paper: StampedPaper, root: string): ArtifactMove[] {
+  const core = typedCore();
+  return [
+    { from: core.paperPdfPath(paper.id, root), to: core.paperPdfPath(paper.path, root) },
+    { from: core.paperHtmlPath(paper.id, root), to: core.paperHtmlPath(paper.path, root) },
+  ];
+}
+
+/** The first target that already holds other bytes than its source; such a paper keeps its id. */
+async function artifactClash(fs: IWorkspaceFs, moves: ArtifactMove[]): Promise<string | null> {
+  for (const move of moves) {
+    if (!(await fs.stat(move.from)) || !(await fs.stat(move.to))) continue;
+    if (!sameBytes(await fs.readFile(move.from), await fs.readFile(move.to))) return move.to;
+  }
+  return null;
+}
+
+/** Copies each source to its target, unless the target already has it, and reads the copy back. */
+async function copyArtifacts(fs: IWorkspaceFs, moves: ArtifactMove[]): Promise<void> {
+  for (const move of moves) {
+    if (!(await fs.stat(move.from))) continue;
+    const bytes = await fs.readFile(move.from);
+    if (!(await fs.stat(move.to))) await fs.writeFile(move.to, bytes);
+    if (!sameBytes(bytes, await fs.readFile(move.to))) throw new Error(`${move.to}: copy does not match.`);
+  }
+}
+
+/** Removes the old copies once the paper's id is gone; a failure here leaves a spare file, not a loss. */
+async function removeOldArtifacts(
+  fs: IWorkspaceFs,
+  moves: ArtifactMove[],
+  report: (entry: AppLogInput) => void,
+): Promise<void> {
+  for (const move of moves) {
+    try {
+      if (await fs.stat(move.from)) await fs.remove(move.from);
+    } catch (error) {
+      report({
+        level: "warn",
+        source: "papers",
+        message: `Old paper file kept: ${move.from}`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** The stamped papers the pass may change, and the files it leaves alone. */

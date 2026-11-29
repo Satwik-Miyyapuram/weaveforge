@@ -302,3 +302,53 @@ test("strip: settings are flushed before a paper's id is dropped", async () => {
   await stripPaperIds({ fs: probed.fs, root: ROOT, settings: buffered });
   assert.deepEqual(durableAtDrop, { [ALPHA]: { seen: true } });
 });
+
+const OLD_PDF = `${ROOT}/papers/pdf/p-1.pdf`;
+const NEW_PDF = `${ROOT}/papers/alpha.pdf`;
+const OLD_HTML = `${ROOT}/papers/html/p-1.html`;
+const NEW_HTML = `${ROOT}/papers/alpha.html`;
+const PDF_BYTES = new Uint8Array([37, 80, 68, 70, 0, 1, 2, 255]);
+
+test("strip: the PDF moves beside the paper at its path, and the old copy goes after the drop", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_PDF]: "" });
+  await fs.writeFile(OLD_PDF, PDF_BYTES);
+  const settings = memorySettings({});
+  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.equal(result.status, "done");
+  assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
+  assert.equal(await fs.stat(OLD_PDF), null, "old PDF removed once the paper is id-less");
+});
+
+test("strip: a PDF already at the path with other bytes is never overwritten, and the paper keeps its id", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_PDF]: "", [NEW_PDF]: "" });
+  await fs.writeFile(OLD_PDF, PDF_BYTES);
+  await fs.writeFile(NEW_PDF, new Uint8Array([9, 9, 9]));
+  const settings = memorySettings({});
+  const result = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.deepEqual(await fs.readFile(NEW_PDF), new Uint8Array([9, 9, 9]), "other file untouched");
+  assert.deepEqual(await fs.readFile(OLD_PDF), PDF_BYTES, "old PDF kept");
+  assert.match(await fs.readText(ALPHA), /weaveforge-id: p-1/, "paper keeps its id so its PDF stays reachable");
+  assert.ok(result.skipped.includes(ALPHA));
+});
+
+test("strip: a PDF copied before a crash is not lost; the rerun finishes the move", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_PDF]: "" });
+  await fs.writeFile(OLD_PDF, PDF_BYTES);
+  const settings = memorySettings({});
+  const broken = recordingFs(fs, (path) => path === ALPHA);
+  await stripPaperIds({ fs: broken.fs, root: ROOT, settings: settings.section });
+  assert.deepEqual(await fs.readFile(OLD_PDF), PDF_BYTES, "old PDF kept while the id is still stamped");
+  assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
+  const rerun = await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.equal(rerun.status, "done");
+  assert.equal(await fs.stat(OLD_PDF), null);
+  assert.deepEqual(await fs.readFile(NEW_PDF), PDF_BYTES);
+});
+
+test("strip: the HTML cache moves beside the paper at its path, with the same collision rule", async () => {
+  const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha"), [OLD_HTML]: "<p>old</p>" });
+  const settings = memorySettings({});
+  await stripPaperIds({ fs, root: ROOT, settings: settings.section });
+  assert.equal(await fs.readText(NEW_HTML), "<p>old</p>");
+  assert.equal(await fs.stat(OLD_HTML), null);
+});
