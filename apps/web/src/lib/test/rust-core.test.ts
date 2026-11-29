@@ -97,6 +97,41 @@ for (const hit of [false, true]) {
   });
 }
 
+// Under webpack, new URL(asset, import.meta.url) is its RelativeURL, whose href is
+// the bare path: compared raw against the stored absolute url, every load deleted
+// the entry it had just matched.
+const relativeScript = `
+const { readFileSync } = await import("node:fs");
+const bytes = readFileSync("../../packages/wf-wasm/pkg/wf_wasm_bg.wasm");
+globalThis.location = { href: "https://app.localhost/workspace/" };
+const store = new Map([["https://app.localhost/_next/static/media/core.wasm", new Response(bytes)]]);
+const cache = {
+  match: async (u) => store.get(new URL(String(u), location.href).href)?.clone(),
+  put: async (u, r) => { store.set(new URL(String(u), location.href).href, r); },
+  keys: async () => [...store.keys()].map((u) => new Request(u)),
+  delete: async (r) => store.delete(r.url),
+};
+globalThis.caches = { open: async () => cache };
+let fetched = 0;
+globalThis.fetch = async () => { fetched++; return new Response(bytes); };
+const { fetchWasm } = await import("./src/lib/rust-core.ts");
+const path = "/_next/static/media/core.wasm";
+await fetchWasm({ href: path, toString: () => path });
+await new Promise((r) => setTimeout(r, 50));
+console.log(JSON.stringify({ fetched, kept: [...store.keys()] }));
+`;
+
+test("a webpack-relative .wasm url hits the cache and keeps its entry", () => {
+  const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", relativeScript], {
+    cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out.trim().split("\n").at(-1) ?? ""), {
+    fetched: 0,
+    kept: ["https://app.localhost/_next/static/media/core.wasm"],
+  });
+});
+
 const failScript = `
 globalThis.fetch = async () => new Response("nope", { status: 404, statusText: "Not Found" });
 const { loadCore } = await import("./src/lib/rust-core.ts");

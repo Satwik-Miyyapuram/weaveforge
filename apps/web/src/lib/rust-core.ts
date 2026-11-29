@@ -34,14 +34,16 @@ let ready: RustCore | null = null;
  * main thread (v8.wasm.compileConsumeDone) and froze about one cold load in
  * eight for 2-5 s (0.9.8); `instantiate` on the bytes compiles lazily instead.
  */
-async function fetchWasm(url: URL): Promise<ArrayBuffer> {
+export async function fetchWasm(url: Pick<URL, "href">): Promise<ArrayBuffer> {
+  // Under webpack the url is its RelativeURL, whose href is the bare path; cache keys are absolute.
+  const href = new URL(url.href, globalThis.location?.href).href;
   const cache = await openWasmCache();
-  const hit = await cache?.match(url.href).catch(() => undefined);
-  if (cache) void dropOthers(cache, url.href);
+  const hit = await cache?.match(href).catch(() => undefined);
+  if (cache) void dropOthers(cache, href);
   if (hit) return hit.arrayBuffer();
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`failed to fetch Wasm: ${res.status} ${res.statusText} fetching '${res.url || url.href}'`);
-  if (cache) await cache.put(url.href, res.clone()).catch(() => undefined);
+  const res = await fetch(href);
+  if (!res.ok) throw new Error(`failed to fetch Wasm: ${res.status} ${res.statusText} fetching '${res.url || href}'`);
+  if (cache) await cache.put(href, res.clone()).catch(() => undefined);
   return res.arrayBuffer();
 }
 
