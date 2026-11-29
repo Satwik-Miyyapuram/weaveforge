@@ -17,6 +17,7 @@ import {
   markSaved,
   reconcileWithBody,
   savedDigests,
+  takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document.js";
 import { BodySaver, flushBodyOnClose, publishPeers, type SaveBody } from "../application/parts.js";
@@ -314,6 +315,19 @@ export function CollaborativeMarkdownEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount when resource or author changes
   }, [resourceType, resourceId, authorId, session, extraExtensions, readOnly, saver, rejoin]);
+
+  // The mount body is the seed's; a later one is the file changed outside the
+  // app. It replaces the text only when this editor has nothing unsaved; typing
+  // still waiting is saved and merged by the store instead. Declared after the
+  // editor effect, so a resource switch has already restarted the saver.
+  const seenBody = useRef(initialBody);
+  useEffect(() => {
+    if (seenBody.current === initialBody) return;
+    seenBody.current = initialBody;
+    const doc = docRef.current;
+    if (!doc || !saver.canTakeStored()) return;
+    if (takeStoredBody(doc, initialBody, (text) => readyCore().digestText(text))) saver.seeded(initialBody);
+  }, [initialBody, saver]);
 
   return (
     <div className={className}>

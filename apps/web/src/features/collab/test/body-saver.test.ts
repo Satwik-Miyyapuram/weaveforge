@@ -320,3 +320,18 @@ test("typing still on its debounce is written when the app goes to the backgroun
   assert.deepEqual(saved, ["typed before switching apps"], "a stopped editor stops listening");
   await saver.flush();
 });
+test("a stored body may replace the text only once seeded and with nothing unsaved", async () => {
+  const { saver, holdSaves, release } = harness();
+  assert.equal(saver.canTakeStored(), true);
+  saver.begin();
+  assert.equal(saver.canTakeStored(), false, "not seeded");
+  saver.seeded("stored");
+  saver.schedule("typed");
+  assert.equal(saver.canTakeStored(), false, "typing waits on the debounce");
+  holdSaves();
+  const landed = saver.flush();
+  assert.equal(saver.canTakeStored(), false, "a save is in flight");
+  release();
+  await landed;
+  assert.equal(saver.canTakeStored(), true);
+});

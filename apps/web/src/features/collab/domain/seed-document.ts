@@ -121,6 +121,19 @@ function clientIdFor(doc: Y.Doc, body: string): number {
 }
 
 /**
+ * Show a body stored outside this editor (the file was changed outside the
+ * app). It goes in as a rebuild, not a local edit, so it is not saved back, and
+ * is marked saved so the next save does not take it for someone else's edit.
+ * Returns whether the text changed.
+ */
+export function takeStoredBody(doc: Y.Doc, stored: string, digest: (text: string) => string): boolean {
+  if (doc.getText("body").toString() === stored) return false;
+  rebuildTo(doc, stored);
+  markSaved(doc, digest(stored));
+  return true;
+}
+
+/**
  * Make `doc`'s text equal `body`, replacing only the span between the common
  * prefix and suffix.
  *
