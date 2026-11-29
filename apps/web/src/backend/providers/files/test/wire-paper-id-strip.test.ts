@@ -58,3 +58,16 @@ test("wire: when share state cannot be read the paper keeps its id and reads sti
   assert.match(await fs.readText(ALPHA), /weaveforge-id: p-1/);
   assert.equal(await fs.stat(markerPath(ROOT)), null);
 });
+
+test("wire: onStripped hears the old id to path map", async () => {
+  const fs = await workspace();
+  const heard: Record<string, string>[] = [];
+  const files = wireFileBackend({
+    fs,
+    settings: new MemorySettings(),
+    secrets: new RefusingSecretsStore(),
+    paperIdStrip: { isShared: async () => false, onStripped: (moved) => void heard.push(moved) },
+  });
+  await files.paperRepository.list();
+  assert.deepEqual(heard, [{ "p-1": ALPHA }]);
+});
