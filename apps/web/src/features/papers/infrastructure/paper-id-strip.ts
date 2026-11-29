@@ -323,13 +323,27 @@ export async function rekeyMovedFolder(
 ): Promise<void> {
   for await (const file of fs.walk(to)) {
     if (!file.path.endsWith(".paper.md")) continue;
-    const oldKey = from + file.path.slice(to.length);
-    await rekeyPins(fs, to, oldKey, file.path);
-    await rekeyCitationAlert(settings, oldKey, file.path);
-    await rekeyAnnotations(fs, oldKey, file.path);
-    const moves = artifactMoves({ id: oldKey, path: file.path, text: "" }, to);
-    if ((await artifactClash(fs, moves)) !== null) continue;
-    await copyArtifacts(fs, moves);
-    await removeOldArtifacts(fs, moves, (entry) => logToApp(entry));
+    await rekeyMovedPaper(fs, settings, from + file.path.slice(to.length), file.path, to);
   }
+}
+
+/**
+ * One id-less paper moved from `oldKey` to `newPath` inside `root`: its pins, citation alert,
+ * annotation rows and PDF/HTML follow it. A PDF or HTML clash at the new path keeps the paper's
+ * artifacts where they are. A stamped paper is keyed by its uuid, so nothing matches `oldKey`.
+ */
+export async function rekeyMovedPaper(
+  fs: IWorkspaceFs,
+  settings: SettingsSection,
+  oldKey: string,
+  newPath: string,
+  root: string,
+): Promise<void> {
+  await rekeyPins(fs, root, oldKey, newPath);
+  await rekeyCitationAlert(settings, oldKey, newPath);
+  await rekeyAnnotations(fs, oldKey, newPath);
+  const moves = artifactMoves({ id: oldKey, path: newPath, text: "" }, root);
+  if ((await artifactClash(fs, moves)) !== null) return;
+  await copyArtifacts(fs, moves);
+  await removeOldArtifacts(fs, moves, (entry) => logToApp(entry));
 }
