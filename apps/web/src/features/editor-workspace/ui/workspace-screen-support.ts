@@ -1,4 +1,12 @@
+import { legacyPaperIds } from "@/features/papers";
+import type { PaneLayout } from "@weaveforge/wasm";
 import type { Document, WorkspaceData } from "../application/parts";
+import { remapPaperTabs } from "../application/parts";
+
+/** Restored tabs that name a paper by its old id now name its path. */
+export function remapToLegacyPaperIds(saved: PaneLayout): PaneLayout {
+  return remapPaperTabs(saved, legacyPaperIds());
+}
 
 /** `byKey` without the entries of documents no longer open; `byKey` itself when nothing closed. */
 export function keepOpen<T>(byKey: Record<string, T>, open: ReadonlySet<string>): Record<string, T> {
