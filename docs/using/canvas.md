@@ -156,7 +156,7 @@ Each canvas is a `.canvas` file in `notes/`, named after its title, with no
 frontmatter. The file is the canvas: its name is the title and its text is the
 page. You can edit it in Obsidian and the change comes in live. Renaming the
 file renames the canvas. If both sides changed it, see
-[a note or canvas edited in two places](sync.md#a-note-or-canvas-edited-in-two-places).
+[When two places save at once](notes.md#when-two-places-save-at-once).
 
 ## Obsidian compatibility
 
