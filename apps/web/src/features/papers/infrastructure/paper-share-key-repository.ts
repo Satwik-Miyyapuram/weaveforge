@@ -37,3 +37,9 @@ export class PaperShareKeyRepository implements IShareRepository {
     return this.inner.listSharedWithMe(resourceType);
   }
 }
+
+/** The paper repository as share keys, when it is the desktop file repository; null on the PostgREST build. */
+export function asPaperShareKeys(repository: unknown): PaperShareKeys | null {
+  const keys = repository as Partial<PaperShareKeys> | null;
+  return keys && typeof keys.shareKey === "function" && typeof keys.shareKeyOf === "function" ? (keys as PaperShareKeys) : null;
+}

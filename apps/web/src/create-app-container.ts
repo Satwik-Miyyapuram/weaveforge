@@ -42,6 +42,7 @@ import {
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
+import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { DeletePaperUseCase, ImportLocalZoteroUseCase, LoadPapersScreenUseCase } from "@/features/papers/application/parts-1";
 // Adding a paper also asks for its PDF, so a paper imported after the folder
 // was adopted reaches `papers/pdf/` without a restart (explorer plan §8).
@@ -722,6 +723,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       redeemShareLink: redeemShareLink ?? null,
       manageShareLinks: manageShareLinks ?? null,
       revokeShareLink: revokeShareLink ?? null,
+      paperKeys: asPaperShareKeys(paperRepository),
       session: backend.session,
       sharedReader: backend.sharedReader,
       members: backend.memberRepository,

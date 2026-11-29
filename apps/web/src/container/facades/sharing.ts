@@ -17,6 +17,7 @@ import type {
   ShareableType,
 } from "@weaveforge/core";
 import type { ISharedReader } from "@/features/sharing/domain/shared-reader";
+import type { PaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import type { LoadSharedWithMeScreenUseCase, LoadSharedWithMeScreenData } from "@/features/sharing/application/parts";
 
 /** A share-link use case, or the one error every caller gets without it. */
@@ -43,6 +44,8 @@ export class SharingFacade {
       papers: IPaperRepository;
       experiments: IExperimentRepository;
       loadSharedWithMe: LoadSharedWithMeScreenUseCase;
+      /** Desktop only: an id-less paper is keyed by its stamped uuid, as its grants are. */
+      paperKeys?: PaperShareKeys | null;
     },
   ) {}
 
@@ -57,16 +60,24 @@ export class SharingFacade {
   }) {
     const createShareLink = requireLinks(this.deps.createShareLink);
     const ownerId = await this.deps.session.requireUserId();
-    return createShareLink.execute({ ownerId, ...input });
+    const resourceId = await this.keyOf(input.resourceType, input.resourceId, "shareKey");
+    return createShareLink.execute({ ownerId, ...input, resourceId });
   }
 
   async redeemShareLink(urlToken: string) {
     return requireLinks(this.deps.redeemShareLink).execute(urlToken);
   }
 
-  listShareLinks(resourceType: ShareableType, resourceId: string) {
-    if (!this.deps.manageShareLinks) return Promise.resolve([]);
-    return this.deps.manageShareLinks.listForResource(resourceType, resourceId);
+  async listShareLinks(resourceType: ShareableType, resourceId: string) {
+    if (!this.deps.manageShareLinks) return [];
+    const key = await this.keyOf(resourceType, resourceId, "shareKeyOf");
+    return this.deps.manageShareLinks.listForResource(resourceType, key);
+  }
+
+  /** A paper's key (stamping it first when `how` is "shareKey"); other resources pass through. */
+  private async keyOf(resourceType: ShareableType, resourceId: string, how: keyof PaperShareKeys): Promise<string> {
+    if (resourceType !== "paper" || !resourceId || !this.deps.paperKeys) return resourceId;
+    return this.deps.paperKeys[how](resourceId);
   }
 
   async revokeShareLink(input: { id: string }) {
