@@ -52,6 +52,8 @@ export function CanvasPenControls({ colour, onColour, width, onWidth }: CanvasPe
 }
 
 export interface CanvasMoreActions {
+  onAddText: () => void;
+  onAddGroup: () => void;
   onAddFile: () => void;
   onAddLink: () => void;
   onImport: () => void;
@@ -64,6 +66,8 @@ export function canvasMoreSections(actions: CanvasMoreActions): InkMenuSection[]
     {
       label: "Add",
       items: [
+        { label: "Text card", onSelect: actions.onAddText },
+        { label: "Group", onSelect: actions.onAddGroup },
         { label: "Note or file…", onSelect: actions.onAddFile },
         { label: "Link…", onSelect: actions.onAddLink },
       ],

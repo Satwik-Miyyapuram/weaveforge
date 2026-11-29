@@ -99,21 +99,23 @@ test("the canvas draws four pen widths and presses only the current one", () => 
 test("canvasMoreSections lists add and Excalidraw items in order, each calling its own action once", () => {
   const calls: string[] = [];
   const sections = canvasMoreSections({
+    onAddText: () => calls.push("text"),
+    onAddGroup: () => calls.push("group"),
     onAddFile: () => calls.push("file"),
     onAddLink: () => calls.push("link"),
     onImport: () => calls.push("import"),
     onExport: () => calls.push("export"),
   });
   const items = sections.flatMap((s) => s.items);
-  assert.deepEqual(items.map((i) => i.label), ["Note or file…", "Link…", "Import…", "Export"]);
+  assert.deepEqual(items.map((i) => i.label), ["Text card", "Group", "Note or file…", "Link…", "Import…", "Export"]);
   for (const item of items) item.onSelect();
-  assert.deepEqual(calls, ["file", "link", "import", "export"]);
+  assert.deepEqual(calls, ["text", "group", "file", "link", "import", "export"]);
 });
 
 test("the More menu draws the canvas's sections as real buttons", () => {
-  const sections = canvasMoreSections({ onAddFile: noop, onAddLink: noop, onImport: noop, onExport: noop });
+  const sections = canvasMoreSections({ onAddText: noop, onAddGroup: noop, onAddFile: noop, onAddLink: noop, onImport: noop, onExport: noop });
   const tree = render(createElement(MenuSections, { sections, choose: (run: () => void) => run }));
-  for (const label of ["Note or file…", "Link…", "Import…", "Export"]) {
+  for (const label of ["Text card", "Group", "Note or file…", "Link…", "Import…", "Export"]) {
     const buttons = tree.root.findAll((n) => n.type === "button" && n.props.children === label);
     assert.equal(buttons.length, 1, label);
   }
@@ -127,4 +129,11 @@ test("canvas-editor's bar uses the shared pen controls and More menu, not its ow
   assert.doesNotMatch(editor, /aria-label="Pen width"/);
   assert.doesNotMatch(editor, />\s*Import Excalidraw\s*</);
   assert.doesNotMatch(editor, />\s*Export Excalidraw\s*</);
+});
+
+test("canvas-editor's bar goes in the Editor's top toolbar like the ink bar, with no boxed Text or Group buttons", () => {
+  const editor = src("../ui/canvas-editor.tsx");
+  assert.match(editor, /<ToolbarSlot>\s*<div className="canvas-editor__bar"/);
+  assert.doesNotMatch(editor, />\s*Text\s*<\/Button>/);
+  assert.doesNotMatch(editor, />\s*Group\s*<\/Button>/);
 });
