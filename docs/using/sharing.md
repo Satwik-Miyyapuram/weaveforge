@@ -92,9 +92,10 @@ unavailable. Your edits are still saved to the file.
 If the relay starts the shared note over (for example after a restore), the
 editor reconnects on its own and keeps the text you had.
 
-When you remove the last person from a shared note, the share stops: the
-relay copy is deleted and the `weaveforge-share` key leaves the note's
-properties, so the note stays in your folder only.
+When you remove the last person from a shared note, nobody else can open it.
+The relay keeps its copy and the note keeps its `weaveforge-share` key, so
+edits they made that you have not opened yet are not lost: they come into
+your file the next time you open the note.
 
 Not yet in 0.9.8: notes others shared with you do not show on `/shared`.
 

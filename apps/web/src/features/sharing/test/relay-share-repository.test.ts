@@ -94,12 +94,12 @@ test("a note's grants are listed from the relay; an unshared note lists none wit
   assert.equal(listed[0]!.access, "view");
   await repo.revoke(listed[0]!.id);
   assert.equal(listed[0]!.id, "relay:g1:n1");
-  assert.equal(calls.at(-3), "revoke g1");
+  assert.equal(calls.at(-1), "revoke g1");
 });
 
-// Removing the last person stops the share: the relay copy goes and the note
-// loses its key, so it opens from the file only and never leaves the folder.
-test("revoking the last grant unshares the note; an earlier one only removes that person", async () => {
+// Revoking the last grant keeps the relay copy and the key, so guest edits the
+// owner has not opened yet survive. The owner pulls them on next open.
+test("revoking the last grant keeps the relay copy and the key, so unopened guest edits survive", async () => {
   const { repo, calls, keys } = fakes();
   await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "n1" });
   await repo.grant({ recipientId: "u-3", resourceType: "vault_page", resourceId: "n1" });
@@ -107,10 +107,9 @@ test("revoking the last grant unshares the note; an earlier one only removes tha
   calls.length = 0;
   await repo.revoke(a!.id);
   assert.deepEqual(calls, ["revoke g1"]);
-  assert.equal(keys.get("n1"), "key-n1");
   await repo.revoke(b!.id);
-  assert.deepEqual(calls, ["revoke g1", "revoke g2", "unshare key-n1", "clear n1"]);
-  assert.equal(keys.has("n1"), false);
+  assert.deepEqual(calls, ["revoke g1", "revoke g2"]);
+  assert.equal(keys.get("n1"), "key-n1");
 });
 
 test("a note id with colons still round-trips through the share id", async () => {
@@ -118,7 +117,7 @@ test("a note id with colons still round-trips through the share id", async () =>
   await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "a:b" });
   const [s] = await repo.listForResource("vault_page", "a:b");
   await repo.revoke(s!.id);
-  assert.deepEqual(calls.slice(-3), ["revoke g1", "unshare key-a:b", "clear a:b"]);
+  assert.deepEqual(calls.slice(-1), ["revoke g1"]);
 });
 
 test("other types and the blanket note grant stay on the org-server repository", async () => {
