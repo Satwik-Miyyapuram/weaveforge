@@ -225,17 +225,26 @@ pub(crate) fn pick(entries: &[Entry], needle: &Value, what: &str) -> Result<Entr
     }
 }
 
-/// The entry's `weaveforge-id`.
+/// The entry's `weaveforge-id`; a note or milestone with none is known by its path (0.9.8).
 ///
 /// # Errors
-/// The file has no id yet.
+/// Any other file has no id yet.
 pub(crate) fn id_of(entry: &Entry) -> Result<String, String> {
-    entry.id.clone().filter(|id| !id.is_empty()).ok_or_else(|| {
-        format!(
-            "{} has no weaveforge-id yet; open the folder in WeaveForge once so it gets one.",
-            entry.path
-        )
-    })
+    if let Some(id) = entry.id.clone().filter(|id| !id.is_empty()) {
+        return Ok(id);
+    }
+    if matches!(
+        entry.entity_type,
+        WorkspaceEntityType::VaultPage
+            | WorkspaceEntityType::InkPage
+            | WorkspaceEntityType::Milestone
+    ) {
+        return Ok(entry.path.clone());
+    }
+    Err(format!(
+        "{} has no weaveforge-id yet; open the folder in WeaveForge once so it gets one.",
+        entry.path
+    ))
 }
 
 /// A non-empty string frontmatter field, or `None`.
@@ -572,6 +581,47 @@ mod tests {
             Some("Alpha".to_owned())
         );
         assert!(one_of(&p, "ref", &["beta"], false).is_err());
+    }
+
+    fn entry(id: Option<&str>, entity_type: WorkspaceEntityType) -> Entry {
+        Entry {
+            id: id.map(str::to_owned),
+            entity_type,
+            title: "Ideas".to_owned(),
+            body: String::new(),
+            path: "thesis/notes/Ideas.note.md".to_owned(),
+            fields: Map::new(),
+            raw: String::new(),
+            project: ProjectRef {
+                id: Some("thesis".to_owned()),
+                name: "thesis".to_owned(),
+                dir: "thesis".to_owned(),
+            },
+        }
+    }
+
+    #[test]
+    fn id_less_note_or_milestone_is_its_path_and_others_still_need_an_id() {
+        assert_eq!(
+            id_of(&entry(Some("n-1"), WorkspaceEntityType::Paper)).expect("id"),
+            "n-1"
+        );
+        for kind in [
+            WorkspaceEntityType::VaultPage,
+            WorkspaceEntityType::InkPage,
+            WorkspaceEntityType::Milestone,
+        ] {
+            assert_eq!(
+                id_of(&entry(None, kind)).expect("path"),
+                "thesis/notes/Ideas.note.md"
+            );
+            assert_eq!(
+                id_of(&entry(Some(""), kind)).expect("path"),
+                "thesis/notes/Ideas.note.md"
+            );
+        }
+        let err = id_of(&entry(None, WorkspaceEntityType::Paper)).expect_err("papers need an id");
+        assert!(err.contains("has no weaveforge-id yet"), "{err}");
     }
 
     #[test]
