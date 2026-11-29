@@ -67,7 +67,6 @@ export function ProjectsScreen() {
     const projects = getContainer().projects;
     const renamed = await renameProject(renaming, newName, {
       rename: (p, name) => projects.renameProject(p, name),
-      onFolderMoved: (from, to) => getContainer().paperFields.moveProjectFolder(from, to),
     });
     if (current?.id === renaming.id && renamed.id !== renaming.id) setProject(renamed.id);
     setRenaming(null);

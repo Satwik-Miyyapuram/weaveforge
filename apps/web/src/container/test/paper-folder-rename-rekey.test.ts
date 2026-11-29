@@ -29,8 +29,7 @@ function stamped(id: string, title: string): string {
 
 async function renameFolder(fs: MemoryWorkspaceFs, settings: MemorySettings): Promise<void> {
   await renameProject(PROJECT, NEW, {
-    rename: (p, name) => new FileProjectRepository(fs).rename(p, name),
-    onFolderMoved: (from, to) => rekeyMovedFolder(fs, settings, from, to),
+    rename: (p, name) => new FileProjectRepository(fs, (from, to) => rekeyMovedFolder(fs, settings, from, to)).rename(p, name),
   });
 }
 

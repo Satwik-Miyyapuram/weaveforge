@@ -91,6 +91,7 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
     if (target === project.id) return project;
     if (await this.fs.stat(target)) throw new ProjectValidationError(`"${target}" is already in the workspace folder.`);
     await moveFolder(this.fs, project.id, target);
+    await this.onFolderMoved(project.id, target);
     return { ...project, id: target, name: target };
   }
 
