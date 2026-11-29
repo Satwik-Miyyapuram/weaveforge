@@ -32,8 +32,10 @@ export function stripFollowups(deps: StripFollowupDeps): (moved: Record<string, 
 
 /** The follow-ups over the live search index, for the project the container is on. */
 export function liveStripFollowups(projectContext: { projectId: string | null }): (moved: Record<string, string>) => Promise<void> {
+  // Captured now, when this backend is wired for its folder: a later project switch must not redirect the clear.
+  const projectId = projectContext.projectId;
   return stripFollowups({
-    projectId: () => projectContext.projectId,
+    projectId: () => projectId,
     removePdfTexts: async (projectId, ids) => {
       const { removePdfTextsDurably } = await import("@/features/search/application/parts-1");
       await removePdfTextsDurably(projectId, ids);
