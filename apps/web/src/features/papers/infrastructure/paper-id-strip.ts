@@ -308,3 +308,28 @@ export function paperIdStripOnOpen(
   };
 }
 
+
+/**
+ * A folder rename moves the paper files, but an unstamped paper is keyed by its path: its pins,
+ * citation alert, annotation rows and PDF/HTML cache still name the old path. Each `.paper.md`
+ * under the new folder is rekeyed from its old path. A stamped paper is keyed by its uuid, so
+ * none of its rows match the old path and none move.
+ */
+export async function rekeyMovedFolder(
+  fs: IWorkspaceFs,
+  settings: SettingsSection,
+  from: string,
+  to: string,
+): Promise<void> {
+  for await (const file of fs.walk(to)) {
+    if (!file.path.endsWith(".paper.md")) continue;
+    const oldKey = from + file.path.slice(to.length);
+    await rekeyPins(fs, to, oldKey, file.path);
+    await rekeyCitationAlert(settings, oldKey, file.path);
+    await rekeyAnnotations(fs, oldKey, file.path);
+    const moves = artifactMoves({ id: oldKey, path: file.path, text: "" }, to);
+    if ((await artifactClash(fs, moves)) !== null) continue;
+    await copyArtifacts(fs, moves);
+    await removeOldArtifacts(fs, moves, (entry) => logToApp(entry));
+  }
+}

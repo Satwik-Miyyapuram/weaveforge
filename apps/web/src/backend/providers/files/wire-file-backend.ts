@@ -1,6 +1,6 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
-import { paperIdStripOnOpen } from "@/features/papers/infrastructure/paper-id-strip";
+import { paperIdStripOnOpen, rekeyMovedFolder } from "@/features/papers/infrastructure/paper-id-strip";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 import { FileMilestoneRepository } from "@/features/plan/infrastructure/file-milestone-repo";
@@ -106,7 +106,10 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     paperTagRepository: new FilePaperTagRepository(papers),
     paperFieldRepository: paperFields,
     paperRelationRepository: new FilePaperRelationRepository(papers, fs, root),
-    projectRepository: new FileProjectRepository(fs, (from, to) => paperFields.moveProjectFolder(from, to)),
+    projectRepository: new FileProjectRepository(fs, async (from, to) => {
+      await rekeyMovedFolder(fs, settings, from, to);
+      await paperFields.moveProjectFolder(from, to);
+    }),
     experimentRepository: new FileExperimentRepository(fs, root),
     metricRepository: new FileMetricRepository(fs, root),
     logEntryRepository: new FileLogEntryRepository(fs, root),
