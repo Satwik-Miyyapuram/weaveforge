@@ -25,6 +25,8 @@ export function connectRelayNote(deps: {
   seed: () => void;
   onError: (stage: string, detail: string) => void;
   onConnected: () => void;
+  /** The relay replaced the document (a restore, or a room retired mid-save): start a fresh doc at `epoch`. */
+  onRejoin: (epoch: number) => void;
 }): RelayNoteTransport {
   let provider: { destroy(): void } | null = null;
   let disposed = false;
@@ -54,6 +56,11 @@ export function connectRelayNote(deps: {
         },
         onEvent: (event) => {
           if (disposed || !provider) return;
+          if (event.type === "rejoin") {
+            provider.destroy();
+            provider = null;
+            return deps.onRejoin(event.epoch);
+          }
           const problem = event.type === "offline" ? "offline" : event.type === "denied" ? event.reason : null;
           if (problem && !seeded) fallBack(problem);
           else if (problem) deps.onError("relay", problem);
