@@ -119,6 +119,7 @@ import { workspaceSettings } from "@/features/settings/application/workspace-set
 import { watchProjectChannel } from "@/container/project-watch";
 import { wireInkChunkStore } from "@/container/wire-ink-chunks";
 import { createMetadataResolvers } from "@/container/metadata-resolvers";
+import { localUserSession } from "@/container/local-user-session";
 
 export interface CreatedAppContainer {
   container: AppContainer;
@@ -207,10 +208,12 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   const aiProposalStore = backend.aiProposalStore;
   const aiAuditStore = backend.aiAuditStore;
 
-  const paperImageStore = new PaperImageStore(encryptedBlobStore, backend.session);
-  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, backend.session);
-  const reportImageStore = new ReportImageStore(encryptedBlobStore, backend.session);
-  const logImageStore = new LogImageStore(encryptedBlobStore, backend.session);
+  // Pictures go to the folder, which needs no account: signed out, they file under the local user.
+  const assetSession = localUserSession(backend.session);
+  const paperImageStore = new PaperImageStore(encryptedBlobStore, assetSession);
+  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, assetSession);
+  const reportImageStore = new ReportImageStore(encryptedBlobStore, assetSession);
+  const logImageStore = new LogImageStore(encryptedBlobStore, assetSession);
   // Signs artifact paths on read. Nothing stores a signed URL: SigV4 caps one
   // at seven days, so a stored link is a link with a deadline.
   const experimentArtifactStore = new ExperimentArtifactStore(encryptedBlobStore, backend.session);
