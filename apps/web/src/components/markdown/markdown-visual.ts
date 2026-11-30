@@ -12,8 +12,11 @@ export interface VisualRange { from: number; to: number; kind: "hide" | "line" |
 
 const KIND_ORDER: Record<VisualRange["kind"], number> = { line: 0, mark: 1, hide: 2 };
 
-/** Pure: the decorations Live Preview puts on `state`, in document order. Exported for tests. */
-export function visualRanges(state: EditorState): VisualRange[] {
+/**
+ * Pure: the decorations Live Preview puts on `state` within `ranges` (the editor's visible ranges), in
+ * document order. Without `ranges` the whole document is parsed and decorated. Exported for tests.
+ */
+export function visualRanges(state: EditorState, ranges?: readonly { from: number; to: number }[]): VisualRange[] {
   const doc = state.doc;
   const active = new Set<number>();
   for (const range of state.selection.ranges) {
@@ -32,13 +35,17 @@ export function visualRanges(state: EditorState): VisualRange[] {
     }
   }
 
-  ensureSyntaxTree(state, doc.length, 5000);
+  // The editor parses what it shows and redraws when the tree grows, so only a whole-document call parses here.
+  if (!ranges) ensureSyntaxTree(state, doc.length, 5000);
   const out: VisualRange[] = [];
   const hideOffLine = (from: number, to: number) => {
     if (!active.has(doc.lineAt(from).number)) out.push({ from, to, kind: "hide" });
   };
 
-  syntaxTree(state).iterate({
+  const tree = syntaxTree(state);
+  for (const { from, to } of ranges ?? [{ from: 0, to: doc.length }]) tree.iterate({
+    from,
+    to,
     enter(node) {
       if (node.to <= skipTo) return false;
       const name = node.name;
@@ -69,8 +76,16 @@ export function visualRanges(state: EditorState): VisualRange[] {
     },
   });
 
+  // A node across two ranges is entered from each.
+  const seen = new Set<string>();
   return out
     .filter((r) => r.kind !== "hide" || r.to > r.from)
+    .filter((r) => {
+      const key = `${r.kind}:${r.from}:${r.to}:${r.cls ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .sort((a, b) => a.from - b.from || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 }
 
@@ -81,7 +96,7 @@ export function markdownVisual(): Extension {
       decorations: DecorationSet;
 
       constructor(view: EditorView) {
-        this.decorations = visualDecorations(view.state);
+        this.decorations = visualDecorations(view.state, view.visibleRanges);
       }
 
       update(update: ViewUpdate) {
@@ -91,7 +106,7 @@ export function markdownVisual(): Extension {
           update.viewportChanged ||
           syntaxTree(update.startState) !== syntaxTree(update.state)
         ) {
-          this.decorations = visualDecorations(update.state);
+          this.decorations = visualDecorations(update.state, update.view.visibleRanges);
         }
       }
     },
@@ -101,11 +116,11 @@ export function markdownVisual(): Extension {
 }
 
 /** The decoration set for `state`. Exported for tests. */
-export function visualDecorations(state: EditorState): DecorationSet {
+export function visualDecorations(state: EditorState, ranges?: readonly { from: number; to: number }[]): DecorationSet {
   // `Decoration.set(…, true)` sorts by position and side, which line, mark and
   // replace decorations starting at one spot need.
   return Decoration.set(
-    visualRanges(state).map((r) =>
+    visualRanges(state, ranges).map((r) =>
       r.kind === "line"
         ? Decoration.line({ class: r.cls }).range(r.from)
         : r.kind === "mark"

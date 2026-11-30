@@ -88,3 +88,20 @@ test("a heading that starts with a link builds one decoration set (line, mark an
   });
   assert.equal(count, visualRanges(state).length);
 });
+
+test("only the visible ranges get decorations, and a node spanning two of them is decorated once", () => {
+  const filler = "plain line\n".repeat(200);
+  const doc = `# Top\n\n${filler}\n# Far\n\n**bold\nstill bold**\n`;
+  const state = stateOf(doc, "start");
+  const far = doc.indexOf("# Far");
+  const bold = doc.indexOf("**bold");
+  const shown = visualRanges(state, [
+    { from: 0, to: 10 },
+    { from: bold, to: bold + 3 },
+    { from: bold + 8, to: doc.length },
+  ]);
+
+  assert.ok(shown.every((r) => r.from !== far), "a heading outside the ranges is not decorated");
+  assert.equal(shown.filter((r) => r.cls === "cm-mdv-strong").length, 1, "the bold run is marked once");
+  assert.ok(visualRanges(state).some((r) => r.from === far), "with no ranges the whole document is decorated");
+});
