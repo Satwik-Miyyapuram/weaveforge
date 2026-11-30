@@ -10,9 +10,10 @@
 import type { InkColour } from "@weaveforge/core";
 import { PAPER_INK_SLOTS } from "@/features/ink/render/map-ink-colour";
 import { InkQuickColours, NibRow, useQuickColours, type InkMenuSection } from "@/features/ink";
+import { PEN_WIDTHS } from "../application/pen-colour";
 
 /** The freeform page's pen widths, in screen pixels at 100 % zoom. */
-export const CANVAS_PEN_WIDTHS = [2, 4, 8, 16] as const;
+export const CANVAS_PEN_WIDTHS = PEN_WIDTHS;
 
 /** The ink slot a stored canonical (Paper) hex stands for, or null for any other colour. */
 export function inkSlotOf(hex: string): InkColour | null {

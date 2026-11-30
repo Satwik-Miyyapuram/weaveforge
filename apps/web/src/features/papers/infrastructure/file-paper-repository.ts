@@ -8,6 +8,7 @@ import type {
 } from "@weaveforge/core";
 import { ConflictError, isSafeWorkspacePath } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
+import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 
@@ -72,6 +73,8 @@ export class FilePaperRepository implements IPaperRepository {
   private readonly writeIds: boolean;
   /** Each file's last parse, by path: a scan reads every file but parses only the ones whose text changed. */
   private parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
+  /** Per paper, the conflict copy a refused save last wrote. */
+  private readonly copies: ConflictCopies;
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -82,6 +85,7 @@ export class FilePaperRepository implements IPaperRepository {
     this.onOpen = options.onOpen;
     this.rekeyKey = options.rekeyKey;
     this.checkShare = options.checkShare;
+    this.copies = new ConflictCopies(fs);
   }
 
   private readonly rekeyKey: ((from: string, to: string) => Promise<void>) | undefined;
@@ -196,10 +200,37 @@ export class FilePaperRepository implements IPaperRepository {
     return (await this.scan()).failures;
   }
 
-  /** Writes the paper; returns the id it is stored under (its path when the new file carries no id). */
-  async save(entity: Paper): Promise<string> {
+  /**
+   * Writes the paper; returns the id it is stored under (its path when the new file carries no id).
+   * With `seen`, the save is refused (ConflictError) when the file is gone or its summary is no
+   * longer `seen.summary`: an outside edit to the summary since the editor opened is kept, and
+   * this save goes to a conflict copy beside the file (one per base: a retry updates it).
+   */
+  async save(entity: Paper, seen?: Paper): Promise<string> {
     await this.open();
-    return (await this.write(entity.id, () => toRow(entity), true)) ?? entity.id;
+    let refused = null as PaperFileRead | null;
+    let id: string | null;
+    try {
+      id = await this.write(
+        entity.id,
+        (current, read) => {
+          if (seen && !current) throw new ConflictError(`Paper ${entity.id} is not on disk; not saved.`);
+          if (seen && (current?.summary || undefined) !== (seen.summary || undefined)) {
+            refused = read;
+            throw new ConflictError(`Paper ${entity.id}'s summary changed on disk; not saved. Reload before saving.`);
+          }
+          return toRow(entity);
+        },
+        true,
+      );
+    } catch (error) {
+      if (!refused || !seen) throw error;
+      const mine = typedCore().writePaperRow(refused.text, toRow(entity));
+      const copy = await this.copies.keep(entity.id, seen.summary ?? "", refused.path, mine);
+      throw new ConflictError(`${refused.path}'s summary changed on disk; your version was kept in ${copy}. Reload before saving.`);
+    }
+    this.copies.forget(entity.id);
+    return id ?? entity.id;
   }
 
   async setTags(id: string, tags: string[], updatedAt: string): Promise<void> {
@@ -299,7 +330,7 @@ export class FilePaperRepository implements IPaperRepository {
    */
   private async write(
     id: string,
-    rowFor: (current: Paper | null) => Record<string, unknown> | null,
+    rowFor: (current: Paper | null, read: PaperFileRead | null) => Record<string, unknown> | null,
     create: boolean,
   ): Promise<string | null> {
     let seen = false;
@@ -309,7 +340,7 @@ export class FilePaperRepository implements IPaperRepository {
       if (!read && seen) throw new ConflictError(`Paper ${id} was removed on disk; not saved.`);
       seen = read !== null;
       if (!read && !create) return null;
-      const row = rowFor(read?.paper ?? null);
+      const row = rowFor(read?.paper ?? null, read);
       if (!row) return null;
       if (!read && !this.writeIds) delete row.id;
       const text = typedCore().writePaperRow(read?.text ?? null, stripUndefined(row));

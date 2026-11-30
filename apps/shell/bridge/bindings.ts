@@ -36,6 +36,8 @@ export const commands = {
 	 *  No folder chosen, or the workspace cannot be listed.
 	 */
 	sdkInboxDrain: (rows: unknown[]) => typedError<InboxDrainReply, ShellError_Serialize>(__TAURI_INVOKE("sdk_inbox_drain", { rows })),
+	/**  Tauri command: this machine's id, created on first use in the app data folder. */
+	deviceId: () => typedError<string, string>(__TAURI_INVOKE("device_id")),
 	/**
 	 *  Reads this machine's settings (JSON object text).
 	 * 
@@ -1261,7 +1263,13 @@ export type Phase =
 /**  The installer is running; the app is about to close and reopen. */
 "installing" | 
 /**  The last check or install failed; `error` says so and a retry is allowed. */
-"failed";
+"failed" | 
+/**
+ *  The release is offered but refused until local data is exported and verified. Not a
+ *  failure: `error` names the rule. No install starts from here; a new check may offer it
+ *  again.
+ */
+"held";
 
 /**  The plan widget, as `DesktopPlanWidget` in apps/web/src/lib/desktop/desktop-bridge.ts. */
 export type PlanWidgetStatePayload = {
@@ -1310,6 +1318,14 @@ export type RootKind =
 "empty" | 
 /**  Already a workspace we wrote. */
 "existing";
+
+/**  The reply of `migrate_097_counts`. Field names are camelCase on the wire. */
+export type RowCounts = {
+	/**  Table name to row count, for each personal table present. */
+	counts: { [key in string]: number },
+	/**  CRDT kind to `crdt_updates` rows past `snapshot_upto`. */
+	crdtTail: { [key in string]: number },
+};
 
 /**  The error every command returns. The bridge shim throws `new Error(message)`, with `code` set when there is one. */
 export type ShellError = ShellError_Serialize | ShellError_Deserialize;

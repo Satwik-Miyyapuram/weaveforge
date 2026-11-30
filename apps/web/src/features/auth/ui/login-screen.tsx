@@ -26,6 +26,8 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
+  // The local-only entry is picking or opening a folder, not signing in.
+  const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Only the desktop app can open a workspace folder without a session, so a
   // browser never sees the offer. Read after mount: the first render is the server's.
@@ -209,7 +211,7 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
                   />
                 </div>
                 <Button type="submit" variant="primary" disabled={busy}>
-                  {busy ? (isSignUp ? "Creating account…" : "Signing in…") : (isSignUp ? "Create account" : "Sign in")}
+                  {busy && !opening ? (isSignUp ? "Creating account…" : "Signing in…") : (isSignUp ? "Create account" : "Sign in")}
                 </Button>
               </form>
 

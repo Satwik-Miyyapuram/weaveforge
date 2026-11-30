@@ -55,9 +55,32 @@ async function putSidecar(fs: IWorkspaceFs, sidecar: string, text: string, confl
   throw new ConflictError(`conflict: ${sidecar} differs`);
 }
 
+/**
+ * A server bucket's folder under `assets/` (`BlobScheme::scope` in crates/wf-core/src/sync/blob_links.rs):
+ * the upgrade and older desktop copies keep note images in `assets/notes`, not `assets/vault-assets`.
+ * Any other bucket keeps its own name.
+ */
+const BUCKET_SCOPES: Record<string, string> = {
+  "vault-assets": "notes",
+  "paper-images": "papers",
+  "report-images": "report",
+};
+
 function assetFile(root: string, bucket: string, path: string): string {
-  return `${root ? `${root}/` : ""}${ASSET_DIR}/${bucket}/${path}`;
+  return `${root ? `${root}/` : ""}${ASSET_DIR}/${BUCKET_SCOPES[bucket] ?? bucket}/${path}`;
 }
+
+/** An image's type from its extension, for an asset with no sidecar to say it; "" when unknown. */
+const IMAGE_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+};
+const typeOf = (path: string): string => IMAGE_TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "";
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
@@ -120,15 +143,15 @@ export class FileBlobStore implements IBlobFetcher {
     };
     const bytes = await this.fs.readFile(file).catch(notFoundIfGone);
     const sidecar = `${file}.sha256`;
-    // A missing sidecar yields "" here, which never matches: unverified bytes are not returned.
-    const text = (await this.fs.stat(sidecar))
-      ? await this.fs.readText(sidecar).catch(async (error: unknown) => {
-          if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
-          // The sidecar alone went after the look: treated as missing, so a checksum error below.
-          if (await this.isGone(sidecar)) return "";
-          throw error;
-        })
-      : "";
+    // The file is the truth: an image synced from git or added by hand has no sidecar and reads as-is.
+    if (!(await this.fs.stat(sidecar))) return { bytes, type: typeOf(path) };
+    const text = await this.fs.readText(sidecar).catch(async (error: unknown) => {
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      // The sidecar alone went after the look: read as-is, like a file that never had one.
+      if (await this.isGone(sidecar)) return null;
+      throw error;
+    });
+    if (text === null) return { bytes, type: typeOf(path) };
     const [expected = "", type = ""] = text.split("\n");
     if ((await sha256Hex(bytes)) !== expected) {
       // The asset itself went after the read (a remove trashes bytes, then sidecar): "not found".

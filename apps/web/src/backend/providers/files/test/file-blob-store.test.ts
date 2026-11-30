@@ -40,6 +40,31 @@ test("a tampered bytes file makes fetchBytes throw a checksum error", async () =
   await assert.rejects(store.fetchBytes("notes", "n1/diagram.png"), /asset checksum mismatch/);
 });
 
+test("an asset with no sidecar (a synced or hand-added image) reads as-is, typed by its extension", async () => {
+  const { fs, store } = setup();
+  await fs.writeFile("assets/notes/u/p/figure.webp", new Uint8Array([7, 8]));
+  await fs.writeFile("assets/notes/u/p/raw.bin", new Uint8Array([1]));
+  assert.deepEqual([...(await store.fetchBytes("notes", "u/p/figure.webp"))], [7, 8]);
+  assert.equal((await store.fetchBlob("notes", "u/p/figure.webp")).type, "image/webp");
+  assert.equal((await store.fetchBlob("notes", "u/p/raw.bin", "image/png")).type, "image/png");
+  assert.equal((await store.fetchBlob("notes", "u/p/raw.bin")).type, "application/octet-stream");
+});
+
+test("a server bucket reads and writes its folder scope (vault-assets -> assets/notes), as the upgrade wrote it", async () => {
+  const { fs, store } = setup();
+  await fs.writeFile("assets/notes/u/p/figure.webp", new Uint8Array([7, 8]));
+  assert.deepEqual([...(await store.fetchBytes("vault-assets", "u/p/figure.webp"))], [7, 8]);
+  await store.upload("paper-images", "u/p/a.png", png(1), "image/png");
+  await store.upload("report-images", "u/r/b.png", png(2), "image/png");
+  await store.upload("log-images", "u/l/c.png", png(3), "image/png");
+  const keys = Object.keys(fs.toRecord());
+  for (const file of ["assets/papers/u/p/a.png", "assets/report/u/r/b.png", "assets/log-images/u/l/c.png"]) {
+    assert.ok(keys.includes(file), keys.join(", "));
+  }
+  await store.remove("vault-assets", "u/p/figure.webp");
+  assert.equal(keys.length - 1, Object.keys(fs.toRecord()).filter((k) => !k.startsWith(".weaveforge/")).length);
+});
+
 test("a missing asset throws BlobNotFoundError", async () => {
   const { store } = setup();
   await assert.rejects(store.fetchBytes("notes", "nope.png"), BlobNotFoundError);
@@ -96,11 +121,11 @@ test("0.9.8: an asset removed after its bytes were read throws BlobNotFoundError
   }
 });
 
-test("0.9.8: a missing sidecar beside an asset still there stays a checksum error", async () => {
+test("0.9.8: an asset whose sidecar was removed reads as-is (the file is the truth)", async () => {
   const { fs, store } = setup();
   await store.upload("notes", "n1/bare.png", png(1), "image/png");
   await fs.remove("assets/notes/n1/bare.png.sha256");
-  await assert.rejects(store.fetchBytes("notes", "n1/bare.png"), /checksum mismatch/);
+  assert.deepEqual(await store.fetchBytes("notes", "n1/bare.png"), png(1));
 });
 
 test("0.9.8: fetchBlob keeps the sidecar's type and reads the sidecar once", async () => {
@@ -113,7 +138,7 @@ test("0.9.8: fetchBlob keeps the sidecar's type and reads the sidecar once", asy
   assert.deepEqual(reads, ["assets/notes/n1/t.png.sha256"]);
 });
 
-test("0.9.8: a sidecar that vanishes while the asset stays is a checksum error, not a raw read error", async () => {
+test("0.9.8: a sidecar that vanishes while the asset stays reads the asset as-is, not a raw read error", async () => {
   const file = "assets/notes/n1/side.png";
   const fs = new (class extends MemoryWorkspaceFs {
     override async readText(path: string): Promise<string> {
@@ -127,7 +152,7 @@ test("0.9.8: a sidecar that vanishes while the asset stays is a checksum error, 
   const store = new FileBlobStore(fs);
   await store.upload("notes", "n1/side.png", png(1), "image/png").catch(() => {});
   await fs.writeFile(`${file}.sha256`, "x\nimage/png");
-  await assert.rejects(store.fetchBytes("notes", "n1/side.png"), /checksum mismatch/);
+  assert.deepEqual(await store.fetchBytes("notes", "n1/side.png"), png(1));
 });
 
 test("0.9.8: a read failure on an asset still there is not reported as missing", async () => {

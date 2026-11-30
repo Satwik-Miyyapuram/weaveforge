@@ -102,7 +102,7 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
   return {
     paperRepository: papers,
-    libraryPinRepository: new FileLibraryPinRepository(papers),
+    libraryPinRepository: new FileLibraryPinRepository(papers, fs),
     citationAlertTrackRepository: new FileCitationAlertTrackRepository(settings),
     annotationPinRepository: new FileAnnotationPinRepository(fs, root),
     tagRepository: new FileTagRepository(papers, settings),

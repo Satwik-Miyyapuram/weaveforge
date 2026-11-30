@@ -1,7 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { dedupeMetrics, isInAppHref, rendererFor, surfaceBody, tabForHref, type DocumentMetrics } from "../ui/document-host";
+import { dedupeMetrics, documentSuffix, isInAppHref, rendererFor, surfaceBody, tabForHref, type DocumentMetrics } from "../ui/document-host";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
 before(loadTestCore);
@@ -85,4 +85,11 @@ test("0.9.8: an Overleaf tab renders from its id alone, before its row loads", (
   // A restored Overleaf tab no longer waits on the Overleaf project list: the
   // workspace hands it an empty body and the renderer needs only the tab id.
   for (const mode of ["edit", "read", "ink"] as const) assert.equal(rendererFor("overleaf", mode, ""), "overleaf");
+});
+
+test("a tab's suffix is the file's for a canvas or a legacy .ink.md note, else the kind's (E2)", () => {
+  assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.ink.md" }, ".note.md"), ".ink.md");
+  assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.canvas" }, ".note.md"), ".canvas");
+  assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.note.md" }, ".note.md"), ".note.md");
+  assert.equal(documentSuffix(undefined, ".paper.md"), ".paper.md");
 });

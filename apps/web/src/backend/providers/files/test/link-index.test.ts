@@ -222,3 +222,16 @@ test("0.9.8: a snapshot reads every file together, papers and notes at once (wor
   assert.deepEqual(await index.resolve("[[ünïque.note]]"), { vaultPageId: "n3" });
   assert.equal(most, 4, "the paper and the three notes are read at once");
 });
+
+test("a legacy ink-only .ink.md note resolves and links like a .note.md", async () => {
+  const { fs, notes, index } = await setup();
+  await fs.writeFile(`${notes}/distill.ink.md`, "---\nweaveforge-id: n-ink\nweaveforge-type: ink_page\n---\n");
+  assert.deepEqual(await index.resolve("[[distill.ink]]"), { vaultPageId: "n-ink" });
+  assert.equal(await index.linkFor({ vaultPageId: "n-ink" }), "[[distill.ink]]");
+});
+
+test("an .ink.md sharing a .note.md's id links as the .note.md", async () => {
+  const { fs, notes, index } = await setup();
+  await fs.writeFile(`${notes}/aaa.ink.md`, "---\nweaveforge-id: n3\nweaveforge-type: ink_page\n---\n");
+  assert.equal(await index.linkFor({ vaultPageId: "n3" }), "[[Ünïque.note]]");
+});

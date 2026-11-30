@@ -16,7 +16,8 @@ import {
   type NewExperimentInput,
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
-import { FileEntityStore, moveToTrash, type ProjectRoot } from "./file-entity-store";
+import { moveToTrash } from "@/lib/workspace-trash";
+import { FileEntityStore, type ProjectRoot } from "./file-entity-store";
 
 /** `patch` semantics: a key present with `undefined` clears the field. */
 function applyPatch(current: Experiment, fields: ExperimentPatch): Experiment {
@@ -129,9 +130,10 @@ export class FileExperimentRepository implements IExperimentRepository, IExperim
     } catch (error) {
       if (!(await this.isGone(folder))) throw error;
     }
+    const now = Date.now();
     for (const path of [...inside, found.path]) {
       try {
-        await moveToTrash(this.fs, path);
+        await moveToTrash(this.fs, path, now);
       } catch (error) {
         if (!(await this.isGone(path))) throw error;
       }

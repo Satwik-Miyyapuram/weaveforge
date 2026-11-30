@@ -2,6 +2,8 @@ import { RPC_WRITES } from "@/backend/providers/postgrest/watch-writes";
 import { FILES_MODE_CRDT_TYPES } from "@/features/collab/infrastructure/files-mode-crdt-limit";
 import { ORG_SERVER_BUCKETS, ORG_SERVER_RPCS, ORG_SERVER_WRITE_TABLES } from "./org-server-allowlist";
 
+export { READ_ONLY_MESSAGE, ReadOnlyError, readOnlyDb } from "./org-db-guard";
+
 /**
  * The write guard for the database client of the desktop and no-account backends: personal
  * data lives in the folder's files, so a personal write over the server client throws
@@ -86,43 +88,7 @@ function guardBucket<B extends object>(bucket: B, name: string, orgBuckets: Read
   if (orgBuckets.has(name)) return bucket;
   return new Proxy(bucket, {
     get(target, prop) {
-      if (typeof prop === "string" && STORAGE_WRITE_METHODS.has(prop)) {
-        return () => {
-          throw new ReadOnlyError();
-        };
-      }
       const value: unknown = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-}
-
-/** The storage client: `from(bucket)` hands out guarded bucket handles. */
-function guardStorage<S extends object>(storage: S, orgBuckets: ReadonlySet<string>): S {
-  return new Proxy(storage, {
-    get(target, prop, receiver) {
-      const value: unknown = Reflect.get(target, prop, receiver);
-      if (prop === "from" && typeof value === "function") {
-        return (name: string) => guardBucket(value.call(target, name) as object, name, orgBuckets);
-      }
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-}
-
-/**
- * Guards the database client of a read-only backend. `from` hands out builders
- * whose writes are refused except on org-server tables, `rpc` runs only
- * org-server functions or reads, `storage` refuses writes outside `orgBuckets`,
- * and `schema` returns a guarded client too. A personal write cannot reach the
- * database or the blob store. Wrap the client before any repository is built on it.
- */
-export function readOnlyDb<T extends object>(db: T, orgBuckets: readonly string[] = ORG_SERVER_BUCKETS): T {
-  const buckets: ReadonlySet<string> = new Set(orgBuckets);
-  return new Proxy(db, {
-    get(target, prop, receiver) {
-      const value: unknown = Reflect.get(target, prop, receiver);
-      if (prop === "storage" && value && typeof value === "object") return guardStorage(value, buckets);
       if (typeof value !== "function") return value;
       if (prop === "from") {
         return (table: string) => guardBuilder(value.call(target, table), table);

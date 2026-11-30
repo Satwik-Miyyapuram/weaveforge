@@ -111,6 +111,11 @@ test("workspace.json is no longer read as a project", async () => {
   assert.deepEqual(await repo.list(), []);
 });
 
+test("a blank name is refused", async () => {
+  const { repo } = setup();
+  await assert.rejects(repo.create({ name: "  " }), ProjectValidationError);
+});
+
 // --- 0.9.7 folder names ---
 
 test("a 0.9.7 `slug--id6` project folder becomes the workspace.json name", async () => {

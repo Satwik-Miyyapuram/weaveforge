@@ -60,6 +60,8 @@ import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { DraftShapeOverlay, PageMargin, SafeExternalLink } from "./overlays";
+import { PdfInkPen } from "./pdf-ink-pen";
+import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
 import { hasSidePanel } from "./side-panel";
 import { canvasSize } from "./canvas-size";
@@ -512,6 +514,8 @@ export function PdfReader({
     pendingTextBox,
     setPendingTextBox,
     pageProjection,
+    persistInkStroke,
+    registerPenCancel,
     onPagePointerDown,
     onPagePointerMove,
     onPagePointerUp,
@@ -522,8 +526,6 @@ export function PdfReader({
     createTool,
     createColor,
     inkEditable,
-    inkWidth: penWidth,
-    highlighterWidth: markerWidth,
     selectedAnnId,
     pageSize,
     scale,
@@ -534,6 +536,7 @@ export function PdfReader({
     persistDraft,
     removeLocal,
     saveAnchor,
+    inkUndoSteps: inkUndo.steps,
   });
 
   // Select and the Insert tools work on the paper, not with the pen, so
@@ -1147,8 +1150,15 @@ export function PdfReader({
     [pdf, locus, scale, rotation, containerRef],
   );
 
+  // The pages on screen, for the pen (`pdfPenPages`).
+  const [visibleRatios, setVisibleRatios] = useState<ReadonlyMap<number, number>>(() => new Map());
+  const penPages = useMemo(
+    () => pdfPenPages(visibleRatios, viewport.page, numPages),
+    [visibleRatios, viewport.page, numPages],
+  );
   const onVisibleChange = useCallback(
     (ratios: ReadonlyMap<number, number>) => {
+      setVisibleRatios(new Map(ratios));
       let bestPage = 0;
       let bestRatio = 0;
       for (const [n, ratio] of ratios) {
@@ -1591,6 +1601,7 @@ export function PdfReader({
           viewOnly={viewOnly}
           tool={barToolFor(pen.prefs.tool)}
           colour={drawColour}
+          palette={inkPalette}
           width={inkWidth}
           highlighterWidth={markerWidth}
           canUndo={inkUndo.canUndo}
@@ -1951,6 +1962,24 @@ export function PdfReader({
                   />
                 )}
               </div>
+              {/* The notes' pen, over the row (page and margin strip), on the
+                  pages on screen only: each one is a worker and a canvas context. */}
+              {pageSize && pdfPenMounts(canCreate, true, createTool) && penPages.has(n) && (
+                <PdfInkPen
+                  pageNumber={n}
+                  scale={scale}
+                  projection={pageProjection(n)}
+                  pageHeight={pageGeometries.current.get(n)?.pageHeight ?? pageSize.height}
+                  tool={createTool === "highlighter" ? "highlighter" : "pen"}
+                  width={inkWidth}
+                  highlighterWidth={markerWidth}
+                  colour={drawColour}
+                  palette={inkPalette}
+                  nibPoints={nibPoints}
+                  persistInkStroke={persistInkStroke}
+                  registerCancel={registerPenCancel}
+                />
+              )}
               {writingPage && pageSize && (
                 <PageMargin
                   notes={layoutMarginNotes(pageAnnotations(n), pageProjection(n))}
