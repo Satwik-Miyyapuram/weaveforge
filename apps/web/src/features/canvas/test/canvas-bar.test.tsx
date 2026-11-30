@@ -137,3 +137,11 @@ test("canvas-editor's bar goes in the Editor's top toolbar like the ink bar, wit
   assert.doesNotMatch(editor, />\s*Text\s*<\/Button>/);
   assert.doesNotMatch(editor, />\s*Group\s*<\/Button>/);
 });
+
+test("canvas-editor's bar stays on one row outside the Editor too", () => {
+  const css = src("../../../app/styles/canvas.css");
+  const rule = css.match(/\n\.canvas-editor__bar \{[^}]*\}/)?.[0] ?? "";
+  assert.match(rule, /flex-wrap: nowrap/);
+  assert.match(rule, /overflow-x: auto/);
+  assert.doesNotMatch(rule, /flex-wrap: wrap/);
+});
