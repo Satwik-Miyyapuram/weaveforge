@@ -104,7 +104,8 @@ export function TabBar({
   useEffect(() => {
     revealActiveNav(navScrollRef.current);
   }, [pathname, openGroups]);
-  const railTip = useRailTip(collapsed);
+  // The tip is the rail's; the phone bar gets `collapsed` too, and a tip there pushed the tabs mid-tap.
+  const railTip = useRailTip(breakpoint === "desktop" && collapsed);
   const navClass = [
     "nav",
     navEnter === "slide" ? "nav--enter-slide" : "",
