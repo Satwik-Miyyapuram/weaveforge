@@ -2,7 +2,7 @@
 
 export const INPUT_BUDGET = {
   key: { outsideMutations: 0.25, layouts: 3, styleRecalcs: 7, scriptMs: 8 },
-  pen: { outsideMutations: 0, layouts: 1, styleRecalcs: 2, scriptMs: 4 },
+  pen: { outsideMutations: 0.25, layouts: 1, styleRecalcs: 2, scriptMs: 4 },
 };
 
 const round2 = (n) => Math.round(n * 100) / 100;

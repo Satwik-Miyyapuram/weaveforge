@@ -21,12 +21,12 @@ Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev mi
 
 | What | Keystroke | Pen move |
 | --- | --- | --- |
-| DOM mutations outside the edited element | ≤ 0.25 | 0 |
+| DOM mutations outside the edited element | ≤ 0.25 | ≤ 0.25 |
 | Layouts | ≤ 3 | ≤ 1 |
 | Style recalcs | ≤ 7 | ≤ 2 |
 | Script | ≤ 8 ms | ≤ 4 ms |
 
-Check with Dev running and a note open: `node scripts/perf/input-budget.mjs key` (types and deletes 20 characters) or `pen` (one 40-move stroke, pen tool on). It prints the first outside mutation targets and any `<html>` attribute that changed. Measured 2026-11-30: keystroke 0.15 outside (the note aside's word count and the scrollbar thumb, both content-driven), 2.3 layouts, 5.9 style recalcs, 3.1 ms. Pen move 2.3 outside before the fix: React 19 re-sets a hidden `<input>`'s `type` and `name` on every update, so the ink host's file pickers mutated the DOM each move until they were memoised. Keep inputs out of components that re-render per pen move.
+Check with Dev running and a note open: `node scripts/perf/input-budget.mjs key` (types and deletes 20 characters) or `pen` (one 40-move stroke, pen tool on). It prints the first outside mutation targets and any `<html>` attribute that changed. Measured 2026-11-30: keystroke 0.15 outside (the note aside's word count and the scrollbar thumb, both content-driven), 2.3 layouts, 5.9 style recalcs, 3.1 ms. Pen move 2.3 outside before the fix: React 19 re-sets a hidden `<input>`'s `type` and `name` on every update, so the ink host's file pickers mutated the DOM each move until they were memoised. Keep inputs out of components that re-render per pen move. The toolbar's roving tab stops wrote every `tabIndex` each render and the page field re-rendered per move; both fixed, and pen move measured 0.1 outside: one-off changes per stroke (Undo enabling, the aside, the scrollbar thumb). A write on every move is ≥ 1 per event, so ≤ 0.25 still catches it.
 
 ## Rules
 

@@ -32,9 +32,11 @@ test("the measured Dev keystroke (2026-11-30: word count and scrollbar thumb out
   assert.deepEqual(checkInputBudget("key", { outsideMutations: 0.15, layouts: 2.3, styleRecalcs: 5.9, scriptMs: 3.06 }), []);
 });
 
-test("a pen move still allows no mutation outside the ink surface", () => {
-  assert.deepEqual(checkInputBudget("pen", { outsideMutations: 0.05, layouts: 0.1, styleRecalcs: 0.2, scriptMs: 2 }), [
-    "pen outsideMutations 0.05 > 0 per event",
+test("a stroke's one-off changes pass, but a write on every pen move fails", () => {
+  // Live 2026-11-30: Undo enabling after the first stroke, the aside, the scrollbar thumb.
+  assert.deepEqual(checkInputBudget("pen", { outsideMutations: 0.1, layouts: 0.13, styleRecalcs: 0.2, scriptMs: 1.93 }), []);
+  assert.deepEqual(checkInputBudget("pen", { outsideMutations: 1, layouts: 0.1, styleRecalcs: 0.2, scriptMs: 2 }), [
+    "pen outsideMutations 1 > 0.25 per event",
   ]);
 });
 
