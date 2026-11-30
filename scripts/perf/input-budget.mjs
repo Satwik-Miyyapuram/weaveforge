@@ -24,13 +24,15 @@ if (kind !== "key" && kind !== "pen") {
     process.exitCode = 2;
     close();
   } else {
-    await run(`window.__wfInputMutations = 0; const t = document.querySelector(${SEL}); window.__wfInputObserver?.disconnect(); window.__wfInputObserver = new MutationObserver((list) => { for (const m of list) if (!t.contains(m.target)) window.__wfInputMutations++; }); window.__wfInputObserver.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); true`);
+    // An IIFE, so a second run in the same page does not redeclare `t`. The first few outside targets are kept for the report.
+    await run(`(() => { window.__wfInputMutations = 0; window.__wfInputTargets = []; const t = document.querySelector(${SEL}); window.__wfInputObserver?.disconnect(); window.__wfInputObserver = new MutationObserver((list) => { for (const m of list) if (!t.contains(m.target)) { window.__wfInputMutations++; const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (window.__wfInputTargets.length < 5) window.__wfInputTargets.push(m.type + " " + (el?.tagName ?? "?") + "." + String(el?.className ?? "").split(" ")[0]); } }); window.__wfInputObserver.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); return true; })()`);
 
     await send("Performance.enable");
     const metrics = async () =>
       Object.fromEntries((await send("Performance.getMetrics")).result.metrics.map((m) => [m.name, m.value]));
     const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300))))");
     const outsideCount = () => run("window.__wfInputMutations");
+    const outsideTargets = () => run("window.__wfInputTargets");
 
     const key = async (type, props) => send("Input.dispatchKeyEvent", { type, ...props });
     const typeChar = async (c) => {
@@ -46,6 +48,7 @@ if (kind !== "key" && kind !== "pen") {
     let before;
     let after;
     let outside;
+    let targets;
     let events;
 
     if (kind === "key") {
@@ -61,6 +64,7 @@ if (kind !== "key" && kind !== "pen") {
       await settle();
       after = await metrics();
       outside = await outsideCount();
+      targets = await outsideTargets();
       for (let i = 0; i < chars.length; i++) {
         await backspace();
         await sleep(30);
@@ -89,6 +93,7 @@ if (kind !== "key" && kind !== "pen") {
       await settle();
       after = await metrics();
       outside = await outsideCount();
+      targets = await outsideTargets();
       events = 40;
     }
 
@@ -99,6 +104,7 @@ if (kind !== "key" && kind !== "pen") {
     const measured = perEvent(before, after, outside, events);
     const failures = checkInputBudget(kind, measured);
     console.log(`${kind}: ${JSON.stringify(measured)} per event over ${events}`);
+    if (outside > 0) console.log(`outside: ${JSON.stringify(targets)}`);
     for (const f of failures) console.log(`OVER ${f}`);
     console.log(failures.length ? `${failures.length} budget(s) broken` : "all budgets hold");
     process.exitCode = failures.length ? 1 : 0;
