@@ -19,21 +19,22 @@ const wasmLoader = async () => {
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 };
 
-test("readPdfEngine defaults to pdfjs", () => {
-  assert.equal(readPdfEngine(undefined), "pdfjs");
-  assert.equal(readPdfEngine({ getItem: () => null }), "pdfjs");
-  assert.equal(readPdfEngine({ getItem: () => "pdfium" }), "pdfium");
-  for (const v of ["PDFium", "pdfjs", ""]) {
-    assert.equal(readPdfEngine({ getItem: () => v }), "pdfjs", v);
+test("readPdfEngine: PDFium on desktop, pdf.js on the web, the stored flag wins", () => {
+  const denied = {
+    getItem: () => {
+      throw new Error("denied");
+    },
+  };
+  for (const [desktop, fallback] of [[true, "pdfium"], [false, "pdfjs"]] as const) {
+    assert.equal(readPdfEngine(undefined, desktop), fallback);
+    assert.equal(readPdfEngine({ getItem: () => null }, desktop), fallback);
+    assert.equal(readPdfEngine(denied, desktop), fallback);
+    for (const v of ["PDFium", ""]) {
+      assert.equal(readPdfEngine({ getItem: () => v }, desktop), fallback, v);
+    }
+    assert.equal(readPdfEngine({ getItem: () => "pdfium" }, desktop), "pdfium");
+    assert.equal(readPdfEngine({ getItem: () => "pdfjs" }, desktop), "pdfjs");
   }
-  assert.equal(
-    readPdfEngine({
-      getItem: () => {
-        throw new Error("denied");
-      },
-    }),
-    "pdfjs",
-  );
 });
 
 test("pdfiumRotate maps degrees to quarter turns", () => {

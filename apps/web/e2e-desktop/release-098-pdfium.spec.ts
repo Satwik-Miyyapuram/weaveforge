@@ -1,0 +1,94 @@
+/** 0.9.8: PDFium paints the reader as pdf.js does (zoom, scroll, text layer) without falling back. */
+import { expect, openInProject, openRoute, test } from "./dev-app";
+import type { Page } from "@playwright/test";
+
+const PAPER = "ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md";
+
+/** Ink share and a 16x16 grey thumbnail of a page's canvas; ink = pixels darker than 200. */
+function look(app: Page, index: number) {
+  return app.evaluate((i) => {
+    const canvas = document.querySelectorAll<HTMLElement>(".pdf-reader-page-row")[i]?.querySelector("canvas");
+    if (!canvas) return null;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.width) return null;
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let ink = 0;
+    const thumb = new Array(256).fill(0);
+    const count = new Array(256).fill(0);
+    for (let y = 0; y < canvas.height; y += 2) {
+      for (let x = 0; x < canvas.width; x += 2) {
+        const o = (y * canvas.width + x) * 4;
+        const grey = (data[o] + data[o + 1] + data[o + 2]) / 3;
+        if (grey < 200) ink++;
+        const cell = Math.floor((y / canvas.height) * 16) * 16 + Math.floor((x / canvas.width) * 16);
+        thumb[cell] += grey;
+        count[cell]++;
+      }
+    }
+    return { width: canvas.width, ink: ink / ((canvas.width * canvas.height) / 4), thumb: thumb.map((t, k) => t / Math.max(1, count[k])) };
+  }, index);
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("0.9.8 PDFium reader", () => {
+  const firstPage: Record<string, number[]> = {};
+
+  for (const engine of ["pdfjs", "pdfium"] as const) {
+    test(`${engine} paints, zooms, scrolls to the last page and keeps the text layer`, async ({ app }) => {
+      const warnings: string[] = [];
+      app.on("console", (m) => { if (m.text().includes("[pdfium]")) warnings.push(m.text()); });
+      await openInProject(app, "/papers");
+      await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
+      try {
+        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+        const rows = app.locator(".pdf-reader-page-row");
+        await expect(rows.first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+        await expect.poll(async () => (await look(app, 0))?.ink ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.005);
+        if (engine === "pdfium") {
+          const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
+          expect(wasm, "PDFium never loaded").toBe(true);
+        }
+        firstPage[engine] = (await look(app, 0))!.thumb;
+
+        // The text layer comes from pdf.js under both engines: selection and search need it.
+        await expect.poll(() => rows.first().locator(".pdf-reader-textlayer span").count(), { timeout: 20_000 }).toBeGreaterThan(20);
+
+        // Zoom in: the canvas repaints wider and still holds the page.
+        const width = (await look(app, 0))!.width;
+        await rows.first().click({ position: { x: 5, y: 5 } });
+        await app.keyboard.press("Control+=");
+        await app.keyboard.press("Control+=");
+        await expect.poll(async () => (await look(app, 0))?.width ?? 0, { timeout: 20_000 }).toBeGreaterThan(width * 1.15);
+        await expect.poll(async () => (await look(app, 0))?.ink ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.005);
+        await app.keyboard.press("Control+0");
+
+        // Scroll to the last page: it paints too.
+        const last = (await rows.count()) - 1;
+        expect(last).toBeGreaterThan(3);
+        await rows.nth(last).scrollIntoViewIfNeeded();
+        await expect.poll(async () => (await look(app, last))?.ink ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.001);
+
+        const cdp = await app.context().newCDPSession(app);
+        await cdp.send("HeapProfiler.collectGarbage");
+        await cdp.send("Performance.enable");
+        const { metrics } = await cdp.send("Performance.getMetrics");
+        await cdp.detach();
+        const heap = metrics.find((m: { name: string }) => m.name === "JSHeapUsedSize")?.value ?? 0;
+        console.log(`${engine}: ${last + 1} pages, JS heap ${Math.round(heap / 2 ** 20)} MB`);
+        expect(warnings, "PDFium fell back to pdf.js").toEqual([]);
+      } finally {
+        await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
+      }
+    });
+  }
+
+  test("PDFium's first page matches pdf.js's", () => {
+    const a = firstPage.pdfjs;
+    const b = firstPage.pdfium;
+    expect(a && b, "both engines ran").toBeTruthy();
+    const diff = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+    console.log(`mean grey difference per cell: ${diff.toFixed(2)}`);
+    expect(diff).toBeLessThan(6);
+  });
+});

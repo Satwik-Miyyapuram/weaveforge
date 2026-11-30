@@ -1,22 +1,31 @@
 /**
- * PDFium (WASM) page rasteriser behind the `wf:pdfEngine` flag (0.9.8, 6b).
+ * PDFium (WASM) page rasteriser, the desktop default since 0.9.8 (6b).
  * pdf.js still loads every document for text, links, find and annotations;
  * only the page bitmap comes from PDFium, drawn with putImageData so the page
  * canvas stays a plain CPU bitmap (spike, 11 pages: GPU 193 -> 71 MB).
  */
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 
+import { desktop } from "@/lib/desktop/desktop-bridge";
+
 export type PdfEngine = "pdfium" | "pdfjs";
 
-/** Dev A/B flag. Anything but "pdfium", or no storage, keeps pdf.js. */
+/**
+ * PDFium on desktop (the WASM ships with the app), pdf.js on the web (no 4.6 MB
+ * download per device). `wf:pdfEngine` = "pdfium" or "pdfjs" overrides either.
+ */
 export function readPdfEngine(
   storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage,
+  isDesktop: boolean = desktop() !== null,
 ): PdfEngine {
+  let stored: string | null = null;
   try {
-    return storage?.getItem("wf:pdfEngine") === "pdfium" ? "pdfium" : "pdfjs";
+    stored = storage?.getItem("wf:pdfEngine") ?? null;
   } catch {
-    return "pdfjs";
+    // Storage denied: the default below.
   }
+  if (stored === "pdfium" || stored === "pdfjs") return stored;
+  return isDesktop ? "pdfium" : "pdfjs";
 }
 
 /** Degrees -> PDFium quarter turns (0..3). PDFium adds the page's own /Rotate. */
@@ -30,7 +39,7 @@ const FPDF_REVERSE_BYTE_ORDER = 0x10;
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
 
-/** The 4.6 MB WASM is fetched once, on the first flagged open. */
+/** The 4.6 MB WASM is fetched once, on the first PDFium open. */
 export function loadPdfium(
   loadWasm: () => Promise<ArrayBuffer> = () => fetch("/pdfium.wasm").then((r) => r.arrayBuffer()),
   importLib: () => Promise<typeof import("@embedpdf/pdfium")> = () => import("@embedpdf/pdfium"),

@@ -156,7 +156,7 @@ export function usePdfRendering({
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Resolves to the PDFium copy of `pdf` under `wf:pdfEngine=pdfium`, else null (pdf.js paints).
+  // Resolves to the PDFium copy of `pdf` when readPdfEngine() picks PDFium, else null (pdf.js paints).
   const pdfiumReady = useRef<Promise<PdfiumDocument | null>>(Promise.resolve(null));
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
