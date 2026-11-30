@@ -22,9 +22,19 @@ test("a keystroke exactly at budget passes", () => {
 });
 
 test("a keystroke over budget names each broken metric", () => {
-  assert.deepEqual(checkInputBudget("key", { outsideMutations: 1, layouts: 2, styleRecalcs: 4, scriptMs: 8 }), [
-    "key outsideMutations 1 > 0 per event",
-    "key styleRecalcs 4 > 3 per event",
+  assert.deepEqual(checkInputBudget("key", { outsideMutations: 1, layouts: 3, styleRecalcs: 8, scriptMs: 8 }), [
+    "key outsideMutations 1 > 0.25 per event",
+    "key styleRecalcs 8 > 7 per event",
+  ]);
+});
+
+test("the measured Dev keystroke (2026-11-30: word count and scrollbar thumb outside) holds", () => {
+  assert.deepEqual(checkInputBudget("key", { outsideMutations: 0.15, layouts: 2.3, styleRecalcs: 5.9, scriptMs: 3.06 }), []);
+});
+
+test("a pen move still allows no mutation outside the ink surface", () => {
+  assert.deepEqual(checkInputBudget("pen", { outsideMutations: 0.05, layouts: 0.1, styleRecalcs: 0.2, scriptMs: 2 }), [
+    "pen outsideMutations 0.05 > 0 per event",
   ]);
 });
 

@@ -41,7 +41,7 @@ import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import type { InkWorkerMessage } from "../application/capture-protocol";
 import type { InkStoredPage } from "../application/parts-1";
 import { InkBar } from "./ink-bar";
-import { InkFileInputs } from "./ink-file-inputs";
+import { InkFileInputs, type InkFileHandlers } from "./ink-file-inputs";
 import { InkTuningPanel } from "./ink-tuning-panel";
 import { InkSelectionChip } from "./ink-selection-chip";
 import { InkFigures } from "./ink-figures";
@@ -505,7 +505,8 @@ export function InkHost({
   const onAddImageToCurrentPage = useCallback(() => imageInputRef.current?.click(), []);
 
   /** The file the image picker produced: a figure on the page it was picked for. */
-  const onImageFile = useCallback((file: File) => void onAddFigure(file), [onAddFigure]);
+  const fileHandlersRef = useRef<InkFileHandlers>({ onPageFile: () => {}, onImageFile: () => {} });
+  fileHandlersRef.current = { onPageFile: (file) => void onInsertPage(file), onImageFile: (file) => void onAddFigure(file) };
 
   const { onLasso, onMoveSelection, onDragSelection, onDeleteSelection, onCopyAsText, onCopyStrokes } =
     useInkSelection({
@@ -587,8 +588,7 @@ export function InkHost({
       <InkFileInputs
         pdfInputRef={pdfInputRef}
         imageInputRef={imageInputRef}
-        onPageFile={(file) => void onInsertPage(file)}
-        onImageFile={onImageFile}
+        handlersRef={fileHandlersRef}
       />
       <ToolbarSlot>
         <InkBar

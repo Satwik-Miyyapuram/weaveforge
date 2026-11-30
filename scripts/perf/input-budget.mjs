@@ -25,7 +25,7 @@ if (kind !== "key" && kind !== "pen") {
     close();
   } else {
     // An IIFE, so a second run in the same page does not redeclare `t`. The first few outside targets are kept for the report.
-    await run(`(() => { window.__wfInputMutations = 0; window.__wfInputTargets = []; const t = document.querySelector(${SEL}); window.__wfInputObserver?.disconnect(); window.__wfInputObserver = new MutationObserver((list) => { for (const m of list) if (!t.contains(m.target)) { window.__wfInputMutations++; const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (window.__wfInputTargets.length < 5) window.__wfInputTargets.push(m.type + " " + (el?.tagName ?? "?") + "." + String(el?.className ?? "").split(" ")[0]); } }); window.__wfInputObserver.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); return true; })()`);
+    await run(`(() => { window.__wfInputMutations = 0; window.__wfInputTargets = []; const t = document.querySelector(${SEL}); window.__wfInputObserver?.disconnect(); window.__wfInputObserver = new MutationObserver((list) => { for (const m of list) if (!t.contains(m.target)) { window.__wfInputMutations++; const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (window.__wfInputTargets.length < 5) window.__wfInputTargets.push(m.type + (m.attributeName ? "[" + m.attributeName + "]" : "") + " " + (el?.tagName ?? "?") + "." + String(el?.className ?? "").split(" ")[0] + (el?.getAttribute?.("aria-label") ? " " + el.getAttribute("aria-label") : "") + " in " + String(el?.parentElement?.closest("[class]")?.className ?? "").split(" ")[0]); } }); window.__wfInputObserver.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); window.__wfRootAttrs = []; window.__wfRootObserver?.disconnect(); window.__wfRootObserver = new MutationObserver((list) => { for (const m of list) if (window.__wfRootAttrs.length < 5) window.__wfRootAttrs.push(m.attributeName + "=" + String(document.documentElement.getAttribute(m.attributeName)).slice(0, 60)); }); window.__wfRootObserver.observe(document.documentElement, { attributes: true }); return true; })()`);
 
     await send("Performance.enable");
     const metrics = async () =>
@@ -55,7 +55,7 @@ if (kind !== "key" && kind !== "pen") {
       await run(`document.querySelector(".cm-editor .cm-content")?.focus(); true`);
       await settle();
       before = await metrics();
-      await run("window.__wfInputMutations = 0; true");
+      await run("window.__wfInputMutations = 0; window.__wfInputTargets = []; window.__wfRootAttrs = []; true");
       const chars = "abcdefghijklmnopqrst";
       for (const c of chars) {
         await typeChar(c);
@@ -77,7 +77,7 @@ if (kind !== "key" && kind !== "pen") {
       const pen = { button: "left", pointerType: "pen" };
       await settle();
       before = await metrics();
-      await run("window.__wfInputMutations = 0; true");
+      await run("window.__wfInputMutations = 0; window.__wfInputTargets = []; window.__wfRootAttrs = []; true");
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y, buttons: 1, clickCount: 1, ...pen });
       for (let i = 1; i <= 40; i++) {
         await send("Input.dispatchMouseEvent", {
@@ -98,6 +98,7 @@ if (kind !== "key" && kind !== "pen") {
     }
 
     await run(`window.__wfInputObserver?.disconnect(); true`);
+    const rootAttrs = await run("window.__wfRootAttrs");
     await send("Performance.disable");
     close();
 
@@ -105,6 +106,7 @@ if (kind !== "key" && kind !== "pen") {
     const failures = checkInputBudget(kind, measured);
     console.log(`${kind}: ${JSON.stringify(measured)} per event over ${events}`);
     if (outside > 0) console.log(`outside: ${JSON.stringify(targets)}`);
+    if (rootAttrs?.length) console.log(`root attributes changed: ${JSON.stringify(rootAttrs)}`);
     for (const f of failures) console.log(`OVER ${f}`);
     console.log(failures.length ? `${failures.length} budget(s) broken` : "all budgets hold");
     process.exitCode = failures.length ? 1 : 0;

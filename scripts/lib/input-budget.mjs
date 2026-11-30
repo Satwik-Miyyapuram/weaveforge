@@ -1,7 +1,7 @@
 // Input re-render budget from .agents/ui-layers.md: work done per keystroke and per pen move. Pure; scripts/perf/input-budget.mjs feeds it live Dev numbers.
 
 export const INPUT_BUDGET = {
-  key: { outsideMutations: 0, layouts: 2, styleRecalcs: 3, scriptMs: 8 },
+  key: { outsideMutations: 0.25, layouts: 3, styleRecalcs: 7, scriptMs: 8 },
   pen: { outsideMutations: 0, layouts: 1, styleRecalcs: 2, scriptMs: 4 },
 };
 

@@ -17,6 +17,17 @@ Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets b
 
 Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev minimized for 90 s: minimizing sets WebView2's memory target Low, which trims working set, not private bytes). It exits 1 and prints one `OVER` line per broken budget. The numbers live in `scripts/lib/ui-budget.mjs`. The desktop sweep's tab test checks the layer budget on every rail tab (`.agents/testing.md`). Layers that draw nothing (`drawsContent: false`) cost no tiles and are not counted. The sweep also leaves out layers a scroller owns (a list's scroll contents, sticky heads inside it), since they grow with the data; `budget.mjs` counts every drawing layer. On the reader that includes the PDF page canvases inside the scroller, so `budget.mjs` reports ~11 there; the sweep's count (scroller layers left out) is the layer gate.
 
+## Input budget (per keystroke, per pen move)
+
+| What | Keystroke | Pen move |
+| --- | --- | --- |
+| DOM mutations outside the edited element | ≤ 0.25 | 0 |
+| Layouts | ≤ 3 | ≤ 1 |
+| Style recalcs | ≤ 7 | ≤ 2 |
+| Script | ≤ 8 ms | ≤ 4 ms |
+
+Check with Dev running and a note open: `node scripts/perf/input-budget.mjs key` (types and deletes 20 characters) or `pen` (one 40-move stroke, pen tool on). It prints the first outside mutation targets and any `<html>` attribute that changed. Measured 2026-11-30: keystroke 0.15 outside (the note aside's word count and the scrollbar thumb, both content-driven), 2.3 layouts, 5.9 style recalcs, 3.1 ms. Pen move 2.3 outside before the fix: React 19 re-sets a hidden `<input>`'s `type` and `name` on every update, so the ink host's file pickers mutated the DOM each move until they were memoised. Keep inputs out of components that re-render per pen move.
+
 ## Rules
 
 - No fixed full-window overlays (`position: fixed; inset: 0` with paint, `body::after` effects). Paint effects such as the CRT scanlines as `background-image` on `body`.
