@@ -99,6 +99,24 @@ test("reconcile: when both changed, the body wins and the live lines are kept", 
   assert.equal(text(doc), `b\n\n${KEPT_LIVE_TEXT_HEADING}\n\na\nlive line\n`);
 });
 
+test("reconcile: a body set back to an older save keeps both texts, never the log alone", () => {
+  // The session saved "v1", then "v2"; elsewhere the file went back to "v1" (an undo, a git checkout). The
+  // body is a save of this document, but not its newest, so the log is not shown newer: the body wins and
+  // the log's lines it lacks are kept.
+  const doc = sessionDoc("v1");
+  rebuildTo(doc, "v2");
+  markSaved(doc, digest("v2"));
+  const result = reconcileWithBody(doc, "v1", digest);
+  assert.equal(result.saved, "v1");
+  assert.equal(result.dirty, true, "the kept block is saved");
+  assert.equal(text(doc), `v1
+
+${KEPT_LIVE_TEXT_HEADING}
+
+v2
+`);
+});
+
 test("reconcile: a legacy document with no marks keeps its differing lines once", () => {
   const doc = new Y.Doc();
   doc.getText("body").insert(0, "shared\nonly in the log");

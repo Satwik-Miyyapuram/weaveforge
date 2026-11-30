@@ -206,13 +206,13 @@ export interface Reconciled {
  * shown to be newer, and a body some session of this document saved is one the
  * log already carries:
  *  - an empty document takes the body;
- *  - the same text, or a body this document saved: the log is as new or newer,
- *    so it is kept (and saved, if it is ahead: that save never landed);
+ *  - the same text, or the body this document saved last: the log is as new
+ *    or newer, so it is kept (and saved, if it is ahead: that save never landed);
  *  - a body it did not save, while the log's text is one it did: the body was
  *    changed elsewhere, so the log is rebuilt to it;
- *  - otherwise both changed, or the document predates these marks: the body
- *    wins and the log's lines it lacks are kept in a marked block, so neither
- *    side's text is lost.
+ *  - otherwise both changed, the body went back to an older save, or the
+ *    document predates these marks: the body wins and the log's lines it lacks
+ *    are kept in a marked block, so neither side's text is lost.
  */
 export function reconcileWithBody(doc: Y.Doc, body: string, digest: (text: string) => string): Reconciled {
   const crdt = doc.getText("body").toString();
@@ -223,11 +223,11 @@ export function reconcileWithBody(doc: Y.Doc, body: string, digest: (text: strin
     return { saved: body, dirty: false };
   }
   const saved = savedDigests(doc);
-  if (crdt === body || saved.includes(bodyDigest)) {
+  if (crdt === body || saved[saved.length - 1] === bodyDigest) {
     markSaved(doc, bodyDigest);
     return { saved: body, dirty: crdt !== body };
   }
-  if (saved.includes(digest(crdt))) {
+  if (saved.includes(digest(crdt)) && !saved.includes(bodyDigest)) {
     rebuildTo(doc, body);
     markSaved(doc, bodyDigest);
     return { saved: body, dirty: false };
