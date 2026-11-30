@@ -36,9 +36,15 @@ function watchErrors(app: Page) {
 const blockZotero = (route: Route) => route.abort();
 
 /** The vault path of the paper titled `title`: a `.paper.md` file whose frontmatter names it. */
-function findPaperFile(page: Page, title: string): Promise<string | null> {
+async function findPaperFile(page: Page, title: string): Promise<string | null> {
+  return (await findPaperFiles(page, title))[0] ?? null;
+}
+
+/** Every vault path of a `.paper.md` file whose frontmatter names `title`. */
+function findPaperFiles(page: Page, title: string): Promise<string[]> {
   return page.evaluate(async (title) => {
     const wf = (window as any).weaveforge;
+    const found: string[] = [];
     let level = [""];
     for (let depth = 0; depth < 4 && level.length; depth++) {
       const next: string[] = [];
@@ -51,13 +57,13 @@ function findPaperFile(page: Page, title: string): Promise<string | null> {
             const text = ((await wf.readVaultFile(e.path)) as string | null) ?? "";
             const head = text.startsWith("---") ? text.slice(0, text.indexOf("\n---", 3)) : "";
             const named = head.split("\n").some((line) => /^title:/.test(line) && line.slice(6).trim().replace(/^["']|["']$/g, "") === title);
-            if (named) return e.path;
+            if (named) found.push(e.path);
           }
         }
       }
       level = next;
     }
-    return null;
+    return found;
   }, title);
 }
 
@@ -132,6 +138,51 @@ test.describe("release 0.9.8 sharing and papers", () => {
       await expect(app.getByText("Cannot open this source"), `"${title}" would not open`).toHaveCount(0);
       await openRoute(app, "/papers");
       await rows.first().waitFor({ timeout: 20_000 });
+    }
+  });
+
+  test("merged duplicate papers stay merged after a reload", async ({ app }) => {
+    test.setTimeout(180_000);
+    // title_key (paper_title.rs) groups only titles with 20+ letters and digits.
+    const title = `e2e-duplicate-${Date.now()}`;
+    try {
+      await openInProject(app, "/papers");
+      await app.route(/zotero\.org/, blockZotero);
+      await app.getByRole("button", { name: "Add paper", exact: true }).first().click();
+      const form = app.locator("form.add-form");
+      await form.getByLabel("Title", { exact: true }).fill(title);
+      await form.getByRole("button", { name: "Add paper", exact: true }).click();
+      await expect.poll(() => findPaperFile(app, title), { message: "the paper file was not written", timeout: 20_000 }).not.toBeNull();
+
+      // Add paper skips a same-title paper ("Already in library"), so make the twin the way a second
+      // device or a sync mirror does: a second file with the same frontmatter.
+      const first = (await findPaperFile(app, title)) as string;
+      const text = (await app.evaluate((p) => (window as any).weaveforge.readVaultFile(p), first)) as string;
+      const twin = first.replace(/\.paper\.md$/, "-twin.paper.md");
+      await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [twin, text] as const);
+      await expect.poll(async () => (await findPaperFiles(app, title)).length, { timeout: 10_000 }).toBe(2);
+
+      // The tidy notice lists the pair (library-tidy.tsx:54); merge only this test's row.
+      await openRoute(app, "/papers");
+      await expect(async () => {
+        await app.locator(".tidy-notice").getByRole("button", { name: "Review", exact: true }).click({ timeout: 3_000 });
+        await expect(app.locator("li.tidy-row").filter({ hasText: title })).toHaveCount(1, { timeout: 3_000 });
+      }).toPass({ timeout: 60_000 });
+      await app.locator("li.tidy-row").filter({ hasText: title }).getByRole("button", { name: "Merge", exact: true }).click();
+
+      // The merge commits when the Undo toast closes (merge-later.ts, rule D-07); a reload before then undoes it.
+      const toast = app.locator(".toast-message").filter({ hasText: "merged" });
+      await expect(toast).toHaveCount(1, { timeout: 10_000 });
+      await expect(toast).toHaveCount(0, { timeout: 30_000 });
+      await app.waitForTimeout(2_000);
+      await app.reload();
+      await app.waitForTimeout(5_000);
+      await expect.poll(async () => (await findPaperFiles(app, title)).length, { message: "a merged duplicate came back", timeout: 10_000 }).toBe(1);
+      await app.waitForTimeout(5_000);
+      expect((await findPaperFiles(app, title)).length, "a merged duplicate came back later").toBe(1);
+    } finally {
+      await app.unroute(/zotero\.org/, blockZotero);
+      for (const p of await findPaperFiles(app, title)) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), p);
     }
   });
 
