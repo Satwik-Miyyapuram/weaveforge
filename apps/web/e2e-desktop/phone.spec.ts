@@ -1,0 +1,178 @@
+/**
+ * Phone mode: the running Dev app emulated as a 390x844 touch phone (CDP mobile + touch, not only a narrow window).
+ * Every route renders clean in the phone layout, the bottom bar's tabs open on a finger tap, a note takes typing,
+ * one finger draws on a freeform page while two fingers pan it, and a paper paints in the reader.
+ */
+import type { CDPSession, Page } from "@playwright/test";
+import { expect, openInProject, openRoute, test } from "./dev-app";
+import { formatIssues, scanPage, waitReady, watchErrors, type Issue } from "./sweep-checks";
+
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
+const ROUTES = ["/dashboard", "/notes", "/papers", "/reader", "/lists", "/log", "/plan", "/experiments", "/report", "/graph", "/wiki", "/git", "/settings", "/shared"];
+// The project the fixtures below live in; the PDFium spec opens the same paper.
+const PROJECT = "ai-stuff";
+const PAPER = `${PROJECT}/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md`;
+const STAMP = Date.now();
+// A tab tap must show its screen this fast (the sweep's TAB_MS); a first open may load its code.
+const TAB_MS = 300;
+
+let cdp: CDPSession;
+
+/** Turns on phone emulation; openInProject runs first, at desktop size, since its helpers use the sidebar. */
+async function phone(app: Page) {
+  cdp = await app.context().newCDPSession(app);
+  await cdp.send("Emulation.setDeviceMetricsOverride", PHONE);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await expect.poll(() => app.evaluate(() => matchMedia("(pointer: coarse)").matches && innerWidth === 390)).toBe(true);
+}
+
+type Point = { x: number; y: number; id?: number };
+
+function touch(type: "touchStart" | "touchMove" | "touchEnd", points: Point[]) {
+  return cdp.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: p.id ?? i, radiusX: 4, radiusY: 4, force: 0.5 })),
+  });
+}
+
+async function tap(x: number, y: number) {
+  await touch("touchStart", [{ x, y }]);
+  await touch("touchEnd", []);
+}
+
+/** Fingers moved together from `from` to `to` (one point per finger), in small steps like a hand. */
+async function swipe(from: Point[], to: Point[], steps = 15) {
+  await touch("touchStart", from);
+  for (let s = 1; s <= steps; s++) {
+    await touch("touchMove", from.map((f, i) => ({ id: i, x: f.x + ((to[i]!.x - f.x) * s) / steps, y: f.y + ((to[i]!.y - f.y) * s) / steps })));
+  }
+  await touch("touchEnd", []);
+}
+
+const write = (app: Page, path: string, text: string) =>
+  app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t) as Promise<void>, [path, text] as const);
+const read = (app: Page, path: string) =>
+  app.evaluate((p) => (window as any).weaveforge.readVaultFile(p) as Promise<string | null>, path);
+const trash = (app: Page, path: string) =>
+  app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path).catch(() => undefined);
+
+test.describe.serial("phone mode", () => {
+  const made: string[] = [];
+
+  test.beforeEach(async ({ app }) => {
+    await openInProject(app, "/dashboard");
+    await phone(app);
+  });
+
+  test.afterEach(async ({ app }) => {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => undefined);
+    await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+    for (const path of made.splice(0)) await trash(app, path);
+  });
+
+  test("every route renders clean in the phone layout, with the bar at the bottom", async ({ app }) => {
+    test.setTimeout(10 * 60_000);
+    const errors = watchErrors(app);
+    const found: Issue[] = [];
+    for (const route of ROUTES) {
+      const t0 = Date.now();
+      await openRoute(app, route);
+      await waitReady(app, t0);
+      await app.waitForTimeout(1_000);
+      const where = `phone ${route}`;
+      found.push(...errors.take(where), ...(await scanPage(app, where)));
+      // The phone shows the bottom bar (a floating pill a few px above the edge), never the sidebar's account block.
+      await expect(app.locator(".nav-bottom")).toHaveCount(0);
+      const nav = await app.getByRole("navigation", { name: "Primary" }).boundingBox();
+      if (!nav || nav.y + nav.height < PHONE.height - 24) found.push({ where, kind: "phone-nav", detail: `bar at ${JSON.stringify(nav)}` });
+    }
+    expect(found, formatIssues(found)).toEqual([]);
+  });
+
+  test("a finger tap on each bottom-bar tab opens its screen fast", async ({ app }) => {
+    test.setTimeout(5 * 60_000);
+    await openRoute(app, "/dashboard");
+    const links = app.getByRole("navigation", { name: "Primary" }).locator("a[href]");
+    await expect(links.first()).toBeVisible({ timeout: 30_000 });
+    const tabs = await links.evaluateAll((els) => els.map((e) => ({ label: e.getAttribute("aria-label") ?? "", href: new URL((e as HTMLAnchorElement).href).pathname })));
+    expect(tabs.length).toBeGreaterThan(2);
+    const slow: string[] = [];
+    // Twice round: the first visit may load the screen's code, the second must be instant.
+    for (const round of [1, 2]) {
+      for (const tab of tabs) {
+        const box = (await app.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: tab.label, exact: true }).boundingBox())!;
+        const t0 = Date.now();
+        await tap(box.x + box.width / 2, box.y + box.height / 2);
+        await expect.poll(() => new URL(app.url()).pathname.replace(/\/$/, ""), { timeout: 10_000 }).toBe(tab.href.replace(/\/$/, ""));
+        const ms = await waitReady(app, t0);
+        console.log(`round ${round} ${tab.label}: ${ms} ms`);
+        if (round === 2 && ms > TAB_MS) slow.push(`${tab.label} ${ms} ms`);
+      }
+    }
+    expect(slow, "tabs slow on the second visit").toEqual([]);
+  });
+
+  test("a note opened on the phone takes typing and saves it", async ({ app }) => {
+    const path = `${PROJECT}/notes/e2e-phone-${STAMP}.note.md`;
+    made.push(path);
+    await write(app, path, `---\ntitle: e2e-phone-${STAMP}\n---\n\nfirst line\n`);
+    // A note's `?page=` is its id, not its path, so it opens the way a user opens it: a tap in the list.
+    await openRoute(app, "/notes");
+    const row = app.locator("main").getByText(`e2e-phone-${STAMP}`, { exact: true }).first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.scrollIntoViewIfNeeded();
+    const rowBox = (await row.boundingBox())!;
+    await tap(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2);
+    const editor = app.locator(".cm-content:visible").first();
+    await expect(editor).toContainText("first line", { timeout: 30_000 });
+    const line = (await editor.getByText("first line").boundingBox())!;
+    await tap(line.x + line.width + 2, line.y + line.height / 2);
+    await expect.poll(() => app.evaluate(() => document.activeElement?.closest(".cm-content") !== null)).toBe(true);
+    await app.keyboard.press("End");
+    await app.keyboard.type(" typed on a phone", { delay: 20 });
+    await expect.poll(() => read(app, path), { timeout: 15_000 }).toContain("first line typed on a phone");
+  });
+
+  test("one finger draws on a freeform page, two fingers pan it without ink", async ({ app }) => {
+    const path = `${PROJECT}/notes/e2e-phone-${STAMP}.canvas`;
+    made.push(path);
+    await write(app, path, JSON.stringify({ nodes: [], edges: [] }));
+    await openRoute(app, `/notes?page=${encodeURIComponent(path)}`);
+    const bar = app.getByRole("toolbar", { name: "Canvas", exact: true }).first();
+    await expect(bar).toBeVisible({ timeout: 30_000 });
+    expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(60);
+    const surface = app.locator(".canvas-surface").first();
+    const strokes = surface.locator("path.canvas-ink__stroke:not(.canvas-ink__stroke--draft)");
+    const box = (await surface.boundingBox())!;
+    const p = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
+
+    await bar.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Pen", exact: true }).click();
+    await swipe([p(0.2, 0.3)], [p(0.7, 0.4)]);
+    await expect(strokes).toHaveCount(1);
+    await expect.poll(async () => JSON.parse((await read(app, path)) ?? "{}").wfInk?.length ?? 0, { timeout: 10_000 }).toBe(1);
+
+    const before = (await strokes.first().boundingBox())!;
+    // The surface runs under the bottom bar on a phone, so the fingers stay in its top part.
+    await swipe([p(0.3, 0.1), p(0.6, 0.1)], [p(0.3, 0.25), p(0.6, 0.25)]);
+    await expect(strokes).toHaveCount(1);
+    await expect.poll(async () => Math.abs((await strokes.first().boundingBox())!.y - before.y)).toBeGreaterThan(20);
+    expect(JSON.parse((await read(app, path)) ?? "{}").wfInk?.length).toBe(1);
+  });
+
+  test("a paper paints in the reader on the phone", async ({ app }) => {
+    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+    const canvas = app.locator(".pdf-reader-page-row").first().locator("canvas").first();
+    await expect(canvas).toBeVisible({ timeout: 60_000 });
+    const fits = await canvas.evaluate((c) => c.getBoundingClientRect().right <= innerWidth + 1);
+    expect(fits, "page fits the phone's width").toBe(true);
+    await expect
+      .poll(() => canvas.evaluate((c: HTMLCanvasElement) => {
+        const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+        let ink = 0;
+        for (let o = 0; o < data.length; o += 16) if ((data[o]! + data[o + 1]! + data[o + 2]!) / 3 < 200) ink++;
+        return ink / (data.length / 16);
+      }), { timeout: 30_000 })
+      .toBeGreaterThan(0.005);
+  });
+});

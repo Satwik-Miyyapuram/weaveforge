@@ -49,6 +49,16 @@ test.describe("0.9.8 PDFium reader", () => {
           const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
           expect(wasm, "PDFium never loaded").toBe(true);
         }
+        // Some ink shows before the page has finished painting (a cold start paints in passes): wait until it holds still.
+        let prev = "";
+        await expect
+          .poll(async () => {
+            const thumb = (await look(app, 0))!.thumb.map(Math.round).join();
+            const still = thumb === prev;
+            prev = thumb;
+            return still;
+          }, { timeout: 20_000, intervals: [300] })
+          .toBe(true);
         firstPage[engine] = (await look(app, 0))!.thumb;
 
         // The text layer comes from pdf.js under both engines: selection and search need it.

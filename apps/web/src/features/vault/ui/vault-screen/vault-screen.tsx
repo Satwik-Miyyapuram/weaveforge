@@ -13,6 +13,7 @@ import {
   importNotesFromFiles,
   loadLinkTargets,
   noteBacklinks,
+  type LinkTargets,
   scopeNotes,
 } from "../../application/parts";
 import { importOneNoteSection, oneNoteImportDeps } from "../../application/onenote-import";
@@ -67,26 +68,29 @@ export function VaultScreen() {
 
   const loadScreen = useCallback(async (): Promise<VaultViewData> => {
     const data = await getContainer().vault.loadScreenData();
-    const [ownerNames, links] = await Promise.all([
-      loadPinnedOwnerNames(data.pinnedSharedBy),
-      loadLinkTargets(
-        {
-          papers: () => getContainer().papers.loadScreenData(),
-          sections: () => getContainer().report.loadScreenData(),
-        },
-        logToApp,
-      ),
-    ]);
-    return {
-      ...data,
-      ownerNames,
-      paperEntries: links.paperEntries,
-      sectionEntries: links.sectionEntries,
-      linkTargetsError: links.error,
-    };
+    const ownerNames = await loadPinnedOwnerNames(data.pinnedSharedBy);
+    return { ...data, ownerNames };
   }, []);
 
   const { data, loading, error: loadError, reload: load, setData } = useScreenData("vault", loadScreen);
+
+  // Paper and report titles feed only `[[link]]` completion: they load beside the list, not before it.
+  const [links, setLinks] = useState<LinkTargets | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadLinkTargets(
+      {
+        papers: () => getContainer().papers.loadScreenData(),
+        sections: () => getContainer().report.loadScreenData(),
+      },
+      logToApp,
+    ).then((t) => {
+      if (live) setLinks(t);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     setError(loadError);
@@ -108,8 +112,8 @@ export function VaultScreen() {
   const vaultCanComment = data?.vaultCanComment ?? emptyMap<string, boolean>();
   const vaultCanEdit = data?.vaultCanEdit ?? emptyMap<string, boolean>();
   const ownerNames = data?.ownerNames ?? emptyMap<string, string>();
-  const paperEntries = data?.paperEntries ?? emptyArray<{ id: string; title: string }>();
-  const sectionEntries = data?.sectionEntries ?? emptyArray<{ id: string; title: string }>();
+  const paperEntries = links?.paperEntries ?? emptyArray<{ id: string; title: string }>();
+  const sectionEntries = links?.sectionEntries ?? emptyArray<{ id: string; title: string }>();
   const noteEntries = useMemo(
     () => flat.map((p) => ({ id: p.id, title: p.title, kind: p.kind })),
     [flat],
@@ -445,7 +449,7 @@ export function VaultScreen() {
       )}
 
       {error && <FormError>{error}</FormError>}
-      {data?.linkTargetsError && <FormError>{data.linkTargetsError}</FormError>}
+      {links?.error && <FormError>{links.error}</FormError>}
       {importMsg && <p className="muted vault-import-msg">{importMsg}</p>}
 
       {!error && !shownPage && hasNotes && (

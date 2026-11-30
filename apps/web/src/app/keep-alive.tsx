@@ -29,8 +29,8 @@ import { RouteError } from "./route-error";
  * the shell imports none of it.
  *
  * Only what is opened is kept, one per path, and only for the current
- * project: a project switch drops them. Off on the phone layout, where a
- * kept screen buys little and memory is tightest.
+ * project: a project switch drops them. On the phone layout too: there a
+ * Papers revisit cost ~330 ms, against ~6 MB of heap to keep it.
  */
 type Registry = {
   projectId: string;
@@ -45,19 +45,17 @@ type Kept = { projectId: string; entries: ReadonlyMap<string, Entry> };
 export function KeepAliveProvider({
   pathname,
   projectId,
-  enabled,
   children,
 }: {
   pathname: string;
   projectId: string;
-  enabled: boolean;
   children: ReactNode;
 }) {
   const [kept, setKept] = useState<Kept>({ projectId, entries: new Map() });
-  // A switch of project (or to the phone layout) drops what was kept. Done
+  // A switch of project drops what was kept. Done
   // while rendering, so the last project's screen never renders against the
   // new one.
-  if (kept.projectId !== projectId || (!enabled && kept.entries.size > 0)) {
+  if (kept.projectId !== projectId) {
     setKept({ projectId, entries: new Map() });
   }
 
@@ -70,7 +68,7 @@ export function KeepAliveProvider({
     });
   }, [projectId]);
 
-  const registry = useMemo(() => (enabled ? { projectId, register } : null), [enabled, projectId, register]);
+  const registry = useMemo(() => ({ projectId, register }), [projectId, register]);
 
   return (
     <KeepAliveContext.Provider value={registry}>
@@ -97,7 +95,7 @@ export function KeepAliveProvider({
 
 /**
  * A kept route's page. Hands its screen to the provider and renders nothing in
- * the route's place; without a provider (or on the phone layout) it renders
+ * the route's place; without a provider it renders
  * the screen right here, like any other page.
  */
 export function KeepAliveRoute({ path, scope, children }: { path: string; scope: string; children: ReactNode }) {

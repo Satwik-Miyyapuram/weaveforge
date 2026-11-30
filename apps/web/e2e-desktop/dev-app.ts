@@ -39,7 +39,7 @@ const WRAPPER_SOURCE = `
 
 export const test = base.extend<{ app: Page }, { dev: Browser }>({
   dev: [
-    async ({}, use) => {
+    async ({}, provide) => {
       let browser: Browser;
       try {
         browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
@@ -48,11 +48,12 @@ export const test = base.extend<{ app: Page }, { dev: Browser }>({
         throw new Error(`WeaveForge Dev is not running with CDP on ${CDP_PORT}: ` + message);
       }
       // No close(): the socket drops when the worker exits, and Dev must never be closed by a test.
-      await use(browser);
+      await provide(browser);
     },
     { scope: "worker" },
   ],
-  app: async ({ dev }, use) => {
+  // `provide`, not `use`: react-hooks/rules-of-hooks reads a call to `use` as React's hook.
+  app: async ({ dev }, provide) => {
     // Use the Dev app page only; never close it, the user's session lives there.
     let found: Page | undefined;
     for (const context of dev.contexts()) {
@@ -65,7 +66,7 @@ export const test = base.extend<{ app: Page }, { dev: Browser }>({
     if (size.w < 320 || size.h < 300) {
       throw new Error(`Dev window is ${size.w}x${size.h}: restore it (not minimized) before running the suite`);
     }
-    await use(found);
+    await provide(found);
   },
 });
 

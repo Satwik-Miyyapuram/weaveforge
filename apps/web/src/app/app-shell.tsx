@@ -98,6 +98,8 @@ if (typeof window !== "undefined") loadCore().catch(() => {});
 if (typeof window !== "undefined" && window.location.pathname.startsWith("/workspace")) {
   import("@/features/editor-workspace/ui/workspace-screen").catch(() => {});
 }
+// The folder restore's code too: its effect then finds it loaded, and every startup read waits for the folder.
+if (typeof window !== "undefined") import("@/features/workspace/ui/workspace-folder-restore").catch(() => {});
 
 /**
  * Top-level shell: gates on auth, then on a selected project. Brand header
@@ -299,17 +301,17 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
                 of a sidebar. */}
             {!detailView && !editorRoute && breakpoint === "mobile" && <SubNav />}
             {/* Papers is kept mounted beside the routes too (keep-alive.tsx),
-                so leaving it and coming back does not rebuild its grid. Not on
-                the phone layout, where memory is tightest. */}
+                so leaving it and coming back does not rebuild its grid. Inside
+                the swipe area, so a kept screen swipes and lays out like a route. */}
             {/* A phone's detail view hides the top bar above, so its own header shows the dot. */}
             <DetailHeaderExtrasContext value={breakpoint === "mobile" ? <GitSyncDot /> : null}>
-              <KeepAliveProvider pathname={pathname} projectId={current.id} enabled={breakpoint !== "mobile"}>
-                <SwipeViews disabled={detailView || editorRoute}>
+              <SwipeViews disabled={detailView || editorRoute}>
+                <KeepAliveProvider pathname={pathname} projectId={current.id}>
                   <RoutePending>
                     <PageTransition>{children}</PageTransition>
                   </RoutePending>
-                </SwipeViews>
-              </KeepAliveProvider>
+                </KeepAliveProvider>
+              </SwipeViews>
             </DetailHeaderExtrasContext>
             {/* Beside the routes, not in `/workspace`'s page: it stays mounted
                 once opened, so coming back to it is instant. Keyed on the

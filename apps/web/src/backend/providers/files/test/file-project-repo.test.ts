@@ -318,3 +318,23 @@ test("a root project move cut short is finished on the next launch and only then
   assert.equal(await fs.stat("papers"), null);
   assert.deepEqual(second.moves, [["", "Thesis"]]);
 });
+
+test("the move markers of all projects are read together, not one folder after another", async () => {
+  // Each stat waits a tick; a serial pass holds the first screen ~7 ms per project on desktop.
+  class SlowStat extends MemoryWorkspaceFs {
+    inFlight = 0;
+    most = 0;
+    override async stat(path: string) {
+      if (!path.endsWith(".weaveforge/moving.json")) return super.stat(path);
+      this.most = Math.max(this.most, ++this.inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      this.inFlight--;
+      return super.stat(path);
+    }
+  }
+  const fs = new SlowStat();
+  for (const name of ["a", "b", "c", "d"]) await fs.writeFile(`${name}/notes/x.md`, "x");
+  const { repo } = setup(fs);
+  assert.deepEqual(await names(repo), ["a", "b", "c", "d"]);
+  assert.ok(fs.most >= 4, `at most ${fs.most} marker reads at once`);
+});
