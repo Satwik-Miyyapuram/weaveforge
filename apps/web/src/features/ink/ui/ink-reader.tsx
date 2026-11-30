@@ -9,7 +9,7 @@
  * zero drawing latency, and text selection capability.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { INK_A4_HEIGHT, INK_A4_WIDTH, INK_COLOURS, INK_PEN_WIDTHS } from "@weaveforge/core";
 import { loadInkPages, type InkStoredPage } from "../application/parts-1";
@@ -177,10 +177,14 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [pageCount]);
 
-  const goToPage = (target: number) => {
-    const child = scrollRef.current?.children[Math.max(0, Math.min(pageCount, target) - 1)];
-    child?.scrollIntoView({ block: "start" });
-  };
+  // Stable so the memoised page field skips pen-move renders (input budget).
+  const goToPage = useCallback(
+    (target: number) => {
+      const child = scrollRef.current?.children[Math.max(0, Math.min(pageCount, target) - 1)];
+      child?.scrollIntoView({ block: "start" });
+    },
+    [pageCount],
+  );
 
   // Support Ctrl/Cmd + Wheel / trackpad pinch zoom.
   useEffect(() => {

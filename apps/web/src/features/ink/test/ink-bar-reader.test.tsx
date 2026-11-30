@@ -13,7 +13,7 @@ import { PaletteDockButton } from "@/components/palette-dock";
 import { INK_RENDER_COLOURS } from "@/features/ink/render/parts-1";
 import { InkBar } from "@/features/ink/ui/ink-bar";
 import { readyCore } from "@/lib/rust-core";
-import { InsertMenu, PageField, ViewMenu, WritingPageItem, ZoomPresets } from "../ui/ink-bar-view";
+import { InsertMenu, PageField, StablePageField, ViewMenu, WritingPageItem, ZoomPresets } from "../ui/ink-bar-view";
 import { NibRow } from "../ui/ink-bar";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
@@ -202,6 +202,20 @@ test("the page field goes to the typed page, clamped", () => {
   });
 });
 
+test("the page field does not re-render while its props hold (React re-sets type/name per update)", () => {
+  const onGoToPage = () => {};
+  let tree!: ReactTestRenderer;
+  act(() => {
+    tree = create(createElement(StablePageField, { page: 2, pages: 5, onGoToPage }));
+  });
+  const before = tree.root.findByType("input").props;
+  act(() => tree.update(createElement(StablePageField, { page: 2, pages: 5, onGoToPage })));
+  assert.equal(tree.root.findByType("input").props, before, "page field re-rendered");
+  act(() => tree.update(createElement(StablePageField, { page: 3, pages: 5, onGoToPage })));
+  assert.equal(tree.root.findByType("input").props.value, "3");
+  act(() => tree.unmount());
+});
+
 test("the reader's own quick colours are drawn, not the pen's saved ones", () => {
   const store = new Map([["weaveforge.ink.quick-colours", JSON.stringify(["text", "text", "text", "text", "text"])]]);
   withWindow(store, () => {
@@ -336,7 +350,7 @@ test("the note's bar has the reader's page field and view menu (Image #42/#43)",
     act(() => tree.unmount());
   });
   // The note host hands the bar its page jump, so the field shows there too.
-  assert.match(src("../ui/ink-host.tsx"), /onGoToPage=\{\(n\) => goToPage\(n - 1\)\}/);
+  assert.match(src("../ui/ink-host.tsx"), /onGoToPageNumber = useCallback\(\(n: number\) => goToPage\(n - 1\)/);
 });
 
 test("the page pill holds the same controls in the note and the reader; Add page sits beside it", () => {

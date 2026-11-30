@@ -503,6 +503,8 @@ export function InkHost({
 
   /** The bar's image button: a figure, of which a page may hold any number. */
   const onAddImageToCurrentPage = useCallback(() => imageInputRef.current?.click(), []);
+  // Stable so the memoised page field skips pen-move renders (input budget).
+  const onGoToPageNumber = useCallback((n: number) => goToPage(n - 1), [goToPage]);
 
   /** The file the image picker produced: a figure on the page it was picked for. */
   const fileHandlersRef = useRef<InkFileHandlers>({ onPageFile: () => {}, onImageFile: () => {} });
@@ -638,7 +640,7 @@ export function InkHost({
           onInsertPage={() => pdfInputRef.current?.click()}
           onPrevPage={() => goToPage(pageIndex - 1)}
           onNextPage={() => goToPage(pageIndex + 1)}
-          onGoToPage={(n) => goToPage(n - 1)}
+          onGoToPage={onGoToPageNumber}
           zoom={zoom}
           onZoom={setZoom}
           pageGap={pageGap}
