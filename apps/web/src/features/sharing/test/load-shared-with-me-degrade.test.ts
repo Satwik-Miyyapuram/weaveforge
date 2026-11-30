@@ -174,3 +174,22 @@ test("no shares (signed out or nothing shared): no directory or item reads, empt
   assert.deepEqual(data, { items: [], members: [], unavailable: [], relayReached: true });
   assert.deepEqual(calls, []);
 });
+
+test("every org source failing still shows the relay notes, with every type unavailable", async () => {
+  const down = new Error("network down");
+  const all = Object.fromEntries(
+    ["milestone", "experiment", "report_section", "reading_list", "paper", "vault_page"].map((t) => [t, down]),
+  );
+  const data = await new LoadSharedWithMeScreenUseCase({
+    sharing: { listSharedWithMe: async () => SHARES } as never,
+    members: { listDirectory: async () => [] } as never,
+    sharedReader: reader(all),
+    papers: noRows,
+    experiments: noRows,
+    vaultPages: noRows,
+    readingLists: noRows,
+    receivedRelayNotes: async () => [{ ...share("vault_page", "relay-key"), id: "r1" }],
+  }).execute();
+  assert.deepEqual(ids(data.items), ["vault_page:relay-key"]);
+  assert.equal(data.unavailable.length, 6);
+});

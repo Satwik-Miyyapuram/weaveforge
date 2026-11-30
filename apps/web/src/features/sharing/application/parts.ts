@@ -194,7 +194,8 @@ export class LoadSharedWithMeScreenUseCase {
         }
       }
     });
-    if (unavailable.length === types.length) {
+    // Every org source down: the error reaches the screen, unless relay notes still have something to show.
+    if (unavailable.length === types.length && relayItems.length === 0) {
       throw (settled[0] as PromiseRejectedResult).reason;
     }
     const enriched = await loadSharedItemDetails(groups.flat(), {
