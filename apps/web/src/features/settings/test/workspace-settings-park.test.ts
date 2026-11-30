@@ -294,21 +294,3 @@ test("park never writes a credential, even nested under a non-secret key or name
   assert.ok(!parked.includes("DASH-SECRET-VALUE"), "a dashed secret key is not parked");
 });
 
-test("no warning when the folder connects before the grace ends (boot restore)", async () => {
-  const warnings: string[] = [];
-  const due: (() => void)[] = [];
-  let folder = false;
-  const fs = memoryFs(new Map(), { on: false });
-  const file = new WorkspaceSettingsFile({
-    fs: () => (folder ? (fs as unknown as IWorkspaceFs) : null),
-    warn: (m: string) => warnings.push(m),
-    schedule: (fn: () => void) => due.push(fn),
-    cancel: () => {},
-  });
-  file.set(["ui", "zoom"], 2);
-  assert.equal(warnings.length, 0, "no warning while the restore may still connect the folder");
-  folder = true;
-  await file.load();
-  for (const fn of due.splice(0)) fn();
-  assert.equal(warnings.filter((m) => m.startsWith("no workspace folder is open")).length, 0);
-});

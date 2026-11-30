@@ -144,7 +144,11 @@ export class FileBlobStore implements IBlobFetcher {
     const bytes = await this.fs.readFile(file).catch(notFoundIfGone);
     const sidecar = `${file}.sha256`;
     // The file is the truth: an image synced from git or added by hand has no sidecar and reads as-is.
-    if (!(await this.fs.stat(sidecar))) return { bytes, type: typeOf(path) };
+    if (!(await this.fs.stat(sidecar))) {
+      // No sidecar because the whole asset went after the read: "not found", not a bare read.
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      return { bytes, type: typeOf(path) };
+    }
     const text = await this.fs.readText(sidecar).catch(async (error: unknown) => {
       if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
       // The sidecar alone went after the look: read as-is, like a file that never had one.

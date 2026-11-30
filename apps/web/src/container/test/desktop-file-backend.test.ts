@@ -147,7 +147,7 @@ test("a personal image written through the desktop blob store lands in the folde
   const { bridge, files } = memoryVault();
   const backend = wireBackend(config, { projectId: "Thesis" }, () => null, wireDesktopFileBackend(bridge, settings, keychainSecrets()));
   await backend.rawBlobStore.upload("paper-images", "p1/figure.png", new Blob(["x"]), "image/png");
-  const written = [...files.keys()].find((k) => k.endsWith("Thesis/assets/paper-images/p1/figure.png"));
+  const written = [...files.keys()].find((k) => k.endsWith("Thesis/assets/papers/p1/figure.png"));
   assert.ok(written, JSON.stringify([...files.keys()]));
   const fetched = await (backend.rawBlobStore as unknown as IBlobFetcher).fetchBytes("paper-images", "p1/figure.png");
   assert.equal(new TextDecoder().decode(fetched), "x");

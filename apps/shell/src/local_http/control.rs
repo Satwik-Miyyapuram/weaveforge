@@ -26,7 +26,6 @@ use super::server::{Handler, bind, serve};
 use super::token::{
     MAX_LOCAL_API_TOKENS, hash_local_api_token, make_local_api_token, parse_local_api_tokens,
 };
-use super::verified::ModeSource;
 use super::{
     BoxFuture, Expected, LocalApiRequest, LocalApiResponse, McpRouter, Permission, SemanticRanker,
     TokenRecord,

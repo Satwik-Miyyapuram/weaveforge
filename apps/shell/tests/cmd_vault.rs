@@ -57,6 +57,10 @@ async fn no_root_everywhere() {
 
 /// Startup fires hundreds of reads; one still running must not hold up the others.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(
+    clippy::await_holding_lock,
+    reason = "the test holds a read on purpose while other reads run"
+)]
 async fn reads_do_not_wait_for_each_other() {
     let dir = TempDir::new();
     let state = state_at(dir.path());

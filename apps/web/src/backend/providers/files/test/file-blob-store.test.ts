@@ -125,7 +125,7 @@ test("0.9.8: an asset whose sidecar was removed reads as-is (the file is the tru
   const { fs, store } = setup();
   await store.upload("notes", "n1/bare.png", png(1), "image/png");
   await fs.remove("assets/notes/n1/bare.png.sha256");
-  assert.deepEqual(await store.fetchBytes("notes", "n1/bare.png"), png(1));
+  assert.deepEqual([...(await store.fetchBytes("notes", "n1/bare.png"))], [1]);
 });
 
 test("0.9.8: fetchBlob keeps the sidecar's type and reads the sidecar once", async () => {
@@ -152,7 +152,7 @@ test("0.9.8: a sidecar that vanishes while the asset stays reads the asset as-is
   const store = new FileBlobStore(fs);
   await store.upload("notes", "n1/side.png", png(1), "image/png").catch(() => {});
   await fs.writeFile(`${file}.sha256`, "x\nimage/png");
-  assert.deepEqual(await store.fetchBytes("notes", "n1/side.png"), png(1));
+  assert.deepEqual([...(await store.fetchBytes("notes", "n1/side.png"))], [1]);
 });
 
 test("0.9.8: a read failure on an asset still there is not reported as missing", async () => {

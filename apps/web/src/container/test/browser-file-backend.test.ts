@@ -88,9 +88,11 @@ test("the container db refuses personal writes and rpcs, including through schem
   const backend = wire(config, { projectId: null }, () => null);
   try {
     // The same guard as the desktop (readOnlyDb, one allowlist): writes and non-org rpcs throw.
-    assert.throws(() => backend.db.from("papers").insert({ id: "p-1" }), { message: READ_ONLY_MESSAGE });
-    assert.throws(() => backend.db.schema("public").from("notes").insert({}), { message: READ_ONLY_MESSAGE });
-    assert.throws(() => backend.db.rpc("delete_everything"), { message: READ_ONLY_MESSAGE });
+    // Personal tables are off the org allowlist (0.9.8), so the table guard refuses them first.
+    const refused = /personal data is kept in the workspace folder|Table not allowed on the org server/;
+    assert.throws(() => backend.db.from("papers").insert({ id: "p-1" }), refused);
+    assert.throws(() => backend.db.schema("public").from("notes").insert({}), refused);
+    assert.throws(() => backend.db.rpc("delete_everything"), /personal data is kept in the workspace folder|not allowed on the org server/);
   } finally {
     backend.dispose();
   }

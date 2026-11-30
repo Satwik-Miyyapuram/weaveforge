@@ -312,6 +312,8 @@ fn remove_refusing_a_non_empty_folder_reports_a_real_error_not_not_found() {
     assert_eq!(fs::read(dir.path().join("full/a.md")).unwrap(), b"x");
 }
 
+// Windows only: on Unix a read-only parent rightly forbids removing its entries.
+#[cfg(windows)]
 #[test]
 fn remove_deletes_an_empty_read_only_folder() {
     // Windows refuses to remove a read-only folder (os error 5); synced folders often carry the flag.

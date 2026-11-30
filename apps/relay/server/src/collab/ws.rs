@@ -1,4 +1,8 @@
 //! The co-editing socket: checks the caller, then relays and stores Yjs updates.
+#![allow(
+    clippy::result_large_err,
+    reason = "handlers return an early axum Response as the error"
+)]
 
 use std::collections::HashMap;
 use std::sync::Arc;
