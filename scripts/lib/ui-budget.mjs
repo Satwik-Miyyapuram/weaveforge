@@ -1,16 +1,22 @@
-// UI memory budget from .agents/ui-layers.md: composited layers, renderer tile memory, GPU shared images and idle private bytes. Pure; scripts/perf/budget.mjs feeds it live Dev numbers.
+// UI memory budget from .agents/ui-layers.md: composited layers, renderer tile memory, GPU shared images and idle working set, with tile and GPU budgets at dpr 1.5 scaled by dpr. Pure; scripts/perf/budget.mjs feeds it live Dev numbers.
 
-export const UI_BUDGET = { readerLayers: 6, otherLayers: 8, tileMB: 30, gpuMB: 50, idlePrivateMB: 220 };
+export const UI_BUDGET = { readerLayers: 6, otherLayers: 8, tileMB: 40, readerTileMB: 55, gpuMB: 50, idleWorkingSetMB: 250, dpr: 1.5 };
 
 const round1 = (n) => Math.round(n * 10) / 10;
+
+/** Tile and GPU memory grow with pixel count, so the dpr 1.5 budgets scale by (dpr / 1.5)². */
+export const dprScale = (dpr) => (dpr / UI_BUDGET.dpr) ** 2;
 
 /** The composited-layer budget for a route: the reader gets fewer than every other screen. */
 export const maxLayers = (path) => (path.startsWith("/reader") ? UI_BUDGET.readerLayers : UI_BUDGET.otherLayers);
 
 /** Every budget the numbers break, as one line each; [] when all hold. */
-export function checkUiBudget({ path, layerCount, report, idle = false }) {
+export function checkUiBudget({ path, layerCount, report, idle = false, dpr = UI_BUDGET.dpr }) {
   const failures = [];
   const max = maxLayers(path);
+  const scale = dprScale(dpr);
+  const tileMax = round1((path.startsWith("/reader") ? UI_BUDGET.readerTileMB : UI_BUDGET.tileMB) * scale);
+  const gpuMax = round1(UI_BUDGET.gpuMB * scale);
   if (layerCount > max) failures.push(`layers ${layerCount} > ${max} on ${path}`);
 
   if (!report.allocators) {
@@ -21,23 +27,26 @@ export function checkUiBudget({ path, layerCount, report, idle = false }) {
         .filter((a) => /renderer/i.test(a.process))
         .reduce((sum, a) => sum + (a.allocatorsMB["cc/tile_memory"] ?? 0), 0),
     );
-    if (tile >= UI_BUDGET.tileMB) failures.push(`cc/tile_memory ${tile} MB >= ${UI_BUDGET.tileMB} MB`);
+    if (tile >= tileMax) failures.push(`cc/tile_memory ${tile} MB >= ${tileMax} MB`);
 
     const gpu = round1(
       report.allocators
         .filter((a) => /gpu/i.test(a.process))
         .reduce((sum, a) => sum + (a.allocatorsMB["gpu/shared_images"] ?? 0), 0),
     );
-    if (gpu >= UI_BUDGET.gpuMB) failures.push(`gpu/shared_images ${gpu} MB >= ${UI_BUDGET.gpuMB} MB`);
+    if (gpu >= gpuMax) failures.push(`gpu/shared_images ${gpu} MB >= ${gpuMax} MB`);
   }
 
   if (idle) {
-    const priv = round1(
+    // Minimizing trims working set, not private bytes; the tracing service exists only for the CDP dump.
+    const ws = round1(
       Object.entries(report.processes ?? {})
-        .filter(([name]) => name !== "postgres")
-        .reduce((sum, [, p]) => sum + p.privateMB, 0),
+        .filter(([name]) => name !== "postgres" && name !== "tracing.mojom.TracingService")
+        .reduce((sum, [, p]) => sum + p.workingSetMB, 0),
     );
-    if (priv >= UI_BUDGET.idlePrivateMB) failures.push(`idle private ${priv} MB >= ${UI_BUDGET.idlePrivateMB} MB`);
+    if (ws >= UI_BUDGET.idleWorkingSetMB) {
+      failures.push(`idle working set ${ws} MB >= ${UI_BUDGET.idleWorkingSetMB} MB`);
+    }
   }
   return failures;
 }

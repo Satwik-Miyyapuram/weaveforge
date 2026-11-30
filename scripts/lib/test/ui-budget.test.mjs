@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checkUiBudget, maxLayers } from "../ui-budget.mjs";
+import { checkUiBudget, dprScale, maxLayers } from "../ui-budget.mjs";
 
 const report = (over) => ({
   processes: {
-    renderer: { privateMB: 120 },
-    gpu: { privateMB: 60 },
-    shell: { privateMB: 20 },
-    postgres: { privateMB: 500 },
+    renderer: { privateMB: 120, workingSetMB: 120 },
+    gpu: { privateMB: 60, workingSetMB: 60 },
+    shell: { privateMB: 20, workingSetMB: 20 },
+    postgres: { privateMB: 500, workingSetMB: 500 },
+    "tracing.mojom.TracingService": { workingSetMB: 60, privateMB: 12 },
   },
   allocators: [
     { process: "Renderer", allocatorsMB: { "cc/tile_memory": 20 } },
@@ -34,15 +35,15 @@ test("other routes allow 8 layers", () => {
   ]);
 });
 
-test("tile memory sums every Renderer process and fails at 30 MB", () => {
+test("tile memory sums every Renderer process and fails at 40 MB on other screens", () => {
   const r = report({
     allocators: [
-      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 16 } },
-      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 16 } },
+      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 21 } },
+      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 21 } },
     ],
   });
-  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: false }), [
-    "cc/tile_memory 32 MB >= 30 MB",
+  assert.deepEqual(checkUiBudget({ path: "/papers/", layerCount: 6, report: r, idle: false }), [
+    "cc/tile_memory 42 MB >= 40 MB",
   ]);
 });
 
@@ -58,25 +59,27 @@ test("gpu shared images fails at exactly 50 MB", () => {
   ]);
 });
 
-test("idle false ignores private bytes even when the renderer is at 900 MB", () => {
+test("idle false ignores working set even when the renderer is at 900 MB", () => {
   const r = report({
-    processes: { renderer: { privateMB: 900 }, gpu: { privateMB: 60 }, postgres: { privateMB: 500 } },
+    processes: { renderer: { workingSetMB: 900 }, gpu: { workingSetMB: 60 }, postgres: { workingSetMB: 500 } },
   });
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: false }), []);
 });
 
-test("idle sums private bytes of every process except postgres", () => {
+test("idle sums working set of every process except postgres and the tracing service", () => {
+  // Default report: 120 + 60 + 20 = 200 without tracing (60 more with it), so it passes only if tracing is left out.
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: report(), idle: true }), []);
   const r = report({
     processes: {
-      renderer: { privateMB: 150 },
-      gpu: { privateMB: 60 },
-      shell: { privateMB: 20 },
-      postgres: { privateMB: 500 },
+      renderer: { workingSetMB: 180 },
+      gpu: { workingSetMB: 60 },
+      shell: { workingSetMB: 20 },
+      postgres: { workingSetMB: 500 },
+      "tracing.mojom.TracingService": { workingSetMB: 60, privateMB: 12 },
     },
   });
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: true }), [
-    "idle private 230 MB >= 220 MB",
+    "idle working set 260 MB >= 250 MB",
   ]);
 });
 
@@ -89,17 +92,21 @@ test("a report without an allocator dump says so", () => {
 
 test("several failures come back in order: layers, tile, gpu, idle", () => {
   const r = report({
-    processes: { renderer: { privateMB: 200 }, gpu: { privateMB: 60 }, shell: { privateMB: 20 } },
+    processes: {
+      renderer: { workingSetMB: 220, privateMB: 220 },
+      gpu: { workingSetMB: 60, privateMB: 60 },
+      shell: { workingSetMB: 20, privateMB: 20 },
+    },
     allocators: [
-      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 40 } },
+      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 60 } },
       { process: "GPU Process", allocatorsMB: { "gpu/shared_images": 60 } },
     ],
   });
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 7, report: r, idle: true }), [
     "layers 7 > 6 on /reader/",
-    "cc/tile_memory 40 MB >= 30 MB",
+    "cc/tile_memory 60 MB >= 55 MB",
     "gpu/shared_images 60 MB >= 50 MB",
-    "idle private 280 MB >= 220 MB",
+    "idle working set 300 MB >= 250 MB",
   ]);
 });
 
@@ -108,4 +115,48 @@ test("maxLayers gives the reader 6 and every other route 8", () => {
   assert.equal(maxLayers("/reader/"), 6);
   assert.equal(maxLayers("/workspace"), 8);
   assert.equal(maxLayers("/"), 8);
+});
+
+test("the reader tile budget is 55 MB", () => {
+  const tiles = (tile) =>
+    report({
+      allocators: [
+        { process: "Renderer", allocatorsMB: { "cc/tile_memory": tile } },
+        { process: "GPU Process", allocatorsMB: { "gpu/shared_images": 40 } },
+      ],
+    });
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: tiles(50), idle: false }), []);
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: tiles(56), idle: false }), [
+    "cc/tile_memory 56 MB >= 55 MB",
+  ]);
+});
+
+test("dpr 2 scales tile and gpu budgets by (2/1.5)²", () => {
+  const r = (tile, gpu) =>
+    report({
+      allocators: [
+        { process: "Renderer", allocatorsMB: { "cc/tile_memory": tile } },
+        { process: "GPU Process", allocatorsMB: { "gpu/shared_images": gpu } },
+      ],
+    });
+  assert.deepEqual(checkUiBudget({ path: "/papers/", layerCount: 6, report: r(70, 80), idle: false, dpr: 2 }), []);
+  assert.deepEqual(checkUiBudget({ path: "/papers/", layerCount: 6, report: r(72, 89), idle: false, dpr: 2 }), [
+    "cc/tile_memory 72 MB >= 71.1 MB",
+    "gpu/shared_images 89 MB >= 88.9 MB",
+  ]);
+});
+
+test("dpr 2 reader tile budget is 97.8 MB", () => {
+  const r = report({
+    allocators: [
+      { process: "Renderer", allocatorsMB: { "cc/tile_memory": 92 } },
+      { process: "GPU Process", allocatorsMB: { "gpu/shared_images": 40 } },
+    ],
+  });
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: false, dpr: 2 }), []);
+});
+
+test("dprScale is 1 at dpr 1.5", () => {
+  assert.equal(dprScale(1.5), 1);
+  assert.equal(Math.round(dprScale(2) * 1000) / 1000, 1.778);
 });
