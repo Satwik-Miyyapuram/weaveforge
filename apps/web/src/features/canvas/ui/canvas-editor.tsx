@@ -530,8 +530,15 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   };
 
   const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (mode !== "select" || isTextEntry(event.target)) return;
+    if (isTextEntry(event.target)) return;
     if (event.target instanceof Element && event.target.closest("[data-node-id]")) return;
+    // The press's pointer capture retargets the double-click to the surface: hand it to the card under the pointer.
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    if (under?.closest("[data-node-id]")) {
+      under.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: event.clientX, clientY: event.clientY }));
+      return;
+    }
+    if (mode !== "select") return;
     createText(pageAt(event.clientX, event.clientY));
   };
 
@@ -655,6 +662,12 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       onFocus={() => setFocusWithin(true)}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        // A focused button that turns disabled (Redo at the end of history) drops focus to nowhere: keep it here so the keys still work.
+        const from: EventTarget = event.target;
+        if (event.relatedTarget === null && from instanceof HTMLButtonElement && from.disabled) {
+          wrapperRef.current?.focus({ preventScroll: true });
+          return;
+        }
         setFocusWithin(false);
         endEdit();
       }}
