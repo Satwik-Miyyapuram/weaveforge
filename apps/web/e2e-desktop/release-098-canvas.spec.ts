@@ -6,7 +6,7 @@
  * something else while the page is open, an app reload, and the bar on one row in the Editor and on Notes.
  */
 import type { Locator, Page } from "@playwright/test";
-import { expect, openRoute, test } from "./dev-app";
+import { expect, openInProject, openRoute, test } from "./dev-app";
 
 // Selector and file sources (apps/web/src/features/canvas):
 // - Bar `role="toolbar" aria-label="Canvas"`, Mode buttons Select/Type/Pen/Eraser: ui/canvas-editor.tsx:656,
@@ -101,7 +101,7 @@ test.describe.serial("0.9.8 freeform page, every gesture", () => {
   test("a new page opens with its bar on one row in the Editor", async ({ app }) => {
     app.on("pageerror", (err) => errors.push(err.message));
     const before = await canvasFiles(app);
-    await openRoute(app, "/workspace");
+    await openInProject(app, "/workspace");
     const show = app.getByRole("button", { name: "Show explorer", exact: true });
     const create = app.getByRole("button", { name: "New page", exact: true });
     await show.or(create).first().waitFor({ timeout: 30_000 });

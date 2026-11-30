@@ -93,7 +93,7 @@ test("desktop: a personal blob upload lands in the folder and makes no request",
     globalThis.fetch = real;
   }
   assert.deepEqual(urls, []);
-  assert.ok(written.some((p) => p.endsWith("Thesis/assets/paper-images/u-1/a.png")), JSON.stringify(written));
+  assert.ok(written.some((p) => p.endsWith("Thesis/assets/papers/u-1/a.png")), JSON.stringify(written));
 });
 
 test("files mode refuses the personal integrations table on the server client (the desktop wiring)", () => {
