@@ -1,6 +1,7 @@
 /** Hidden memory meter behind `wf:memMeter` (0.9.8, 10b): flag, formatting, no markup by default. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { MEMORY_METER_INTERVAL_MS, MemoryMeter, formatMemory, readMemoryMeter } from "../memory-meter";
@@ -38,4 +39,10 @@ test("the meter adds no markup before its effect runs", () => {
 
 test("the meter samples every two seconds", () => {
   assert.equal(MEMORY_METER_INTERVAL_MS, 2000);
+});
+
+test("the meter does not borrow .popover-panel, which stays hidden until a popover positions it", () => {
+  // overlays.css gives .popover-panel `visibility: hidden`; the Dev check on 2026-11-30 found the meter mounted but invisible.
+  const source = readFileSync(new URL("../memory-meter.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /popover-panel/);
 });

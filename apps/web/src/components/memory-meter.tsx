@@ -51,11 +51,14 @@ export function MemoryMeter() {
   }, []);
   if (text === null) return null;
   return (
+    // Own styles: the popover panel class stays `visibility: hidden` until a popover positions it.
     <output
-      className="popover-panel"
       aria-hidden="true"
       data-memory-meter=""
-      style={{ position: "fixed", left: 4, bottom: 4, zIndex: 2147483647, pointerEvents: "none", padding: "2px 6px", font: "10px/1.2 monospace" }}
+      style={{
+        position: "fixed", left: 4, bottom: 4, zIndex: 2147483647, pointerEvents: "none", padding: "2px 6px", font: "10px/1.2 monospace",
+        background: "var(--elev)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4,
+      }}
     >
       {text}
     </output>
