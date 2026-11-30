@@ -82,7 +82,13 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
         await options.settings.flush?.();
         // The map goes before the drop: a crash between the two leaves a still-stamped paper, which the next pass retries whole.
         await recordLegacyIds(fs, root, { [paper.id]: paper.path });
-        await dropId(fs, paper);
+        try {
+          await dropId(fs, paper);
+        } catch (error) {
+          // The paper still reads by its id: its rows go back under it until the next pass.
+          await rekeyPaperRows(fs, options.settings, root, paper.path, paper.id, paper.path);
+          throw error;
+        }
       });
       if (clash !== null) {
         skipped.push(paper.path);
@@ -313,13 +319,28 @@ async function rekeyAnnotations(fs: IWorkspaceFs, from: string, to: string, file
   await writeIfUnchanged(fs, sidecar, next, text);
 }
 
-/** Removes the `weaveforge-id` line from the frontmatter, and checks the result still reads. */
+/**
+ * Removes the `weaveforge-id` line from the frontmatter, and checks the result still reads. A paper
+ * edited since the scan is read again and tried once more, while it still holds the same id.
+ */
 async function dropId(fs: IWorkspaceFs, paper: StampedPaper): Promise<void> {
-  const next = removeIdLine(paper.text);
-  if (next === null) throw new Error(`${paper.path}: no id line to drop.`);
+  try {
+    await dropIdFrom(fs, paper.path, paper.text);
+  } catch (error) {
+    const current = await fs.readText(paper.path).catch(() => null);
+    if (current === null || current === paper.text) throw error;
+    const row = typedCore().paperRowFromFile(current) as Record<string, unknown>;
+    if (row.id !== paper.id) throw error;
+    await dropIdFrom(fs, paper.path, current);
+  }
+}
+
+async function dropIdFrom(fs: IWorkspaceFs, path: string, text: string): Promise<void> {
+  const next = removeIdLine(text);
+  if (next === null) throw new Error(`${path}: no id line to drop.`);
   const row = typedCore().paperRowFromFile(next) as Record<string, unknown>;
-  if (row.id !== undefined && row.id !== "") throw new Error(`${paper.path}: id line not removed.`);
-  await writeIfUnchanged(fs, paper.path, next, paper.text);
+  if (row.id !== undefined && row.id !== "") throw new Error(`${path}: id line not removed.`);
+  await writeIfUnchanged(fs, path, next, text);
 }
 
 /** A conflict copy: its frontmatter names `conflictOf:` (the id line was renamed, see file-entity-store). */

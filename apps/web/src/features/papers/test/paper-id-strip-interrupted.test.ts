@@ -108,3 +108,51 @@ test("a PDF copy that reads back other bytes keeps the paper's id and its old PD
   assert.match(await fs.readText(PATH), /weaveforge-id: "p-1"/, "the id stays");
   assert.deepEqual(await fs.readFile(core.paperPdfPath("p-1", ROOT)), PDF_BYTES, "the old PDF is kept");
 });
+
+const STAMPED = '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n';
+
+/** Saves an edit to the paper just before the pass's drop write, as the user typing would. */
+class EditBeforeDropFs extends MemoryWorkspaceFs {
+  edits = 1;
+  override async writeTextIf(path: string, text: string, expected: string | null): Promise<boolean> {
+    if (this.edits > 0 && path === PATH && !/^weaveforge-id:/m.test(text)) {
+      this.edits -= 1;
+      await super.writeFile(PATH, STAMPED.replace("body", `edited body ${this.edits}`));
+    }
+    return super.writeTextIf(path, text, expected);
+  }
+}
+
+test("a paper edited between the scan and the drop drops its id from the edited text", async () => {
+  const fs = new EditBeforeDropFs();
+  const settings = new MemorySettings();
+  await fs.writeFile(PATH, STAMPED);
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
+
+  const result = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  assert.equal(result.status, "done");
+  const text = await fs.readText(PATH);
+  assert.doesNotMatch(text, /weaveforge-id:/, "the id line is dropped");
+  assert.match(text, /edited body/, "the edit is kept");
+  assert.equal((await new FileAnnotationPinRepository(fs, () => ROOT).listForPaper(PATH)).length, 1, "the pin is under the path");
+});
+
+test("a drop that keeps failing moves the rows back under the id the paper still has", async () => {
+  const fs = new EditBeforeDropFs();
+  fs.edits = 2;
+  const settings = new MemorySettings();
+  await fs.writeFile(PATH, STAMPED);
+  await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
+  await settings.set(["citationAlerts", "p-1"], { enabled: true });
+
+  const result = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
+
+  assert.equal(result.status, "incomplete");
+  assert.match(await fs.readText(PATH), /weaveforge-id: "p-1"/, "the paper keeps its id");
+  const pins = new FileAnnotationPinRepository(fs, () => ROOT);
+  assert.equal((await pins.listForPaper("p-1")).length, 1, "the pin is back under the id");
+  assert.equal((await pins.listForPaper(PATH)).length, 0, "no pin waits under the path");
+  assert.ok(settings.get(["citationAlerts", "p-1"]), "the alert is back under the id");
+  assert.equal(settings.get(["citationAlerts", PATH]), undefined);
+});
