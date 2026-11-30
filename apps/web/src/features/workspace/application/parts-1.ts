@@ -1,15 +1,8 @@
 import type { DesktopBridge } from "@/lib/desktop/desktop-bridge";
 import { readyCore } from "@/lib/rust-core";
-import type { IWorkspaceFs, IWorkspaceGit, WorkspaceCommit } from "@weaveforge/core";
+import type { IWorkspaceGit, WorkspaceCommit } from "@weaveforge/core";
 
-/**
- * Whether another note that still exists keeps its strokes in `notePath`'s
- * strokes folder (`x/foo.md` and a legacy `x/foo.ink.md` share `x/foo.ink`).
- */
-export async function inkFolderShared(fs: IWorkspaceFs, notePath: string): Promise<boolean> {
-  const sharer = readyCore().inkStrokesDirSharer(notePath);
-  return sharer !== undefined && (await fs.stat(sharer)) !== null;
-}
+export { inkFolderShared } from "@/lib/move-ink-strokes";
 
 /** The title a renamed file's name gives: no folder, kind suffix or id suffix. */
 export function titleFromFileName(path: string): string {

@@ -24,7 +24,7 @@ import { describeRejection, formatError } from "@/lib/format-error";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { PdfReader } from "./pdf-reader";
 import { evictReaderPdfCache, fetchTypedPdfToCache, getReaderPdfByteCache, resolvePaperPdfSourceForReader } from "../application/parts-3";
-import { linkPdfSource } from "../application/parts";
+import { linkPdfSource, pdfProxyNeedsToken } from "../application/parts";
 import { AnnotationSidebar } from "./annotation-sidebar";
 import { readyCore } from "@/lib/rust-core";
 import { relayUrl } from "@/lib/parts";
@@ -32,7 +32,10 @@ import { PaperHtmlView } from "./paper-html-view";
 import { fetchServedPdf, routePdfHit, safeHostname } from "./pdf-hit-route";
 import { Button } from "@/components/button";
 import { paperGuard } from "./paper-guard";
-import { planWebArticle } from "./web-article-preview";
+import { type AccountState, planWebArticle, resolveAccount } from "./web-article-preview";
+import { useAuth } from "@/features/auth";
+import { getLightContainer } from "@/light-bootstrap";
+import { authRedirectTo } from "@/lib/desktop/desktop-auth";
 
 async function keptHtmlPage(paperId: string): Promise<PaperHtmlPage | null> {
   const { paperHtmlStore } = await import("../infrastructure/paper-html-store");
@@ -106,6 +109,19 @@ export function PaperPdfPane({
   const [freeStatus, setFreeStatus] = useState<{ text: string; error: boolean } | null>(null);
   /** The web-page fetch for this paper has run to its end (found a page or not). */
   const [webFetchEnded, setWebFetchEnded] = useState(false);
+  /** Web app, no account: the relay refuses page fetches until the reader signs in. */
+  const [account, setAccount] = useState<AccountState>("unknown");
+  const accountUserId = useAuth().user?.id ?? null;
+  // Re-checked when the paper or the signed-in user changes, so signing in clears the card.
+  useEffect(() => {
+    let cancelled = false;
+    void resolveAccount(pdfProxyNeedsToken(), () => getContainer().auth.auth.getAccessToken()).then((state) => {
+      if (!cancelled) setAccount(state);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [paperId, accountUserId]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activityRef = useRef(onActivity);
   activityRef.current = onActivity;
@@ -451,6 +467,7 @@ export function PaperPdfPane({
           pageUrl: openAccessIds.current?.pageUrl,
           // A fetch that has ended without a page is a failed fetch: live page or none.
           fetchFailed: freeStatus?.error === true || webFetchEnded,
+          needsSignIn: account === "signed-out",
         })
       : null;
   const freeCopy = canLoad ? (
@@ -547,6 +564,15 @@ export function PaperPdfPane({
             </a>
           </p>
           {freeCopy}
+        </div>
+      )}
+      {!loading && !error && articlePlan?.kind === "sign-in" && (
+        <div className="card empty-state">
+          <h2>Sign in to preview this page</h2>
+          <p>Web pages are fetched through your WeaveForge account. Sign in, then reopen this paper.</p>
+          <Button variant="primary" size="sm" onClick={() => void getLightContainer().auth.signInWithGoogle(authRedirectTo())}>
+            Sign in with Google
+          </Button>
         </div>
       )}
       {!loading && !error && articlePlan?.kind === "none" && (

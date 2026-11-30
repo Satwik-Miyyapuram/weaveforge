@@ -13,6 +13,7 @@ import type {
 import { ConflictError, NotFoundError } from "@weaveforge/core";
 import { warnOnce } from "@/lib/error-report/parts";
 import { formatError } from "@/lib/format-error";
+import { retryGuarded } from "@/lib/guarded-save";
 import { typedCore } from "@/lib/rust-core";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 
@@ -162,7 +163,7 @@ export class FileReaderAnnotationRepository
         return;
       }
       for (const row of read.value.rows as unknown as ReaderAnnotation[]) {
-        out.push({ ...row, paperId, pageIndex: pageOf(row) });
+        out.push({ ...row, paperId, pageIndex: annotationPageOf(row) });
       }
     });
     return out;
@@ -176,15 +177,22 @@ export class FileReaderAnnotationRepository
 
   /**
    * Applies `edit` to the rows on disk and writes them only if the file is still
-   * the text it read; otherwise reads the newer file and applies `edit` again.
+   * the text it read; otherwise reads the newer file and applies `edit` again. A file
+   * trashed or moved mid-change is never recreated (ConflictError).
    */
   private async change(path: string, edit: (rows: Row[]) => Row[]): Promise<void> {
-    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
-      const { text, rows } = await this.read(path);
-      const next = typedCore().renderAnnotationsFile(edit(rows));
-      if (await this.writeIf(path, next, text)) return;
-    }
-    throw new ConflictError(`${path} kept changing on disk; not saved.`);
+    await retryGuarded(
+      path,
+      WRITE_ATTEMPTS,
+      async () => {
+        const read = await this.read(path);
+        return read.text === null ? null : read;
+      },
+      async (current) => {
+        const next = typedCore().renderAnnotationsFile(edit(current?.rows ?? []));
+        return (await this.writeIf(path, next, current?.text ?? null)) ? { value: undefined } : null;
+      },
+    );
   }
 
   private async read(path: string): Promise<{ text: string | null; rows: Row[] }> {
@@ -236,7 +244,7 @@ function notFound(unreadable: readonly string[]): NotFoundError {
 }
 
 /** The Zotero position's page, else the page the sort index starts with (`00004|…`), else 0. */
-function pageOf(annotation: ReaderAnnotation): number {
+export function annotationPageOf(annotation: Pick<ReaderAnnotation, "anchor" | "sortIndex">): number {
   const position = annotation.anchor?.zoteroPosition?.pageIndex;
   if (typeof position === "number" && Number.isFinite(position)) return position;
   const fromSort = Number.parseInt(String(annotation.sortIndex ?? ""), 10);

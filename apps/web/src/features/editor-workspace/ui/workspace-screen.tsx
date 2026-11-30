@@ -7,15 +7,13 @@ import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
 import { readyCore } from "@/lib/rust-core";
-import { requestShortcuts } from "@/lib/parts-2";
 
 import { useProject } from "@/features/projects";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
 import {
-  commandForChord,
   type Document,
-  isTypingTarget,
   loadWorkspace,
+  EditorBases,
   NoteSaves,
   readLayout,
   type WorkspaceData,
@@ -25,7 +23,7 @@ import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan,
 import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
 import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
-import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
+import { DocumentHost, documentSuffix, isCanvasDocument, type DocumentMetrics } from "./document-host";
 import { CanvasDocument } from "./canvas-document";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
@@ -54,6 +52,9 @@ import { FormError } from "@/components/form-error";
 import { isMacPlatform } from "@/lib/parts";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { IconButton } from "@/components/button";
+
+/** Kinds whose save names the body its editor mounted with (`EditorBases`). */
+const BASED_KINDS = new Set(["report_section", "log_entry", "paper"]);
 
 /**
  * The desktop editor: the workspace as a stack of explorer sections and a set
@@ -270,7 +271,13 @@ export function WorkspaceScreen() {
   const documentsRef = useOutsideEditRefresh(documents, hydrate);
 
   const save = useCallback(
-    async (tab: TabRef, body: string, meta?: { sessionDigests?: readonly string[]; baseBody?: string }): Promise<string | void> => {
+    async (
+      tab: TabRef,
+      body: string,
+      meta?: { sessionDigests?: readonly string[]; baseBody?: string },
+      /** The `EditorBases` slot of the editor that saves (sections, log entries, papers). */
+      slot?: string,
+    ): Promise<string | void> => {
       // A body may only go back to the store once the full one has come in.
       // The editor is not mounted before that, but an editor that saved the
       // 320-character preview would overwrite the note with it — a loss the
@@ -325,7 +332,8 @@ export function WorkspaceScreen() {
           vault_page: saveNote,
           // An ink note is a vault page whose body starts with the ink header (§4.1).
           ink_page: saveNote,
-          paper: (id, next) => container.papers.updatePaper.setSummary(id, next),
+          paper: (id, next) =>
+            saveEntity(id, async (base) => (await container.papers.updatePaper.setSummary(id, next, base)).summary ?? ""),
           report_section: (id, next) =>
             saveEntity(id, async (base) => (await container.report.manageReportSection.setNotes(id, next, base)).notes ?? ""),
           // A log entry is markdown, so the editor's text *is* the entry's body.
@@ -475,20 +483,20 @@ export function WorkspaceScreen() {
       } else {
         const tab = { kind: node.kind, id: node.id };
         const renamed: RenamedVaultPage = await getContainer().vault.manageVaultPage.update(node.id, { title });
-        toastLinkRewriteFailed(renamed);
         const core = readyCore();
-        const oldTitle = node.title;
-        const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
-        await handBackRenamedBody(
-          renamed,
-          handleFor(tab).current,
-          (body) => save(tab, body),
-          (text) => core.rewriteWikilinksOutsideCode(text, renames),
-        );
+        const renames = new Map([[core.normalizeTitleKey(renamedFromTitle(node)), renamed.title]]);
+        const rewrite = (text: string) => core.rewriteWikilinksOutsideCode(text, renames);
+        const tabs = openTabs(layout);
+        const editorOf = (id: string) => {
+          const open = tabs.find((t) => t.id === id);
+          return open ? handleFor(open).current : null;
+        };
+        toastLinkRewriteFailed(handBackOpenLinkers(renamed, editorOf, rewrite));
+        await handBackRenamedBody(renamed, handleFor(tab).current, (body) => save(tab, body), rewrite);
       }
       await reload();
     },
-    [handleFor, reload, save],
+    [handleFor, layout, reload, save],
   );
 
   const moveNode = useCallback(
@@ -551,8 +559,12 @@ export function WorkspaceScreen() {
       if (isCanvasDocument(doc)) {
         return <CanvasDocument key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
       }
+      // A section, log entry or paper saves against the body its editor mounted with; the slot is also the
+      // editor's key, so a refused save remounts it on the reloaded text.
+      const slot = BASED_KINDS.has(tab.kind) ? editorBases.slot(key, doc.body) : undefined;
       return (
         <DocumentHost
+          key={slot}
           tab={tab}
           mode={readyCore().tabMode(tab)}
           title={doc.title}
@@ -560,7 +572,7 @@ export function WorkspaceScreen() {
           links={links}
           completions={completions}
           tags={tags}
-          onSave={(body, meta) => save(tab, body, meta)}
+          onSave={(body, meta) => save(tab, body, meta, slot)}
           onMetrics={(next) => setMetrics((current) => ({ ...current, [key]: next }))}
           onOpenLink={openLink}
           onCreateNote={createMode === "create" ? createFromLink : undefined}
@@ -570,7 +582,9 @@ export function WorkspaceScreen() {
         />
       );
     },
-    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, hydrate, unavailable, retryBody, previewOf, metrics, overleafPending],
+    // `reseeds` is a trigger: editorBases mutates in place, so a reseed must rebuild this callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, hydrate, unavailable, retryBody, previewOf, metrics, overleafPending, editorBases, reseeds],
   );
 
   // Insert ▾ → Picture in Text: a picture on disk at the caret of the focused

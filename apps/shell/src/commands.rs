@@ -53,7 +53,7 @@ pub(crate) fn json_params(params: Vec<Json>) -> Result<Vec<Value>, ShellError> {
 }
 
 /// Wraps a row for the TypeScript side.
-fn json_row(row: Value) -> Result<Json, ShellError> {
+pub(crate) fn json_row(row: Value) -> Result<Json, ShellError> {
     serde_json::from_value(row).map_err(|_| shell_error("local database: bad reply"))
 }
 

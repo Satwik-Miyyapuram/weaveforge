@@ -12,6 +12,7 @@ import type { CollabSession } from "../application/parts.js";
 import { RealtimeYjsProvider } from "../infrastructure/realtime-yjs-provider.js";
 import { RelayYjsProvider, type RelaySocket } from "../infrastructure/relay-yjs-provider.js";
 import { connectRelayNote } from "../infrastructure/relay-note-transport.js";
+import { transportBanner } from "../infrastructure/files-mode-crdt-limit";
 import {
   applyStoredBody,
   markSaved,
@@ -203,7 +204,7 @@ export function CollaborativeMarkdownEditor({
     const onError = (stage: string, detail: string) => {
       // The detail is for the log; the banner stays plain.
       console.warn(`[collab] live sync ${stage}: ${detail}`);
-      setTransportError(`${stage}: ${detail}`);
+      setTransportError(transportBanner(stage, detail));
     };
     const onConnected = () => setTransportError(null);
 

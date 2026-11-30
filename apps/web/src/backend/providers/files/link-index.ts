@@ -110,7 +110,7 @@ export class LinkIndex {
   /** Scans the folders once; use it for several lookups in one call. */
   async snapshot(): Promise<Links> {
     // Both folders at once: scanning papers first held the notes walk behind every paper read.
-    const [paper, vault] = await Promise.all([this.scan("paper", ".paper.md"), this.scan("vault_page", ".note.md")]);
+    const [paper, vault] = await Promise.all([this.scan("paper", [".paper.md"]), this.scan("vault_page", [".note.md", ".ink.md"])]);
     const unreadable = [...paper.unreadable, ...vault.unreadable];
     // Lookups keep the files they could read; each unreadable one is logged, never dropped silently.
     // Logged once while it stays unreadable for the same reason, so repeated lookups do not repeat it.
@@ -120,7 +120,10 @@ export class LinkIndex {
       if (!this.warned.has(`${u.path}\0${u.reason}`)) console.warn(`Skipped ${u.path}: could not read it.`, u.reason);
     }
     this.warned = now;
-    return new Links([...paper.entries, ...vault.entries], unreadable);
+    // A legacy `.ink.md` sharing an id with a `.note.md` is the same note: the `.note.md` holds it.
+    const held = new Set(vault.entries.filter((e) => !e.path.endsWith(".ink")).map((e) => idOf(e.target)));
+    const notes = vault.entries.filter((e) => !e.path.endsWith(".ink") || !held.has(idOf(e.target)));
+    return new Links([...paper.entries, ...notes], unreadable);
   }
 
   /** One lookup; see `Links.resolve`. */
@@ -135,7 +138,7 @@ export class LinkIndex {
 
   private async scan(
     kind: "paper" | "vault_page",
-    suffix: string,
+    suffixes: readonly string[],
   ): Promise<{ entries: Entry[]; unreadable: Unreadable[] }> {
     const core = readyCore();
     const dir = core.entityDir(kind, this.root());
@@ -143,7 +146,7 @@ export class LinkIndex {
     const unreadable: Unreadable[] = [];
     if (!(await this.fs.stat(dir))) return { entries: out, unreadable };
     const files: { path: string }[] = [];
-    for await (const entry of this.fs.walk(dir)) if (entry.kind === "file" && entry.path.endsWith(suffix)) files.push(entry);
+    for await (const entry of this.fs.walk(dir)) if (entry.kind === "file" && suffixes.some((s) => entry.path.endsWith(s))) files.push(entry);
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const reads = await Promise.allSettled(files.map((entry) => this.fs.readText(entry.path)));
     for (const [i, entry] of files.entries()) {

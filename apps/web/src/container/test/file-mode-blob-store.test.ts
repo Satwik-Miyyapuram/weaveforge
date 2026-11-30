@@ -4,13 +4,15 @@ import test from "node:test";
 import { BlobNotFoundError, type IBlobFetcher, type IBlobStore } from "@weaveforge/core";
 import { FileModeBlobStore } from "../file-mode-blob-store";
 import { FetchingBlobStore } from "../../storage/fetching-blob-store";
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 
 /**
  * Files mode keeps personal blobs on the device. Only a shared image is written to the
  * server blob store, through `uploadShared`, which the share path calls.
  */
 
-function recorder(): IBlobStore & { calls: string[] } {
+function recorder(): IBlobFetcher & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
@@ -21,6 +23,13 @@ function recorder(): IBlobStore & { calls: string[] } {
       calls.push(`remove:${bucket}/${path}`);
     },
     signedUrls: async (_bucket, paths) => paths.map(() => null),
+    fetchBytes: async (bucket, path) => {
+      throw new BlobNotFoundError(bucket, path);
+    },
+    fetchBlob: async (bucket, path) => {
+      throw new BlobNotFoundError(bucket, path);
+    },
+    fetchBlobs: async () => new Map(),
   };
 }
 
@@ -105,4 +114,16 @@ test("fetchBlobs reports an unreadable device file but stays quiet for a missing
   assert.equal(warned.length, 1);
   assert.match(String(warned[0]![0]), /images\/p-1\/bad\.png/);
   assert.match(String((warned[0]![1] as Error).message), /checksum mismatch/);
+});
+
+test("reads come from the device files, so a FetchingBlobStore over it shows a note image (E9)", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile("assets/notes/u/p/fig.webp", new Uint8Array([7, 8]));
+  const server = recorder();
+  const store = new FetchingBlobStore(new FileModeBlobStore(new FileBlobStore(fs), server));
+  assert.deepEqual([...(await store.fetchBytes("vault-assets", "u/p/fig.webp"))], [7, 8]);
+  assert.equal((await store.fetchBlob("vault-assets", "u/p/fig.webp")).type, "image/webp");
+  assert.equal((await store.fetchBlobs("vault-assets", ["u/p/fig.webp"])).get("u/p/fig.webp")?.size, 2);
+  await assert.rejects(store.fetchBytes("vault-assets", "u/p/gone.webp"), BlobNotFoundError);
+  assert.deepEqual(server.calls, []);
 });

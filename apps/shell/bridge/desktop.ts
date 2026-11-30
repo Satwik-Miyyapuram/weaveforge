@@ -22,7 +22,15 @@ import type {
   DesktopZoteroReply,
 } from "@/lib/desktop/desktop-bridge";
 import { fromBase64, toBase64, unwrap } from "./bridge";
-import type { AppUpdateStatus, AppUpdateStatus_Serialize, commands } from "./bindings";
+import type {
+  AppUpdateStatus,
+  AppUpdateStatus_Serialize,
+  commands,
+  MigrationBackup,
+  MigrationStatus,
+  MigrationStatus_Serialize,
+  RowCounts,
+} from "./bindings";
 
 /** Compiles only while the generated commands still fit what this shim expects. */
 export type GeneratedCommandsFit = typeof commands extends DesktopCommands
