@@ -363,7 +363,6 @@ export class FolderInkNotes implements InkNoteLocator {
         if (id) claims.set(id, [...(claims.get(id) ?? []), path]);
       });
     }
-    const legacyIds = await legacyInkIds(fs);
     const notes = new Map<string, string>();
     for (const [id, paths] of claims) {
       if (paths.length === 1) {
@@ -656,12 +655,6 @@ async function idInFile(fs: IWorkspaceFs, path: string): Promise<string | null> 
   } catch {
     return null;
   }
-}
-
-/** Names of the folders under the old `.ink/`; empty when there is none. */
-async function legacyInkIds(fs: IWorkspaceFs): Promise<Set<string>> {
-  if (!(await fs.stat(LEGACY_INK_DIR))) return new Set();
-  return new Set((await fs.list(LEGACY_INK_DIR)).filter((entry) => entry.kind === "dir").map((entry) => baseName(entry.path)));
 }
 
 /** Note files the first scan reads at a time. */

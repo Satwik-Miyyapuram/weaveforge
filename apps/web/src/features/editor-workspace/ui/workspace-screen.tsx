@@ -7,11 +7,14 @@ import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
 import { readyCore } from "@/lib/rust-core";
+import { requestShortcuts } from "@/lib/parts-2";
 
 import { useProject } from "@/features/projects";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
 import {
+  commandForChord,
   type Document,
+  isTypingTarget,
   loadWorkspace,
   EditorBases,
   NoteSaves,
@@ -23,7 +26,7 @@ import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan,
 import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
 import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
-import { DocumentHost, documentSuffix, isCanvasDocument, type DocumentMetrics } from "./document-host";
+import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
 import { CanvasDocument } from "./canvas-document";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
@@ -142,13 +145,13 @@ export function WorkspaceScreen() {
   const noteSavesRef = useRef<NoteSaves | null>(null);
   noteSavesRef.current ??= new NoteSaves(hydrated);
   const noteSaves = noteSavesRef.current;
-  // The same for report sections and log entries, with their own bases: a save names the text the last one
-  // stored, so an edit made outside since is kept (the save is refused) and two quick saves never refuse
-  // each other. A refused save forgets its base, so the next one starts from the reloaded text.
-  const entityBasesRef = useRef(new Map<string, string>());
-  const entitySavesRef = useRef<NoteSaves | null>(null);
-  entitySavesRef.current ??= new NoteSaves(entityBasesRef.current);
-  const entitySaves = entitySavesRef.current;
+  // The same for report sections, log entries and papers, based on the text each editor opened with (then
+  // what its last save stored), so an edit made outside since is kept (the save is refused) and two quick
+  // saves never refuse each other. A refused save reloads and remounts the editor on the text on disk.
+  const editorBasesRef = useRef<EditorBases | null>(null);
+  editorBasesRef.current ??= new EditorBases();
+  const editorBases = editorBasesRef.current;
+  const [reseeds, setReseeds] = useState(0);
   // Each reload's number: late Overleaf rows apply only to the newest load.
   const loadRef = useRef(0);
   // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
@@ -319,11 +322,21 @@ export function WorkspaceScreen() {
             }
             return saved.body;
           });
-        const saveEntity = (id: string, write: (base: string | undefined) => Promise<string>) =>
-          entitySaves
-            .run(id, doc?.body, (base) =>
+        // The base stays after a refusal, so this editor's later saves are refused too; the reload
+        // then starts a new slot, which remounts the editor on the text on disk.
+        const key = readyCore().tabKey(tab);
+        const saveEntity = (_id: string, write: (base: string | undefined) => Promise<string>) =>
+          editorBases.saves
+            .run(slot ?? editorBases.slot(key, doc?.body ?? ""), doc?.body, (base) =>
               write(base).catch((err: unknown) => {
-                entityBasesRef.current.delete(id);
+                if (err instanceof Error && err.name === "ConflictError") {
+                  void reload()
+                    .catch((reloadErr: unknown) => setError(formatError(reloadErr)))
+                    .finally(() => {
+                      editorBases.reseed(key);
+                      setReseeds((n) => n + 1);
+                    });
+                }
                 throw err;
               }),
             )
@@ -364,7 +377,7 @@ export function WorkspaceScreen() {
         setPending(pendingRef.current);
       }
     },
-    [hydrated, noteSaves, entitySaves, reload, documentsRef],
+    [hydrated, noteSaves, editorBases, reload, documentsRef],
   );
 
   // The browser only honours the guard if the handler is registered before the
@@ -483,20 +496,20 @@ export function WorkspaceScreen() {
       } else {
         const tab = { kind: node.kind, id: node.id };
         const renamed: RenamedVaultPage = await getContainer().vault.manageVaultPage.update(node.id, { title });
+        toastLinkRewriteFailed(renamed);
         const core = readyCore();
-        const renames = new Map([[core.normalizeTitleKey(renamedFromTitle(node)), renamed.title]]);
-        const rewrite = (text: string) => core.rewriteWikilinksOutsideCode(text, renames);
-        const tabs = openTabs(layout);
-        const editorOf = (id: string) => {
-          const open = tabs.find((t) => t.id === id);
-          return open ? handleFor(open).current : null;
-        };
-        toastLinkRewriteFailed(handBackOpenLinkers(renamed, editorOf, rewrite));
-        await handBackRenamedBody(renamed, handleFor(tab).current, (body) => save(tab, body), rewrite);
+        const oldTitle = node.title;
+        const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
+        await handBackRenamedBody(
+          renamed,
+          handleFor(tab).current,
+          (body) => save(tab, body),
+          (text) => core.rewriteWikilinksOutsideCode(text, renames),
+        );
       }
       await reload();
     },
-    [handleFor, layout, reload, save],
+    [handleFor, reload, save],
   );
 
   const moveNode = useCallback(
