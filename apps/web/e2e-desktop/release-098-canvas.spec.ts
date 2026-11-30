@@ -39,10 +39,10 @@ function canvasFiles(app: Page): Promise<string[]> {
     const found: string[] = [];
     const walk = async (dir: string, depth: number) => {
       if (depth > 6) return;
-      for (const e of (await wf.listVaultDir(dir)) ?? []) {
+      for (const e of (await wf.listVaultFiles(dir)) ?? []) {
         const last = e.path.split("/").pop() ?? "";
         if (last.startsWith(".")) continue;
-        if (e.isDir) await walk(e.path, depth + 1);
+        if (e.kind === "dir") await walk(e.path, depth + 1);
         else if (last.endsWith(".canvas")) found.push(e.path);
       }
     };
@@ -101,7 +101,7 @@ test.describe.serial("0.9.8 freeform page, every gesture", () => {
   test("a new page opens with its bar on one row in the Editor", async ({ app }) => {
     app.on("pageerror", (err) => errors.push(err.message));
     const before = await canvasFiles(app);
-    await openRoute(app, "/dashboard");
+    await openRoute(app, "/workspace");
     const show = app.getByRole("button", { name: "Show explorer", exact: true });
     const create = app.getByRole("button", { name: "New page", exact: true });
     await show.or(create).first().waitFor({ timeout: 30_000 });
