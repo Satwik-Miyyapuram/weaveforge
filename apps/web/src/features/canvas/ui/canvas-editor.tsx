@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ClipboardEvent,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
@@ -44,15 +43,7 @@ import {
   type Size,
 } from "../application/freeform-geometry";
 import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
-import {
-  CANVAS_PEN_COLOUR_KEY,
-  CANVAS_PEN_WIDTH_KEY,
-  DEFAULT_PEN_COLOUR,
-  DEFAULT_PEN_WIDTH,
-  penColourFrom,
-  penWidthFrom,
-} from "../application/pen-colour";
-import { workspaceSettings } from "@/features/settings/application/workspace-settings";
+import { usePenSettings } from "./use-pen-settings";
 import { useThemeInk } from "@/features/ink/render/use-theme-ink";
 import { MoreMenu } from "@/features/ink";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
@@ -95,12 +86,6 @@ type Gesture =
   | { kind: "erase"; base: CanvasFile }
   | { kind: "move"; base: CanvasFile; ids: ReadonlySet<string>; origin: Point }
   | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean };
-
-const subscribeSettings = (listener: () => void) => workspaceSettings.subscribe(listener);
-const readPenColour = () => penColourFrom(workspaceSettings.get(CANVAS_PEN_COLOUR_KEY));
-const serverPenColour = () => DEFAULT_PEN_COLOUR;
-const readPenWidth = () => penWidthFrom(workspaceSettings.get(CANVAS_PEN_WIDTH_KEY));
-const serverPenWidth = () => DEFAULT_PEN_WIDTH;
 
 const EMPTY_FILE: CanvasFile = { nodes: [], edges: [] };
 const DEFAULT_VIEW: PageView = { x: 0, y: 0, zoom: 1 };
@@ -152,13 +137,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const editBaseRef = useRef<CanvasFile | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [mode, setMode] = useState<Mode>("select");
-  /** Canonical (Paper) hex; drawn and shown through the live theme. Starts at the text colour. */
-  // Kept in the workspace settings file, so the pen keeps its colour across sessions.
-  const colour = useSyncExternalStore(subscribeSettings, readPenColour, serverPenColour);
-  const setColour = useCallback((next: string) => workspaceSettings.set(CANVAS_PEN_COLOUR_KEY, next), []);
+  const { colour, setColour, width, setWidth } = usePenSettings();
   const ink = useThemeInk();
-  const width = useSyncExternalStore(subscribeSettings, readPenWidth, serverPenWidth);
-  const setWidth = useCallback((next: number) => workspaceSettings.set(CANVAS_PEN_WIDTH_KEY, next), []);
   const [view, setView] = useState<PageView>(DEFAULT_VIEW);
   const [draft, setDraft] = useState<InkDraft | null>(null);
   const gestureRef = useRef<Gesture | null>(null);

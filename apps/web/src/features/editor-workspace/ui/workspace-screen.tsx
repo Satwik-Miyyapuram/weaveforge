@@ -32,9 +32,8 @@ import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, closeWouldLoseWork, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
-import { getInkSaveStatus } from "@/features/ink/application/parts";
-import { hasPendingBodySave } from "@/features/collab";
+import { CLOSED_TABS_KEPT, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { useLinkTargets } from "./use-link-targets";
 import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
@@ -127,17 +126,8 @@ export function WorkspaceScreen() {
     for (const key of handles.current.keys()) if (!open.has(key)) handles.current.delete(key);
     setMetrics((current) => keepOpen(current, open));
   }, [layout]);
-  // Saves are debounced inside the editor, so a window closed a keystroke after
-  // typing can have a write still in flight. Counted rather than a boolean:
-  // several panes can be saving at once.
-  const [pending, setPending] = useState(0);
-  // A write that failed leaves the document dirty — "Saved" would be a lie.
-  const [dirty, setDirty] = useState(false);
+  const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
-  // Read by the close guard, which is registered once.
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  const pendingRef = useRef(0);
   const { bodies: hydrated, hydrate, unavailable, retry: retryBody } = useNoteBodies(setDocuments, setError);
   // One save of a note at a time, each naming the body the last one stored.
   // Made once and kept: a new one would drop the queues of saves in flight.
@@ -295,8 +285,7 @@ export function WorkspaceScreen() {
         return;
       }
       const container = getContainer();
-      pendingRef.current += 1;
-      setPending(pendingRef.current);
+      startSave();
       try {
         // Which use case writes a body, as a lookup rather than an
         // `if (kind === …)` chain. It cannot live in `ui/kind.ts` — the values
@@ -373,30 +362,11 @@ export function WorkspaceScreen() {
         // Others fire and forget, so for them the notice is the report.
         if (meta) throw err;
       } finally {
-        pendingRef.current -= 1;
-        setPending(pendingRef.current);
+        endSave();
       }
     },
-    [hydrated, noteSaves, editorBases, reload, documentsRef],
+    [hydrated, noteSaves, editorBases, reload, documentsRef, startSave, endSave, setDirty],
   );
-
-  // The browser only honours the guard if the handler is registered before the
-  // close is attempted, so it lives here rather than being added when a save
-  // starts.
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hold = closeWouldLoseWork({
-        pending: pendingRef.current, dirty: dirtyRef.current,
-        inkPending: getInkSaveStatus().pending, inkFailed: getInkSaveStatus().failed,
-        bodyPending: hasPendingBodySave(),
-      });
-      if (!hold) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
 
   const active = readyCore().activeTabRef(layout);
   const activeKeyOf = active ? readyCore().tabKey(active) : undefined;
