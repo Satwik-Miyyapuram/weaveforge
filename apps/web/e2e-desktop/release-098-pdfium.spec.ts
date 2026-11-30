@@ -83,6 +83,16 @@ test.describe("0.9.8 PDFium reader", () => {
     });
   }
 
+  test("with no wf:pdfEngine set, desktop paints with PDFium", async ({ app }) => {
+    await openInProject(app, "/papers");
+    await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
+    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+    await expect(app.locator(".pdf-reader-page-row").first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm"))), { timeout: 20_000 })
+      .toBe(true);
+  });
+
   test("PDFium's first page matches pdf.js's", () => {
     const a = firstPage.pdfjs;
     const b = firstPage.pdfium;
