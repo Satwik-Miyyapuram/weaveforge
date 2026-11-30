@@ -251,3 +251,70 @@ test("the standard subfolders match the Rust project layout", () => {
   const dirs = [...(block[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...PROJECT_FOLDERS].sort(), [...new Set(dirs)].sort());
 });
+
+// --- an interrupted 0.9.7 move ---
+
+/** A folder whose rename of `failing` throws once, as a crash or a locked file would stop a move. */
+class FailingOnce extends MemoryWorkspaceFs {
+  constructor(private failing: string | null) {
+    super();
+  }
+
+  override async rename(from: string, to: string): Promise<void> {
+    if (from === this.failing) {
+      this.failing = null;
+      throw new Error(`${from} is locked`);
+    }
+    return super.rename(from, to);
+  }
+}
+
+test("a `--id6` move cut short is finished on the next launch and only then re-keyed", async () => {
+  const fs = new FailingOnce("thesis--abc123/notes/b.md");
+  await fs.writeFile("thesis--abc123/notes/a.md", "a");
+  await fs.writeFile("thesis--abc123/notes/b.md", "b");
+  await fs.writeFile("thesis--abc123/papers/p.md", "p");
+  const first = setup(fs);
+  await first.repo.list();
+  assert.deepEqual(first.moves, [], "a cut-short move is not re-keyed");
+
+  const second = setup(fs);
+  assert.deepEqual(await names(second.repo), ["thesis"]);
+  assert.equal(await fs.readText("thesis/notes/a.md"), "a");
+  assert.equal(await fs.readText("thesis/notes/b.md"), "b");
+  assert.equal(await fs.readText("thesis/papers/p.md"), "p");
+  assert.equal(await fs.stat("thesis--abc123"), null);
+  assert.equal(await fs.stat("thesis/.weaveforge/moving.json"), null);
+  assert.deepEqual(second.moves, [["thesis--abc123", "thesis"]]);
+});
+
+test("a `--id6` move that meets a file already there keeps both and is not re-keyed", async () => {
+  const fs = new FailingOnce("thesis--abc123/notes/b.md");
+  await fs.writeFile("thesis--abc123/notes/a.md", "a");
+  await fs.writeFile("thesis--abc123/notes/b.md", "mine");
+  await setup(fs).repo.list();
+  await fs.writeFile("thesis/notes/b.md", "theirs");
+
+  const second = setup(fs);
+  await second.repo.list();
+  assert.equal(await fs.readText("thesis--abc123/notes/b.md"), "mine");
+  assert.equal(await fs.readText("thesis/notes/b.md"), "theirs");
+  assert.deepEqual(second.moves, []);
+});
+
+test("a root project move cut short is finished on the next launch and only then re-keyed", async () => {
+  const fs = new FailingOnce("papers/p.md");
+  await fs.writeFile(".weaveforge/workspace.json", JSON.stringify({ name: "Thesis" }));
+  await fs.writeFile("notes/a.md", "a");
+  await fs.writeFile("papers/p.md", "p");
+  const first = setup(fs);
+  await first.repo.list();
+  assert.deepEqual(first.moves, []);
+
+  const second = setup(fs);
+  assert.deepEqual(await names(second.repo), ["Thesis"]);
+  assert.equal(await fs.readText("Thesis/notes/a.md"), "a");
+  assert.equal(await fs.readText("Thesis/papers/p.md"), "p");
+  assert.equal(await fs.stat("papers"), null);
+  assert.deepEqual(second.moves, [["", "Thesis"]]);
+});

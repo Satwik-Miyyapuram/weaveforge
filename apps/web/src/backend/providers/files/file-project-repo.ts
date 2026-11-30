@@ -28,6 +28,8 @@ export const PROJECT_FOLDERS = ["notes", "papers", "reading-lists", "report", "e
 
 const EXTRAS = ".weaveforge/project.json";
 const WORKSPACE_JSON = ".weaveforge/workspace.json";
+/** In a 0.9.7 folder's new place until its move is done and re-keyed: `{ from }`. */
+const MOVING = ".weaveforge/moving.json";
 const SUFFIXED = /^(.+)--([A-Za-z0-9]{1,6})$/;
 /** What a 0.9.7 root project kept in the root, besides the entity folders. */
 const ROOT_PROJECT_FOLDERS = [...PROJECT_FOLDERS, "assets"];
@@ -146,12 +148,12 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
    * A 0.9.7 root project (entity folders in the workspace root) moves into a
    * folder named after workspace.json's name ("Project" without one). It runs
    * before the `--<id6>` renames, so its name wins over an older copy of the same
-   * project. A name already there leaves the root as it is.
+   * project. A name already there leaves the root as it is, unless it holds this
+   * move cut short, which is then finished.
    */
   private async moveRootProject(): Promise<void> {
     const present = new Set(await this.folders());
     const dirs = ROOT_PROJECT_FOLDERS.filter((dir) => present.has(dir));
-    if (!dirs.some((dir) => dir !== "assets")) return;
     const workspace = await this.readJson(WORKSPACE_JSON);
     let target = "Project";
     if (typeof workspace.name === "string") {
@@ -161,10 +163,17 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
         // "Project" stands.
       }
     }
-    if (present.has(target) || (await this.fs.stat(target))) return;
-    for (const dir of dirs) await moveFolder(this.fs, dir, `${target}/${dir}`);
+    const resuming = (await this.movingFrom(target)) === "";
+    if (!resuming && (!dirs.some((dir) => dir !== "assets") || present.has(target) || (await this.fs.stat(target)))) return;
+    await this.markMove("", target);
+    let complete = true;
+    for (const dir of dirs) complete = (await moveFolder(this.fs, dir, `${target}/${dir}`)) && complete;
     for (const file of ROOT_PROJECT_FILES) {
-      if (!(await this.fs.stat(file)) || (await this.fs.stat(`${target}/${file}`))) continue;
+      if (!(await this.fs.stat(file))) continue;
+      if (await this.fs.stat(`${target}/${file}`)) {
+        complete = false;
+        continue;
+      }
       await this.fs.mkdirp(`${target}/${file}`.split("/").slice(0, -1).join("/"));
       await this.fs.rename(file, `${target}/${file}`);
     }
@@ -172,17 +181,23 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
       color: typeof workspace.color === "string" ? workspace.color : undefined,
       createdAt: typeof workspace.createdAt === "string" ? workspace.createdAt : undefined,
     });
-    await this.onFolderMoved("", target);
+    if (complete) await this.finishMove("", target);
   }
 
   /**
    * 0.9.7 `<slug>--<id6>` folders to `<name>`: the workspace.json name when its id
    * ends the folder, else the slug. Only folders with the project layout move, and
-   * never onto a name already there.
+   * never onto a name already there, unless it holds this move cut short, which
+   * is then finished.
    */
   private async renameSuffixedFolders(): Promise<void> {
     const core = typedCore();
     const workspace = await this.readJson(WORKSPACE_JSON);
+    // Moved in full but not re-keyed: the marker names a folder that is gone.
+    for (const folder of await this.folders()) {
+      const from = await this.movingFrom(folder);
+      if (from && !(await this.fs.stat(from))) await this.finishMove(from, folder);
+    }
     for (const folder of await this.folders()) {
       const match = SUFFIXED.exec(folder);
       if (!match) continue;
@@ -197,16 +212,36 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
           // The slug stands.
         }
       }
-      if (!target || (await this.fs.stat(target))) continue;
-      await moveFolder(this.fs, folder, target);
+      if (!target) continue;
+      if ((await this.fs.stat(target)) && (await this.movingFrom(target)) !== folder) continue;
+      await this.markMove(folder, target);
+      const complete = await moveFolder(this.fs, folder, target);
       if (own) {
         await this.writeExtras(target, {
           color: typeof workspace.color === "string" ? workspace.color : undefined,
           createdAt: typeof workspace.createdAt === "string" ? workspace.createdAt : undefined,
         });
       }
-      await this.onFolderMoved(folder, target);
+      if (complete) await this.finishMove(folder, target);
     }
+  }
+
+  /** The folder a move into `target` came from while it is unfinished; null when there is none. */
+  private async movingFrom(target: string): Promise<string | null> {
+    const marker = await this.readJson(`${target}/${MOVING}`);
+    return typeof marker.from === "string" ? marker.from : null;
+  }
+
+  /** Marks `to` as the target of a move from `from` before any file moves, so a cut-short move is found again. */
+  private async markMove(from: string, to: string): Promise<void> {
+    await this.fs.mkdirp(`${to}/.weaveforge`);
+    await this.fs.writeFile(`${to}/${MOVING}`, `${JSON.stringify({ from })}\n`);
+  }
+
+  /** Re-keys a move whose every file arrived, then drops its marker. */
+  private async finishMove(from: string, to: string): Promise<void> {
+    await this.onFolderMoved(from, to);
+    await this.fs.remove(`${to}/${MOVING}`);
   }
 }
 
@@ -214,9 +249,9 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
  * Move every file and folder under `from` to `to`, one file at a time (the
  * browser's file system cannot rename a folder), never onto a file already
  * there. Emptied folders are removed deepest first; one still holding a file
- * that would not move is kept.
+ * that would not move is kept. True when every file moved.
  */
-async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<void> {
+async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<boolean> {
   const files: string[] = [];
   const dirs: string[] = [];
   const pending = [from];
@@ -233,12 +268,17 @@ async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<v
   const moved = (path: string) => to + path.slice(from.length);
   await fs.mkdirp(to);
   for (const dir of dirs) await fs.mkdirp(moved(dir));
+  let complete = true;
   for (const path of files) {
-    if (await fs.stat(moved(path))) continue;
+    if (await fs.stat(moved(path))) {
+      complete = false;
+      continue;
+    }
     await fs.rename(path, moved(path));
   }
   for (const dir of [...dirs, from].sort((a, b) => b.length - a.length)) {
     if ((await fs.list(dir)).length > 0) continue;
     await fs.remove(dir).catch(() => {});
   }
+  return complete;
 }
