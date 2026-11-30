@@ -4,7 +4,7 @@
  * not kept aside as a "live copy", a new note takes ink at once and Ink mode survives its naming rename.
  */
 import type { Page } from "@playwright/test";
-import { expect, findNoteFile, nameNewNote, openProjectsScreen, openRoute, test, waitForProject } from "./dev-app";
+import { deleteProject, expect, findNoteFile, nameNewNote, openProjectsScreen, openRoute, test, waitForProject } from "./dev-app";
 
 // Selector sources (apps/web/src):
 // - "New project" / "Create project" / "Delete project": features/projects/ui/projects-screen.tsx
@@ -34,17 +34,6 @@ async function createProject(app: Page, name: string): Promise<void> {
   await app.getByLabel("Name", { exact: true }).fill(name);
   await app.getByRole("button", { name: "Create project", exact: true }).click();
   await waitForProject(app, name);
-}
-
-async function deleteProject(app: Page, name: string): Promise<void> {
-  await openProjectsScreen(app);
-  const row = app.getByRole("button", { name, exact: true });
-  if ((await row.count()) === 0) return;
-  await app.getByRole("button", { name: `More actions for ${name}`, exact: true }).click();
-  await app.getByText("Delete project", { exact: true }).click();
-  await app.getByLabel(/to confirm/).fill(name);
-  await app.getByRole("button", { name: "Delete project", exact: true }).click();
-  await expect(row).toHaveCount(0, { timeout: 20_000 });
 }
 
 /** Samples every 100 ms for `ms` and returns how often the open note's title box was gone. */

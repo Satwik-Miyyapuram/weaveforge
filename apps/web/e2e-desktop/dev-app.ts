@@ -139,6 +139,9 @@ export async function waitForProject(page: Page, name: string): Promise<void> {
 /** Name of the open project, or null when Dev shows the projects screen. */
 export async function currentProject(page: Page): Promise<string | null> {
   const switcher = page.getByRole("button", { name: /^Project: / });
+  // Read only once the nav has rendered: right after a load neither is there yet, which read as "no project".
+  await expandNav(page);
+  await page.getByRole("button", { name: "New project", exact: true }).or(switcher).first().waitFor({ timeout: 30_000 });
   if ((await switcher.count()) === 0) return null;
   return ((await switcher.first().getAttribute("aria-label")) ?? "").replace(/^Project: /, "");
 }
@@ -153,6 +156,18 @@ export async function openProjectsScreen(page: Page): Promise<void> {
   await switcher.first().click();
   await page.getByRole("menuitem", { name: "All projects" }).click();
   await page.getByRole("button", { name: "New project", exact: true }).first().waitFor({ timeout: 20_000 });
+}
+
+/** Deletes a project the way a user does, from the projects screen; a project that is not there is left alone. */
+export async function deleteProject(page: Page, name: string): Promise<void> {
+  await openProjectsScreen(page);
+  const row = page.getByRole("button", { name, exact: true });
+  if ((await row.count()) === 0) return;
+  await page.getByRole("button", { name: `More actions for ${name}`, exact: true }).click();
+  await page.getByText("Delete project", { exact: true }).click();
+  await page.getByLabel(/to confirm/).fill(name);
+  await page.getByRole("button", { name: "Delete project", exact: true }).click();
+  await expect(row).toHaveCount(0, { timeout: 20_000 });
 }
 
 /** Opens a route inside a project; with none open, opens the first one that is not a test leftover. */

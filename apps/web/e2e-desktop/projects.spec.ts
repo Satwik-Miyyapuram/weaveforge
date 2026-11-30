@@ -3,7 +3,7 @@
  * the app starts without the 0.9.7 upgrade gate, and Settings shows the Workspace folder.
  */
 import type { Page } from "@playwright/test";
-import { currentProject, expect, nameNewNote, openProject, openProjectsScreen, openRoute, test, waitForProject } from "./dev-app";
+import { currentProject, deleteProject, expect, nameNewNote, openProject, openProjectsScreen, openRoute, test, waitForProject } from "./dev-app";
 
 // Selector sources (apps/web/src):
 // - "New project" button: features/projects/ui/projects-screen.tsx:83
@@ -59,16 +59,6 @@ async function createProject(app: Page, name: string): Promise<void> {
   await app.getByRole("button", { name: "Create project", exact: true }).click();
   // Creating opens the new project.
   await waitForProject(app, name);
-}
-
-async function deleteProject(app: Page, name: string): Promise<void> {
-  const row = app.getByRole("button", { name, exact: true });
-  if ((await row.count()) === 0) return;
-  await app.getByRole("button", { name: `More actions for ${name}`, exact: true }).click();
-  await app.getByText("Delete project", { exact: true }).click();
-  await app.getByLabel(/to confirm/).fill(name);
-  await app.getByRole("button", { name: "Delete project", exact: true }).click();
-  await expect(row).toHaveCount(0, { timeout: 20_000 });
 }
 
 test.describe("projects", () => {

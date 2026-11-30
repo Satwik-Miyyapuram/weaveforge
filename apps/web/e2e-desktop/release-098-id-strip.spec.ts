@@ -4,7 +4,7 @@
  * follow it to its path, the marker is written, and the paper still opens.
  */
 import type { Page } from "@playwright/test";
-import { currentProject, expect, openInProject, openProject, openRoute, test } from "./dev-app";
+import { currentProject, deleteProject, expect, openInProject, openProject, openRoute, test } from "./dev-app";
 
 // Selector and file sources (apps/web/src):
 // - The pass, its marker and the HTML move: features/papers/infrastructure/paper-id-strip.ts:66, :27, :350.
@@ -30,9 +30,10 @@ test.describe.serial("0.9.8 paper id strip", () => {
 
   test.afterAll(async ({ dev }) => {
     const app = dev.contexts()[0]!.pages()[0]!;
-    // Back to the project the run found open, then the test folder goes to the trash.
+    // The test project goes the way a user deletes one, then the run gets back the project it found open.
+    await deleteProject(app, PROJECT);
     if (previous) await openProject(app, previous);
-    await app.evaluate((p) => (window as any).weaveforge.trashVaultFile?.(p), PROJECT).catch(() => undefined);
+    else await openInProject(app, "/dashboard");
   });
 
   test("a stamped paper opens id-less with its pin and HTML cache at its path", async ({ app }) => {
