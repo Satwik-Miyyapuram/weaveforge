@@ -5,6 +5,8 @@
  * typed over, a pasted picture, moving, nudging, resizing and deleting, the eraser, zoom, a change written by
  * something else while the page is open, an app reload, and the bar on one row in the Editor and on Notes.
  */
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, openInProject, openRoute, test } from "./dev-app";
 
@@ -147,12 +149,19 @@ test.describe.serial("0.9.8 freeform page, every gesture", () => {
 
   test("pen down again starts a new stroke in the chosen colour and width, never joined to the last", async ({ app }) => {
     const swatches = bar(app).getByRole("group", { name: "Quick colours" }).getByRole("button", { name: /^Ink colour: / });
-    await swatches.nth(2).click();
-    await button(app, "Pen 16 px").click();
+    // The chosen colour persists in the workspace settings, so pick one not in use now.
+    const other = swatches.and(app.locator('[aria-pressed="false"]')).first();
+    const label = (await other.getAttribute("aria-label"))!;
+    await other.click();
+    await expect(swatches.and(app.getByLabel(label, { exact: true }))).toHaveAttribute("aria-pressed", "true");
+    // Widths persist per colour too, so pick one the first stroke did not use.
+    const firstWidth = (await saved(app, path)).wfInk![0]!.w;
+    const width = [16, 8, 4].find((w) => w !== firstWidth)!;
+    await button(app, `Pen ${width} px`).click();
     await drag(app, [0.2, 0.6], [0.6, 0.65]);
     await expectInk(app, path, 2);
     const [first, second] = (await saved(app, path)).wfInk!;
-    expect(second!.w).toBe(16);
+    expect(second!.w).toBe(width);
     expect(second!.w).not.toBe(first!.w);
     expect(second!.c).not.toBe(first!.c);
     // The two strokes are apart on screen: the first ends well above where the second starts.
@@ -332,7 +341,10 @@ test.describe.serial("0.9.8 freeform page, every gesture", () => {
   test("a change written to the file from outside shows on the open page, and the next edit keeps it", async ({ app }) => {
     const doc = await saved(app, path);
     doc.nodes.push({ id: "e2eoutside00001", type: "text", text: OUTSIDE, x: -400, y: -300, width: 200, height: 60 });
-    await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [path, JSON.stringify(doc, null, "\t")] as const);
+    // Written on disk, as another program would; a write through the app is its own and never shows as outside.
+    const root = await app.evaluate(async () => ((await (window as any).weaveforge.vaultRoot()) as { path: string } | null)?.path);
+    expect(root, "Dev has a workspace folder").toBeTruthy();
+    await writeFile(join(root as string, ...path.split("/")), JSON.stringify(doc, null, "\t"), "utf8");
     await expect(textCard(app, OUTSIDE)).toHaveCount(1, { timeout: 20_000 });
     await mode(app, "Pen");
     await drag(app, [0.1, 0.8], [0.3, 0.85]);

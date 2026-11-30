@@ -114,7 +114,8 @@ export const ORIGIN = "https://app.localhost";
 
 /** Opens a route in Dev. Specs never assume the screen Dev was left on. */
 export async function openRoute(page: Page, route: string): Promise<void> {
-  await page.goto(ORIGIN + route.replace(/\/?$/, "/"), { waitUntil: "load" });
+  // The trailing slash goes on the path, never on a query (`/notes/?page=x`, not `?page=x/`).
+  await page.goto(ORIGIN + route.replace(/\/?(\?|$)/, "/$1"), { waitUntil: "load" });
 }
 
 /**
