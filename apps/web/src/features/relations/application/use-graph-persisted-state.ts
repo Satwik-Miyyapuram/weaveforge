@@ -84,7 +84,12 @@ export function useGraphPersistedState(
   projectId: string | null | undefined,
   graph: GraphSettingsStore = containerGraph,
 ) {
-  const [state, setState] = useState<GraphPersistedState>(DEFAULT_GRAPH_PERSISTED_STATE);
+  // Paint a remount from the cache at once: a first render on the defaults
+  // makes the graph build twice (T2).
+  const [state, setState] = useState<GraphPersistedState>(() => {
+    const cached = projectId ? readGraphStateCache(projectId) : null;
+    return cached ? typedCore().mergeGraphPersistedState(cached) : DEFAULT_GRAPH_PERSISTED_STATE;
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const ready = useRef(false);

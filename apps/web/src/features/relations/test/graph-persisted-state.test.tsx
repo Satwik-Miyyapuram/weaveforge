@@ -9,7 +9,11 @@ import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 import type { GraphPersistedState } from "@weaveforge/core";
 
-import { useGraphPersistedState, type GraphSettingsStore } from "../application/use-graph-persisted-state";
+import {
+  useGraphPersistedState,
+  writeGraphStateCache,
+  type GraphSettingsStore,
+} from "../application/use-graph-persisted-state";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -163,4 +167,37 @@ test("an edit made while a save is in flight is still saved on unmount (P2-219)"
   await act(async () => { pending.shift()!(); });
   view.unmount();
   assert.deepEqual(saves.map((s) => s.state.localDepth), [3, 6]);
+});
+test("a remount paints the cached settings on its first render (T2 graph build reuse)", () => {
+  const host = globalThis as { localStorage?: Storage };
+  const had = host.localStorage;
+  const items = new Map<string, string>();
+  host.localStorage ??= {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+  } as Storage;
+  try {
+    const projectId = freshProject();
+    writeGraphStateCache(projectId, {
+      settings: { layout: "timeline" },
+      selectedLists: [],
+      selectedTags: [],
+      localSeed: null,
+      localDepth: 1,
+      pinned: {},
+    } as unknown as GraphPersistedState);
+    const { graph } = store();
+    const layouts: string[] = [];
+    function Probe() {
+      layouts.push(useGraphPersistedState(projectId, graph).settings.layout);
+      return null;
+    }
+    act(() => {
+      mounted.push(create(createElement(Probe)));
+    });
+    assert.equal(layouts[0], "timeline");
+  } finally {
+    if (!had) delete host.localStorage;
+  }
 });
