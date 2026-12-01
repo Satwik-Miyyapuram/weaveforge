@@ -42,15 +42,12 @@ test("signed out, the folder is only picked, never connected (no watcher, no syn
   assert.doesNotMatch(login, /chooseFolder:/);
 });
 
-test("Sign out in the account menu clears the session caches, which forget the boot snapshot (desktop.md)", () => {
+test("Sign out in the account menu clears the session caches", () => {
   const menu = read("../../../app/header-actions.tsx");
   assert.match(menu, /import \{ useAuth \} from "@\/features\/auth";/);
   assert.match(menu, /onClick=\{\(\) => void signOut\(\)\}/);
   const provider = read("../ui/auth-provider.tsx");
   assert.match(provider, /const signOut = useCallback\(async \(\) => \{[\s\S]*?clearSessionCaches\(\);[\s\S]*?auth\.signOut\(\)/);
-  // clearSessionCaches running the recorder's reset (and so forgetBootSnapshot)
-  // is tested in app/test/boot-snapshot-recorder.test.tsx.
-  assert.match(read("../../../app/boot-snapshot.tsx"), /registerSessionReset\(\(\) => \{[\s\S]*?forgetBootSnapshot\(\);/);
 });
 
 test("there is no no-account badge", () => {
