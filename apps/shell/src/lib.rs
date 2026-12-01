@@ -120,7 +120,10 @@ static FIRST_NAVIGATION: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 /// Logs `boot: <stage> <ms>ms`, the milliseconds since the process started, to the app log.
 fn boot_mark(app: &tauri::AppHandle, stage: &str) {
     use tauri::Manager as _;
-    let ms = BOOT.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    let ms = BOOT
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis();
     if let Some(log) = app.try_state::<app_log::AppLog>() {
         log.record(
             app_log::LogLevel::Info,
@@ -534,21 +537,22 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     );
     let nav_app = app.clone();
     let popup_app = app.clone();
-    let builder = browser_args::with_browser_args(tauri::WebviewWindowBuilder::from_config(app, config)?)
-        .initialization_script(script)
-        // Let file drops reach the page (Papers, Notes); Tauri's own handler swallows them.
-        .disable_drag_drop_handler()
-        .on_navigation(move |url| {
-            let stays = shim::main_window_keeps(url);
-            if !stays {
-                open_outside(&nav_app, url);
-            }
-            stays
-        })
-        .on_new_window(move |url, _features| {
-            open_outside(&popup_app, &url);
-            tauri::webview::NewWindowResponse::Deny
-        });
+    let builder =
+        browser_args::with_browser_args(tauri::WebviewWindowBuilder::from_config(app, config)?)
+            .initialization_script(script)
+            // Let file drops reach the page (Papers, Notes); Tauri's own handler swallows them.
+            .disable_drag_drop_handler()
+            .on_navigation(move |url| {
+                let stays = shim::main_window_keeps(url);
+                if !stays {
+                    open_outside(&nav_app, url);
+                }
+                stays
+            })
+            .on_new_window(move |url, _features| {
+                open_outside(&popup_app, &url);
+                tauri::webview::NewWindowResponse::Deny
+            });
     // Windows and Linux: no system frame; the page's title bar draws the menu and window buttons.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     let builder = builder.decorations(false);
