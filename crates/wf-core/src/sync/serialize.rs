@@ -163,7 +163,6 @@ fn title_alias(fields: &[(String, Value)]) -> Option<(String, Value)> {
 /// Renders one entity file: its blob refs made folder-relative, its assets collected.
 fn markdown(
     path: &str,
-    id: &str,
     entity: WorkspaceEntityType,
     fields: Vec<(String, Value)>,
     body: &str,
@@ -174,10 +173,8 @@ fn markdown(
         storage_path: asset.storage_path,
         folder_path: asset.folder_path,
     }));
-    let mut all = vec![
-        field("weaveforge-id", text(id)),
-        field("weaveforge-type", text(entity.as_str())),
-    ];
+    // No `weaveforge-id` (0.9.9): a file is known by its path.
+    let mut all = vec![field("weaveforge-type", text(entity.as_str()))];
     all.extend(fields);
     let alias = title_alias(&all);
     all.extend(alias);
@@ -188,12 +185,11 @@ fn write_entry(
     files: &mut Vec<(String, String)>,
     assets: &mut Vec<SerializedAsset>,
     path: String,
-    id: &str,
     entity: WorkspaceEntityType,
     fields: Vec<(String, Value)>,
     body: &str,
 ) {
-    let content = markdown(&path, id, entity, fields, body, assets);
+    let content = markdown(&path, entity, fields, body, assets);
     put(files, path, content);
 }
 
@@ -235,7 +231,6 @@ fn write_notes(
                 files,
                 assets,
                 ink_path_of(path),
-                &page.id,
                 WorkspaceEntityType::InkPage,
                 fields,
                 &body,
@@ -246,7 +241,6 @@ fn write_notes(
                 files,
                 assets,
                 entry_path,
-                &page.id,
                 WorkspaceEntityType::VaultPage,
                 stamps,
                 &page.body,
@@ -314,7 +308,6 @@ fn write_outline(
             files,
             assets,
             path.to_owned(),
-            &list.id,
             WorkspaceEntityType::ReadingList,
             fields,
             body,
@@ -348,7 +341,6 @@ fn write_outline(
             files,
             assets,
             path.to_owned(),
-            &item.id,
             WorkspaceEntityType::ReportSection,
             fields,
             body,
@@ -401,7 +393,6 @@ fn write_papers(
             files,
             assets,
             path,
-            &paper.id,
             WorkspaceEntityType::Paper,
             fields,
             &body,
@@ -439,7 +430,6 @@ fn write_experiments(
             files,
             assets,
             path,
-            &experiment.id,
             WorkspaceEntityType::Experiment,
             fields,
             &body,
@@ -472,7 +462,6 @@ fn write_milestones_and_logs(
             files,
             assets,
             path,
-            &milestone.id,
             WorkspaceEntityType::Milestone,
             fields,
             body,
@@ -490,7 +479,6 @@ fn write_milestones_and_logs(
             files,
             assets,
             path,
-            &entry.id,
             WorkspaceEntityType::LogEntry,
             fields,
             &entry.body,
@@ -619,23 +607,19 @@ fn readme(collected_at: &str) -> String {
         "",
         exported.as_str(),
         "",
-        "Every file carries a `weaveforge-id` in its frontmatter. That id is what",
-        "identifies the entity — renaming or moving a file is safe, and the id is",
-        "how a re-import matches it back up. A file without one is treated as new.",
+        "Every file is plain markdown, known by its path; no file carries an id.",
         "",
         "One folder per project, holding that project's own files:",
         "",
         "    <project>/notes/  papers/  report/  experiments/  plan/  logbook/",
         "    <project>/reading-lists/",
         "",
-        "A project's folder is its name plus a short id (`msc-thesis--8d7317`), so two",
-        "projects may share a name. A note with children becomes a folder holding a",
-        "same-named file for its own text.",
+        "A project's folder is its name (`msc-thesis`). Two files with the same title",
+        "are numbered (`method.note.md`, `method-2.note.md`). A note with children",
+        "becomes a folder holding a same-named file for its own text.",
         "",
-        "Two things sit at the top of the folder because every project shares them:",
-        "",
-        "- `assets/` — images and figures a note or a paper refers to.",
-        "- `.weaveforge/db` — the local database itself, and its backups.",
+        "`assets/` sits at the top of the folder: images and figures a note or a paper",
+        "refers to.",
         "",
         "Each project keeps its own bookkeeping in `<project>/.weaveforge/`: the edges",
         "between its papers, their tags, reading-list membership, a summary of what is",

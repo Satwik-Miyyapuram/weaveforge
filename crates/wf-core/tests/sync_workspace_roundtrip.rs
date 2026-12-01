@@ -53,7 +53,7 @@ fn existing() -> ExistingEntity {
         title: "Method".to_owned(),
         body: "Body text.".to_owned(),
         kind: None,
-        path: None,
+        path: Some(at("notes/method.note.md")),
     }
 }
 
@@ -75,7 +75,7 @@ fn has_file(files: &[(String, String)], path: &str) -> bool {
 // ------------------------------------------------------------------ round trip
 
 #[test]
-fn serialize_then_parse_preserves_id_type_title_and_body() {
+fn serialize_then_parse_preserves_type_title_and_body_without_ids() {
     let snap = WorkspaceSnapshot {
         vault_pages: vec![
             note(),
@@ -110,23 +110,35 @@ fn serialize_then_parse_preserves_id_type_title_and_body() {
     };
 
     let parsed = parsed_from(&snap);
-    let by_id: HashMap<&str, &ParsedEntity> = parsed
+    // No file carries an id: entities are told apart by title here, by path in the app.
+    assert!(parsed.iter().all(|e| e.id.is_none()));
+    let by_title: HashMap<&str, &ParsedEntity> =
+        parsed.iter().map(|e| (e.title.as_str(), e)).collect();
+    let log = parsed
         .iter()
-        .filter_map(|e| e.id.as_deref().map(|id| (id, e)))
-        .collect();
+        .find(|e| e.entity_type == WorkspaceEntityType::LogEntry)
+        .unwrap_or_else(|| panic!("the log entry parses"));
 
     assert_eq!(parsed.len(), 4);
-    assert_eq!(by_id["n1"].entity_type, WorkspaceEntityType::VaultPage);
-    assert_eq!(by_id["n1"].title, "Method");
-    assert!(by_id["n1"].body.contains("Body text"));
-    assert_eq!(by_id["n2"].entity_type, WorkspaceEntityType::VaultPage);
-    assert_eq!(by_id["n2"].title, "Baselines");
-    assert!(by_id["n2"].body.contains("Second."));
-    assert_eq!(by_id["p1"].entity_type, WorkspaceEntityType::Paper);
-    assert_eq!(by_id["p1"].title, "Attention");
-    assert!(by_id["p1"].body.contains("Abstract text"));
-    assert_eq!(by_id["l1"].entity_type, WorkspaceEntityType::LogEntry);
-    assert!(by_id["l1"].body.contains("Ran it."));
+    assert_eq!(
+        by_title["Method"].entity_type,
+        WorkspaceEntityType::VaultPage
+    );
+    assert_eq!(by_title["Method"].title, "Method");
+    assert!(by_title["Method"].body.contains("Body text"));
+    assert_eq!(
+        by_title["Baselines"].entity_type,
+        WorkspaceEntityType::VaultPage
+    );
+    assert_eq!(by_title["Baselines"].title, "Baselines");
+    assert!(by_title["Baselines"].body.contains("Second."));
+    assert_eq!(
+        by_title["Attention"].entity_type,
+        WorkspaceEntityType::Paper
+    );
+    assert_eq!(by_title["Attention"].title, "Attention");
+    assert!(by_title["Attention"].body.contains("Abstract text"));
+    assert!(log.body.contains("Ran it."));
 }
 
 #[test]
@@ -157,7 +169,7 @@ fn metadata_and_readme_are_written_but_are_not_entities() {
     assert!(has_file(&files, "README.md"));
     let parsed = parse_workspace_folder(&files);
     assert_eq!(parsed.len(), 1, "only the note is an entity");
-    assert_eq!(parsed[0].id.as_deref(), Some("n1"));
+    assert_eq!(parsed[0].id, None);
 }
 
 #[test]
@@ -176,7 +188,7 @@ fn the_note_lands_alone_under_notes_with_its_id() {
         .find(|(p, _)| *p == at("notes/method.note.md"))
         .map(|(_, c)| c.as_str())
         .unwrap_or_default();
-    assert!(content.contains("weaveforge-id: n1"));
+    assert!(!content.contains("weaveforge-id"));
 }
 
 // ------------------------------------------------------------------------ diff
@@ -223,16 +235,24 @@ fn an_unknown_id_is_a_creation_not_an_overwrite() {
 
 #[test]
 fn an_id_claiming_a_different_entity_type_is_a_conflict_never_a_write() {
-    // A crafted file naming an existing note's id but declaring itself a paper.
+    // A hand-written file naming an existing note's id but declaring itself a paper.
     let impostor = WorkspaceSnapshot {
         papers: vec![SnapshotPaper {
-            id: "n1".to_owned(),
+            id: "p1".to_owned(),
             title: "Impostor".to_owned(),
             ..SnapshotPaper::default()
         }],
         ..snapshot()
     };
-    let diff = diff_workspace(&parsed_from(&impostor), &[existing()], None);
+    let files = serialize_workspace(&impostor, &project()).files;
+    let (path, content) = files
+        .iter()
+        .find(|(p, _)| p.ends_with(".paper.md"))
+        .unwrap_or_else(|| panic!("the paper is written"));
+    let crafted = content.replacen("---\n", "---\nweaveforge-id: n1\n", 1);
+    let parsed = parse_workspace_file(path, &crafted).unwrap_or_else(|| panic!("the file parses"));
+    assert_eq!(parsed.id.as_deref(), Some("n1"));
+    let diff = diff_workspace(&[parsed], &[existing()], None);
 
     assert_eq!(diff.counts.conflict, 1);
     assert_eq!(diff.counts.updated, 0);

@@ -74,7 +74,8 @@ fn the_three_data_files_are_the_readers_the_machinery_is_not() {
         ".git/index".to_owned(),
         ".git/objects/28/db3fc3006ab17501aafae99b609a4f777235c2".to_owned(),
         "README.md".to_owned(),
-        format!("{root}/papers/pdf/5f1c2e9a.pdf"),
+        // A legacy `slug--id` project root: its downloaded PDFs are a cache.
+        "msc-thesis--8d7317/papers/pdf/5f1c2e9a.pdf".to_owned(),
         "papers/html/p1.html".to_owned(),
     ];
     for path in &machinery {

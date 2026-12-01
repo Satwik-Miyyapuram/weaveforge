@@ -438,7 +438,7 @@ fn a_log_entry_is_written_at_its_dated_path() {
     );
     let expected = log_path("l1", "2026-03-14", &project_dir(&project()));
     let content = file(&out.files, &expected);
-    assert!(content.contains("weaveforge-id: l1\n"));
+    assert!(!content.contains("weaveforge-id"));
     assert!(content.contains("weaveforge-type: log_entry\n"));
     assert!(content.ends_with("---\nRan it."));
 }

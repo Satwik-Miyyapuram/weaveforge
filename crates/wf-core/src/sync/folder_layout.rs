@@ -281,14 +281,10 @@ pub struct WorkspaceProject {
     pub name: String,
 }
 
-/// `slug--id6`, the folder name for a project.
+/// The folder name for a project: its slug, with no id in it (0.9.9).
 #[must_use]
 pub fn project_dir(project: &WorkspaceProject) -> String {
-    format!(
-        "{}--{}",
-        slug_for(&project.name, "project"),
-        id_suffix(&project.id)
-    )
+    slug_for(&project.name, "project")
 }
 
 /// The top-level directory for an entity type, inside a project when given one.
@@ -342,7 +338,7 @@ struct TreeLayout<'a> {
 }
 
 impl<'a> TreeLayout<'a> {
-    /// Slugs are unique per parent; a collision gets `--` and the id suffix.
+    /// Slugs are unique per parent; a collision gets `-2`, `-3`, ... (never an id).
     fn new(nodes: &'a [FolderNode], root: String) -> Self {
         let by_id: HashMap<&str, &FolderNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
         let mut used_per_parent: HashMap<&str, HashSet<String>> = HashMap::new();
@@ -351,28 +347,56 @@ impl<'a> TreeLayout<'a> {
             let used = used_per_parent
                 .entry(parent_of(node).unwrap_or(""))
                 .or_default();
-            let mut slug = slug_for(&node.title, "untitled");
-            if used.contains(&slug) {
-                slug = format!("{slug}--{}", id_suffix(&node.id));
-            }
+            let slug = numbered(used, slug_for(&node.title, "untitled"));
             let _ = used.insert(slug.clone());
             let _ = slug_of.insert(node.id.as_str(), slug);
         }
         // A child whose slug equals its folder-note parent's slug would land
-        // on the parent's file. Give the child an id suffix.
-        let clashes: Vec<&str> = nodes
-            .iter()
-            .filter(|n| {
-                parent_of(n)
-                    .filter(|p| *p != n.id)
-                    .and_then(|p| slug_of.get(p))
-                    == slug_of.get(n.id.as_str())
-            })
-            .map(|n| n.id.as_str())
-            .collect();
-        for id in clashes {
-            let slug = format!("{}--{}", slug_of[id], id_suffix(id));
-            let _ = slug_of.insert(id, slug);
+        // on the parent's file. Give the child the next free number, and check
+        // again: a renumbered parent can now match one of its own children.
+        // Bounded, so a corrupted parent cycle cannot loop forever.
+        for _ in 0..=nodes.len() {
+            let clashes: HashSet<&str> = nodes
+                .iter()
+                .filter(|n| {
+                    parent_of(n)
+                        .filter(|p| *p != n.id)
+                        .and_then(|p| slug_of.get(p))
+                        == slug_of.get(n.id.as_str())
+                })
+                .map(|n| n.id.as_str())
+                .collect();
+            if clashes.is_empty() {
+                break;
+            }
+            // Top-down: a child waits until its renumbered parent has its new
+            // slug, so it is not renamed needlessly. A cycle has no top: rename all.
+            let mut ready: Vec<&str> = nodes
+                .iter()
+                .map(|n| n.id.as_str())
+                .filter(|id| clashes.contains(id))
+                .filter(|id| {
+                    by_id
+                        .get(id)
+                        .and_then(|n| parent_of(n))
+                        .is_none_or(|p| !clashes.contains(p))
+                })
+                .collect();
+            if ready.is_empty() {
+                ready = nodes
+                    .iter()
+                    .map(|n| n.id.as_str())
+                    .filter(|id| clashes.contains(id))
+                    .collect();
+            }
+            for id in ready {
+                let used = used_per_parent
+                    .entry(by_id.get(id).and_then(|n| parent_of(n)).unwrap_or(""))
+                    .or_default();
+                let slug = numbered(used, slug_of[id].clone());
+                let _ = used.insert(slug.clone());
+                let _ = slug_of.insert(id, slug);
+            }
         }
         Self {
             root,
@@ -407,6 +431,17 @@ impl<'a> TreeLayout<'a> {
         let _ = self.dir_cache.insert(node.id.as_str(), dir.clone());
         dir
     }
+}
+
+/// `slug` when no sibling has it, else the first free `slug-N` (N from 2).
+fn numbered(used: &HashSet<String>, slug: String) -> String {
+    if !used.contains(&slug) {
+        return slug;
+    }
+    (2..)
+        .map(|n| format!("{slug}-{n}"))
+        .find(|s| !used.contains(s))
+        .unwrap_or(slug)
 }
 
 /// Path for one node. A node with children is a folder note: a directory

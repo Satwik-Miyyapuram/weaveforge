@@ -16,7 +16,7 @@ use wf_core::sync::folder_layout::{
     parse_kind_suffix, project_dir, project_meta_dir, slug_for, strip_kind_suffix, tree_paths,
 };
 
-const THESIS_ROOT: &str = "msc-thesis--8d7317";
+const THESIS_ROOT: &str = "msc-thesis";
 
 fn node(id: &str, title: &str, parent: Option<&str>) -> FolderNode {
     FolderNode {
@@ -131,9 +131,9 @@ fn kind_cases() {
 #[test]
 fn project_cases() {
     let cases = [
-        ("abcdef123", "My Project", "my-project--abcdef"),
-        ("", "", "project--x"),
-        ("p-1", "con", "con-file--p1"),
+        ("abcdef123", "My Project", "my-project"),
+        ("", "", "project"),
+        ("p-1", "con", "con-file"),
     ];
     for (id, name, want) in cases {
         let project = WorkspaceProject {
@@ -325,13 +325,13 @@ fn tree_cases() {
             ],
             &[
                 ("a", "notes/same.note.md"),
-                ("b", "notes/same--b.note.md"),
-                ("c", "notes/same--c.note.md"),
+                ("b", "notes/same-2.note.md"),
+                ("c", "notes/same-3.note.md"),
             ],
             &[
                 ("a", "proj/notes/same.ink.md"),
-                ("b", "proj/notes/same--b.ink.md"),
-                ("c", "proj/notes/same--c.ink.md"),
+                ("b", "proj/notes/same-2.ink.md"),
+                ("c", "proj/notes/same-3.ink.md"),
             ],
         ),
         (
@@ -377,13 +377,13 @@ fn tree_cases() {
             ],
             &[
                 ("x1", "notes/dup.note.md"),
-                ("x2", "notes/dup--x2/dup--x2.note.md"),
-                ("c", "notes/dup--x2/child.note.md"),
+                ("x2", "notes/dup-2/dup-2.note.md"),
+                ("c", "notes/dup-2/child.note.md"),
             ],
             &[
                 ("x1", "proj/notes/dup.ink.md"),
-                ("x2", "proj/notes/dup--x2/dup--x2.ink.md"),
-                ("c", "proj/notes/dup--x2/child.ink.md"),
+                ("x2", "proj/notes/dup-2/dup-2.ink.md"),
+                ("c", "proj/notes/dup-2/child.ink.md"),
             ],
         ),
         (
@@ -497,18 +497,18 @@ fn every_entity_type_names_its_dir_and_its_suffix_at_the_root_and_in_a_project()
 }
 
 #[test]
-fn a_project_folder_is_a_slug_plus_a_short_id_so_names_may_repeat() {
+fn a_project_folder_is_its_name_with_no_id() {
     assert_eq!(project_dir(&thesis()), THESIS_ROOT);
     let same_name = WorkspaceProject {
         id: "aaaaaaaa-1111-2222-3333-444444444444".to_owned(),
         name: "MSc Thesis".to_owned(),
     };
-    assert_ne!(project_dir(&same_name), THESIS_ROOT);
+    assert_eq!(project_dir(&same_name), THESIS_ROOT);
     let unnamed = WorkspaceProject {
         id: "b2c3d4e5-0000-0000-0000-000000000000".to_owned(),
         name: "???".to_owned(),
     };
-    assert_eq!(project_dir(&unnamed), "project--b2c3d4");
+    assert_eq!(project_dir(&unnamed), "project");
 }
 
 #[test]
@@ -628,6 +628,56 @@ fn child_titled_like_folder_note_parent_gets_its_own_path() {
     };
     let (p, c) = (path_of("p"), path_of("c"));
     assert_ne!(p, c, "parent and child map to the same file: {p}");
+    assert_eq!(p, "notes/ideas/ideas.note.md");
+    assert_eq!(c, "notes/ideas/ideas-2.note.md");
+}
+
+#[test]
+fn a_renumbered_parent_does_not_land_on_its_childs_file() {
+    // "B" under "B" becomes `b-2`; the sibling "B" already holds `b-2`, so the
+    // clash child moves on to `b-3`, and its own child "B" keeps plain `b`.
+    let nodes = vec![
+        node("r", "B", None),
+        node("c1", "B", Some("r")),
+        node("c2", "B", Some("r")),
+        node("g", "B", Some("c1")),
+    ];
+    let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+    let got: Vec<(&str, &str)> = paths
+        .iter()
+        .map(|(i, p)| (i.as_str(), p.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("r", "notes/b/b.note.md"),
+            ("c1", "notes/b/b-3/b-3.note.md"),
+            ("c2", "notes/b/b-2.note.md"),
+            ("g", "notes/b/b-3/b.note.md"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_titles_are_numbered_never_given_an_id() {
+    // A title that already reads like a number keeps every path distinct.
+    let nodes = vec![
+        node("x1", "Same 2", None),
+        node("x2", "Same", None),
+        node("x3", "Same", None),
+        node("x4", "Same", None),
+    ];
+    let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+    let got: Vec<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
+    assert_eq!(
+        got,
+        vec![
+            "notes/same-2.note.md",
+            "notes/same.note.md",
+            "notes/same-3.note.md",
+            "notes/same-4.note.md",
+        ]
+    );
 }
 
 proptest! {
@@ -663,5 +713,28 @@ proptest! {
         prop_assert_eq!(paths.len(), nodes.len());
         let unique: HashSet<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
         prop_assert_eq!(unique.len(), nodes.len(), "{:?}", paths);
+    }
+
+    #[test]
+    fn tree_paths_stay_unique_and_id_free_when_titles_repeat(
+        picks in proptest::collection::vec((0usize..3, any::<Option<usize>>()), 0..24),
+    ) {
+        // Three titles for up to 24 nodes: most collide, with siblings or with their parent.
+        let titles = ["A", "A 2", "B"];
+        let nodes: Vec<FolderNode> = picks
+            .iter()
+            .enumerate()
+            .map(|(i, (t, pick))| FolderNode {
+                id: format!("id{i}"),
+                title: titles[*t].to_owned(),
+                parent_id: (*pick).filter(|_| i > 0).map(|p| format!("id{}", p % i)),
+            })
+            .collect();
+        let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+        let unique: HashSet<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
+        prop_assert_eq!(unique.len(), nodes.len(), "{:?}", paths);
+        for (_, path) in &paths {
+            prop_assert!(!path.contains("--") && !path.contains("id"), "{}", path);
+        }
     }
 }

@@ -110,7 +110,7 @@ test("evict drops the entry from a browser-side cache", async () => {
 // 0.9.7 keeps every project's papers at the workspace root; their PDFs stay in the old project folders.
 test("a PDF held only in another project's folder is still found", async () => {
   const fs = new MemoryWorkspaceFs();
-  const other = typedCore().projectDir({ id: "2347f5b4-0000-4000-8000-000000000000", name: "Old project" });
+  const other = "old-project--2347f5";
   await new WorkspacePdfStore(() => fs, async () => other).set("p1", bytes(7, 8));
   const store = new WorkspacePdfStore(() => fs, root);
   assert.equal(await store.has("p1"), true);

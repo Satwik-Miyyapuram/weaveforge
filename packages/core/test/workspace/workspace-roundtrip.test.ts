@@ -146,7 +146,7 @@ const at = (path: string) => `${ROOT}/${path}`;
 
 // -------------------------------------------------------------- round trip
 
-test("serialize → parse preserves id, type, title, and body", () => {
+test("serialize → parse preserves type, title, and body, with no ids", () => {
   const files = rust().serializeWorkspace(
     snapshot({
       vaultPages: [note(), note({ id: "n2", title: "Baselines", parentId: "n1", body: "Second." })],
@@ -165,15 +165,16 @@ test("serialize → parse preserves id, type, title, and body", () => {
   ).files;
 
   const parsed = rust().parseWorkspaceFolder(files);
-  const byId = new Map(parsed.map((entity) => [entity.id, entity]));
+  // No file carries an id: told apart by title here, by path in the app.
+  assert.ok(parsed.every((entity) => entity.id === undefined));
+  const byTitle = new Map(parsed.map((entity) => [entity.title, entity]));
 
   assert.equal(parsed.length, 4);
-  assert.equal(byId.get("n1")!.type, "vault_page");
-  assert.equal(byId.get("n1")!.title, "Method");
-  assert.match(byId.get("n1")!.body, /Body text/);
-  assert.equal(byId.get("p1")!.type, "paper");
-  assert.match(byId.get("p1")!.body, /Abstract text/);
-  assert.equal(byId.get("l1")!.type, "log_entry");
+  assert.equal(byTitle.get("Method")!.type, "vault_page");
+  assert.match(byTitle.get("Method")!.body, /Body text/);
+  assert.equal(byTitle.get("Attention")!.type, "paper");
+  assert.match(byTitle.get("Attention")!.body, /Abstract text/);
+  assert.ok(parsed.some((entity) => entity.type === "log_entry"));
 });
 
 test("serializing twice is byte-identical, so git diffs stay meaningful", () => {
@@ -203,13 +204,13 @@ test("the folder can be written to a filesystem and read back", async () => {
   for await (const entry of fs.walk(at("notes"))) seen.push(entry.path);
 
   assert.deepEqual(seen, [at("notes/method.note.md")]);
-  assert.match(await fs.readText(at("notes/method.note.md")), /weaveforge-id: n1/);
+  assert.doesNotMatch(await fs.readText(at("notes/method.note.md")), /weaveforge-id/);
 });
 
 // -------------------------------------------------------------------- diff
 
 const existing = (over: Partial<ExistingEntity> = {}): ExistingEntity => ({
-  id: "n1", type: "vault_page", title: "Method", body: "Body text.", ...over,
+  id: "n1", type: "vault_page", title: "Method", body: "Body text.", path: at("notes/method.note.md"), ...over,
 });
 
 function parsedFrom(snap: WorkspaceSnapshot) {
@@ -247,18 +248,19 @@ test("a file with no id imports as new rather than being rejected", () => {
 });
 
 test("an id claiming a different entity type is a conflict, never a write", () => {
-  // The attack this blocks: a crafted file naming an existing note's id but
+  // The attack this blocks: a hand-written file naming an existing note's id but
   // declaring itself a paper, to overwrite that note on import.
-  const parsed = rust().parseWorkspaceFolder(
-    rust().serializeWorkspace(
-      snapshot({
-        papers: [
-          { id: "n1", title: "Impostor", authors: [], tags: [], createdAt: "", updatedAt: "" } as never,
-        ],
-      }),
-      PROJECT,
-    ).files,
-  );
+  const files = rust().serializeWorkspace(
+    snapshot({
+      papers: [
+        { id: "p1", title: "Impostor", authors: [], tags: [], createdAt: "", updatedAt: "" } as never,
+      ],
+    }),
+    PROJECT,
+  ).files;
+  const [path, content] = Object.entries(files).find(([p]) => p.endsWith(".paper.md"))!;
+  const parsed = rust().parseWorkspaceFolder({ [path]: content.replace("---\n", "---\nweaveforge-id: n1\n") });
+  assert.equal(parsed[0]!.id, "n1");
 
   const diff = rust().diffWorkspace(parsed, [existing()]);
 

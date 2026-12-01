@@ -11,14 +11,13 @@ import test from "node:test";
  * The root of the folder keeps only the database and the shared asset tree.
  */
 const THESIS = { id: "8d731734-bdcd-4f08-b648-efd15fdf75da", name: "MSc Thesis" };
-const ROOT = "msc-thesis--8d7317";
+const ROOT = "msc-thesis";
 
-test("a project's folder is a slug plus a short id, so names may repeat", () => {
+test("a project's folder is its name, with no id", () => {
   assert.equal(rust().projectDir(THESIS), ROOT);
-  // Two projects with one name are still two folders.
-  assert.notEqual(rust().projectDir({ id: "aaaaaaaa-1111-2222-3333-444444444444", name: "MSc Thesis" }), ROOT);
+  assert.equal(rust().projectDir({ id: "aaaaaaaa-1111-2222-3333-444444444444", name: "MSc Thesis" }), ROOT);
   // A name that slugs to nothing still lands somewhere.
-  assert.match(rust().projectDir({ id: "b2c3d4e5-0000-0000-0000-000000000000", name: "???" }), /^project--b2c3d4$/);
+  assert.equal(rust().projectDir({ id: "b2c3d4e5-0000-0000-0000-000000000000", name: "???" }), "project");
 });
 
 test("every path an entity can have is inside its project", () => {
@@ -53,7 +52,7 @@ test("with no project the old paths are what they always were", () => {
 });
 
 test("a hand-written file inside a project folder still imports", () => {
-  const parsed = rust().parseWorkspaceFolder({ "msc-thesis--8d7317/notes/hand-written.md": "Typed into the folder." });
+  const parsed = rust().parseWorkspaceFolder({ "msc-thesis/notes/hand-written.md": "Typed into the folder." });
 
   assert.equal(parsed[0]!.type, "vault_page");
   assert.equal(parsed[0]!.title, "hand-written");
@@ -62,9 +61,9 @@ test("a hand-written file inside a project folder still imports", () => {
 test("bookkeeping beside a project's files is never read as an entity", () => {
   assert.deepEqual(
     rust().parseWorkspaceFolder({
-      "msc-thesis--8d7317/.weaveforge/notes.md": "See the notes.",
+      "msc-thesis/.weaveforge/notes.md": "See the notes.",
       ".weaveforge/notes.md": "And the root copy.",
-      "msc-thesis--8d7317/README.md": "About this project.",
+      "msc-thesis/README.md": "About this project.",
     }),
     [],
   );

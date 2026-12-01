@@ -50,9 +50,10 @@ test("an alias survives a round trip back into the workspace", () => {
     PROJECT,
   );
   const parsed = rust().parseWorkspaceFolder(files);
-  // The extra key is ignored on the way in: identity is still the id.
+  // The extra key is ignored on the way in; the file carries no id, it is known by its path.
   assert.equal(parsed.length, 1);
-  assert.equal(parsed[0]!.id, "n1");
+  assert.equal(parsed[0]!.id, undefined);
+  assert.equal(parsed[0]!.title, "Method Notes");
   assert.equal(parsed[0]!.type, "vault_page");
 });
 
