@@ -43,7 +43,7 @@ export default {
       ],
       chain: [
         { n: 1, layer: "ui", fn: "LogbookScreen New entry", path: "apps/web/src/features/logbook/ui/logbook-screen.tsx", sym: "onClick={() => setAddOpen(true)}>New entry</Button>" },
-        { n: 2, by: 1, layer: "ui", fn: "AddLogEntryForm submit", path: "apps/web/src/features/logbook/ui/add-log-entry-form.tsx", sym: "logbook.addLogEntry.add({ body, kind })" },
+        { n: 2, by: 1, layer: "ui", fn: "AddLogEntryForm submit", path: "apps/web/src/features/logbook/ui/add-log-entry-form.tsx", sym: "add: (draft) => logbook.addLogEntry.add(draft)" },
         { n: 3, by: 2, layer: "service", fn: "LogbookFacade.addLogEntry", path: "apps/web/src/container/facades/logbook.ts", sym: "get addLogEntry() {" },
         ...tail(4, 3, "log_entries", "const logEntryRepository = cacheRepo(", "add", "fn add(call: &RepoCall) -> RepoStep {"),
       ],
