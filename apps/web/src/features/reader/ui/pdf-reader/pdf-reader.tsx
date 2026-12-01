@@ -193,7 +193,7 @@ export function PdfReader({
       } else if (activeSideTab === tab) setSideFolded(true);
       else setActiveSideTab(tab);
     },
-    [activeSideTab, sideCollapsed, setSideFolded],
+    [activeSideTab, sideCollapsed, setSideFolded, setActiveSideTab],
   );
   useEffect(() => setPenOpen(inkRail), [inkRail]);
   const pen = usePenPrefs();
