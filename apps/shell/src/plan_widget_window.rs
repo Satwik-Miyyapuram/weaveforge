@@ -207,7 +207,7 @@ mod window {
         let url = "app://localhost/plan-widget/"
             .parse()
             .map_err(|_| tauri::Error::WindowNotFound)?;
-        let window = WebviewWindowBuilder::new(app, WIDGET_WINDOW, WebviewUrl::CustomProtocol(url))
+        let window = crate::browser_args::with_browser_args(WebviewWindowBuilder::new(app, WIDGET_WINDOW, WebviewUrl::CustomProtocol(url)))
             .title("WeaveForge plan")
             .use_https_scheme(true)
             .decorations(false)

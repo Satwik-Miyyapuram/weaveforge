@@ -178,7 +178,7 @@ pub(crate) fn open_window(
     login: tauri::Url,
 ) -> Result<(), ()> {
     let popup_app = app.clone();
-    tauri::WebviewWindowBuilder::new(app, spec.label, tauri::WebviewUrl::External(login))
+    crate::browser_args::with_browser_args(tauri::WebviewWindowBuilder::new(app, spec.label, tauri::WebviewUrl::External(login)))
         .title(spec.title)
         .inner_size(520.0, 760.0)
         .incognito(true)

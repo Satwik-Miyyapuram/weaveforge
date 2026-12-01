@@ -13,6 +13,7 @@ pub mod app_storage;
 pub mod app_update;
 pub mod auth_link;
 pub mod auth_loopback;
+pub mod browser_args;
 pub mod close_flush;
 pub mod cmd_experiments;
 pub mod cmd_files;
@@ -111,8 +112,28 @@ mod mobile_entry {
     }
 }
 
+/// The process start, the zero point of the `boot:` timings in the app log.
+static BOOT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// Whether the first navigation has been logged (later page loads are not boot stages).
+static FIRST_NAVIGATION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Logs `boot: <stage> <ms>ms`, the milliseconds since the process started, to the app log.
+fn boot_mark(app: &tauri::AppHandle, stage: &str) {
+    use tauri::Manager as _;
+    let ms = BOOT.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    if let Some(log) = app.try_state::<app_log::AppLog>() {
+        log.record(
+            app_log::LogLevel::Info,
+            "shell",
+            &format!("boot: {stage} {ms}ms"),
+            None,
+        );
+    }
+}
+
 /// Starts the shell window and blocks until it closes.
 pub fn run() -> tauri::Result<()> {
+    let _ = BOOT.get_or_init(std::time::Instant::now);
     install_tls_provider();
     let builder = tauri::Builder::default();
     // One app per user (desktop): a second launch exits and brings this one forward. Registered
@@ -137,6 +158,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(commands::specta_builder().invoke_handler())
         .setup(|app| {
             start_stores(app.handle());
+            boot_mark(app.handle(), "stores ready");
             start_ink(app.handle());
             start_vault_watch(app.handle());
             start_routes(app.handle());
@@ -512,7 +534,7 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     );
     let nav_app = app.clone();
     let popup_app = app.clone();
-    let builder = tauri::WebviewWindowBuilder::from_config(app, config)?
+    let builder = browser_args::with_browser_args(tauri::WebviewWindowBuilder::from_config(app, config)?)
         .initialization_script(script)
         // Let file drops reach the page (Papers, Notes); Tauri's own handler swallows them.
         .disable_drag_drop_handler()
@@ -530,19 +552,26 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     // Windows and Linux: no system frame; the page's title bar draws the menu and window buttons.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     let builder = builder.decorations(false);
-    // Sign-in links wait until the page (and the shim's listener) exists.
-    #[cfg(mobile)]
     let builder = builder.on_page_load(|window, payload| {
         use tauri::Manager as _;
         let app = window.app_handle();
-        let Some(queue) = app.try_state::<auth_link::SignInQueue>() else {
-            return;
-        };
-        match payload.event() {
-            tauri::webview::PageLoadEvent::Started => queue.page_loading(),
-            tauri::webview::PageLoadEvent::Finished => {
-                for query in queue.page_loaded() {
-                    deliver_sign_in(app, query);
+        if matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            && !FIRST_NAVIGATION.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            boot_mark(app, "first navigation");
+        }
+        // Sign-in links wait until the page (and the shim's listener) exists.
+        #[cfg(mobile)]
+        {
+            let Some(queue) = app.try_state::<auth_link::SignInQueue>() else {
+                return;
+            };
+            match payload.event() {
+                tauri::webview::PageLoadEvent::Started => queue.page_loading(),
+                tauri::webview::PageLoadEvent::Finished => {
+                    for query in queue.page_loaded() {
+                        deliver_sign_in(app, query);
+                    }
                 }
             }
         }
@@ -552,6 +581,7 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         .map(|window| {
             close_flush::watch(&window);
             idle_memory::watch(&window);
+            boot_mark(app, "main window created");
         })
         .inspect_err(|error| {
             log_warn(

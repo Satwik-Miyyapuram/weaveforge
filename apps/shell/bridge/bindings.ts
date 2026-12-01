@@ -544,6 +544,11 @@ export const commands = {
 	 */
 	windowIconSet: (pngBase64: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("window_icon_set", { pngBase64 })),
 	/**
+	 *  The page reports input: `idle` is `true` after [`INPUT_IDLE_AFTER`] without input while the
+	 *  window is focused, and `false` on the first input after that. Sets the memory target at once.
+	 */
+	setInputIdle: (idle: boolean) => __TAURI_INVOKE<void>("set_input_idle", { idle }),
+	/**
 	 *  Whether the widget can be shown here, and whether it is on.
 	 * 
 	 *  # Errors

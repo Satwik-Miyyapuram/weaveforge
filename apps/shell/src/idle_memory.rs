@@ -4,11 +4,16 @@
 //! page keeps running (sync, timers), unlike `TrySuspend`. Other platforms: no-op.
 //! The same happens once the window has been in the background (unfocused) for
 //! [`AWAY_AFTER`]; focus brings it straight back.
+//! The page also reports input (`set_input_idle`): with the window focused and no input for
+//! [`INPUT_IDLE_AFTER`] the page calls it with `true` (Low); the first input calls it with `false`.
 
 use std::time::Duration;
 
 /// How long the window sits unfocused before WebView2 is asked to keep less.
 pub const AWAY_AFTER: Duration = Duration::from_secs(300);
+
+/// How long a focused window may go without input before the page reports it idle (web timer).
+pub const INPUT_IDLE_AFTER: Duration = Duration::from_secs(30);
 
 /// What decides the memory target. Every method returns the level to send now
 /// (`true` = Low), or `None` when it has not changed.
@@ -17,19 +22,37 @@ pub const AWAY_AFTER: Duration = Duration::from_secs(300);
 struct Idle {
     minimized: bool,
     away: bool,
+    /// The page reports no input while focused (see `INPUT_IDLE_AFTER`).
+    input_idle: bool,
     /// Bumped on every focus change, so a countdown started by an older blur is void.
     ticket: u64,
     sent_low: bool,
 }
 
+/// The one main window's state, shared by the window watcher and `set_input_idle`.
+#[cfg_attr(not(windows), allow(dead_code))]
+static IDLE: std::sync::Mutex<Idle> = std::sync::Mutex::new(Idle {
+    minimized: false,
+    away: false,
+    input_idle: false,
+    ticket: 0,
+    sent_low: false,
+});
+
 #[cfg_attr(not(windows), allow(dead_code))]
 impl Idle {
     fn change(&mut self) -> Option<bool> {
-        let low = self.minimized || self.away;
+        let low = self.minimized || self.away || self.input_idle;
         (low != self.sent_low).then(|| {
             self.sent_low = low;
             low
         })
+    }
+
+    /// The page's input report: `true` when idle for [`INPUT_IDLE_AFTER`], `false` on input.
+    fn input(&mut self, idle: bool) -> Option<bool> {
+        self.input_idle = idle;
+        self.change()
     }
 
     fn resized(&mut self, minimized: bool) -> Option<bool> {
@@ -60,23 +83,21 @@ impl Idle {
 /// or left in the background. Each switch is sent once per change.
 #[cfg(windows)]
 pub fn watch(window: &tauri::WebviewWindow) {
-    use std::sync::{Arc, Mutex};
-    let idle = Arc::new(Mutex::new(Idle::default()));
     let watched = window.clone();
     window.on_window_event(move |event| {
         let change = match event {
             // Minimize and restore arrive as resizes on Windows (to and from 0x0).
             tauri::WindowEvent::Resized(_) => {
                 let minimized = watched.is_minimized().unwrap_or(false);
-                lock(&idle).resized(minimized)
+                lock(&IDLE).resized(minimized)
             }
             tauri::WindowEvent::Focused(focused) => {
-                let (ticket, change) = lock(&idle).focused(*focused);
+                let (ticket, change) = lock(&IDLE).focused(*focused);
                 if !*focused {
-                    let (idle, window) = (Arc::clone(&idle), watched.clone());
+                    let window = watched.clone();
                     drop(tauri::async_runtime::spawn(async move {
                         tokio::time::sleep(AWAY_AFTER).await;
-                        if let Some(low) = lock(&idle).away_elapsed(ticket) {
+                        if let Some(low) = lock(&IDLE).away_elapsed(ticket) {
                             set_target(&window, low);
                         }
                     }));
@@ -91,8 +112,22 @@ pub fn watch(window: &tauri::WebviewWindow) {
     });
 }
 
+/// The page reports input: `idle` is `true` after [`INPUT_IDLE_AFTER`] without input while the
+/// window is focused, and `false` on the first input after that. Sets the memory target at once.
+#[tauri::command]
+#[specta::specta]
+pub fn set_input_idle(window: tauri::WebviewWindow<tauri::Wry>, idle: bool) {
+    // The state is the main window's; another window's page must not move it.
+    if window.label() != crate::MAIN_WINDOW {
+        return;
+    }
+    let change = lock(&IDLE).input(idle);
+    if let Some(low) = change {
+        set_target(&window, low);
+    }
+}
+
 /// A poisoned lock still holds a usable state; the memory target is best effort.
-#[cfg(windows)]
 fn lock(idle: &std::sync::Mutex<Idle>) -> std::sync::MutexGuard<'_, Idle> {
     idle.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -101,6 +136,9 @@ fn lock(idle: &std::sync::Mutex<Idle>) -> std::sync::MutexGuard<'_, Idle> {
 /// No memory target outside WebView2.
 #[cfg(not(windows))]
 pub fn watch(_window: &tauri::WebviewWindow) {}
+
+#[cfg(not(windows))]
+fn set_target(_window: &tauri::WebviewWindow, _low: bool) {}
 
 #[cfg(windows)]
 fn set_target(window: &tauri::WebviewWindow, low: bool) {
@@ -189,5 +227,61 @@ mod tests {
     #[test]
     fn the_countdown_is_five_minutes() {
         assert_eq!(AWAY_AFTER, Duration::from_secs(300));
+    }
+
+    #[test]
+    fn the_input_countdown_is_thirty_seconds() {
+        assert_eq!(INPUT_IDLE_AFTER, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn input_idle_goes_low_and_input_goes_normal_at_once() {
+        let mut idle = Idle::default();
+        assert_eq!(idle.input(true), Some(true));
+        assert_eq!(idle.input(true), None);
+        assert_eq!(idle.input(false), Some(false));
+        assert_eq!(idle.input(false), None);
+    }
+
+    #[test]
+    fn input_idle_while_minimized_stays_low() {
+        let mut idle = Idle::default();
+        assert_eq!(idle.resized(true), Some(true));
+        assert_eq!(idle.input(true), None);
+        assert_eq!(idle.input(false), None);
+        assert_eq!(idle.resized(false), Some(false));
+    }
+
+    #[test]
+    fn input_idle_while_away_stays_low_until_input() {
+        let mut idle = Idle::default();
+        let (t, _) = idle.focused(false);
+        assert_eq!(idle.away_elapsed(t), Some(true));
+        assert_eq!(idle.input(true), None);
+        let (_, c) = idle.focused(true);
+        assert_eq!(c, None);
+        assert_eq!(idle.input(false), Some(false));
+    }
+
+    #[test]
+    fn focus_change_keeps_input_idle_low() {
+        let mut idle = Idle::default();
+        assert_eq!(idle.input(true), Some(true));
+        let (_, c) = idle.focused(false);
+        assert_eq!(c, None);
+        let (_, c) = idle.focused(true);
+        assert_eq!(c, None);
+        assert_eq!(idle.input(false), Some(false));
+    }
+
+    #[test]
+    fn blur_while_input_idle_waits_for_focus_to_return_to_normal() {
+        let mut idle = Idle::default();
+        assert_eq!(idle.input(true), Some(true));
+        let (t, _) = idle.focused(false);
+        // The countdown still counts while input is idle: away is set, the target stays Low.
+        assert_eq!(idle.away_elapsed(t), None);
+        assert_eq!(idle.input(false), None);
+        assert_eq!(idle.focused(true).1, Some(false));
     }
 }
