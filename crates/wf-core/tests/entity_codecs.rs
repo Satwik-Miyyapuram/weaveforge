@@ -19,7 +19,10 @@ fn round_trip(kind: EntityKind, value: Value) {
     let text = render_entity_row(kind, None, &input).expect("renders");
     // The file carries no id, so the id read back is the file's path.
     assert!(!text.contains("weaveforge-id"), "{text}");
-    let path = input.get("id").and_then(Value::as_str).expect("row has an id");
+    let path = input
+        .get("id")
+        .and_then(Value::as_str)
+        .expect("row has an id");
     let back = parse_entity_row(kind, &text, path).expect("parses");
     assert_eq!(back, input, "{text}");
     // A second render of the read row writes the same bytes.
