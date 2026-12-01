@@ -36,6 +36,7 @@ import { useFocusMode } from "./use-focus-mode";
 import { CLOSED_TABS_KEPT, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
+import { documentWriters } from "./document-writers";
 import { useLinkTargets } from "./use-link-targets";
 import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
 import { useOutline } from "./use-outline";
@@ -292,61 +293,18 @@ export function WorkspaceScreen() {
       const container = getContainer();
       startSave();
       try {
-        // Which use case writes a body, as a lookup rather than an
-        // `if (kind === …)` chain. It cannot live in `ui/kind.ts` — the values
-        // are container calls, and that table is pure data — but it is the same
-        // kind of per-kind column, and it is the one an ink note adds a row to.
-        // A note's save names the body its edit was built on (the canvas says
-        // which; else the last stored body, else the loaded one), so an edit
-        // someone else saved since is merged in or kept as a copy, never
-        // overwritten. It resolves the stored body, which differs when merged.
-        const saveNote = (id: string, next: string) =>
-          noteSaves.run(id, doc?.body, async (chained) => {
-            const base = meta?.baseBody ?? chained;
-            const saved = await container.vault.manageVaultPage.update(id, {
-              body: next,
-              ...(base !== undefined ? { baseBody: base } : {}),
-              ...(meta?.sessionDigests ? { sessionDigests: meta.sessionDigests } : {}),
-            });
-            if (saved.conflictCopyId) {
-              setError(
-                "Someone else changed this note at the same time. Your text was saved; theirs is kept as a conflict copy beside it.",
-              );
-              void reload();
-            }
-            return saved.body;
-          });
-        // The base stays after a refusal, so this editor's later saves are refused too; the reload
-        // then starts a new slot, which remounts the editor on the text on disk.
-        const key = readyCore().tabKey(tab);
-        const saveEntity = (_id: string, write: (base: string | undefined) => Promise<string>) =>
-          editorBases.saves
-            .run(slot ?? editorBases.slot(key, doc?.body ?? ""), doc?.body, (base) =>
-              write(base).catch((err: unknown) => {
-                if (err instanceof Error && err.name === "ConflictError") {
-                  void reload()
-                    .catch((reloadErr: unknown) => setError(formatError(reloadErr)))
-                    .finally(() => {
-                      editorBases.reseed(key);
-                      setReseeds((n) => n + 1);
-                    });
-                }
-                throw err;
-              }),
-            )
-            .then(() => undefined);
-        const writers: Record<string, (id: string, next: string) => Promise<unknown>> = {
-          vault_page: saveNote,
-          // An ink note is a vault page whose body starts with the ink header (§4.1).
-          ink_page: saveNote,
-          paper: (id, next) =>
-            saveEntity(id, async (base) => (await container.papers.updatePaper.setSummary(id, next, base)).summary ?? ""),
-          report_section: (id, next) =>
-            saveEntity(id, async (base) => (await container.report.manageReportSection.setNotes(id, next, base)).notes ?? ""),
-          // A log entry is markdown, so the editor's text *is* the entry's body.
-          // The kind is not ours to write: see LogbookFacade.saveEntryBody.
-          log_entry: (id, next) => saveEntity(id, async (base) => (await container.logbook.saveEntryBody(id, next, base)).body),
-        };
+        const writers = documentWriters({
+          container,
+          noteSaves,
+          editorBases,
+          doc,
+          meta,
+          slot,
+          key: readyCore().tabKey(tab),
+          setError,
+          reload,
+          reseed: () => setReseeds((n) => n + 1),
+        });
         const result = await writers[tab.kind]?.(tab.id, body);
         const stored = typeof result === "string" ? result : body;
         setDirty(false);

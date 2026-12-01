@@ -30,11 +30,8 @@ import {
   type ExplorerSection,
 } from "../application/parts";
 import { rowMenuIds, type RowMenuId } from "../application/explorer-row-menu";
-import {
-  explorerEmptyAction,
-  nextTypeAheadBuffer,
-  typeAheadTarget,
-} from "../application/explorer-panel-state";
+import { explorerEmptyAction } from "../application/explorer-panel-state";
+import { onExplorerRowKey, type PaintedRow } from "./explorer-row-keys";
 import { openContextMenu } from "@/components/context-menu-store";
 import { showToast } from "@/lib/toast";
 import { EXPLORER_ROW_METRICS, EXPLORER_ROW_PX } from "./explorer-window-constants";
@@ -69,11 +66,6 @@ const NEW_HERE: { kind: CreateKind; label: string; icon: React.ReactNode }[] = [
 export interface ExplorerSelection {
   kind: TreeNodeKind;
   id: string;
-}
-
-/** One row plus the position it sits at in the panel's single flat list. */
-interface PaintedRow extends VisibleRow {
-  index: number;
 }
 
 /**
@@ -371,89 +363,21 @@ export function ExplorerPanel({
   );
   const flatByKey = useMemo(() => new Map(flat.map((row) => [row.node.key, row])), [flat]);
 
-  const onKeyDown = (event: React.KeyboardEvent, row: PaintedRow) => {
-    const { node } = row;
-    const step = (delta: number) => {
-      const next = flat[row.index + delta];
-      if (!next) return;
-      event.preventDefault();
-      focusRow(next.node.key);
-    };
-
-    if (event.key === "ArrowDown") return step(1);
-    if (event.key === "ArrowUp") return step(-1);
-    if (event.key === "Home") {
-      event.preventDefault();
-      if (flat[0]) focusRow(flat[0].node.key);
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      const last = flat[flat.length - 1];
-      if (last) focusRow(last.node.key);
-      return;
-    }
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      if (node.children.length === 0) return;
-      // Right on an open row moves into it, which is what makes a keyboard walk
-      // down a deep tree feel like one gesture rather than open-then-descend.
-      if (effectiveExpanded.has(node.key)) step(1);
-      else setOpen(node.key);
-      return;
-    }
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      if (node.children.length > 0 && effectiveExpanded.has(node.key)) {
-        setOpen(node.key);
-        return;
-      }
-      // Otherwise climb: the nearest row above with a smaller indent.
-      const depth = row.depth;
-      for (let i = row.index - 1; i >= 0; i--) {
-        if (flat[i]!.depth < depth) {
-          focusRow(flat[i]!.node.key);
-          return;
-        }
-      }
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      activate(node);
-      return;
-    }
-    // Type-ahead: letters jump to the next row whose name starts with them.
-    // Only keys aimed at the row itself, never at a rename box inside it.
-    if (
-      event.key.length === 1 &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      event.target === event.currentTarget
-    ) {
-      const now = Date.now();
-      typeAhead.current = {
-        buffer: nextTypeAheadBuffer(typeAhead.current.buffer, typeAhead.current.at, now, event.key.toLowerCase()),
-        at: now,
-      };
-      const index = typeAheadTarget(
-        flat.map((item) => item.node.label),
-        row.index,
-        typeAhead.current.buffer,
-      );
-      if (index !== null) {
-        event.preventDefault();
-        focusRow(flat[index]!.node.key);
-      }
-      return;
-    }
-    if (event.key === "F2" && canRename(rowOnly(node))) {
-      event.preventDefault();
-      setProblem(null);
-      setRenaming(node.key);
-    }
-  };
+  const onKeyDown = (event: React.KeyboardEvent, row: PaintedRow) =>
+    onExplorerRowKey(event, row, {
+      flat,
+      expanded: effectiveExpanded,
+      typeAhead,
+      focusRow,
+      setOpen,
+      activate,
+      startRename: (node) => {
+        if (!canRename(rowOnly(node))) return false;
+        setProblem(null);
+        setRenaming(node.key);
+        return true;
+      },
+    });
 
   /** The right-click menu of a row: the same actions its hover buttons and F2 start. */
   const rowMenu = (node: WorkspaceTreeNode) => {

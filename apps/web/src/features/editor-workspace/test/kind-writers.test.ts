@@ -28,15 +28,15 @@ before(async () => {
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const screen = readFileSync(path.join(here, "..", "ui", "workspace-screen.tsx"), "utf8");
+const writersSource = readFileSync(path.join(here, "..", "ui", "document-writers.ts"), "utf8");
 
-/** The kinds the save path has a writer for — the keys of its `writers` map. */
+/** The kinds the save path has a writer for — the keys of the map `documentWriters` returns. */
 function writerKinds(): string[] {
-  const start = screen.indexOf("const writers:");
-  assert.ok(start >= 0, "the workspace screen has no writers map");
-  const end = screen.indexOf("};", start);
-  const body = screen.slice(start, end);
-  return [...body.matchAll(/^\s{10}([a-z_]+):/gm)].map((match) => match[1]!);
+  const start = writersSource.indexOf("  return {\n");
+  assert.ok(start >= 0, "document-writers.ts returns no writers map");
+  const end = writersSource.indexOf("  };", start);
+  const body = writersSource.slice(start, end);
+  return [...body.matchAll(/^\s{4}([a-z_]+):/gm)].map((match) => match[1]!);
 }
 
 /**
