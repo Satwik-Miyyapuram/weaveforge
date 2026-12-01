@@ -45,3 +45,33 @@ test("more contrast, reduced motion and print drop the overlay", () => {
     assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] body::after\s*\{\s*display:\s*none/, media);
   }
 });
+
+const STRIP = ':root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip';
+const UNDERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before';
+
+test("with an ink canvas mounted the glass goes on around it, not off", () => {
+  assert.match(rule(':root[data-theme="crt"] body:has(.ink-canvas)::after'), /display:\s*none/);
+  assert.match(rule(".crt-glass-strip"), /display:\s*none/);
+  const strip = rule(STRIP);
+  assert.match(strip, /display:\s*block/);
+  assert.match(strip, /position:\s*fixed/);
+  assert.match(strip, /pointer-events:\s*none/);
+  assert.match(strip, /z-index:\s*calc\(var\(--z-toast\) - 1\)/);
+  assert.match(strip, /repeating-linear-gradient\(/);
+  assert.match(strip, /radial-gradient\(/);
+  assert.match(strip, /background-size:\s*100vw 100vh/);
+});
+
+test("the canvas gets the lines underneath it, never over it", () => {
+  const underlay = rule(UNDERLAY);
+  assert.match(underlay, /z-index:\s*-1/);
+  assert.match(underlay, /pointer-events:\s*none/);
+  assert.match(underlay, /width:\s*var\(--ink-view-width/);
+  assert.match(underlay, /height:\s*var\(--ink-view-height/);
+  assert.match(underlay, /repeating-linear-gradient\(/);
+});
+
+test("more contrast, reduced motion and print drop the strips and the underlay too", () => {
+  const rules = css.split("@media (prefers-contrast: more), (prefers-reduced-motion: reduce), print")[1] ?? "";
+  assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] \.crt-glass-strip,\s*:root\[data-theme="crt"\] \.ink-canvas-dock::before\s*\{\s*display:\s*none/);
+});
