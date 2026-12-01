@@ -123,6 +123,28 @@ test("no polling when pollMs is null", { timeout: 10_000 }, async () => {
   await act(async () => { r.unmount(); });
 });
 
+test("pausing (pollMs null) stops polling; resuming loads at once", { timeout: 10_000 }, async () => {
+  // A hidden kept screen passes null: its poll must stop, and showing it again
+  // must refresh straight away rather than wait for the next tick.
+  const out: Out = { current: null, renders: 0 };
+  let calls = 0;
+  const load = async () => { calls += 1; return "x"; };
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(tree("a", load, out, 20)); });
+  try {
+    await act(async () => { await new Promise((res) => setTimeout(res, 70)); });
+    assert.ok(calls >= 2, `expected polling while shown, got ${calls}`);
+    await act(async () => { r.update(tree("a", load, out, null)); });
+    const paused = calls;
+    await act(async () => { await new Promise((res) => setTimeout(res, 80)); });
+    assert.equal(calls, paused, "it kept polling while paused");
+    await act(async () => { r.update(tree("a", load, out, 20)); });
+    assert.equal(calls, paused + 1, "showing again did not refresh at once");
+  } finally {
+    await act(async () => { r.unmount(); });
+  }
+});
+
 test("a slow load is not polled again until it settles (P2-152)", { timeout: 10_000 }, async () => {
   const out: Out = { current: null, renders: 0 };
   const pending: (() => void)[] = [];

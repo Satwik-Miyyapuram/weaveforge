@@ -28,9 +28,12 @@ import { RouteError } from "./route-error";
  * The screen still loads with its own route's chunk: the page passes it in, so
  * the shell imports none of it.
  *
- * Only what is opened is kept, one per path, and only for the current
- * project: a project switch drops them. On the phone layout too: there a
- * Papers revisit cost ~330 ms, against ~6 MB of heap to keep it.
+ * At most the last two screens shown are kept (LRU): a route registers each
+ * time it is shown, so it becomes the most recent, and a third distinct screen
+ * drops the least recently shown one, which unmounts. The screen on view always
+ * counts as the most recent. Only for the current project: a project switch
+ * drops them all. On the phone layout too: there a Papers revisit cost ~330 ms,
+ * against ~6 MB of heap to keep it.
  */
 type Registry = {
   projectId: string;
@@ -41,6 +44,9 @@ const KeepAliveContext = createContext<Registry | null>(null);
 
 type Entry = { scope: string; node: ReactNode };
 type Kept = { projectId: string; entries: ReadonlyMap<string, Entry> };
+
+/** How many screens stay mounted: the last two shown. */
+const KEPT_LIMIT = 2;
 
 export function KeepAliveProvider({
   pathname,
@@ -62,8 +68,15 @@ export function KeepAliveProvider({
   const register = useCallback((path: string, scope: string, node: ReactNode) => {
     setKept((prev) => {
       if (prev.projectId !== projectId) return prev;
+      // Re-insert so this path moves to the end: a Map keeps insertion order,
+      // so the first keys are the least recently shown.
       const entries = new Map(prev.entries);
+      entries.delete(path);
       entries.set(path, { scope, node });
+      for (const key of entries.keys()) {
+        if (entries.size <= KEPT_LIMIT) break;
+        entries.delete(key);
+      }
       return { projectId, entries };
     });
   }, [projectId]);

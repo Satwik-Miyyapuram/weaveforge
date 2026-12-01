@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { type VaultPage, type VaultPageSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { deletedMessage, removeLater, useHiddenKeys } from "@/lib/toast/index";
@@ -23,8 +23,11 @@ import { readyCore } from "@/lib/rust-core";
  */
 export { isHydratedPage, noteBodyText };
 
-/** Papers-style card for a note: title + excerpt; click opens the full note. */
-export function NoteCard({
+/**
+ * Papers-style card for a note: title + excerpt; click opens the full note.
+ * Memoised with an id-based `onOpen` so a tab switch skips cards whose props are unchanged.
+ */
+export const NoteCard = memo(function NoteCard({
   page,
   readOnly = false,
   isPinned = false,
@@ -36,7 +39,7 @@ export function NoteCard({
   readOnly?: boolean;
   isPinned?: boolean;
   sharedByName?: string;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -76,11 +79,13 @@ export function NoteCard({
 
   if (hidden) return null;
 
+  const open = () => onOpen(page.id);
+
   return (
     <>
       <EntityCard
         className="paper-card"
-        onActivate={onOpen}
+        onActivate={open}
         title={page.title}
         badge={readOnly ? <PinnedPaperBadge ownerName={sharedByName} /> : undefined}
         tags={tags}
@@ -110,4 +115,4 @@ export function NoteCard({
       </EntityCard>
     </>
   );
-}
+});

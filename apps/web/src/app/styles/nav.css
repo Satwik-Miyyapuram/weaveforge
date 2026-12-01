@@ -315,6 +315,7 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
 .sync-dot.green { background: var(--success); }
 .sync-spin-icon { animation: sync-spin 1s linear infinite; }
 @keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-spin-icon { animation: none; } }
 
 /* Git auto-sync: the folder and its remote. In the sidebar's foot on a desktop
    and in the phone's top bar, so it shows on every screen; the rail and the

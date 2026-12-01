@@ -27,6 +27,7 @@ import { setGravity } from "./graph-gravity";
 import { paintStamp, paintStampLabel, stampRadius, textWidth } from "./graph-stamp";
 import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
+import { rememberPositions, seedNodePositions } from "./graph-position-cache";
 
 // Wrapper forwards the ref through an `innerRef` prop because next/dynamic's
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
@@ -38,6 +39,11 @@ const FG = ForceGraph2D as unknown as React.ComponentType<
 >;
 
 const DIM = "rgba(140, 133, 124, 0.12)";
+
+// A graph that starts from remembered positions only has to settle, so it cools
+// faster. Laying out from scratch keeps the full schedule.
+const SETTLED_START = { alphaDecay: 0.08, cooldownTicks: 90 };
+const COLD_START = { alphaDecay: 0.028, cooldownTicks: 300 };
 
 export function GraphCanvas({
   papers,
@@ -57,6 +63,7 @@ export function GraphCanvas({
   onTagToPapers,
   onTagToNotes,
   onRefresh,
+  projectId,
 }: {
   papers: Paper[];
   notes: VaultPage[];
@@ -76,8 +83,12 @@ export function GraphCanvas({
   onTagToPapers?: (map: Map<string, string[]>) => void;
   onTagToNotes?: (map: Map<string, string[]>) => void;
   onRefresh?: () => void;
+  /** Keys the remembered node positions, so each project settles from its own layout. */
+  projectId?: string | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const projectIdRef = useRef(projectId ?? "");
+  projectIdRef.current = projectId ?? "";
   const fgRef = useRef<FgHandle | null>(null);
   // ForceGraph2D is lazy-loaded (next/dynamic), so it mounts *after* this
   // component's effects first run — at which point fgRef.current is still null.
@@ -175,11 +186,16 @@ export function GraphCanvas({
   const data = useMemo(() => {
     const filtered = readyCore().filterGraphByNodes(rawData.nodes, rawData.links, localSet);
     const nodes = mergeSimNodes(filtered.nodes, simNodesRef.current, pinned, laneX);
+    // Nodes start at their remembered settled positions, the rest on a ring.
+    const settledStart = seedNodePositions(projectId ?? "", nodes);
     const links = readyCore().cloneLinks(filtered.links);
-    return { nodes, links };
-  }, [rawData, localSet, pinned, laneX]);
+    return { nodes, links, settledStart };
+  }, [rawData, localSet, pinned, laneX, projectId]);
 
   dataRef.current = data;
+
+  // Keep the last settled layout when the canvas unmounts mid-simulation.
+  useEffect(() => () => rememberPositions(projectIdRef.current, dataRef.current.nodes), []);
 
   const colours = useGraphColours(settings);
   const stampOn = colours.stamp != null;
@@ -420,6 +436,8 @@ export function GraphCanvas({
 
   useFollowSeed(localSeed, data.nodes, fgRef, autoFitRef);
 
+  // warmupTicks stays 0: the library would otherwise run its ticks synchronously
+  // before the first paint. Its own animation frames run the layout after it.
   return (
     <div
       className={`graph-wrap${fill ? " fill" : ""}`}
@@ -436,17 +454,20 @@ export function GraphCanvas({
         backgroundColor="transparent"
         nodeRelSize={4}
         nodeVal={(n: GNode) => n.val}
-        cooldownTicks={300}
-        warmupTicks={80}
+        cooldownTicks={data.settledStart ? SETTLED_START.cooldownTicks : COLD_START.cooldownTicks}
+        warmupTicks={0}
         d3VelocityDecay={0.35}
-        d3AlphaDecay={0.028}
+        d3AlphaDecay={data.settledStart ? SETTLED_START.alphaDecay : COLD_START.alphaDecay}
         d3AlphaMin={0.001}
         autoPauseRedraw={false}
         enableNodeDrag={true}
         linkHoverPrecision={6}
         onZoom={(t: { k: number }) => { zoomKRef.current = t.k; }}
         onEngineTick={() => autoFit()}
-        onEngineStop={() => autoFit(400)}
+        onEngineStop={() => {
+          rememberPositions(projectIdRef.current, dataRef.current.nodes);
+          autoFit(400);
+        }}
         onNodeHover={(n: GNode | null) => setHoverNode(n?.id ?? null)}
         onLinkHover={(l: GLink | null) => setHoverLink(l)}
         onNodeClick={handleNodeClick}

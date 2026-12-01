@@ -8,7 +8,8 @@ import { prefetchScreenForPath } from "@/lib/cache/parts-1";
 import type { LayoutBreakpoint, NavEnterAnim } from "@/lib/hooks/use-layout-breakpoint";
 import { NavIcon } from "./nav-icon";
 import { ChevronIcon } from "@/components/chevron-icon";
-import { openSearchPalette } from "@/components/jump-to-palette";
+import { openSearchPalette } from "@/components/open-search-palette";
+import { AfterIdle } from "@/lib/hooks/after-idle";
 import { WeaveForgeLogo } from "@/components/weave-forge-logo";
 import { ProjectSwitcher } from "@/features/projects";
 import { HeaderActions } from "./header-actions";
@@ -153,7 +154,7 @@ export function TabBar({
             undiscoverable and unreachable on a phone. It sits in the nav rather
             than in a header because the nav is the one surface present on every
             screen and at every breakpoint. */}
-        <NavButton aria-label="Search" onClick={openSearchPalette}>
+        <NavButton aria-label="Search" onClick={() => openSearchPalette()}>
           <NavIcon name="search" />
           <span className="nav-label">Search</span>
         </NavButton>
@@ -265,7 +266,9 @@ export function TabBar({
             <ProjectSwitcher />
             <HeaderActions inbox={false} alone={collapsed} />
           </div>
-          <PdfIndexChip />
+          <AfterIdle>
+            <PdfIndexChip />
+          </AfterIdle>
           <GitSyncDot />
         </div>
       )}

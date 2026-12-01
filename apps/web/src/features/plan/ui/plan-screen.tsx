@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useWhileShown } from "@/app/keep-alive";
 import {
   type Experiment,
   type Milestone,
@@ -39,7 +40,8 @@ type PlanViewData = PlanScreenData & { ownerNames: Map<string, string> };
  * requirements. Milestone events post to Mattermost when configured.
  */
 export function PlanScreen() {
-  const searchParams = useSearchParams();
+  // A hidden kept screen keeps the URL it was last shown with.
+  const searchParams = useWhileShown(useSearchParams());
   const [error, setError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
   const [showDone, setShowDone] = useState(false);

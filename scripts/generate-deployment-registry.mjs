@@ -63,10 +63,20 @@ const routeComponents = {
 
 /**
  * Routes whose screen stays mounted behind the others (apps/web/src/app/keep-alive.tsx),
- * with the name their error screen uses. Only where coming back was measurably
- * slow: each kept screen holds its DOM while another is up.
+ * with the name their error screen uses. The main tabs; the provider keeps only
+ * the last two shown, so the rest are unmounted as they fall out. Not the
+ * reader, workspace or editor screens, which own heavy resources.
  */
-const keptRoutes = new Map([["/papers", "Papers"]]);
+const keptRoutes = new Map([
+  ["/papers", "Papers"],
+  ["/dashboard", "Dashboard"],
+  ["/notes", "Notes"],
+  ["/graph", "Graph"],
+  ["/log", "Logbook"],
+  ["/plan", "Plan"],
+  ["/experiments", "Experiments"],
+  ["/lists", "Reading lists"],
+]);
 
 const AI_REVIEW_ROUTE = ["/ai-review", "@/features/ai-assistant/ui/ai-proposal-review-screen", "AiProposalReviewScreen", "AiProposalReviewScreen"];
 const routesOf = (entry) => (Array.isArray(entry[0]) ? entry : [entry]);

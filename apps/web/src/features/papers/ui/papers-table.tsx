@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { OpenIcon } from "@/components/view-icons";
@@ -101,7 +101,7 @@ export function PapersTable({
               paper={paper}
               readOnly={isReadOnly(paper.id)}
               sharedByName={sharedOwnerName(paper.id)}
-              onOpen={() => onOpen(paper.id)}
+              onOpen={onOpen}
               onReplace={onReplace}
             />
           ))}
@@ -109,7 +109,8 @@ export function PapersTable({
   );
 }
 
-function PaperTableRow({
+/** Memoised: a tab switch re-renders the table, but unchanged rows keep their DOM work. */
+const PaperTableRow = memo(function PaperTableRow({
   paper,
   readOnly,
   sharedByName,
@@ -119,10 +120,11 @@ function PaperTableRow({
   paper: PaperSummary | Paper;
   readOnly: boolean;
   sharedByName?: string;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
   onReplace: (p: Paper) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const open = () => onOpen(paper.id);
   const link = paperExternalLink(paper);
   const authors =
     paper.authors.length === 0
@@ -143,7 +145,7 @@ function PaperTableRow({
   return (
     <tr>
       <td className="papers-col-title">
-        <Button variant="link" onClick={onOpen} title={paper.title}>
+        <Button variant="link" onClick={open} title={paper.title}>
           <span className="papers-table-title">{paper.title}</span>
         </Button>
         {readOnly && sharedByName && (
@@ -176,11 +178,11 @@ function PaperTableRow({
       </td>
       <td className="papers-col-open">
         <IconButton label={`Open note for ${paper.title}`} tip="Open note"
-          onClick={onOpen}
+          onClick={open}
         >
           <OpenIcon />
         </IconButton>
       </td>
     </tr>
   );
-}
+});

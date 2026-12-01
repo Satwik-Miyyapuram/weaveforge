@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlanTimeline } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import { RowButton } from "@/components/controls";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 
 /** A mark's width plus a little air, in px: nearer marks fold into one. */
 const MARK_SPAN = 26;
@@ -25,13 +26,15 @@ export function PlanTimelineBar({
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
 
+  // A hidden bar is display:none and reads width 0; it re-measures once shown.
+  const screenActive = useScreenActive();
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !screenActive) return;
     const ro = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [screenActive]);
 
   const clusters = useMemo(
     () => readyCore().clusterMarks(timeline.marks, width ? (MARK_SPAN / width) * 100 : 3),

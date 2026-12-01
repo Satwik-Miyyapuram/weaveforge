@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 
 /**
  * The two ways the graph view follows the reader.
@@ -69,14 +70,16 @@ export function useFollowSeed(
  * be stable; a fresh closure per render would re-subscribe on every frame.
  */
 export function useEscapeToClear(active: boolean, onEscape: () => void): void {
+  // A hidden graph must not clear the selection of a screen the person is not on.
+  const screenActive = useScreenActive();
   useEffect(() => {
-    if (!active) return;
+    if (!active || !screenActive) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onEscape();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, onEscape]);
+  }, [active, screenActive, onEscape]);
 }
 
 export interface FgHandle {

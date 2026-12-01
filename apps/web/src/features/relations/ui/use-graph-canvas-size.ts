@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type RefObject } from "react";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 
 /**
  * The canvas's pixel size: its wrap's width, and either the wrap's height
@@ -23,9 +24,12 @@ export function useGraphCanvasSize(
    * paint uses the old viewport math until the measurement lands.
    */
   const [availableH, setAvailableH] = useState<number | null>(null);
+  // A hidden canvas is display:none: it measures 0 and must not be re-measured
+  // until it is shown again, when the effects below re-run and measure afresh.
+  const screenActive = useScreenActive();
 
   useEffect(() => {
-    if (fill) return;
+    if (fill || !screenActive) return;
     const el = wrapRef.current;
     if (!el) return;
     const measure = () => {
@@ -45,11 +49,11 @@ export function useGraphCanvasSize(
       window.clearTimeout(late);
       window.removeEventListener("resize", measure);
     };
-  }, [fill, wrapRef]);
+  }, [fill, screenActive, wrapRef]);
 
   useEffect(() => {
     const el = wrapRef.current;
-    if (!el) return;
+    if (!el || !screenActive) return;
     const ro = new ResizeObserver(([e]) => {
       if (!e) return;
       setWidth(Math.max(280, Math.round(e.contentRect.width)));
@@ -57,7 +61,7 @@ export function useGraphCanvasSize(
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [fill, wrapRef]);
+  }, [fill, screenActive, wrapRef]);
 
   const height = fill
     ? measuredH

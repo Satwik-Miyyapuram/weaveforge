@@ -22,27 +22,10 @@ unmount and mount (the comment in the file cites about 110 ms for Papers).
   off (`enabled` is false when the breakpoint is mobile), so a screen renders in
   place there.
 
-## Boot snapshot
+## Screen shown
 
-A cold start waits for the Rust core, the session and the local database. The
-boot snapshot paints the last screens as a picture meanwhile.
-
-- `lib/boot-snapshot.ts` stores the markup through the device snapshot store
-  (name `boot`, key `weaveforge.snapshot.boot`, `VERSION = 1`). Up to 3 screens
-  are kept, each at most `MAX_SNAPSHOT_HTML` (150,000 characters). A bigger screen
-  is not kept.
-- It is kept for one user, one project and one build of the stylesheets
-  (`styleBuildKey`, a hash over the stylesheet hrefs). Anything else reads as a
-  miss, as does any doubt. Desktop only. Sign-out clears it with the other
-  `weaveforge.` keys.
-- `app/boot-snapshot.tsx` shows it inert, hidden from assistive tech and
-  taking no input. Dialogs, menus, canvases, media and hidden kept screens are left
-  out of the saved markup, and it is read back through DOMPurify. It goes when
-  the live screen is up, on a click or key press, when the session is someone
-  else's, on a navigation away, or after 10 seconds.
 - `lib/screen-shown.ts` marks `wf:screen:<name>:shown` with a measure from the
-  last navigation start (`wf:nav:start`), through `useScreenShown`. The snapshot
-  uses the same mark to know the live screen is up.
+  last navigation start (`wf:nav:start`), through `useScreenShown`.
 
 ## Memory
 

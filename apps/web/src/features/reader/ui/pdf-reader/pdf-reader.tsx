@@ -332,6 +332,7 @@ export function PdfReader({
     renderPage,
     evictPage,
     clearHighlights,
+    pendingLocus,
   } = usePdfRendering({
     url,
     originalUrl,
@@ -344,6 +345,12 @@ export function PdfReader({
     setJump,
     pageShare: writingPage ? 0.5 : 1,
   });
+  /** The cited locus last reached, so a reopen repaints its highlight without a new search. */
+  const appliedMatch = useRef<{
+    locus: NonNullable<PdfReaderProps["locus"]>;
+    pageNumber: number;
+    confidence: AnchorConfidence;
+  } | null>(null);
   const sidePanel = hasSidePanel({ numPages, annotations: listed.length, canCreate });
   const scale = viewport.renderScale;
   const rotation = viewport.rotation;
@@ -1202,8 +1209,32 @@ export function PdfReader({
   }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
 
   useEffect(() => {
-    if (!pdf || !locus) {
+    // Read the ref, not the prop: a hidden reader unmounts its pdf, and a reopen
+    // must still find a cited locus that has not been reached yet.
+    const target = pendingLocus.current;
+    if (!pdf || !target) {
       clearHighlights();
+      // A reopen of a locus already reached: repaint its highlight in place and
+      // leave the scroll to the reading-place restore.
+      const applied = appliedMatch.current;
+      if (pdf && locus && applied?.locus === locus) {
+        let cancelled = false;
+        void (async () => {
+          await renderPage(applied.pageNumber);
+          if (!cancelled) await highlightOnPage(applied.pageNumber);
+          if (!cancelled) {
+            setJump({
+              status: applied.confidence === "high" ? "found" : "low",
+              pageNumber: applied.pageNumber,
+              confidence: applied.confidence,
+            });
+          }
+        })();
+        return () => {
+          cancelled = true;
+          clearHighlights();
+        };
+      }
       setJump({ status: "idle" });
       return;
     }
@@ -1239,6 +1270,8 @@ export function PdfReader({
           );
           host?.scrollIntoView({ behavior: "smooth", block: "center" });
           viewport.setPage(match.pageNumber);
+          pendingLocus.current = undefined;
+          appliedMatch.current = { locus: target, pageNumber: match.pageNumber, confidence };
           setJump({
             status: confidence === "high" ? "found" : "low",
             pageNumber: match.pageNumber,
@@ -1267,6 +1300,7 @@ export function PdfReader({
 
         if (cancelled) return;
         if (!firstMatch) {
+          pendingLocus.current = undefined;
           setJump({ status: "missed" });
           return;
         }
@@ -1278,7 +1312,10 @@ export function PdfReader({
           await paintMatch(firstMatch, finalConfidence);
         }
       } catch {
-        if (!cancelled && !firstMatch) setJump({ status: "missed" });
+        if (!cancelled && !firstMatch) {
+          pendingLocus.current = undefined;
+          setJump({ status: "missed" });
+        }
       }
     })();
     return () => {

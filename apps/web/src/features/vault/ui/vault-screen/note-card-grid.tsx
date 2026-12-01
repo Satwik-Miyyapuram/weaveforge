@@ -31,7 +31,7 @@ export function NoteCardGrid({
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
-  const own = (p: Note) => <NoteCard page={p} onOpen={() => onOpen(p.id)} onChanged={onChanged} />;
+  const own = (p: Note) => <NoteCard page={p} onOpen={onOpen} onChanged={onChanged} />;
   return (
     <>
       {mine.length > 0 && (
@@ -62,7 +62,7 @@ export function NoteCardGrid({
                 readOnly
                 isPinned={isPinned(p.id)}
                 sharedByName={sharedOwnerName(p.id)}
-                onOpen={() => onOpen(p.id)}
+                onOpen={onOpen}
                 onChanged={onChanged}
               />
             )}

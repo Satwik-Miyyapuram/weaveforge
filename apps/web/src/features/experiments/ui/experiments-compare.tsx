@@ -10,6 +10,7 @@ import { SortHeader } from "@/components/sort-header";
 import { Table } from "@/components/table";
 import { statusLabel } from "@/components/status-select";
 import { MetricChart } from "./metric-chart";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { MetricGrid } from "./metric-grid";
 import { usePolledLoad } from "./use-polled-load";
 import {
@@ -125,6 +126,8 @@ function OverlayCharts({ experiments }: { experiments: Experiment[] }) {
     [experiments],
   );
   const ids = ordered.map((e) => e.id).join(",");
+  // A hidden kept screen stops polling; showing it again refreshes at once.
+  const onScreen = useScreenActive();
   // One run failing to load shows as no curve for that run, not an error.
   const { data } = usePolledLoad(
     ids,
@@ -136,7 +139,7 @@ function OverlayCharts({ experiments }: { experiments: Experiment[] }) {
             .catch(() => [e.id, [] as MetricPoint[]] as const),
         ),
       ).then((entries) => Object.fromEntries(entries) as Record<string, MetricPoint[]>),
-    5000,
+    onScreen ? 5000 : null,
   );
 
   /** One stable series list per metric, so a chart only redraws when its data changes. */

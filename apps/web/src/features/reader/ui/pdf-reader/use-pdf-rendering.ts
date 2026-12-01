@@ -29,6 +29,11 @@ import {
 } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { scrollDeltaForAnchor, topPageAnchor } from "./scroll-anchor";
+
+/** Frames the reading-place restore waits for the page boxes before giving up (~1 s). */
+const RESTORE_MAX_FRAMES = 60;
 
 export interface PdfRenderingDeps {
   url: string;
@@ -82,6 +87,7 @@ export interface PdfRendering {
   renderPage: (pageNumber: number) => Promise<void>;
   evictPage: (pageNumber: number) => void;
   clearHighlights: () => void;
+  pendingLocus: { current: PdfReaderProps["locus"] };
 }
 
 /**
@@ -137,6 +143,12 @@ export function usePdfRendering({
   pageShare = 1,
 }: PdfRenderingDeps): PdfRendering {
   const containerRef = useRef<HTMLDivElement>(null);
+  // The reader stays mounted behind other screens; while it is hidden the
+  // document is released (see the open effect) and reopened on show.
+  const screenActive = useScreenActive();
+  // Survives the release: a cited locus not yet reached, and where the person was reading.
+  const pendingLocus = useRef(locus);
+  const scrollAnchor = useRef<{ url: string; page: number; offset: number } | null>(null);
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -202,6 +214,8 @@ const cancelRenderTasks = useCallback(() => {
 }, []);
 
 useEffect(() => {
+  // Hidden: nothing is open (the cleanup of the last show released it).
+  if (!screenActive) return;
   let cancelled = false;
   let task: ReturnType<PdfLib["getDocument"]> | null = null;
   renderGeneration.current += 1;
@@ -227,7 +241,7 @@ useEffect(() => {
   setPageItems(new Map());
   setPageLinks(new Map());
   setOutline([]);
-  setJump({ status: locus ? "searching" : "idle" });
+  setJump({ status: pendingLocus.current ? "searching" : "idle" });
 
   if (!safeUrl) {
     setError("That PDF link is not allowed — only https URLs can be opened.");
@@ -468,6 +482,7 @@ useEffect(() => {
     }
   })();
   const proxies = pageProxies.current;
+  const painted = paintedPages.current;
   return () => {
     cancelled = true;
     cancelRenderTasks();
@@ -484,10 +499,58 @@ useEffect(() => {
     } catch {
       /* ignore */
     }
+    // Leaving the reader (unmount or another screen on show) releases the
+    // document and its bitmaps. Dropping `pdf` closes the PDFium copy too.
+    setPdf(null);
+    for (const page of [...painted]) evictPage(page);
+    if (scratchCanvasRef.current) {
+      scratchCanvasRef.current.width = 0;
+      scratchCanvasRef.current.height = 0;
+    }
   };
   // locus intentionally omitted — jump effect owns locus changes
   // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [safeUrl, cancelRenderTasks]);
+}, [safeUrl, cancelRenderTasks, screenActive]);
+
+useEffect(() => {
+  pendingLocus.current = locus;
+}, [locus]);
+
+// Track the reading place while on show. A hidden host has no boxes and reads
+// as scrolled to the top, so its scroll events must not overwrite the anchor.
+useEffect(() => {
+  const host = containerRef.current;
+  if (!host || !screenActive) return;
+  const onScroll = () => {
+    if (!host.getClientRects().length) return;
+    const anchor = topPageAnchor(host);
+    if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
+  };
+  host.addEventListener("scroll", onScroll, { passive: true });
+  return () => host.removeEventListener("scroll", onScroll);
+}, [screenActive, safeUrl]);
+
+// After the reopen lays the pages out, put the person back where they were.
+// Skipped while a cited locus is pending: that jump owns the position.
+useEffect(() => {
+  const host = containerRef.current;
+  const saved = scrollAnchor.current;
+  if (!pdf || !host || !saved || saved.url !== (safeUrl ?? "") || pendingLocus.current) return;
+  // The page boxes can land a few frames after the pdf, so look again each frame.
+  let frame = 0;
+  let tries = 0;
+  const restore = () => {
+    const page = host.querySelector<HTMLElement>(`[data-page="${saved.page}"]`);
+    if (!page) {
+      if (++tries < RESTORE_MAX_FRAMES) frame = requestAnimationFrame(restore);
+      return;
+    }
+    const rel = page.getBoundingClientRect().top - host.getBoundingClientRect().top;
+    host.scrollTop += scrollDeltaForAnchor(rel, saved.offset);
+  };
+  frame = requestAnimationFrame(restore);
+  return () => cancelAnimationFrame(frame);
+}, [pdf, safeUrl]);
 
 const clearHighlights = useCallback(() => {
   containerRef.current?.querySelectorAll(".pdf-reader-hl").forEach((el) => el.remove());
@@ -788,5 +851,6 @@ useEffect(() => {
     renderPage,
     evictPage,
     clearHighlights,
+    pendingLocus,
   };
 }

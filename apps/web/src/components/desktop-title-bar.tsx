@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { desktop, type DesktopMenuGroup, type DesktopMenuItem } from "@/lib/desktop/desktop-bridge";
-import { openSearchPalette } from "./jump-to-palette";
+import { openSearchPalette } from "./open-search-palette";
 import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
 import { goToRoute } from "@/lib/parts";

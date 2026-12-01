@@ -1,7 +1,8 @@
 "use client";
 
 import { readyCore } from "@/lib/rust-core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
 import type { Paper, PaperFieldDef, PaperFieldValueData, ReadingListTreeNode } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
@@ -69,11 +70,26 @@ export function ExtractionTable({
     void reload().catch((err) => setError(formatError(err)));
   }, [reload]);
 
+  // A hidden table does not reload on the event; it notes the change and
+  // reloads once it is shown again.
+  const screenActive = useScreenActive();
+  const missedChange = useRef(false);
   useEffect(() => {
-    const onChange = () => { void reload().catch((err) => setError(formatError(err))); };
+    if (!screenActive || !missedChange.current) return;
+    missedChange.current = false;
+    void reload().catch((err) => setError(formatError(err)));
+  }, [screenActive, reload]);
+  useEffect(() => {
+    const onChange = () => {
+      if (!screenActive) {
+        missedChange.current = true;
+        return;
+      }
+      void reload().catch((err) => setError(formatError(err)));
+    };
     window.addEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
-  }, [reload]);
+  }, [reload, screenActive]);
 
   const availableColumns = useMemo(() => {
     return [

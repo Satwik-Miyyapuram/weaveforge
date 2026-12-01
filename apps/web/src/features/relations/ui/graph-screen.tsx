@@ -284,6 +284,7 @@ export function GraphScreen() {
       onTagToPapers={setTagToPapers}
       onTagToNotes={setTagToNotes}
       onRefresh={load}
+      projectId={project?.id}
     />
   ) : null;
 
