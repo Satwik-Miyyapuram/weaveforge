@@ -6,6 +6,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -129,10 +130,16 @@ fn stem(item_id: &str) -> String {
         .collect()
 }
 
-/// Write `bytes` to a `<name>.tmp` beside `path`, then rename it over `path`.
+/// Write `bytes` to a `<name>.<pid>.<n>.tmp` beside `path`, then rename it over
+/// `path`. The name is unique per write, so two writers never share a temp file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let tmp = PathBuf::from(tmp);
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)

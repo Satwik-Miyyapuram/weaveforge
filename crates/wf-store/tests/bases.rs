@@ -121,3 +121,36 @@ fn base_store_set_reports_a_failed_write() {
     std::fs::remove_dir_all(dir.path().join(".weaveforge/local/bases")).unwrap();
     assert!(store.set("item-1", "hello", None).is_err());
 }
+
+#[test]
+fn base_store_concurrent_sets_of_one_item_all_succeed() {
+    let dir = TempDir::new();
+    let root = dir.path().to_path_buf();
+    let writers: Vec<_> = (0..8)
+        .map(|i| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                let store = BaseStore::open(&root).unwrap();
+                for n in 0..25 {
+                    let _ = store.set("item-1", &format!("w{i} n{n}"), None).unwrap();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    let store = BaseStore::open(&root).unwrap();
+    assert!(store.get("item-1").unwrap().unwrap().text.starts_with('w'));
+    let leftovers = std::fs::read_dir(root.join(".weaveforge/local/bases"))
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .path()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        })
+        .count();
+    assert_eq!(leftovers, 0);
+}
