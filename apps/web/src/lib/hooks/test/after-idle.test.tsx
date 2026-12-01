@@ -29,7 +29,7 @@ function child() {
 }
 
 function tree(wakeOnSearch?: boolean) {
-  return createElement(AfterIdle, { wakeOnSearch, children: child() });
+  return <AfterIdle wakeOnSearch={wakeOnSearch}>{child()}</AfterIdle>;
 }
 
 function keydown(init: { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean }) {
