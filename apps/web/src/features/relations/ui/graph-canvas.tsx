@@ -28,6 +28,7 @@ import { paintStamp, paintStampLabel, stampRadius, textWidth } from "./graph-sta
 import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
+import { lastBuild, reuseLast } from "./reuse-last";
 
 // Wrapper forwards the ref through an `innerRef` prop because next/dynamic's
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
@@ -44,6 +45,8 @@ const DIM = "rgba(140, 133, 124, 0.12)";
 // faster. Laying out from scratch keeps the full schedule.
 const SETTLED_START = { alphaDecay: 0.08, cooldownTicks: 90 };
 const COLD_START = { alphaDecay: 0.028, cooldownTicks: 300 };
+/** The last graph build, reused when the graph remounts with the same items. */
+const graphBuild = lastBuild<ReturnType<ReturnType<typeof readyCore>["buildGraphData"]>>();
 
 export function GraphCanvas({
   papers,
@@ -153,7 +156,10 @@ export function GraphCanvas({
   // the centre — losing the current layout. Those forces are applied live via
   // the d3Force effect instead, so they must NOT rebuild the data.
   const { data: rawData, neighbors, tagToPapers, tagToNotes } = useMemo(() => {
-    return readyCore().buildGraphData(papers, relations, settings, membership, lists, notes, sections, experiments);
+    const args = [papers, relations, settings, membership, lists, notes, sections, experiments] as const;
+    return reuseLast(graphBuild, args, () =>
+      readyCore().buildGraphData(papers, relations, settings, membership, lists, notes, sections, experiments),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     papers, relations, membership, lists, notes, sections, experiments,
