@@ -8,15 +8,28 @@
   background: var(--bg);
 }
 .canvas-editor:focus { outline: none; }
+/* One row everywhere (decided): a narrow page scrolls the bar sideways instead of wrapping it. */
 .canvas-editor__bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   align-items: center;
-  gap: var(--s2);
+  gap: 4px;
   padding: var(--s1) var(--s2);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* In the Editor's top toolbar: flat and on one row, like the ink bar there. */
+.workspace-toolbar-doc > .canvas-editor__bar {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  gap: 4px;
+}
+.canvas-editor > .canvas-editor__status { padding: var(--s1) var(--s2); }
 .canvas-editor__modes { display: flex; gap: var(--s1); }
 .canvas-editor__modes button[aria-pressed="true"] {
   background: var(--surface2);

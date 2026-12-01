@@ -25,7 +25,8 @@ export function inkSwatchFill(entry: InkColour, palette?: InkPalette): string {
 
 export interface InkQuickColoursProps {
   colours: readonly InkColour[];
-  colour: InkColour;
+  /** The pen's colour when it is one of the slots; null selects none. */
+  colour: InkColour | null;
   onColour: (colour: InkColour) => void;
   disabled?: boolean;
   /** The ink the page draws when it is not the theme's (paper). */

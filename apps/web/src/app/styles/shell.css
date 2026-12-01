@@ -260,8 +260,11 @@
   padding: 0;
 }
 /* The workspace runs edge to edge; its phone header keeps the page gutter, or
-   the account button's count hangs off the screen. */
+   the account button's count hangs off the screen. Its height is the 48px the
+   workspace shell subtracts (editor-workspace.css); sized by its buttons it was
+   46 to 50px by theme and CRT pushed the page 2px past the window. */
 .layout.editor-route .brand.mobile-only {
   padding-inline: 16px;
   margin-top: 8px;
+  height: calc(48px + env(safe-area-inset-top, 0px));
 }

@@ -21,7 +21,7 @@ collaborative.
 | **Live text** | Edits appear in the other window in about a second. |
 | **Peer cursors** | Each editor gets a colour and a name tag at their caret. |
 | **Who is here** | Coloured initials of everyone else in the document, beside the editor. Hover one for the name. More than a few collapse into **+N**. |
-| **Sync trouble** | "Live sync unavailable" if the channel drops. Your edits are still saved and held for the others. The app reconnects by itself (waiting 1, 2, 4… up to 30 seconds between tries), sends what you typed while away, and the message goes. Other people's cursors disappear while you are offline and come back when you reconnect. |
+| **Sync trouble** | "Live sync is offline right now" if the channel drops. A note you have not shared has no live channel, so it never shows this. Your edits are still saved and held for the others. The app reconnects by itself (waiting 1, 2, 4… up to 30 seconds between tries), sends what you typed while away, and the message goes. Other people's cursors disappear while you are offline and come back when you reconnect. |
 
 Notes keep everything the plain editor has — `[[wikilink]]` and `@cite`
 completion, find-in-note, undo, the theme. Co-editing a note is the same editor

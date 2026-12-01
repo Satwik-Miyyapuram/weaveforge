@@ -38,10 +38,10 @@ function reset() {
   seen.length = 0;
 }
 
-type At = { pathname: string; projectId?: string; enabled?: boolean; route?: ReactNode };
+type At = { pathname: string; projectId?: string; route?: ReactNode };
 
 /** The shell: a provider around the routes, and the route the pathname picks. */
-function shell({ pathname, projectId = "p1", enabled = true, route }: At) {
+function shell({ pathname, projectId = "p1", route }: At) {
   const page =
     route !== undefined
       ? route
@@ -53,7 +53,7 @@ function shell({ pathname, projectId = "p1", enabled = true, route }: At) {
         )
         : <p>other</p>;
   return (
-    <KeepAliveProvider pathname={pathname} projectId={projectId} enabled={enabled}>
+    <KeepAliveProvider pathname={pathname} projectId={projectId}>
       <main>{page}</main>
     </KeepAliveProvider>
   );
@@ -127,16 +127,6 @@ test("switching project while on the route remounts it for the new project", asy
   assert.equal(hosts(tree).length, 1);
   assert.equal(mounts, 2);
   assert.equal(unmounts, 1);
-  await act(async () => tree.unmount());
-});
-
-test("disabled (phone layout), the route renders inline and nothing is kept", async () => {
-  reset();
-  const tree = await mount({ pathname: "/papers", enabled: false });
-  assert.equal(hosts(tree).length, 0);
-  assert.equal(seen.at(-1), true);
-  await act(async () => tree.update(shell({ pathname: "/notes", enabled: false })));
-  assert.equal(unmounts, 1, "left like any other screen");
   await act(async () => tree.unmount());
 });
 

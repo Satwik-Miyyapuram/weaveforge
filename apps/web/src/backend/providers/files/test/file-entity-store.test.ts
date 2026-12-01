@@ -1,8 +1,11 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readyCore } from "@/lib/rust-core";
+import { moveToTrash } from "@/lib/workspace-trash";
 import { FileEntityStore } from "../file-entity-store";
 
 before(loadTestCore);
@@ -239,6 +242,78 @@ test("delete moves the file to .weaveforge/trash/<day>/, a second delete takes a
   await store.delete("missing");
 });
 
+test("0.9.8: a file that appears at the trash name after the look is never overwritten", async () => {
+  const { fs, store } = setup();
+  await store.save(row());
+  const mkdirp = fs.mkdirp.bind(fs);
+  let planted = "";
+  // Another app writes into the trash between the free-name look and the move.
+  fs.mkdirp = async (path: string) => {
+    await mkdirp(path);
+    if (!planted && path.startsWith(".weaveforge/trash/")) {
+      const target = readyCore().trashPathFor((await files(fs)).find((p) => !p.startsWith(".weaveforge/"))!, Date.now(), 1);
+      await fs.writeFile(target, "THEIRS");
+      planted = target;
+    }
+  };
+  await store.delete(row().id);
+  assert.equal(await fs.readText(planted), "THEIRS", "the other file is kept");
+  const all = await files(fs);
+  assert.equal(all.length, 2, all.join());
+  assert.ok(all.every((p) => p.startsWith(".weaveforge/trash/")), all.join());
+});
+
+test("0.9.8: a failed move leaves no empty placeholder in the trash and keeps the file", async () => {
+  const { fs, store } = setup();
+  await store.save(row());
+  const [path] = await files(fs);
+  assert.ok(path);
+  const text = await fs.readText(path);
+  fs.rename = async () => {
+    throw new Error("EACCES");
+  };
+  await assert.rejects(store.delete(row().id), /EACCES/);
+  assert.deepEqual(await files(fs), [path]);
+  assert.equal(await fs.readText(path), text);
+});
+
+test("0.9.8: a move that lands and then reports a failure keeps the trashed copy", async () => {
+  const { fs, store } = setup();
+  await store.save(row());
+  const [path] = await files(fs);
+  assert.ok(path);
+  const text = await fs.readText(path);
+  const rename = fs.rename.bind(fs);
+  fs.rename = async (from, to) => {
+    await rename(from, to);
+    throw new Error("EIO after move");
+  };
+  await moveToTrash(fs, path, Date.now());
+  const all = await files(fs);
+  assert.equal(all.length, 1, all.join());
+  assert.ok(all[0]!.startsWith(".weaveforge/trash/"), all.join());
+  assert.equal(await fs.readText(all[0]!), text);
+});
+
+test("0.9.8: an empty file whose move lands and then fails keeps its trashed copy", async () => {
+  const { fs, store } = setup();
+  await store.save(row());
+  const [path] = await files(fs);
+  assert.ok(path);
+  // The source is gone, so the empty file at the trash name is the moved file, not our claim: kept.
+  await fs.writeFile(path, "");
+  const rename = fs.rename.bind(fs);
+  fs.rename = async (from, to) => {
+    await rename(from, to);
+    throw new Error("EIO after move");
+  };
+  await moveToTrash(fs, path, Date.now());
+  const all = await files(fs);
+  assert.equal(all.length, 1, all.join());
+  assert.ok(all[0]!.startsWith(".weaveforge/trash/"), all.join());
+  assert.equal(await fs.readText(all[0]!), "");
+});
+
 test("a delete racing another into the same trash name keeps both files", async () => {
   const { fs, store } = setup();
   await store.save(row());
@@ -284,6 +359,24 @@ test("unreadable, empty, foreign and newer files are skipped, not fatal", async 
     console.warn = warn;
   }
   assert.equal(warned.length, 1, "only the newer file is reported");
+});
+
+test("0.9.8: a scan reads the files together and still lists them sorted by path", async () => {
+  const { fs, store } = setup();
+  for (const n of [3, 1, 2]) await store.save(row({ id: `0123456789abcde${n}`, name: `Run ${n}` }));
+  const readText = fs.readText.bind(fs);
+  let open = 0;
+  let most = 0;
+  fs.readText = async (path: string) => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open -= 1;
+    return readText(path);
+  };
+  const found = await store.readAll();
+  assert.deepEqual(found.map((f) => f.row.name), ["Run 1", "Run 2", "Run 3"]);
+  assert.deepEqual(found.map((f) => f.path), [...found.map((f) => f.path)].sort());
+  assert.equal(most, 3);
 });
 
 test("an empty or missing folder lists nothing", async () => {
@@ -492,4 +585,27 @@ test("a save that loses a race to an outside edit keeps both: theirs in the file
   const copy = (await files(fs)).find((p) => p !== path);
   assert.ok(copy, "mine is kept in a copy");
   assert.match(await fs.readText(copy), /Mine/);
+});
+test("0.9.8: a rescan reuses parsed rows; a caller's edit to a row never leaks, and an outside edit is still picked up", async () => {
+  const { fs, store } = setup();
+  const one = row({ id: "0123456789abcdef", name: "One" });
+  const two = row({ id: "fedcba9876543210", name: "Two" });
+  await store.save(one);
+  await store.save(two);
+  const first = await store.all();
+  first[0]!.artifacts.push("leak");
+  first[0]!.name = "changed in memory";
+  const again = await store.all();
+  assert.deepEqual(again.map((r) => r.name).sort(), ["One", "Two"]);
+  assert.ok(again.every((r) => r.artifacts.length === 0), "the cached row is not the caller's");
+  const path = (await files(fs)).find((p) => p.includes("two") || p.includes("Two"))!;
+  await fs.writeFile(path, (await fs.readText(path)).replace("Two", "Two edited"));
+  assert.ok((await store.all()).some((r) => r.name === "Two edited"), "changed text is parsed again");
+});
+
+test("0.9.8: entity files are parsed only when their text changed since the last scan", () => {
+  const src = readFileSync(fileURLToPath(new URL("../file-entity-store.ts", import.meta.url)), "utf8");
+  assert.match(src, /if \(known\?\.text === text\) row = known\.row;\s*else \{\s*row = core\.entityRowFromFile/);
+  assert.match(src, /structuredClone\(row\)/);
+  assert.match(src, /if \(!seen\.has\(path\)\) this\.parsed\.delete\(path\)/, "deleted files leave the cache");
 });

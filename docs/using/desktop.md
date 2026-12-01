@@ -2,7 +2,7 @@
 covers:
   - apps/shell
   - apps/android
-checked: 2026-11-21
+checked: 2026-11-23
 ---
 # The desktop app
 
@@ -20,8 +20,9 @@ Download the installer from the
 [releases page](https://github.com/Satwik-Miyyapuram/weaveforge/releases/latest):
 `WeaveForge_<version>_x64-setup.exe` for most people, or
 `WeaveForge_<version>_x64_en-US.msi` if your IT department deploys MSI packages.
-Both install the same app. The build is for 64-bit Intel and AMD PCs; Arm PCs
-(Snapdragon) run it through Windows' built-in emulation.
+Both install the same app. Those are for 64-bit Intel and AMD PCs; on an Arm PC
+(Snapdragon) take the `arm64` files instead, such as
+`WeaveForge_<version>_arm64-setup.exe`.
 
 The Windows build is free and open-source, and is not signed with an expensive
 commercial EV code-signing certificate (which costs hundreds of dollars a year).
@@ -38,16 +39,17 @@ unrecognized app from starting."* To install and run:
    or **OK**, then double-click the installer.
 3. **In PowerShell**, if you prefer the terminal:
    ```powershell
-   Unblock-File -Path .\WeaveForge-*-Windows-*.exe
+   Unblock-File -Path .\WeaveForge_*-setup.exe
    ```
 
 ## Installing on a Mac
 
-Download `WeaveForge-<version>-macOS.dmg` (one file for Apple silicon and Intel) from the
-[releases page](https://github.com/Satwik-Miyyapuram/weaveforge/releases/latest),
-open it, and drag WeaveForge into Applications.
+The [releases page](https://github.com/Satwik-Miyyapuram/weaveforge/releases/latest)
+has Windows installers only; there is no Mac download yet. On a Mac, build the
+app from source (`npm run tauri -- build` in `apps/shell`) and drag
+`WeaveForge.app` into Applications.
 
-The Mac build is free and is not notarised by Apple, which costs a yearly
+A Mac build is free and is not notarised by Apple, which costs a yearly
 developer fee. So the first time you open it, macOS Gatekeeper says it cannot
 check the app for malicious software or that the developer cannot be verified,
 and offers only **Done** or **Move to Trash**. To open it:
@@ -127,12 +129,11 @@ waiting for the browser to arrive. If it was closed or restarted mid-way,
 start the sign-in again from the app.
 
 **Something else is on the port.** WeaveForge listens on port 53682, and only
-while a sign-in is in flight. If another program holds it, the app logs
-`sign-in listener could not start` on startup and the sign-in has nowhere to
-land. Quitting the other program is enough; nothing needs configuring.
+while a sign-in is in flight. If another program holds it, the sign-in has
+nowhere to land. Quitting the other program is enough; nothing needs configuring.
 
-**You took too long.** The code the browser brings back is good for about five
-minutes and can only be used once. Past that, start again.
+**You took too long.** The code the browser brings back expires and can only be
+used once. If it no longer works, start again.
 
 ## Signing in with an email address
 
@@ -224,7 +225,7 @@ then unlock the keyring and try again.
 
 ### Upgrading to 0.9.8 and 1.0.0
 
-Update to 0.9.7 first. 0.9.8 does not move old database data itself.
+0.9.8 does not move old database data itself.
 
 - **0.9.8** keeps your device passwords and tokens only in your operating
   system's keychain. The no-account copy of your data runs on your workspace
@@ -235,26 +236,11 @@ Update to 0.9.7 first. 0.9.8 does not move old database data itself.
 
 ## A folder on your disk
 
-The desktop app can point WeaveForge at any folder you pick and keep it mirrored
-as plain Markdown, then tell you when something out there changes it. The
+The desktop app can point WeaveForge at any folder you pick and keep your
+workspace there as plain Markdown, then tell you when something out there changes it. The
 browser can do this too, but only for a folder you re-pick each session; the
 desktop app remembers the one you chose, and is the only place the folder is
 watched. See [`workspace-folder.md`](workspace-folder.md).
-
-### Upgrading a folder to 0.9.7
-
-A folder's notes, papers and settings now live as files in that folder, not in
-a local database. The first time 0.9.7 opens a folder, it moves the data across
-and shows an "Upgrading your workspace" screen until the move is checked. Keep
-WeaveForge open until it finishes.
-
-If the move does not finish, the screen says so, your old data is untouched,
-and it shows the path of the report. You can copy that path, then choose
-**Retry**, or **Keep using old data** to stay on the database for now.
-
-Once the move is verified, **Settings → Data → Remove old data** deletes the
-old local database and its `local-db-backups` folder. It asks first and names the backup that stays behind. It only
-appears after a verified move to this folder.
 
 ## Links
 
@@ -264,91 +250,25 @@ from somewhere else does not get to run in it.
 
 ## Working without an account
 
-*(0.9.6 and earlier: this offline mode used the local database described below. From 0.9.7 the workspace folder replaces it.)*
+**Use without an account** on the sign-in screen asks for a workspace folder,
+shows any warnings about it until you press **Continue**, then reloads the window
+on that folder. The choice is kept for the next launch. **Sign out** in the
+account menu ends it: there is no session to end, so it brings back the sign-in
+screen, and what is on this computer stays where it is. The button is not
+offered when a signed-in session expires.
 
-The desktop window offers **Use without an account, local only** on the
-sign-in screen (and **Work on this computer (offline)** on the "Couldn’t start the
-app" screen). Choosing it swaps four things — the database client, the
-identity, the auth service and the blob store — for local ones, and leaves every
-repository, screen and use case above them untouched. The data lives in PGlite
-under the app's own directory, with the same schema the server has (all the
-server migrations run locally), and the sidebar carries an **Offline · on this
-computer** badge for as long as that is true. Where a signed-in copy offers
-"Sign out", an account-less one offers **Sign in**: there is no session to end,
-and signing in later leaves what is on this computer where it is.
+What this covers:
 
-What this covers and what it costs:
-
-- Projects, notes, papers, lists, reports, experiments, the workspace folder
-  mirror, the local HTTP API and the MCP server all work with no network at all.
-  Launching needs no connection: a packaged copy in offline mode makes no
-  outbound request at boot.
-- The editor works, including in a document you are the only reader of. Typing
-  is recorded the way it always is — the change log a document is rebuilt from
-  is still written — but no sync channel is opened, because there is nobody on
-  the other end of it to reach. A copy with an account and a copy without both
-  end up with the same document; only one of them has anybody to send it to.
-- Overleaf reports can be linked, renamed, re-pointed and unlinked with no
-  account. See [Overleaf, with no account](integrations.md#overleaf-with-no-account)
-  for what the token does and where it is kept.
-- Attachments are kept in a local table (`local_blobs`) rather than object
-  storage, base64-encoded, because the bridge to the shell carries text.
-- Integration credentials are kept in `local_secrets` in the same local
-  database, not behind `/api/settings/credentials` — there is no server to hold
-  them and no other user to hold them from. They are protected by the file
-  permissions on the app's directory and nothing else.
+- Your notes, papers, lists, reports and experiments are files in the open
+  workspace folder, as they are with an account. No database is used. With no
+  folder open, the app asks you to open one.
+- Attachments and images are files too, under `assets/` in the folder, each
+  with a `.sha256` file beside it so a damaged copy is noticed.
+- Integration keys are kept in this computer's keychain, one entry per key.
+  They never go into a file in the folder or to the server.
 - Sharing, supervision and anything else that needs a second person are
-  account features and stay unavailable.
-
-There is a fuller table of what does and does not survive the network being
-unplugged in [How WeaveForge is put together](../building/architecture-map.md#offline-precisely).
-
-### 0.9.6 and earlier: where the local database lives, and what happens if it breaks
-
-This section describes the local database used by 0.9.6 and earlier. 0.9.7 moves that data into your workspace folder; see **Upgrading to 0.9.7** above.
-
-The database is a directory, `local-db`, under the app's own data directory
-(`%APPDATA%\@weaveforge\desktop` on Windows, `~/Library/Application Support/
-@weaveforge/desktop` on macOS). A run that is cut off at the wrong moment — a
-force-quit, a crash, the power — can leave that directory in a state no later
-start can open. Three things stand between that and losing your notes:
-
-- **Copies.** Every ten minutes while something has changed, and again when
-  the app quits, the whole database is written out as a compressed archive to
-  `local-db-backups/` beside it — and, when a workspace folder is chosen, to
-  `.weaveforge/db-backups/` inside that folder too. In each place the newest
-  three are kept, plus the newest copy from each of the last seven days. The workspace folder is yours, not the app's: uninstalling
-  does not touch it.
-- **Restoring by itself.** When the database will not open, the broken
-  directory is moved aside as `local-db.broken-<time>` (never deleted) and the
-  newest copy is loaded into a fresh one, without asking. You lose at most what
-  changed since that copy. The *Couldn't start the app* screen with *Start with
-  a fresh database* appears only when there was no copy to restore from.
-- **Finding the way back after a reinstall.** The workspace folder's path is
-  also written to `~/.weaveforge/desktop.json`, a small file outside the app's
-  directory. A fresh install with nothing of its own reads it, takes the folder
-  up again, and — finding no database — restores the newest copy from the
-  folder's `.weaveforge/db-backups/`. Choose the same folder and everything
-  comes back.
-
-### Training scripts write into it too
-
-The local HTTP API also answers the Python SDK's routes, so a run logged from a
-training script lands in the same folder-sized database as everything else. Create
-a token in **Experiments → More → Python SDK token** (experiments
-only) or **Settings → Access tokens** (pick permissions and expiry). It shows once;
-only its hash is kept. Then:
-
-```bash
-export WEAVEFORGE_TOKEN=<the token the app shows once>
-export WEAVEFORGE_API_URL=http://127.0.0.1:27123
-```
-
-`weaveforge.track(...)` then behaves exactly as it does against a server: the
-same client, the same routes, the same rows. Re-sending a step overwrites it
-rather than duplicating it, so a script that retries a flush is safe. Artifacts
-are the exception — they are blobs, and the local API only knows how to run
-SQL — so figures logged this way have nowhere to go offline.
+  account features and stay unavailable. Comments and the lab and team lists
+  are among them: they show empty, and adding a comment says to sign in.
 
 ## Opening on your last screen
 

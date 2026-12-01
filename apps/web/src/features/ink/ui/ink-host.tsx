@@ -41,7 +41,7 @@ import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import type { InkWorkerMessage } from "../application/capture-protocol";
 import type { InkStoredPage } from "../application/parts-1";
 import { InkBar } from "./ink-bar";
-import { InkFileInputs } from "./ink-file-inputs";
+import { InkFileInputs, type InkFileHandlers } from "./ink-file-inputs";
 import { InkTuningPanel } from "./ink-tuning-panel";
 import { InkSelectionChip } from "./ink-selection-chip";
 import { InkFigures } from "./ink-figures";
@@ -503,9 +503,12 @@ export function InkHost({
 
   /** The bar's image button: a figure, of which a page may hold any number. */
   const onAddImageToCurrentPage = useCallback(() => imageInputRef.current?.click(), []);
+  // Stable so the memoised page field skips pen-move renders (input budget).
+  const onGoToPageNumber = useCallback((n: number) => goToPage(n - 1), [goToPage]);
 
   /** The file the image picker produced: a figure on the page it was picked for. */
-  const onImageFile = useCallback((file: File) => void onAddFigure(file), [onAddFigure]);
+  const fileHandlersRef = useRef<InkFileHandlers>({ onPageFile: () => {}, onImageFile: () => {} });
+  fileHandlersRef.current = { onPageFile: (file) => void onInsertPage(file), onImageFile: (file) => void onAddFigure(file) };
 
   const { onLasso, onMoveSelection, onDragSelection, onDeleteSelection, onCopyAsText, onCopyStrokes } =
     useInkSelection({
@@ -587,8 +590,7 @@ export function InkHost({
       <InkFileInputs
         pdfInputRef={pdfInputRef}
         imageInputRef={imageInputRef}
-        onPageFile={(file) => void onInsertPage(file)}
-        onImageFile={onImageFile}
+        handlersRef={fileHandlersRef}
       />
       <ToolbarSlot>
         <InkBar
@@ -638,7 +640,7 @@ export function InkHost({
           onInsertPage={() => pdfInputRef.current?.click()}
           onPrevPage={() => goToPage(pageIndex - 1)}
           onNextPage={() => goToPage(pageIndex + 1)}
-          onGoToPage={(n) => goToPage(n - 1)}
+          onGoToPage={onGoToPageNumber}
           zoom={zoom}
           onZoom={setZoom}
           pageGap={pageGap}
@@ -677,6 +679,7 @@ export function InkHost({
           paper={page.paper}
           tool={tool}
           cursorMode={cursorMode || !canInk}
+          loading={!canInk}
           ink={{ hex: readyCore().paletteHex(palette, colour), diameterPx: nib * scale }}
           project={project}
           penHandlers={penHandlers}

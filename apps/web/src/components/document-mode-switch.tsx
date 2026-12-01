@@ -52,17 +52,41 @@ export function modeOptions(modes: readonly DocumentModeName[]) {
 /** Preview renders Markdown, so only Text has one. */
 export const canSplit = (mode: DocumentModeName) => mode === "edit";
 
+/** An eye: the text as it reads, marks hidden. Same stroke set as `view-icons`. */
+function VisualEditIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="vicon"
+      aria-hidden={true}
+    >
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 export function DocumentModeSwitch<M extends DocumentModeName>({
   modes,
   mode,
   onMode,
   split,
+  visual,
+  onVisual,
 }: {
   modes: readonly M[];
   mode: M;
   onMode: (mode: M) => void;
   /** `false`: no Preview here (the Editor's toolbar has it). Otherwise Preview is inline on this page. */
   split?: false;
+  /** Live Preview on/off; the button shows only in Text and only when the caller passes `onVisual`. */
+  visual?: boolean;
+  onVisual?: (on: boolean) => void;
 }) {
   const [preview, setPreview] = useMdPreviewMode();
   const inline = split === undefined;
@@ -105,6 +129,11 @@ export function DocumentModeSwitch<M extends DocumentModeName>({
           onClick={toggle}
         >
           <SplitViewIcon side={splitSide} />
+        </IconButton>
+      )}
+      {onVisual && mode === "edit" && (
+        <IconButton size="sm" label="Visual editing" tip="Hide Markdown marks except where you type" aria-pressed={Boolean(visual)} onClick={() => onVisual(!visual)}>
+          <VisualEditIcon />
         </IconButton>
       )}
       {inline && on && canSplit(mode) && (

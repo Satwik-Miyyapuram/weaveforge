@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 
@@ -8,10 +10,15 @@ import type { LinkedReport } from "../ui/linked-overleaf-api";
 import { OverleafWorkspace } from "../ui/overleaf-workspace";
 import type { ProjectPicksStore } from "../ui/overleaf-project-picks";
 import { tabBlockers } from "../ui/overleaf-project-detail";
-import type { LinkedReportsGateway } from "../ui/use-linked-reports";
+import { linkedReportsGateway, type LinkedReportsGateway } from "../ui/use-linked-reports";
 import { canShowWorkshop, type WorkshopSessionStore } from "../ui/use-workshop-session";
 import { WorkshopPdfViewer } from "../ui/workshop-pdf-viewer";
 import { navFoldSnapshot } from "@/lib/hooks/use-nav-fold";
+import { setContainerForTests } from "@/bootstrap";
+
+// An account copy: the Git-link action is offered. The no-account copy is
+// covered in overleaf-no-account.test.tsx (its own process).
+setContainerForTests({ auth: { isLocalMode: () => false } } as never);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // next/link prefetches through `self`, which node lacks.
@@ -172,6 +179,8 @@ test("with no stored session it offers to connect and makes no request", async (
 test("the cookie note says where the cookie is kept: the server, or the keychain", async () => {
   const hosted = await mount(harness(projectsOk));
   assert.ok(text(hosted).includes("stored encrypted on the server"));
+  // SESSION_LIFETIME in apps/relay/server/src/overleaf_workshop.rs; session_delete drops the row.
+  assert.ok(text(hosted).includes("works for 24 hours, and is removed when you sign out"));
   await act(async () => hosted.unmount());
   const shell = await mount(harness(projectsOk), { inShell: true });
   assert.ok(text(shell).includes("encrypted in this device's keychain"));
@@ -454,7 +463,7 @@ test("in the desktop app a project opens split, with no layout switch: the divid
   await act(async () => tree.unmount());
 });
 
-test("in the desktop app the editor fills the page: no record header; Open and Link sit in its toolbar", async () => {
+test("in the desktop app the editor fills the page: no record header; Open sits in its toolbar, no Link", async () => {
   const tree = await mount(harness(projectsOk, SESSION), { inShell: true });
   await openRow(tree, "Thesis");
   assert.doesNotMatch(text(tree), /In your Overleaf account|Project p2/);
@@ -466,7 +475,7 @@ test("in the desktop app the editor fills the page: no record header; Open and L
   // Icon buttons: named for screen readers and the hover tip, no visible text.
   const named = (label: string) => inToolbar!.root.findAll((n) => n.props["aria-label"] === label && typeof n.type === "string");
   assert.equal(named("Open in Overleaf").length, 1);
-  assert.equal(named("Link to this project").length, 1);
+  assert.equal(named("Link to this project").length, 0);
   assert.doesNotMatch(textOf(inToolbar!.root), /Open in Overleaf|Link to this project/);
   await act(async () => tree.unmount());
 });
@@ -483,12 +492,12 @@ test("the live editor folds the app nav while it is open; the browser view does 
   await act(async () => web.unmount());
 });
 
-test("an unlinked project offers Link prefilled with its name and id", async () => {
+test("0.9.8: no Git-token link anywhere: not in the list, the account menu, or a project", async () => {
   const tree = await mount(harness(projectsOk, SESSION));
+  assert.doesNotMatch(text(tree), /Link a project|Git token/);
   await openRow(tree, "Abstract");
-  await act(async () => button(tree, "Link to this project").props.onClick());
-  assert.equal(byName(tree, "title").props.defaultValue, "Abstract");
-  assert.equal(byName(tree, "overleafProjectId").props.defaultValue, "p1");
+  assert.equal(buttons(tree, "Link to this project").length, 0);
+  assert.doesNotMatch(text(tree), /Link a project|Git token|Replace the Overleaf token/);
   await act(async () => tree.unmount());
 });
 
@@ -503,6 +512,27 @@ test("unlinking a project that is not in the account returns to the list", async
   assert.equal(rows(tree).length, 2);
   assert.ok(!text(tree).includes("Old draft"));
   await act(async () => tree.unmount());
+});
+
+test("0.9.8: the app's own gateway keeps no Git links: no request, and no Link action", async () => {
+  // The relay's /api/overleaf/reports and /connections answer 410 from 0.9.8.
+  globalThis.fetch = (async (url: string) => { throw new Error(`no request expected: ${url}`); }) as typeof fetch;
+  assert.deepEqual(await linkedReportsGateway.list("wf1"), []);
+  const tree = await mount(harness(projectsOk, SESSION), { gateway: linkedReportsGateway });
+  await openRow(tree, "Abstract");
+  const shown = text(tree);
+  assert.doesNotMatch(shown, /Link a project|Git token/);
+  assert.equal(buttons(tree, "Link to this project").length, 0);
+  await act(async () => tree.unmount());
+});
+
+test("0.9.8: the Git-token link form, its replace-token dialog and the canLink switch are gone", () => {
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+  const forms = read("../ui/overleaf-report-forms.tsx");
+  assert.doesNotMatch(forms, /LinkOverleafForm|Overleaf Git token|Replace the Overleaf token/);
+  for (const rel of ["../ui/overleaf-workspace.tsx", "../ui/overleaf-project-detail.tsx", "../ui/use-linked-reports.ts"]) {
+    assert.doesNotMatch(read(rel), /LinkOverleafForm|canLink|Link with a Git token|Link a project|Link to this project/, rel);
+  }
 });
 
 // ---- One project, opened from the editor's sidebar ----

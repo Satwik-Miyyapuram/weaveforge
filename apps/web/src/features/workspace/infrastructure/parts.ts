@@ -10,6 +10,15 @@ import {
   type WorkspaceCommit,
   type WorkspaceStat,
 } from "@weaveforge/core";
+import { moveOwnWrite, recordOwnWrite } from "@/backend/providers/files/own-writes";
+import {
+  cachedList,
+  cachedStat,
+  cachedText,
+  forgetAll,
+  forgetVaultPaths,
+  watchVault,
+} from "./vault-read-cache";
 
 // --- browser-workspace-fs ---
 /**
@@ -36,6 +45,16 @@ import {
 type DirHandle = FileSystemDirectoryHandle & {
   entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
 };
+
+/** How many times list() reads a folder whose files vanish while it is listed. */
+const LIST_ATTEMPTS = 3;
+
+/** A listed file was gone when read; carries the browser's NotFoundError. */
+class VanishedDuringList extends Error {
+  constructor(override readonly cause: unknown) {
+    super("file vanished while the folder was listed");
+  }
+}
 
 export class BrowserWorkspaceFs implements IWorkspaceFs {
   constructor(private readonly root: DirHandle) {}
@@ -162,14 +181,38 @@ export class BrowserWorkspaceFs implements IWorkspaceFs {
     await this.dirFor(path, true);
   }
 
+  /**
+   * A listed file that is gone when read (a delete, or a rename's copy-then-delete) restarts the
+   * listing instead of being dropped, and one that keeps vanishing fails the list rather than
+   * shorten it. Like any folder read, a change that lands where the iterator never looks is not
+   * seen; callers read again on the next scan.
+   */
   async list(dir: string): Promise<readonly WorkspaceStat[]> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.listOnce(dir);
+      } catch (error) {
+        if (!(error instanceof VanishedDuringList) || attempt === LIST_ATTEMPTS) {
+          throw error instanceof VanishedDuringList ? error.cause : error;
+        }
+      }
+    }
+  }
+
+  private async listOnce(dir: string): Promise<readonly WorkspaceStat[]> {
     const handle = await this.dirFor(dir, false);
     if (!handle) return [];
     const prefix = dir ? `${safeWorkspacePath(dir)}/` : "";
     const out: WorkspaceStat[] = [];
     for await (const [name, entry] of handle.entries()) {
       if (entry.kind === "file") {
-        const file = await (entry as FileSystemFileHandle).getFile();
+        let file: File;
+        try {
+          file = await (entry as FileSystemFileHandle).getFile();
+        } catch (error) {
+          if ((error as { name?: unknown } | null)?.name === "NotFoundError") throw new VanishedDuringList(error);
+          throw error;
+        }
         out.push({
           path: `${prefix}${name}`,
           size: file.size,
@@ -267,13 +310,22 @@ export interface VaultFileBridge {
   removeVaultFile(path: string): Promise<void>;
   /** A native move that replaces a file at `to`; absent on shells without it (Electron). */
   renameVaultFile?(from: string, to: string): Promise<void>;
+  /** The shell's folder watcher; absent on shells without one, so reads are never cached. */
+  onVaultChange?(cb: (paths: string[]) => void): () => void;
+  /** Fires when the watcher stops; cached reads are dropped and no longer kept. */
+  onVaultWatchLost?(cb: (reason: string) => void): () => void;
 }
 
 export class DesktopWorkspaceFs implements IWorkspaceFs {
-  constructor(private readonly bridge: VaultFileBridge) {}
+  constructor(private readonly bridge: VaultFileBridge) {
+    // A new instance means a (re)connected folder, whose paths may name other files.
+    forgetAll();
+    watchVault(bridge);
+  }
 
   async readText(path: string): Promise<string> {
-    const contents = await this.bridge.readVaultFile(safeWorkspacePath(path));
+    const at = safeWorkspacePath(path);
+    const contents = await cachedText(at, () => this.bridge.readVaultFile(at));
     // The port's contract is that a missing file throws; the bridge answers
     // null so that asking about one is not an error in itself.
     if (contents === null) throw new Error(`ENOENT: ${path}`);
@@ -288,24 +340,32 @@ export class DesktopWorkspaceFs implements IWorkspaceFs {
 
   // Bytes and text take different channels: a PDF put through the text one
   // would be decoded as UTF-8 on the way and would not be the same file.
+  // Each write is remembered (own-writes) so the folder watcher can tell its echo from an outside edit.
   async writeFile(path: string, data: Uint8Array | string): Promise<void> {
     const at = safeWorkspacePath(path);
     if (typeof data === "string") await this.bridge.writeVaultFile(at, data);
     else await this.bridge.writeVaultBytes(at, data);
+    forgetVaultPaths([at]);
+    recordOwnWrite(at, data);
   }
 
   // The compare happens in the shell, next to the disk, so the window an
   // outside edit can slip through is the shell's, not a round trip's.
   async writeTextIf(path: string, text: string, expected: string | null): Promise<boolean> {
     const at = safeWorkspacePath(path);
-    if (this.bridge.writeVaultFileIf) return this.bridge.writeVaultFileIf(at, text, expected);
-    if ((await this.bridge.readVaultFile(at)) !== expected) return false;
-    await this.bridge.writeVaultFile(at, text);
-    return true;
+    const wrote = this.bridge.writeVaultFileIf
+      ? await this.bridge.writeVaultFileIf(at, text, expected)
+      : (await this.bridge.readVaultFile(at)) === expected && (await this.bridge.writeVaultFile(at, text), true);
+    // Dropped either way: a write changed the text, and a refused one means what we had cached was stale.
+    forgetVaultPaths([at]);
+    if (wrote) recordOwnWrite(at, text);
+    return wrote;
   }
 
   async remove(path: string): Promise<void> {
-    await this.bridge.removeVaultFile(safeWorkspacePath(path));
+    const at = safeWorkspacePath(path);
+    await this.bridge.removeVaultFile(at);
+    forgetVaultPaths([at]);
   }
 
   async mkdirp(_path: string): Promise<void> {
@@ -313,7 +373,8 @@ export class DesktopWorkspaceFs implements IWorkspaceFs {
   }
 
   async list(dir: string): Promise<readonly WorkspaceStat[]> {
-    return this.bridge.listVaultFiles(dir === "" || dir === "." ? "" : safeWorkspacePath(dir));
+    const at = dir === "" || dir === "." ? "" : safeWorkspacePath(dir);
+    return cachedList(at, () => this.bridge.listVaultFiles(at));
   }
 
   walk(dir: string): AsyncIterable<WorkspaceStat> {
@@ -324,14 +385,20 @@ export class DesktopWorkspaceFs implements IWorkspaceFs {
     // The bridge answers null for a missing file. Anything it throws (no folder
     // open, permission denied) is a failure, not "absent": callers that read
     // null as absent go on to write or delete.
-    return this.bridge.statVaultFile(safeWorkspacePath(path));
+    const at = safeWorkspacePath(path);
+    return cachedStat(at, () => this.bridge.statVaultFile(at));
   }
 
   async rename(from: string, to: string): Promise<void> {
     const [src, dest] = [safeWorkspacePath(from), safeWorkspacePath(to)];
     // One move on disk: no crash window with the file in both places, and no
     // whole-file load into the webview.
-    if (this.bridge.renameVaultFile) return this.bridge.renameVaultFile(src, dest);
+    if (this.bridge.renameVaultFile) {
+      await this.bridge.renameVaultFile(src, dest);
+      forgetVaultPaths([src, dest]);
+      moveOwnWrite(src, dest);
+      return;
+    }
     // Bytes, not text: a text round trip mangles anything that is not UTF-8.
     await this.writeFile(to, await this.readFile(from));
     await this.remove(from);

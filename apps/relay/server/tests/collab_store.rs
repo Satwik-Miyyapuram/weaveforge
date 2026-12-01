@@ -324,3 +324,148 @@ async fn pg_save_state_filters_epoch() {
     let body = String::from_utf8_lossy(&seen[0].body);
     assert!(body.contains("x01"), "{body}");
 }
+
+#[tokio::test]
+async fn memory_received_grants_lists_live_grants_to_recipient() {
+    let store = MemoryStore::new();
+    store
+        .seed(&doc_row("item-1", "owner-1", vec![]))
+        .await
+        .unwrap();
+    let live = store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-1",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+
+    let revoked = store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-2",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+    store.revoke_grant("owner-1", &revoked.id).await.unwrap();
+
+    let mut expired = grant("owner-1", "item", "item-3", "u-guest", Permission::View);
+    expired.expires_at = Some("2001-01-01T00:00:00Z".to_owned());
+    store.create_grant(&expired).await.unwrap();
+
+    store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-1",
+            "u-other",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+
+    let received = store.list_received_grants("u-guest").await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].id, live.id);
+    assert_eq!(received[0].owner, "owner-1");
+    assert_eq!(received[0].target_id, "item-1");
+}
+
+#[tokio::test]
+async fn memory_received_grants_skips_project_scope() {
+    let store = MemoryStore::new();
+    store
+        .seed(&doc_row("item-1", "owner-1", vec![]))
+        .await
+        .unwrap();
+    store
+        .create_grant(&grant(
+            "owner-1",
+            "project",
+            "proj-1",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+    let item = store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-1",
+            "u-guest",
+            Permission::View,
+        ))
+        .await
+        .unwrap();
+
+    let received = store.list_received_grants("u-guest").await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].id, item.id);
+    assert_eq!(received[0].scope, "item");
+}
+
+#[tokio::test]
+async fn memory_received_grants_empty_without_grants() {
+    let store = MemoryStore::new();
+    assert!(
+        store
+            .list_received_grants("u-nobody")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn memory_received_grants_skips_own_grants() {
+    let store = MemoryStore::new();
+    store
+        .seed(&doc_row("item-1", "owner-1", vec![]))
+        .await
+        .unwrap();
+    store
+        .create_grant(&grant(
+            "owner-1",
+            "item",
+            "item-1",
+            "owner-1",
+            Permission::Edit,
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        store
+            .list_received_grants("owner-1")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn pg_received_grants_queries_live_grants_for_grantee() {
+    let body = br#"[{"id":"6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b","owner":"owner-1","scope":"item","target_id":"item-1","grantee_user":"u-guest","permission":"view","expires_at":null}]"#;
+    let up = serve(vec![("/rest/v1/grants", vec![response(200, &[], body)])]).await;
+    let client = reqwest::Client::new();
+    let data_url = format!("http://127.0.0.1:{}/rest/v1", up.port);
+    let store = PgStore::new(client, data_url, "svc".to_owned());
+
+    let received = store.list_received_grants("u-guest").await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].owner, "owner-1");
+
+    let seen = up.seen();
+    let target = &seen[0].target;
+    assert!(target.contains("grantee_user=eq.u-guest"));
+    assert!(target.contains("revoked_at=is.null"));
+    assert!(target.contains("owner=neq.u-guest"));
+    assert!(target.contains("scope=eq.item"));
+}

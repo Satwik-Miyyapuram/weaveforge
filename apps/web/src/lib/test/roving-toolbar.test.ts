@@ -59,6 +59,27 @@ test("a tab stop that went away hands over to the first control", () => {
   assert.deepEqual(items.map((it) => it.tabIndex), [-1, 0, -1]);
 });
 
+test("tab stops already in place are not written again (no DOM mutation per render)", () => {
+  const { root, items } = toolbar(3);
+  syncTabStops(root, null);
+  let writes = 0;
+  for (const it of items) {
+    let v = it.tabIndex;
+    Object.defineProperty(it, "tabIndex", {
+      get: () => v,
+      set: (n: number) => {
+        writes++;
+        v = n;
+      },
+    });
+  }
+  syncTabStops(root, null);
+  assert.equal(writes, 0);
+  syncTabStops(root, items[1] as unknown as HTMLElement);
+  assert.equal(writes, 2);
+  assert.deepEqual(items.map((it) => it.tabIndex), [-1, 0, -1]);
+});
+
 test("arrows step and wrap; Home and End jump to the ends", () => {
   const { root, items } = toolbar(4);
   const at = (i: number) => items[i] as unknown as HTMLElement;

@@ -1,5 +1,5 @@
 // Keeps .github/workflows/release-desktop.yml in step with the release scripts and CI:
-// every updater platform is built, the x64 Postgres pin matches CI's, and the release
+// every updater platform is built, and the release
 // goes out as a pre-release (Latest stays a manual promotion).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,12 +14,6 @@ const ci = readFileSync(`${root}.github/workflows/ci.yml`, "utf8");
 test("builds every arch latest.json needs", () => {
   const arches = [...workflow.matchAll(/^\s+- arch: (\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(arches.sort(), Object.values(PLATFORMS).sort());
-});
-
-test("x64 Postgres pin matches CI", () => {
-  const ciHash = ci.match(/\$hash -ne "([0-9A-F]{64})"/)[1];
-  const x64 = workflow.match(/arch: x64[\s\S]*?postgres_sha256: ([0-9A-F]{64})/)[1];
-  assert.equal(x64, ciHash);
 });
 
 test("triggers on desktop tags only", () => {
@@ -92,4 +86,18 @@ test("the published release is checked against the gate after it is created", ()
   const check = workflow.indexOf('node apps/shell/scripts/check-release-assets.mjs "$TAG"');
   assert.ok(create > 0, "the workflow creates the release");
   assert.ok(check > create, "check-release-assets runs after gh release create");
+});
+
+test("the desktop builds bake in the OCI data and realtime URLs", () => {
+  const desktopJob = ci.slice(ci.indexOf("runs-on: windows-latest"));
+  for (const [name, text] of [["release-desktop.yml", workflow], ["ci.yml desktop job", desktopJob]]) {
+    assert.match(text, /NEXT_PUBLIC_DATA_URL: https:\/\/api\.weaveforge\.org\n/, name);
+    assert.match(text, /NEXT_PUBLIC_REALTIME_URL: https:\/\/api\.weaveforge\.org\n/, name);
+    assert.match(text, /NEXT_PUBLIC_RELAY_URL: https:\/\/api\.weaveforge\.org\/relay\n/, name);
+  }
+});
+
+test("build-web refuses a bundle without the data and realtime URLs", () => {
+  const buildWeb = readFileSync(`${root}apps/shell/scripts/build-web.mjs`, "utf8");
+  assert.match(buildWeb, /const REQUIRED_ENV = \[[^\]]*"NEXT_PUBLIC_DATA_URL"[^\]]*"NEXT_PUBLIC_REALTIME_URL"[^\]]*\]/);
 });

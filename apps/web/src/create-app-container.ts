@@ -14,9 +14,12 @@ import {
   ScreenItemsUseCase,
   ManageSharingUseCase,
   ManageCommentsUseCase,
+  CreateShareLinkUseCase,
+  RedeemShareLinkUseCase,
+  ManageShareLinksUseCase,
+  RevokeShareLinkUseCase,
   PinSharedResourceUseCase,
   DuplicateSharedPaperUseCase,
-  MetadataResolver,
   ManagePaperFieldsUseCase,
   UpdatePaperUseCase,
   RemoveRelationUseCase,
@@ -25,20 +28,22 @@ import {
   AiProposalExecutorRegistry,
 } from "@weaveforge/core";
 import type { AiToolName } from "@weaveforge/core";
-import { SemanticScholarMetadataSource, UrlMetadataSource } from "@/features/papers/infrastructure/parts-2";
 import {
   createContainerLifecycle,
   createLibraryTidy,
   HttpAccountProvisioner,
   IdbReferenceLookupCache,
-  OpenAlexMetadataSource,
   PrefetchingAddPaperUseCase,
   reportCitationAlertError,
   VaultAssetStore,
+  WebCryptoShareLinkTokenHasher,
   wireBackend,
+  type WiredBackend,
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
-import { ArxivMetadataSource, CrossrefMetadataSource, localZoteroCollection } from "@/features/papers/infrastructure/parts";
+import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
+import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
+import { keyedCreateShareLink, keyedManageShareLinks } from "./container/facades/share-link-paper-keys";
 import { DeletePaperUseCase, ImportLocalZoteroUseCase, LoadPapersScreenUseCase } from "@/features/papers/application/parts-1";
 // Adding a paper also asks for its PDF, so a paper imported after the folder
 // was adopted reaches `papers/pdf/` without a restart (explorer plan §8).
@@ -48,10 +53,10 @@ import { withDeleteTrashesFile } from "@/features/vault/application/delete-trash
 import { withRenameLinkRewrite } from "@/features/vault/application/rename-updates-links";
 import { LoadReportScreenUseCase } from "@/features/report/application/parts";
 import { LoadPlanScreenUseCase } from "@/features/plan/application/parts";
-import { PlanFeedLinks } from "@/features/plan/infrastructure/plan-feed-links";
 import { LoadReadingListsScreenUseCase } from "@/features/reading-lists/application/parts";
 import { DuplicateSharedVaultPageUseCase } from "@/features/library/application/duplicate-shared-vault.use-case";
-import { LoadSharedWithMeScreenUseCase, noSharedWithMe } from "@/features/sharing/application/parts";
+import { LoadSharedWithMeScreenUseCase } from "@/features/sharing/application/parts";
+import { rustShareLinkRepository } from "@/backend/providers/postgrest/rust-repository";
 import {
   FILES_MODE_CRDT_TYPES,
   limitCrdtSnapshotStore,
@@ -97,7 +102,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
 import type { ProjectContext } from "@/lib/parts-2";
-import { readInkHapticsOn, relayUrl, systemClock, uuidIds } from "@/lib/parts";
+import { collabRelayOrigin, randomBytes, readInkHapticsOn, systemClock, uuidIds } from "@/lib/parts";
 import type { ProjectLwwInvalidator } from "@/lib/cache/parts-1";
 import { FetchingBlobStore } from "@/storage/fetching-blob-store";
 import { PaperImageStore } from "@/features/papers/infrastructure/parts-1";
@@ -107,13 +112,14 @@ import { ExperimentArtifactStore } from "@/features/experiments/infrastructure/p
 import { createCredentialReader } from "@/integrations/parts";
 import { WorkspaceSearch } from "@/features/search/application/workspace-search";
 import { clearActiveProvider } from "@/features/ai-assistant/application/parts";
-import { reresolveOnFocus, resolveMigrationChoice } from "@/container/resolve-migration-choice";
-import { wireShareLinks } from "@/container/wire-share-links";
-import { wireInkChunks } from "@/container/wire-ink-chunks";
+import { openBrowserFileWiring } from "@/container/browser-file-backend";
+import { wireDesktopFileBackend } from "@/container/desktop-file-backend";
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
-import { isLocalMode, parkLocalMode, resumeParkedLocalMode } from "@/backend/providers/local/local-identity";
-import { usesFileBackend } from "@/lib/desktop/migrate-097";
 import { watchProjectChannel } from "@/container/project-watch";
+import { wireInkChunkStore } from "@/container/wire-ink-chunks";
+import { createMetadataResolvers } from "@/container/metadata-resolvers";
+import { localUserSession } from "@/container/local-user-session";
 
 export interface CreatedAppContainer {
   container: AppContainer;
@@ -128,6 +134,14 @@ export interface CreatedAppContainer {
    * joined private realtime channel.
    */
   dispose: () => void;
+}
+
+/** Shared notes go live over the relay when the build names one and the backend keeps share keys. */
+function collabRelay(backend: WiredBackend) {
+  const origin = collabRelayOrigin();
+  const keys = backend.noteShareKeys;
+  if (!origin || !keys) return undefined;
+  return { origin, token: () => backend.auth.getAccessToken(), keys };
 }
 
 export async function createAppContainer(): Promise<CreatedAppContainer> {
@@ -157,36 +171,17 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     projectLww.notifyPeers(resourceType);
     search?.markStale(resourceType);
   });
-  // Awaited before `wireBackend`: the personal-data backend is chosen once, from
-  // the folder's migration report, so the choice never races a late answer.
-  const migration = await resolveMigrationChoice(desktop());
+  // 0.9.8: personal data is the folder's files on every platform. The desktop shell wires its
+  // folder over the vault bridge; the browser and Android WebView open their OPFS folder. An
+  // old user with data still on the server is stopped earlier by the Install 0.9.7 gate.
+  // No account wires its own folder inside `wireBackend`, so OPFS is not opened for it.
   const shell = desktop();
-  // Browser and Android do not open OPFS yet. Legacy detection is not wired, so the 0.9.8 chooser
-  // ("unknown") always answers export-first and the OPFS report read and open would be wasted work.
-  // Restore the chooser call here (chooseBrowserBackend plus browserReportOk and openBrowserFileWiring
-  // from browser-file-backend) once legacy detection exists.
-  const browserFiles = undefined;
-  // Desktop only: a folder still settling re-asks on focus, and the first usable answer reloads.
-  // Offline mode (no account) runs only on a desktop folder already on files: there is no
-  // server and no local database to fall back to. Anything else goes back to sign-in.
-  // A choice set aside for the upgrade comes back once the folder is on files.
-  const onFiles = Boolean(shell) && usesFileBackend(migration);
-  const offline = resumeParkedLocalMode(onFiles) || isLocalMode();
-  if (offline && !onFiles) {
-    parkLocalMode();
-    window.location.reload();
-    return new Promise<never>(() => {});
-  }
-  if (shell) reresolveOnFocus(migration, shell, window, () => window.location.reload());
-  // Loaded only inside the shell: the file repositories are not in the web first load.
-  const desktopFiles = shell ? (await import("@/container/desktop-file-backend")).wireDesktopFileBackend : undefined;
-  const backend = wireBackend(readBackendConfig(), projectContext, pid, {
-    migration,
-    onDesktop: Boolean(shell),
-    localMode: offline,
-    wireDesktopFileBackend: shell && desktopFiles ? desktopFiles(shell, workspaceSettings, undefined, offline) : undefined,
-    wireBrowserFileBackend: browserFiles,
-  });
+  const personal = shell
+    ? wireDesktopFileBackend(shell, workspaceSettings)
+    : isLocalMode()
+      ? undefined
+      : await openBrowserFileWiring();
+  const backend = wireBackend(readBackendConfig(), projectContext, pid, personal);
   watchProjectChannel(projectLww, backend, pid());
 
   // Files mode: the server CRDT log keeps only the non-personal types (files-mode-crdt-limit).
@@ -213,14 +208,16 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   const aiProposalStore = backend.aiProposalStore;
   const aiAuditStore = backend.aiAuditStore;
 
-  const paperImageStore = new PaperImageStore(encryptedBlobStore, backend.session);
-  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, backend.session);
-  const reportImageStore = new ReportImageStore(encryptedBlobStore, backend.session);
-  const logImageStore = new LogImageStore(encryptedBlobStore, backend.session);
+  // Pictures go to the folder, which needs no account: signed out, they file under the local user.
+  const assetSession = localUserSession(backend.session);
+  const paperImageStore = new PaperImageStore(encryptedBlobStore, assetSession);
+  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, assetSession);
+  const reportImageStore = new ReportImageStore(encryptedBlobStore, assetSession);
+  const logImageStore = new LogImageStore(encryptedBlobStore, assetSession);
   // Signs artifact paths on read. Nothing stores a signed URL: SigV4 caps one
   // at seven days, so a stored link is a link with a deadline.
   const experimentArtifactStore = new ExperimentArtifactStore(encryptedBlobStore, backend.session);
-  const inkChunkStore = wireInkChunks(encryptedBlobStore, backend.session);
+  const inkChunkStore = wireInkChunkStore(encryptedBlobStore, backend.session);
 
   const manageProject = backend.projectRepository;
 
@@ -252,38 +249,9 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   });
   const { bibliography, notifications, logSync, gitRead } = wiredIntegrations.registry;
 
-  // The key is read at call time: it is only decryptable after unlock.
-  const semanticScholarSource = new SemanticScholarMetadataSource(undefined, undefined, () =>
-    createCredentialReader(backend.manageSettings)("semantic-scholar", "apiKey"),
-  );
-  const openAlexSource = new OpenAlexMetadataSource(undefined, undefined, undefined, () =>
-    createCredentialReader(backend.manageSettings)("semantic-scholar", "openAlexKey"),
-  );
-
-  const resolver = new MetadataResolver([
-    new ArxivMetadataSource(undefined, relayUrl("/api/arxiv")),
-    new CrossrefMetadataSource(),
-    ...(wiredIntegrations.bibliographyMetadataSource
-      ? [wiredIntegrations.bibliographyMetadataSource]
-      : []),
-    // Title-only lookups for the reader's citation popover. Semantic Scholar
-    // first (its match endpoint is built for this), OpenAlex as the fallback.
-    semanticScholarSource,
-    openAlexSource,
-    new UrlMetadataSource(),
-  ], true); // A source that says no (Crossref on a DataCite DOI) falls through to the next.
+  const { resolver, readerResolver } = createMetadataResolvers(backend.manageSettings, wiredIntegrations.bibliographyMetadataSource);
   const importPaper = new ImportPaperUseCase(resolver, addPaper, async (kind, value) =>
     (await loadCore()).parsePaperRef(kind, value),
-  );
-
-  // The reader's citation lookup: Semantic Scholar is the first provider for
-  // DOI, arXiv and title+author+year alike, with OpenAlex/Crossref behind it.
-  // Desktop requests reach the API through #242's relay (see
-  // `semanticScholarUrl`), not a second direct network path. Identifier refs
-  // cascade so a DOI Semantic Scholar does not know still lands in Crossref.
-  const readerResolver = new MetadataResolver(
-    [semanticScholarSource, openAlexSource, new CrossrefMetadataSource(), new ArxivMetadataSource(undefined, relayUrl("/api/arxiv"))],
-    true,
   );
 
   const addLogEntry = logEntryRepository;
@@ -362,9 +330,30 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
 
   const manageSharing = new ManageSharingUseCase({ repository: backend.shareRepository });
   const manageComments = new ManageCommentsUseCase({ repository: commentRepository });
-  const { createShareLink, redeemShareLink, manageShareLinks, revokeShareLink } = wireShareLinks(
-    "db" in backend ? backend.db : null,
-  );
+  const shareLinkTokenHasher = new WebCryptoShareLinkTokenHasher();
+  const shareLinkRepository =
+    "db" in backend ? rustShareLinkRepository(backend.db) : null;
+  const paperShareKeys = asPaperShareKeys(paperRepository);
+  const createShareLink =
+    shareLinkRepository &&
+    new CreateShareLinkUseCase({
+      shareLinks: shareLinkRepository,
+      tokenHasher: shareLinkTokenHasher,
+      ids: uuidIds,
+      clock: systemClock,
+      randomBytes,
+    });
+  const redeemShareLink =
+    shareLinkRepository &&
+    new RedeemShareLinkUseCase({
+      shareLinks: shareLinkRepository,
+      tokenHasher: shareLinkTokenHasher,
+    });
+  const manageShareLinks =
+    shareLinkRepository && new ManageShareLinksUseCase({ shareLinks: shareLinkRepository });
+  const revokeShareLink =
+    shareLinkRepository &&
+    new RevokeShareLinkUseCase({ shareLinks: shareLinkRepository });
   const pinSharedResource = new PinSharedResourceUseCase({
     pins: backend.libraryPinRepository,
     shares: backend.shareRepository,
@@ -499,6 +488,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     experiments: experimentRepository,
     vaultPages: vaultPageRepository,
     readingLists: readingListRepository,
+    receivedRelayNotes: backend.receivedRelayNotes ?? (async () => null),
   });
 
   // Repositories, not facades: the screen facades return card projections that
@@ -621,8 +611,6 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       milestones: milestoneRepository,
       manageMilestone,
       notifications,
-      feedLinks: new PlanFeedLinks(backend.db, backend.session),
-      feedLinksAvailable: !filesMode,
     }),
     logbook: new LogbookFacade({
       logEntries: logEntryRepository,
@@ -666,6 +654,8 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       db: backend.db,
       session: backend.session,
       projectId: pid,
+      relay: collabRelay(backend),
+      liveTypes: filesMode ? FILES_MODE_CRDT_TYPES : undefined,
     }),
     experiments: new ExperimentsFacade({
       load: loadExperimentsScreen,
@@ -737,9 +727,9 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     sharing: new SharingFacade({
       sharing: manageSharing,
       comments: manageComments,
-      createShareLink: createShareLink ?? null,
+      createShareLink: createShareLink ? keyedCreateShareLink(createShareLink, paperShareKeys) : null,
       redeemShareLink: redeemShareLink ?? null,
-      manageShareLinks: manageShareLinks ?? null,
+      manageShareLinks: manageShareLinks ? keyedManageShareLinks(manageShareLinks, paperShareKeys) : null,
       revokeShareLink: revokeShareLink ?? null,
       session: backend.session,
       sharedReader: backend.sharedReader,
@@ -749,7 +739,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       libraryPins: backend.libraryPinRepository,
       papers: paperRepository,
       experiments: experimentRepository,
-      loadSharedWithMe: offline ? noSharedWithMe : loadSharedWithMeScreen,
+      loadSharedWithMe: loadSharedWithMeScreen,
     }),
     projects: new ProjectsFacade({
       projects: backend.projectRepository,

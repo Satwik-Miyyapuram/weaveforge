@@ -35,7 +35,6 @@ import { PasswordResetScreen } from "@/components/password-reset-screen";
 import { ToastHost } from "@/components/toast-host";
 import { ReleaseNoticeBanner } from "@/features/release-notices/ui/release-notice-banner";
 import { AppUpdateNotice } from "@/features/app-update/ui/app-update-notice";
-import { LostDbNotice } from "@/features/workspace/ui/lost-db-notice";
 import { ContextMenuHost } from "@/components/context-menu";
 import { Button, CloseButton } from "@/components/button";
 import { loadCore, readyCore } from "@/lib/rust-core";
@@ -43,12 +42,16 @@ import { CoreGate } from "./core-gate";
 import { KeepAliveProvider } from "./keep-alive";
 import { DetailHeaderExtrasContext } from "@/components/detail-header-extras";
 
-/* Both paint nothing and only matter once a folder is connected; the folder
-   code they carry is loaded after the page rather than with every one. */
-const WorkspaceFolderRestore = dynamic(
-  () => import("@/features/workspace/ui/workspace-folder-restore").then((m) => m.WorkspaceFolderRestore),
-  { ssr: false },
-);
+/* The folder code is loaded after the page rather than with every one. Not
+   `dynamic()`: a lazy component's effect waits for React's Suspense reveal
+   (about 300 ms), and every startup read waits for the folder. */
+function WorkspaceFolderRestore() {
+  useEffect(() => {
+    void import("@/features/workspace/ui/workspace-folder-restore").then((m) => m.restoreRememberedFolder());
+  }, []);
+  return null;
+}
+/* Paints nothing and only matters once a folder is connected. */
 const FolderChangeNote = dynamic(
   () => import("@/features/workspace/ui/folder-change-note").then((m) => m.FolderChangeNote),
   { ssr: false },
@@ -91,6 +94,12 @@ const MattermostSignedOutHost = dynamic(
 // Start fetching the Rust core as soon as this module runs, before React's first
 // paint; auth and CoreGate both await it. A failed load is retried by the next caller.
 if (typeof window !== "undefined") loadCore().catch(() => {});
+// Opened straight onto the workspace, its code loads while the core does, not after it.
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/workspace")) {
+  import("@/features/editor-workspace/ui/workspace-screen").catch(() => {});
+}
+// The folder restore's code too: its effect then finds it loaded, and every startup read waits for the folder.
+if (typeof window !== "undefined") import("@/features/workspace/ui/workspace-folder-restore").catch(() => {});
 
 /**
  * Top-level shell: gates on auth, then on a selected project. Brand header
@@ -110,6 +119,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!user) return <CoreGate><main className="app-shell"><LoginScreen /></main></CoreGate>;
   return (
     <CoreGate>
+    {/* Registers the settings-file reader before the folder connects: the
+        privacy accept below is read from that file. */}
+    <WorkspaceSettingsSync />
+    {/* Before the startup reads: in files mode the privacy accept and the
+        project list live in the workspace folder, so it must be connected
+        first. Once per session, above the project-scoped shell. See the
+        component for why this is not in the Settings panel. */}
+    <WorkspaceFolderRestore />
     <StartupProvider userId={user.id}>
         <PrivacyDisclaimerGate>
           <ProfileProvider key={user.id}>
@@ -117,22 +134,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 renders straight through after auth. */}
             <ThemeSyncProvider>
               <OrgSetupGate>
-                {/* Above the project-scoped shell, so it runs once: the folder
-                    mirror is per session, and reconnecting it per project would
-                    re-ask on every switch. See the component for why this is
-                    not in the Settings panel. */}
-                <WorkspaceFolderRestore />
                 <WorkspaceSetupDialog />
                 <GitAutoSync />
                 <FolderChangeNote />
-                <WorkspaceSettingsSync />
                 <GithubOnboarding />
                 <ToastHost />
                 <ContextMenuHost />
                 {expired && <SessionExpiredPrompt />}
                 <ReleaseNoticeBanner />
                 <AppUpdateNotice />
-                <LostDbNotice />
                 {/* Keyed on the session epoch: after signing back in, every
                     screen that loaded while signed out loads again. */}
                 <ProjectProvider key={sessionEpoch}>
@@ -291,17 +301,17 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
                 of a sidebar. */}
             {!detailView && !editorRoute && breakpoint === "mobile" && <SubNav />}
             {/* Papers is kept mounted beside the routes too (keep-alive.tsx),
-                so leaving it and coming back does not rebuild its grid. Not on
-                the phone layout, where memory is tightest. */}
+                so leaving it and coming back does not rebuild its grid. Inside
+                the swipe area, so a kept screen swipes and lays out like a route. */}
             {/* A phone's detail view hides the top bar above, so its own header shows the dot. */}
             <DetailHeaderExtrasContext value={breakpoint === "mobile" ? <GitSyncDot /> : null}>
-              <KeepAliveProvider pathname={pathname} projectId={current.id} enabled={breakpoint !== "mobile"}>
-                <SwipeViews disabled={detailView || editorRoute}>
+              <SwipeViews disabled={detailView || editorRoute}>
+                <KeepAliveProvider pathname={pathname} projectId={current.id}>
                   <RoutePending>
                     <PageTransition>{children}</PageTransition>
                   </RoutePending>
-                </SwipeViews>
-              </KeepAliveProvider>
+                </KeepAliveProvider>
+              </SwipeViews>
             </DetailHeaderExtrasContext>
             {/* Beside the routes, not in `/workspace`'s page: it stays mounted
                 once opened, so coming back to it is instant. Keyed on the
@@ -360,7 +370,7 @@ function SessionExpiredPrompt() {
     return (
       <div ref={dialogRef} className="session-expired-overlay" role="dialog" aria-modal="true" aria-label="Sign in again">
         <CloseButton label="Not now" onClick={() => setOpen(false)} />
-        <LoginScreen />
+        <LoginScreen offerNoAccount={false} />
       </div>
     );
   }

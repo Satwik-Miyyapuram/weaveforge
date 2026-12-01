@@ -5,12 +5,13 @@ covers:
   - apps/shell/src/vault_choice.rs
   - apps/shell/src/local_http/server.rs
   - crates/wf-core/src/workspace
-checked: 2026-11-17
+  - apps/web/src/features/workspace/application/workspace-folder.ts
+checked: 2026-11-27
 ---
 # The workspace folder
 
-WeaveForge can keep a folder of plain Markdown on your disk that mirrors your
-workspace, and read your edits back in. The folder is a normal folder: you can
+WeaveForge keeps your workspace as a folder of plain Markdown on your disk, and
+reads your edits back in. The folder is a normal folder: you can
 open it in other apps, because everything in it is a file you can read without
 WeaveForge installed.
 
@@ -35,50 +36,51 @@ are asked again on the next launch.
 
 ## What gets written
 
-One directory per kind of thing (`notes/`, `papers/`, `reading-lists/`,
-`report/`, `experiments/`, `plan/`, `logbook/`), plus a `.weaveforge/` directory
-holding the mirror's own bookkeeping. On the desktop, the local database lives in
-the workspace folder's `.weaveforge/db` when the app finds it there; otherwise it
-stays in WeaveForge's own data directory.
-
-Backups are different: they are written to WeaveForge's own data directory
-(`local-db-backups`), not into the folder. See
+One folder per [project](projects.md) at the top, and in each project one
+directory per kind of thing (`notes/`, `papers/`, `reading-lists/`, `report/`,
+`experiments/`, `plan/`, `logbook/`). The `.weaveforge/` directory at the top
+holds workspace-wide settings; it is not a project. Since 0.9.8 the files are the only copy of
+your work: there is no local database, and no personal copy of your work is kept
+on the server. Sync to folder no longer writes table files to `.weaveforge/tables/`,
+and Apply no longer restores rows from them. Table files that 0.9.7 wrote stay
+in the folder, and 0.9.8 does not read them. See
 [the desktop app](desktop.md) for the rest of what the app keeps where.
 
 [How your work is stored and synced](sync.md) is the full picture.
 
-Every file carries a `weaveforge-id` in its frontmatter. **That id is the
-identity, and the filename is not.** Rename a note in Finder and it stays the
-same note.
+A file is identified by its place in the folder. New papers, notes and other
+items get no `weaveforge-id` in their frontmatter. An older file may still carry
+one; the app uses it only as the key when you share an item, so it does not
+decide which file is which.
 
 ## Which direction things flow
 
-Writing out is automatic. Reading back is not.
+Both ways, with no click. The files in the folder are the store; the app reads
+them directly, so there is nothing to import. The server holds only what you
+share and your lab's organisation data.
 
-The mirror follows your workspace: save something in the app, and the folder
-catches up a moment later. It is one-way and best-effort: the database is the
-source of truth, and a folder that cannot be written (disk unplugged, permission
-revoked) does not take your save down with it.
+Save something in the app and the file is written at once. Edit, add or delete
+a file in the folder with another program and, on desktop, WeaveForge picks the
+change up by itself within a moment: the open screen shows the new content, with
+no reload and no click. A short note says what changed, such as "Folder
+changed: 2 files reloaded." The app's own writes are not reported back to you.
 
-Pulling folder edits back in is an explicit action, and it shows you a diff
-first before anything is applied.
-
-On desktop, WeaveForge watches the folder and tells you when something out there
-changed. It reports; it does not apply.
+If the folder is connected to a GitHub repository, each change is committed and
+pushed about ten seconds after the edits stop, and the app pulls every five minutes.
 
 ## When both sides changed
 
-When the same file was changed in the folder and in the app, the pull stops and
-the conflict is listed in Settings → Workspace under **Needs you**, naming the
-fields that collided. Nothing is written over until you choose. For each file you
-can keep this app's copy, take the folder's, or keep both.
+A pull that finds the same file changed on this machine and on the remote stops
+and pushes nothing. Settings → Workspace says how many files collided. For each
+pull you can keep this machine's copy, take the remote's, or keep both (the
+remote's copy is saved beside yours as "name (remote)"). Push never overwrites
+the remote.
 
 ## Canvases
 
-A [canvas](canvas.md) is written as a `.canvas` file in `notes/`. Because the file
-carries no frontmatter, the mirror records which canvas each file belongs to in
-`.weaveforge/canvas-ids.json`. Leave that file alone. If it cannot be read, your
-canvases are held, not imported, until you repair or remove it.
+A [canvas](canvas.md) is a `.canvas` file in `notes/`, in JSON Canvas format with
+no frontmatter. The file name is its title, so renaming the file renames the
+canvas.
 
 ## Letting other apps in
 

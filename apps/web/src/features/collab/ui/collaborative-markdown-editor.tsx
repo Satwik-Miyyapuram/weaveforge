@@ -9,14 +9,16 @@ import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import type { CollabSession } from "../application/parts.js";
-import { isLocalMode } from "@/backend/providers/local/local-identity";
 import { RealtimeYjsProvider } from "../infrastructure/realtime-yjs-provider.js";
+import { RelayYjsProvider, type RelaySocket } from "../infrastructure/relay-yjs-provider.js";
+import { connectRelayNote } from "../infrastructure/relay-note-transport.js";
 import { transportBanner } from "../infrastructure/files-mode-crdt-limit";
 import {
   applyStoredBody,
   markSaved,
   reconcileWithBody,
   savedDigests,
+  takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document.js";
 import { BodySaver, flushBodyOnClose, publishPeers, type SaveBody } from "../application/parts.js";
@@ -24,6 +26,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import type { Peer } from "../domain/presence.js";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { PresenceAvatars } from "./presence-avatars";
+import { hideUntilSeeded } from "./seed-gate";
 
 const SAVE_MS = 1500;
 
@@ -96,6 +99,9 @@ export function CollaborativeMarkdownEditor({
   const docRef = useRef<Y.Doc | null>(null);
   const [peers, setPeers] = useState<readonly Peer[]>([]);
   const [transportError, setTransportError] = useState<string | null>(null);
+  // Set when the relay replaced a shared note's document: the editor restarts on a
+  // fresh doc at the new epoch, seeded from the text it had (the mount body is stale).
+  const [rejoin, setRejoin] = useState<{ key: string; epoch: number; body: string } | null>(null);
 
   // Saves only real edits once the document is seeded, and tells compaction
   // (which deletes CRDT rows on the strength of the body) whether the newest
@@ -166,7 +172,10 @@ export function CollaborativeMarkdownEditor({
     // Cleanup of the previous run has already flushed; this run starts unready
     // again until its own bootstrap + seed completes.
     saver.begin();
+    const reveal = hideUntilSeeded(host);
 
+    const docKey = `${resourceType}:${resourceId}`;
+    const restart = rejoin?.key === docKey ? rejoin : null;
     const doc = new Y.Doc();
     docRef.current = doc;
     const yText = doc.getText("body");
@@ -181,42 +190,75 @@ export function CollaborativeMarkdownEditor({
       color: pickColor(authorId),
     });
 
-    const provider = new RealtimeYjsProvider({
-      doc,
-      db: session.db,
-      crdtStore: session.crdtStore,
-      resourceType,
-      resourceId,
-      projectId: session.projectId(),
-      authorId,
-      awareness,
-      // A copy with no account has nobody to sync with, so it does not try:
-      // no socket, no failing broadcast per keystroke, and no notice about a
-      // live connection that was never part of the offer.
-      live: !isLocalMode(),
-      getSnapshotUpto: session.getSnapshotUpto,
-      // Compaction waits on this. The body is the other durable copy of what it
-      // is about to delete log rows for, and the debounce above means the newest
-      // text may not have been written at all yet.
-      awaitBodyPersisted: () => saver.flush(),
-      crdtUpdateStore: session.crdtUpdateStore,
-      // Runs once the CRDT log has been replayed. The row's body is the truth:
-      // an empty document takes it, and a log it cannot show to be newer is
-      // rebuilt to it, so a stale log never overwrites a newer body.
-      seed: () => {
-        const { saved, dirty } = reconcileWithBody(doc, initialBody, (text) => readyCore().digestText(text));
-        saver.seeded(saved);
-        if (dirty) saver.schedule(yText.toString());
-        host.dispatchEvent(new Event("input", { bubbles: true }));
-      },
-      onError: (stage, detail) => setTransportError(transportBanner(stage, detail)),
-      onConnected: () => setTransportError(null),
-    });
+    // Runs once the document has its other state (the CRDT log, or the relay's
+    // copy). The row's body is the truth: an empty document takes it, and a log
+    // it cannot show to be newer is rebuilt to it, so a stale log never
+    // overwrites a newer body.
+    const seed = () => {
+      const { saved, dirty } = reconcileWithBody(doc, restart?.body ?? initialBody, (text) => readyCore().digestText(text));
+      saver.seeded(saved);
+      if (dirty) saver.schedule(yText.toString());
+      reveal();
+      host.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const onError = (stage: string, detail: string) => {
+      // The detail is for the log; the banner stays plain.
+      console.warn(`[collab] live sync ${stage}: ${detail}`);
+      setTransportError(transportBanner(stage, detail));
+    };
+    const onConnected = () => setTransportError(null);
+
+    // 0.9.8 files mode: a shared note is live over the relay; an unshared one,
+    // or a local session, has no transport and only seeds from its file.
+    const relay = session.relay;
+    const shareKey = relay?.shareKey ?? (session.local ? async () => null : null);
+    const transport = shareKey
+      ? connectRelayNote({
+          shareKey,
+          open: (key, hooks) =>
+            new RelayYjsProvider({
+              doc,
+              itemId: key,
+              // A key comes only from a relay, so open runs only with one.
+              relayOrigin: relay!.origin,
+              token: relay!.token,
+              openSocket: (url, protocols) => new WebSocket(url, protocols) as unknown as RelaySocket,
+              epoch: restart?.epoch,
+              awareness,
+              ...hooks,
+            }),
+          seed,
+          onError,
+          onConnected,
+          onRejoin: (epoch) => setRejoin({ key: docKey, epoch, body: yText.toString() }),
+        })
+      : null;
+    const provider = transport
+      ? null
+      : new RealtimeYjsProvider({
+          doc,
+          db: session.db,
+          crdtStore: session.crdtStore,
+          resourceType,
+          resourceId,
+          projectId: session.projectId(),
+          authorId,
+          awareness,
+          live: true,
+          getSnapshotUpto: session.getSnapshotUpto,
+          // Compaction waits on this. The body is the other durable copy of what it
+          // is about to delete log rows for, and the debounce above means the newest
+          // text may not have been written at all yet.
+          awaitBodyPersisted: () => saver.flush(),
+          crdtUpdateStore: session.crdtUpdateStore,
+          seed,
+          onError,
+          onConnected,
+        });
 
     // One entry per other person, by account id (see peersFromStates).
     // Awareness changes on every remote cursor move, so only a changed list
     // of people is passed on: anything else re-rendered the editor per move.
-    const docKey = `${resourceType}:${resourceId}`;
     let current: readonly Peer[] = [];
     const syncPeers = () => {
       const next = typedCore().peersFromStates(awareness.getStates(), { clientId: doc.clientID, authorId });
@@ -230,8 +272,10 @@ export function CollaborativeMarkdownEditor({
 
     // Only this editor's own edits are saved: a peer's text, or the stored
     // body applied after a merge, is already the peer's or the store's to save.
+    // Over the relay the file lives only here, so a peer's text is saved too
+    // (the owner's write-back, until the lease lands).
     const onYText = (event: Y.YTextEvent) => {
-      if (event.transaction.local) saver.schedule(yText.toString());
+      if (event.transaction.local || transport?.live()) saver.schedule(yText.toString());
       else saver.refresh(yText.toString());
       host.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -265,12 +309,26 @@ export function CollaborativeMarkdownEditor({
       // shut itself the moment it opened.
       saver.close(yText.toString());
       if (docRef.current === doc) docRef.current = null;
-      void provider.destroy();
+      transport?.destroy();
+      void provider?.destroy();
       view.destroy();
       doc.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount when resource or author changes
-  }, [resourceType, resourceId, authorId, session, extraExtensions, readOnly, saver]);
+  }, [resourceType, resourceId, authorId, session, extraExtensions, readOnly, saver, rejoin]);
+
+  // The mount body is the seed's; a later one is the file changed outside the
+  // app. It replaces the text only when this editor has nothing unsaved; typing
+  // still waiting is saved and merged by the store instead. Declared after the
+  // editor effect, so a resource switch has already restarted the saver.
+  const seenBody = useRef(initialBody);
+  useEffect(() => {
+    if (seenBody.current === initialBody) return;
+    seenBody.current = initialBody;
+    const doc = docRef.current;
+    if (!doc || !saver.canTakeStored()) return;
+    if (takeStoredBody(doc, initialBody, (text) => readyCore().digestText(text))) saver.seeded(initialBody);
+  }, [initialBody, saver]);
 
   return (
     <div className={className}>
@@ -281,7 +339,7 @@ export function CollaborativeMarkdownEditor({
       ) : null}
       {transportError ? (
         <p className="muted collab-offline" role="status">
-          Live sync unavailable ({transportError}). Your edits are still saved.
+          Live sync is offline right now. Your edits are still saved.
         </p>
       ) : null}
       <div ref={hostRef} className={editorClassName} />

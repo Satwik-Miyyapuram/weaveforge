@@ -5,7 +5,6 @@ use proptest::prelude::*;
 use serde_json::Value;
 use wf_core::sync::deserialize::parse_workspace_file;
 use wf_core::sync::frontmatter::{read_frontmatter, write_frontmatter};
-use wf_core::sync::stamp_workspace_id::stamp_workspace_id;
 
 /// A field name that is not one of the keys the sync layer reserves.
 fn key() -> impl Strategy<Value = String> {
@@ -110,27 +109,5 @@ proptest! {
     fn s3_created_at_comes_from_the_file(id in id(), created in instant(), extra in fields(), body in "\\PC{0,40}") {
         let parsed = parse_workspace_file("notes/a.md", &note(&id, &created, &extra, &body)).unwrap();
         prop_assert_eq!(parsed.fields.get("created-at"), Some(&Value::from(created)));
-    }
-
-    /// Law S4: stamping never changes an id it did not read: a file that declares one is left
-    /// alone, whatever its line endings or byte-order mark.
-    #[test]
-    fn s4_stamp_never_changes_a_read_id(
-        id in id(),
-        other in id(),
-        created in instant(),
-        extra in fields(),
-        body in "\\PC{0,40}",
-        crlf in any::<bool>(),
-        bom in any::<bool>(),
-    ) {
-        let mut file = note(&id, &created, &extra, &body);
-        if crlf {
-            file = file.replace('\n', "\r\n");
-        }
-        if bom {
-            file.insert(0, '\u{feff}');
-        }
-        prop_assert_eq!(stamp_workspace_id(&file, &other), None);
     }
 }

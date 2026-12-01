@@ -1,201 +1,287 @@
 /**
- * Project repository for the files mode: one workspace holds many projects, each
- * in its own folder `<slug>--<id6>` named by `.weaveforge/project.json` inside it.
- * A root `.weaveforge/workspace.json` with an id (early 0.9.7) is a project in the root.
+ * Project repository for the files mode (0.9.8): projects are folders.
+ *
+ * Every top-level folder of the workspace whose name does not start with "." is
+ * a project, named after the folder; the name is its id too, so a rename changes
+ * the id. Dot folders (`.weaveforge`, `.git`) are the workspace's own. Optional
+ * extras (colour, created date) sit in `<folder>/.weaveforge/project.json`;
+ * without it the defaults stand. A new project gets the standard subfolders.
+ *
+ * 0.9.7 named folders `<slug>--<id6>`, and its files mode kept one project in
+ * the workspace root itself. The first list moves a root project into a folder
+ * named after it, then renames each `--<id6>` folder that holds the project
+ * layout to its plain name, so the folder reads as the project the user sees.
  */
 import {
-  createProject,
   NotFoundError,
+  ProjectValidationError,
   type IProjectManager,
   type IProjectRepository,
   type IWorkspaceFs,
   type NewProjectInput,
   type Project,
 } from "@weaveforge/core";
-import { loadCore } from "@/lib/rust-core";
+import { typedCore } from "@/lib/rust-core";
 
-const META = ".weaveforge";
-const WORKSPACE_JSON = `${META}/workspace.json`;
-const DELETED_JSON = "project.deleted.json";
-const PROJECT_KEYS = ["id", "name", "color", "createdAt"] as const;
-/** How long a project's folder is trusted before its file is looked at again. */
-const FOLDER_TTL_MS = 2000;
+/** The subfolders a new project starts with; the Rust `ENTITY_DIRS`. */
+export const PROJECT_FOLDERS = ["notes", "papers", "reading-lists", "report", "experiments", "plan", "logbook"] as const;
 
-export const PROJECT_JSON = `${META}/project.json`;
+const EXTRAS = ".weaveforge/project.json";
+const WORKSPACE_JSON = ".weaveforge/workspace.json";
+/** In a 0.9.7 folder's new place until its move is done and re-keyed: `{ from }`. */
+const MOVING = ".weaveforge/moving.json";
+const SUFFIXED = /^(.+)--([A-Za-z0-9]{1,6})$/;
+/** What a 0.9.7 root project kept in the root, besides the entity folders. */
+const ROOT_PROJECT_FOLDERS = [...PROJECT_FOLDERS, "assets"];
+const ROOT_PROJECT_FILES = [".weaveforge/annotation-pins.json", ".overleaf.json"];
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
-interface Entry {
-  project: Project;
-  /** "" for the legacy project in the workspace root. */
-  folder: string;
+/** The trimmed name as a folder name, or ProjectValidationError saying why it cannot be one. */
+export function projectFolderName(raw: string): string {
+  const name = typedCore().projectName(raw);
+  if (!name) throw new ProjectValidationError("Project name is required.");
+  if (/[/\\:*?"<>|]/.test(name)) throw new ProjectValidationError('A project name cannot hold / \\ : * ? " < > |.');
+  if (name.startsWith(".")) throw new ProjectValidationError("A project name cannot start with a dot.");
+  if (/[. ]$/.test(name)) throw new ProjectValidationError("A project name cannot end with a dot or a space.");
+  if (RESERVED.test(name)) throw new ProjectValidationError(`"${name}" is a name Windows keeps for itself.`);
+  return name;
 }
 
-const fileOf = (folder: string): string => (folder ? `${folder}/${PROJECT_JSON}` : WORKSPACE_JSON);
-const tailOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-
 export class FileProjectRepository implements IProjectRepository, IProjectManager {
-  private readonly folders = new Map<string, { folder: string; checkedAt: number }>();
+  private renamed: Promise<void> | null = null;
 
+  /** `onFolderMoved` re-keys records kept by folder (paper field definitions) when a 0.9.7 folder is renamed. */
   constructor(
     private readonly fs: IWorkspaceFs,
-    private readonly now: () => number = Date.now,
+    private readonly onFolderMoved: (from: string, to: string) => Promise<void> = async () => {},
   ) {}
 
   async getById(id: string): Promise<Project | null> {
-    return (await this.find(id))?.project ?? null;
+    return (await this.list()).find((p) => p.id === id) ?? null;
   }
 
   async list(): Promise<Project[]> {
-    return (await this.scan()).map((entry) => entry.project);
-  }
-
-  /** The project's folder under the workspace, "" for the legacy root, null when there is no such project. */
-  async folderOf(id: string): Promise<string | null> {
-    const known = this.folders.get(id);
-    if (known) {
-      if (this.now() - known.checkedAt < FOLDER_TTL_MS) return known.folder;
-      if ((await this.readProject(known.folder))?.id === id) {
-        known.checkedAt = this.now();
-        return known.folder;
-      }
-    }
-    return (await this.find(id))?.folder ?? null;
+    this.renamed ??= this.moveRootProject()
+      .then(() => this.renameSuffixedFolders())
+      .catch((e) => console.warn("0.9.7 project folders not renamed", e));
+    await this.renamed;
+    const folders = (await this.folders()).sort((a, b) => a.localeCompare(b));
+    return Promise.all(folders.map((folder) => this.read(folder)));
   }
 
   async create(input: NewProjectInput): Promise<Project> {
-    const { color, ...rest } = createProject(input, {
-      clock: { nowIso: () => new Date().toISOString() },
-      ids: { newId: () => crypto.randomUUID() },
-    });
-    const project: Project = { ...rest, ...(color ? { color } : {}) };
-    const { projectDir } = await loadCore();
-    await this.write(projectDir(project), project);
+    const name = projectFolderName(input.name ?? "");
+    if (await this.fs.stat(name)) throw new ProjectValidationError(`"${name}" is already in the workspace folder.`);
+    for (const dir of PROJECT_FOLDERS) await this.fs.mkdirp(`${name}/${dir}`);
+    const project: Project = { id: name, name, ...(input.color ? { color: input.color } : {}), createdAt: new Date().toISOString() };
+    await this.writeExtras(name, { color: input.color, createdAt: project.createdAt });
     return project;
   }
 
-  /** The folder a project that already has an id belongs in: its listed folder, else one already its own. Writes nothing. */
-  async folderFor(project: Project): Promise<string> {
-    const current = await this.find(project.id);
-    if (current) return current.folder;
-    const core = await loadCore();
-    const exact = core.projectDir(project);
-    return core.pickProjectFolder(await this.dirNames(), exact, `--${core.idSuffix(project.id)}`, []) ?? exact;
-  }
-
-  /** Gives a project that already has an id its folder, reusing one that is already its own. Returns the folder. */
-  async adopt(project: Project): Promise<string> {
-    const current = await this.find(project.id);
-    if (current) return current.folder;
-    const folder = await this.folderFor(project);
-    await this.write(folder, project);
-    return folder;
-  }
-
+  /** Writes the extras; the name is the folder's, so a new one goes through `rename`. */
   async save(project: Project): Promise<void> {
-    const current = await this.find(project.id);
-    if (!current) throw new NotFoundError(`Project ${project.id} not found.`);
-    await this.write(current.folder, { ...project, createdAt: current.project.createdAt });
-    if (current.folder && project.name !== current.project.name) await this.moveFolder(current.folder, project);
+    if ((await this.fs.stat(project.id))?.kind !== "dir") throw new NotFoundError(`Project ${project.id} not found.`);
+    await this.writeExtras(project.id, { color: project.color });
   }
 
-  /** Unlists the project and keeps every file; the screen then moves the folder to the trash. */
-  async delete(id: string): Promise<void> {
-    const current = await this.find(id);
-    if (!current) return;
-    this.folders.delete(id);
-    if (current.folder) {
-      await this.fs.rename(fileOf(current.folder), `${current.folder}/${META}/${DELETED_JSON}`);
-      return;
-    }
-    const rest = await this.readRaw("");
-    for (const key of PROJECT_KEYS) delete rest[key];
-    await this.writeRaw("", rest);
+  /**
+   * Move the project's folder to `name`. A taken name is refused before anything
+   * moves; a file that cannot move stays in the old folder, which is then kept.
+   */
+  async rename(project: Project, name: string): Promise<Project> {
+    const target = projectFolderName(name);
+    if (target === project.id) return project;
+    if (await this.fs.stat(target)) throw new ProjectValidationError(`"${target}" is already in the workspace folder.`);
+    await moveFolder(this.fs, project.id, target);
+    await this.onFolderMoved(project.id, target);
+    return { ...project, id: target, name: target };
   }
+
+  /** The folder itself goes to the trash in `removeProjectFolder`; nothing else holds the project. */
+  async delete(_id: string): Promise<void> {}
 
   remove(id: string): Promise<void> {
     return this.delete(id);
   }
 
-  private async find(id: string): Promise<Entry | null> {
-    return (await this.scan()).find((entry) => entry.project.id === id) ?? null;
+  private async folders(): Promise<string[]> {
+    return (await this.fs.list(""))
+      .filter((entry) => entry.kind === "dir")
+      .map((entry) => entry.path.split("/").pop() ?? "")
+      .filter((name) => name !== "" && !name.startsWith("."));
   }
 
-  private async dirNames(): Promise<string[]> {
-    const names: string[] = [];
-    for (const entry of await this.fs.list("")) {
-      const name = tailOf(entry.path);
-      if (entry.kind === "dir" && !name.startsWith(".")) names.push(name);
-    }
-    return names;
-  }
-
-  private async scan(): Promise<Entry[]> {
-    const { projectDir } = await loadCore();
-    const folders = ["", ...(await this.dirNames())];
-    const found = await Promise.all(
-      folders.map(async (folder) => ({ folder, project: await this.readProject(folder) })),
-    );
-    const byId = new Map<string, Entry>();
-    for (const { folder, project } of found) {
-      if (!project) continue;
-      // Two folders with one id: a copied folder. The one named after the project is it.
-      if (byId.has(project.id) && folder !== projectDir(project)) continue;
-      byId.set(project.id, { folder, project });
-    }
-    const checkedAt = this.now();
-    this.folders.clear();
-    for (const [id, { folder }] of byId) this.folders.set(id, { folder, checkedAt });
-    return [...byId.values()].sort(
-      (a, b) => a.project.createdAt.localeCompare(b.project.createdAt) || a.folder.localeCompare(b.folder),
-    );
-  }
-
-  /** One atomic folder rename, or none: a folder that cannot move keeps its name and still works. */
-  private async moveFolder(from: string, project: Project): Promise<void> {
-    const { projectDir } = await loadCore();
-    const to = projectDir(project);
-    if (to === from || (await this.dirNames()).includes(to)) return;
-    try {
-      await this.fs.rename(from, to);
-      this.folders.set(project.id, { folder: to, checkedAt: this.now() });
-    } catch {
-      this.folders.delete(project.id);
-    }
-  }
-
-  /** A file that does not parse hides only its own project. */
-  private async readProject(folder: string): Promise<Project | null> {
-    let raw: Partial<Project>;
-    try {
-      if (!(await this.fs.stat(fileOf(folder)))) return null;
-      raw = JSON.parse(await this.fs.readText(fileOf(folder))) as Partial<Project>;
-    } catch {
-      return null;
-    }
-    if (typeof raw?.id !== "string" || typeof raw.name !== "string") return null;
+  private async read(folder: string): Promise<Project> {
+    const extras = await this.readJson(`${folder}/${EXTRAS}`);
     return {
-      id: raw.id,
-      name: raw.name,
-      ...(typeof raw.color === "string" ? { color: raw.color } : {}),
-      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
+      id: folder,
+      name: folder,
+      ...(typeof extras.color === "string" ? { color: extras.color } : {}),
+      createdAt: typeof extras.createdAt === "string" ? extras.createdAt : "",
     };
   }
 
-  /** Merges into the existing file so other keys survive. */
-  private async write(folder: string, project: Project): Promise<void> {
-    await this.writeRaw(folder, { ...(await this.readRaw(folder)), ...project });
-    this.folders.set(project.id, { folder, checkedAt: this.now() });
+  private async readJson(path: string): Promise<Record<string, unknown>> {
+    try {
+      if (!(await this.fs.stat(path))) return {};
+      const raw = JSON.parse(await this.fs.readText(path)) as unknown;
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
   }
 
-  private async readRaw(folder: string): Promise<Record<string, unknown>> {
-    if (!(await this.fs.stat(fileOf(folder)))) return {};
-    return JSON.parse(await this.fs.readText(fileOf(folder))) as Record<string, unknown>;
-  }
-
-  /** Temp file then rename, so a crash never leaves a half-written file. */
-  private async writeRaw(folder: string, data: Record<string, unknown>): Promise<void> {
-    await this.fs.mkdirp(folder ? `${folder}/${META}` : META);
-    const path = fileOf(folder);
-    await this.fs.writeFile(`${path}.tmp`, JSON.stringify(data, null, 2) + "\n");
+  /** Merges into the existing file, so keys this app does not know survive; temp file then rename. */
+  private async writeExtras(folder: string, extras: Record<string, unknown>): Promise<void> {
+    const path = `${folder}/${EXTRAS}`;
+    const next = { ...(await this.readJson(path)) };
+    for (const [key, value] of Object.entries(extras)) {
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+    }
+    await this.fs.mkdirp(`${folder}/.weaveforge`);
+    await this.fs.writeFile(`${path}.tmp`, JSON.stringify(next, null, 2) + "\n");
     await this.fs.rename(`${path}.tmp`, path);
   }
+
+  /**
+   * A 0.9.7 root project (entity folders in the workspace root) moves into a
+   * folder named after workspace.json's name ("Project" without one). It runs
+   * before the `--<id6>` renames, so its name wins over an older copy of the same
+   * project. A name already there leaves the root as it is, unless it holds this
+   * move cut short, which is then finished.
+   */
+  private async moveRootProject(): Promise<void> {
+    const present = new Set(await this.folders());
+    const dirs = ROOT_PROJECT_FOLDERS.filter((dir) => present.has(dir));
+    const workspace = await this.readJson(WORKSPACE_JSON);
+    let target = "Project";
+    if (typeof workspace.name === "string") {
+      try {
+        target = projectFolderName(workspace.name);
+      } catch {
+        // "Project" stands.
+      }
+    }
+    const resuming = (await this.movingFrom(target)) === "";
+    if (!resuming && (!dirs.some((dir) => dir !== "assets") || present.has(target) || (await this.fs.stat(target)))) return;
+    await this.markMove("", target);
+    let complete = true;
+    for (const dir of dirs) complete = (await moveFolder(this.fs, dir, `${target}/${dir}`)) && complete;
+    for (const file of ROOT_PROJECT_FILES) {
+      if (!(await this.fs.stat(file))) continue;
+      if (await this.fs.stat(`${target}/${file}`)) {
+        complete = false;
+        continue;
+      }
+      await this.fs.mkdirp(`${target}/${file}`.split("/").slice(0, -1).join("/"));
+      await this.fs.rename(file, `${target}/${file}`);
+    }
+    await this.writeExtras(target, {
+      color: typeof workspace.color === "string" ? workspace.color : undefined,
+      createdAt: typeof workspace.createdAt === "string" ? workspace.createdAt : undefined,
+    });
+    if (complete) await this.finishMove("", target);
+  }
+
+  /**
+   * 0.9.7 `<slug>--<id6>` folders to `<name>`: the workspace.json name when its id
+   * ends the folder, else the slug. Only folders with the project layout move, and
+   * never onto a name already there, unless it holds this move cut short, which
+   * is then finished.
+   */
+  private async renameSuffixedFolders(): Promise<void> {
+    const core = typedCore();
+    const workspace = await this.readJson(WORKSPACE_JSON);
+    // Moved in full but not re-keyed: the marker names a folder that is gone.
+    // Markers read together: one after another held the first screen ~7 ms per project.
+    const present = await this.folders();
+    const markers = await Promise.all(present.map((folder) => this.movingFrom(folder)));
+    for (const [i, folder] of present.entries()) {
+      const from = markers[i];
+      if (from && !(await this.fs.stat(from))) await this.finishMove(from, folder);
+    }
+    for (const folder of await this.folders()) {
+      const match = SUFFIXED.exec(folder);
+      if (!match) continue;
+      const children = (await this.fs.list(folder)).map((entry) => entry.path.split("/").pop() ?? "");
+      if (!core.holdsProjectLayout(children)) continue;
+      const own = typeof workspace.id === "string" && core.idSuffix(workspace.id) === match[2];
+      let target = match[1] ?? "";
+      if (own && typeof workspace.name === "string") {
+        try {
+          target = projectFolderName(workspace.name);
+        } catch {
+          // The slug stands.
+        }
+      }
+      if (!target) continue;
+      if ((await this.fs.stat(target)) && (await this.movingFrom(target)) !== folder) continue;
+      await this.markMove(folder, target);
+      const complete = await moveFolder(this.fs, folder, target);
+      if (own) {
+        await this.writeExtras(target, {
+          color: typeof workspace.color === "string" ? workspace.color : undefined,
+          createdAt: typeof workspace.createdAt === "string" ? workspace.createdAt : undefined,
+        });
+      }
+      if (complete) await this.finishMove(folder, target);
+    }
+  }
+
+  /** The folder a move into `target` came from while it is unfinished; null when there is none. */
+  private async movingFrom(target: string): Promise<string | null> {
+    const marker = await this.readJson(`${target}/${MOVING}`);
+    return typeof marker.from === "string" ? marker.from : null;
+  }
+
+  /** Marks `to` as the target of a move from `from` before any file moves, so a cut-short move is found again. */
+  private async markMove(from: string, to: string): Promise<void> {
+    await this.fs.mkdirp(`${to}/.weaveforge`);
+    await this.fs.writeFile(`${to}/${MOVING}`, `${JSON.stringify({ from })}\n`);
+  }
+
+  /** Re-keys a move whose every file arrived, then drops its marker. */
+  private async finishMove(from: string, to: string): Promise<void> {
+    await this.onFolderMoved(from, to);
+    await this.fs.remove(`${to}/${MOVING}`);
+  }
+}
+
+/**
+ * Move every file and folder under `from` to `to`, one file at a time (the
+ * browser's file system cannot rename a folder), never onto a file already
+ * there. Emptied folders are removed deepest first; one still holding a file
+ * that would not move is kept. True when every file moved.
+ */
+async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<boolean> {
+  const files: string[] = [];
+  const dirs: string[] = [];
+  const pending = [from];
+  while (pending.length > 0) {
+    for (const entry of await fs.list(pending.pop()!)) {
+      if (entry.kind === "dir") {
+        dirs.push(entry.path);
+        pending.push(entry.path);
+      } else {
+        files.push(entry.path);
+      }
+    }
+  }
+  const moved = (path: string) => to + path.slice(from.length);
+  await fs.mkdirp(to);
+  for (const dir of dirs) await fs.mkdirp(moved(dir));
+  let complete = true;
+  for (const path of files) {
+    if (await fs.stat(moved(path))) {
+      complete = false;
+      continue;
+    }
+    await fs.rename(path, moved(path));
+  }
+  for (const dir of [...dirs, from].sort((a, b) => b.length - a.length)) {
+    if ((await fs.list(dir)).length > 0) continue;
+    await fs.remove(dir).catch(() => {});
+  }
+  return complete;
 }

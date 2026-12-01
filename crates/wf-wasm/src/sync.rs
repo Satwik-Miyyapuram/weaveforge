@@ -21,7 +21,6 @@ use wf_core::sync::git_remote::{
     redact_secret,
 };
 use wf_core::sync::snapshot_delta::{EntityStamp, apply_delta, plan_delta};
-use wf_core::sync::stamp_workspace_id::stamp_workspace_id;
 use wf_core::workspace::archive_limits::{self as archive, ArchiveLimits, EntryInfo};
 use wf_core::workspace::{is_safe_workspace_path, safe_workspace_path};
 
@@ -299,18 +298,6 @@ pub fn apply_delta_js(held: JsValue, fetched: JsValue, order: JsValue) -> JsResu
             .unwrap_or("")
     });
     to_js(&merged)
-}
-
-/// [`wf_core::sync::stamp_workspace_id::stamp_workspace_id`] for JS; `null` when already stamped.
-///
-/// # Errors
-///
-/// Fails when `content` or `id` is over `MAX_INDEX_TEXT_UTF16` UTF-16 units.
-#[wasm_bindgen(js_name = stampWorkspaceId, unchecked_return_type = "string | null")]
-pub fn stamp_workspace_id_js(content: js_sys::JsString, id: js_sys::JsString) -> JsResult<JsValue> {
-    let content = &crate::guarded_text(&content)?;
-    let id = &crate::guarded_text(&id)?;
-    Ok(stamp_workspace_id(content, id).map_or(JsValue::NULL, JsValue::from))
 }
 
 /// [`wf_core::workspace::safe_workspace_path`] for JS.

@@ -56,6 +56,7 @@ async function processes() {
   const reply = await new Promise((resolve) => ws.addEventListener("message", (ev) => resolve(JSON.parse(ev.data))));
   ws.close();
   const infos = reply.result?.processInfo ?? [];
+  const browserPid = infos.find((p) => p.type === "browser")?.id;
   if (process.platform !== "win32" || infos.length === 0) return { byType: {}, infos };
   const ids = infos.map((p) => p.id).join(",");
   const ps = `Get-Process -Id ${ids} -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress`;
@@ -70,12 +71,18 @@ async function processes() {
     t.workingSetMB = MB(t.workingSetMB * 1048576 + row.WorkingSet64);
     t.privateMB = MB(t.privateMB * 1048576 + row.PrivateMemorySize64);
   }
-  // The app's own processes beside the webview: the Tauri shell and the local Postgres.
+  // The app's own processes beside the webview: the Tauri shell that hosts this webview and its local Postgres.
+  // Only that shell (found up the browser process's parent chain), so another WeaveForge on the machine is not counted.
   // Only postgres whose parent chain reaches a weaveforge-shell: other Postgres on the machine is not ours.
   const own = `
 $p = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name -ErrorAction SilentlyContinue)
 $by = @{}; foreach ($x in $p) { $by[[int]$x.ProcessId] = $x }
-$shells = @($p | Where-Object { $_.Name -eq 'weaveforge-shell.exe' } | ForEach-Object { [int]$_.ProcessId })
+$shells = @()
+$cur = $by[${browserPid ?? 0}]; $hops = 0
+while ($cur -and $hops -lt 64) {
+  if ($cur.Name -eq 'weaveforge-shell.exe') { $shells = @([int]$cur.ProcessId); break }
+  $cur = $by[[int]$cur.ParentProcessId]; $hops++
+}
 $pg = @()
 foreach ($x in @($p | Where-Object { $_.Name -eq 'postgres.exe' })) {
   $cur = $x; $hops = 0

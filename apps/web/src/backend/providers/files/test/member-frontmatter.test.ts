@@ -128,3 +128,12 @@ test("a list-notes value drops a # comment only after a closing ]], as a list it
   const text = `---\nlists:\n  - ${L}\nlist-notes:\n  ${L}: [[Note A]] # keep out\n---\nBody\n`;
   assert.deepEqual(readMemberFields(text).listNotes, { [L]: "[[Note A]]" });
 });
+
+test("frontmatterString reads a quoted or plain value and null when the key or block is missing", async () => {
+  const { frontmatterString } = await import("../member-frontmatter");
+  assert.equal(frontmatterString('---\nweaveforge-share: "k-1"\n---\nB\n', "weaveforge-share"), "k-1");
+  assert.equal(frontmatterString("---\nweaveforge-share: k-2\n---\nB\n", "weaveforge-share"), "k-2");
+  assert.equal(frontmatterString(NOTE, "weaveforge-share"), null);
+  assert.equal(frontmatterString("No block\n", "weaveforge-share"), null);
+  assert.equal(frontmatterString("---\nweaveforge-share: 5\n---\n", "weaveforge-share"), null);
+});

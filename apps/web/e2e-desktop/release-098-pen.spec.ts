@@ -1,0 +1,318 @@
+/**
+ * 0.9.8 pen ink with a simulated pen (real-pen test plan, tier 1): Chromium's `Input.dispatchMouseEvent` with
+ * `pointerType: "pen"` reaches the app as a pen PointerEvent with pressure and tilt. Every case is checked on
+ * screen, pixel by pixel against the sheet before the stroke: hover, wet ink while the nib is down, a tap dot,
+ * pressure width, a fast long stroke with no gaps, a loop that stays open, a sharp cusp, a lift and re-tap within
+ * 50 ms as two strokes (by undo), the barrel button, the saved file, and the same pen on a PDF page with pdf.js and
+ * with PDFium (`wf:pdfEngine`).
+ *
+ * Selectors: Ink mode and `Pen (P)` as in ink.spec.ts; the PDF page `.pdf-reader-page-row` and its ink sheet
+ * `.pdf-reader-ink-pen` (features/reader/ui/pdf-reader/pdf-reader.tsx:1839, pdf-ink-pen.tsx:194); the barrel routes
+ * to the lasso (crates/wf-core/src/ink/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
+ */
+import type { CDPSession, Locator, Page } from "@playwright/test";
+import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openRoute, test } from "./dev-app";
+
+type Box = { x: number; y: number; width: number; height: number };
+type Pen = { force?: number; tiltX?: number; buttons?: number };
+
+const NAME = `e2e-pen-${Date.now()}`;
+// A paper in the Dev vault (a copy, never the user's thesis vault); its ink is undone and its new files trashed.
+const PAPER = "ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md";
+// A pixel counts as ink when its colour moved this far (sum of RGB deltas) from the sheet before the stroke.
+const INK_DELTA = 60;
+
+/** One pen event over CDP. `buttons` 0 is a hovering pen, 1 the nib down, 2 the barrel held. */
+async function pen(cdp: CDPSession, type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number, o: Pen = {}) {
+  const buttons = o.buttons ?? (type === "mouseMoved" ? 0 : 1);
+  const button = type === "mouseMoved" ? "none" : buttons & 2 ? "right" : "left";
+  await cdp.send("Input.dispatchMouseEvent", {
+    type, x, y, button, buttons: type === "mouseReleased" ? 0 : buttons, clickCount: type === "mouseMoved" ? 0 : 1,
+    pointerType: "pen", force: type === "mouseReleased" ? 0 : o.force ?? 0.5, tiltX: o.tiltX ?? 0, tiltY: 0,
+  } as never);
+}
+
+/** A stroke through `points`: nib down on the first, moves, up on the last. */
+async function stroke(cdp: CDPSession, points: [number, number][], o: Pen = {}) {
+  const [first, ...rest] = points;
+  await pen(cdp, "mousePressed", first![0], first![1], o);
+  for (const [x, y] of rest) await pen(cdp, "mouseMoved", x, y, { ...o, buttons: o.buttons ?? 1 });
+  const last = points[points.length - 1]!;
+  await pen(cdp, "mouseReleased", last[0], last[1], o);
+}
+
+/** `n` points on the line from a to b, ends included. */
+function line(a: [number, number], b: [number, number], n: number): [number, number][] {
+  return Array.from({ length: n + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+}
+
+/** Pixels that changed between two screenshots of the same clip, and the clip's per-column ink. */
+function inkDiff(app: Page, before: Buffer, after: Buffer): Promise<{ pixels: number; columns: boolean[]; at: (x: number, y: number, r: number) => number }> {
+  return app
+    .evaluate(
+      async ([a, b, delta]) => {
+        const decode = async (b64: string) => {
+          const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+          const ctx = canvas.getContext("2d")!;
+          ctx.drawImage(bitmap, 0, 0);
+          return { w: bitmap.width, h: bitmap.height, d: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
+        };
+        const [x, y] = [await decode(a), await decode(b)];
+        const mask: number[] = [];
+        for (let i = 0; i < x.d.length; i += 4) {
+          const moved = Math.abs(x.d[i]! - y.d[i]!) + Math.abs(x.d[i + 1]! - y.d[i + 1]!) + Math.abs(x.d[i + 2]! - y.d[i + 2]!);
+          mask.push(moved > delta ? 1 : 0);
+        }
+        return { w: x.w, h: x.h, mask };
+      },
+      [before.toString("base64"), after.toString("base64"), INK_DELTA] as const,
+    )
+    .then(({ w, h, mask }) => {
+      // Screenshots are in device pixels; callers scale CSS offsets by `scale`.
+      const columns = Array.from({ length: w }, (_, c) => mask.some((v, i) => v === 1 && i % w === c));
+      const at = (px: number, py: number, r: number) => {
+        let n = 0;
+        for (let yy = Math.max(0, py - r); yy <= Math.min(h - 1, py + r); yy++)
+          for (let xx = Math.max(0, px - r); xx <= Math.min(w - 1, px + r); xx++) n += mask[yy * w + xx]!;
+        return n;
+      };
+      return { pixels: mask.reduce((s, v) => s + v, 0), columns, at };
+    });
+}
+
+/** Screenshot of `box` in CSS pixels; `scale` maps CSS offsets in it to screenshot pixels. */
+async function shot(app: Page, box: Box) {
+  return app.screenshot({ clip: box, animations: "disabled" });
+}
+
+/** Pen events the app saw, recorded on the document in the capture phase. */
+async function recordPointers(app: Page) {
+  await app.evaluate(() => {
+    const w = window as any;
+    w.__penSeen = [];
+    if (w.__penRec) return;
+    w.__penRec = true;
+    for (const type of ["pointerdown", "pointermove", "pointerup"])
+      document.addEventListener(type, (e) => {
+        const p = e as PointerEvent;
+        w.__penSeen.push({ type, pointerType: p.pointerType, pressure: p.pressure, buttons: p.buttons, tiltX: p.tiltX });
+      }, true);
+  });
+}
+const seen = (app: Page) =>
+  app.evaluate(() => (window as any).__penSeen as { type: string; pointerType: string; pressure: number; buttons: number; tiltX: number }[]);
+
+/** A band at fraction `fy` of the sheet's on-screen part: where one case draws, apart from the others. */
+async function band(sheet: Locator, fy: number, h = 70): Promise<Box> {
+  const b = (await sheet.boundingBox())!;
+  const bottom = Math.min(b.y + b.height, await sheet.page().evaluate(() => innerHeight));
+  const top = Math.max(b.y, 0);
+  const y = Math.round(Math.min(top + (bottom - top) * fy, bottom - h));
+  return { x: Math.round(b.x + 20), y, width: Math.round(Math.min(b.width - 40, 520)), height: h };
+}
+
+/** CSS-pixel scale of screenshots (device pixel ratio). */
+const dpr = (app: Page) => app.evaluate(() => window.devicePixelRatio || 1);
+
+test.describe.serial("0.9.8 simulated pen", () => {
+  let cdp: CDPSession;
+  let sheet: Locator;
+  let scale = 1;
+
+  test.beforeAll(async ({ dev }) => {
+    const app = dev.contexts()[0]!.pages().find((p) => p.url().startsWith("https://app.localhost"))!;
+    cdp = await app.context().newCDPSession(app);
+  });
+
+  test("a note opens in Ink with the pen, and the app sees a pen with pressure and tilt", async ({ app }) => {
+    await openInProject(app, "/notes");
+    await app.getByRole("button", { name: "New note" }).first().click();
+    await nameNewNote(app, NAME);
+    await app.getByRole("button", { name: "Ink", exact: true }).click();
+    await app.getByRole("button", { name: "Pen (P)" }).first().click();
+    sheet = app.locator(".ink-canvas").first();
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    await expect(sheet).not.toHaveAttribute("aria-busy", "true", { timeout: 10_000 });
+    scale = await dpr(app);
+    await recordPointers(app);
+
+    const b = await band(sheet, 0.05);
+    await stroke(cdp, line([b.x + 20, b.y + 35], [b.x + 120, b.y + 35], 10), { force: 0.7, tiltX: 30 });
+    const events = await seen(app);
+    const down = events.find((e) => e.type === "pointerdown")!;
+    expect(down, "no pointerdown reached the page").toBeTruthy();
+    expect(down.pointerType).toBe("pen");
+    expect(down.pressure).toBeCloseTo(0.7, 1);
+    expect(down.tiltX).toBe(30);
+  });
+
+  test("a hovering pen leaves no ink", async ({ app }) => {
+    const b = await band(sheet, 0.17);
+    const before = await shot(app, b);
+    for (const [x, y] of line([b.x + 20, b.y + 35], [b.x + 400, b.y + 35], 30)) await pen(cdp, "mouseMoved", x, y);
+    const after = await shot(app, b);
+    expect((await inkDiff(app, before, after)).pixels).toBe(0);
+  });
+
+  test("wet ink shows while the nib is still down, and the settled line reaches the lift point", async ({ app }) => {
+    const b = await band(sheet, 0.29);
+    const before = await shot(app, b);
+    const points = line([b.x + 20, b.y + 35], [b.x + 300, b.y + 35], 30);
+    await pen(cdp, "mousePressed", points[0]![0], points[0]![1]);
+    for (const [x, y] of points.slice(1)) await pen(cdp, "mouseMoved", x, y, { buttons: 1 });
+    await app.waitForTimeout(100);
+    const s = (v: number) => Math.round(v * scale);
+    const wet = await inkDiff(app, before, await shot(app, b));
+    await pen(cdp, "mouseReleased", points[30]![0], points[30]![1]);
+    await app.waitForTimeout(300);
+    const dry = await inkDiff(app, before, await shot(app, b));
+    // The wet line may run past the nib: Chromium's predicted samples ride its tail until the next real sample,
+    // and CDP sends none while the pen holds still. They never commit, so the settled line ends at the lift.
+    const end = (m: boolean[]) => (m.lastIndexOf(true) + 1) / scale - 20;
+    test.info().annotations.push({ type: "wet-vs-dry-end-css", description: JSON.stringify({ wet: end(wet.columns), dry: end(dry.columns) }) });
+    const covered = (m: boolean[]) => m.slice(s(25), s(295)).filter(Boolean).length / (s(295) - s(25));
+    expect(covered(wet.columns), "no wet ink along the path while the nib was down").toBeGreaterThan(0.97);
+    expect(covered(dry.columns), "the settled line has gaps or stops short").toBeGreaterThan(0.97);
+    expect(end(dry.columns), "the settled line stops short of the lift").toBeGreaterThan(275);
+    expect(end(dry.columns), "the settled line runs past the lift").toBeLessThan(290);
+  });
+
+  test("a tap leaves a dot", async ({ app }) => {
+    const b = await band(sheet, 0.41);
+    const before = await shot(app, b);
+    await stroke(cdp, [[b.x + 50, b.y + 35]]);
+    await app.waitForTimeout(300);
+    const d = await inkDiff(app, before, await shot(app, b));
+    expect(d.at(Math.round(50 * scale), Math.round(35 * scale), Math.round(4 * scale)), "no dot under the tap").toBeGreaterThan(0);
+  });
+
+  test("pressing harder draws a wider line", async ({ app }) => {
+    const b = await band(sheet, 0.53, 90);
+    const before = await shot(app, b);
+    await stroke(cdp, line([b.x + 20, b.y + 25], [b.x + 320, b.y + 25], 30), { force: 0.1 });
+    await app.waitForTimeout(300);
+    const light = (await inkDiff(app, before, await shot(app, b))).pixels;
+    await stroke(cdp, line([b.x + 20, b.y + 65], [b.x + 320, b.y + 65], 30), { force: 1 });
+    await app.waitForTimeout(300);
+    const heavy = (await inkDiff(app, before, await shot(app, b))).pixels - light;
+    test.info().annotations.push({ type: "pressure", description: JSON.stringify({ light, heavy }) });
+    expect(light).toBeGreaterThan(0);
+    expect(heavy).toBeGreaterThan(light * 1.3);
+  });
+
+  test("a fast long stroke in three moves has no gaps, a loop stays open, a cusp stays sharp", async ({ app }) => {
+    const b = await band(sheet, 0.66, 110);
+    const before = await shot(app, b);
+    // Fast: 300 px in three samples.
+    await stroke(cdp, [[b.x + 20, b.y + 15], [b.x + 120, b.y + 15], [b.x + 220, b.y + 15], [b.x + 320, b.y + 15]]);
+    // Loop: a 30 px circle, quick.
+    const loop: [number, number][] = Array.from({ length: 25 }, (_, i) => [b.x + 400 + 30 * Math.cos((i / 24) * 2 * Math.PI), b.y + 60 + 30 * Math.sin((i / 24) * 2 * Math.PI)]);
+    await stroke(cdp, loop);
+    // Cusp: down 60 px and straight back up; the turn is at (b.x + 60, b.y + 100).
+    await stroke(cdp, [...line([b.x + 40, b.y + 40], [b.x + 60, b.y + 100], 8), ...line([b.x + 60, b.y + 100], [b.x + 80, b.y + 40], 8).slice(1)]);
+    await app.waitForTimeout(400);
+    const img = await shot(app, b);
+    const d = await inkDiff(app, before, img);
+    const s = (v: number) => Math.round(v * scale);
+    const run = d.columns.slice(s(25), s(315));
+    expect(run.filter(Boolean).length / run.length, "gaps in the fast stroke").toBeGreaterThan(0.97);
+    expect(d.at(s(400), s(60), s(6)), "the loop's middle filled in").toBe(0);
+    expect(d.at(s(400 + 30), s(60), s(4)), "no ink on the loop's ring").toBeGreaterThan(0);
+    expect(d.at(s(60), s(97), s(4)), "the cusp's tip was rounded off").toBeGreaterThan(0);
+  });
+
+  test("a lift and re-tap within 50 ms makes two strokes: one undo takes only the second", async ({ app }) => {
+    const b = await band(sheet, 0.8);
+    const before = await shot(app, b);
+    const t = Date.now();
+    await stroke(cdp, line([b.x + 20, b.y + 35], [b.x + 120, b.y + 35], 4));
+    await stroke(cdp, line([b.x + 220, b.y + 35], [b.x + 320, b.y + 35], 4));
+    test.info().annotations.push({ type: "retap-ms", description: String(Date.now() - t) });
+    await app.waitForTimeout(300);
+    const s = (v: number) => Math.round(v * scale);
+    const both = await inkDiff(app, before, await shot(app, b));
+    expect(both.at(s(50), s(35), s(4))).toBeGreaterThan(0);
+    expect(both.at(s(250), s(35), s(4))).toBeGreaterThan(0);
+    await app.getByRole("button", { name: "Undo", exact: true }).first().click();
+    await app.waitForTimeout(300);
+    const one = await inkDiff(app, before, await shot(app, b));
+    expect(one.at(s(50), s(35), s(4)), "undo took the first stroke too: the two were one").toBeGreaterThan(0);
+    expect(one.at(s(250), s(35), s(4))).toBe(0);
+    await app.getByRole("button", { name: "Redo", exact: true }).first().click();
+    await app.waitForTimeout(300);
+    expect((await inkDiff(app, before, await shot(app, b))).at(s(250), s(35), s(4))).toBeGreaterThan(0);
+  });
+
+  test("the barrel button held draws no ink (it lassos)", async ({ app }) => {
+    const b = await band(sheet, 0.9, 60);
+    const before = await shot(app, b);
+    await stroke(cdp, line([b.x + 340, b.y + 30], [b.x + 500, b.y + 30], 20), { buttons: 2 });
+    await app.waitForTimeout(300);
+    await app.keyboard.press("Escape");
+    const s = (v: number) => Math.round(v * scale);
+    expect((await inkDiff(app, before, await shot(app, b))).at(s(420), s(30), s(3))).toBe(0);
+  });
+
+  test("the pen's strokes are saved beside the note", async ({ app }) => {
+    const note = await findNoteFile(app, NAME);
+    expect(note).toBeTruthy();
+    const ink = note!.replace(/\.md$/, ".ink");
+    await expect
+      .poll(async () => {
+        const files = (await app.evaluate((d) => (window as any).weaveforge.listVaultFiles(d), ink)) as { path: string }[] | null;
+        return (files ?? []).filter((f) => f.path.endsWith(".inkb")).length;
+      }, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    await deleteOpenNote(app, NAME);
+  });
+
+  for (const engine of ["pdfjs", "pdfium"] as const) {
+    test(`the pen inks a PDF page with ${engine}, and undo takes it back`, async ({ app }) => {
+      const warnings: string[] = [];
+      app.on("console", (m) => { if (m.text().includes("[pdfium]")) warnings.push(m.text()); });
+      const dir = PAPER.slice(0, PAPER.lastIndexOf("/"));
+      const list = async () => ((await app.evaluate((d) => (window as any).weaveforge.listVaultFiles(d), dir)) as { path: string }[]).map((f) => f.path);
+      await openInProject(app, "/papers");
+      const files = await list();
+      await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
+      try {
+        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+        const page = app.locator(".pdf-reader-page-row").first();
+        await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+        await app.waitForTimeout(2_000);
+        if (engine === "pdfium") {
+          const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
+          expect(wasm, "PDFium never loaded").toBe(true);
+        }
+        await app.getByRole("button", { name: "Pen (P)" }).first().click();
+        // The pen's sheet mounts over the page once the tool is on; its worker comes up a moment later.
+        await page.locator(".pdf-reader-ink-pen canvas").waitFor({ timeout: 10_000 });
+        await app.waitForTimeout(1_000);
+        await recordPointers(app);
+        // The row also holds the ruled margin beside the page; draw on the page's own canvas.
+        const pb = (await page.locator("canvas").first().boundingBox())!;
+        const b: Box = { x: Math.round(pb.x + pb.width / 2 - 150), y: Math.round(pb.y + 40), width: 300, height: 60 };
+        const before = await shot(app, b);
+        await pen(cdp, "mouseMoved", b.x + 20, b.y + 30);
+        await stroke(cdp, line([b.x + 20, b.y + 30], [b.x + 260, b.y + 30], 25), { force: 0.8 });
+        await app.waitForTimeout(500);
+        const s = (v: number) => Math.round(v * scale);
+        const after = await shot(app, b);
+        const inked = await inkDiff(app, before, after);
+        expect(inked.at(s(140), s(30), s(4)), "no ink on the PDF page").toBeGreaterThan(0);
+        expect((await seen(app)).some((e) => e.type === "pointerdown" && e.pointerType === "pen")).toBe(true);
+        await app.getByRole("button", { name: "Undo", exact: true }).first().click();
+        await app.waitForTimeout(500);
+        expect((await inkDiff(app, before, await shot(app, b))).at(s(140), s(30), s(4)), "undo left the ink").toBe(0);
+        expect(warnings, "PDFium fell back to pdf.js").toEqual([]);
+      } finally {
+        await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
+        await app.waitForTimeout(1_500);
+        for (const added of (await list()).filter((p) => !files.includes(p)))
+          await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), added);
+      }
+    });
+  }
+});

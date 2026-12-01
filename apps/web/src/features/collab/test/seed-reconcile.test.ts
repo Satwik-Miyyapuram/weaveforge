@@ -17,6 +17,7 @@ import {
   reconcileWithBody,
   savedDigests,
   seedIfEmpty,
+  takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document";
 import { readyCore } from "@/lib/rust-core";
@@ -96,6 +97,24 @@ test("reconcile: when both changed, the body wins and the live lines are kept", 
   assert.equal(result.saved, "b");
   assert.equal(result.dirty, true, "the kept block is saved");
   assert.equal(text(doc), `b\n\n${KEPT_LIVE_TEXT_HEADING}\n\na\nlive line\n`);
+});
+
+test("reconcile: a body set back to an older save keeps both texts, never the log alone", () => {
+  // The session saved "v1", then "v2"; elsewhere the file went back to "v1" (an undo, a git checkout). The
+  // body is a save of this document, but not its newest, so the log is not shown newer: the body wins and
+  // the log's lines it lacks are kept.
+  const doc = sessionDoc("v1");
+  rebuildTo(doc, "v2");
+  markSaved(doc, digest("v2"));
+  const result = reconcileWithBody(doc, "v1", digest);
+  assert.equal(result.saved, "v1");
+  assert.equal(result.dirty, true, "the kept block is saved");
+  assert.equal(text(doc), `v1
+
+${KEPT_LIVE_TEXT_HEADING}
+
+v2
+`);
 });
 
 test("reconcile: a legacy document with no marks keeps its differing lines once", () => {
@@ -223,4 +242,21 @@ test("unmarkSaved: a save that failed is no longer claimed", () => {
   markSaved(doc, "failed");
   unmarkSaved(doc, "failed");
   assert.deepEqual(savedDigests(doc), ["kept"]);
+});
+
+test("a body stored from outside replaces the open text, as one already saved", () => {
+  const doc = new Y.Doc();
+  seedIfEmpty(doc, "first line");
+  const outside = "first line\n\nadded outside";
+  assert.equal(takeStoredBody(doc, outside, digest), true);
+  assert.equal(text(doc), outside);
+  assert.ok(savedDigests(doc).includes(digest(outside)));
+});
+
+test("a stored body the open text already holds changes nothing", () => {
+  const doc = new Y.Doc();
+  seedIfEmpty(doc, "same");
+  const before = Y.encodeStateVector(doc);
+  assert.equal(takeStoredBody(doc, "same", digest), false);
+  assert.deepEqual(Y.encodeStateVector(doc), before);
 });

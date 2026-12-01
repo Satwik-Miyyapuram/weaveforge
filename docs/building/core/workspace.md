@@ -11,13 +11,11 @@ and passes in names, sizes and digests.
 - `workspace.rs`: `safe_workspace_path` and `is_safe_workspace_path` keep a path
   relative, normalized and inside the root.
 - `workspace/outside_edits.rs`: triage for an edit made in the connected folder
-  by another program. The edit is taken in without asking only when the folder
-  alone changed that file since both sides last agreed, and the note is not open
-  in an editor. A JSON data file is written whole or not at all. Everything else
-  is held for review, with the first reason that holds it.
-- `workspace/folder_diff.rs`: finds which new folder paths are renames of a
-  note's old file, and what each folder file said when the two sides last agreed.
-  Digests use the same hash as the mirror manifest.
+  by another program. The folder watcher picks outside edits up automatically
+  (auto-apply, with a toast and a commit). The triage takes an edit only when the
+  folder alone changed that file since both sides last agreed, and the note is not
+  open in an editor. A JSON data file is written whole or not at all. Any other
+  edit is not taken, and the first reason that holds is given.
 - `workspace/archive_limits.rs`: limits on an imported archive: entry count,
   file size and total expansion. The limits are decided from names and sizes;
   the bytes stay with the caller.
@@ -26,32 +24,23 @@ and passes in names, sizes and digests.
 - `workspace/sync_report.rs`: `describeSync`, the one line the panel shows after
   a folder sync. Counts and the commit outcome come in; a refused commit is said,
   not read as "up to date". The write and the commit stay in TypeScript.
-- `claim_import.rs` and the folder parse (`sync/deserialize.rs`): a `.canvas`
-  file parses as a canvas page with no frontmatter, and `plan_claim` never
-  stamps one. Its id comes from
+- The folder parse (`sync/deserialize.rs`): a `.canvas`
+  file parses as a canvas page with no frontmatter. Its id comes from
   `.weaveforge/canvas-ids.json`. A map that cannot be read sets
   `canvas_map_broken`, which raises the `BrokenMap` conflict ("The canvas id map
   for {path} cannot be read, so the canvas is held. Repair or remove
   .weaveforge/canvas-ids.json.") and is never importable. See [canvas](canvas.md).
-- A canvas renamed in the folder is matched by its content (`canvasRenameIds`).
-  On import its file is claimed (`claimImportedFile`) instead of removed, so it
-  keeps its id until the mirror writes it again; the mirror removes a claimed
-  file only while it is unchanged, in the run that rewrites it. Text files are written atomically (`writeTextAtomic`:
-  write `<path>.tmp`, then rename); if the rename fails, the temp file is
-  removed and the file is written directly. Both live in
-  `apps/web/src/features/workspace/application/parts-1.ts` and `parts-3.ts`.
 - `sync/blob_links.rs` (`workspace_bodies`): which bodies can carry an image
   reference, vault page bodies first, then paper summaries.
 
 ## How the app calls it
 
 The wasm exports live in `crates/wf-wasm/src` (`workspace_outside_edits.rs`,
-`workspace_folder_diff.rs`, `asset_mime.rs`). The TypeScript wrappers in
+`asset_mime.rs`). The TypeScript wrappers in
 `packages/wf-wasm/src` import the raw names from `../pkg/wf_wasm.js` and
 re-export them. The main names are:
 
 - Outside edits: `splitOutsideEdits`, `renamedOutsidePaths`.
-- Folder diff: `renameSources`, `seenFiles`.
 - Assets: `assetMimeType`, `assetExtension`, `workspaceBodies`.
 - Sync report: `describeSync` (`workspace-sync-report.ts`). The app calls
   `readyCore().describeSync` from `workspace-folder.ts`.
@@ -66,7 +55,7 @@ Code in `apps/web` reads these through `readyCore()` or `typedCore()` from
 resolved.
 
 The folder-mirror helpers used by the import and manifest code (`jsonEditSince`,
-`folderTitleFromPath`, `pickProjectFolder`) belong to the sync module. See
+`folderTitleFromPath`) belong to the sync module. See
 [Sync core](sync.md).
 
 ## What stays in TypeScript, and why
@@ -75,10 +64,9 @@ The folder-mirror helpers used by the import and manifest code (`jsonEditSince`,
   APIs are I/O. Rust sees names, sizes and digests, and the caller keeps the
   bytes.
 - **The outside-edit flow.** `apps/web/src/features/workspace/application/parts-3.ts`
-  runs the triage, shows the review list and applies the choices. The rules
-  come from Rust; the orchestration and its dialogs stay in TypeScript.
-- **Keep-both titles and import limits in the app.** The title helper for a
-  kept-both copy and the import size settings are app choices, not core rules.
+  runs the triage, applies the edits it takes in, and shows a toast and a commit.
+  The rules come from Rust; the orchestration stays in TypeScript.
+- **Import limits in the app.** The import size settings are app choices, not core rules.
 - **The editor state.** Whether a note is open in an editor is an input to the
   triage. The editor itself stays in `apps/web`.
 
@@ -98,7 +86,6 @@ live in `crates/wf-wasm/src/workspace_<module>.rs`.
 | Module | Rust fn | wasm export | TS caller |
 | --- | --- | --- | --- |
 | `auto_apply` | `auto_apply_timing` | `autoApplyTiming` | `apps/web/src/features/workspace/application/workspace-folder.ts` |
-| `claim_import` | `plan_claim` | `planClaimImport` | `apps/web/src/features/workspace/application/parts-3.ts` |
 | `coalescer` | `step` | `coalescerStep` | `apps/web/src/features/workspace/application/parts-3.ts` |
 | `folder_report` | `triage_reported_paths` | `triageReportedPaths` | `apps/web/src/features/workspace/application/workspace-folder.ts` |
 | `git_shim` | `normalize_repo_path` | `normalizeRepoPath` | `apps/web/src/features/workspace/infrastructure/parts.ts` |
@@ -113,7 +100,6 @@ live in `crates/wf-wasm/src/workspace_<module>.rs`.
 | `preview_read` | `plan_preview_reads` | `planPreviewReads` | `apps/web/src/features/workspace/application/parts-2.ts` |
 | `preview_read` | `plan_asset_reads` | `planAssetReads` | `apps/web/src/features/workspace/application/parts-2.ts` |
 | `preview_read` | `admit_asset_bytes` | `admitAssetBytes` | `apps/web/src/features/workspace/application/parts-2.ts` |
-| `project_rename` | `pick_renamed_folder` | `pickRenamedFolder` | `apps/web/src/features/workspace/application/parts-3.ts` |
 | `settle_external` | `settle_external` | `settleExternal` | `apps/web/src/features/workspace/application/workspace-folder.ts` |
 | `stored_pages` | `stored_digest` | `storedDigest` | `apps/web/src/features/workspace/application/parts-1.ts` |
 | `stored_pages` | `stored_digests` | `storedDigests` | `apps/web/src/features/workspace/application/parts-1.ts` |
@@ -125,8 +111,6 @@ Rules:
 - `auto_apply`: the caller passes `debounceMs` and `maxWaitMs`; the delay is the
   debounce capped by the time left before the first ask's max wait, never negative.
   With no waiting ask, `firstAt` is `now`.
-- `claim_import`: no write when the file already carries an id. Otherwise the
-  digest is recorded against the stamped text so the next mirror removes the copy.
 - `coalescer`: a request while `suspended` arms no timer. A run request while one
   is in flight sets `again`, and `RunSettled` re-runs once if owed and not suspended.
   `cancel` clears only the timer; a run in flight still finishes.
@@ -148,8 +132,6 @@ Rules:
   project root. `plan_asset_reads` marks an asset over `maxFileBytes` as `too-big`.
   `admit_asset_bytes` drops an over-file-cap asset without changing the total; a total
   over `maxTotalBytes` is an error.
-- `project_rename`: returns the one directory ending with the tail; none or several
-  give no pick.
 - `settle_external`: without `only`, the list becomes the non-unchanged preview paths.
   With `only`, covered paths settle from the preview and other listed paths keep
   their old reasons.

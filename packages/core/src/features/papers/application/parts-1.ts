@@ -155,8 +155,9 @@ export class AddPaperUseCase {
       clock: this.deps.clock,
       ids: this.deps.ids,
     });
-    await this.deps.repository.save(paper);
-    return { paper, created: true };
+    // The repository hands back the id it stored: the file repo keys an id-less paper by its path.
+    const id = await this.deps.repository.save(paper);
+    return { paper: { ...paper, id }, created: true };
   }
 
   private async findDuplicate(

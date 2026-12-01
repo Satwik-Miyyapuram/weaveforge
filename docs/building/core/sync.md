@@ -1,5 +1,7 @@
 # Sync core module
 
+> **Historical:** describes the database sync engine retired in 0.9.8 (the web `offline-sync` feature was removed in `4a7e678b3`). Workspace files are the source of truth now; see `docs/building/core/README.md`.
+
 The `sync` module holds the rules that keep a workspace consistent across
 devices and folders: which side wins a conflict, what changed since the last
 agreed state, how a remote snapshot becomes a delta, which git push result to
@@ -9,23 +11,15 @@ results in.
 
 ## What lives in Rust
 
-- `conflict_route.rs`: picks the route for an outbox operation that the server
-  refused as stale, from the server's answer.
-- `conflict_settle.rs`: decides how an open conflict settles when the server's
-  row arrives.
-- `conflict_resolve.rs`: the row or action that a reader's choice produces.
-- `folder_merge.rs`: settles a file that both sides changed, and counts the
-  import preview.
-- `folder_mirror.rs`: the mirror manifest. `jsonEditSince` tells whether a JSON
-  file was edited since the manifest recorded it. `unstampForCompare` blanks a
+- `folder_mirror.rs`: the mirror manifest. `unstampForCompare` blanks a
   README or manifest's export time, so two copies that differ only in it compare
   equal (the mirror's unchanged check).
 - `folder_layout.rs`: folder names and paths. `folderTitleFromPath` gives a note
-  title from a file path, and `pickProjectFolder` chooses a project folder. The
+  title from a file path, and `holdsProjectLayout` tells a project folder from a
+  user folder that only shares the `--id6` name. The
   TypeScript folder names in `packages/core/src/workspace/parts-1.ts` stay
   in `packages/core`: that package has no wasm dependency, and the names are read
   when the workspace is loaded.
-- `preview_folder.rs`: `readsFolder` decides which top-level folders a folder import preview reads (git, the project's own folder, the shared assets, and the legacy flat-folder rule).
 - `snapshot_delta.rs`: `planDelta` compares a remote snapshot with the held
   state, and `applyDelta` applies the plan.
 - `change_origin.rs`: `digestText`, the hash used to detect changes.
@@ -50,20 +44,9 @@ results in.
   bridge and the signed-out event stay in
   `apps/web/src/features/sync/infrastructure/parts.ts`.
 - `ink_note.rs`: `splitInkTextLayer` splits an ink note body into text layers.
-- `stamp_workspace_id.rs`: `stampWorkspaceId` writes the `weaveforge-id` line
-  into a hand-written file's frontmatter.
-- `pglite_sql.rs`: SQL-text helpers for the local PGlite backend.
+- `pglite_sql.rs`: SQL-text helpers for the PGlite test harness. No shipped app runs PGlite from 0.9.8.
 - `workspace_snapshot.rs`: the snapshot types and counts that the serializer
   reads.
-- `sync_phase.rs`: `initialPhase`, `afterCycle`, `afterFailure` and `isCaughtUp`
-  decide the sync-loop phase (idle, offline, error) after each cycle. The timers
-  and the store stay in `apps/web/src/features/offline-sync/ui/sync-loop.tsx`.
-- `conflict_attention.rs`: `countOpen` counts the conflicts that need a person,
-  and `keepAllPicks` builds the picks for "keep all mine or theirs".
-- `adoption_plan.rs`: `planRenames` picks which local project collides with a
-  name the account already holds, and the name it takes. The `update` statements
-  stay in `apps/web/src/features/offline-sync/domain/parts-1.ts`. The caller
-  passes local projects in `order by name`, which the plan relies on.
 - `send_verdict.rs` (Rust only, no wasm export): `classify_send` turns a PostgREST status, error code and row
   count into one verdict (awaiting parent, conflict, offline, RLS refused, refused,
   guard missed, accepted). `is_link_insert` marks link-table inserts, and
@@ -83,24 +66,21 @@ results in.
   after an offline push, `shouldFetchNextPage` bounds the page loop, and
   `tableGroups` groups refused pulls by table (first-seen order, singletons
   dropped). The SQL batch and the held-row deletes stay in `domain/puller.ts`.
-- `panel_labels.rs`: `deviceLabel` names this machine from its platform for the
-  adoption suffix (ASCII lowercase).
 
 ## How the app calls it
 
-The wasm exports live in `crates/wf-wasm/src` (`sync_folder_merge.rs` and
+The wasm exports live in `crates/wf-wasm/src` (`sync_folder_layout.rs` and
 others). The TypeScript wrappers in `packages/wf-wasm/src` import the raw names
 from `../pkg/wf_wasm.js` and re-export them. The main names are `digestText`,
-`planDelta`, `applyDelta`, `stampWorkspaceId`, `decideVaultCommit`,
-`describePush`, `redactSecret`, `splitInkTextLayer`, `jsonEditSince`,
-`folderTitleFromPath`, `pickProjectFolder` and `unstampForCompare`.
+`planDelta`, `applyDelta`, `decideVaultCommit`,
+`describePush`, `redactSecret`, `splitInkTextLayer`,
+`folderTitleFromPath`, `holdsProjectLayout` and `unstampForCompare`.
 
 Code in `apps/web` reads these through `readyCore()` or `typedCore()` from
 `apps/web/src/lib/rust-core.ts`. For example,
-`apps/web/src/features/workspace/application/parts-3.ts` calls
-`readyCore().jsonEditSince`, `folder-import-apply.ts` calls
-`readyCore().folderTitleFromPath`, and `remove-project-folder.ts` calls
-`typedCore().pickProjectFolder`. `ink-host.tsx` calls
+`apps/web/src/features/workspace/application/parts-1.ts` calls
+`readyCore().folderTitleFromPath`, and `file-project-repo.ts` calls
+`typedCore().holdsProjectLayout`. `ink-host.tsx` calls
 `typedCore().splitInkTextLayer`.
 
 ## What stays in TypeScript, and why
@@ -108,12 +88,12 @@ Code in `apps/web` reads these through `readyCore()` or `typedCore()` from
 - **The outbox and conflict store.** The outbox writes and the conflict store
   calls stay in `apps/web/src/features/offline-sync`. Rust picks the route; the
   app carries it out.
-- **The merge itself and file I/O.** `folder_merge.rs` decides the merge. The
-  file reads and writes stay in `apps/web/src/features/workspace/application/parts-1.ts`.
+- **File I/O.** The file reads and writes stay in
+  `apps/web/src/features/workspace/application/parts-1.ts`.
 - **Git and network.** Running git and sending the push stay in TypeScript.
   Rust only checks the URL and describes the result.
-- **The PGlite runtime.** `pglite_sql.rs` builds SQL text. The value encoding and
-  the PGlite client stay in `apps/web/src/backend/providers/local/pglite-client.ts`.
+- **The PGlite test harness.** `pglite_sql.rs` builds SQL text. The value encoding and
+  the PGlite client stay in the test-only `apps/web/src/backend/test/pglite-client.ts`.
 - **Store reads.** `collectWorkspaceSnapshot` reads the stores and is not
   ported. Rust keeps only the fields the serializer reads.
 
@@ -146,14 +126,11 @@ These modules sit beside the ones above. Each rule is pure. TS keeps the I/O.
 
 | Module | Rust fn | wasm export | TS caller |
 | --- | --- | --- | --- |
-| `conflict_deletion` | `deletion_for` | `deletionFor` | `apps/web/src/features/offline-sync/ui/use-sync-issues.ts` |
-| `device_session` | `may_drive_device`, `session_action` | `mayDriveDevice`, `sessionAction` | `apps/web/src/features/offline-sync/ui/sync-loop.tsx` |
 | `frontmatter` | `read_frontmatter`, `write_frontmatter`, `frontmatter_string`, `frontmatter_list` | `readFrontmatter`, `writeFrontmatter`, `frontmatterString` | `apps/web/src/features/workspace/application/parts-1.ts` (`readFrontmatter`, `writeFrontmatter` only) |
 | `import_action` | `ImportAction`, `ConflictKind`, `ActionCounts::add` | native only | — |
 | `instant` | `parse_instant`, `format_instant` | native only | — |
 | `integration_fields` | `git_connection_ready`, `mattermost_connection_ready`, `DEFAULT_GIT_BRANCH` | `gitConnection`, `mattermostConnection`, `gitConnectionReady`, `mattermostConnectionReady`, `emptyIntegration` | `apps/web/src/features/sync/infrastructure/parts.ts`, `apps/web/src/features/sync/ui/sync-settings.tsx`, `apps/web/src/features/sync/ui/git-screen.tsx` |
 | `json_entities` | `json_data_path`, `json_kind_of_path`, `parse_json_data`, `diff_json_data`, `is_app_owned_path` | `jsonDataPath`, `parseJsonData`, `diffJsonData`, `countJsonActions`, `addCounts`, `jsonKindOfPath`, `isAppOwnedPath` | `apps/web/src/features/workspace/application/parts-1.ts` |
-| `local_first_route` | `SYNCED_TABLES`, `BOTH_END_RPCS`, `both_ends_merge` | `syncedTables`, `isBothEndsRpc`, `bothEndsMerge` | `apps/web/src/backend/providers/local/local-first.ts` |
 | `markdown_image` | `markdown_image`, `image_alt_from_filename`, `image_extension_for_mime`, `find_image_refs`, `image_paths_in_body`, `normalize_markdown_image_syntax` | `markdownImage`, `imageAltFromFilename`, `imageExtensionForMime`, `findImageRefs`, `imagePathsInBody`, `normalizeMarkdownImageSyntax` | `apps/web/src/lib/editor-image-upload.ts`, `apps/web/src/features/vault/lib/materialize-blob-images.ts`, `apps/web/src/features/logbook/ui/log-image-upload.ts`, `apps/web/src/features/papers/lib/parts.ts` |
 | `memory_fs` | `MemoryWorkspaceFs`, `with_clock` | native only | — |
 | `merge` | `merge_rows`, `same_value` | `mergeRows`, `sameValue` | `sameValue`: `apps/web/src/features/offline-sync/ui/sync-issues-panel.tsx`. `mergeRows`: — |
@@ -167,14 +144,11 @@ These modules sit beside the ones above. Each rule is pure. TS keeps the I/O.
 
 Rules:
 
-- `conflict_deletion`: "Mine" (local) keeps a remote delete and drops a local delete. "Cloud" (remote) is the opposite.
-- `device_session`: an empty user id counts as signed out. `session_action` returns `idle`, `adopt`, `drive` or `foreign`.
 - `frontmatter`: the fence is `---`, with an optional BOM. Numbers match `^-?\d+(\.\d+)?$`. `write_frontmatter` skips null and empty-list fields.
 - `import_action`: `ImportAction` has five variants. `ConflictKind` has three, in kebab-case. `ActionCounts::add` uses `saturating_add`.
 - `instant`: a time with no offset is read as UTC.
 - `integration_fields`: the default git branch is `main`. Git is ready when enabled, with a non-blank token and repo. Mattermost is ready when enabled, with a non-blank bot token, server URL and channel id.
 - `json_entities`: the three JSON files are `relations.json`, `tags.json` and `reading-list-items.json`. `parse_json_data` returns None for non-array content, so a parse error never reads as a deletion. App-owned paths are `.git`, `README.md`, `.weaveforge/{db,db-backups,cache}`, `mirror.json`, `manifest.json` and `papers/{pdf,html}`.
-- `local_first_route`: `SYNCED_TABLES` has 18 entries. `BOTH_END_RPCS` is `metric_history` and `latest_metric_activity`. If both ends fail, the result is `ServerError`. `metric_history` gives `PreferLocalRows`. Other RPCs give `ConcatRows`.
 - `markdown_image`: `VAULT_IMAGE_PREFIX` is `vault:`. Scanners are hand-written, with no regex crate. The default alt text is `image`. `image_extension_for_mime` falls back to `png`.
 - `memory_fs`: a map-backed filesystem for tests and the serializer. Listings sort by byte order. `with_clock` sets the clock.
 - `merge`: `RESERVED` columns are `id`, `server_seq`, `row_version` and `created_at`. Missing keys read as null. Conflicts come in order: local keys first, then remote-only keys.

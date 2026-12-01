@@ -33,7 +33,8 @@ test("the rail separates its groups with a short rule (DA-87)", () => {
 test("the rail names its icons with a styled tip, not the slow native one (DA-87)", () => {
   const tip = read("../rail-tip.tsx");
   assert.match(tip, /role="tooltip"/);
-  assert.match(tabbar, /useRailTip\(collapsed\)/);
+  // Desktop only: the phone bar gets `collapsed` too, and a tip there shifted the tabs mid-tap.
+  assert.match(tabbar, /useRailTip\(breakpoint === "desktop" && collapsed\)/);
   // A native title would show a second, slower tip over the styled one.
   assert.doesNotMatch(tabbar, /title=\{collapsed \? (item|homeNavItem)\.label/);
   assert.doesNotMatch(tabbar, /title=\{collapsed \? "Search"/);

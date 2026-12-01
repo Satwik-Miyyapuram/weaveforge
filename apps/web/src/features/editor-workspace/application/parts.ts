@@ -325,6 +325,36 @@ export function writeLayout(
   }
 }
 
+/**
+ * A saved layout from before the 0.9.8 id strip names papers by their old id; those tabs
+ * take the paper's path (`legacy`: old id to path). The layout is returned as is when
+ * nothing matches.
+ */
+export function remapPaperTabs(layout: PaneLayout, legacy: ReadonlyMap<string, string>): PaneLayout {
+  if (legacy.size === 0) return layout;
+  const core = readyCore();
+  // Keyed by the core's tab key, so a remap matches only a paper tab, never a tab of another kind.
+  const byKey = new Map([...legacy].map(([id, path]) => [core.tabKey({ kind: "paper", id }), path]));
+  let changed = false;
+  const walk = (node: unknown): unknown => {
+    if (!node || typeof node !== "object") return node;
+    const record = node as Record<string, unknown>;
+    if (record.type === "leaf" && Array.isArray(record.tabs)) {
+      const tabs = record.tabs.map((tab: { kind: string; id: string }) => {
+        const path = byKey.get(core.tabKey(tab));
+        if (path === undefined) return tab;
+        changed = true;
+        return { ...tab, id: path };
+      });
+      return { ...record, tabs };
+    }
+    if (Array.isArray(record.children)) return { ...record, children: record.children.map(walk) };
+    return node;
+  };
+  const root = walk(layout.root) as PaneLayout["root"];
+  return changed ? { ...layout, root } : layout;
+}
+
 // --- workspace-load ---
 /**
  * The workspace's documents, in one load: every note, paper and report

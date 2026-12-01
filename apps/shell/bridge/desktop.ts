@@ -26,10 +26,6 @@ import type {
   AppUpdateStatus,
   AppUpdateStatus_Serialize,
   commands,
-  MigrationBackup,
-  MigrationStatus,
-  MigrationStatus_Serialize,
-  RowCounts,
 } from "./bindings";
 
 /** Compiles only while the generated commands still fit what this shim expects. */
@@ -86,6 +82,7 @@ export interface DesktopCommands {
   workspaceSetup(): Promise<Result<DesktopWorkspaceSetup>>;
   workspaceSkip(): Promise<Result<VaultChoice>>;
   vaultRead(path: string): Promise<Result<string | null>>;
+  vaultReadMany(paths: string[]): Promise<Result<{ text: string | null; error: string | null }[]>>;
   vaultWrite(path: string, contents: string): Promise<Result<null>>;
   vaultWriteIf(path: string, contents: string, expected: string | null): Promise<Result<boolean>>;
   vaultReadBytes(path: string): Promise<Result<string | null>>; // base64
@@ -142,20 +139,10 @@ export interface DesktopCommands {
   secretRead(name: DesktopSecretName): Promise<Result<string | null>>;
   secretWrite(name: DesktopSecretName, value: string): Promise<Result<null>>;
   secretClear(name: DesktopSecretName): Promise<Result<null>>;
-  migrate097MoveSecrets(): Promise<Result<string[]>>;
-  migrate097Status(folder: string): Promise<Result<MigrationStatus>>;
-  migrate097Counts(): Promise<Result<RowCounts>>;
-  migrate097Backup(folder: string): Promise<Result<MigrationBackup>>;
-  migrate097Read(
-    kind: string,
-    after: unknown[] | null,
-    limit: number,
-  ): Promise<Result<unknown[]>>;
-  migrate097RemoveOld(folder: string): Promise<Result<null>>;
-  markExported097(folder: string): Promise<Result<null>>;
-  legacyDbPresent(): Promise<boolean>;
   planWidgetState(): Promise<Result<DesktopPlanWidget>>;
   planWidgetSet(on: boolean): Promise<Result<DesktopPlanWidget>>;
+  pickFolder(): Promise<Result<string | null>>;
+  planWidgetData(): Promise<Result<unknown>>;
   planWidgetTheme(palette: unknown): Promise<Result<null>>;
   overleafRead(
     projectId: string,
@@ -361,18 +348,44 @@ export type DesktopShim = Pick<
   | "readSecret"
   | "writeSecret"
   | "clearSecret"
-  | "migrate097MoveSecrets"
-  | "migrate097Status"
-  | "migrate097Counts"
-  | "migrate097Backup"
-  | "migrate097Read"
-  | "migrate097RemoveOld"
-  | "migrate097MarkExported"
-  | "legacyDbPresent"
   | "planWidgetState"
   | "setPlanWidget"
   | "setPlanWidgetTheme"
->;
+> & {
+  pickFolder: () => Promise<string | null>;
+  planWidgetData: () => Promise<unknown>;
+};
+
+/**
+ * `readVaultFile` that sends the reads started in one turn as one `vaultReadMany`: loading a folder of
+ * 200 notes is then one round trip, not 200 (each one a task on the page's main thread).
+ */
+function batchedRead(cmds: DesktopCommands): (path: string) => Promise<string | null> {
+  type Waiter = { path: string; resolve: (text: string | null) => void; reject: (e: unknown) => void };
+  let queued: Waiter[] = [];
+  const flush = async () => {
+    const batch = queued;
+    queued = [];
+    try {
+      if (batch.length === 1) {
+        batch[0]!.resolve(unwrap(await cmds.vaultRead(batch[0]!.path)));
+        return;
+      }
+      const entries = unwrap(await cmds.vaultReadMany(batch.map((w) => w.path)));
+      batch.forEach((w, i) => {
+        const entry = entries[i];
+        if (entry?.error) w.reject(new Error(entry.error));
+        else w.resolve(entry?.text ?? null);
+      });
+    } catch (e) {
+      for (const w of batch) w.reject(e);
+    }
+  };
+  return (path) =>
+    new Promise((resolve, reject) => {
+      if (queued.push({ path, resolve, reject }) === 1) queueMicrotask(() => void flush());
+    });
+}
 
 /** Wraps the generated commands as the desktop members of `DesktopBridge`. */
 export function desktopShim(
@@ -574,7 +587,7 @@ export function desktopShim(
     forgetVaultRoot: async () => unwrap(await cmds.vaultForget()).warnings,
     workspaceSetup: async () => unwrap(await cmds.workspaceSetup()),
     skipWorkspaceFolder: async () => choiceRoot(unwrap(await cmds.workspaceSkip())),
-    readVaultFile: async (path) => unwrap(await cmds.vaultRead(path)),
+    readVaultFile: batchedRead(cmds),
     writeVaultFile: async (path, contents) => {
       unwrap(await cmds.vaultWrite(path, contents));
     },
@@ -701,27 +714,13 @@ export function desktopShim(
     clearSecret: async (name) => {
       unwrap(await cmds.secretClear(name));
     },
-    migrate097MoveSecrets: async () => unwrap(await cmds.migrate097MoveSecrets()),
-    // The shell serializes the status, skipping absent fields, so it never sends null.
-    migrate097Status: async (folder) =>
-      unwrap(await cmds.migrate097Status(folder)) as MigrationStatus_Serialize,
-    migrate097Counts: async () => unwrap(await cmds.migrate097Counts()),
-    migrate097Backup: async (folder) => unwrap(await cmds.migrate097Backup(folder)),
-    // The shell returns JSON objects; the page reads them as rows.
-    migrate097Read: async (kind, after, limit) =>
-      unwrap(await cmds.migrate097Read(kind, after ? [...after] : null, limit)) as Record<string, unknown>[],
-    migrate097RemoveOld: async (folder) => {
-      unwrap(await cmds.migrate097RemoveOld(folder));
-    },
-    migrate097MarkExported: async (folder) => {
-      unwrap(await cmds.markExported097(folder));
-    },
-    legacyDbPresent: () => cmds.legacyDbPresent(),
     planWidgetState: async () => unwrap(await cmds.planWidgetState()),
     setPlanWidget: async (on) => unwrap(await cmds.planWidgetSet(on)),
     setPlanWidgetTheme: (palette) => {
       void cmds.planWidgetTheme(palette).catch(() => {});
     },
+    pickFolder: async () => unwrap(await cmds.pickFolder()),
+    planWidgetData: async () => unwrap(await cmds.planWidgetData()),
   };
 }
 

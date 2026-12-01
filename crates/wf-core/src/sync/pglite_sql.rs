@@ -2,6 +2,9 @@
 //! the `text[]` literal, the column-name check, the `select` projection, the `is`
 //! operand and the top-level comma split of a PostgREST `or()` expression. The
 //! JS value encoding and the PGlite runtime stay in TypeScript.
+//!
+//! Test-harness support only: these helpers translate PostgREST queries to SQL so the tests
+//! can check the server-facing PostgREST repos against PGlite. This is not a local database.
 
 /// The backslash, written as an escape so no literal backslash appears in the source.
 const BACKSLASH: char = '\x5c';

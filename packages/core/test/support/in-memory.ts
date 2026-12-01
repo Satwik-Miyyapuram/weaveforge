@@ -574,8 +574,9 @@ export class InMemoryPaperRepository implements IPaperRepository {
     return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => structuredClone(p));
   }
 
-  async save(entity: Paper): Promise<void> {
+  async save(entity: Paper): Promise<string> {
     this.store.set(entity.id, structuredClone(entity));
+    return entity.id;
   }
 
   async setTags(id: string, tags: string[], updatedAt: string): Promise<void> {

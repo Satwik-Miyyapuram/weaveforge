@@ -1,23 +1,25 @@
 "use client";
 
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
+
+export type InkFileHandlers = { onPageFile: (file: File) => void; onImageFile: (file: File) => void };
 
 /**
  * The ink host's two hidden file pickers: a PDF or image that becomes a new page,
  * and an image (or PDF) that becomes a figure on the current page. The bar's
  * buttons click them through the refs; each clears its value so the same file
- * can be picked twice.
+ * can be picked twice. Handlers come through a ref so the pickers skip the
+ * host's per-pen-move renders: React 19 re-sets an input's `type` and `name`
+ * on every update, a DOM mutation each move.
  */
-export function InkFileInputs({
+export const InkFileInputs = memo(function InkFileInputs({
   pdfInputRef,
   imageInputRef,
-  onPageFile,
-  onImageFile,
+  handlersRef,
 }: {
   pdfInputRef: RefObject<HTMLInputElement | null>;
   imageInputRef: RefObject<HTMLInputElement | null>;
-  onPageFile: (file: File) => void;
-  onImageFile: (file: File) => void;
+  handlersRef: RefObject<InkFileHandlers>;
 }) {
   return (
     <>
@@ -30,7 +32,7 @@ export function InkFileInputs({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) onPageFile(file);
+          if (file) handlersRef.current.onPageFile(file);
         }}
       />
       <input
@@ -42,9 +44,9 @@ export function InkFileInputs({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) onImageFile(file);
+          if (file) handlersRef.current.onImageFile(file);
         }}
       />
     </>
   );
-}
+});

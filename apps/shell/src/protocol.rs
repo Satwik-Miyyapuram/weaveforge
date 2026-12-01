@@ -219,6 +219,9 @@ pub fn content_type_for(file: &Path) -> &'static str {
     }
 }
 
+/// How long a content-hashed bundle file may be cached: it never changes under its name.
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
 /// The headers a bundle file is served with.
 #[must_use]
 pub fn app_headers(content_type: &str) -> Vec<(&'static str, String)> {
@@ -273,7 +276,13 @@ pub fn respond(
         };
     }
     if let Some(file) = resolve_app_file(root, path, &|p: &Path| p.is_file()) {
-        return match range::serve_file(&file, range, app_headers(content_type_for(&file))) {
+        let mut headers = app_headers(content_type_for(&file));
+        // Next names everything here by its content hash. Cacheable, the webview
+        // keeps the compiled code too; uncached, every start compiled ~200 ms of JS.
+        if path.starts_with("/_next/static/") {
+            headers.push(("cache-control", IMMUTABLE.to_owned()));
+        }
+        return match range::serve_file(&file, range, headers) {
             Ok(reply) => reply,
             Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => Reply {
                 status: 500,
@@ -526,7 +535,7 @@ mod tests {
             "text/css; charset=utf-8"
         );
         assert_eq!(
-            content_type_for(Path::new("/bundle/pglite.wasm")),
+            content_type_for(Path::new("/bundle/wf_wasm_bg.wasm")),
             "application/wasm"
         );
         assert_eq!(
@@ -736,6 +745,30 @@ mod tests {
             Some("text/javascript; charset=utf-8")
         );
         assert!(header(&r, "content-security-policy").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hashed_static_files_are_cached_and_pages_are_not() {
+        let dir = bundle_with_404("cache");
+        std::fs::create_dir_all(dir.join("_next/static/chunks")).expect("create chunks");
+        std::fs::write(dir.join("_next/static/chunks/a-1f2e.js"), "1").expect("write chunk");
+        let chunk = respond(
+            &dir,
+            Some("localhost"),
+            "/_next/static/chunks/a-1f2e.js",
+            None,
+            None,
+        );
+        assert_eq!(chunk.status, 200);
+        assert_eq!(
+            header(&chunk, "cache-control"),
+            Some("public, max-age=31536000, immutable")
+        );
+        for path in ["/", "/app.js", "/org/"] {
+            let r = respond(&dir, Some("localhost"), path, None, None);
+            assert!(header(&r, "cache-control").is_none(), "{path}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

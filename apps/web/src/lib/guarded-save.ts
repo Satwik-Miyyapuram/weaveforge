@@ -5,17 +5,17 @@
  */
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { ConflictError } from "@weaveforge/core";
-import { conflictCopyPath } from "@/features/migration-097/domain/conflict-path";
-import { toAppConflictCopy } from "@/features/migration-097/domain/conflict-copy";
+import { conflictCopyPath } from "@/backend/providers/files/conflict-path";
 
 /** How many "(conflict N)" names a copy tries. */
 const COPY_NAME_ATTEMPTS = 1000;
 
 /** A conflict copy's text: the `weaveforge-id:` line becomes `conflictOf:`, so no two files share an id. */
 export function conflictCopyText(text: string): string {
-  return toAppConflictCopy(text);
+  const close = text.startsWith("---") ? text.indexOf("\n---", 3) : -1;
+  if (close === -1) return text;
+  return text.slice(0, close).replace(/^weaveforge-id:/m, "conflictOf:") + text.slice(close);
 }
-
 
 /** Per id, the conflict copy last written, its text and the base it came from. */
 export class ConflictCopies {

@@ -14,10 +14,6 @@ import { FormError } from "@/components/form-error";
 import { formatError } from "@/lib/format-error";
 import { readyCore } from "@/lib/rust-core";
 import { useCapability } from "@/deployment/capabilities";
-import { desktop } from "@/lib/desktop/desktop-bridge";
-import { isLocalMode } from "@/backend/providers/local/local-identity";
-import { enterLocalOnly, localOnlyEntryVisible } from "@/lib/desktop/local-only-entry";
-import { desktopRunExport } from "@/lib/desktop/desktop-run-export";
 import { Button } from "@/components/button";
 
 /**
@@ -82,7 +78,6 @@ export function PrivacyDisclaimerGate({
     setBusy(true);
     setError(null);
     try {
-      // Account rows are allowed in every folder state, so no folder check here.
       const light = getLightContainer();
       try {
         await light.preferences.acceptDisclaimer();
@@ -166,7 +161,6 @@ export function PrivacyDisclaimerGate({
 
 /** A dead end the user can act on: what went wrong, and a way to try again. */
 function StartupFailure({ message }: { message: string }) {
-  const [offlineError, setOfflineError] = useState<string | null>(null);
   return (
     <main
       className="app-shell"
@@ -180,27 +174,7 @@ function StartupFailure({ message }: { message: string }) {
         <Button variant="primary" onClick={() => window.location.reload()}>
           Reload
         </Button>
-        {desktop() && !isLocalMode() && localOnlyEntryVisible(true) ? (
-          <Button
-            onClick={() => {
-              const shell = desktop();
-              if (!shell) return;
-              setOfflineError(null);
-              void enterLocalOnly(shell, desktopRunExport(shell)).then((outcome) => {
-                if (outcome === "reload") window.location.reload();
-                else if (outcome === "unavailable")
-                  setOfflineError(
-                    "This computer cannot open the offline workspace right now. Try again after restarting the app.",
-                  );
-              });
-            }}
-          >
-            Work on this computer (offline)
-          </Button>
-        ) : null}
       </div>
-      {offlineError ? <FormError>{offlineError}</FormError> : null}
     </main>
   );
 }
-

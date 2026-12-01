@@ -30,9 +30,9 @@ export class SharingFacade {
     private readonly deps: {
       sharing: ManageSharingUseCase;
       comments: ManageCommentsUseCase;
-      createShareLink: CreateShareLinkUseCase | null;
+      createShareLink: Pick<CreateShareLinkUseCase, "execute"> | null;
       redeemShareLink: RedeemShareLinkUseCase | null;
-      manageShareLinks: ManageShareLinksUseCase | null;
+      manageShareLinks: Pick<ManageShareLinksUseCase, "listForResource"> | null;
       revokeShareLink: RevokeShareLinkUseCase | null;
       session: ICurrentUserProvider;
       sharedReader: ISharedReader;
@@ -64,8 +64,8 @@ export class SharingFacade {
     return requireLinks(this.deps.redeemShareLink).execute(urlToken);
   }
 
-  listShareLinks(resourceType: ShareableType, resourceId: string) {
-    if (!this.deps.manageShareLinks) return Promise.resolve([]);
+  async listShareLinks(resourceType: ShareableType, resourceId: string) {
+    if (!this.deps.manageShareLinks) return [];
     return this.deps.manageShareLinks.listForResource(resourceType, resourceId);
   }
 

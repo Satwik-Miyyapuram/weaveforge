@@ -1,6 +1,6 @@
 /**
  * Notes as workspace files (0.9.5 files-first, L3): one
- * `<root>/notes/<slug>.note.md` per note (`<slug>--<id-suffix>` when that name is taken), frontmatter `title`,
+ * `<root>/notes/<slug>--<id-suffix>.note.md` per note, frontmatter `title`,
  * `parent`, `order`, `pinned`, `folder`, `created-at`, `updated-at`; the body
  * is the markdown.
  *
@@ -11,13 +11,11 @@
  * - A save that would make a note its own ancestor is refused and writes nothing.
  * - A save keeps the path and every field it does not own.
  * - A save never overwrites a file changed since it was read; a stale `save` puts the page in a conflict copy.
- * - An `update` that changes the title renames the file, and its strokes folder, to the new title's name.
  * - `add` and `update` refuse a blank title or another note's title, as the Rust repo does.
  * - A guarded `update` (one with `baseBody`) never drops an outside edit: the
  *   file's text is kept as a conflict copy, then the caller's text is written.
  *
- * A canvas page is pure JSON Canvas in `notes/<title>.canvas`, titled by its file name; its id lives in
- * the project's `.weaveforge/canvas-ids.json` (path -> id), never in the file.
+ * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
 import {
   ConflictError,
@@ -34,21 +32,14 @@ import {
   type VaultPageSummary,
   type VaultPageTreeNode,
 } from "@weaveforge/core";
-import { warnOnce } from "@/lib/error-report/parts";
-import { moveInkStrokes } from "@/lib/move-ink-strokes";
 import { readyCore } from "@/lib/rust-core";
-import { moveToTrash } from "@/lib/workspace-trash";
+import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
+import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
-import { writeTextAtomic } from "@/features/workspace/application/parts-3";
 
 const TYPE = "vault_page";
 const SUFFIX = ".note.md";
-/** A note that was ink only before 0.9.7 stays its legacy `.ink.md` file, typed `ink_page` (see migration-097 keepLegacyInk). */
-const INK_TYPE = "ink_page";
-const INK_SUFFIX = ".ink.md";
-const CANVAS_SUFFIX = ".canvas";
-/** Characters a file name cannot hold, as migration-097 writes canvas names. */
-const UNSAFE = /[\\/:*?"<>|]/g;
+const CANVAS = ".canvas";
 const PREVIEW = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
@@ -62,35 +53,21 @@ interface Found {
   path: string;
   text: string;
   page: VaultPage;
-  /** How many `../` the file's own relative image links climb, when it has any. */
-  hops?: number;
-}
-
-/** A relative image link, as files exported before 0.9.7 spell them: `](../../assets/notes/…)`. */
-const RELATIVE_ASSET = /\]\(((?:\.\.\/)*)assets\/(?:notes|papers|report)\//;
-
-/** The body with its relative image links turned into the `vault:` / `paperimg:` refs the app reads. */
-function fromRelativeLinks(body: string): string {
-  const core = readyCore();
-  const refs = core.planAssetReanchor(body, [], []).unresolved;
-  if (!refs.length) return body;
-  return core.fromRelativeBlobLinks(body, Object.fromEntries(refs.map((r) => [r.folderPath, r.storagePath])));
 }
 
 function parse(path: string, text: string): Found | null {
   const core = readyCore();
-  const { frontmatter, body: raw } = core.readFrontmatter(text);
-  const relative = RELATIVE_ASSET.exec(raw);
-  const body = relative ? fromRelativeLinks(raw) : raw;
+  const { frontmatter, body } = core.readFrontmatter(text);
   const field = (key: string) => core.frontmatterString(frontmatter, key);
-  const id = field("weaveforge-id");
+  const stamped = field("weaveforge-id");
   const type = field("weaveforge-type");
-  if (!id || (type !== TYPE && !(type === INK_TYPE && path.endsWith(INK_SUFFIX)))) return null;
+  // 0.9.8: a note file without an id (hand-written, Obsidian) is the note at its path.
+  if (type === undefined ? stamped !== undefined : type !== TYPE) return null;
+  const id = stamped || path;
   const page: VaultPage = {
     id,
-    title: field("title") ?? id,
-    // A legacy .ink.md keeps its ink meta in the frontmatter: the body gets the ink header, as Rust deserialize does, so it opens as ink.
-    body: type === INK_TYPE ? core.writeInkNoteBody(core.readInkNoteMeta(frontmatter), body.trimStart()) : body,
+    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -SUFFIX.length)),
+    body,
     sortOrder: Number(field("order") ?? 0) || 0,
     createdAt: field("created-at") ?? "",
     updatedAt: field("updated-at") ?? "",
@@ -99,12 +76,22 @@ function parse(path: string, text: string): Found | null {
   if (parent) page.parentId = parent;
   if (field("pinned") === "true") page.pinned = true;
   if (field("folder") === "true") page.folder = true;
-  return relative ? { path, text, page, hops: relative[1]!.length / 3 } : { path, text, page };
+  return { path, text, page };
+}
+
+/** A `<Title>.canvas` file: its whole text is the body, its file name the title. */
+function parseCanvas(path: string, text: string): Found {
+  const page: VaultPage = { id: path, title: noteName(path), body: text, kind: "canvas", sortOrder: 0, createdAt: "", updatedAt: "" };
+  return { path, text, page };
+}
+
+function parseAny(path: string, text: string): Found | null {
+  return path.endsWith(CANVAS) ? parseCanvas(path, text) : parse(path, text);
 }
 
 /** The fields this repo owns, in a fixed order, so two pages compare by what the file stores. */
 function owned(p: VaultPage): string {
-  return JSON.stringify([p.title, lf(p.body), p.parentId ?? null, p.sortOrder, !!p.pinned, !!p.folder, p.createdAt, p.updatedAt]);
+  return JSON.stringify([p.title, lf(p.body), p.parentId ?? null, p.sortOrder, !!p.pinned, !!p.folder, p.createdAt, p.updatedAt, p.kind ?? null]);
 }
 
 /**
@@ -114,8 +101,46 @@ function owned(p: VaultPage): string {
 function changedSince(found: Found, seen: VaultPage | undefined, loadedText: string | undefined): boolean {
   if (seen !== undefined) return owned(seen) !== owned(found.page);
   if (loadedText === undefined || loadedText === found.text) return false;
-  const before = parse(found.path, loadedText)?.page;
+  const before = parseAny(found.path, loadedText)?.page;
   return JSON.stringify(before) !== JSON.stringify(found.page);
+}
+
+/** `[[Name]]`, `[[Name|alias]]` or `[[Name#heading]]`: Obsidian's link to a note by name. */
+const LINK = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/;
+
+/** The note file's name without `.note.md` (or a canvas's without `.canvas`): what a `[[Name]]` link names. */
+function noteName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(note\.md|canvas)$/, "");
+}
+
+/** The one note a `[[Name]]` names: by file name, else by title, ignoring case; none when unclear. */
+function linked(all: readonly Found[], link: string): Found | undefined {
+  const name = LINK.exec(link)?.[1]?.trim().toLowerCase();
+  if (!name) return undefined;
+  for (const key of [(f: Found) => noteName(f.path), (f: Found) => f.page.title]) {
+    const hits = all.filter((f) => key(f).toLowerCase() === name);
+    if (hits.length) return hits.length === 1 ? hits[0] : undefined;
+  }
+  return undefined;
+}
+
+/** 0.9.8: `parent: "[[Name]]"` becomes that note's id; a link to no one note sits at the root. */
+function resolveLinkedParents(all: readonly Found[]): void {
+  for (const f of all) {
+    if (!f.page.parentId || !LINK.test(f.page.parentId)) continue;
+    const parent = linked(all, f.page.parentId);
+    if (parent) f.page.parentId = parent.page.id;
+    else delete f.page.parentId;
+  }
+}
+
+/** The `parent:` to write: the file's own link while it still names that parent; an id-less parent as `[[its name]]`. */
+function parentField(all: readonly Found[], old: unknown, parentId: string | undefined): string | undefined {
+  if (!parentId) return undefined;
+  if (typeof old === "string" && LINK.test(old) && linked(all, old)?.page.id === parentId) return old;
+  const parent = all.find((f) => f.page.id === parentId);
+  if (parent?.path === parentId && linked(all, `[[${noteName(parentId)}]]`) === parent) return `[[${noteName(parentId)}]]`;
+  return parentId;
 }
 
 function summary({ body, ...rest }: VaultPage): VaultPageSummary {
@@ -135,89 +160,43 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   constructor(
     private readonly fs: IWorkspaceFs,
     /** Project folder the `notes/` folder sits in ("" for the workspace root). */
-    private readonly root: string,
+    private readonly root: RootLike,
     private readonly now: () => string = () => new Date().toISOString(),
   ) {}
 
   private get dir(): string {
-    return this.root ? `${this.root}/notes` : "notes";
+    const root = rootOf(this.root);
+    return root ? `${root}/notes` : "notes";
+  }
+
+  /** The file a canvas titled `title` is saved as. */
+  private canvasPath(title: string): string {
+    return `${this.dir}/${canvasName(title)}.canvas`;
   }
 
   private async readAll(): Promise<Found[]> {
     if (!(await this.fs.stat(this.dir))) return [];
-    const byId = new Map<string, Found>();
-    const canvases: string[] = [];
+    const found: Found[] = [];
+    const paths: string[] = [];
     for await (const entry of this.fs.walk(this.dir)) {
-      if (entry.path.endsWith(CANVAS_SUFFIX)) canvases.push(entry.path);
-      if (!entry.path.endsWith(SUFFIX) && !entry.path.endsWith(INK_SUFFIX)) continue;
-      const parsed = parse(entry.path, await this.fs.readText(entry.path));
-      // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
-      const had = byId.get(parsed?.page.id ?? "");
-      if (parsed && (!had || (had.path.endsWith(INK_SUFFIX) && parsed.path.endsWith(SUFFIX)))) byId.set(parsed.page.id, parsed);
+      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
     }
-    for (const canvas of await this.readCanvases(canvases, new Set(byId.keys()))) byId.set(canvas.page.id, canvas);
-    const found = [...byId.values()];
-    for (const f of found) this.loaded.set(f.page.id, f.text);
-    return found.sort((a, b) => a.path.localeCompare(b.path));
-  }
-
-  /** The canvases at `paths`, each with its mapped id; one with none (or a note's id) gets a new id, kept in the map. */
-  private async readCanvases(paths: readonly string[], noteIds: ReadonlySet<string>): Promise<Found[]> {
-    if (!paths.length) return [];
-    const map = await this.readIdMap();
-    const entries: Record<string, string> = { ...map };
-    const used = new Set(noteIds);
-    const out: Found[] = [];
-    for (const path of paths) {
-      const key = this.mapKey(path);
-      let id = entries[key];
-      if (typeof id !== "string" || !id || used.has(id)) {
-        id = crypto.randomUUID();
-        entries[key] = id;
-      }
-      used.add(id);
-      const text = await this.fs.readText(path);
-      const title = path.slice(path.lastIndexOf("/") + 1, -CANVAS_SUFFIX.length);
-      out.push({ path, text, page: { id, title, body: text, kind: "canvas", sortOrder: 0, createdAt: "", updatedAt: "" } });
+    // Read together, not one after another: one IPC round trip each held the workspace load.
+    const texts = await Promise.all(paths.map((path) => this.fs.readText(path)));
+    texts.forEach((text, i) => {
+      const parsed = parseAny(paths[i]!, text);
+      if (parsed) found.push(parsed);
+    });
+    found.sort((a, b) => a.path.localeCompare(b.path));
+    resolveLinkedParents(found);
+    // Two files can carry one id (a copied file, an old mirror's twin): the first one is the note, as `find` reads it.
+    const ids = new Set<string>();
+    for (const f of found) {
+      if (ids.has(f.page.id)) continue;
+      ids.add(f.page.id);
+      this.loaded.set(f.page.id, f.text);
     }
-    if (map && JSON.stringify(entries) !== JSON.stringify(map)) await this.writeIdMap(entries);
-    return out;
-  }
-
-  private get idMapPath(): string {
-    return `${readyCore().projectMetaDir(this.root).replace(/^\//, "")}/canvas-ids.json`;
-  }
-
-  /** A canvas path as the map keys it: relative to the project. */
-  private mapKey(path: string): string {
-    return this.root ? path.slice(this.root.length + 1) : path;
-  }
-
-  /** The canvas id map, `{}` when there is none, null when it is not a JSON object (never overwritten). */
-  private async readIdMap(): Promise<Record<string, string> | null> {
-    if (!(await this.fs.stat(this.idMapPath))) return {};
-    try {
-      const parsed: unknown = JSON.parse(await this.fs.readText(this.idMapPath));
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, string>;
-    } catch {
-      // Not JSON: as broken as a non-object.
-    }
-    warnOnce("notes", `${this.idMapPath} is not a JSON object; canvas ids are not kept until it is fixed.`, null);
-    return null;
-  }
-
-  private async writeIdMap(entries: Record<string, string>): Promise<void> {
-    const sorted = Object.fromEntries(Object.entries(entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    await writeTextAtomic(this.fs, this.idMapPath, `${JSON.stringify(sorted, null, 2)}\n`);
-  }
-
-  /** Moves canvas `from`'s map entry to `to`, or drops it when `to` is null. */
-  private async moveMapKey(from: string | null, to: string | null, id: string): Promise<void> {
-    const map = await this.readIdMap();
-    if (!map) return;
-    if (from) delete map[this.mapKey(from)];
-    if (to) map[this.mapKey(to)] = id;
-    await this.writeIdMap(map);
+    return found;
   }
 
   async getById(id: string): Promise<VaultPage | null> {
@@ -307,9 +286,24 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   }
 
   async add(input: NewVaultPageInput): Promise<VaultPage> {
-    const title = input.title.trim();
+    const title = input.kind === "canvas" ? canvasName(input.title.trim()) : input.title.trim();
     if (!title) throw new VaultPageValidationError("Page title is required.");
     const all = await this.readAll();
+    if (input.kind === "canvas") {
+      if (taken(all, title)) throw new VaultPageValidationError(`A note titled “${title}” already exists.`);
+      const now = this.now();
+      const page: VaultPage = {
+        id: this.canvasPath(title),
+        title,
+        body: lf(input.body ?? EMPTY_CANVAS_TEXT),
+        kind: "canvas",
+        sortOrder: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await this.put(all, page);
+      return page;
+    }
     if (input.parentId && !all.some((f) => f.page.id === input.parentId)) {
       throw new NotFoundError(`No vault page with id "${input.parentId}".`);
     }
@@ -326,14 +320,13 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const page: VaultPage = {
       id: input.id ?? crypto.randomUUID(),
       title,
-      body: input.kind === "canvas" ? (input.body ?? EMPTY_CANVAS_TEXT) : lf(input.body ?? ""),
+      body: lf(input.body ?? ""),
       sortOrder: input.sortOrder ?? 0,
       createdAt: input.createdAt && DATED.test(input.createdAt) ? input.createdAt : now,
       updatedAt: now,
     };
     if (input.parentId) page.parentId = input.parentId;
     if (input.folder) page.folder = true;
-    if (input.kind === "canvas") page.kind = "canvas";
     await this.put(all, page);
     return page;
   }
@@ -390,7 +383,6 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       next.updatedAt = this.now();
       try {
         await this.put(all, next);
-        if (next.title !== old.title) await this.renameFile(all, id, next.title);
         return withCopies(next, copies);
       } catch (error) {
         // Unguarded, a changed file is refused as `save` refuses it. Guarded,
@@ -408,82 +400,80 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private async conflictCopy(all: readonly Found[], of: VaultPage): Promise<string> {
     const now = this.now();
     const id = crypto.randomUUID();
-    const base = `${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`;
-    const title = [base, `${base} ${id.slice(0, 8)}`].find((t) => !taken(all, t)) ?? `${base} ${id}`;
-    const copy: VaultPage = { id, title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
-    if (of.parentId) copy.parentId = of.parentId;
-    if (of.kind) copy.kind = of.kind;
+    // A canvas copy is a file, so its title is sanitised before the taken check.
+    const named = (t: string) => (of.kind === "canvas" ? canvasName(t) : t);
+    const base = named(`${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`);
+    const title = [base, `${base} ${id.slice(0, 8)}`].find((t) => !taken(all, t)) ?? named(`${base} ${id}`);
+    const copy: VaultPage =
+      of.kind === "canvas"
+        ? { id: this.canvasPath(title), title, body: of.body, kind: "canvas", sortOrder: 0, createdAt: now, updatedAt: now }
+        : { id, title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
+    if (of.parentId && of.kind !== "canvas") copy.parentId = of.parentId;
     await this.put(all, copy);
-    return id;
+    return copy.id;
   }
 
   /** Writes `page` over the file `all` read for it; throws ChangedOnDiskError when that file changed since. */
   private async put(all: readonly Found[], page: VaultPage): Promise<void> {
-    if (page.kind === "canvas") return this.putCanvas(all, page);
+    if (page.kind === "canvas") {
+      const found = all.find((f) => f.page.id === page.id);
+      if (found && page.title !== found.page.title) throw new VaultPageValidationError("Rename a canvas by renaming its file.");
+      const text = lf(page.body);
+      if (text === found?.text) return;
+      await this.write(found?.path ?? page.id, text, found?.text ?? null);
+      this.loaded.set(page.id, text);
+      return;
+    }
     const core = readyCore();
     if (makesCycle(all, page.id, page.parentId)) {
       throw new Error(`Moving "${page.title}" there would make a parent cycle.`);
     }
     const found = all.find((f) => f.page.id === page.id);
-    const path =
-      found?.path ??
-      (await this.freePath(all, page.id, page.title, this.dir, SUFFIX)) ??
-      core.flatPath(TYPE, page.id, page.title, this.root);
+    const path = found?.path ?? core.flatPath(TYPE, page.id, page.title, rootOf(this.root));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
-    // A legacy .ink.md stores its ink meta as frontmatter keys and only the text as its body.
-    const ink = path.endsWith(INK_SUFFIX) && core.isInkNoteBody(page.body) ? core.readInkNoteBody(page.body) : null;
+    // A file that carries no id keeps carrying none: its path is its id.
+    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": page.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
-      "weaveforge-id": page.id,
-      "weaveforge-type": TYPE,
+      ...stamp,
       ...old,
-      // Unchanged meta keeps the file's own keys, so an unchanged save writes nothing.
-      ...(ink && JSON.stringify(ink.meta) !== JSON.stringify(core.readInkNoteMeta(old)) ? core.writeInkNoteMeta(ink.meta) : {}),
       title: page.title,
-      parent: page.parentId,
+      parent: parentField(all, old.parent, page.parentId),
       order: page.sortOrder,
       pinned: page.pinned || undefined,
       folder: page.folder || undefined,
       "created-at": page.createdAt,
       "updated-at": page.updatedAt,
     };
-    const body = lf(ink ? ink.text : page.body);
-    // A file that linked its images relatively keeps its own `../` spelling, so an unchanged save writes nothing.
-    const linked = found?.hops === undefined ? body : core.toRelativeBlobLinks(body, `${"x/".repeat(found.hops)}f.md`).body;
-    const text = core.writeFrontmatter(fields, linked);
+    const text = core.writeFrontmatter(fields, lf(page.body));
     if (text === found?.text) return;
     await this.write(path, text, found?.text ?? null);
     this.loaded.set(page.id, text);
   }
 
-  /** Writes a canvas page's JSON as is; a new one gets a file named by its title and a map entry. */
-  private async putCanvas(all: readonly Found[], page: VaultPage): Promise<void> {
-    const found = all.find((f) => f.page.id === page.id);
-    if (page.body === found?.text) return;
-    const path = found?.path ?? (await this.canvasPath(all, page.id, page.title));
-    await this.write(path, page.body, found?.text ?? null);
-    this.loaded.set(page.id, page.body);
-    if (!found) await this.moveMapKey(null, path, page.id);
-  }
-
-  /** `<notes>/<title>.canvas`, else `<title> <id8>.canvas`, whichever no other page or file holds; else `<id>.canvas`. */
-  private async canvasPath(all: readonly Found[], id: string, title: string): Promise<string> {
-    const name = title.replace(UNSAFE, "-").trim() || "untitled";
-    const own = all.find((f) => f.page.id === id)?.path.toLowerCase();
-    for (const path of [`${this.dir}/${name}${CANVAS_SUFFIX}`, `${this.dir}/${name} ${id.slice(0, 8)}${CANVAS_SUFFIX}`]) {
-      const key = path.toLowerCase();
-      if (key === own) return path;
-      if (all.some((f) => f.path.toLowerCase() === key) || (await this.fs.stat(path))) continue;
-      return path;
-    }
-    return `${this.dir}/${id}${CANVAS_SUFFIX}`;
-  }
-
   async delete(id: string): Promise<void> {
-    const found = (await this.readAll()).find((f) => f.page.id === id);
     // To the trash, like a paper: a note is the user's file and a delete must be undoable.
-    if (found) await moveToTrash(this.fs, found.path, Date.now());
-    if (found?.page.kind === "canvas") await this.moveMapKey(found.path, null, id);
+    // Every file carrying the id goes: a twin left behind would bring the note back.
+    const all = await this.readAll();
+    for (const found of all.filter((f) => f.page.id === id)) {
+      await moveToTrash(this.fs, found.path, Date.now());
+      await this.trashInkFolder(all, found);
+    }
     this.loaded.delete(id);
+  }
+
+  /** The note's strokes folder (`foo.note.ink/` by `foo.note.md`) follows it to the trash, unless another note shares it. */
+  private async trashInkFolder(all: readonly Found[], note: Found): Promise<void> {
+    const dirOf = (path: string) => {
+      try {
+        return readyCore().inkStrokesDir(path);
+      } catch {
+        return null;
+      }
+    };
+    const dir = dirOf(note.path);
+    if (!dir || all.some((f) => f.page.id !== note.page.id && dirOf(f.path) === dir)) return;
+    if ((await this.fs.stat(dir))?.kind !== "dir") return;
+    await moveFolderToTrash(this.fs, dir, Date.now());
   }
 
   private async write(path: string, text: string, expected: string | null): Promise<void> {
@@ -492,73 +482,15 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       throw new ChangedOnDiskError(`${path} changed on disk; reload before saving.`);
     }
   }
-
-  /**
-   * `<dir>/<slug><suffix>`, else `<slug>--<id-suffix><suffix>`, whichever no other file,
-   * note or strokes folder holds; null when both are taken.
-   */
-  private async freePath(all: readonly Found[], id: string, title: string, dir: string, suffix: string): Promise<string | null> {
-    const core = readyCore();
-    const flat = core.flatPath(TYPE, id, title, this.root);
-    const names = [`${core.slugFor(title, "untitled")}${SUFFIX}`, flat.slice(flat.lastIndexOf("/") + 1)];
-    for (const name of names) {
-      const path = `${dir}/${name.slice(0, -SUFFIX.length)}${suffix}`;
-      const key = path.toLowerCase();
-      if (all.some((f) => f.page.id !== id && f.path.toLowerCase() === key)) continue;
-      const own = all.find((f) => f.page.id === id)?.path.toLowerCase() === key;
-      if (!own && (await this.fs.stat(path))) continue;
-      if (!own && (await this.fs.stat(core.inkStrokesDir(path)))) continue;
-      return path;
-    }
-    return null;
-  }
-
-  /**
-   * Renames a retitled note's file to the new title's name, in its folder and with its suffix,
-   * and moves its strokes folder with it. A name already the title's (`slug` or `slug--id`)
-   * stays. The title is already saved, so a failed move leaves the old name and says so.
-   */
-  private async renameFile(all: readonly Found[], id: string, title: string): Promise<void> {
-    const from = all.find((f) => f.page.id === id)?.path;
-    if (!from) return;
-    if (from.endsWith(CANVAS_SUFFIX)) return this.renameCanvas(all, id, from, title);
-    const slash = from.lastIndexOf("/");
-    const name = from.slice(slash + 1);
-    const suffix = name.endsWith(INK_SUFFIX) ? INK_SUFFIX : SUFFIX;
-    const stem = name.slice(0, -suffix.length);
-    const slug = readyCore().slugFor(title, "untitled");
-    if (stem === slug || stem.startsWith(`${slug}--`)) return;
-    const to = await this.freePath(all, id, title, from.slice(0, slash), suffix);
-    if (!to || to.toLowerCase() === from.toLowerCase()) return;
-    try {
-      // Strokes first: they are copied and checked, so a failed file move can take them back.
-      await moveInkStrokes(this.fs, from, to);
-      try {
-        await this.fs.rename(from, to);
-      } catch (error) {
-        await moveInkStrokes(this.fs, to, from);
-        throw error;
-      }
-    } catch (error) {
-      warnOnce("notes", `Renamed "${title}" but its file kept the name ${name}.`, error);
-    }
-  }
-
-  /** A canvas is titled by its file name, so a retitle is a rename, and its id follows it in the map. */
-  private async renameCanvas(all: readonly Found[], id: string, from: string, title: string): Promise<void> {
-    const to = await this.canvasPath(all, id, title);
-    if (to === from) return;
-    try {
-      await this.fs.rename(from, to);
-      await this.moveMapKey(from, to, id);
-    } catch (error) {
-      warnOnce("notes", `Could not rename the canvas ${from} to "${title}".`, error);
-    }
-  }
 }
 
 function lf(text: string): string {
   return text.replace(/\r\n?/g, "\n");
+}
+
+/** A canvas title as its file name: the characters a file name cannot hold become `-`. */
+function canvasName(title: string): string {
+  return title.replace(/[\\/:*?"<>|]/g, "-");
 }
 
 /** True when a note other than `exceptId` has `title`, case and spacing folded. */

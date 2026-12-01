@@ -3,19 +3,18 @@ import { FONT_VARIABLES } from "./fonts";
 import "./globals.css";
 import { AuthProvider } from "@/features/auth/ui/auth-provider";
 import { AppShell } from "./app-shell";
-import { Migrate097 } from "@/lib/desktop/migrate-097-lazy";
 import { BootSnapshot } from "./boot-snapshot";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/theme";
 import { ThemeColorMeta } from "./theme-color-meta";
 import { WindowScrollbar } from "@/components/window-scrollbar";
-import { TITLE_BAR_BOOT_SCRIPT } from "@/lib/theme/title-bar-boot-script";
+import { MemoryMeter } from "@/components/memory-meter";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
+import { TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop-title-bar-boot";
 import { DesktopWindowIcon } from "@/features/desktop-window-icon";
 import { PlanWidgetTheme } from "@/components/plan-widget-theme";
 import { ReactiveMotion } from "./reactive-motion";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { ClientRuntimeRecovery } from "@/components/client-runtime-recovery";
-import { SyncLoop } from "@/features/offline-sync/ui/sync-loop-lazy";
 
 export const metadata: Metadata = {
   title: "WeaveForge",
@@ -86,18 +85,14 @@ export default function RootLayout({
         <ReactiveMotion />
         <ServiceWorkerRegister />
         <ClientRuntimeRecovery />
-        {/* The offline outbox's pump. Renders nothing, does nothing off the
-            desktop app or before sync has been adopted, and is lazy so that the
-            engine and its transport stay out of every route's first-load JS. */}
-        <SyncLoop />
         <WindowScrollbar />
+        <MemoryMeter />
         <DesktopTitleBar />
         <DesktopWindowIcon />
         <PlanWidgetTheme />
         <AuthProvider>
           <BootSnapshot />
           <AppShell>{children}</AppShell>
-          <Migrate097 />
         </AuthProvider>
       </body>
     </html>
