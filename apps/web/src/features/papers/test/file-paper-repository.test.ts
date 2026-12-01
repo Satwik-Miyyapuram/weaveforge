@@ -127,7 +127,7 @@ test("deleting the same path twice keeps both copies in the trash", async () => 
   await repo.delete("p-1");
   const copies = await trashed(fs);
   assert.equal(copies.length, 2, copies.join(", "));
-  assert.ok(copies.some((c) => /-2(\.paper)?\.md$/.test(c)), copies.join(", "));
+  assert.ok(copies.some((c) => / 2(\.paper)?\.md$/.test(c)), copies.join(", "));
   const texts = await Promise.all(copies.map((c) => fs.readText(c)));
   assert.ok(texts.some((t) => /summary: "?first"?$/m.test(t)), texts.join("\n"));
   assert.ok(texts.some((t) => /summary: "?second"?$/m.test(t)), texts.join("\n"));
@@ -168,7 +168,7 @@ test("a file from a newer app is never overwritten", async () => {
 
 // ---- Identity by path, names, failures, CRLF (review rows L1L2 P1/P2) ----
 
-test("a new file is named after the title only; a second paper of that title gets -2", async () => {
+test("a new file is named after the title only; a second paper of that title gets ' 2'", async () => {
   const { fs, repo } = setup();
   await repo.save(paper({ id: "p-1" }));
   await repo.save(paper({ id: "p-2" }));
@@ -177,7 +177,10 @@ test("a new file is named after the title only; a second paper of that title get
   paths.sort();
   assert.equal(paths.length, 2, paths.join(", "));
   for (const path of paths) assert.ok(!path.includes("--"), `no id in ${path}`);
-  assert.ok(paths.some((path) => path.endsWith("-2.paper.md")), paths.join(", "));
+  assert.deepEqual(paths, [
+    `${ROOT}/papers/Attention Is All You Need 2.paper.md`,
+    `${ROOT}/papers/Attention Is All You Need.paper.md`,
+  ]);
   assert.equal((await repo.getById("p-1"))?.id, "p-1");
   assert.equal((await repo.getById("p-2"))?.id, "p-2");
 });
@@ -318,7 +321,7 @@ test("delete never overwrites a trash file that appears after it looked (time-of
   fs.stat = stat;
   const moved = await trashed(fs);
   assert.equal(moved.length, 2, moved.join(", "));
-  assert.ok(moved.some((entry) => entry.endsWith("-2.paper.md")), moved.join(", "));
+  assert.ok(moved.some((entry) => entry.endsWith(" 2.paper.md")), moved.join(", "));
 });
 
 /** A file system whose next conditional write first lets "another app" edit the file. */

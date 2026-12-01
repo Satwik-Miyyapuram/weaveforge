@@ -641,7 +641,7 @@ fn readme(collected_at: &str) -> String {
         "    <project>/reading-lists/",
         "",
         "A project's folder is its name (`msc-thesis`). Two files with the same title",
-        "are numbered (`method.note.md`, `method-2.note.md`). A note with children",
+        "are numbered (`Method.note.md`, `Method 2.note.md`). A note with children",
         "becomes a folder holding a same-named file for its own text.",
         "",
         "`assets/` sits at the top of the folder: images and figures a note or a paper",

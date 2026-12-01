@@ -1353,9 +1353,9 @@ mod tests {
                 .unwrap_or_default()
         };
         assert_eq!(path_of("l1"), "logbook/2026/03/2026-03-14.log.md");
-        assert_eq!(path_of("l2"), "logbook/2026/03/2026-03-14-2.log.md");
+        assert_eq!(path_of("l2"), "logbook/2026/03/2026-03-14 2.log.md");
         assert_eq!(path_of("p1"), "papers/attention.paper.md");
-        assert_eq!(path_of("p2"), "papers/attention-2.paper.md");
+        assert_eq!(path_of("p2"), "papers/attention 2.paper.md");
         let pdfs: Vec<String> = flatten_tree(&tree)
             .into_iter()
             .filter(|node| node.kind == TreeNodeKind::PaperPdf)
@@ -1366,7 +1366,7 @@ mod tests {
             "{pdfs:?}"
         );
         assert!(
-            pdfs.contains(&"papers/attention-2.pdf".to_string()),
+            pdfs.contains(&"papers/attention 2.pdf".to_string()),
             "{pdfs:?}"
         );
     }

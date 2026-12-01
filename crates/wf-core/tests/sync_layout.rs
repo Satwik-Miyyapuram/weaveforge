@@ -745,8 +745,8 @@ fn distinct_paths_number_clashes_in_id_order_and_a_path_id_claims_first() {
         ("solo", "papers/other.paper.md".to_owned()),
     ]);
     assert_eq!(paths[clash.as_str()], clash);
-    assert_eq!(paths["aa"], "logbook/2026/03/2026-03-14-2.log.md");
-    assert_eq!(paths["zz"], "logbook/2026/03/2026-03-14-3.log.md");
+    assert_eq!(paths["aa"], "logbook/2026/03/2026-03-14 2.log.md");
+    assert_eq!(paths["zz"], "logbook/2026/03/2026-03-14 3.log.md");
     assert_eq!(paths["solo"], "papers/other.paper.md");
 }
 
@@ -754,12 +754,12 @@ fn distinct_paths_number_clashes_in_id_order_and_a_path_id_claims_first() {
 fn distinct_paths_skip_a_numbered_name_already_taken() {
     let paths = distinct_paths([
         ("a", "notes/x.note.md".to_owned()),
-        ("b", "notes/x-2.note.md".to_owned()),
+        ("b", "notes/x 2.note.md".to_owned()),
         ("c", "notes/x.note.md".to_owned()),
     ]);
     assert_eq!(paths["a"], "notes/x.note.md");
-    assert_eq!(paths["b"], "notes/x-2.note.md");
-    assert_eq!(paths["c"], "notes/x-3.note.md");
+    assert_eq!(paths["b"], "notes/x 2.note.md");
+    assert_eq!(paths["c"], "notes/x 3.note.md");
 }
 
 #[test]
@@ -775,5 +775,5 @@ fn distinct_paths_treat_names_differing_only_in_case_as_one_file() {
         paths["papers/Attention.paper.md"],
         "papers/Attention.paper.md"
     );
-    assert_eq!(paths["new"], "papers/attention-2.paper.md");
+    assert_eq!(paths["new"], "papers/attention 2.paper.md");
 }

@@ -417,7 +417,7 @@ impl Vault {
         ))
     }
 
-    /// The first of `base`, `base-2`, `base-3`... that is not taken yet.
+    /// The first of `base`, `base 2`, `base 3`... that is not taken yet.
     fn free_path(&self, base: &str) -> Result<String, VaultError> {
         let free = first_free(1..=FREE_NAME_TRIES, |n| {
             Ok::<_, VaultError>(taken(&self.resolve(&numbered_path(base, n))?))

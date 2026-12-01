@@ -759,7 +759,7 @@ mod tests {
         );
         assert_eq!(
             path_of("l2").as_deref(),
-            Some("logbook/2026/11/2026-11-12-2.log.md")
+            Some("logbook/2026/11/2026-11-12 2.log.md")
         );
     }
 

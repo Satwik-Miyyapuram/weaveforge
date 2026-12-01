@@ -454,7 +454,7 @@ fn two_papers_with_one_title_get_two_files_with_no_id_in_either_name() {
     );
     let root = project_dir(&project());
     let first = format!("{root}/papers/attention.paper.md");
-    let second = format!("{root}/papers/attention-2.paper.md");
+    let second = format!("{root}/papers/attention 2.paper.md");
     assert!(
         out.files.iter().any(|(p, _)| *p == first),
         "{:?}",
@@ -495,7 +495,7 @@ fn two_log_entries_on_one_day_get_two_files() {
     assert!(
         file(
             &out.files,
-            &format!("{root}/logbook/2026/03/2026-03-14-2.log.md")
+            &format!("{root}/logbook/2026/03/2026-03-14 2.log.md")
         )
         .ends_with("l2")
     );

@@ -525,8 +525,8 @@ pub fn log_path(id: &str, entry_date: &str, project_root: &str) -> String {
     )
 }
 
-/// `path` with `-n` after its name's stem, the whole kind suffix kept:
-/// `logbook/2026/03/2026-03-14.log.md` -> `.../2026-03-14-2.log.md`. Unlike
+/// `path` with ` n` after its name's stem, the whole kind suffix kept:
+/// `logbook/2026/03/2026-03-14.log.md` -> `.../2026-03-14 2.log.md`. Unlike
 /// [`numbered_path`], which keeps only `.paper.md` whole, it splits at the name's
 /// first dot, so it is for generated item paths, not user file names.
 #[must_use]
@@ -536,11 +536,11 @@ pub fn numbered_item_path(path: &str, n: u32) -> String {
         .find('.')
         .map_or(path.len(), |i| name_at + i);
     let (stem, ext) = path.split_at(stem_end);
-    format!("{stem}-{n}{ext}")
+    format!("{stem} {n}{ext}")
 }
 
 /// One path per id, no two alike: file names carry no id, so rows on one path
-/// (same-day log entries, same-title papers) take `-2`, `-3`, ... An id that is
+/// (same-day log entries, same-title papers) take ` 2`, ` 3`, ... An id that is
 /// already a path (`*.md`) claims first; the rest claim in id order, so the result
 /// does not depend on row order. A repeated id keeps the path it claimed first.
 #[must_use]
@@ -808,15 +808,15 @@ pub fn conflict_copy_path(rel: &str, stamp: &str) -> String {
     format!("{stem}.conflict-{stamp}{ext}")
 }
 
-/// Name of the `n`th copy of a file; `n <= 1` keeps the name: `a/b.md`, 2 -> `a/b-2.md`.
-/// A compound extension stays whole, so the copy keeps its kind: `x.paper.md` -> `x-2.paper.md`.
+/// Name of the `n`th copy of a file; `n <= 1` keeps the name: `a/b.md`, 2 -> `a/b 2.md`.
+/// A compound extension stays whole, so the copy keeps its kind: `x.paper.md` -> `x 2.paper.md`.
 #[must_use]
 pub fn numbered_path(rel: &str, n: u32) -> String {
     if n <= 1 {
         return rel.to_owned();
     }
     let (stem, ext) = split_kind_extension(rel);
-    format!("{stem}-{n}{ext}")
+    format!("{stem} {n}{ext}")
 }
 
 /// Where a removed file goes: `.weaveforge/trash/<date>/<rel>`.

@@ -350,12 +350,12 @@ export class FilePaperRepository implements IPaperRepository {
     throw new ConflictError(`Paper ${id} kept changing on disk; not saved.`);
   }
 
-  /** `<papers>/<title slug>.paper.md`, or the first free `-n` name. */
+  /** `<papers>/<Title>.paper.md`, or the first free ` n` name, as notes are named. */
   private async newPath(title: string): Promise<string> {
     const core = typedCore();
-    const base = `${core.entityDir("paper", rootOf(this.projectRoot))}/${core.slugFor(title, "untitled")}`;
+    const base = `${core.entityDir("paper", rootOf(this.projectRoot))}/${core.itemFileName(title)}`;
     for (let n = 1; n <= NAME_ATTEMPTS; n += 1) {
-      const path = n === 1 ? `${base}${PAPER_SUFFIX}` : `${base}-${n}${PAPER_SUFFIX}`;
+      const path = n === 1 ? `${base}${PAPER_SUFFIX}` : `${base} ${n}${PAPER_SUFFIX}`;
       if (!(await this.fs.stat(path))) return path;
     }
     throw new ConflictError(`${base}${PAPER_SUFFIX}: no free name; not saved.`);

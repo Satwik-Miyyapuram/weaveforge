@@ -270,7 +270,7 @@ fn trash_name_clash_gets_suffix() {
     let second = vault.delete_to_trash("p/a.md").unwrap();
     assert_eq!(fs::read(at(&dir, &first)).unwrap(), b"one");
     assert_eq!(fs::read(at(&dir, &second)).unwrap(), b"two");
-    assert!(second.ends_with("p/a-2.md"));
+    assert!(second.ends_with("p/a 2.md"));
 }
 
 #[test]
@@ -290,9 +290,9 @@ fn trash_name_taken_after_it_was_picked_is_not_replaced() {
         })
         .unwrap();
     assert!(raced);
-    assert!(trashed.ends_with("p/a-2.md"), "{trashed}");
+    assert!(trashed.ends_with("p/a 2.md"), "{trashed}");
     assert_eq!(fs::read(at(&dir, &trashed)).unwrap(), b"mine");
-    let theirs = trashed.replace("p/a-2.md", "p/a.md");
+    let theirs = trashed.replace("p/a 2.md", "p/a.md");
     assert_eq!(fs::read(at(&dir, &theirs)).unwrap(), b"theirs");
     assert!(!at(&dir, "p/a.md").exists());
 }
@@ -311,12 +311,12 @@ fn folder_delete_skips_a_trash_name_taken_after_it_was_picked() {
             }
         })
         .unwrap();
-    assert!(trashed.ends_with("/f-2"), "{trashed}");
+    assert!(trashed.ends_with("/f 2"), "{trashed}");
     assert_eq!(
         fs::read(at(&dir, &format!("{trashed}/inner.md"))).unwrap(),
         b"mine"
     );
-    let theirs = format!("{}/inner.md", trashed.trim_end_matches("-2"));
+    let theirs = format!("{}/inner.md", trashed.trim_end_matches(" 2"));
     assert_eq!(fs::read(at(&dir, &theirs)).unwrap(), b"theirs");
 }
 
