@@ -25,15 +25,13 @@ import {
   buildPageText,
   loadPdfLib,
   mapOutline,
+  resolveDestination,
   textItemsFromContent,
 } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
-import { scrollDeltaForAnchor, topPageAnchor } from "./scroll-anchor";
-
-/** Frames the reading-place restore waits for the page boxes before giving up (~1 s). */
-const RESTORE_MAX_FRAMES = 60;
+import { useReadingPlace } from "./use-reading-place";
 
 export interface PdfRenderingDeps {
   url: string;
@@ -101,34 +99,6 @@ export interface PdfRendering {
  * Splitting them would mean publishing those refs to be co-ordinated from
  * outside, which is how they would fall out of step.
  */
-/**
- * A pdf.js destination — a name to look up, or an explicit array — as a
- * 1-based page and the point it names when it is `/XYZ` (the only kind that
- * carries one). Anything unresolvable is `null`.
- */
-async function resolveDestination(
-  doc: PdfDocument,
-  dest: unknown,
-): Promise<{ page: number; x?: number; y?: number } | null> {
-  try {
-    const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-    if (!Array.isArray(explicit) || !explicit.length) return null;
-    const [ref, kind, x, y] = explicit as [unknown, { name?: string } | undefined, unknown, unknown];
-    const page =
-      typeof ref === "number" ? ref + 1 : ref && typeof ref === "object" ? (await doc.getPageIndex(ref as never)) + 1 : null;
-    if (!page) return null;
-    if (kind?.name === "XYZ") {
-      return {
-        page,
-        ...(typeof x === "number" ? { x } : {}),
-        ...(typeof y === "number" ? { y } : {}),
-      };
-    }
-    return { page };
-  } catch {
-    return null;
-  }
-}
 
 export function usePdfRendering({
   url,
@@ -146,9 +116,8 @@ export function usePdfRendering({
   // The reader stays mounted behind other screens; while it is hidden the
   // document is released (see the open effect) and reopened on show.
   const screenActive = useScreenActive();
-  // Survives the release: a cited locus not yet reached, and where the person was reading.
+  // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
-  const scrollAnchor = useRef<{ url: string; page: number; offset: number } | null>(null);
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -516,41 +485,7 @@ useEffect(() => {
   pendingLocus.current = locus;
 }, [locus]);
 
-// Track the reading place while on show. A hidden host has no boxes and reads
-// as scrolled to the top, so its scroll events must not overwrite the anchor.
-useEffect(() => {
-  const host = containerRef.current;
-  if (!host || !screenActive) return;
-  const onScroll = () => {
-    if (!host.getClientRects().length) return;
-    const anchor = topPageAnchor(host);
-    if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
-  };
-  host.addEventListener("scroll", onScroll, { passive: true });
-  return () => host.removeEventListener("scroll", onScroll);
-}, [screenActive, safeUrl]);
-
-// After the reopen lays the pages out, put the person back where they were.
-// Skipped while a cited locus is pending: that jump owns the position.
-useEffect(() => {
-  const host = containerRef.current;
-  const saved = scrollAnchor.current;
-  if (!pdf || !host || !saved || saved.url !== (safeUrl ?? "") || pendingLocus.current) return;
-  // The page boxes can land a few frames after the pdf, so look again each frame.
-  let frame = 0;
-  let tries = 0;
-  const restore = () => {
-    const page = host.querySelector<HTMLElement>(`[data-page="${saved.page}"]`);
-    if (!page) {
-      if (++tries < RESTORE_MAX_FRAMES) frame = requestAnimationFrame(restore);
-      return;
-    }
-    const rel = page.getBoundingClientRect().top - host.getBoundingClientRect().top;
-    host.scrollTop += scrollDeltaForAnchor(rel, saved.offset);
-  };
-  frame = requestAnimationFrame(restore);
-  return () => cancelAnimationFrame(frame);
-}, [pdf, safeUrl]);
+useReadingPlace({ containerRef, screenActive, safeUrl, pdf, pendingLocus });
 
 const clearHighlights = useCallback(() => {
   containerRef.current?.querySelectorAll(".pdf-reader-hl").forEach((el) => el.remove());

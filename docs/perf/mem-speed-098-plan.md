@@ -161,7 +161,7 @@ The earlier 908 ms "to document" figure was a cold-disk first run; warm it is 44
 | B1 | Create the WebView2 environment in parallel with the shell's own setup, if B0 shows it is serial | −50 to −200 [E] | depends on B0 |
 | B3 | **JS code cache.** V8 code caching does not work for `app.localhost` today (0/88 files). Fix by the WebView2 setting or serving mode that enables it | −50 to −200 parse/compile [E] | biggest unclaimed 0.9.8 speed item |
 | B4 | Boot chunk diet (same work as M2) | −100 to −250 to shown [E] | also memory |
-| B5 | **Remove the existing boot picture** (`apps/web/src/app/boot-snapshot.tsx`, `lib/boot-snapshot.ts`, `.boot-snapshot` CSS, mount in `layout.tsx`). It paints the last screen as inert markup for up to 10 s; this is the "picture" the owner rejected | small boot work and storage saved [E] | tests for it are removed with it |
+| B5 | **Remove the existing boot picture** (done in 0.9.9: the boot-snapshot component, its `lib` module, the `.boot-snapshot` CSS and its mount in `layout.tsx`). It paints the last screen as inert markup for up to 10 s; this is the "picture" the owner rejected | small boot work and storage saved [E] | tests for it are removed with it |
 
 **Done when:** dashboard content ready <1.0 s, median of 5 warm launches. No first-pixel target.
 
