@@ -32,7 +32,10 @@ import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from 
 import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
 import { gateUntilItemIdsStripped } from "./item-id-strip";
-import { FolderInkNotes, legacyInkPages, type InkFolderRun } from "@/features/ink/infrastructure/parts";
+import type { InkFolderRun } from "@/features/ink/infrastructure/parts";
+
+/** The ink module loads only when a folder opens, so it stays out of every route's first load. */
+const inkParts = () => import("@/features/ink/infrastructure/parts");
 
 /**
  * Everything the file backend builds for one folder, keyed as the
@@ -101,11 +104,11 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     : undefined;
   const stripHook = paperOpen ? { onOpen: paperOpen } : {};
   // The legacy ink copy runs on open, not on a lookup miss: the id strip keeps an id until its ink is copied.
-  const inkOpen = oncePerFolder(root, () => new FolderInkNotes(() => fs, { run: parts.inkRun }).copyLegacyInk());
+  const inkOpen = oncePerFolder(root, async () => new (await inkParts()).FolderInkNotes(() => fs, { run: parts.inkRun }).copyLegacyInk());
   // Item files drop their ids after the paper pass, so old paper ids in their links are known.
   const items = paperOpen
     ? gateUntilItemIdsStripped(fs, root, {
-        inkUncopied: async (id) => (await legacyInkPages(fs, id)).length > 0,
+        inkUncopied: async (id) => (await (await inkParts()).legacyInkPages(fs, id)).length > 0,
         before: async () => {
           await paperOpen();
           await inkOpen();
