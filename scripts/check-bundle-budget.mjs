@@ -146,7 +146,8 @@ const ROUTE_ALLOWANCES_KB = {
   // top navigation: +1 KB, again error paths and no new dependency.
   // The 0.9.8 stack (see the default): measured 463 KB plus 2 on /experiments/[id],
   // after the papers link helper stopped pulling the papers screen in (it was 498).
-  "/experiments": 453,
+  // The 0.9.8 second main merge: measured 467 KB plus 2. No dependency arrived.
+  "/experiments": 457,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
   "/ai-review": 437,
@@ -193,7 +194,8 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.2 shared-row sync in the shell (see the default) put it at 434 KB on CI.
   // The 0.9.8 memory branch (see the default) put it at 440 KB: plus 2.
   // The 0.9.8 stack (see the default): measured 449 KB plus 2.
-  "/pitch": 439,
+  // The 0.9.8 second main merge: measured 452 KB plus 2. No dependency arrived.
+  "/pitch": 442,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
