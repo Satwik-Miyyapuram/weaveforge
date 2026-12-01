@@ -10,7 +10,7 @@
  * share one menu and each shows what it can do.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 
 import { ChevronIcon } from "@/components/chevron-icon";
 import { BarMenuList, useBarMenu, type InkMenuAction } from "./ink-bar-menus";
@@ -300,7 +300,7 @@ export function PagePill({
           </Svg>
         </ToolButton>
         <span className="ink-page-count" aria-label={`Page ${page} of ${pages}`}>
-          <PageField page={page} pages={pages} onGoToPage={onGoToPage} />
+          <StablePageField page={page} pages={pages} onGoToPage={onGoToPage} />
           <span className="ink-page-sep" aria-hidden="true">/</span>
           <span className="ink-page-total">{pages}</span>
         </span>
@@ -414,6 +414,9 @@ export function PageField({
     />
   );
 }
+
+/** Pen moves re-render the bar; this skips the field while its props hold (input budget). */
+export const StablePageField = memo(PageField);
 
 function Svg({ size = 15, width = 2, children }: { size?: number; width?: number; children: ReactNode }) {
   return (

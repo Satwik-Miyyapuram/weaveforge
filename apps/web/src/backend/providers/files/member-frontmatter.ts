@@ -286,3 +286,15 @@ export function setFrontmatterKeys(text: string, values: Record<string, unknown>
   }
   return render(f, lines);
 }
+
+/** A top-level key's string value (JSON-quoted or plain), or null when it is missing or not a string. */
+export function frontmatterString(text: string, key: string): string | null {
+  const f = splitFront(text);
+  if (!f) return null;
+  const value = valueAt(f.lines, key);
+  if (typeof value === "string") return value;
+  if (value !== UNREADABLE) return null;
+  const at = keyExtent(f.lines, key);
+  const plain = at ? f.lines[at.start]!.slice(key.length + 1).trim() : "";
+  return plain === "" ? null : plain;
+}

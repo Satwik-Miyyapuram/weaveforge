@@ -47,13 +47,19 @@ export class OrgFacade {
   }
 
   /**
-   * Create an account beneath the signed-in user. The Rust core validates the input
+   * Create an account beneath the signed-in user. The member is invited by email and
+   * sets their own password, so none is taken here. The Rust core validates the input
    * and the hierarchy gate runs first; the server route re-checks the same rule.
    */
   async createMember(input: NewMemberInput): Promise<Member> {
-    const normalized = typedCore().validateNewMember(input);
-    await this.deps.members.assertCanCreate(normalized.role);
-    return this.deps.provisioner.createMember({ ...normalized, role: normalized.role as Role });
+    const { email, fullName, role, supervisorId } = typedCore().validateNewMember({
+      email: input.email,
+      fullName: input.fullName,
+      role: input.role,
+      supervisorId: input.supervisorId,
+    });
+    await this.deps.members.assertCanCreate(role);
+    return this.deps.provisioner.createMember({ email, fullName, role: role as Role, supervisorId });
   }
 
   loadSupervisee(memberId: string) {

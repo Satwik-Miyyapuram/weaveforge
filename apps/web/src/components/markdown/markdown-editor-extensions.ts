@@ -30,6 +30,7 @@ import { imagePaste, type ImagePasteConfig } from "@/components/markdown/markdow
 import { pendingInsertSupport } from "@/components/markdown/markdown-pending-insert";
 import { markdownFormatKeymap } from "@/components/markdown/markdown-format-commands";
 import { markdownContextMenu } from "@/components/markdown/markdown-context-menu";
+import { markdownVisual } from "@/components/markdown/markdown-visual";
 import { spellcheck } from "@/components/markdown/spellcheck";
 import { readPasteSettings } from "@/lib/paste-cleanup-preference";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
@@ -144,6 +145,9 @@ export interface MarkdownEditorExtensionOptions {
   createNoteRef?: { current: CreateNote | undefined };
   editableCompartment: Compartment;
   themeCompartment: Compartment;
+  /** Live Preview on or off; reconfigured by the host through `visualCompartment`. */
+  visualCompartment?: Compartment;
+  visual?: boolean;
   /**
    * Paste rules, read the same way: through a ref, so turning a rule on in
    * settings reaches every editor already on screen.
@@ -296,6 +300,7 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
       codeLanguages: languages,
       pasteURLAsLink: true,
     }),
+    ...(opts.visualCompartment ? [opts.visualCompartment.of(opts.visual ? markdownVisual() : [])] : []),
     history(),
     autocompletion({ override: [wikilinkSource, atCiteSource, tagSource], icons: false }),
     // `[` gets its `]`, and the rest of the pairs: a typed `[[` is a link

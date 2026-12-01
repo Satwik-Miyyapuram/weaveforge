@@ -1,20 +1,16 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 
 import { perfNavEnd, perfNavStart } from "@/lib/parts-2";
-import { canTransition, isPlainClick, navTransition } from "@/lib/view-transition";
 
 /**
- * Replays a fade-in on every route change by keying on
- * the pathname (the element remounts, so the CSS animation runs again). Gives
- * tab/sub-tab navigation a consistent "flowy" entrance.
+ * Wraps the route's element, keyed by the pathname, and times each navigation.
  *
- * The `key` is load-bearing and was missing: `base.css` describes this as
- * "replayed on every route change (keyed by pathname)", but with no key the
- * element kept its identity across navigations, and a CSS animation only runs
- * when its element is inserted. The entrance played once per full page load.
+ * Tab switches show the next screen at once (0.9.8): no fade-in from opacity 0
+ * and no crossfade that keeps the old page on screen while the next one settles.
+ * Detail forward/back still crossfade, through `navTransition`.
  *
  * Keying remounts the wrapper, and with it `children`. That is safe here rather
  * than a state loss: this wraps the route's own element inside `AppShell`, which
@@ -26,23 +22,14 @@ import { canTransition, isPlainClick, navTransition } from "@/lib/view-transitio
  */
 export function PageTransition({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
 
-  // Top nav and sub-tab links cross-fade. Capture runs before Link's own click,
-  // which then sees defaultPrevented and leaves the push to the transition.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if ((e.target as Element | null)?.closest?.("a[href]")) perfNavStart(location.pathname);
-      const link = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a.wf-nav");
-      if (!link || !isPlainClick(e) || !canTransition()) return;
-      const url = new URL(link.href, location.href);
-      if (url.origin !== location.origin || url.pathname === location.pathname) return;
-      e.preventDefault();
-      navTransition("tab", () => router.push(url.pathname + url.search));
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (pathname) perfNavEnd(pathname);

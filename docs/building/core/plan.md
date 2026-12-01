@@ -28,7 +28,7 @@ The wasm exports live in `crates/wf-wasm/src` (`milestone.rs`,
 the raw names from `../pkg/wf_wasm.js` and re-export them. The main names are:
 
 - Milestone (`milestone.ts`): `isIsoDay`, `isoDayFromParts` (the local-day
-  string, `localIsoDay` in `apps/web/.../plan/application/local-day.ts`).
+  string, `localIsoDay` in `apps/web/src/features/plan/application/parts.ts`).
 - Rows (`milestone-rows.ts`): `milestoneFromRow`, `milestoneToRow`.
 - Timeline (`plan-timeline.ts`): `planTimeline`, `clusterMarks`, `daysUntilDate`, `planPace`.
 - Feed (`plan-feed.ts`): `planFeedOrigin`, `planFeedUrls`, `addDays`.

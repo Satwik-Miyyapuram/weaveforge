@@ -19,9 +19,12 @@ Obsidian does not draw.
 
 ### Create a canvas
 
-Click **New page** in the Explorer header, or **New page here** in the menu of a
-folder or notes item. A canvas is a normal entry in the notes tree. You can
-rename, move, tag and delete it the same way as a note. A `.canvas` file already
+Click **New page** in the Explorer header, or **New page here** in the menu of
+the Notes row. Give it a name and press Enter; the canvas is saved as
+`<name>.canvas` in your notes folder. You can delete it the same way as a note.
+To rename it, rename its file in your workspace folder; the app picks the change
+up. A canvas sits at the top of the notes tree, not inside a folder or a note, so
+the Explorer does not offer Rename or drag for it. A `.canvas` file already
 in your notes, for example one imported from an Obsidian vault, opens and saves
 as described below.
 
@@ -34,7 +37,9 @@ A page imported from OneNote is also a canvas. See
 
 ### Modes
 
-The toolbar has four modes. The pressed one is the one in use.
+The canvas toolbar sits in the top row of the Editor, where a note's ink bar
+goes, while the page's tab has focus. The toolbar has four modes. The pressed
+one is the one in use.
 
 - **Select** moves, selects and resizes things. Drag the empty background to pan.
 - **Type** puts a text box where you click, open for typing.
@@ -43,14 +48,16 @@ The toolbar has four modes. The pressed one is the one in use.
 
 ### Add things
 
-- **Text** puts a text box in the middle of the view. In Select mode, double-click
+The **More** menu (⋯) at the end of the toolbar adds things.
+
+- **Text card** puts a text box in the middle of the view. In Select mode, double-click
   empty space to make one there.
 - Double-click a text box to write Markdown in it. Press Escape to finish.
 - **Group** adds a labelled frame. Type its label in place.
-- **Add file** adds a card for a note, paper or attachment by its path. Pick a
+- **Note or file…** adds a card for a note, paper or attachment by its path. Pick a
   path from the list or type one. Double-click the card to open that file. If it
   is not in this workspace, the card says so.
-- **Add link** adds a card for a web address. Only `http://` and `https://`
+- **Link…** adds a card for a web address. Only `http://` and `https://`
   addresses are allowed, and the address opens in your browser.
 - **Pictures** are added by pasting an image or dragging one onto the page. A
   picture is shown at its natural size, up to 640 px wide.
@@ -108,22 +115,24 @@ an editor or in Obsidian.
 
 ### Excalidraw drawings
 
-- **Import Excalidraw** adds a drawing to the page you have open. Pick an
+Both are under Excalidraw in the **More** menu (⋯).
+
+- **Import…** adds a drawing to the page you have open. Pick an
   `.excalidraw` file or an Obsidian `.excalidraw.md` file. Hand drawing, lines
   and shapes become pen strokes, text becomes text boxes, and pictures are
   stored with the page. What was already on the page stays. Undo removes the
   whole drawing in one step.
-- **Export Excalidraw** downloads the page as `page.excalidraw`, which opens
+- **Export** downloads the page as `page.excalidraw`, which opens
   on excalidraw.com or in Obsidian's Excalidraw plugin. Strokes, text boxes,
   pictures and arrows go across; other cards go as text.
 - What a drawing or a page has that the other side cannot show is named in
-  the status at the right of the toolbar, for example an element type the
+  the status above the page, for example an element type the
   canvas does not draw or a picture that could not be read.
 
 ### Save
 
 Changes save a moment after you stop editing. You do not need a save button.
-If the status at the right of the toolbar shows a count of issues, the file has
+If the status above the page shows a count of issues, the file has
 something the JSON Canvas format does not allow, such as an edge that points at a
 node that does not exist. Hover the count to see each issue. If a save fails, the
 error shows in the same place.
@@ -150,12 +159,11 @@ again.
 
 ### In your workspace folder
 
-With a [workspace folder](workspace-folder.md) connected, each canvas is written
-as a `.canvas` file in `notes/`, named after its title, with no frontmatter. You
-can edit it in Obsidian and the change comes back in. A canvas you rename in the
-folder is matched to its canvas by its content, and its file is never deleted
-on the way in. If both sides changed it, see
-[a note or canvas edited in two places](sync.md#a-note-or-canvas-edited-in-two-places).
+Each canvas is a `.canvas` file in `notes/`, named after its title, with no
+frontmatter. The file is the canvas: its name is the title and its text is the
+page. You can edit it in Obsidian and the change comes in live. Renaming the
+file renames the canvas. If both sides changed it, see
+[When two places save at once](notes.md#when-two-places-save-at-once).
 
 ## Obsidian compatibility
 

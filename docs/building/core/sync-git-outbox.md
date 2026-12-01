@@ -1,5 +1,7 @@
 # Sync: git, outbox and wire helpers
 
+> **Historical:** describes the database sync engine retired in 0.9.8 (the web `offline-sync` feature was removed in `4a7e678b3`). Workspace files are the source of truth now; see `docs/building/core/README.md`.
+
 These modules hold the pure parts of git sync, the Mattermost messages, the outbox and the PostgREST wire. They live in `crates/wf-core/src/sync/`; wasm exports in `crates/wf-wasm/src/`; TS keeps the I/O (git spawn, SQL, HTTP).
 
 | Module | Rust fn | wasm export | TS caller |
@@ -11,9 +13,6 @@ These modules hold the pure parts of git sync, the Mattermost messages, the outb
 | `mattermost_messages` | `milestone_message`, `citation_alert_message`, `log_entry_message` | `milestoneMessage`, `citationAlertMessage`, `logEntryMessage` | `apps/web/src/integrations/manifests/mattermost.ts` |
 | `mattermost_options` | `mattermost_events`, `mattermost_options`, `mattermost_channel_for` | `mattermostEvents`, `mattermostOptions`, `mattermostChannelFor` | `apps/web/src/features/sync/ui/sync-settings.tsx`, `apps/web/src/integrations/manifests/mattermost.ts` |
 | `outbox_rows` | `outbox_entry`, `outbox_entries` | `outboxEntries` | `apps/web/src/features/offline-sync/domain/parts-2.ts` |
-| `outbox_sides` | `edit_sides`, `deleted_remote_sides`, `deleted_local_base` | `editSides`, `deletedRemoteSides`, `deletedLocalBase` | `apps/web/src/features/offline-sync/domain/parts-1.ts` |
-| `postgrest_wire` | `writable`, `error_info` | — | — |
-| `sql_ident` | `quote_ident` | `quoteIdent` | `apps/web/src/features/offline-sync/domain/parts-1.ts`, `apps/web/src/features/offline-sync/domain/parts-2.ts` |
 
 Rules:
 
@@ -26,8 +25,3 @@ Rules:
 - `mattermost_options`: the event keys are `milestoneAdded`, `milestoneStatus`, `citationAlerts`, `dailyLogs` and `weeklyLogs`. Events are off unless the value is literal `true`.
 - `mattermost_options`: `sameChannel` defaults to true unless literal `false`. With `sameChannel` false, each event uses its own channel, falling back to the branch channel when blank.
 - `outbox_rows`: `JsNumber` reads text the way JS `Number()` does: blank gives 0, `inf` or `nan` gives NaN. `outbox_entries` keeps row order.
-- `outbox_sides`: `edit_sides` takes the base from the first non-delete op and the local side from the last. `None` when only deletes are owed.
-- `outbox_sides`: `deleted_remote_sides` uses the stored row when given, else the last owed payload. `deleted_local_base` reads the first op of any kind, deletes included.
-- `postgrest_wire`: `GENERATED` is `vault_pages: body_preview` and `paper_tags: id`. `writable` strips those columns for their own table only.
-- `postgrest_wire`: `error_info` reads JSON `code` and `message`. Without a JSON `message` it keeps the raw body, truncated to 200 UTF-16 units.
-- `sql_ident`: `quote_ident` wraps the name in double quotes and doubles any embedded quote.

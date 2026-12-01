@@ -13,10 +13,28 @@ import { ScreenActiveContext } from "@/lib/hooks/use-screen-active";
  * static import would put the whole editor shell — panes, palette, the
  * collaborative editor stack — into every page's bundle.
  */
+const loadWorkspaceScreen = () => import("./workspace-screen");
 const WorkspaceScreen = dynamic(
-  () => import("./workspace-screen").then((m) => m.WorkspaceScreen),
+  () => loadWorkspaceScreen().then((m) => m.WorkspaceScreen),
   { ssr: false, loading: () => <ScreenLoader status="Loading workspace…" /> },
 );
+
+/**
+ * Fetch and compile the workspace's code once the app is idle, when there is
+ * room for it. Done on the first click instead, that alone took about 300 ms.
+ */
+function usePrefetchWhenWide(room: "unknown" | "wide" | "narrow", opened: boolean) {
+  useEffect(() => {
+    if (room !== "wide" || opened) return;
+    const load = () => void loadWorkspaceScreen().catch(() => {});
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(load, { timeout: 3000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(load, 1000);
+    return () => window.clearTimeout(id);
+  }, [room, opened]);
+}
 
 /** The split pane's minimum: the width the app switches to its desktop layout at. */
 const WIDE = `(min-width: ${DESKTOP_BREAKPOINT_PX}px)`;
@@ -62,6 +80,7 @@ export function WorkspaceHost({ shown }: { shown: boolean }) {
   const room = useRoom();
   const [opened, setOpened] = useState(false);
   if (shown && room === "wide" && !opened) setOpened(true);
+  usePrefetchWhenWide(room, opened);
 
   if (room === "narrow") {
     if (!shown) return null;

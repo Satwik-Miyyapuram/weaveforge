@@ -1,5 +1,7 @@
 # db_claims
 
+> **Historical:** describes the database sync engine retired in 0.9.8 (the web `offline-sync` feature was removed in `4a7e678b3`). Workspace files are the source of truth now; see `docs/building/core/README.md`.
+
 Rust home: `crates/wf-core/src/db_claims.rs`.
 
 ## What it owns
@@ -8,7 +10,6 @@ Rust home: `crates/wf-core/src/db_claims.rs`.
 
 ## Where it is called
 
-- Shell: `apps/shell/src/local_pg/db.rs` re-exports it; `claims_for` maps "no user given" to the local-only user.
 - wasm export `sessionClaims` in `crates/wf-wasm/src/db_claims.rs`, re-exported as is (no TS wrapper) from `packages/wf-wasm/src/index.ts`.
 - `apps/web/src/backend/test/pg-test-db.ts` through `readyCore()`.
 

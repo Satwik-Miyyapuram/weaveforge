@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { decodeStroke, encodeStroke, type InkPoint, type InkStroke } from "../application/freeform-ink";
 import { inkFreedrawPath } from "../../ink/render/excalidraw-freedraw";
-import { canvasStrokePath, pathFor, settledCanvasPath, strokeClass } from "../ui/canvas-ink";
+import { canvasStrokePath, settledCanvasPath, strokeClass } from "../ui/canvas-ink";
 
 const pen: InkStroke = { id: "s1", x: 0, y: 0, w: 2, c: "#000000", t: "pen", p: [0, 0] };
 
@@ -74,9 +74,10 @@ test("the path function leaves the stored points untouched", () => {
   assert.equal(JSON.stringify(pts), before);
 });
 
-test("a single point is a dot", () => {
+test("a single point is a filled dot as wide as the pen, since the outline is filled and never stroked", () => {
   const one = [{ x: 5, y: 6, pressure: 0.5 }];
-  assert.equal(canvasStrokePath(one, 2, "pen"), pathFor(one));
+  assert.equal(canvasStrokePath(one, 2, "pen"), "M4 6a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z");
+  assert.equal(canvasStrokePath([], 2, "pen"), "");
 });
 
 test("a highlighter and a pen share one outline; only the CSS opacity differs", () => {

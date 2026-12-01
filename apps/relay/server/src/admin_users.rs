@@ -19,7 +19,7 @@ use crate::auth::bearer_token;
 use crate::gotrue::{self, Member};
 use crate::postgrest::UserDb;
 use crate::routes::AppState;
-use crate::safe_error::format_error_for_response;
+use crate::safe_error::{database_code, format_error_for_response, log_line};
 use crate::sdk::{error_response, json_response};
 
 /// `POST /api/admin/create-user`: create the account, its `profiles` row, and answer with the member.
@@ -57,7 +57,8 @@ pub async fn create_user(
     }
 }
 
-/// The body as a validated new member; a non-object body reads as `{}`.
+/// The body as a validated new member; a non-object body reads as `{}`. Any `password`
+/// field is ignored: the account is invited, not given a password.
 fn parse_input(body: &[u8]) -> Result<NewMember, Response> {
     let parsed = serde_json::from_slice::<Value>(body)
         .map_err(|err| error_response(400, &format!("Invalid JSON body: {err}")))?;
@@ -66,13 +67,11 @@ fn parse_input(body: &[u8]) -> Result<NewMember, Response> {
         _ => Map::new(),
     };
     let email = required_text(&object, "email")?;
-    let password = required_text(&object, "password")?;
     let full_name = optional_text(&object, "fullName")?;
     let supervisor_id = optional_text(&object, "supervisorId")?;
     let role = role_text(&object);
     validate_new_member(
         &email,
-        &password,
         full_name.as_deref(),
         &role,
         supervisor_id.as_deref(),
@@ -115,13 +114,7 @@ async fn provision(
     supervisor_id: &str,
     input: &NewMember,
 ) -> Result<Value, String> {
-    let id = gotrue::admin_create_user(
-        state,
-        &input.email,
-        &input.password,
-        input.full_name.as_deref(),
-    )
-    .await?;
+    let id = gotrue::admin_create_user(state, &input.email, input.full_name.as_deref()).await?;
     let db = UserDb::new(
         &state.client,
         &state.config.data_url,
@@ -137,7 +130,12 @@ async fn provision(
     });
     if let Err(err) = db.upsert("profiles", &row, &[]).await {
         let _ = gotrue::admin_delete_user(state, &id).await;
-        return Err(err.message);
+        let line = log_line(&err, "admin-create-user profile write");
+        // A unique violation on the profile means the email is taken: provision_failure answers 409.
+        if database_code(err.code.as_deref()).as_deref() == Some("23505") {
+            return Err(format!("{line}: already exists"));
+        }
+        return Err(line);
     }
     let member = Member {
         id,

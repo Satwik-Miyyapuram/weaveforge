@@ -465,18 +465,31 @@ impl AssetScope {
     }
 }
 
-/// `papers/pdf/<paperId>.pdf` inside a project.
+/// The file beside an id-less paper, whose id is its `.paper.md` path: `x.paper.md` -> `x.<ext>`.
+fn beside_paper(paper_id: &str, ext: &str) -> Option<String> {
+    paper_id
+        .strip_suffix(".paper.md")
+        .map(|stem| format!("{stem}.{ext}"))
+}
+
+/// `papers/pdf/<paperId>.pdf` inside a project, or `x.pdf` beside an id-less paper's `x.paper.md`.
 #[must_use]
 pub fn paper_pdf_path(paper_id: &str, project_root: &str) -> String {
+    if let Some(path) = beside_paper(paper_id, "pdf") {
+        return path;
+    }
     format!(
         "{}/pdf/{paper_id}.pdf",
         entity_dir(WorkspaceEntityType::Paper, project_root)
     )
 }
 
-/// `papers/html/<paperId>.html` inside a project.
+/// `papers/html/<paperId>.html` inside a project, or `x.html` beside an id-less paper.
 #[must_use]
 pub fn paper_html_path(paper_id: &str, project_root: &str) -> String {
+    if let Some(path) = beside_paper(paper_id, "html") {
+        return path;
+    }
     format!(
         "{}/html/{paper_id}.html",
         entity_dir(WorkspaceEntityType::Paper, project_root)
@@ -567,29 +580,6 @@ fn strip_id_suffix(name: &str) -> &str {
     }
 }
 
-/// The folder a deleted project lives in: `exact` when it is listed, else the one listed folder
-/// ending in `tail` (the `--id` suffix). Two suffix matches are not surely this project's, so none;
-/// nor is any suffix match when another project's tail (`other_tails`) is the same.
-#[must_use]
-pub fn pick_project_folder(
-    dirs: &[String],
-    exact: &str,
-    tail: &str,
-    other_tails: &[String],
-) -> Option<String> {
-    if dirs.iter().any(|dir| dir.as_str() == exact) {
-        return Some(exact.to_owned());
-    }
-    if other_tails.iter().any(|other| other == tail) {
-        return None;
-    }
-    let mut renamed = dirs.iter().filter(|dir| dir.ends_with(tail));
-    match (renamed.next(), renamed.next()) {
-        (Some(only), None) => Some(only.clone()),
-        _ => None,
-    }
-}
-
 /// Whether a folder's child names show a project folder: an entity dir or the `.weaveforge` meta
 /// dir the mirror writes. A user folder that only shares the `--id6` name holds neither.
 #[must_use]
@@ -610,9 +600,6 @@ pub const DEVICE_SETTINGS_PATH: &str = ".weaveforge/local/device.json";
 
 /// Local bases database; never synced.
 pub const BASES_DB_PATH: &str = ".weaveforge/local/bases.sqlite";
-
-/// Local search and cache database; never synced.
-pub const CACHE_DB_PATH: &str = ".weaveforge/cache/cache.sqlite";
 
 /// Trash folder for removed files, one dated subfolder per day.
 pub const TRASH_DIR: &str = ".weaveforge/trash";

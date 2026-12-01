@@ -49,11 +49,11 @@ function findOr(nodes: readonly WorkspaceTreeNode[], key: string): WorkspaceTree
   }
 }
 
-test("rules: only Notes and its folders hold notes, folders and canvases; a note holds nothing; Report takes sections; Papers nothing", () => {
+test("rules: Notes holds notes, folders and canvases, its folders notes and folders; a note holds nothing; Report takes sections; Papers nothing", () => {
   const roots = tree();
   assert.deepEqual(core().creatableUnder(find(roots, core().rootKey("notes"))), ["note", "folder", "canvas"]);
-  assert.deepEqual(core().creatableUnder(find(roots, "vault_page:n1")), ["note", "folder", "canvas"]);
-  assert.deepEqual(core().creatableUnder(find(roots, "vault_page:n4")), ["note", "folder", "canvas"]);
+  assert.deepEqual(core().creatableUnder(find(roots, "vault_page:n1")), ["note", "folder"], "a canvas sits at the top");
+  assert.deepEqual(core().creatableUnder(find(roots, "vault_page:n4")), ["note", "folder"]);
   assert.deepEqual(core().creatableUnder(find(roots, "vault_page:n2")), [], "a note has no sub-notes");
   assert.deepEqual(core().creatableUnder(find(roots, "ink_page:n3")), [], "nor does an ink note");
   assert.deepEqual(core().creatableUnder(find(roots, core().rootKey("report"))), ["section"]);
@@ -72,6 +72,36 @@ test("rename: notes and sections, never roots or papers", () => {
   assert.equal(core().canRename(find(roots, "paper:p1")), false);
   assert.equal(core().canRename(find(roots, "notes")), false);
   assert.equal(core().rootOf(bare({ key: "x", kind: "vault_page", isMember: true })), null);
+});
+
+test("0.9.8: a canvas is renamed and placed only by its file, so the explorer offers neither", () => {
+  const roots = tree();
+  const canvas = bare({ key: "vault_page:c1", kind: "vault_page", id: "c1", canvas: true });
+  assert.equal(core().canRename(canvas), false);
+  assert.equal(core().canDrop(canvas, find(roots, "vault_page:n4")), false);
+  assert.equal(core().canDrop(canvas, find(roots, "notes")), false);
+  assert.deepEqual(
+    core().creationTarget("canvas", { kind: "vault_page", id: "n2", parentId: "n1" }, new Set(["n1"])),
+    { root: "notes", parentId: null },
+    "a new canvas lands at the top of Notes",
+  );
+});
+
+test("0.9.8: rename and create checks read the row, not its children (the explorer passes the row alone)", () => {
+  const all: WorkspaceTreeNode[] = [];
+  const walk = (nodes: readonly WorkspaceTreeNode[]) => {
+    for (const node of nodes) {
+      all.push(node);
+      walk(node.children);
+    }
+  };
+  walk(tree());
+  assert.ok(all.some((n) => n.children.length > 0), "the fixture has rows with children");
+  for (const node of all) {
+    const alone = { ...node, children: [] };
+    assert.equal(core().canRename(alone), core().canRename(node), node.key);
+    assert.deepEqual(core().creatableUnder(alone), core().creatableUnder(node), node.key);
+  }
 });
 
 test("creation target: the active note's folder, else the Notes root; a paper never", () => {

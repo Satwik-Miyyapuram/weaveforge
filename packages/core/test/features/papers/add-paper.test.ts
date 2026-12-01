@@ -59,3 +59,24 @@ test("a paper with no id is matched by title through the narrow lookup, not by l
   assert.equal(again.id, first.id);
   assert.equal((await repo.list()).length, 1);
 });
+
+test("add: the paper carries the id the repository stored, not the generated one (0.9.8)", async () => {
+  // A repository that keys an id-less paper by its file path, as the file repo does.
+  class PathKeyedRepo extends InMemoryPaperRepository {
+    override async save(entity: Parameters<InMemoryPaperRepository["save"]>[0]): Promise<string> {
+      const path = `papers/${entity.title}.paper.md`;
+      await super.save({ ...entity, id: path });
+      return path;
+    }
+  }
+  const repo = new PathKeyedRepo();
+  const uc = new AddPaperUseCase({
+    repository: repo,
+    clock: { nowIso: () => "2026-07-23T09:00:00.000Z" },
+    ids: { newId: () => "generated-id" },
+  });
+  const added = await uc.add({ title: "Deep Nets" });
+  assert.equal(added.created, true);
+  assert.equal(added.paper.id, "papers/Deep Nets.paper.md");
+  assert.equal((await repo.getById(added.paper.id))?.title, "Deep Nets");
+});

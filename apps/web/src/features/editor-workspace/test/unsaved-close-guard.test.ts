@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 
 import { closeWouldLoseWork } from "../ui/workspace-screen-support";
 
-const screen = readFileSync(new URL("../ui/workspace-screen.tsx", import.meta.url), "utf8");
+// The guard lives in the save-state hook the workspace screen uses.
+const screen = readFileSync(new URL("../ui/use-save-state.ts", import.meta.url), "utf8");
 const idle = { pending: 0, dirty: false, inkPending: 0, inkFailed: false, bodyPending: false };
 
 test("nothing waiting: the window closes without a prompt", () => {

@@ -12,6 +12,8 @@ import {
   toCompletions,
 } from "@/components/markdown/markdown-editor-extensions";
 import { bindEditorHandle } from "@/components/markdown/markdown-editor-handle";
+import { markdownVisual } from "@/components/markdown/markdown-visual";
+import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import type { EditorHandleRef } from "@/components/editor-handle";
 import { createCodeMirrorThemeForSite, watchSiteTheme } from "@/lib/theme/codemirror-theme";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
@@ -102,7 +104,7 @@ export function CollabBodyHost({
   // profile keeps the default name (P2-146).
   useEffect(() => {
     let live = true;
-    getContainer().collab.requireUserId().then(
+    getContainer().collab.authorId().then(
       (id) => { if (live) setAuthorId(id); },
       () => { if (live) setAuthorFailed(true); },
     );
@@ -142,6 +144,12 @@ export function CollabBodyHost({
   // Lazy initialisers: a `useRef(new …)` argument is rebuilt on every render.
   const [editableCompartment] = useState(() => new Compartment());
   const [themeCompartment] = useState(() => new Compartment());
+  const [visualCompartment] = useState(() => new Compartment());
+  const [visual] = useMdVisualMode();
+  // The memo is built once, so the current choice is read through a ref.
+  const visualRef = useRef(visual);
+  visualRef.current = visual;
+  const viewRef = useRef<EditorView | null>(null);
   const pasteSettingsRef = usePasteSettingsRef();
   const imagePasteRef = useRef(markdownEditing?.imagePaste);
   imagePasteRef.current = markdownEditing?.imagePaste;
@@ -160,6 +168,8 @@ export function CollabBodyHost({
             citationFormatRef,
             editableCompartment,
             themeCompartment,
+            visualCompartment,
+            visual: visualRef.current,
             pasteSettingsRef,
             tagsRef,
             createNoteRef,
@@ -188,8 +198,15 @@ export function CollabBodyHost({
     return [docChange, ...(markdownExtensions ?? []), ...(extraExtensions ?? [])];
   }, [docChange, markdownExtensions, extraExtensions]);
 
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: visualCompartment.reconfigure(visual ? markdownVisual() : []),
+    });
+  }, [visual, visualCompartment]);
+
   const handleViewCreated = useCallback(
     (view: EditorView) => {
+      viewRef.current = view;
       const stopCallerWatch = onViewCreated?.(view);
       if (!markdownExtensions) return stopCallerWatch;
       const stopThemeWatch = watchSiteTheme(() => {
@@ -199,6 +216,7 @@ export function CollabBodyHost({
       });
       const releaseHandle = bindEditorHandle(handleRef, view, () => imagePasteRef.current);
       return () => {
+        viewRef.current = null;
         releaseHandle();
         stopThemeWatch();
         stopCallerWatch?.();

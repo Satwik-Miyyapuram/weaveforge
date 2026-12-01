@@ -95,7 +95,7 @@ test("a pane header no longer carries its own mode switch or layout buttons", ()
 });
 
 test("the preview's breadcrumbs are its source's path, not Untitled", () => {
-  const screen = readFileSync(fileURLToPath(new URL("../ui/workspace-screen.tsx", import.meta.url)), "utf8");
+  const screen = readFileSync(fileURLToPath(new URL("../ui/use-pane-chrome.ts", import.meta.url)), "utf8");
   assert.match(screen, /const shown = readyCore\(\)\.isPreviewTab\(tab\) \? previewOf : tab;/);
 });
 

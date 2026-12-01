@@ -1,4 +1,16 @@
+import type { Share } from "@weaveforge/core";
 import type { FileRepositories } from "@/backend/providers/files/wire-file-backend";
+import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
+
+/** 0.9.8: a wired backend with its personal repositories from files. The integrations store exists only here; the server wiring has none. */import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+
+export type PersonalBackend = WiredPostgrestBackend &
+  Pick<FileRepositories, "integrationsStore"> & {
+    /** Present when the build names a relay: where each note keeps its share key. */
+    noteShareKeys?: NoteShareKeys;
+    /** Present when the build names a relay: the notes others shared with me over it (not org rows). */
+    receivedRelayNotes?: () => Promise<Share[] | null>;
+  };
 
 /**
  * Every personal-data key of the file backend. The record is typed over
@@ -69,7 +81,6 @@ export const SERVER_BACKEND_KEYS: ReadonlySet<string> = new Set([
   "db", // database client; guarded by readOnlyDb in read-only mode
   "session", // current-user identity provider, not stored data
   "auth", // sign-in service (Supabase), not stored data
-  "adminProvisioner", // org admin provisioning on the server
   "projectContext", // active project id, not stored data
   "releaseNoticesRepository", // release notices are published by the server, not user data
   "manageSettings", // settings use case; the desktop overlay rebuilds it over the file settings repo

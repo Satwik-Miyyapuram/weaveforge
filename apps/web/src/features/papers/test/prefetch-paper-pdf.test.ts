@@ -20,8 +20,10 @@ function repository() {
   const saved: Paper[] = [];
   return {
     saved,
+    // Like the file repository: an id-less paper is keyed by the path it was written to.
     save: async (paper: Paper) => {
       saved.push(paper);
+      return `papers/${paper.title}.paper.md`;
     },
     findByArxivId: async () => null,
     findByDoi: async () => null,
@@ -49,9 +51,10 @@ test("a manually added paper asks for its PDF, after the paper exists", async ()
 
   const paper = await add.addManual({ title: "Attention" } satisfies NewPaperInput);
 
-  assert.equal(paper.id, "paper-1");
+  // The prefetch is handed the id the repository stored, not the generated one.
+  assert.equal(paper.id, "papers/Attention.paper.md");
   assert.equal(repo.saved.length, 1);
-  assert.deepEqual(asked, ["paper-1"]);
+  assert.deepEqual(asked, ["papers/Attention.paper.md"]);
 });
 
 test("a prefetch that throws does not take the added paper down with it", async () => {
@@ -60,5 +63,5 @@ test("a prefetch that throws does not take the added paper down with it", async 
   });
 
   const paper = await add.addManual({ title: "Attention" });
-  assert.equal(paper.id, "paper-1");
+  assert.equal(paper.id, "papers/Attention.paper.md");
 });

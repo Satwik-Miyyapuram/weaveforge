@@ -360,15 +360,26 @@ export interface IWorkspaceFs {
 
 /**
  * Every file under `dir`, depth-first in `list` order: the `walk` an adapter
- * gets for free from its own one-level `list`.
+ * gets for free from its own one-level `list`. Sibling directories are listed
+ * together, so a desktop walk costs one shell round trip per level, not per folder.
  */
 export async function* walkByList(
   fs: Pick<IWorkspaceFs, "list">,
   dir: string,
+  listed: Promise<readonly WorkspaceStat[]> = fs.list(dir),
 ): AsyncIterable<WorkspaceStat> {
-  for (const entry of await fs.list(dir)) {
+  const entries = await listed;
+  const subLists = new Map<string, Promise<readonly WorkspaceStat[]>>();
+  for (const entry of entries) {
+    if (entry.kind !== "dir") continue;
+    const list = fs.list(entry.path);
+    // A walk stopped early never awaits these; its failure is reported where it is awaited.
+    list.catch(() => {});
+    subLists.set(entry.path, list);
+  }
+  for (const entry of entries) {
     if (entry.kind === "file") yield entry;
-    else yield* walkByList(fs, entry.path);
+    else yield* walkByList(fs, entry.path, subLists.get(entry.path));
   }
 }
 

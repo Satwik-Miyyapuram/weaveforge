@@ -53,3 +53,8 @@ export function materializePaperBlobImages(
 ): Promise<MaterializedBody> {
   return materializeBlobImages(body, paperId, upload, PAPER_IMAGE_PREFIX, (text: string) => readyCore().normalizeMarkdownImageSyntax(text));
 }
+
+/** The link to a paper. Its id is a workspace path since 0.9.8, so `/`, `#`, `?` and spaces are encoded. */
+export function paperHref(id: string): string {
+  return `/papers?paper=${encodeURIComponent(id)}`;
+}

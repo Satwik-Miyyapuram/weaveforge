@@ -74,6 +74,13 @@
 .pdf-reader-scroll {
   /* The create popover is placed in its content. */
   position: relative;
+  /* Paint containment. Safe here: the scroller already clips, and nothing
+     inside it is position: fixed (the reference popover, focus mode and the
+     measure shell all sit outside it). Lets the compositor stop treating the
+     paper as overlapping the chrome. Dev, reader with 11 pages: 17 -> 13
+     layers, tiles 61 -> 54.5 MB, GPU 92 -> 78 MB. Not on .paper-pdf-pane:
+     there it would trap the fixed reference popover and focus mode. */
+  contain: paint;
   /* dvh, not vh: on mobile the browser's collapsing address bar makes vh taller
      than the visible area, pushing the last of the page under the chrome. */
   overflow: auto; max-height: calc(100dvh - 260px); display: flex; flex-direction: column;
@@ -235,6 +242,14 @@
   /* Stacked under the page, the list waits behind its toolbar toggle. */
   .pdf-reader-side:not(.is-list-open) .pdf-reader-sidebar { display: none; }
 }
+/* The same stack when the reader itself is narrow in a wide window (a split
+   pane): the 240px side column left the page 0-24px wide. The list takes a
+   quarter of the pane's height and scrolls inside it; the collapse button stays,
+   so it still folds to the 34px rail. */
+@container (max-width: 600px) {
+  .pdf-reader-body--outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 1fr); }
+  .pdf-reader-body--outline > * { min-height: 0; }
+}
 @media (min-width: 861px) {
   .pdf-reader-narrow-only, .pdf-reader-chrome .pdf-reader-more.pdf-reader-narrow-only,
   .pdf-reader-chrome .pdf-reader-group .pdf-reader-narrow-only { display: none; }
@@ -261,7 +276,9 @@
   contain: strict;
   position: absolute; inset: 0; overflow: clip; line-height: 1;
   text-align: initial;
-  opacity: 0.25; mix-blend-mode: multiply; pointer-events: auto;
+  /* No blend mode: over the scroller it is a layer per page. On the white
+     paper 25% plain reads the same as 25% multiply. */
+  opacity: 0.25; pointer-events: auto;
   text-size-adjust: none; -webkit-text-size-adjust: none;
   forced-color-adjust: none;
   transform-origin: 0 0;
@@ -296,7 +313,7 @@
 .pdf-reader-textlayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 /* Dragging across text is the highlight's live preview, so paint the selection
    in the colour the highlight will be rather than the browser's default. The
-   layer already multiplies over the page, so the swatch colour reads true.
+   layer is 25% opaque over white paper, so the swatch colour reads true.
    text-shadow and text-stroke must be none so Chromium does not synthesize
    white ClearType/subpixel shadows behind transparent glyphs.
    !important because theme rules (brutal.css `:root:is(...) ::selection`) are

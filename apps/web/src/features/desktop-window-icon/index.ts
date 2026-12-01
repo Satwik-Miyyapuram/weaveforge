@@ -64,6 +64,16 @@ function logIconFailure(error: unknown): void {
   });
 }
 
+/** Exported for tests. Leaving the page aborts the emblem fetch; that is no icon failure. */
+export function logUnlessStopped(
+  stopped: () => boolean,
+  log: (error: unknown) => void = logIconFailure,
+): (error: unknown) => void {
+  return (error) => {
+    if (!stopped()) log(error);
+  };
+}
+
 /** Mounts once in the layout: sets the icon on load and again on every theme change. */
 export function useDesktopWindowIcon(): void {
   useEffect(() => {
@@ -72,6 +82,11 @@ export function useDesktopWindowIcon(): void {
     const setIcon = bridge.setWindowIcon.bind(bridge);
     let mode: OsMode | null = null;
     let stopped = false;
+    const logFailure = logUnlessStopped(() => stopped);
+    // A reload or close runs no effect cleanup, so the page leaving stops the sync too.
+    const stop = () => {
+      stopped = true;
+    };
 
     const apply = async (): Promise<void> => {
       if (!mode) return;
@@ -84,7 +99,7 @@ export function useDesktopWindowIcon(): void {
       if (!stopped) setIcon(png);
     };
     const applyLogged = () => {
-      apply().catch(logIconFailure);
+      apply().catch(logFailure);
     };
 
     bridge
@@ -93,11 +108,13 @@ export function useDesktopWindowIcon(): void {
         mode = light ? "light" : "dark";
         applyLogged();
       })
-      .catch(logIconFailure);
+      .catch(logFailure);
     window.addEventListener(THEME_CHANGE_EVENT, applyLogged);
+    window.addEventListener("pagehide", stop);
     return () => {
-      stopped = true;
+      stop();
       window.removeEventListener(THEME_CHANGE_EVENT, applyLogged);
+      window.removeEventListener("pagehide", stop);
     };
   }, []);
 }

@@ -1,58 +1,23 @@
-import { NoOpWorkspaceGit, type IWorkspaceFs, type IWorkspaceGit, type WorkspaceCommit } from "@weaveforge/core";
+import { NoOpWorkspaceGit, safeWorkspacePath, type IWorkspaceFs, type IWorkspaceGit, type WorkspaceCommit } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
+import { isOwnWrite } from "@/backend/providers/files/own-writes";
 import { downloadLibraryPdfsOnce } from "@/features/reader/application/parts-1";
+import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 import { desktop, type DesktopVaultRoot } from "@/lib/desktop/desktop-bridge";
 import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
-import { getDataClient, notifyEach, onWorkspaceChange } from "@/lib/parts";
+import { notifyEach, onWorkspaceChange } from "@/lib/parts";
 import { loadCore, readyCore } from "@/lib/rust-core";
 import {
   BrowserWorkspaceFs,
   DesktopWorkspaceFs,
   IsomorphicWorkspaceGit,
 } from "../infrastructure/parts";
+import { forgetVaultPaths } from "../infrastructure/vault-read-cache";
 import { folderLock } from "./folder-lock";
-import { LOST_DB_SYNC_MESSAGE, folderWriteBlockedByLostDb } from "./folder-lost-db-guard";
-import { markFolderRestored } from "./workspace-folder-restore";
-export { folderRestored, markFolderRestored } from "./workspace-folder-restore";
-// Type-only: the import, restore and table modules load on first use, so they stay
-// out of the first-load bundle of every route that reaches the app container.
-import type { FolderImportDiff, FolderImportPicks, FolderImportResult, ImportSeams } from "./workspace-folder-tables";
-import type { RestoreConflict } from "./sync-tables";
-import {
-  applyFolderImport,
-  clearPendingAssets,
-  type ConflictPicks,
-  type ConflictResolution,
-  type FileHistorySource,
-  gitFileHistory,
-  keepWorkspaceCopy,
-  mergeBothChanged,
-  settleConflict,
-  shellFileHistory,
-} from "./parts-1";
-import {
-  applyOutsideEdits,
-  type Coalescer,
-  createCoalescer,
-  type FolderDiff,
-  followProjectRename,
-  type HeldReason,
-  type HeldReasons,
-  isNoteOpen,
-  jsonEditSince,
-  onNoteClosed,
-  readMirrorBase,
-  renamedFromPaths,
-  renamedPaths,
-  splitOutsideEdits,
-  writeMirrorManifest,
-} from "./parts-3";
-import { activeProject, activeProjectOrNull, isNoActiveProject, watchForLoss } from "./parts";
-import { mirrorWorkspace, type WebMirrorResult } from "./parts-2";
-import { recordSessionSeen, sessionGeneration, sessionSeen } from "./folder-session-seen";
-import type { FolderPreview } from "./workspace-folder-preview";
-import type { SyncOutcome } from "./workspace-folder-sync-report";
+import { type FileHistorySource, gitFileHistory, shellFileHistory } from "./parts-1";
+import { type Coalescer, createCoalescer } from "./parts-3";
+import { isNoActiveProject, watchForLoss } from "./parts";
 
 /**
  * The workspace folder as the app uses it.
@@ -67,12 +32,42 @@ let activeFs: IWorkspaceFs | null = null;
 let activeGit: IWorkspaceGit = new NoOpWorkspaceGit();
 
 /**
- * The open folder's filesystem, for a feature that keeps files beside the
- * mirror rather than in it — the ink sidecar is the one so far. `null` while
+ * The open folder's filesystem, for a feature that reads or writes the folder's
+ * files directly — notes, ink, the trash. `null` while
  * no folder is open, and the caller is expected to have somewhere else to go.
  */
 export function activeWorkspaceFs(): IWorkspaceFs | null {
   return activeFs;
+}
+
+/**
+ * Settles once the launch-time folder restore has had its answer.
+ *
+ * Something that reads through `activeWorkspaceFs` in the first moments of a
+ * session — an ink note opened straight from a link — would otherwise see no
+ * folder, read the bucket instead, and show the note empty. A browser has no
+ * remembered folder, so there is nothing to wait for; on the desktop the wait
+ * is capped, so a restore that never reports cannot hold the reader forever.
+ */
+const FOLDER_RESTORE_WAIT_MS = 10_000;
+let settleRestore!: () => void;
+const restoreSettled = new Promise<void>((resolve) => {
+  settleRestore = resolve;
+});
+let restoreWait: Promise<void> | null = null;
+
+export function folderRestored(): Promise<void> {
+  if (!desktop()) return Promise.resolve();
+  restoreWait ??= Promise.race([
+    restoreSettled,
+    new Promise<void>((resolve) => setTimeout(resolve, FOLDER_RESTORE_WAIT_MS)),
+  ]);
+  return restoreWait;
+}
+
+/** Called by the launch-time restore when it has connected, or given up. */
+export function markFolderRestored(): void {
+  settleRestore();
 }
 
 
@@ -134,9 +129,7 @@ function adoptBrowserFolder(fs: BrowserWorkspaceFs, git: boolean): void {
   activeFs = fs;
   activeGit = git ? new IsomorphicWorkspaceGit(fs) : new NoOpWorkspaceGit();
   watchForChanges();
-  // Connecting a folder starts the mirror rather than waiting for the next
-  // write: the workspace is usually not empty, and an empty folder after
-  // connecting reads as a failed connection. See `requestSync`'s own comment.
+  // Connecting a folder runs a sync straight away rather than waiting for the next write.
   requestSync();
   announceConnected();
 }
@@ -221,7 +214,7 @@ export async function missingDesktopFolder(): Promise<string | null> {
 }
 
 /**
- * Disconnect the folder: stop mirroring here, and on the desktop also stop the
+ * Disconnect the folder: stop syncing here, and on the desktop also stop the
  * shell watching and remembering it. The files on disk stay. Answers the
  * shell's warnings.
  */
@@ -245,158 +238,32 @@ export function closeFolder(): void {
   unwatch = null;
   unwatchFolder?.();
   unwatchFolder = null;
-  if (autoApplyTimer) clearTimeout(autoApplyTimer);
-  autoApplyTimer = null;
-  autoApplyFirstAt = null;
-  autoApplyPaths = new Set();
-  clearExternalChanges();
-  clearPendingAssets();
 }
 
-export { describeSync, type SyncOutcome } from "./workspace-folder-sync-report";
+/** What one folder sync did: the commit it made, if any, or why it could not. */
+export interface SyncOutcome {
+  commit: WorkspaceCommit | null;
+  commitError?: string;
+}
 
 /**
- * Write the workspace to the folder, then commit if versioning is on.
+ * Commit the folder if versioning is on.
  *
- * Unchanged files are skipped, so a sync with nothing to do writes nothing and
- * produces no commit — which is what keeps the history readable.
+ * The files are the workspace: the app writes them as it saves, so a sync only
+ * records them. A folder with nothing changed produces no commit.
  */
 export function syncToFolder(): Promise<SyncOutcome> {
-  // Under the folder lock, so a git pull or push is never moving the files this writes.
+  // Under the folder lock, so a git pull or push is never moving the files this commits.
   return folderLock.run(runSyncToFolder);
 }
 
-async function liveImportSeams(): Promise<ImportSeams> {
-  const [{ restTableStore, describeRestoreConflicts }, { connectedFolderTables, folderRestoreMarker }] =
-    await Promise.all([import("./workspace-folder-tables"), import("./workspace-folder-apply")]);
-  return {
-    store: restTableStore(getDataClient()),
-    folderTables: () => connectedFolderTables(activeFs),
-    preview: () => previewFolderImport(),
-    apply: (diff, picks) => applyFolderImport(diff, picks),
-    activeProjectId: async () => (await activeProject()).id,
-    restoreMarker: folderRestoreMarker(() => activeFs),
-    onRestoreConflicts: (conflicts) => warnRestoreConflicts(conflicts, describeRestoreConflicts(conflicts)),
-    onRestoreSkipped: warnRestoreSkipped,
-  };
-}
-
-/** A restore kept stored rows that differ from the folder. Name them, so the user can see what was not overwritten. */
-function warnRestoreConflicts(conflicts: RestoreConflict[], detail: string): void {
-  logToApp({
-    level: "warn",
-    source: "workspace-sync",
-    message: `Restore kept ${conflicts.length} stored row(s) that differ from the folder`,
-    detail,
-  });
-}
-
-/** A pending restore belongs to another project, so this Apply did not restore the tables. Say so. */
-function warnRestoreSkipped(message: string): void {
-  logToApp({ level: "warn", source: "workspace-sync", message, detail: "" });
-}
-
-/** Apply a reviewed folder import, through the live seams unless a caller passes its own. */
-export async function applyReviewedImport(
-  diff: FolderImportDiff,
-  picks: FolderImportPicks,
-  seams?: ImportSeams,
-): Promise<FolderImportResult> {
-  const { applyReviewedFolderImport } = await import("./workspace-folder-apply");
-  return applyReviewedFolderImport(diff, picks, seams ?? (await liveImportSeams()));
-}
-
-/** In files mode the folder is the data itself, so it is neither mirrored into nor imported from. */
-function inFilesMode(): boolean {
-  try {
-    return getContainer().workspace.filesMode;
-  } catch {
-    return false;
-  }
-}
-
-const NOTHING_MIRRORED: WebMirrorResult = {
-  written: [],
-  removed: [],
-  unchanged: 0,
-  mirrored: {},
-  heldBack: [],
-  bases: {},
-  served: {},
-};
-
 async function runSyncToFolder(): Promise<SyncOutcome> {
-  // Read before the first await: a DB replace at any point during this run makes it stale.
-  const startedAt = sessionGeneration();
   if (!activeFs) throw new Error("No folder is connected.");
-  if (inFilesMode()) return commitFolder(NOTHING_MIRRORED);
-  if (folderWriteBlockedByLostDb(await desktop()?.localDbState())) throw new Error(LOST_DB_SYNC_MESSAGE);
-  const fs = activeFs;
-  const container = getContainer();
-  const project = await activeProject();
-  await followProjectRename(fs, project);
-  const core = await loadCore();
-  const projectRoot = core.projectDir(project);
-  const snapshot = await container.workspace.snapshot();
-  // F97-P2-20: a folder switched mid-run must not get this run's writes.
-  const stillOurs = () => {
-    if (activeFs !== fs) throw new Error("The folder was switched during the sync; it stopped.");
-  };
-  stillOurs();
-  // This project's manifest, and only this project's: the paths last synced. Sync never removes.
-  const base = await readMirrorBase(fs, projectRoot);
-  const previousPaths = Object.keys(base);
-  // The synced tables, one file each. A failed read throws here, before anything is
-  // written, so a table file is never removed just because the server did not answer.
-  // Stable: two passes must agree, so a write during the read cannot mix two moments.
-  const [{ exportSyncTablesStable, syncTableFolderFiles }, { restTableReader }] =
-    await Promise.all([import("./sync-tables"), import("./workspace-folder-tables")]);
-  const tableFiles = syncTableFolderFiles(await exportSyncTablesStable(restTableReader(getDataClient())));
-  stillOurs();
-
-  const mirror = await mirrorWorkspace(core, snapshot, fs, {
-    project,
-    seen: sessionSeen(project.id), // rewrite an existing file only if changed this session
-    extraFiles: tableFiles,
-    // The digests, not only the paths: a file whose content has moved on since
-    // the app wrote it is the reader's, and the mirror must not write over it
-    // before the import has had the chance to offer it.
-    base,
-    fetchAsset: async (storagePath) => {
-      const blobs = await container.vault.fetchAssetBlobs([storagePath]);
-      const blob = blobs.get(storagePath);
-      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
-    },
-  });
-  recordSessionSeen(project.id, mirror.served, startedAt);
-  await writeMirrorManifest(
-    fs,
-    projectRoot,
-    readyCore().nextManifest(previousPaths, mirror),
-    mirror.mirrored,
-    mirror.bases,
-  );
-  stillOurs();
-
-  // Files left as the folder has them, because they changed since the app wrote
-  // them. They belong in the same list the folder watcher feeds — they are
-  // outside changes — so a sync that changed nothing does not read as a clean
-  // one while a reader's edit waits to be applied.
-  if (mirror.heldBack.length > 0) {
-    for (const path of mirror.heldBack) external.add(path);
-    announceExternal();
-  }
-  return commitFolder(mirror);
-}
-
-async function commitFolder(mirror: WebMirrorResult): Promise<SyncOutcome> {
   let commit: WorkspaceCommit | null = null;
   let commitError: string | undefined;
   const shell = folderSession()?.kind === "desktop" ? desktop() : null;
   if (shell) {
-    // The shell reads the setting itself and answers with a reason when it
-    // declined, so a folder history that is off -- or refused -- costs the
-    // commit and not the mirror run that had already succeeded.
+    // The shell reads the setting itself and answers with a reason when it declined.
     const result = await shell.commitVault().catch((error: unknown) => ({ commit: null, reason: String(error) }));
     commit = result.commit ?? null;
     // History switched off is a choice, not a failure worth a line. The text is
@@ -413,7 +280,7 @@ async function commitFolder(mirror: WebMirrorResult): Promise<SyncOutcome> {
   }
 
   if (commit) notifyEach(commitListeners, "vault-commit");
-  return { mirror, commit, commitError };
+  return { commit, commitError };
 }
 
 const commitListeners = new Set<() => void>();
@@ -429,7 +296,7 @@ export const SYNC_DEBOUNCE_MS = 1_500;
 /**
  * The pacing for `requestSync`, built once and reused for every folder.
  *
- * A mirror failure is logged rather than thrown to the caller: `requestSync`
+ * A sync failure is logged rather than thrown to the caller: `requestSync`
  * is called from save paths, and a folder that cannot be written must not take
  * the save down with it.
  */
@@ -444,7 +311,7 @@ const syncs: Coalescer = createCoalescer({
 
 /**
  * Log a folder sync that failed, for the app log. No open project is not a
- * failure: there is simply nothing to mirror yet, so it is not logged.
+ * failure: there is nothing to commit yet, so it is not logged.
  */
 export function reportSyncError(error: unknown): void {
   if (isNoActiveProject(error)) return;
@@ -456,9 +323,7 @@ export function reportSyncError(error: unknown): void {
  *
  * This is the continuous half: `watchForChanges` subscribes it to
  * `onWorkspaceChange`, which every write announces through the backend, so the
- * folder follows the workspace with no button pressed. The button in Settings is
- * then "write it now" rather than the only way anything reaches the disk. The
- * copy in the panel says that, and used to say the opposite.
+ * folder follows the workspace with no button pressed.
  */
 export function requestSync(): void {
   if (!activeFs) return;
@@ -483,174 +348,12 @@ function watchForChanges(): void {
   watchFolderForChanges();
 }
 
-/**
- * Somebody else's edits to the connected folder, by path.
- *
- * An edit made only in the folder is taken in a moment later with no click (`scheduleAutoApply`). What is
- * left here is what a person has to look at: a file the app also changed, a removal, a file the app has
- * no record of writing, or a note open in an editor.
- */
-let external = new Set<string>();
-/** Why each listed path waits for review. */
-let externalReasons: HeldReasons = {};
-const externalListeners = new Set<(paths: string[]) => void>();
 const takenInListeners = new Set<(count: number) => void>();
-/** Wait after the last outside edit before taking edits in, so a burst of saves is read once. */
-export const AUTO_APPLY_DEBOUNCE_MS = 800;
-/** Longest a waiting edit is put off by later ones, so a folder that never goes quiet is still read. */
-export const AUTO_APPLY_MAX_WAIT_MS = 2000;
-let autoApplyTimer: ReturnType<typeof setTimeout> | null = null;
-/** When the waiting auto-apply was first asked for; null when none waits. */
-let autoApplyFirstAt: number | null = null;
-let autoApplyRun: Promise<unknown> = Promise.resolve();
-/** The paths seen changing since the last auto-apply started; the next one previews only these. */
-let autoApplyPaths = new Set<string>();
 
-/** Whether an auto-apply is waiting for its debounce; tests use it to see a close cancel one. */
-export function autoApplyScheduled(): boolean {
-  return autoApplyTimer !== null;
-}
-
-/** The paths changed outside the app since the last time they were cleared. */
-export function externalChanges(): string[] {
-  return [...external].sort();
-}
-
-/** Forget them, once the reader has looked. */
-export function clearExternalChanges(): void {
-  external = new Set();
-  externalReasons = {};
-  announceExternal();
-}
-
-/**
- * After a preview, keep only what it found changed: the button's count then matches the diff.
- *
- * A preview of `only` some paths settles those; the rest of the list stays as it was.
- */
-export function settleExternalChanges(diff: FolderDiff, only?: ReadonlySet<string>): void {
-  const entries = [
-    ...diff.entries.map((entry) => ({ action: entry.action, path: entry.entity.path })),
-    ...(diff.json?.entries ?? []).map((entry) => ({ action: entry.action, path: entry.path })),
-  ];
-  const reasons = splitOutsideEdits(diff, isNoteOpen).reasons;
-  const settled = readyCore().settleExternal({
-    entries,
-    reasons,
-    only: only ? [...only] : null,
-    external: [...external],
-    externalReasons,
-  });
-  external = new Set(settled.external);
-  externalReasons = settled.externalReasons;
-  announceExternal();
-}
-
-export function onExternalChange(listener: (paths: string[]) => void): () => void {
-  externalListeners.add(listener);
-  return () => externalListeners.delete(listener);
-}
-
-/**
- * Settle one held outside edit from its row: "mine" writes the workspace's copy over the folder's file,
- * "theirs" takes the folder's copy in. The path is then looked at again, so the list drops it.
- */
-export async function settleHeldEdit(path: string, keep: "mine" | "theirs"): Promise<void> {
-  const fs = activeFs;
-  if (!fs) throw new Error("No folder is connected.");
-  const only = new Set([path]);
-  if (keep === "mine") await keepWorkspaceCopy(fs, path);
-  else await applyFolderImport(await previewFolderImport(only), { [path]: "folder" }, { fs });
-  if (activeFs === fs) settleExternalChanges(await previewFolderImport(only), only);
-}
-
-/** Why a listed outside edit waits for review; none for a path the last look did not see. */
-export function externalChangeReason(path: string): HeldReason | undefined {
-  return externalReasons[path];
-}
-
-/** Hear how many outside edits an auto-apply took in, each time it took some. */
+/** Hear how many files changed in the folder from outside the app, each time some did. */
 export function onOutsideEditsTakenIn(listener: (count: number) => void): () => void {
   takenInListeners.add(listener);
   return () => takenInListeners.delete(listener);
-}
-
-function announceExternal(): void {
-  // A listener's problem is its own; the folder still changed.
-  notifyEach(externalListeners, "external-changes", externalChanges());
-}
-
-/**
- * Take the folder's own edits in a moment after they stop, with no click.
- *
- * Only a file the folder alone changed goes in (`splitOutsideEdits`); the rest stays in the list for
- * review. Each run reads only the paths seen changing since the last one started, and a new edit
- * restarts the wait, so a stream of saves is read once it pauses. Runs one at a time; a run whose folder closed or changed meanwhile writes nothing, and a file
- * that moved again after the preview keeps its old base, so the next look sees that edit too.
- */
-function scheduleAutoApply(): void {
-  if (autoApplyTimer) clearTimeout(autoApplyTimer);
-  const timing = readyCore().autoApplyTiming({
-    now: Date.now(),
-    firstAt: autoApplyFirstAt,
-    debounceMs: AUTO_APPLY_DEBOUNCE_MS,
-    maxWaitMs: AUTO_APPLY_MAX_WAIT_MS,
-  });
-  autoApplyFirstAt = timing.firstAt;
-  autoApplyTimer = setTimeout(() => {
-    autoApplyTimer = null;
-    autoApplyFirstAt = null;
-    const fs = activeFs;
-    autoApplyRun = autoApplyRun.then(async () => {
-      // No check on `external` here: a settle from the run before may have cleared a path that changed
-      // while it ran, and this run's fresh preview is what finds it again.
-      if (!fs || activeFs !== fs) return;
-      const only = autoApplyPaths;
-      autoApplyPaths = new Set();
-      if (only.size === 0) return;
-      try {
-        const { applied } = await applyOutsideEdits({
-          preview: () => previewFolderImport(only),
-          isOpen: isNoteOpen,
-          apply: async (diff) => {
-            const result = await applyFolderImport(diff, {}, {
-        fs,
-        expected: seenDigests(diff),
-        stored: diff.stored,
-        renamed: renamedPaths(diff),
-        renamedFrom: renamedFromPaths(diff),
-      });
-            // A note written in the app since the preview was left alone; the next look sees both sides moved.
-            if (result.moved.length > 0) {
-              for (const path of result.moved) autoApplyPaths.add(path);
-              scheduleAutoApply();
-            }
-            return result;
-          },
-          settle: (held) => {
-            if (activeFs === fs) settleExternalChanges(held, only);
-          },
-        });
-        if (applied > 0 && activeFs === fs) notifyEach(takenInListeners, "outside-edits-taken-in", applied);
-      } catch (error) {
-        // The list keeps the paths, so the reader can still review them by hand.
-        logToApp({ level: "warn", source: "workspace-sync", message: "outside edits not taken in", detail: formatError(error) });
-      }
-    });
-  }, timing.delay);
-}
-
-// An edit held only because its note was open goes in once the note closes, not at the next folder event.
-onNoteClosed(() => {
-  const waiting = Object.keys(externalReasons).filter((path) => externalReasons[path] === "open in editor");
-  if (!activeFs || waiting.length === 0) return;
-  for (const path of waiting) autoApplyPaths.add(path);
-  scheduleAutoApply();
-});
-
-/** The digest the preview read for each file, so the apply can tell a file that moved since. */
-function seenDigests(diff: FolderDiff): Record<string, string> {
-  return Object.fromEntries(Object.entries(diff.seen ?? {}).map(([path, seen]) => [path, seen.digest]));
 }
 
 /**
@@ -674,56 +377,58 @@ function watchFolderForChanges(): void {
   };
 }
 
+/** The key DesktopWorkspaceFs records a write under; an unsafe path was never written by the app. */
+function recordedAs(path: string): string {
+  try {
+    return safeWorkspacePath(path);
+  } catch {
+    return path;
+  }
+}
+
 /**
  * What to do about the paths the shell says changed.
  *
- * The app's own machinery is never an edit to report — the database, its
- * backups, the search cache, the mirror's manifest. The three JSON data files
- * are the reader's, so they *are* reported, with one exception that matters: the
- * mirror rewrites them whenever the data changes, and a report that fired on
- * that would be the app reporting itself. The project's manifest holds the
- * digest of what it wrote, so a file still holding that is its own write.
+ * The app's own machinery is never an edit to report (`triageReportedPaths`), and
+ * neither is the app's own write echoing back: a file still holding what the app
+ * last wrote there is skipped. What is left changed outside the app. The files are
+ * the store, so there is nothing to import: it is announced, and committed.
  */
 function reportFolderChanges(paths: readonly string[]): void {
-  const before = external.size;
+  // Before anything reads them: a cached read would hide the edit being reported.
+  forgetVaultPaths(paths);
   let projectId: string | null = null;
   try {
     projectId = getContainer().projects.context.projectId ?? null;
   } catch {
     projectId = null;
   }
-  // Notes too: reconnecting rewrites every file, and a slow write outlives the shell's echo window.
   const { drafts, candidates } = readyCore().triageReportedPaths({ paths, projectId });
-
-  if (external.size !== before) announceExternal();
   if (drafts) for (const listener of [...draftListeners]) listener();
-  if (candidates.length === 0 || inFilesMode()) return;
+  if (candidates.length === 0) return;
 
   void (async () => {
-    // A mirror run writes its files before its manifest, and a pull puts this
-    // machine's manifests back after its checkout: checked mid-way, files read wrongly.
+    // A pull moves files under the lock; read them once it is done.
     await folderLock.idle();
     const fs = activeFs;
-    const project = await activeProjectOrNull().catch(() => null);
-    const base = fs && project ? await readMirrorBase(fs, (await loadCore()).projectDir(project)) : {};
-    const beforeRead = external.size;
-    let outside = false;
+    if (!fs) return;
+    let outside = 0;
+    let removed = false;
     for (const path of candidates) {
-      if (fs) {
-        const text = await fs.readText(path).catch(() => null);
-        if (text !== null && !jsonEditSince(base, path, text)) continue;
-        // Unreadable and never mirrored: a directory event, not a deleted note.
-        if (text === null && base[path] === undefined) continue;
-      }
-      // Folder closed meanwhile: these belong to a folder no longer shown.
-      if (activeFs !== fs) return;
-      external.add(path);
-      autoApplyPaths.add(path);
-      outside = true;
+      const text = await fs.readText(path).catch(() => null);
+      // Unreadable: a directory event or a removal, nothing to announce. The
+      // shell keeps quiet about the app's own removals, so this one came from outside.
+      if (text === null) removed = true;
+      if (text === null || isOwnWrite(recordedAs(path), text)) continue;
+      outside += 1;
     }
-    if (external.size !== beforeRead) announceExternal();
-    // A path already listed can change again; that edit needs taking in too.
-    if (outside) scheduleAutoApply();
+    // Folder closed meanwhile: these belong to a folder no longer shown.
+    if (activeFs !== fs) return;
+    // A screen cached before the change would repaint without it on its next open.
+    if (outside > 0 || removed) clearAllScreenCaches();
+    if (outside === 0) return;
+    notifyEach(takenInListeners, "outside-edits-taken-in", outside);
+    requestSync();
   })().catch((error: unknown) => {
     console.warn("Could not check folder changes:", error);
   });
@@ -757,8 +462,7 @@ export function folderFileHistory(): FileHistorySource | null {
 /**
  * Write a file back into the folder as it was at `oid`.
  *
- * Only the folder changes; the caller then shows the import preview so the
- * reader takes the old version into the workspace, or leaves it.
+ * The file is the workspace's copy, so the old version is back as soon as it is written.
  */
 export async function restoreFolderFile(oid: string, path: string): Promise<void> {
   const source = folderFileHistory();
@@ -768,25 +472,3 @@ export async function restoreFolderFile(oid: string, path: string): Promise<void
   await activeFs.writeFile(path, text);
 }
 
-/** Read the connected folder and diff it against the workspace. Preview only. */
-export async function previewFolderImport(only?: ReadonlySet<string>): Promise<FolderPreview> {
-  const fs = activeFs;
-  if (!fs) throw new Error("No folder is connected.");
-  const { previewConnectedFolder } = await import("./workspace-folder-preview");
-  return previewConnectedFolder(fs, only, inFilesMode());
-}
-
-/** Diff a workspace archive against the workspace. Preview only. */
-export const previewArchiveImport: typeof import("./workspace-folder-preview").previewArchiveImport = async (bytes) =>
-  (await import("./workspace-folder-preview")).previewArchiveImport(bytes);
-
-export type { ImportSeams } from "./workspace-folder-tables";
-
-export {
-  mergeBothChanged,
-  settleConflict,
-  type ConflictPicks,
-  type ConflictResolution,
-};
-
-export { applyFolderImport, writeMarkersFor } from "./parts-1";

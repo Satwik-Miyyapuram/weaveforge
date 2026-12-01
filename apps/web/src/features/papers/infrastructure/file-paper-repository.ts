@@ -8,8 +8,9 @@ import type {
 } from "@weaveforge/core";
 import { ConflictError, isSafeWorkspacePath } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
-import { ConflictCopies, retryGuarded } from "@/lib/guarded-save";
+import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
+import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 
 /** A paper file's `relations` (outgoing, `to` a `[[link]]` or id) and custom `fields`. */
 export interface PaperExtras {
@@ -33,11 +34,17 @@ export interface PaperFileFailure {
 /** Options for {@link FilePaperRepository}. */
 export interface FilePaperRepositoryOptions {
   /**
-   * Write `weaveforge-id` into new files (default true). When false a new file
-   * carries no id and the paper is known by its path; the id the caller passed to
-   * `save` is then not kept, so only use it once nothing keys data by paper id.
+   * Write `weaveforge-id` into new files (default false, 0.9.8). A new file then
+   * carries no id and the paper is known by its path; `save` returns that path, and
+   * the caller uses it as the paper's id. True stamps the caller's id (a share key only).
    */
   writeIds?: boolean;
+  /** Runs once, before the first read of this repository (the one-time id strip on open). */
+  onOpen?: () => Promise<void>;
+  /** Runs after a share stamp is written: the paper's rows move from the path key to the stamped id. */
+  rekeyKey?: (from: string, to: string) => Promise<void>;
+  /** Names the target a share would clash with (other bytes already there), or null. Runs before the stamp is written. */
+  checkShare?: (from: string, to: string) => Promise<string | null>;
 }
 
 /** How often a write re-reads and tries again when the file changed under it. */
@@ -64,20 +71,44 @@ const PAPER_SUFFIX = ".paper.md";
  */
 export class FilePaperRepository implements IPaperRepository {
   private readonly writeIds: boolean;
+  /** Each file's last parse, by path: a scan reads every file but parses only the ones whose text changed. */
+  private parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
   /** Per paper, the conflict copy a refused save last wrote. */
   private readonly copies: ConflictCopies;
 
   constructor(
     private readonly fs: IWorkspaceFs,
-    private readonly projectRoot: string,
+    private readonly projectRoot: RootLike,
     options: FilePaperRepositoryOptions = {},
   ) {
-    this.writeIds = options.writeIds ?? true;
+    this.writeIds = options.writeIds ?? false;
+    this.onOpen = options.onOpen;
+    this.rekeyKey = options.rekeyKey;
+    this.checkShare = options.checkShare;
     this.copies = new ConflictCopies(fs);
   }
 
+  private readonly rekeyKey: ((from: string, to: string) => Promise<void>) | undefined;
+  private readonly checkShare: ((from: string, to: string) => Promise<string | null>) | undefined;
+
+  private readonly onOpen: (() => Promise<void>) | undefined;
+  /** Each project folder's open, by folder: a folder switch runs its own pass. */
+  private readonly opened = new Map<string, Promise<void>>();
+
+  /** Runs `onOpen` once per project folder; every read and write waits for it. */
+  private open(): Promise<void> {
+    const folder = rootOf(this.projectRoot);
+    let pending = this.opened.get(folder);
+    if (!pending) {
+      pending = this.onOpen ? this.onOpen() : Promise.resolve();
+      this.opened.set(folder, pending);
+    }
+    return pending;
+  }
+
+  /** By id, or by the file's path: a stamped paper stays reachable by the path it had before the stamp. */
   async getById(id: string): Promise<Paper | null> {
-    return (await this.find((paper) => paper.id === id))?.paper ?? null;
+    return (await this.readAll()).find((read) => read.paper.id === id || read.path === id)?.paper ?? null;
   }
 
   async list(filter?: PaperFilter): Promise<Paper[]> {
@@ -126,6 +157,39 @@ export class FilePaperRepository implements IPaperRepository {
     return (await this.findById(id))?.path ?? null;
   }
 
+  /**
+   * The key a share of paper `ref` is filed under. An id-less paper (`ref` is its path) is
+   * stamped with a fresh uuid first, so the share survives a rename or move; a paper that
+   * already has an id keeps it. A `ref` that is no paper comes back unchanged.
+   */
+  async shareKey(ref: string): Promise<string> {
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const read = await this.findById(ref);
+      if (!read) return ref;
+      if (isStamped(read)) {
+        // A retry after a failed rekey lands here: the rekey is idempotent, so it runs again.
+        await this.rekeyKey?.(read.path, read.paper.id);
+        return read.paper.id;
+      }
+      const id = crypto.randomUUID();
+      const clash = await this.checkShare?.(read.path, id);
+      if (clash) throw new ConflictError(`Can't share: a PDF already exists at ${clash}`);
+      const text = withIdLine(read.text, id);
+      if (!text) throw new ConflictError(`Paper ${ref} has no frontmatter; not shared.`);
+      if (await this.writeIf(read.path, text, read.text)) {
+        await this.rekeyKey?.(read.path, id);
+        return id;
+      }
+    }
+    throw new ConflictError(`Paper ${ref} kept changing on disk; not shared.`);
+  }
+
+  /** The key `shareKey` would return, read only: never stamps. */
+  async shareKeyOf(ref: string): Promise<string> {
+    const read = await this.findById(ref);
+    return read && isStamped(read) ? read.paper.id : ref;
+  }
+
   /** Each paper's id with the file that holds it, from one scan of the papers folder. */
   async files(): Promise<{ paperId: string; path: string }[]> {
     return (await this.readAll()).map((read) => ({ paperId: read.paper.id, path: read.path }));
@@ -137,14 +201,17 @@ export class FilePaperRepository implements IPaperRepository {
   }
 
   /**
+   * Writes the paper; returns the id it is stored under (its path when the new file carries no id).
    * With `seen`, the save is refused (ConflictError) when the file is gone or its summary is no
    * longer `seen.summary`: an outside edit to the summary since the editor opened is kept, and
    * this save goes to a conflict copy beside the file (one per base: a retry updates it).
    */
-  async save(entity: Paper, seen?: Paper): Promise<void> {
+  async save(entity: Paper, seen?: Paper): Promise<string> {
+    await this.open();
     let refused = null as PaperFileRead | null;
+    let id: string | null;
     try {
-      await this.write(
+      id = await this.write(
         entity.id,
         (current, read) => {
           if (seen && !current) throw new ConflictError(`Paper ${entity.id} is not on disk; not saved.`);
@@ -163,6 +230,7 @@ export class FilePaperRepository implements IPaperRepository {
       throw new ConflictError(`${refused.path}'s summary changed on disk; your version was kept in ${copy}. Reload before saving.`);
     }
     this.copies.forget(entity.id);
+    return id ?? entity.id;
   }
 
   async setTags(id: string, tags: string[], updatedAt: string): Promise<void> {
@@ -178,7 +246,13 @@ export class FilePaperRepository implements IPaperRepository {
   /** The ids of the papers whose frontmatter says `pinned: true`. */
   async listPinnedIds(): Promise<string[]> {
     const core = typedCore();
-    return (await this.readAll()).filter((read) => core.paperPinnedFromFile(read.text)).map((read) => read.paper.id);
+    return (await this.readAll())
+      .filter((read) => {
+        const kept = this.parsed.get(read.path);
+        if (kept?.text !== read.text) return core.paperPinnedFromFile(read.text);
+        return (kept.pinned ??= core.paperPinnedFromFile(read.text));
+      })
+      .map((read) => read.paper.id);
   }
 
   /** Sets or clears paper `id`'s `pinned` flag; false when no file holds the paper. */
@@ -232,6 +306,7 @@ export class FilePaperRepository implements IPaperRepository {
    * is not a workspace path.
    */
   async delete(id: string): Promise<void> {
+    await this.open();
     const read = await this.findById(id);
     if (!read) return;
     const core = typedCore();
@@ -257,23 +332,28 @@ export class FilePaperRepository implements IPaperRepository {
     id: string,
     rowFor: (current: Paper | null, read: PaperFileRead | null) => Record<string, unknown> | null,
     create: boolean,
-  ): Promise<void> {
-    // A file read on an earlier attempt and gone now was trashed or moved mid-save: never recreated.
-    await retryGuarded(`Paper ${id}`, WRITE_ATTEMPTS, () => this.findById(id), async (read) => {
-      if (!read && !create) return { value: undefined };
+  ): Promise<string | null> {
+    let seen = false;
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+      const read = await this.findById(id);
+      // A file read on an earlier attempt and gone now was trashed or moved mid-save: never recreate it.
+      if (!read && seen) throw new ConflictError(`Paper ${id} was removed on disk; not saved.`);
+      seen = read !== null;
+      if (!read && !create) return null;
       const row = rowFor(read?.paper ?? null, read);
-      if (!row) return { value: undefined };
+      if (!row) return null;
       if (!read && !this.writeIds) delete row.id;
       const text = typedCore().writePaperRow(read?.text ?? null, stripUndefined(row));
       const path = read?.path ?? (await this.newPath(String(row.title ?? "")));
-      return (await this.writeIf(path, text, read?.text ?? null)) ? { value: undefined } : null;
-    });
+      if (await this.writeIf(path, text, read?.text ?? null)) return fromRow(row, path).id;
+    }
+    throw new ConflictError(`Paper ${id} kept changing on disk; not saved.`);
   }
 
   /** `<papers>/<title slug>.paper.md`, or the first free `-n` name. */
   private async newPath(title: string): Promise<string> {
     const core = typedCore();
-    const base = `${core.entityDir("paper", this.projectRoot)}/${core.slugFor(title, "untitled")}`;
+    const base = `${core.entityDir("paper", rootOf(this.projectRoot))}/${core.slugFor(title, "untitled")}`;
     for (let n = 1; n <= NAME_ATTEMPTS; n += 1) {
       const path = n === 1 ? `${base}${PAPER_SUFFIX}` : `${base}-${n}${PAPER_SUFFIX}`;
       if (!(await this.fs.stat(path))) return path;
@@ -294,9 +374,9 @@ export class FilePaperRepository implements IPaperRepository {
     return (await this.readAll()).find((read) => match(read.paper)) ?? null;
   }
 
-  /** The file of paper `id`; refuses when more than one file claims that id. */
+  /** The file of paper `id` (or of its path, once stamped); refuses when more than one file claims it. */
   private async findById(id: string): Promise<PaperFileRead | null> {
-    const reads = (await this.readAll()).filter((read) => read.paper.id === id);
+    const reads = (await this.readAll()).filter((read) => read.paper.id === id || read.path === id);
     if (reads.length > 1) {
       throw new ConflictError(
         `Paper ${id} is in more than one file (${reads.map((read) => read.path).join(", ")}); not saved.`,
@@ -314,25 +394,58 @@ export class FilePaperRepository implements IPaperRepository {
    * A file that cannot be read is a failure too, so it never empties the list.
    */
   private async scan(): Promise<{ reads: PaperFileRead[]; failures: PaperFileFailure[] }> {
+    await this.open();
     const core = typedCore();
-    const dir = core.entityDir("paper", this.projectRoot);
+    const dir = core.entityDir("paper", rootOf(this.projectRoot));
     const reads: PaperFileRead[] = [];
     const failures: PaperFileFailure[] = [];
     if (!(await this.fs.stat(dir))) return { reads, failures };
-    for await (const entry of this.fs.walk(dir)) {
-      if (!entry.path.endsWith(PAPER_SUFFIX)) continue;
+    const paths: string[] = [];
+    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX)) paths.push(entry.path);
+    // Read together, not one after another: one IPC round trip each held the workspace load.
+    const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
+    const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
+    texts.forEach((read, i) => {
+      const path = paths[i]!;
       try {
-        const text = await this.fs.readText(entry.path);
-        reads.push({ path: entry.path, text, paper: fromRow(core.paperRowFromFile(text), entry.path) });
+        if (read.status === "rejected") throw read.reason;
+        const text = read.value;
+        const kept = this.parsed.get(path);
+        const entry = kept?.text === text ? kept : { text, row: core.paperRowFromFile(text) };
+        parsed.set(path, entry);
+        reads.push({ path, text, paper: fromRow(entry.row, path) });
       } catch (error) {
-        failures.push({ path: entry.path, error: error instanceof Error ? error.message : String(error) });
+        failures.push({ path, error: error instanceof Error ? error.message : String(error) });
       }
-    }
+    });
+    // Only the files this walk saw: a deleted or unreadable file drops out.
+    this.parsed = parsed;
     return { reads, failures };
   }
 }
 
 /** A paper as the row the Rust writer takes: absent fields are left out. */
+/** A paper whose file carries its own id; an id-less paper's id is its path (see fromRow). */
+function isStamped(read: PaperFileRead): boolean {
+  return read.paper.id !== read.path;
+}
+
+/**
+ * The text with a `weaveforge-id` line added as the first frontmatter key, the value as JSON
+ * (the codec's `key: <JSON>` form). `writePaperRow` cannot do this: it only rewrites a file
+ * whose id already matches the row. Null when the text has no frontmatter to add to.
+ */
+function withIdLine(text: string, id: string): string | null {
+  const eol = text.startsWith("---\r\n") ? "\r\n" : text.startsWith("---\n") ? "\n" : null;
+  if (!eol) return null;
+  // Replace any existing id line (even an empty one) so the frontmatter keeps exactly one.
+  const lines = text.split(eol);
+  const close = lines.findIndex((line, index) => index > 0 && line === "---");
+  const end = close === -1 ? lines.length : close;
+  const kept = lines.slice(1, end).filter((line) => !/^weaveforge-id:/.test(line));
+  return [lines[0], `weaveforge-id: ${JSON.stringify(id)}`, ...kept, ...lines.slice(end)].join(eol);
+}
+
 function toRow(paper: Paper): Record<string, unknown> {
   return stripUndefined({ ...paper });
 }

@@ -11,7 +11,7 @@ export interface NoteFiles {
  * workspace folder to `.weaveforge/trash`.
  *
  * Files are the source of truth (0.9.5): a delete that removed only the row
- * left the `.md` behind, and the next "Check for changes" offered it as a new
+ * left the `.md` behind, and the folder watcher then picked it up as a new
  * note. The path is found first, since a file repository's delete moves the
  * `.md` itself and the strokes folder would then be left behind. A file that
  * cannot be found or moved is reported through `warn` and the delete still

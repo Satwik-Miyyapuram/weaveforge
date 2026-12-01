@@ -55,3 +55,16 @@ test("focus mode hides the nav only while the workspace is on show", async () =>
   await act(async () => tree!.unmount());
   assert.ok(!("workspaceFocus" in dataset));
 });
+
+test("the workspace's code is fetched at idle, before the first click, through the same import", () => {
+  const host = readFileSync(fileURLToPath(new URL("../ui/workspace-host.tsx", import.meta.url)), "utf8");
+  assert.equal(host.match(/import\("\.\/workspace-screen"\)/g)?.length, 1, "one import, so the prefetch is what dynamic() reuses");
+  assert.match(host, /dynamic\(\s*\(\) => loadWorkspaceScreen\(\)/);
+  assert.match(host, /requestIdleCallback\(load/);
+  assert.match(host, /if \(room !== "wide" \|\| opened\) return;/, "no prefetch on a narrow window or once opened");
+});
+
+test("a start straight onto /workspace fetches the workspace's code beside the core, not after it", () => {
+  const shell = readFileSync(fileURLToPath(new URL("../../../app/app-shell.tsx", import.meta.url)), "utf8");
+  assert.match(shell, /window\.location\.pathname\.startsWith\("\/workspace"\)\) \{\s*import\("@\/features\/editor-workspace\/ui\/workspace-screen"\)/);
+});

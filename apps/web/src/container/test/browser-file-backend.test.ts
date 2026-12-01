@@ -5,7 +5,7 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import type { BackendConfig } from "@/backend/parts";
 import { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
-import { wireBrowserFiles } from "../browser-file-backend";
+import { BROWSER_STORAGE_MESSAGE, openBrowserFileWiring, wireBrowserFiles } from "../browser-file-backend";
 import { READ_ONLY_MESSAGE } from "../read-only-repositories";
 
 before(async () => {
@@ -66,14 +66,15 @@ test("control: without the overlay a personal write reaches PostgREST", async ()
 test("with the browser file overlay, a personal round trip makes zero network calls", async () => {
   const fs = new MemoryWorkspaceFs();
   const wire = await wireBrowserFiles(fs);
-  const backend = wire(config, { projectId: null }, () => null);
+  const backend = wire(config, { projectId: "Thesis" }, () => null);
   const spy = spyNetwork();
   try {
-    await backend.paperRepository.save(paper());
+    // An id-less paper is known by the path it is written to (0.9.8).
+    const id = await backend.paperRepository.save(paper());
     const listed = await backend.paperRepository.list();
     assert.deepEqual(
       listed.map((p) => p.id),
-      ["p-1"],
+      [id],
     );
     assert.deepEqual(spy.urls, []);
   } finally {
@@ -87,10 +88,27 @@ test("the container db refuses personal writes and rpcs, including through schem
   const backend = wire(config, { projectId: null }, () => null);
   try {
     // The same guard as the desktop (readOnlyDb, one allowlist): writes and non-org rpcs throw.
-    assert.throws(() => backend.db.from("papers").insert({ id: "p-1" }), { message: READ_ONLY_MESSAGE });
-    assert.throws(() => backend.db.schema("public").from("notes").insert({}), { message: READ_ONLY_MESSAGE });
-    assert.throws(() => backend.db.rpc("delete_everything"), { message: READ_ONLY_MESSAGE });
+    // Personal tables are off the org allowlist (0.9.8), so the table guard refuses them first.
+    const refused = /personal data is kept in the workspace folder|Table not allowed on the org server/;
+    assert.throws(() => backend.db.from("papers").insert({ id: "p-1" }), refused);
+    assert.throws(() => backend.db.schema("public").from("notes").insert({}), refused);
+    assert.throws(() => backend.db.rpc("delete_everything"), /personal data is kept in the workspace folder|not allowed on the org server/);
   } finally {
+    backend.dispose();
+  }
+});
+
+test("a non-org write on an org read table is refused before any request, as on desktop", async () => {
+  const wire = await wireBrowserFiles(new MemoryWorkspaceFs());
+  const backend = wire(config, { projectId: null }, () => null);
+  const spy = spyNetwork();
+  try {
+    for (const t of ["release_notices", "sync_tables", "api_tokens", "project_keys"]) {
+      assert.throws(() => backend.db.from(t).delete(), { message: READ_ONLY_MESSAGE }, t);
+    }
+    assert.deepEqual(spy.urls, []);
+  } finally {
+    spy.restore();
     backend.dispose();
   }
 });
@@ -117,12 +135,12 @@ test("with the overlay, org and sharing reads still go to PostgREST", async () =
 test("a personal blob upload makes zero network calls and lands in the file blob store", async () => {
   const fs = new MemoryWorkspaceFs();
   const wire = await wireBrowserFiles(fs);
-  const backend = wire(config, { projectId: null }, () => null);
+  const backend = wire(config, { projectId: "Thesis" }, () => null);
   const spy = spyNetwork();
   try {
     await backend.rawBlobStore.upload("images", "p-1/fig.png", new Blob([new Uint8Array([1, 2, 3])]), "image/png");
     assert.deepEqual(spy.urls, []);
-    assert.ok(await fs.stat("assets/images/p-1/fig.png"), "the blob must be a file under assets/<bucket>/<path>");
+    assert.ok(await fs.stat("Thesis/assets/images/p-1/fig.png"), "the blob must be a file under <project>/assets/<bucket>/<path>");
   } finally {
     spy.restore();
     backend.dispose();
@@ -144,6 +162,30 @@ test("in files mode a settings save goes to the file repo and never PostgREST", 
     assert.deepEqual(spy.urls, []);
     const written = await fs.readText(".weaveforge/settings.json");
     assert.ok(written.includes("2026-01-01T00:00:00.000Z"), "the saved disclaimer must land in settings.json");
+  } finally {
+    spy.restore();
+    backend.dispose();
+  }
+});
+
+test("a browser storage open failure throws a clear message instead of a raw error", async () => {
+  const failing = async () => {
+    throw new Error("SecurityError: OPFS denied");
+  };
+  await assert.rejects(openBrowserFileWiring(failing), (e: Error) => e.message.startsWith(BROWSER_STORAGE_MESSAGE) && /OPFS denied/.test(e.message));
+});
+
+test("a repository built inside the wiring cannot write a personal table to the server", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const wire = await wireBrowserFiles(fs);
+  const backend = wire(config, { projectId: null }, () => null);
+  const spy = spyNetwork();
+  try {
+    // paper_tags is personal and not on the org allowlist: the guarded client refuses it before any request.
+    // (`projects` is on the allowlist for 1.0.x, so it is not a personal-table probe any more.)
+    assert.throws(() => backend.db.from("paper_tags"), /not allowed on the org server/);
+    assert.throws(() => backend.db.rpc("personal_probe_rpc"), /not allowed on the org server/);
+    assert.deepEqual(spy.urls, []);
   } finally {
     spy.restore();
     backend.dispose();

@@ -112,7 +112,6 @@ test("creating an account clears the cached team (xapi-06)", async (t) => {
     })) as typeof fetch;
   await new HttpAccountProvisioner({ getAccessToken: async () => "token" }).createMember({
     email: "n@example.com",
-    password: "secret-pass",
     role: "masters",
   });
 
@@ -137,11 +136,35 @@ test("a refused account creation keeps the cached team", async (t) => {
   await assert.rejects(
     new HttpAccountProvisioner({ getAccessToken: async () => "token" }).createMember({
       email: "n@example.com",
-      password: "secret-pass",
       role: "masters",
     }),
   );
 
   await backend.memberRepository.listTeam();
   assert.equal(counts.get("profiles"), before);
+});
+
+test("account creation sends no password: the relay invites the member by email (0.9.8)", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  let sent: Record<string, unknown> | null = null;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({ member: { id: "new", email: "n@example.com", role: "masters" } }), {
+      status: 200,
+    });
+  }) as typeof fetch;
+  // A stray password from an untyped caller must not leak into the request.
+  const stray = {
+    email: "n@example.com",
+    password: "secret-pass",
+    fullName: "N",
+    role: "masters" as const,
+  };
+  await new HttpAccountProvisioner({ getAccessToken: async () => "token" }).createMember({
+    ...stray,
+  });
+  assert.deepEqual(sent, { email: "n@example.com", fullName: "N", role: "masters" });
 });

@@ -591,7 +591,8 @@ function FindPlaceholder() {
 
 /**
  * The sizes under the pen's colours: the highlighter's own while it is the
- * tool and the reader lets it be sized, the pen's nibs otherwise.
+ * tool and the reader lets it be sized, the pen's nibs otherwise. Another
+ * surface (the freeform page) passes its own widths and names them in its own unit.
  */
 export function NibRow({
   tool,
@@ -599,12 +600,16 @@ export function NibRow({
   highlighterWidth,
   onWidth,
   onHighlighterWidth,
+  widths = INK_PEN_WIDTHS,
+  nibLabel = (entry) => `Nib ${(entry / 10).toFixed(1)} mm`,
 }: {
   tool: InkBarTool | "shape";
   width: number;
   highlighterWidth: number;
   onWidth: (width: number) => void;
   onHighlighterWidth?: (width: number) => void;
+  widths?: readonly number[];
+  nibLabel?: (width: number) => string;
 }) {
   if (tool === "highlighter" && onHighlighterWidth) {
     return (
@@ -622,10 +627,10 @@ export function NibRow({
   }
   return (
     <div className="colour-menu-row ink-bar-widths" role="group" aria-label="Pen nib width">
-      {INK_PEN_WIDTHS.map((entry) => {
-        const dotSize = 3 + entry;
+      {widths.map((entry) => {
+        const dotSize = widths === INK_PEN_WIDTHS ? 3 + entry : Math.min(3 + entry, 14);
         return (
-          <ToolButton label={`Nib ${(entry / 10).toFixed(1)} mm`} pressed={width === entry && tool === "pen"}
+          <ToolButton label={nibLabel(entry)} pressed={width === entry && tool === "pen"}
             key={entry}
             onClick={() => onWidth(entry)}
           >

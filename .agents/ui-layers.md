@@ -1,0 +1,43 @@
+# UI layers and memory
+
+Each composited layer costs GPU tiles. WebView2 runs a memory-tight app, so keep the layer count low.
+
+## Budgets (WeaveForge Dev, 1440×900, dpr 1.5)
+
+| What | Budget |
+| --- | --- |
+| Composited layers that paint, reader | ≤ 6 |
+| Composited layers that paint, other screens | ≤ 8 |
+| Renderer `cc/tile_memory`, reader | < 55 MB |
+| Renderer `cc/tile_memory`, other screens | < 40 MB |
+| GPU `gpu/shared_images` | < 50 MB |
+| Dev idle working set, minimized (WebView2 + shell, no Postgres, no tracing service) | < 250 MB |
+
+Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets by (dpr / 1.5)²: at dpr 2 that is ×1.78 (reader tiles 97.8 MB, other tiles 71.1 MB, GPU 88.9 MB). The reader's PDF pages need their own tile budget; measured 2026-11-30 at ~50 MB dpr-normalised. Other screens measured 28–36 MB dpr-normalised, hence 40. Idle measured 202 MB minimized, 222 MB right after the probe's own memory dump.
+
+Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev minimized for 90 s: minimizing sets WebView2's memory target Low, which trims working set, not private bytes). It exits 1 and prints one `OVER` line per broken budget. The numbers live in `scripts/lib/ui-budget.mjs`. The desktop sweep's tab test checks the layer budget on every rail tab (`.agents/testing.md`). Layers that draw nothing (`drawsContent: false`) cost no tiles and are not counted. The sweep also leaves out layers a scroller owns (a list's scroll contents, sticky heads inside it), since they grow with the data; `budget.mjs` counts every drawing layer. On the reader that includes the PDF page canvases inside the scroller, so `budget.mjs` reports ~11 there; the sweep's count (scroller layers left out) is the layer gate.
+
+## Input budget (per keystroke, per pen move)
+
+| What | Keystroke | Pen move |
+| --- | --- | --- |
+| DOM mutations outside the edited element | ≤ 0.25 | ≤ 0.25 |
+| Layouts | ≤ 3 | ≤ 1 |
+| Style recalcs | ≤ 7 | ≤ 2 |
+| Script | ≤ 8 ms | ≤ 4 ms |
+
+Check with Dev running and a note open: `node scripts/perf/input-budget.mjs key` (types and deletes 20 characters) or `pen` (one 40-move stroke, pen tool on). It prints the first outside mutation targets and any `<html>` attribute that changed. Measured 2026-11-30: keystroke 0.15 outside (the note aside's word count and the scrollbar thumb, both content-driven), 2.3 layouts, 5.9 style recalcs, 3.1 ms. Pen move 2.3 outside before the fix: React 19 re-sets a hidden `<input>`'s `type` and `name` on every update, so the ink host's file pickers mutated the DOM each move until they were memoised. Keep inputs out of components that re-render per pen move. The toolbar's roving tab stops wrote every `tabIndex` each render and the page field re-rendered per move; both fixed, and pen move measured 0.1 outside: one-off changes per stroke (Undo enabling, the aside, the scrollbar thumb). A write on every move is ≥ 1 per event, so ≤ 0.25 still catches it.
+
+## Rules
+
+- No fixed full-window overlays (`position: fixed; inset: 0` with paint, `body::after` effects). Paint effects such as the CRT scanlines as `background-image` on `body`.
+- No `mix-blend-mode` or `filter` on anything over a scroller. Each forces its own layer and repaints on scroll.
+- Put `contain: paint` on panes that scroll their own content (the reader has it on `.pdf-reader-scroll`). Check that popovers and menus inside still show, since it clips overflow.
+- Don't add `isolation: isolate` or `will-change` to make something "faster". Measured, they raised tile memory.
+- Canvases off screen get 0×0 so they hold no backing store.
+- Menus, dialogs and palettes mount only while open.
+- Long lists use `content-visibility: auto` with `contain-intrinsic-size`.
+
+## Finding why something is a layer
+
+Over CDP, `LayerTree.enable` then `LayerTree.compositingReasons` for each layer gives the reason (Overlap, ScrollDependentPosition, ...). An "Overlap" layer means something composited sits under it; fix the one underneath.

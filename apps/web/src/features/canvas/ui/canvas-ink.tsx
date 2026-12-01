@@ -5,13 +5,6 @@ import { decodeStroke, type InkPoint, type InkStroke } from "../application/free
 import { inkFreedrawPath, isSimulatedPressure } from "../../ink/render/excalidraw-freedraw";
 import { resolveInkColour, type ThemeInk } from "../../ink/render/resolve-ink-colour";
 
-/** The stroke's centre line as an SVG path, in page coordinates. A single point is drawn as a dot. */
-export function pathFor(points: readonly InkPoint[]): string {
-  const [only] = points;
-  if (points.length === 1 && only) return `M${only.x} ${only.y}l0 0`;
-  return points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ");
-}
-
 /** A freehand outline is a filled shape, not a stroked line. Inline, so it beats the class's `fill: none`. */
 function outlineStyle(colour: string): { fill: string; stroke: string } {
   return { fill: colour, stroke: "none" };
@@ -23,7 +16,13 @@ function outlineStyle(colour: string): { fill: string; stroke: string } {
  * stroke reads as a curve. The stored points are not changed.
  */
 export function canvasStrokePath(points: readonly InkPoint[], width: number, tool: string): string {
-  if (points.length < 2) return pathFor(points);
+  const [only] = points;
+  // A tap: the outline is filled, never stroked, so a lone point is a disc as wide as the pen.
+  if (points.length === 1 && only) {
+    const r = Math.max(0, width) / 2;
+    return `M${only.x - r} ${only.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+  }
+  if (points.length < 2) return "";
   // Mouse input reports pressure 0.5 (stored as about 128) at every point; a real
   // pen uses its pressure, even when one sample happens to be at the midpoint.
   const pressures = points.map((p) => p.pressure);

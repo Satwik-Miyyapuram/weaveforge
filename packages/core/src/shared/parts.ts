@@ -172,12 +172,13 @@ export interface IReadableRepository<T extends Identifiable, F = unknown> {
   list(filter?: F): Promise<T[]>;
 }
 
-export interface IWritableRepository<T extends Identifiable> {
+export interface IWritableRepository<T extends Identifiable, Saved = void> {
   /**
    * Writes the entity. `seen` is the entity as the caller read it: a store that can tell keeps an edit made
    * since (outside the app) and refuses this save with ConflictError instead of overwriting it.
+   * `Saved` is what the save hands back, when the caller needs more than success (a paper's stored id).
    */
-  save(entity: T, seen?: T): Promise<void>;
+  save(entity: T, seen?: T): Promise<Saved>;
   delete(id: string): Promise<void>;
 }
 

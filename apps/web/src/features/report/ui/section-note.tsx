@@ -22,6 +22,7 @@ import { ExperimentArtifactPicker } from "./experiment-artifact-picker";
 import { StatusSelect } from "@/components/status-select";
 import { removeSectionLater } from "./remove-section";
 import { RowButton } from "@/components/controls";
+import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 
 /** A section is text only: the switch offers Text, with Ink greyed. */
 const SECTION_MODES = ["edit"] as const;
@@ -66,6 +67,7 @@ export function SectionNote({
   const { completions } = useCiteLinkCatalog();
   const [citationFormat, setCitationFormat] = useCitationFormatPreference();
   const [pickingArtifact, setPickingArtifact] = useState(false);
+  const [visual, setVisual] = useMdVisualMode();
 
   const hasNotes = Boolean(section.notes?.trim());
   const { words, target, pct: progress } = rolled ?? readyCore().sectionProgress({ section, children: [] });
@@ -222,7 +224,7 @@ export function SectionNote({
             {/* The Editor's own document host, as a section tab mounts it:
                 Edit and Read here are that code, not a copy of it. */}
             <DocumentToolbar
-              lead={!readOnly ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
+              lead={!readOnly ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} visual={visual} onVisual={setVisual} /> : undefined}
               editor={editing ? editorHandle : undefined}
               onError={setSaveError}
               insertItems={
