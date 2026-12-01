@@ -466,8 +466,8 @@ export function ExplorerPanel({
     };
     const ids = rowMenuIds({
       document: isDocumentKind(node.kind) && !node.folder && Boolean(node.id),
-      renamable: Boolean(onRename) && canRename(node),
-      canCreateNote: Boolean(onDraft) && creatableUnder(node).includes("note"),
+      renamable: Boolean(onRename) && canRename(rowOnly(node)),
+      canCreateNote: Boolean(onDraft) && creatableUnder(rowOnly(node)).includes("note"),
     });
     const run = (id: RowMenuId) => {
       if (id === "open") activate(node);
