@@ -18,6 +18,7 @@ import {
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { FilePaperRepository } from "../infrastructure/file-paper-repository";
 import { MergePapersUseCase } from "../application/parts-1";
+import { LibraryTidyFacade } from "@/container/facades/library-tidy";
 
 before(async () => {
   await loadTestCore();
@@ -62,4 +63,65 @@ test("a merged duplicate's file is gone, so a reload does not bring it back (B5)
   const reloaded = await new FilePaperRepository(fs, ROOT, { writeIds: true }).list();
   assert.deepEqual(reloaded.map((p) => p.id), ["p-1"]);
   assert.equal(await new FilePaperRepository(fs, ROOT, { writeIds: true }).getById("p-2"), null);
+});
+
+/** The merge as the tidy notice runs it: the facade's scan picks the group, then its merge. */
+function tidyFacadeOver(fs: MemoryWorkspaceFs, papers: FilePaperRepository) {
+  const merge = new MergePapersUseCase({
+    papers,
+    annotations: new InMemoryReaderAnnotationRepository(),
+    pins: new InMemoryAnnotationPinRepository(),
+    quotationTypes: new InMemoryAnnotationQuotationTypeRepository(),
+    listItems: new InMemoryReadingListItemRepository(),
+    fields: new InMemoryPaperFieldRepository(),
+    relations: new InMemoryPaperRelationRepository(),
+    newId: () => `new-${Math.random().toString(36).slice(2)}`,
+    now: () => "2026-11-29T00:00:00.000Z",
+  });
+  return new LibraryTidyFacade({ papers, updatePaper: {} as never, resolver: {} as never, mergePapers: merge });
+}
+
+test("two id-less duplicate files: tidy scan + merge leaves one file, no weaveforge-id, after reload", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const papers = new FilePaperRepository(fs, ROOT);
+  await papers.save({ ...paper("x", "Attention is all you need"), doi: "10.5555/attn", authors: ["Vaswani"] });
+  await papers.save({ ...paper("y", "Attention Is All You Need"), doi: "10.5555/attn", venue: "NeurIPS" });
+  const before = await papers.list();
+  assert.equal(before.length, 2);
+  assert.ok(before.every((p) => !Object.values(fs.toRecord()).some((t) => t.includes("weaveforge-id"))));
+
+  const facade = tidyFacadeOver(fs, papers);
+  const scan = await facade.scan();
+  assert.equal(scan.duplicates.length, 1, "the tidy scan must find the id-less pair");
+  const group = scan.duplicates[0]!;
+  assert.deepEqual([...group.ids].sort(), before.map((p) => p.id).sort());
+  await facade.merge(group.keepId ?? group.ids[0]!, group.ids);
+
+  const reloaded = await new FilePaperRepository(fs, ROOT).list();
+  assert.equal(reloaded.length, 1, "exactly one paper file is left");
+  assert.equal(reloaded[0]!.doi, "10.5555/attn");
+  assert.equal(reloaded[0]!.venue, "NeurIPS", "the duplicate's fields are merged in");
+  assert.ok(
+    !Object.values(fs.toRecord()).some((t) => /^weaveforge-id:/m.test(t)),
+    "no weaveforge-id line was written",
+  );
+});
+
+test("one old weaveforge-id file and one id-less file: merge keeps one file, reload finds it", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await new FilePaperRepository(fs, ROOT, { writeIds: true }).save({ ...paper("old-7", "Attention is all you need"), doi: "10.5555/attn" });
+  const plain = new FilePaperRepository(fs, ROOT);
+  await plain.save({ ...paper("z", "Attention Is All You Need"), doi: "10.5555/attn" });
+  const before = await plain.list();
+  assert.equal(before.length, 2);
+
+  const facade = tidyFacadeOver(fs, plain);
+  const scan = await facade.scan();
+  assert.equal(scan.duplicates.length, 1, "the tidy scan must find the mixed pair");
+  const group = scan.duplicates[0]!;
+  await facade.merge(group.keepId ?? group.ids[0]!, group.ids);
+
+  const reloaded = await new FilePaperRepository(fs, ROOT).list();
+  assert.equal(reloaded.length, 1, "exactly one paper file is left");
+  assert.equal(reloaded[0]!.doi, "10.5555/attn");
 });
