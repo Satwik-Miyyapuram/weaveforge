@@ -133,23 +133,20 @@ test("deleting the same path twice keeps both copies in the trash", async () => 
   assert.ok(texts.some((t) => /summary: "?second"?$/m.test(t)), texts.join("\n"));
 });
 
-test("two files with one id: every write is refused and neither file changes", async () => {
+test("two files with one id: the first by path keeps it, the copy is its own paper and writes never touch it", async () => {
   const { fs, repo } = setup();
   await repo.save(paper({ summary: "one" }));
   const first = await onlyFile(fs);
-  const second = `${ROOT}/papers/copy--p-1.paper.md`;
+  const second = `${ROOT}/papers/zz-copy.paper.md`;
   const text = await fs.readText(first);
   await fs.writeFile(second, text);
-  await assert.rejects(repo.save(paper({ title: "New" })), (error: unknown) => {
-    assert.ok(error instanceof ConflictError);
-    assert.ok(error.message.includes(first) && error.message.includes(second), error.message);
-    return true;
-  });
-  await assert.rejects(repo.setTags("p-1", ["x"], "2026-03-01"), ConflictError);
-  await assert.rejects(repo.replaceSummary("p-1", "one", "two", "2026-03-02"), ConflictError);
-  await assert.rejects(repo.delete("p-1"), ConflictError);
-  assert.equal(await fs.readText(first), text);
-  assert.equal(await fs.readText(second), text);
+  assert.deepEqual((await repo.list()).map((p) => p.id).sort(), ["p-1", second].sort());
+
+  await repo.save(paper({ title: "New" }));
+  await repo.setTags("p-1", ["x"], "2026-03-01");
+  assert.match(await fs.readText(first), /title: "?New"?/);
+  assert.equal(await fs.readText(second), text, "the copy is left as it was");
+  assert.equal((await repo.getById(second))?.id, second);
   assert.deepEqual(await trashed(fs), []);
 });
 

@@ -418,6 +418,14 @@ export class FilePaperRepository implements IPaperRepository {
         failures.push({ path, error: error instanceof Error ? error.message : String(error) });
       }
     });
+    // Two files with one `weaveforge-id` (a copied file, a sync conflict) would read as one paper
+    // that can never be merged: the first by path keeps the id, each other is known by its path.
+    const claimed = new Set<string>();
+    for (const read of [...reads].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+      if (!isStamped(read)) continue;
+      if (claimed.has(read.paper.id)) read.paper = { ...read.paper, id: read.path };
+      else claimed.add(read.paper.id);
+    }
     // Only the files this walk saw: a deleted or unreadable file drops out.
     this.parsed = parsed;
     return { reads, failures };

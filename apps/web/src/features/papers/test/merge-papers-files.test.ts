@@ -125,3 +125,35 @@ test("one old weaveforge-id file and one id-less file: merge keeps one file, rel
   assert.equal(reloaded.length, 1, "exactly one paper file is left");
   assert.equal(reloaded[0]!.doi, "10.5555/attn");
 });
+
+test("two files stamped with the same weaveforge-id: tidy scan finds the pair and merge leaves one file", async () => {
+  const fs = new MemoryWorkspaceFs();
+  // A copied file: both carry the same stamp.
+  const first = await new FilePaperRepository(fs, ROOT, { writeIds: true }).save({
+    ...paper("same-1", "Attention is all you need"),
+    doi: "10.5555/attn",
+  });
+  assert.equal(first, "same-1");
+  const [path] = Object.keys(fs.toRecord()).filter((p) => p.endsWith(".paper.md"));
+  const text = fs.toRecord()[path!]!;
+  const copy = text.replace(/^title: .*$/m, "title: Attention Is All You Need\nvenue: NeurIPS");
+  await fs.writeFile(path!.replace(".paper.md", "-2.paper.md"), copy);
+  const papers = new FilePaperRepository(fs, ROOT);
+  const before = await papers.list();
+  assert.equal(before.length, 2);
+  assert.equal(new Set(before.map((p) => p.id)).size, 2, "each file is its own paper");
+
+  const facade = tidyFacadeOver(fs, papers);
+  const scan = await facade.scan();
+  assert.equal(scan.duplicates.length, 1, "the tidy scan must find the same-id pair");
+  const group = scan.duplicates[0]!;
+  await facade.merge(group.keepId ?? group.ids[0]!, group.ids);
+
+  const reloaded = await new FilePaperRepository(fs, ROOT).list();
+  assert.equal(reloaded.length, 1, "exactly one paper file is left");
+  assert.equal(reloaded[0]!.venue, "NeurIPS", "the duplicate's fields are merged in");
+  assert.ok(
+    !Object.values(fs.toRecord()).some((t) => /^weaveforge-id: .*papers\//m.test(t)),
+    "a path is never written as an id",
+  );
+});
