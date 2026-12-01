@@ -467,19 +467,16 @@ export function WorkspaceScreen() {
         const tab = { kind: node.kind, id: node.id };
         const renamed: RenamedVaultPage = await getContainer().vault.manageVaultPage.update(node.id, { title });
         toastLinkRewriteFailed(renamed);
-        // Ambiguous: another note still has the old title, so the open editor keeps its [[Old]] links.
-        if (!renamed.ambiguous) {
-          const core = readyCore();
-          // A tree node may not carry its title; the rename result names the title it had before.
-          const oldTitle = node.title ?? renamed.previousTitle;
-          const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
-          await handBackRenamedBody(
-            renamed,
-            handleFor(tab).current,
-            (body) => save(tab, body),
-            (text) => core.rewriteWikilinksOutsideCode(text, renames),
-          );
-        }
+        const core = readyCore();
+        // A tree node may not carry its title; the rename result names the title it had before.
+        const oldTitle = node.title ?? renamed.previousTitle;
+        const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
+        await handBackRenamedBody(
+          renamed,
+          handleFor(tab).current,
+          (body) => save(tab, body),
+          (text) => core.rewriteWikilinksOutsideCode(text, renames),
+        );
       }
       await reload();
     },
