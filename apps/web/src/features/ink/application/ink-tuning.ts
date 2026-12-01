@@ -45,6 +45,11 @@ export interface InkTuning {
   minWidth: number;
   /** Input smoothing: average each position with this many previous ones; 0 is off. */
   inputSmoothing: number;
+  /**
+   * Draw the browser's predicted samples ahead of the pen. Off by default: the
+   * predictions overshoot as straight lines that flash and vanish as real
+   * samples replace them.
+   */
   prediction: boolean;
   /**
    * Cap on how far ahead the browser's predicted samples may reach; 0 takes all
@@ -70,7 +75,7 @@ export const DEFAULT_INK_TUNING: Readonly<InkTuning> = Object.freeze({
   pressureGamma: 1,
   minWidth: 0,
   inputSmoothing: 0,
-  prediction: true,
+  prediction: false,
   predictionMs: 0,
   resampleSpacing: 0,
   holdToShapeMs: 0,
