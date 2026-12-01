@@ -47,7 +47,7 @@ async function withImmediateIdle(fn: () => Promise<void>): Promise<void> {
 test("fast typing asks the hybrid search once, for the last query", async () => {
   const { container, hybrid } = fakeContainer();
   await withImmediateIdle(async () => {
-    const harness = await renderHook((q: string) => useScreenSearchWith(q, ["note"], { container }), "b");
+    const harness = await renderHook((q: string) => useScreenSearchWith(q, ["note"], { container }), "b" as string);
     await harness.flush();
     await harness.rerender("bo");
     await harness.rerender("boi");

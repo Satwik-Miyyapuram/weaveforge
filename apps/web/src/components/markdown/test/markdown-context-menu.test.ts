@@ -113,7 +113,7 @@ test("with a selection, Clean up text lists the cleanups and runs one by id", ()
   const items = editorMenuItems(ctx({ hasSelection: true, cleanups, cleanup: (id) => ran.push(id) }));
   const submenu = items.find((i) => i.id === "clean-up")!.submenu as MenuItem[];
   assert.deepEqual(submenu.map((i) => [i.id, i.label]), [["table", "Tab-separated to table"]]);
-  submenu[0].onSelect?.();
+  submenu[0]!.onSelect?.();
   assert.deepEqual(ran, ["table"]);
   assert.equal(ids(editorMenuItems(ctx({ hasSelection: true }))).includes("clean-up"), false);
 });

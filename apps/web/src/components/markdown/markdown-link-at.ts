@@ -9,7 +9,7 @@ const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 export function linkAt(line: string, column: number): string | null {
   for (const match of line.matchAll(MARKDOWN_LINK)) {
     const start = match.index ?? 0;
-    if (column >= start && column <= start + match[0].length) return match[1];
+    if (column >= start && column <= start + match[0].length) return match[1] ?? null;
   }
   for (const match of line.matchAll(BARE_URL)) {
     const start = match.index ?? 0;
