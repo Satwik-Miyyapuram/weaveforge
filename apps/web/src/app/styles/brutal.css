@@ -357,23 +357,28 @@
 }
 
 /* ---- CRT glass ----------------------------------------------------------- */
-/* Scanlines and a soft vignette on the page background, under the surfaces.
-   A fixed overlay on top looked the same but cost a window-sized GPU layer and
-   forced everything under it into layers of its own. Users who ask for more
-   contrast or reduced motion get the plain screen (see the media rules below). */
-:root[data-theme="crt"]:not([data-scanlines="off"]) body {
-  background-image:
+/* Scanlines and a soft vignette over the whole app: one fixed,
+   pointer-transparent overlay, above everything but the toasts. It costs a
+   window-sized GPU layer, but on the body background the surfaces hid it.
+   Users who ask for more contrast or reduced motion get the plain screen. */
+:root[data-theme="crt"]:not([data-scanlines="off"]) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-toast) - 1);
+  pointer-events: none;
+  background:
     repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
     radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
 }
 @media (prefers-contrast: more) {
-  :root[data-theme="crt"] body { background-image: none; }
+  :root[data-theme="crt"] body::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-theme="crt"] body { background-image: none; }
+  :root[data-theme="crt"] body::after { display: none; }
 }
 @media print {
-  :root[data-theme="crt"] body { background-image: none; }
+  :root[data-theme="crt"] body::after { display: none; }
 }
 
 /* ---- CRT leaning cards ----------------------------------------------------
