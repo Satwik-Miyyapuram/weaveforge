@@ -6,7 +6,10 @@
  * hears transitions only.
  */
 
-/** Input that counts as the user being active. Passive, so scrolling never waits. */
+/**
+ * Input that counts as the user being active. Passive, so scrolling never waits;
+ * capture phase, so input a handler stops (the ink pen does) still counts.
+ */
 export const INPUT_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
 
 type Timers = {
@@ -68,12 +71,13 @@ export function startInputIdleWatch(
     }
   };
 
-  for (const type of INPUT_EVENTS) target.addEventListener(type, onInput, { passive: true });
+  const listen = { capture: true, passive: true };
+  for (const type of INPUT_EVENTS) target.addEventListener(type, onInput, listen);
   target.addEventListener("focus", arm);
   arm();
 
   return () => {
-    for (const type of INPUT_EVENTS) target.removeEventListener(type, onInput);
+    for (const type of INPUT_EVENTS) target.removeEventListener(type, onInput, listen);
     target.removeEventListener("focus", arm);
     timers.clearTimer(timer);
     timer = undefined;

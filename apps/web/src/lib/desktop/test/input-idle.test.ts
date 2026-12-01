@@ -153,3 +153,26 @@ test("no window (server render) is a no-op with a safe stop", () => {
   });
   assert.doesNotThrow(() => stop());
 });
+
+test("input listeners use the capture phase, so input a handler stops still counts", () => {
+  const target = new EventTarget();
+  const added: { type: string; capture: boolean }[] = [];
+  const removed: { type: string; capture: boolean }[] = [];
+  const flag = (o: unknown) => typeof o === "object" && o !== null && (o as { capture?: boolean }).capture === true;
+  const add = target.addEventListener.bind(target);
+  const remove = target.removeEventListener.bind(target);
+  target.addEventListener = (type, fn, o) => {
+    added.push({ type, capture: flag(o) });
+    add(type, fn, o);
+  };
+  target.removeEventListener = (type, fn, o) => {
+    removed.push({ type, capture: flag(o) });
+    remove(type, fn, o);
+  };
+  const stop = startInputIdleWatch(() => {}, 1, { target, hasFocus: () => true, timers: fakeTimers().timers });
+  stop();
+  for (const type of INPUT_EVENTS) {
+    assert.ok(added.some((a) => a.type === type && a.capture), `${type} added in capture`);
+    assert.ok(removed.some((r) => r.type === type && r.capture), `${type} removed in capture`);
+  }
+});
