@@ -17,7 +17,10 @@ fn row(value: Value) -> Map<String, Value> {
 fn round_trip(kind: EntityKind, value: Value) {
     let input = row(value);
     let text = render_entity_row(kind, None, &input).expect("renders");
-    let back = parse_entity_row(kind, &text).expect("parses");
+    // The file carries no id, so the id read back is the file's path.
+    assert!(!text.contains("weaveforge-id"), "{text}");
+    let path = input.get("id").and_then(Value::as_str).expect("row has an id");
+    let back = parse_entity_row(kind, &text, path).expect("parses");
     assert_eq!(back, input, "{text}");
     // A second render of the read row writes the same bytes.
     assert_eq!(
@@ -103,7 +106,7 @@ fn reading_list_file_holds_no_members() {
 fn an_old_list_file_still_reads_its_members_for_the_rewrite() {
     // A 0.9.6 list file: members and member-notes are read so the rewrite can move them.
     let old = "---\nweaveforge-id: l1\nweaveforge-type: reading_list\ntitle: Core\ncreated-at: 2026-11-01T00:00:00Z\nmembers: [\"[[Smith 2024.paper]]\"]\nmember-notes: {\"paper:p1\": {\"id\": \"i1\", \"order\": 1}}\n---\n";
-    let r = parse_entity_row(EntityKind::ReadingList, old).expect("parses");
+    let r = parse_entity_row(EntityKind::ReadingList, old, "x.experiment.md").expect("parses");
     assert_eq!(r.get("members"), Some(&json!(["[[Smith 2024.paper]]"])));
     assert_eq!(
         r.get("memberNotes"),
@@ -132,7 +135,7 @@ fn a_whitespace_only_text_field_round_trips() {
 fn save_keeps_unknown_keys_raw_and_in_place() {
     // A list file that also holds screening entries (block list) and a user property.
     let text = "---\nweaveforge-id: \"l1\"\nweaveforge-type: \"reading_list\"\nitems:\n  - {\"id\":\"d1\",\"item\":\"[[A]]\"}\nmine: hello\ntitle: \"Old\"\n---\nDesc\n";
-    let mut r = parse_entity_row(EntityKind::ReadingList, text).expect("parses");
+    let mut r = parse_entity_row(EntityKind::ReadingList, text, "x.experiment.md").expect("parses");
     assert_eq!(r.get("name"), Some(&json!("Old")));
     let _ = r.insert("name".into(), json!("New"));
     let out = render_entity_row(EntityKind::ReadingList, Some(text), &r).expect("renders");
@@ -161,14 +164,14 @@ fn a_cleared_field_is_removed() {
 fn reads_the_0_9_5_serializer_shapes() {
     // `serialize_workspace` wrote bare scalars and the experiment notes as body sections.
     let exp = "---\nweaveforge-id: e1\nweaveforge-type: experiment\ntitle: Run A\nstatus: done\nrepo-url: https://g/x\ncreated-at: 2026-01-01T00:00:00Z\naliases: [Run A]\n---\n## Hypothesis\n\nH text\n\n## Result\n\nR text\n";
-    let r = parse_entity_row(EntityKind::Experiment, exp).expect("parses");
+    let r = parse_entity_row(EntityKind::Experiment, exp, "x.experiment.md").expect("parses");
     assert_eq!(r.get("name"), Some(&json!("Run A")));
     assert_eq!(r.get("hypothesis"), Some(&json!("H text")));
     assert_eq!(r.get("resultNote"), Some(&json!("R text")));
     assert_eq!(r.get("repoUrl"), Some(&json!("https://g/x")));
 
     let sec = "---\nweaveforge-id: s1\nweaveforge-type: report_section\ntitle: Intro\ntarget-words: 500\ncreated-at: c\n---\nnotes\n";
-    let r = parse_entity_row(EntityKind::ReportSection, sec).expect("parses");
+    let r = parse_entity_row(EntityKind::ReportSection, sec, "x.experiment.md").expect("parses");
     assert_eq!(r.get("targetWords"), Some(&json!(500)));
     assert_eq!(r.get("notes"), Some(&json!("notes")));
 }
@@ -176,7 +179,7 @@ fn reads_the_0_9_5_serializer_shapes() {
 #[test]
 fn crlf_and_empty_body_are_fine() {
     let text = "---\r\nweaveforge-id: \"x\"\r\nweaveforge-type: \"log_entry\"\r\nentry-date: \"2026-01-02\"\r\nkind: \"weekly\"\r\ncreated-at: \"c\"\r\n---\r\n";
-    let r = parse_entity_row(EntityKind::LogEntry, text).expect("parses");
+    let r = parse_entity_row(EntityKind::LogEntry, text, "x.experiment.md").expect("parses");
     assert_eq!(r.get("kind"), Some(&json!("weekly")));
     assert_eq!(r.get("body"), Some(&json!("")));
 }
@@ -185,21 +188,24 @@ fn crlf_and_empty_body_are_fine() {
 fn refuses_other_kinds_newer_files_and_rows_without_id() {
     let exp = "---\nweaveforge-id: e1\nweaveforge-type: experiment\n---\n";
     assert!(matches!(
-        parse_entity_row(EntityKind::LogEntry, exp),
+        parse_entity_row(EntityKind::LogEntry, exp, "x.experiment.md"),
         Err(CodecError::NotThisKind)
     ));
     assert!(matches!(
-        parse_entity_row(EntityKind::LogEntry, ""),
+        parse_entity_row(EntityKind::LogEntry, "", "x.experiment.md"),
         Err(CodecError::NotThisKind)
     ));
+    // A blank id falls back to the file's path, so the file is read under that id.
     let blank_id = "---\nweaveforge-id: \" \"\nweaveforge-type: experiment\n---\n";
+    let r = parse_entity_row(EntityKind::Experiment, blank_id, "x.experiment.md").expect("parses");
+    assert_eq!(r.get("id"), Some(&json!("x.experiment.md")));
     assert!(matches!(
-        parse_entity_row(EntityKind::Experiment, blank_id),
+        parse_entity_row(EntityKind::Experiment, blank_id, ""),
         Err(CodecError::NotThisKind)
     ));
     let newer = "---\nweaveforge-id: e1\nweaveforge-type: experiment\nwf: 99\n---\n";
     assert!(matches!(
-        parse_entity_row(EntityKind::Experiment, newer),
+        parse_entity_row(EntityKind::Experiment, newer, "x.experiment.md"),
         Err(CodecError::NewerFormat(99))
     ));
     let r = row(json!({"id": "e1", "name": "n"}));

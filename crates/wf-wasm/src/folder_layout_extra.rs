@@ -42,6 +42,13 @@ pub fn flat_path_js(
     ))
 }
 
+/// [`item_file_name`](folder_layout::item_file_name): the readable file name for a title.
+#[wasm_bindgen(js_name = itemFileName)]
+#[must_use]
+pub fn item_file_name_js(title: &str) -> String {
+    folder_layout::item_file_name(title)
+}
+
 /// [`log_path`](folder_layout::log_path).
 #[wasm_bindgen(js_name = logPath)]
 pub fn log_path_js(id: &str, entry_date: &str, project_root: Option<String>) -> String {

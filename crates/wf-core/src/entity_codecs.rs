@@ -212,12 +212,18 @@ impl Parsed {
         }
     }
 
-    /// Checks the type and the format version; returns the id.
-    fn check(&self, s: &Spec) -> Result<String, CodecError> {
-        let id = self
-            .text(ID_KEY)
-            .filter(|id| !id.trim().is_empty())
-            .ok_or(CodecError::NotThisKind)?;
+    /// The `weaveforge-id` the file declares, if any.
+    fn stamped_id(&self) -> Option<String> {
+        self.text(ID_KEY).filter(|id| !id.trim().is_empty())
+    }
+
+    /// Checks the type and the format version; returns the id. An id-less file takes
+    /// `fallback_id` (its workspace-relative path).
+    fn check(&self, s: &Spec, fallback_id: &str) -> Result<String, CodecError> {
+        let id = self.stamped_id().unwrap_or_else(|| fallback_id.to_owned());
+        if id.trim().is_empty() {
+            return Err(CodecError::NotThisKind);
+        }
         if self.text(TYPE_KEY).as_deref() != Some(s.entity.as_str()) {
             return Err(CodecError::NotThisKind);
         }
@@ -300,16 +306,21 @@ pub fn entity_id_from_text(text: &str) -> Option<String> {
     })
 }
 
-/// Reads one file of `kind` as its camelCase row.
+/// Reads one file of `kind` as its camelCase row. An id-less file gets `fallback_id`
+/// (its workspace-relative path) as its id.
 ///
 /// # Errors
 ///
 /// [`CodecError::NotThisKind`] for another kind or no frontmatter,
 /// [`CodecError::NewerFormat`] for a file from a newer app.
-pub fn parse_entity_row(kind: EntityKind, text: &str) -> Result<Map<String, Value>, CodecError> {
+pub fn parse_entity_row(
+    kind: EntityKind,
+    text: &str,
+    fallback_id: &str,
+) -> Result<Map<String, Value>, CodecError> {
     let s = spec(kind);
     let file = split(text).ok_or(CodecError::NotThisKind)?;
-    let id = file.check(s)?;
+    let id = file.check(s, fallback_id)?;
     let mut row = Map::new();
     let _ = row.insert("id".into(), Value::String(id));
     for (row_key, file_key, shape) in s.fields.iter().chain(legacy_fields(kind)) {
@@ -360,24 +371,27 @@ pub fn render_entity_row(
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .ok_or_else(|| CodecError::BadRow("it has no id".into()))?;
-    let kept = match existing {
+    // Only a file that already carries `weaveforge-id` gets one back; new rows do not.
+    let (kept, stamped) = match existing {
         Some(text) => {
             let file = split(text).ok_or(CodecError::NotThisKind)?;
-            if file.check(s)? != id {
+            let stamped = file.stamped_id().is_some();
+            if file.check(s, id)? != id {
                 return Err(CodecError::BadRow(
                     "the file belongs to another item".into(),
                 ));
             }
-            file.entries
+            (file.entries, stamped)
         }
-        None => Vec::new(),
+        None => (Vec::new(), false),
     };
 
-    let mut wanted: Vec<(&str, Value)> = vec![
-        (ID_KEY, Value::String(id.to_owned())),
-        (TYPE_KEY, Value::String(s.entity.as_str().to_owned())),
-        (WF_KEY, Value::from(FORMAT_VERSION)),
-    ];
+    let mut wanted: Vec<(&str, Value)> = Vec::new();
+    if stamped {
+        wanted.push((ID_KEY, Value::String(id.to_owned())));
+    }
+    wanted.push((TYPE_KEY, Value::String(s.entity.as_str().to_owned())));
+    wanted.push((WF_KEY, Value::from(FORMAT_VERSION)));
     for (row_key, file_key, shape) in s.fields {
         let value = match (row.get(*row_key), shape) {
             (None | Some(Value::Null), _) => continue,
@@ -445,4 +459,55 @@ pub fn entity_path(
         return Ok(log_path(id, date, project_root));
     }
     Ok(flat_path(s.entity, id, field(s.title), project_root))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const PATH: &str = "logbook/2026/12/p1.log.md";
+
+    fn row() -> Map<String, Value> {
+        json!({"id": "p1", "entryDate": "2026-12-01", "kind": "note", "body": "hi"})
+            .as_object()
+            .cloned()
+            .expect("object")
+    }
+
+    /// The new-row file with `weaveforge-id: "legacy-7"` stamped in, as an older app wrote it.
+    fn stamped() -> String {
+        let text = render_entity_row(EntityKind::LogEntry, None, &row()).expect("renders");
+        text.replacen("---\n", "---\nweaveforge-id: \"legacy-7\"\n", 1)
+    }
+
+    #[test]
+    fn id_less_file_takes_the_supplied_path() {
+        let text = render_entity_row(EntityKind::LogEntry, None, &row()).expect("renders");
+        let back = parse_entity_row(EntityKind::LogEntry, &text, PATH).expect("parses");
+        assert_eq!(back.get("id").and_then(Value::as_str), Some(PATH));
+    }
+
+    #[test]
+    fn legacy_stamped_file_keeps_its_id() {
+        let back = parse_entity_row(EntityKind::LogEntry, &stamped(), PATH).expect("parses");
+        assert_eq!(back.get("id").and_then(Value::as_str), Some("legacy-7"));
+    }
+
+    #[test]
+    fn new_row_renders_without_id_line() {
+        let text = render_entity_row(EntityKind::LogEntry, None, &row()).expect("renders");
+        assert!(!text.contains("weaveforge-id"));
+    }
+
+    #[test]
+    fn stamped_file_keeps_its_id_on_save() {
+        let file = stamped();
+        let back = parse_entity_row(EntityKind::LogEntry, &file, PATH).expect("parses");
+        let saved = render_entity_row(EntityKind::LogEntry, Some(&file), &back).expect("renders");
+        assert!(saved.contains("weaveforge-id"));
+        let again = parse_entity_row(EntityKind::LogEntry, &saved, PATH).expect("parses");
+        assert_eq!(again.get("id").and_then(Value::as_str), Some("legacy-7"));
+    }
 }

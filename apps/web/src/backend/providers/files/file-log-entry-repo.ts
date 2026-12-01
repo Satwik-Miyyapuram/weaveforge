@@ -45,8 +45,8 @@ export class FileLogEntryRepository implements ILogEntryRepository, ILogEntryMan
       .sort(newestFirst);
   }
 
-  save(entry: LogEntry, seen?: LogEntry): Promise<void> {
-    return this.store.save(entry, seen);
+  async save(entry: LogEntry, seen?: LogEntry): Promise<void> {
+    await this.store.save(entry, seen);
   }
 
   delete(id: string): Promise<void> {
@@ -61,8 +61,8 @@ export class FileLogEntryRepository implements ILogEntryRepository, ILogEntryMan
       clock: { nowIso: () => new Date().toISOString() },
       ids: { newId: () => crypto.randomUUID() },
     });
-    await this.store.save(entry);
-    return entry;
+    const id = await this.store.save(entry);
+    return { ...entry, id };
   }
 
   async update(id: string, input: EditLogEntryInput, base?: string): Promise<LogEntry> {

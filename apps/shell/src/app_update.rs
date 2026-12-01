@@ -507,6 +507,7 @@ mod tests {
             version: None,
             percent: None,
             error: None,
+            notes: None,
         })
     }
 

@@ -112,7 +112,7 @@ test("F97-P2-23: one unreadable milestone file is skipped and reported; the rest
   await repo.save(milestone({ id: "ms-1", title: "One" }));
   await repo.save(milestone({ id: "ms-2", title: "Two" }));
   await repo.save(milestone({ id: "ms-3", title: "Three" }));
-  const bad = (await files(fs)).find((p) => p.includes("two"));
+  const bad = (await files(fs)).find((p) => p.includes("Two"));
   assert.ok(bad);
   const readText = fs.readText.bind(fs);
   fs.readText = async (path: string) => {
@@ -218,9 +218,45 @@ test("add: builds the milestone with planned status, a trimmed title and a new i
   const made = await repo.add({ title: "  Draft chapter 2 " });
   assert.equal(made.title, "Draft chapter 2");
   assert.equal(made.status, "planned");
-  assert.match(made.id, /^[0-9a-f-]{36}$/);
+  assert.equal(made.id, "thesis/plan/Draft chapter 2.milestone.md");
   assert.deepEqual(await repo.getById(made.id), made);
   assert.equal(published.at(-1)?.[0]?.title, "Draft chapter 2");
+});
+
+test("add: a new milestone has no weaveforge-id line, its file is named by title, and a fresh repo reloads it", async () => {
+  const { fs, repo } = setup();
+  const made = await repo.add({ title: "Submit draft" });
+  assert.deepEqual(await files(fs), ["thesis/plan/Submit draft.milestone.md"]);
+  assert.equal(made.id, "thesis/plan/Submit draft.milestone.md");
+  const text = await fs.readText(made.id);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  const reloaded = new FileMilestoneRepository(fs, "thesis");
+  assert.deepEqual(await reloaded.getById(made.id), made);
+});
+
+test("add: a title whose file name is taken, ignoring case, takes the next free ` N` name", async () => {
+  const { fs, repo } = setup();
+  const first = await repo.add({ title: "Submit draft" });
+  const second = await repo.add({ title: "Submit draft" });
+  const third = await repo.add({ title: "SUBMIT DRAFT" });
+  assert.equal(first.id, "thesis/plan/Submit draft.milestone.md");
+  assert.equal(second.id, "thesis/plan/Submit draft 2.milestone.md");
+  assert.equal(third.id, "thesis/plan/SUBMIT DRAFT 3.milestone.md");
+  assert.deepEqual(await files(fs), [first.id, second.id, third.id].sort());
+  assert.equal(await repo.getById(second.id).then((m) => m?.title), "Submit draft");
+});
+
+test("a legacy stamped milestone file loads by its weaveforge-id and keeps the stamp on save", async () => {
+  const { fs, repo } = setup();
+  const path = "thesis/plan/Legacy--ab12cd.milestone.md";
+  await fs.writeFile(path, "---\nweaveforge-id: ms-legacy\nweaveforge-type: milestone\ntitle: Legacy\nstatus: planned\n---\n");
+  const found = await repo.getById("ms-legacy");
+  assert.equal(found?.title, "Legacy");
+  await repo.save({ ...found!, status: "done" });
+  const text = await fs.readText(path);
+  assert.match(text, /weaveforge-id: ms-legacy/);
+  assert.equal((await repo.getById("ms-legacy"))?.status, "done");
+  assert.deepEqual(await files(fs), [path]);
 });
 
 test("add: refuses an empty title and a target date that is not a calendar day, saving nothing", async () => {

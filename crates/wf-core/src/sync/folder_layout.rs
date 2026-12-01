@@ -213,6 +213,50 @@ pub fn slug_for(title: &str, fallback: &str) -> String {
     }
 }
 
+/// Characters Windows forbids in a file name, plus control characters.
+fn is_invalid_file_char(ch: char) -> bool {
+    matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control()
+}
+
+/// Readable file name for an item: case and spaces kept, forbidden characters become `-`,
+/// trailing dots and spaces dropped. A reserved device name gets a `-` so Windows accepts it.
+#[must_use]
+pub fn item_file_name(title: &str) -> String {
+    let replaced: String = title
+        .chars()
+        .map(|ch| if is_invalid_file_char(ch) { '-' } else { ch })
+        .collect();
+    let trimmed = replaced.trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        return "Untitled".to_owned();
+    }
+    // The device name is the part before the first dot, as Windows reads it.
+    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    if is_windows_reserved(&stem.to_lowercase()) {
+        format!("{trimmed}-")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// `base` + `suffix` if free, else `base 2` + `suffix`, `base 3` + `suffix`, ...
+/// `taken` must compare case-insensitively, since the filesystem does.
+#[must_use]
+pub fn free_name(base: &str, suffix: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = format!("{base}{suffix}");
+    if !taken(&first) {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}{suffix}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// Short id suffix used to break slug collisions inside one directory.
 #[must_use]
 pub fn id_suffix(id: &str) -> String {
@@ -416,9 +460,12 @@ pub fn tree_paths(
     out
 }
 
-/// Flat path for a non-tree entity, with an id suffix so titles may repeat.
+/// Flat path for a non-tree entity; an id ending in `.md` is already that path.
 #[must_use]
 pub fn flat_path(entity: WorkspaceEntityType, id: &str, title: &str, project_root: &str) -> String {
+    if id.ends_with(".md") {
+        return id.to_owned();
+    }
     format!(
         "{}/{}--{}.{}.md",
         entity_dir(entity, project_root),
@@ -428,9 +475,12 @@ pub fn flat_path(entity: WorkspaceEntityType, id: &str, title: &str, project_roo
     )
 }
 
-/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14--ab12cd.log.md`.
+/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14--ab12cd.log.md`; an id ending in `.md` is already that path.
 #[must_use]
 pub fn log_path(id: &str, entry_date: &str, project_root: &str) -> String {
+    if id.ends_with(".md") {
+        return id.to_owned();
+    }
     let mut parts = entry_date.split('-');
     let year = parts.next().unwrap_or("unknown");
     let month = parts.next().unwrap_or("00");
@@ -727,4 +777,67 @@ pub fn day_stamp(ms: i64) -> String {
         .chars()
         .take(10)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_path_uses_a_path_id_as_is() {
+        let id = "proj/experiments/ROME sweep.experiment.md";
+        assert_eq!(
+            flat_path(WorkspaceEntityType::Experiment, id, "ROME sweep", "proj"),
+            id
+        );
+    }
+
+    #[test]
+    fn log_path_uses_a_path_id_as_is() {
+        let id = "logbook/2026/03/2026-03-14.log.md";
+        assert_eq!(log_path(id, "2026-03-14", ""), id);
+    }
+
+    #[test]
+    fn item_file_name_keeps_plain_title() {
+        assert_eq!(item_file_name("Meeting Notes"), "Meeting Notes");
+    }
+
+    #[test]
+    fn item_file_name_replaces_invalid_characters() {
+        assert_eq!(item_file_name("Why: how?"), "Why- how-");
+    }
+
+    #[test]
+    fn item_file_name_trims_trailing_dots_and_spaces() {
+        assert_eq!(item_file_name("Plan. "), "Plan");
+    }
+
+    #[test]
+    fn item_file_name_suffixes_reserved_names() {
+        assert_eq!(item_file_name("con"), "con-");
+        assert_eq!(item_file_name("Com1"), "Com1-");
+    }
+
+    #[test]
+    fn item_file_name_empty_is_untitled() {
+        assert_eq!(item_file_name(""), "Untitled");
+        assert_eq!(item_file_name(" . "), "Untitled");
+    }
+
+    #[test]
+    fn free_name_skips_case_insensitive_collision() {
+        let taken = |c: &str| c.eq_ignore_ascii_case("foo.note.md");
+        assert_eq!(free_name("Foo", ".note.md", taken), "Foo 2.note.md");
+    }
+
+    #[test]
+    fn free_name_counts_up_past_taken_names() {
+        let taken = |c: &str| {
+            ["foo.note.md", "foo 2.note.md"]
+                .iter()
+                .any(|t| c.eq_ignore_ascii_case(t))
+        };
+        assert_eq!(free_name("Foo", ".note.md", taken), "Foo 3.note.md");
+    }
 }

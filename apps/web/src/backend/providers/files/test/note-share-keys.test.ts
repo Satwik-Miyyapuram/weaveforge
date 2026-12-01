@@ -13,15 +13,13 @@ async function setup(text = NOTE) {
   return { fs, keys };
 }
 
-test("a note without a key finds none; ensure writes one into its frontmatter once", async () => {
+test("a note without a key finds none; ensure stores one in the local map, never the note", async () => {
   const { fs, keys } = await setup();
   assert.equal(await keys.find("n1"), null);
   assert.equal(await keys.ensure("n1"), "k-new");
-  const text = await fs.readText(PATH);
-  assert.match(text, /^weaveforge-share: "k-new"$/m);
-  assert.ok(text.endsWith("---\nBody\n"), "body kept");
+  assert.equal(await fs.readText(PATH), NOTE, "note bytes unchanged");
+  assert.equal(await keys.find("n1"), "k-new");
   assert.equal(await keys.ensure("n1"), "k-new");
-  assert.equal(await fs.readText(PATH), text, "second ensure writes nothing");
 });
 
 test("an existing key is kept, even a plain hand-typed one", async () => {
@@ -37,11 +35,14 @@ test("an unknown note or a key the relay cannot take is an error, never a silent
   assert.equal(await keys.find("missing"), null);
 });
 
-test("clear drops the key and keeps every other line; a note without one is left alone", async () => {
-  const { fs, keys } = await setup("---\nweaveforge-id: n1\nweaveforge-share: \"k1\"\ntitle: A\n---\nBody\n");
+test("clear hides a legacy frontmatter key without touching the note; clearing again is a no-op", async () => {
+  const legacy = "---\nweaveforge-id: n1\nweaveforge-share: \"k1\"\ntitle: A\n---\nBody\n";
+  const { fs, keys } = await setup(legacy);
   await keys.clear("n1");
-  assert.equal(await fs.readText(PATH), "---\nweaveforge-id: n1\ntitle: A\n---\nBody\n");
+  assert.equal(await fs.readText(PATH), legacy, "note bytes unchanged");
+  assert.equal(await keys.find("n1"), null);
   await keys.clear("n1");
-  assert.equal(await fs.readText(PATH), "---\nweaveforge-id: n1\ntitle: A\n---\nBody\n");
+  assert.equal(await fs.readText(PATH), legacy, "note bytes unchanged");
+  assert.equal(await keys.find("n1"), null);
   await keys.clear("missing");
 });

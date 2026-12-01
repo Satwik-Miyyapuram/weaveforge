@@ -16,7 +16,7 @@ fn js_error(e: &CodecError) -> serde_wasm_bindgen::Error {
 }
 
 /// [`parse_entity_row`](entity_codecs::parse_entity_row): the row, or `null` when the
-/// text is not a file of `kind`.
+/// text is not a file of `kind`. An id-less file takes `path` as its id.
 ///
 /// # Errors
 ///
@@ -25,9 +25,10 @@ fn js_error(e: &CodecError) -> serde_wasm_bindgen::Error {
 pub fn entity_row_from_file_js(
     #[wasm_bindgen(unchecked_param_type = "string")] kind: JsValue,
     text: &str,
+    path: &str,
 ) -> JsResult<JsValue> {
     let kind: EntityKind = serde_wasm_bindgen::from_value(kind)?;
-    match entity_codecs::parse_entity_row(kind, text) {
+    match entity_codecs::parse_entity_row(kind, text, path) {
         Ok(row) => to_js(&row),
         Err(CodecError::NotThisKind) => Ok(JsValue::NULL),
         Err(e) => Err(js_error(&e)),

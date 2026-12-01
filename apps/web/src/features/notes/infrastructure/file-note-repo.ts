@@ -44,7 +44,6 @@ const CANVAS = ".canvas";
 const INK_TYPE = "ink_page";
 const INK_SUFFIX = ".ink.md";
 const PREVIEW = 200;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
 /** A guarded update re-reads and re-plans this many times when the file keeps changing under it. */
 const ATTEMPTS = 3;
@@ -176,6 +175,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private readonly loaded = new Map<string, string>();
   /** Per page id, the conflict copy this repo last wrote for it, its base and its file text: a retry from that base reuses it. */
   private readonly copies = new Map<string, { id: string; base: string; text: string }>();
+  /** A caller-minted id of a page saved this session, to the path its file took (a note's id is its path). */
+  private readonly aliases = new Map<string, string>();
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -183,6 +184,11 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     private readonly root: RootLike,
     private readonly now: () => string = () => new Date().toISOString(),
   ) {}
+
+  /** The id `id` stands for: the path a page saved under a minted id took, else `id` itself. */
+  private key(id: string): string {
+    return this.aliases.get(id) ?? id;
+  }
 
   private get dir(): string {
     const root = rootOf(this.root);
@@ -192,6 +198,15 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   /** The file a canvas titled `title` is saved as. */
   private canvasPath(title: string): string {
     return `${this.dir}/${canvasName(title)}.canvas`;
+  }
+
+  /** The file a new note titled `title` is saved as: its file name, numbered past any file taken (case-insensitive). */
+  private newNotePath(all: readonly Found[], title: string): string {
+    const name = readyCore().itemFileName(title);
+    const used = (path: string) => all.some((f) => f.path.toLowerCase() === path.toLowerCase());
+    let path = `${this.dir}/${name}${SUFFIX}`;
+    for (let n = 2; used(path); n += 1) path = `${this.dir}/${name} ${n}${SUFFIX}`;
+    return path;
   }
 
   /** Every note file, twins included. */
@@ -229,19 +244,22 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   }
 
   async getById(id: string): Promise<VaultPage | null> {
+    id = this.key(id);
     return (await this.readAll()).find((f) => f.page.id === id)?.page ?? null;
   }
 
   /** The file that holds note `id`, or null. */
   async pathOf(id: string): Promise<string | null> {
+    id = this.key(id);
     return (await this.readAll()).find((f) => f.page.id === id)?.path ?? null;
   }
 
   async list(filter: VaultPageFilter = {}): Promise<VaultPage[]> {
     const needle = filter.query?.toLowerCase();
+    const parentId = filter.parentId ? this.key(filter.parentId) : filter.parentId;
     return (await this.readAll())
       .map((f) => f.page)
-      .filter((p) => filter.parentId === undefined || (p.parentId ?? null) === filter.parentId)
+      .filter((p) => parentId === undefined || (p.parentId ?? null) === parentId)
       .filter((p) => !needle || `${p.title}\n${p.body}`.toLowerCase().includes(needle));
   }
 
@@ -263,7 +281,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
   async titleTaken(title: string, exceptId?: string): Promise<boolean> {
     const key = readyCore().normalizeTitleKey(title);
-    return (await this.list()).some((p) => p.id !== exceptId && readyCore().normalizeTitleKey(p.title) === key);
+    const except = exceptId === undefined ? undefined : this.key(exceptId);
+    return (await this.list()).some((p) => p.id !== except && readyCore().normalizeTitleKey(p.title) === key);
   }
 
   /**
@@ -274,6 +293,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
    * is read again. Keys the repo does not own never count.
    */
   async save(page: VaultPage, seen?: VaultPage): Promise<void> {
+    page = this.resolved(page);
     const loadedText = this.loaded.get(page.id);
     // A copy is reused only by a retry from the same base with the same title.
     const base = `${seen === undefined ? (loadedText ?? "") : owned(seen)}\n${page.title}`;
@@ -336,18 +356,10 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     if (input.parentId && !all.some((f) => f.page.id === input.parentId)) {
       throw new NotFoundError(`No vault page with id "${input.parentId}".`);
     }
-    if (input.id !== undefined) {
-      if (!UUID.test(input.id)) {
-        throw new VaultPageValidationError(`The file's weaveforge-id "${input.id}" is not a valid id.`);
-      }
-      if (all.some((f) => f.page.id === input.id)) {
-        throw new VaultPageValidationError(`Another note already has the id "${input.id}"; the file was not imported.`);
-      }
-    }
     if (taken(all, title)) throw new VaultPageValidationError(`A note titled “${title}” already exists.`);
     const now = this.now();
     const page: VaultPage = {
-      id: input.id ?? crypto.randomUUID(),
+      id: this.newNotePath(all, title),
       title,
       body: lf(input.body ?? ""),
       sortOrder: input.sortOrder ?? 0,
@@ -361,6 +373,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   }
 
   async update(id: string, input: EditVaultPageInput): Promise<EditedVaultPage> {
+    id = this.key(id);
+    if (typeof input.parentId === "string") input = { ...input, parentId: this.key(input.parentId) };
     const core = readyCore();
     const copies: string[] = [];
     /** Outside texts already kept as a copy, so a retry does not copy them twice. */
@@ -428,15 +442,15 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   /** Saves `of`'s current text as a new note beside it, titled as the Rust guard titles it; returns its id. */
   private async conflictCopy(all: readonly Found[], of: VaultPage): Promise<string> {
     const now = this.now();
-    const id = crypto.randomUUID();
     // A canvas copy is a file, so its title is sanitised before the taken check.
     const named = (t: string) => (of.kind === "canvas" ? canvasName(t) : t);
     const base = named(`${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`);
-    const title = [base, `${base} ${id.slice(0, 8)}`].find((t) => !taken(all, t)) ?? named(`${base} ${id}`);
+    let title = base;
+    for (let n = 2; taken(all, title); n += 1) title = named(`${base} ${n}`);
     const copy: VaultPage =
       of.kind === "canvas"
         ? { id: this.canvasPath(title), title, body: of.body, kind: "canvas", sortOrder: 0, createdAt: now, updatedAt: now }
-        : { id, title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
+        : { id: this.newNotePath(all, title), title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
     if (of.parentId && of.kind !== "canvas") copy.parentId = of.parentId;
     await this.put(all, copy);
     return copy.id;
@@ -458,10 +472,14 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       throw new Error(`Moving "${page.title}" there would make a parent cycle.`);
     }
     const found = all.find((f) => f.page.id === page.id);
-    const path = found?.path ?? core.flatPath(TYPE, page.id, page.title, rootOf(this.root));
+    const path = found?.path ?? this.newNotePath(all, page.title);
+    // A new note's id is its path; a minted id the caller holds resolves to it for this session.
+    const id = found ? page.id : path;
+    if (id !== page.id) this.aliases.set(page.id, id);
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
-    // A file that carries no id keeps carrying none: its path is its id.
-    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": page.id, "weaveforge-type": TYPE };
+    // A legacy file keeps the id it carries; a new note never gets one.
+    const stamped = found ? old["weaveforge-id"] !== undefined : false;
+    const stamp = stamped ? { "weaveforge-id": page.id, "weaveforge-type": TYPE } : {};
     // A legacy .ink.md stores its ink meta as frontmatter keys and only the text as its body.
     const ink = path.endsWith(INK_SUFFIX) && core.isInkNoteBody(page.body) ? core.readInkNoteBody(page.body) : null;
     const fields: Record<string, unknown> = {
@@ -483,12 +501,20 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const text = core.writeFrontmatter(fields, linked);
     if (text === found?.text) return;
     await this.write(path, text, found?.text ?? null);
-    this.loaded.set(page.id, text);
+    this.loaded.set(id, text);
+  }
+
+  /** `page` with its id and parent resolved through the session's aliases. */
+  private resolved(page: VaultPage): VaultPage {
+    const next = { ...page, id: this.key(page.id) };
+    if (page.parentId) next.parentId = this.key(page.parentId);
+    return next;
   }
 
   async delete(id: string): Promise<void> {
     // To the trash, like a paper: a note is the user's file and a delete must be undoable.
     // Every file carrying the id goes, a hidden `.ink.md` twin too: a twin left behind would bring the note back.
+    id = this.key(id);
     const all = await this.readFiles();
     for (const found of all.filter((f) => f.page.id === id)) {
       await moveToTrash(this.fs, found.path, Date.now());

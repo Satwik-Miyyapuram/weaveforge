@@ -7,18 +7,40 @@ import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-sto
  * Open tabs and other per-device records still name the old id; they look it up here.
  * A file of its own, merged on every run, because the "done" marker is written only
  * when every paper dropped, and a retry no longer sees the papers an earlier run dropped.
+ * Under `local/` (gitignored) so the ids never reach the user's repo.
  */
 export function idMapPath(root: RootLike): string {
   const base = rootOf(root);
+  return `${base ? `${base}/.weaveforge` : ".weaveforge"}/local/id-map.json`;
+}
+
+/** Where 0.9.8 wrote the map, inside the committed `.weaveforge/`; moved by `takeCommittedMap`. */
+function committedIdMapPath(root: RootLike): string {
+  const base = rootOf(root);
   return `${base ? `${base}/.weaveforge` : ".weaveforge"}/paper-id-map.json`;
+}
+
+/**
+ * Moves the committed map to `file`. The old copy is removed only after the new one is
+ * written; a failed removal leaves it, and the next read still prefers `file`.
+ */
+async function takeCommittedMap(fs: IWorkspaceFs, root: RootLike, file: string): Promise<string | null> {
+  const old = committedIdMapPath(root);
+  if (!(await fs.stat(old))) return null;
+  const text = await fs.readText(old);
+  await fs.mkdirp(file.slice(0, file.lastIndexOf("/")));
+  await fs.writeFile(file, text);
+  await fs.remove(old).catch(() => undefined);
+  return text;
 }
 
 /** Old paper id to its path. A missing or unreadable file is an empty map. */
 export async function readLegacyIdMap(fs: IWorkspaceFs, root: RootLike): Promise<Record<string, string>> {
   const file = idMapPath(root);
   try {
-    if (!(await fs.stat(file))) return {};
-    const parsed: unknown = JSON.parse(await fs.readText(file));
+    const text = (await fs.stat(file)) ? await fs.readText(file) : await takeCommittedMap(fs, root, file);
+    if (text === null) return {};
+    const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: Record<string, string> = {};
     for (const [id, path] of Object.entries(parsed)) if (typeof path === "string") out[id] = path;

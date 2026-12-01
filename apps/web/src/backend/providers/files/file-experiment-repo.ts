@@ -55,8 +55,8 @@ export class FileExperimentRepository implements IExperimentRepository, IExperim
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  save(experiment: Experiment, seen?: Experiment): Promise<void> {
-    return this.store.save(experiment, seen);
+  async save(experiment: Experiment, seen?: Experiment): Promise<void> {
+    await this.store.save(experiment, seen);
   }
 
   delete(id: string): Promise<void> {
@@ -79,8 +79,8 @@ export class FileExperimentRepository implements IExperimentRepository, IExperim
     } catch (error) {
       throw new ExperimentValidationError(error instanceof Error ? error.message : String(error));
     }
-    await this.store.save(made);
-    return made;
+    const id = await this.store.save(made);
+    return { ...made, id };
   }
 
   setStatus(id: string, status: ExperimentStatus): Promise<Experiment> {

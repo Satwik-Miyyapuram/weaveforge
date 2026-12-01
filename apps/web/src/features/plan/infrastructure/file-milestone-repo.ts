@@ -1,6 +1,6 @@
 /**
  * Milestones as workspace files (0.9.5 files-first, L5): one
- * `<root>/plan/<slug>--<id-suffix>.milestone.md` per milestone, frontmatter
+ * `<root>/plan/<Title>.milestone.md` per milestone (id = path), frontmatter
  * `title`, `status`, `target-date`, `created-at`, body = description.
  *
  * Laws (proved in test/file-milestone-repo.test.ts):
@@ -175,10 +175,11 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
   async save(milestone: Milestone): Promise<void> {
     const core = readyCore();
     const found = (await this.readAll()).find((f) => f.milestone.id === milestone.id);
-    const path = found?.path ?? core.flatPath(TYPE, milestone.id, milestone.title, rootOf(this.root));
+    const path = found?.path ?? (await this.freePath(milestone.title));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
-    // A file that carries no id keeps carrying none: its path is its id.
-    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
+    // A file with no id stays id-less, and a new file whose id is its path is id-less too.
+    const idless = found ? old["weaveforge-id"] === undefined : milestone.id === path;
+    const stamp = idless ? (found ? {} : { "weaveforge-type": TYPE }) : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
       ...stamp,
       ...old,
@@ -203,7 +204,7 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     checkDependencies(dependencies);
     checkCompute(compute);
     const milestone: Milestone = {
-      id: crypto.randomUUID(),
+      id: await this.freePath(title),
       title,
       status: input.status ?? "planned",
       dependencies,
@@ -262,6 +263,19 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     const found = (await this.readAll()).find((f) => f.milestone.id === id);
     if (found) await moveToTrash(this.fs, found.path, Date.now());
     await this.publishAll();
+  }
+
+  /** `plan/<Title>.milestone.md`, or ` 2`, ` 3`… when that name is taken ignoring case. */
+  private async freePath(title: string): Promise<string> {
+    const taken = new Set<string>();
+    if (await this.fs.stat(this.dir)) {
+      for await (const entry of this.fs.walk(this.dir)) taken.add(entry.path.toLowerCase());
+    }
+    const stem = `${this.dir}/${readyCore().itemFileName(title)}`;
+    for (let n = 1; ; n++) {
+      const path = `${n === 1 ? stem : `${stem} ${n}`}.${TYPE}.md`;
+      if (!taken.has(path.toLowerCase())) return path;
+    }
   }
 
   private async write(path: string, text: string, expected: string | null): Promise<void> {
