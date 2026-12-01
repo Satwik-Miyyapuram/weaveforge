@@ -244,10 +244,10 @@ fn paths_follow_the_folder_layout() {
             ""
         )
     );
-    // Duplicate titles still get distinct paths (the id suffix differs).
+    // File names carry no id: duplicate titles share a path, and the writer picks a free one.
     let a = row(json!({"id": "aaaaaaaa1", "title": "Same"}));
     let b = row(json!({"id": "bbbbbbbb2", "title": "Same"}));
-    assert_ne!(
+    assert_eq!(
         entity_path(EntityKind::ReportSection, &a, "").expect("path"),
         entity_path(EntityKind::ReportSection, &b, "").expect("path")
     );

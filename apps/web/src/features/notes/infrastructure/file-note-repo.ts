@@ -1,6 +1,6 @@
 /**
  * Notes as workspace files (0.9.5 files-first, L3): one
- * `<root>/notes/<slug>--<id-suffix>.note.md` per note, frontmatter `title`,
+ * `<root>/notes/<name>.note.md` per note (no id in the name), frontmatter `title`,
  * `parent`, `order`, `pinned`, `folder`, `created-at`, `updated-at`; the body
  * is the markdown.
  *

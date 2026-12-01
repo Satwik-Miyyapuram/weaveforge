@@ -13,8 +13,8 @@ use crate::sync::frontmatter::js_number;
 use crate::search::js_text::is_js_whitespace;
 use crate::sync::blob_links::to_relative_blob_links;
 use crate::sync::folder_layout::{
-    FolderNode, WorkspaceEntityType, WorkspaceProject, flat_path, log_path, project_dir,
-    project_meta_dir, tree_paths,
+    FolderNode, WorkspaceEntityType, WorkspaceProject, distinct_paths, flat_path, log_path,
+    project_dir, project_meta_dir, tree_paths,
 };
 use crate::sync::frontmatter::write_frontmatter;
 use crate::sync::ink_note::{is_ink_note_body, read_ink_note_body, write_ink_note_meta};
@@ -367,8 +367,14 @@ fn write_papers(
     snapshot: &WorkspaceSnapshot,
     root: &str,
 ) {
-    for paper in &snapshot.papers {
+    let paths = distinct_paths(snapshot.papers.iter().map(|paper| {
         let path = flat_path(WorkspaceEntityType::Paper, &paper.id, &paper.title, root);
+        (paper.id.as_str(), path)
+    }));
+    for paper in &snapshot.papers {
+        let Some(path) = paths.get(&paper.id).cloned() else {
+            continue;
+        };
         let fields = vec![
             field("title", text(&paper.title)),
             field("authors", list(&paper.authors)),
@@ -407,13 +413,19 @@ fn write_experiments(
     snapshot: &WorkspaceSnapshot,
     root: &str,
 ) {
-    for experiment in &snapshot.experiments {
+    let paths = distinct_paths(snapshot.experiments.iter().map(|experiment| {
         let path = flat_path(
             WorkspaceEntityType::Experiment,
             &experiment.id,
             &experiment.name,
             root,
         );
+        (experiment.id.as_str(), path)
+    }));
+    for experiment in &snapshot.experiments {
+        let Some(path) = paths.get(&experiment.id).cloned() else {
+            continue;
+        };
         let fields = vec![
             field("title", text(&experiment.name)),
             field("status", opt_text(experiment.status.as_deref())),
@@ -444,13 +456,19 @@ fn write_milestones_and_logs(
     snapshot: &WorkspaceSnapshot,
     root: &str,
 ) {
-    for milestone in &snapshot.milestones {
+    let milestone_paths = distinct_paths(snapshot.milestones.iter().map(|milestone| {
         let path = flat_path(
             WorkspaceEntityType::Milestone,
             &milestone.id,
             &milestone.title,
             root,
         );
+        (milestone.id.as_str(), path)
+    }));
+    for milestone in &snapshot.milestones {
+        let Some(path) = milestone_paths.get(&milestone.id).cloned() else {
+            continue;
+        };
         let fields = vec![
             field("title", text(&milestone.title)),
             field("status", opt_text(milestone.status.as_deref())),
@@ -468,8 +486,16 @@ fn write_milestones_and_logs(
         );
     }
 
+    let log_paths = distinct_paths(snapshot.log_entries.iter().map(|entry| {
+        (
+            entry.id.as_str(),
+            log_path(&entry.id, &entry.entry_date, root),
+        )
+    }));
     for entry in &snapshot.log_entries {
-        let path = log_path(&entry.id, &entry.entry_date, root);
+        let Some(path) = log_paths.get(&entry.id).cloned() else {
+            continue;
+        };
         let fields = vec![
             field("entry-date", text(&entry.entry_date)),
             field("kind", text(&entry.kind)),

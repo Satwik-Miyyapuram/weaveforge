@@ -11,9 +11,10 @@ use proptest::prelude::*;
 use wf_core::search::js_text::utf16_len;
 use wf_core::sync::folder_layout::{
     ASSET_DIR, AssetScope, ENTITY_DIRS, FolderNode, KIND_SUFFIX, PAPER_HTML_DIR, PAPER_PDF_DIR,
-    WORKSPACE_META_DIR, WorkspaceEntityType, WorkspaceProject, asset_path, entity_dir,
-    entity_dir_name, flat_path, id_suffix, kind_suffix, log_path, paper_html_path, paper_pdf_path,
-    parse_kind_suffix, project_dir, project_meta_dir, slug_for, strip_kind_suffix, tree_paths,
+    WORKSPACE_META_DIR, WorkspaceEntityType, WorkspaceProject, asset_path, distinct_paths,
+    entity_dir, entity_dir_name, flat_path, id_suffix, kind_suffix, log_path, paper_html_path,
+    paper_pdf_path, parse_kind_suffix, project_dir, project_meta_dir, slug_for, strip_kind_suffix,
+    tree_paths,
 };
 
 const THESIS_ROOT: &str = "msc-thesis";
@@ -162,8 +163,8 @@ fn dir_cases() {
             "note",
             "notes",
             "proj--abc/notes",
-            "notes/a-title--id1234.note.md",
-            "root/notes/untitled--id.note.md",
+            "notes/a-title.note.md",
+            "root/notes/untitled.note.md",
         ),
         (
             InkPage,
@@ -171,8 +172,8 @@ fn dir_cases() {
             "ink",
             "notes",
             "proj--abc/notes",
-            "notes/a-title--id1234.ink.md",
-            "root/notes/untitled--id.ink.md",
+            "notes/a-title.ink.md",
+            "root/notes/untitled.ink.md",
         ),
         (
             Paper,
@@ -180,8 +181,8 @@ fn dir_cases() {
             "paper",
             "papers",
             "proj--abc/papers",
-            "papers/a-title--id1234.paper.md",
-            "root/papers/untitled--id.paper.md",
+            "papers/a-title.paper.md",
+            "root/papers/untitled.paper.md",
         ),
         (
             ReadingList,
@@ -189,8 +190,8 @@ fn dir_cases() {
             "list",
             "reading-lists",
             "proj--abc/reading-lists",
-            "reading-lists/a-title--id1234.list.md",
-            "root/reading-lists/untitled--id.list.md",
+            "reading-lists/a-title.list.md",
+            "root/reading-lists/untitled.list.md",
         ),
         (
             ReportSection,
@@ -198,8 +199,8 @@ fn dir_cases() {
             "report",
             "report",
             "proj--abc/report",
-            "report/a-title--id1234.report.md",
-            "root/report/untitled--id.report.md",
+            "report/a-title.report.md",
+            "root/report/untitled.report.md",
         ),
         (
             Experiment,
@@ -207,8 +208,8 @@ fn dir_cases() {
             "experiment",
             "experiments",
             "proj--abc/experiments",
-            "experiments/a-title--id1234.experiment.md",
-            "root/experiments/untitled--id.experiment.md",
+            "experiments/a-title.experiment.md",
+            "root/experiments/untitled.experiment.md",
         ),
         (
             Milestone,
@@ -216,8 +217,8 @@ fn dir_cases() {
             "milestone",
             "plan",
             "proj--abc/plan",
-            "plan/a-title--id1234.milestone.md",
-            "root/plan/untitled--id.milestone.md",
+            "plan/a-title.milestone.md",
+            "root/plan/untitled.milestone.md",
         ),
         (
             LogEntry,
@@ -225,8 +226,8 @@ fn dir_cases() {
             "log",
             "logbook",
             "proj--abc/logbook",
-            "logbook/a-title--id1234.log.md",
-            "root/logbook/untitled--id.log.md",
+            "logbook/a-title.log.md",
+            "root/logbook/untitled.log.md",
         ),
     ];
     for (kind, name, suffix, root_dir, project_dir, flat, untitled) in cases {
@@ -255,21 +256,16 @@ fn dir_cases() {
 #[test]
 fn log_cases() {
     let cases = [
-        (
-            "abc",
-            "2026-03-14",
-            "",
-            "logbook/2026/03/2026-03-14--abc.log.md",
-        ),
-        ("abc", "2026", "", "logbook/2026/00/2026--abc.log.md"),
-        ("abc", "", "", "logbook//00/--abc.log.md"),
+        ("abc", "2026-03-14", "", "logbook/2026/03/2026-03-14.log.md"),
+        ("abc", "2026", "", "logbook/2026/00/2026.log.md"),
+        ("abc", "", "", "logbook//00/.log.md"),
         (
             "abc",
             "2026-03-14",
             "proj",
-            "proj/logbook/2026/03/2026-03-14--abc.log.md",
+            "proj/logbook/2026/03/2026-03-14.log.md",
         ),
-        ("x", "a-b-c", "", "logbook/a/b/a-b-c--x.log.md"),
+        ("x", "a-b-c", "", "logbook/a/b/a-b-c.log.md"),
     ];
     for (id, date, root, want) in cases {
         assert_eq!(
@@ -521,19 +517,19 @@ fn every_path_an_entity_can_have_is_inside_its_project() {
             "Attention Is All You Need",
             &dir
         ),
-        format!("{THESIS_ROOT}/papers/attention-is-all-you-need--p1.paper.md"),
+        format!("{THESIS_ROOT}/papers/attention-is-all-you-need.paper.md"),
     );
     assert_eq!(
         flat_path(WorkspaceEntityType::Experiment, "e1", "ROME sweep", &dir),
-        format!("{THESIS_ROOT}/experiments/rome-sweep--e1.experiment.md"),
+        format!("{THESIS_ROOT}/experiments/rome-sweep.experiment.md"),
     );
     assert_eq!(
         flat_path(WorkspaceEntityType::Milestone, "m1", "Submit", &dir),
-        format!("{THESIS_ROOT}/plan/submit--m1.milestone.md"),
+        format!("{THESIS_ROOT}/plan/submit.milestone.md"),
     );
     assert_eq!(
         log_path("l1", "2026-03-14", &dir),
-        format!("{THESIS_ROOT}/logbook/2026/03/2026-03-14--l1.log.md"),
+        format!("{THESIS_ROOT}/logbook/2026/03/2026-03-14.log.md"),
     );
     assert_eq!(
         paper_pdf_path("p1", &dir),
@@ -576,11 +572,11 @@ fn a_projects_bookkeeping_sits_beside_its_files() {
 fn with_no_project_the_old_paths_are_what_they_always_were() {
     assert_eq!(
         flat_path(WorkspaceEntityType::Paper, "p1", "Attention", ""),
-        "papers/attention--p1.paper.md"
+        "papers/attention.paper.md"
     );
     assert_eq!(
         log_path("l1", "2026-03-14", ""),
-        "logbook/2026/03/2026-03-14--l1.log.md"
+        "logbook/2026/03/2026-03-14.log.md"
     );
     assert_eq!(paper_pdf_path("p1", ""), "papers/pdf/p1.pdf");
     let paths = tree_paths(
@@ -737,4 +733,47 @@ proptest! {
             prop_assert!(!path.contains("--") && !path.contains("id"), "{}", path);
         }
     }
+}
+
+#[test]
+fn distinct_paths_number_clashes_in_id_order_and_a_path_id_claims_first() {
+    let clash = "logbook/2026/03/2026-03-14.log.md".to_owned();
+    let paths = distinct_paths([
+        ("zz", clash.clone()),
+        ("aa", clash.clone()),
+        (clash.as_str(), clash.clone()),
+        ("solo", "papers/other.paper.md".to_owned()),
+    ]);
+    assert_eq!(paths[clash.as_str()], clash);
+    assert_eq!(paths["aa"], "logbook/2026/03/2026-03-14-2.log.md");
+    assert_eq!(paths["zz"], "logbook/2026/03/2026-03-14-3.log.md");
+    assert_eq!(paths["solo"], "papers/other.paper.md");
+}
+
+#[test]
+fn distinct_paths_skip_a_numbered_name_already_taken() {
+    let paths = distinct_paths([
+        ("a", "notes/x.note.md".to_owned()),
+        ("b", "notes/x-2.note.md".to_owned()),
+        ("c", "notes/x.note.md".to_owned()),
+    ]);
+    assert_eq!(paths["a"], "notes/x.note.md");
+    assert_eq!(paths["b"], "notes/x-2.note.md");
+    assert_eq!(paths["c"], "notes/x-3.note.md");
+}
+
+#[test]
+fn distinct_paths_treat_names_differing_only_in_case_as_one_file() {
+    let paths = distinct_paths([
+        (
+            "papers/Attention.paper.md",
+            "papers/Attention.paper.md".to_owned(),
+        ),
+        ("new", "papers/attention.paper.md".to_owned()),
+    ]);
+    assert_eq!(
+        paths["papers/Attention.paper.md"],
+        "papers/Attention.paper.md"
+    );
+    assert_eq!(paths["new"], "papers/attention-2.paper.md");
 }

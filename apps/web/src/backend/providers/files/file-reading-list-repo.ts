@@ -1,5 +1,5 @@
 /**
- * Reading lists as `reading-lists/<slug>--<id>.list.md` files (0.9.7 L3). Each list file
+ * Reading lists as `reading-lists/<slug>.list.md` files (no id in the name) (0.9.7 L3). Each list file
  * holds the list's own fields only: name, description, parent, color and screening items.
  *
  * Membership lives on each member, in its own frontmatter (see member-frontmatter.ts):

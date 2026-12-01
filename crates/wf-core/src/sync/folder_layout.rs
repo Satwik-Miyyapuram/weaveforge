@@ -495,22 +495,21 @@ pub fn tree_paths(
     out
 }
 
-/// Flat path for a non-tree entity; an id ending in `.md` is already that path.
+/// Flat path for a non-tree entity, with no id in the name; an id ending in `.md` is already that path.
 #[must_use]
 pub fn flat_path(entity: WorkspaceEntityType, id: &str, title: &str, project_root: &str) -> String {
     if id.ends_with(".md") {
         return id.to_owned();
     }
     format!(
-        "{}/{}--{}.{}.md",
+        "{}/{}.{}.md",
         entity_dir(entity, project_root),
         slug_for(title, "untitled"),
-        id_suffix(id),
         kind_suffix(entity),
     )
 }
 
-/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14--ab12cd.log.md`; an id ending in `.md` is already that path.
+/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14.log.md`; an id ending in `.md` is already that path.
 #[must_use]
 pub fn log_path(id: &str, entry_date: &str, project_root: &str) -> String {
     if id.ends_with(".md") {
@@ -520,11 +519,55 @@ pub fn log_path(id: &str, entry_date: &str, project_root: &str) -> String {
     let year = parts.next().unwrap_or("unknown");
     let month = parts.next().unwrap_or("00");
     format!(
-        "{}/{year}/{month}/{entry_date}--{}.{}.md",
+        "{}/{year}/{month}/{entry_date}.{}.md",
         entity_dir(WorkspaceEntityType::LogEntry, project_root),
-        id_suffix(id),
         kind_suffix(WorkspaceEntityType::LogEntry),
     )
+}
+
+/// `path` with `-n` after its name's stem, the whole kind suffix kept:
+/// `logbook/2026/03/2026-03-14.log.md` -> `.../2026-03-14-2.log.md`. Unlike
+/// [`numbered_path`], which keeps only `.paper.md` whole, it splits at the name's
+/// first dot, so it is for generated item paths, not user file names.
+#[must_use]
+pub fn numbered_item_path(path: &str, n: u32) -> String {
+    let name_at = path.rfind('/').map_or(0, |i| i + 1);
+    let stem_end = path[name_at..]
+        .find('.')
+        .map_or(path.len(), |i| name_at + i);
+    let (stem, ext) = path.split_at(stem_end);
+    format!("{stem}-{n}{ext}")
+}
+
+/// One path per id, no two alike: file names carry no id, so rows on one path
+/// (same-day log entries, same-title papers) take `-2`, `-3`, ... An id that is
+/// already a path (`*.md`) claims first; the rest claim in id order, so the result
+/// does not depend on row order. A repeated id keeps the path it claimed first.
+#[must_use]
+pub fn distinct_paths<'a>(
+    rows: impl IntoIterator<Item = (&'a str, String)>,
+) -> HashMap<String, String> {
+    let mut rows: Vec<(&str, String)> = rows.into_iter().collect();
+    rows.sort_by(|a, b| (!a.0.ends_with(".md"), a.0).cmp(&(!b.0.ends_with(".md"), b.0)));
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut out = HashMap::new();
+    for (id, path) in rows {
+        if out.contains_key(id) {
+            continue;
+        }
+        // Case-blind: on Windows and macOS `A.md` and `a.md` are one file.
+        let free = if taken.contains(&path.to_lowercase()) {
+            (2..)
+                .map(|n| numbered_item_path(&path, n))
+                .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+                .unwrap_or(path)
+        } else {
+            path
+        };
+        let _ = taken.insert(free.to_lowercase());
+        let _ = out.insert(id.to_owned(), free);
+    }
+    out
 }
 
 /// Which tree an asset belongs to under `assets/`.

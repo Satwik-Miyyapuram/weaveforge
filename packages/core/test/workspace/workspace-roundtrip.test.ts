@@ -74,7 +74,7 @@ test("a cyclic parent chain does not hang the layout", () => {
 });
 
 test("logbook is dated into year/month folders", () => {
-  assert.match(rust().logPath("l1", "2026-03-14"), /^logbook\/2026\/03\/2026-03-14--/);
+  assert.equal(rust().logPath("l1", "2026-03-14"), "logbook/2026/03/2026-03-14.log.md");
 });
 
 // ------------------------------------------------------------ frontmatter

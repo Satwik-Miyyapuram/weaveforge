@@ -22,10 +22,10 @@ test("a project's folder is its name, with no id", () => {
 
 test("every path an entity can have is inside its project", () => {
   const dir = rust().projectDir(THESIS);
-  assert.equal(rust().flatPath("paper", "p1", "Attention Is All You Need", dir), `${ROOT}/papers/attention-is-all-you-need--p1.paper.md`);
-  assert.equal(rust().flatPath("experiment", "e1", "ROME sweep", dir), `${ROOT}/experiments/rome-sweep--e1.experiment.md`);
-  assert.equal(rust().flatPath("milestone", "m1", "Submit", dir), `${ROOT}/plan/submit--m1.milestone.md`);
-  assert.equal(rust().logPath("l1", "2026-03-14", dir), `${ROOT}/logbook/2026/03/2026-03-14--l1.log.md`);
+  assert.equal(rust().flatPath("paper", "p1", "Attention Is All You Need", dir), `${ROOT}/papers/attention-is-all-you-need.paper.md`);
+  assert.equal(rust().flatPath("experiment", "e1", "ROME sweep", dir), `${ROOT}/experiments/rome-sweep.experiment.md`);
+  assert.equal(rust().flatPath("milestone", "m1", "Submit", dir), `${ROOT}/plan/submit.milestone.md`);
+  assert.equal(rust().logPath("l1", "2026-03-14", dir), `${ROOT}/logbook/2026/03/2026-03-14.log.md`);
   assert.equal(rust().paperPdfPath("p1", dir), `${ROOT}/papers/pdf/p1.pdf`);
   assert.equal(rust().paperHtmlPath("p1", dir), `${ROOT}/papers/html/p1.html`);
   assert.equal(rust().treePaths([{ id: "s1", title: "Results" }], "report_section", dir).get("s1"), `${ROOT}/report/results.report.md`);
@@ -44,8 +44,8 @@ test("a project's own bookkeeping is beside its files, not at the root", () => {
 test("with no project the old paths are what they always were", () => {
   // Callers that resolve a path with no project in hand — an export of one
   // entity, a test, a folder written before this existed — keep the old shape.
-  assert.equal(rust().flatPath("paper", "p1", "Attention"), "papers/attention--p1.paper.md");
-  assert.equal(rust().logPath("l1", "2026-03-14"), "logbook/2026/03/2026-03-14--l1.log.md");
+  assert.equal(rust().flatPath("paper", "p1", "Attention"), "papers/attention.paper.md");
+  assert.equal(rust().logPath("l1", "2026-03-14"), "logbook/2026/03/2026-03-14.log.md");
   assert.equal(rust().paperPdfPath("p1"), "papers/pdf/p1.pdf");
   assert.equal(rust().treePaths([{ id: "s1", title: "Results" }], "report_section").get("s1"), "report/results.report.md");
   assert.equal(rust().entityDir("vault_page"), "notes");

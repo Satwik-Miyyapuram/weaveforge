@@ -84,5 +84,5 @@ test("a log entry is a text document, and is in the tree", () => {
   });
   const rows = readyCore().flattenTree(tree).filter((node) => node.kind === "log_entry");
   assert.equal(rows.length, 1);
-  assert.equal(rows[0]?.path, "logbook/2026/03/2026-03-14--l1.log.md");
+  assert.equal(rows[0]?.path, "logbook/2026/03/2026-03-14.log.md");
 });

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::app_lib::page_text;
-use crate::sync::folder_layout::{WorkspaceEntityType, log_path};
+use crate::sync::folder_layout::{WorkspaceEntityType, distinct_paths, log_path};
 use crate::vault::page::{CANVAS_KIND, normalize_title_key};
 
 use super::kind::{KINDS, member_rank};
@@ -285,11 +285,15 @@ fn documents(input: &WorkspaceLoadInput, previous: &HashMap<&str, &str>) -> Vec<
         docs.push(paper_pdf_document(paper));
     }
     docs.extend(input.report_sections.iter().map(section_document));
+    let log_paths = distinct_paths(input.logs.iter().map(|entry| {
+        let path = log_path(&entry.id, &entry.entry_date, &input.project_root);
+        (entry.id.as_str(), path)
+    }));
     docs.extend(
         input
             .logs
             .iter()
-            .map(|entry| log_document(entry, &input.project_root)),
+            .map(|entry| log_document(entry, log_paths[&entry.id].clone())),
     );
     docs.extend(input.overleaf.iter().map(overleaf_document));
     docs
@@ -364,14 +368,14 @@ fn section_document(section: &SectionRow) -> LoadedDocument {
 }
 
 /// A log entry. Its body is whole, so it never waits for a second fetch before it may save.
-fn log_document(entry: &LogRow, project_root: &str) -> LoadedDocument {
+fn log_document(entry: &LogRow, path: String) -> LoadedDocument {
     LoadedDocument {
         kind: "log_entry".to_owned(),
         id: entry.id.clone(),
         title: entry.entry_date.clone(),
         body: entry.body.clone(),
         hydrated: true,
-        path: log_path(&entry.id, &entry.entry_date, project_root),
+        path,
         parent_id: None,
         tags: None,
     }
@@ -735,6 +739,31 @@ mod tests {
     }
 
     #[test]
+    fn same_day_log_entries_load_on_distinct_paths() {
+        let row = |id: &str, body: &str| LogRow {
+            id: id.to_owned(),
+            entry_date: "2026-11-12".to_owned(),
+            body: body.to_owned(),
+        };
+        let docs = documents(
+            &WorkspaceLoadInput {
+                logs: vec![row("l2", "second"), row("l1", "first")],
+                ..WorkspaceLoadInput::default()
+            },
+            &HashMap::new(),
+        );
+        let path_of = |id: &str| docs.iter().find(|d| d.id == id).map(|d| d.path.clone());
+        assert_eq!(
+            path_of("l1").as_deref(),
+            Some("logbook/2026/11/2026-11-12.log.md")
+        );
+        assert_eq!(
+            path_of("l2").as_deref(),
+            Some("logbook/2026/11/2026-11-12-2.log.md")
+        );
+    }
+
+    #[test]
     fn a_log_entry_is_titled_by_its_date_and_always_hydrated() {
         let doc = log_document(
             &LogRow {
@@ -742,7 +771,7 @@ mod tests {
                 entry_date: "2026-11-12".to_owned(),
                 body: "done".to_owned(),
             },
-            "",
+            log_path("l1", "2026-11-12", ""),
         );
         assert_eq!(doc.title, "2026-11-12");
         assert!(doc.hydrated);

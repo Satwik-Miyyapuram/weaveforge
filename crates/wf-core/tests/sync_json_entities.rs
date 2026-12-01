@@ -55,7 +55,8 @@ fn the_three_data_files_are_the_readers_the_machinery_is_not() {
         format!("{root}/.weaveforge/reading-list-items.json"),
         format!("{root}/notes/README.md"),
         format!("{root}/notes/papers/pdf/x.note.md"),
-        "notes/papers/html/x.html".to_owned(),
+        "proj/notes/papers/html/x.html".to_owned(),
+        ".obsidian/papers/pdf/x.pdf".to_owned(),
     ];
     for path in &data {
         assert!(!is_app_owned_path(path), "{path}");
@@ -76,6 +77,9 @@ fn the_three_data_files_are_the_readers_the_machinery_is_not() {
         "README.md".to_owned(),
         // A legacy `slug--id` project root: its downloaded PDFs are a cache.
         "msc-thesis--8d7317/papers/pdf/5f1c2e9a.pdf".to_owned(),
+        // A project is any non-dot top-level folder, with no id in its name.
+        "MSc Thesis/papers/pdf/5f1c2e9a.pdf".to_owned(),
+        "msc-thesis/papers/html/p1.html".to_owned(),
         "papers/html/p1.html".to_owned(),
     ];
     for path in &machinery {

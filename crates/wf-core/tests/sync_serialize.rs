@@ -444,6 +444,64 @@ fn a_log_entry_is_written_at_its_dated_path() {
 }
 
 #[test]
+fn two_papers_with_one_title_get_two_files_with_no_id_in_either_name() {
+    let out = serialize_workspace(
+        &WorkspaceSnapshot {
+            papers: vec![paper("p1", "Attention"), paper("p2", "Attention")],
+            ..snapshot()
+        },
+        &project(),
+    );
+    let root = project_dir(&project());
+    let first = format!("{root}/papers/attention.paper.md");
+    let second = format!("{root}/papers/attention-2.paper.md");
+    assert!(
+        out.files.iter().any(|(p, _)| *p == first),
+        "{:?}",
+        out.files
+    );
+    assert!(
+        out.files.iter().any(|(p, _)| *p == second),
+        "{:?}",
+        out.files
+    );
+    assert!(out.files.iter().all(|(p, _)| !p.contains("--")));
+}
+
+#[test]
+fn two_log_entries_on_one_day_get_two_files() {
+    let entry = |id: &str| SnapshotLogEntry {
+        id: id.to_owned(),
+        entry_date: "2026-03-14".to_owned(),
+        kind: "daily".to_owned(),
+        body: id.to_owned(),
+        created_at: "2026-03-14T00:00:00.000Z".to_owned(),
+    };
+    let out = serialize_workspace(
+        &WorkspaceSnapshot {
+            log_entries: vec![entry("l1"), entry("l2")],
+            ..snapshot()
+        },
+        &project(),
+    );
+    let root = project_dir(&project());
+    assert!(
+        file(
+            &out.files,
+            &format!("{root}/logbook/2026/03/2026-03-14.log.md")
+        )
+        .ends_with("l1")
+    );
+    assert!(
+        file(
+            &out.files,
+            &format!("{root}/logbook/2026/03/2026-03-14-2.log.md")
+        )
+        .ends_with("l2")
+    );
+}
+
+#[test]
 fn a_non_finite_number_is_omitted_and_a_finite_one_is_written_bare() {
     let mut nan = paper("p1", "Attention");
     nan.year = Some(f64::NAN);
