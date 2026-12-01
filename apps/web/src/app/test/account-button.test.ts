@@ -71,3 +71,11 @@ test("the line above the account row stays put when the sidebar opens or closes"
   assert.match(css, /\.layout\.nav-collapsed \.nav-bottom\.desktop-only \{[^}]*padding-top: 16px; padding-bottom: 16px;/);
   assert.match(css, /\n  \.nav-account-row \{[^}]*gap: 8px; min-height: 42px;/);
 });
+
+test("in local mode the account menu offers Sign in, never Sign out", () => {
+  // accountLinks swaps Sign out for Sign in when told the copy has no account;
+  // the menu has to tell it, and treat Sign in as leaving local mode.
+  const src = read("../header-actions.tsx");
+  assert.match(src, /accountLinks\(\{ hasProject: !!current, local: isLocalMode\(\) \}\)/);
+  assert.match(src, /link\.id === "signout" \|\| link\.id === "signin"/);
+});

@@ -16,6 +16,7 @@ import { NavIcon } from "./nav-icon";
 import { useInbox } from "./use-inbox";
 import { MenuItemButton, MenuItemLink } from "@/components/controls";
 import { readyCore, typedCore } from "@/lib/rust-core";
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 
 /** A person, for the account menu. The ellipsis said "more things"; this says
  *  whose things they are, which is what the menu contains. */
@@ -133,12 +134,14 @@ export function HeaderActions({
             {row.badge !== undefined && <b className="nav-badge">{row.badge}</b>}
           </MenuItemLink>
         ))}
-      {readyCore().accountLinks({ hasProject: !!current, local: false }).map((link) => {
+      {readyCore().accountLinks({ hasProject: !!current, local: isLocalMode() }).map((link) => {
         const Icon = ICONS[link.id];
 
-        if (link.id === "signout") {
+        // Sign in, offered with no account, is the same exit: leaving local mode
+        // reloads onto the sign-in screen.
+        if (link.id === "signout" || link.id === "signin") {
           return (
-            <MenuItemButton key={link.id} onClick={() => void signOut()} title={user.email}>
+            <MenuItemButton key={link.id} onClick={() => void signOut()} title={link.id === "signout" ? user.email : undefined}>
               <Icon /><span>{link.label}</span>
             </MenuItemButton>
           );
