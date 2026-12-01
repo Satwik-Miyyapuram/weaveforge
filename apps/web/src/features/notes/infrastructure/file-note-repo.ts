@@ -194,9 +194,10 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     return `${this.dir}/${canvasName(title)}.canvas`;
   }
 
-  private async readAll(): Promise<Found[]> {
+  /** Every note file, twins included. */
+  private async readFiles(): Promise<Found[]> {
     if (!(await this.fs.stat(this.dir))) return [];
-    let found: Found[] = [];
+    const found: Found[] = [];
     const paths: string[] = [];
     for await (const entry of this.fs.walk(this.dir)) {
       if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
@@ -207,6 +208,11 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       const parsed = parseAny(paths[i]!, text);
       if (parsed) found.push(parsed);
     });
+    return found;
+  }
+
+  private async readAll(): Promise<Found[]> {
+    let found = await this.readFiles();
     // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
     const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));
     found = found.filter((f) => !f.path.endsWith(INK_SUFFIX) || !held.has(f.page.id));
@@ -482,8 +488,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
   async delete(id: string): Promise<void> {
     // To the trash, like a paper: a note is the user's file and a delete must be undoable.
-    // Every file carrying the id goes: a twin left behind would bring the note back.
-    const all = await this.readAll();
+    // Every file carrying the id goes, a hidden `.ink.md` twin too: a twin left behind would bring the note back.
+    const all = await this.readFiles();
     for (const found of all.filter((f) => f.page.id === id)) {
       await moveToTrash(this.fs, found.path, Date.now());
       await this.trashInkFolder(all, found);

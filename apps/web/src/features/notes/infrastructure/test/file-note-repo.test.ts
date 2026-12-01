@@ -783,6 +783,15 @@ test("an .ink.md and a .note.md with one id list once, as the .note.md", async (
   assert.equal(await repo.pathOf("n-1"), "thesis/notes/methods.note.md");
 });
 
+test("deleting a note trashes its hidden .ink.md twin too, so the note does not come back as ink", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile(INK, inkFile("n-1", "Ink side"));
+  await fs.writeFile("thesis/notes/methods.note.md", "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Methods\n---\nbody\n");
+  await repo.delete("n-1");
+  assert.equal(await repo.getById("n-1"), null);
+  assert.deepEqual((await files(fs)).filter((p) => p.startsWith("thesis/notes/")), []);
+});
+
 test("other files are still ignored: a .note.md of another type and an .ink.md of no ink type", async () => {
   const { fs, repo } = setup();
   await fs.writeFile("thesis/notes/a.note.md", "---\nweaveforge-id: a\nweaveforge-type: ink_page\ntitle: A\n---\n");
