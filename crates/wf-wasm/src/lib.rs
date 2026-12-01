@@ -163,7 +163,6 @@ mod sharing;
 mod storage_config;
 mod sync;
 mod sync_local_identity;
-mod sync_pglite_sql;
 mod tag_tone;
 mod text;
 mod text_chunks;

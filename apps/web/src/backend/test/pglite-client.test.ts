@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
-import { readyCore } from "@/lib/rust-core";
 import { createLocalClient, type LocalQuery } from "./pglite-client";
+import { pgArray } from "./pglite-sql";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
 before(loadTestCore);
@@ -179,7 +179,7 @@ test("a text[] column takes an array literal; a jsonb column takes JSON", async 
   assert.deepEqual(seen[0]?.params, ["1", '{"Ada","Bo \\"B\\""}', "{}", '{"list":["x"]}']);
   await createLocalClient(run).from("papers").update({ tags: ["a"] }).eq("id", "1");
   assert.equal(seen[1]?.params[0], '{"a"}');
-  assert.equal(readyCore().pgArray(["a\\b"]),'{"a\\\\b"}');
+  assert.equal(pgArray(["a\\b"]), '{"a\\\\b"}');
 });
 
 test("`range` is an inclusive window, spelled limit and offset", async () => {

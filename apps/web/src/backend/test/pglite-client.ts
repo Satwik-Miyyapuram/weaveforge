@@ -2,6 +2,7 @@ import { errorMessage, LOCAL_USER_ID } from "@weaveforge/core";
 
 
 import { readyCore } from "@/lib/rust-core";
+import * as pgSql from "./pglite-sql";
 
 /**
  * A PostgREST-shaped client over the local database.
@@ -109,7 +110,7 @@ export const JSON_COLUMNS: Readonly<Record<string, readonly string[]>> = {
  */
 function encodeArgument(value: unknown): string | number | boolean | Uint8Array | null {
   if (Array.isArray(value) && value.every((item) => item === null || typeof item !== "object")) {
-    return readyCore().pgArray(value);
+    return pgSql.pgArray(value);
   }
   return encode(value);
 }
@@ -127,7 +128,7 @@ function encode(
 ): string | number | boolean | Uint8Array | null {
   if (value === null || value === undefined) return null;
   if (Array.isArray(value) && column && ARRAY_COLUMNS[column.table]?.includes(column.name)) {
-    return readyCore().pgArray(value);
+    return pgSql.pgArray(value);
   }
   if (column && JSON_COLUMNS[column.table]?.includes(column.name)) return JSON.stringify(value);
   if (value instanceof Date) return value.toISOString();
@@ -205,7 +206,7 @@ class Builder<T> implements PromiseLike<Reply<T>> {
   }
 
   is(column: string, value: null | boolean): this {
-    this.wheres.push(`${readyCore().ident(column)} is ${readyCore().isLiteral(value === null ? "null" : String(value))}`);
+    this.wheres.push(`${pgSql.ident(column)} is ${pgSql.isLiteral(value === null ? "null" : String(value))}`);
     return this;
   }
 
@@ -216,19 +217,19 @@ class Builder<T> implements PromiseLike<Reply<T>> {
       this.wheres.push("false");
       return this;
     }
-    this.wheres.push(`${readyCore().ident(column)} in (${values.map((v) => this.hold(v, column)).join(", ")})`);
+    this.wheres.push(`${pgSql.ident(column)} in (${values.map((v) => this.hold(v, column)).join(", ")})`);
     return this;
   }
 
   not(column: string, operator: string, value: unknown): this {
     if (operator === "is") {
-      this.wheres.push(`${readyCore().ident(column)} is not ${value === null ? "null" : String(value)}`);
+      this.wheres.push(`${pgSql.ident(column)} is not ${value === null ? "null" : String(value)}`);
       return this;
     }
     if (operator === "in") {
       const items =
         typeof value === "string"
-          ? readyCore().inItems(value)
+          ? pgSql.inItems(value)
           : Array.isArray(value)
             ? value
             : [value];
@@ -236,12 +237,12 @@ class Builder<T> implements PromiseLike<Reply<T>> {
         this.wheres.push("true");
         return this;
       }
-      this.wheres.push(`not (${readyCore().ident(column)} in (${items.map((v: unknown) => this.hold(v, column)).join(", ")}))`);
+      this.wheres.push(`not (${pgSql.ident(column)} in (${items.map((v: unknown) => this.hold(v, column)).join(", ")}))`);
       return this;
     }
-    const sql = readyCore().filterOperator(operator);
+    const sql = pgSql.filterOperator(operator);
     if (!sql) throw new Error(`The local database has no "${operator}" filter.`);
-    this.wheres.push(`not (${readyCore().ident(column)} ${sql} ${this.hold(value, column)})`);
+    this.wheres.push(`not (${pgSql.ident(column)} ${sql} ${this.hold(value, column)})`);
     return this;
   }
 
@@ -250,39 +251,39 @@ class Builder<T> implements PromiseLike<Reply<T>> {
     if (operator === "in") {
       const inner =
         typeof value === "string"
-          ? readyCore().inItems(value)
+          ? pgSql.inItems(value)
           : (value as unknown[]);
       return this.in(column, inner);
     }
-    const sql = readyCore().filterOperator(operator);
+    const sql = pgSql.filterOperator(operator);
     if (!sql) throw new Error(`The local database has no "${operator}" filter.`);
-    this.wheres.push(`${readyCore().ident(column)} ${sql} ${this.hold(value, column)}`);
+    this.wheres.push(`${pgSql.ident(column)} ${sql} ${this.hold(value, column)}`);
     return this;
   }
 
   /** PostgREST's `"a.eq.1,b.is.null"`, which the app uses for two-sided lookups. */
   or(expression: string): this {
-    const parts = readyCore().splitTopLevel(expression).map((clause: string) => {
+    const parts = pgSql.splitTopLevel(expression).map((clause: string) => {
       const [column = "", operator = "", ...rest] = clause.split(".");
       const joined = rest.join(".");
       // A double-quoted value is PostgREST's way to carry `,` `.` `(` `)` as text.
-      const raw = readyCore().orValue(joined);
-      if (operator === "is") return `${readyCore().ident(column)} is ${readyCore().isLiteral(raw.toLowerCase())}`;
+      const raw = pgSql.orValue(joined);
+      if (operator === "is") return `${pgSql.ident(column)} is ${pgSql.isLiteral(raw.toLowerCase())}`;
       if (operator === "in") {
-        const items = readyCore().inItems(raw);
+        const items = pgSql.inItems(raw);
         if (items.length === 0) return "false";
-        return `${readyCore().ident(column)} in (${items.map((v: unknown) => this.hold(v, column)).join(", ")})`;
+        return `${pgSql.ident(column)} in (${items.map((v: unknown) => this.hold(v, column)).join(", ")})`;
       }
-      const sql = readyCore().filterOperator(operator);
+      const sql = pgSql.filterOperator(operator);
       if (!sql) throw new Error(`The local database has no "${operator}" filter.`);
-      return `${readyCore().ident(column)} ${sql} ${this.hold(raw, column)}`;
+      return `${pgSql.ident(column)} ${sql} ${this.hold(raw, column)}`;
     });
     this.wheres.push(`(${parts.join(" or ")})`);
     return this;
   }
 
   order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }): this {
-    this.orders.push(readyCore().orderClause(column, options?.ascending, options?.nullsFirst));
+    this.orders.push(pgSql.orderClause(column, options?.ascending, options?.nullsFirst));
     return this;
   }
 
@@ -300,7 +301,7 @@ class Builder<T> implements PromiseLike<Reply<T>> {
    * function" on the local backend only.
    */
   range(from: number, to: number): this {
-    [this.limitTo, this.offsetTo] = readyCore().rangeWindow(from, to) as [number, number];
+    [this.limitTo, this.offsetTo] = pgSql.rangeWindow(from, to) as [number, number];
     return this;
   }
 
@@ -348,8 +349,8 @@ class Builder<T> implements PromiseLike<Reply<T>> {
 
   private tail(): string {
     // `offset` without `limit` is legal in Postgres, so a bare `.range(5, …)`
-    // still pages correctly (wf-core `pglite_sql::tail_clause`).
-    return readyCore().tailClause(
+    // still pages correctly (`pglite-sql.ts`).
+    return pgSql.tailClause(
       this.orders.length ? this.orders.join(", ") : undefined,
       this.limitTo ?? undefined,
       this.offsetTo,
@@ -358,14 +359,14 @@ class Builder<T> implements PromiseLike<Reply<T>> {
 
   /** The statement, built last so every filter has already booked its parameter. */
   compile(): string {
-    const table = readyCore().ident(this.table);
+    const table = pgSql.ident(this.table);
     const mutation = this.mutation;
 
     if (!mutation) {
       if (this.headOnly && this.counting) {
         return `select count(*)::int as count from ${table}${this.whereClause()}`;
       }
-      return `select ${readyCore().projection(this.columns)} from ${table}${this.whereClause()}${this.tail()}`;
+      return `select ${pgSql.projection(this.columns)} from ${table}${this.whereClause()}${this.tail()}`;
     }
 
     if (mutation.verb === "delete") {
@@ -383,7 +384,7 @@ class Builder<T> implements PromiseLike<Reply<T>> {
         this.wheres[i] = (this.wheres[i] as string).replace(/\$(\d+)/g, (_, d) => `$${Number(d) + shift}`);
       }
       this.params.unshift(...entries.map(([c, v]) => encode(v, { table: this.table, name: c })));
-      const sets = entries.map(([c], i) => `${readyCore().ident(c)} = $${i + 1}`);
+      const sets = entries.map(([c], i) => `${pgSql.ident(c)} = $${i + 1}`);
       return `update ${table} set ${sets.join(", ")}${this.whereClause()}${this.back()}`;
     }
 
@@ -395,21 +396,21 @@ class Builder<T> implements PromiseLike<Reply<T>> {
     const values = rows
       .map((row) => `(${columns.map((c) => this.hold(row[c] ?? null, c)).join(", ")})`)
       .join(", ");
-    const head = `insert into ${table} (${columns.map((c) => readyCore().ident(c)).join(", ")}) values ${values}`;
+    const head = `insert into ${table} (${columns.map((c) => pgSql.ident(c)).join(", ")}) values ${values}`;
     if (mutation.verb === "insert") return `${head}${this.back()}`;
 
     const keys = (mutation.onConflict ?? "id").split(",").map((c) => c.trim());
     const updates = columns.filter((c) => !keys.includes(c));
     const conflict = updates.length
-      ? `on conflict (${keys.map((k) => readyCore().ident(k)).join(", ")}) do update set ${updates
-          .map((c) => `${readyCore().ident(c)} = excluded.${readyCore().ident(c)}`)
+      ? `on conflict (${keys.map((k) => pgSql.ident(k)).join(", ")}) do update set ${updates
+          .map((c) => `${pgSql.ident(c)} = excluded.${pgSql.ident(c)}`)
           .join(", ")}`
-      : `on conflict (${keys.map((k) => readyCore().ident(k)).join(", ")}) do nothing`;
+      : `on conflict (${keys.map((k) => pgSql.ident(k)).join(", ")}) do nothing`;
     return `${head} ${conflict}${this.back()}`;
   }
 
   private back(): string {
-    return this.returning ? ` returning ${readyCore().projection(this.columns)}` : "";
+    return this.returning ? ` returning ${pgSql.projection(this.columns)}` : "";
   }
 
   async then<R1 = Reply<T>, R2 = never>(
@@ -503,10 +504,10 @@ export function createLocalClient(run: LocalQuery) {
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {
       const names = Object.keys(args);
-      const call = names.map((n, i) => `${readyCore().ident(n)} => $${i + 1}`).join(", ");
+      const call = names.map((n, i) => `${pgSql.ident(n)} => $${i + 1}`).join(", ");
       try {
         const rows = (await run(
-          `select * from ${readyCore().ident(name)}(${call})`,
+          `select * from ${pgSql.ident(name)}(${call})`,
           names.map((n) => encodeArgument(args[n])),
         )) as Row[];
         // A function returning one scalar answers as PostgREST does: the value.

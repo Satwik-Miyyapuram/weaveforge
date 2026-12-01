@@ -598,9 +598,6 @@ pub const WORKSPACE_JSON_PATH: &str = ".weaveforge/workspace.json";
 /// This device's local settings; never synced.
 pub const DEVICE_SETTINGS_PATH: &str = ".weaveforge/local/device.json";
 
-/// Local bases database; never synced.
-pub const BASES_DB_PATH: &str = ".weaveforge/local/bases.sqlite";
-
 /// Trash folder for removed files, one dated subfolder per day.
 pub const TRASH_DIR: &str = ".weaveforge/trash";
 

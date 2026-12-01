@@ -1,31 +1,25 @@
-//! Per-device base store: the last synced text of each item, in `.weaveforge/local/bases.sqlite`.
+//! Per-device base store: the last synced text of each item, as files under
+//! `.weaveforge/local/bases/`.
 //!
 //! Local only and never synced, so each device keeps its own bases.
 
 use std::fs;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
 use wf_core::sync::frontmatter::{canonical_digest, canonical_text};
-
-/// Table and index setup, run on every open. Idempotent.
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS bases(\
-    item_id TEXT PRIMARY KEY, \
-    text TEXT NOT NULL, \
-    digest TEXT NOT NULL, \
-    yjs_state BLOB, \
-    updated_at INTEGER NOT NULL)";
 
 /// Why a base store operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum BaseError {
-    /// SQLite refused the operation.
-    #[error("Base store database error: {0}")]
-    Sql(#[from] rusqlite::Error),
-    /// The `.weaveforge/local/` folder could not be created.
+    /// A base file or the `.weaveforge/local/bases/` folder could not be read or written.
     #[error("Base store folder error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] io::Error),
+    /// A base's `.json` file could not be parsed or written.
+    #[error("Base store file error: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 /// One stored base.
@@ -41,49 +35,51 @@ pub struct Base {
     pub updated_at: i64,
 }
 
-/// The per-device table of bases.
+/// The per-device folder of bases, one `<stem>.json` (+ optional `<stem>.yjs`) per item.
 pub struct BaseStore {
-    conn: rusqlite::Connection,
+    dir: PathBuf,
 }
 
 impl BaseStore {
     /// Open (creating if needed) the base store of the workspace at `workspace_root`.
     pub fn open(workspace_root: &Path) -> Result<Self, BaseError> {
-        let dir = workspace_root.join(".weaveforge").join("local");
+        let dir = workspace_root
+            .join(".weaveforge")
+            .join("local")
+            .join("bases");
         fs::create_dir_all(&dir)?;
-        Self::from_connection(rusqlite::Connection::open(dir.join("bases.sqlite"))?)
+        Ok(Self { dir })
     }
 
-    /// A throwaway store in memory, for tests.
-    pub fn open_in_memory() -> Result<Self, BaseError> {
-        Self::from_connection(rusqlite::Connection::open_in_memory()?)
+    fn json_path(&self, item_id: &str) -> PathBuf {
+        self.dir.join(format!("{}.json", stem(item_id)))
     }
 
-    fn from_connection(conn: rusqlite::Connection) -> Result<Self, BaseError> {
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.execute_batch(SCHEMA)?;
-        Ok(Self { conn })
+    fn yjs_path(&self, item_id: &str) -> PathBuf {
+        self.dir.join(format!("{}.yjs", stem(item_id)))
     }
 
     /// The stored base of `item_id`, if any.
     pub fn get(&self, item_id: &str) -> Result<Option<Base>, BaseError> {
-        let base = self
-            .conn
-            .query_row(
-                "SELECT text, digest, yjs_state, updated_at FROM bases WHERE item_id = ?1",
-                [item_id],
-                |row| {
-                    Ok(Base {
-                        text: row.get(0)?,
-                        digest: row.get(1)?,
-                        yjs_state: row.get(2)?,
-                        updated_at: row.get(3)?,
-                    })
-                },
-            )
-            .optional()?;
-        Ok(base)
+        let bytes = match fs::read(self.json_path(item_id)) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let yjs_state = match fs::read(self.yjs_path(item_id)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Some(Base {
+            text: json_str(&json, "text")?,
+            digest: json_str(&json, "digest")?,
+            yjs_state,
+            updated_at: json["updated_at"]
+                .as_i64()
+                .ok_or_else(|| invalid("updated_at"))?,
+        }))
     }
 
     /// Store `text` (canonicalised) as the base of `item_id`; returns its digest. A `None`
@@ -96,27 +92,72 @@ impl BaseStore {
         yjs_state: Option<&[u8]>,
     ) -> Result<String, BaseError> {
         let digest = canonical_digest(text);
-        let _ = self.conn.execute(
-            "INSERT INTO bases (item_id, text, digest, yjs_state, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5) \
-             ON CONFLICT(item_id) DO UPDATE SET \
-             text = excluded.text, digest = excluded.digest, \
-             yjs_state = CASE WHEN excluded.digest = bases.digest \
-                 THEN COALESCE(excluded.yjs_state, bases.yjs_state) \
-                 ELSE excluded.yjs_state END, \
-             updated_at = excluded.updated_at",
-            rusqlite::params![item_id, canonical_text(text), digest, yjs_state, now_ms()],
-        )?;
+        let unchanged = self
+            .get(item_id)?
+            .is_some_and(|base| base.digest == digest);
+        // Yjs first, so a crash never leaves a json that points at a missing state.
+        match yjs_state {
+            Some(bytes) => write_atomic(&self.yjs_path(item_id), bytes)?,
+            None if !unchanged => {
+                let _ = remove_if_exists(&self.yjs_path(item_id))?;
+            }
+            None => {}
+        }
+        let json = serde_json::json!({
+            "text": canonical_text(text),
+            "digest": digest.clone(),
+            "updated_at": now_ms(),
+        });
+        write_atomic(&self.json_path(item_id), serde_json::to_string(&json)?.as_bytes())?;
         Ok(digest)
     }
 
     /// Drop the base of `item_id`; true when one was there.
     pub fn remove(&self, item_id: &str) -> Result<bool, BaseError> {
-        let removed = self
-            .conn
-            .execute("DELETE FROM bases WHERE item_id = ?1", [item_id])?;
-        Ok(removed > 0)
+        let existed = remove_if_exists(&self.json_path(item_id))?;
+        let _ = remove_if_exists(&self.yjs_path(item_id))?;
+        Ok(existed)
     }
+}
+
+/// File stem for an item: lowercase hex SHA-256 of its id.
+fn stem(item_id: &str) -> String {
+    Sha256::digest(item_id.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Write `bytes` to a `<name>.tmp` beside `path`, then rename it over `path`.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Delete `path`; true when it existed.
+fn remove_if_exists(path: &Path) -> io::Result<bool> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn json_str(json: &serde_json::Value, key: &str) -> Result<String, BaseError> {
+    json[key]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| invalid(key))
+}
+
+fn invalid(key: &str) -> BaseError {
+    BaseError::Io(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("base file is missing `{key}`"),
+    ))
 }
 
 /// Current time in Unix milliseconds; 0 if the clock is before 1970.
