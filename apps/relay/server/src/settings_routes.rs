@@ -19,7 +19,7 @@ use crate::api_tokens::{TOKEN_COLUMNS, expiry_from_days, generate_token, is_expi
 use crate::auth::{Caller, bearer_token, require_session};
 use crate::postgrest::{DbError, UserDb, eq};
 use crate::routes::AppState;
-use crate::sdk::{db_failure, error_response, json_response, query_param, user_db};
+use crate::sdk::{bad_json, db_failure, error_response, json_response, query_param, user_db};
 
 const NOT_AUTHENTICATED: &str = "Not authenticated.";
 const EXPIRY_INVALID: &str = "expiresInDays must be a whole number of days (0 to 36500), or null.";
@@ -51,7 +51,7 @@ pub async fn api_tokens_post(
     }
     let body = match serde_json::from_slice::<Value>(&body) {
         Ok(body) => body,
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     if !body.is_object() && !body.is_array() {
         return error_response(400, "Expected a JSON object body.");
@@ -178,7 +178,10 @@ async fn remove_token(state: &AppState, headers: &HeaderMap, uri: &Uri, context:
         Err(response) => return response,
     };
     match user_db(state, &caller)
-        .delete_counted("api_tokens", &[("id", eq(&id))])
+        .delete_counted(
+            "api_tokens",
+            &[("id", eq(&id)), ("user_id", eq(&caller.user_id))],
+        )
         .await
     {
         Ok(0) => error_response(404, "Token not found."),

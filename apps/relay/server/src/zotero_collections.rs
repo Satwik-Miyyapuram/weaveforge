@@ -15,12 +15,15 @@ use axum::response::Response;
 use serde_json::{Value, json};
 use wf_core::zotero::normalize_library;
 
+use crate::capped_body::read_capped;
 use crate::routes::AppState;
 use crate::safe_error::transport_log_line;
-use crate::sdk::{caller, error_response, json_response, no_store};
+use crate::sdk::{bad_json, caller, error_response, json_response, no_store};
 
 /// How long Zotero gets to answer before the request is reported as unreachable.
 const ZOTERO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Largest collections reply read: a page of 100 collections is far below this.
+const ZOTERO_REPLY_CAP: usize = 4 * 1024 * 1024;
 
 /// `POST /api/integrations/zotero/collections`: the `{key, name}` collections of `library`.
 pub async fn collections_post(
@@ -33,7 +36,7 @@ pub async fn collections_post(
     }
     let parsed = match serde_json::from_slice::<Value>(&body) {
         Ok(parsed) => parsed,
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     let api_key = text_field(&parsed, "apiKey").trim();
     let library = normalize_library(parsed.get("library").and_then(Value::as_str));
@@ -90,7 +93,9 @@ async fn fetch_rows(
             "Zotero rejected the collection request.",
         ));
     }
-    let bytes = answer.bytes().await.map_err(|_| unexpected())?;
+    let bytes = read_capped(answer, ZOTERO_REPLY_CAP)
+        .await
+        .ok_or_else(unexpected)?;
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Array(rows)) => Ok(rows),
         _ => Err(unexpected()),

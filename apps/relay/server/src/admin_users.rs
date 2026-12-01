@@ -20,7 +20,7 @@ use crate::gotrue::{self, Member};
 use crate::postgrest::UserDb;
 use crate::routes::AppState;
 use crate::safe_error::{database_code, format_error_for_response, log_line};
-use crate::sdk::{error_response, json_response};
+use crate::sdk::{bad_json, error_response, json_response};
 
 /// `POST /api/admin/create-user`: create the account, its `profiles` row, and answer with the member.
 pub async fn create_user(
@@ -60,8 +60,7 @@ pub async fn create_user(
 /// The body as a validated new member; a non-object body reads as `{}`. Any `password`
 /// field is ignored: the account is invited, not given a password.
 fn parse_input(body: &[u8]) -> Result<NewMember, Response> {
-    let parsed = serde_json::from_slice::<Value>(body)
-        .map_err(|err| error_response(400, &format!("Invalid JSON body: {err}")))?;
+    let parsed = serde_json::from_slice::<Value>(body).map_err(|_| bad_json())?;
     let object = match parsed {
         Value::Object(object) => object,
         _ => Map::new(),

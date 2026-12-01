@@ -4,6 +4,12 @@
 use reqwest::{Method, Response};
 use serde_json::Value;
 
+use crate::capped_body::{REPLY_CAP, read_capped};
+
+/// Largest 2xx reply read from PostgREST. Selects here are per-user or paged, so a
+/// reply this big means something is wrong; it fails as an unexpected reply.
+const DB_REPLY_CAP: usize = 32 * 1024 * 1024;
+
 /// A failed database call: the PostgREST error code when there is one, and a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DbError {
@@ -232,7 +238,7 @@ impl<'a> UserDb<'a> {
         if status.is_success() {
             return Ok(response);
         }
-        let bytes = response.bytes().await.unwrap_or_default();
+        let bytes = read_capped(response, REPLY_CAP).await.unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes).into_owned();
         Err(DbError {
             code: error_code(&text),
@@ -243,10 +249,7 @@ impl<'a> UserDb<'a> {
 
 /// Builds the row list from a 2xx reply; anything but a JSON array is unexpected.
 async fn rows(response: Response) -> Result<Vec<Value>, DbError> {
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|err| transport_error(&err.to_string()))?;
+    let bytes = success_body(response).await?;
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Array(rows)) => Ok(rows),
         _ => Err(DbError {
@@ -258,10 +261,7 @@ async fn rows(response: Response) -> Result<Vec<Value>, DbError> {
 
 /// Parses a 2xx reply as JSON; an empty body is `null`.
 async fn value(response: Response) -> Result<Value, DbError> {
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|err| transport_error(&err.to_string()))?;
+    let bytes = success_body(response).await?;
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Ok(Value::Null);
     }
@@ -278,6 +278,15 @@ fn error_code(text: &str) -> Option<String> {
         Some(Value::String(code)) if !code.is_empty() => Some(code.clone()),
         _ => None,
     }
+}
+
+/// The body of a 2xx reply, at most `DB_REPLY_CAP` bytes.
+async fn success_body(response: Response) -> Result<Vec<u8>, DbError> {
+    read_capped(response, DB_REPLY_CAP).await.ok_or_else(|| {
+        transport_error(&format!(
+            "Database reply unreadable or over {DB_REPLY_CAP} bytes."
+        ))
+    })
 }
 
 fn transport_error(message: &str) -> DbError {

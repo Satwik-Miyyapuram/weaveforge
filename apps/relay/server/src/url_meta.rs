@@ -15,8 +15,12 @@ use wf_core::papers::paper_ref::{extract_doi, normalize_arxiv_id};
 use wf_relay::fetch::safe::{FetchOptions, Network, safe_fetch_via};
 use wf_relay::fetch::url_shape::DEFAULT_FETCH_LIMITS;
 
+use crate::capped_body::{REPLY_CAP, read_capped};
+
 /// How long the two fixed-host lookups may take before we give up on them.
 const FIXED_HOST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Largest Crossref record read: a work with a long reference list runs to megabytes.
+const CROSSREF_REPLY_CAP: usize = 8 * 1024 * 1024;
 /// Crossref asks for a contact address in the agent string.
 const CROSSREF_AGENT: &str = "weaveforge (mailto:noreply@example.com)";
 /// HTML first, then XML, as the TS asks.
@@ -188,8 +192,8 @@ async fn fetch_arxiv(
 ) -> Option<Value> {
     let request_url = format!("{}?id_list={}", upstreams.arxiv_query, encode_component(id));
     let response = fixed_get(client, &request_url, None).await?;
-    let xml = response.text().await.ok()?;
-    arxiv_meta(&xml, id, url)
+    let bytes = read_capped(response, REPLY_CAP).await?;
+    arxiv_meta(&String::from_utf8_lossy(&bytes), id, url)
 }
 
 /// Reads the first `<entry>` of an arXiv Atom feed with the TS's string rules.
@@ -247,8 +251,10 @@ async fn crossref(
     };
     // A body that is not JSON (a maintenance page, a dropped connection) or is
     // JSON `null` counts as a miss, like a non-ok answer, as in the TS.
-    let text = response.text().await.unwrap_or_default();
-    let Some(body) = serde_json::from_str::<Value>(&text)
+    let bytes = read_capped(response, CROSSREF_REPLY_CAP)
+        .await
+        .unwrap_or_default();
+    let Some(body) = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .filter(|body| !body.is_null())
     else {

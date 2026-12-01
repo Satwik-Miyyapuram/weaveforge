@@ -21,7 +21,7 @@ use crate::postgrest::{UserDb, eq, in_list};
 use crate::routes::AppState;
 use crate::safe_error::log_line;
 use crate::sdk::{
-    caller, db_failure, error_response, json_response, parse_body, query_param, user_db,
+    bad_json, caller, db_failure, error_response, json_response, parse_body, query_param, user_db,
 };
 
 /// Most points one request may carry.
@@ -143,7 +143,7 @@ pub async fn ingest_metrics(db: &UserDb<'_>, body: Option<Value>, now_ms: i64) -
 /// Checks the body shape and the point count, and hands back the points.
 fn validate(body: Option<Value>) -> Result<Vec<Value>, Response> {
     let Some(body) = body else {
-        return Err(error_response(400, "Invalid JSON body."));
+        return Err(bad_json());
     };
     let Some(Value::Array(points)) = take_points(body) else {
         return Err(error_response(400, "Body must be { points: [...] }."));

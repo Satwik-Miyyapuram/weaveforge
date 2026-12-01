@@ -15,7 +15,7 @@ use wf_core::storage::blob_access::{MAX_BLOB_BYTES, base64_byte_length, is_safe_
 
 use crate::routes::AppState;
 use crate::safe_error::{SERVER_FAULT, transport_log_line};
-use crate::sdk::{error_response, json_response, parse_body, user_db};
+use crate::sdk::{bad_json, error_response, json_response, parse_body, user_db};
 use crate::sdk_inbox;
 
 /// Largest JSON body: base64 of the blob limit plus a margin (`MAX_BODY_BYTES` in TS).
@@ -29,7 +29,6 @@ const DATA_NOT_STRING: &str = "dataBase64 must be a string.";
 const DECODED_EMPTY: &str = "dataBase64 decoded to no bytes.";
 const TOO_LARGE_REQUEST: &str = "Request body exceeds 33 MB.";
 const TOO_LARGE_ARTIFACT: &str = "Artifact exceeds the 25 MB limit.";
-const BAD_JSON: &str = "Invalid JSON body.";
 const INBOX_NOT_JSON: &str =
     "Artifact files are not accepted while the inbox is on; send JSON metadata.";
 
@@ -67,7 +66,7 @@ pub async fn artifacts_post(State(state): State<Arc<AppState>>, request: Request
         Some(Value::Object(fields)) => fields,
         // An array counts as an object with no keys, as in the Next route.
         Some(_) => Map::new(),
-        None => return error_response(400, BAD_JSON),
+        None => return bad_json(),
     };
     let artifact = match parse_artifact(&fields) {
         Ok(artifact) => artifact,

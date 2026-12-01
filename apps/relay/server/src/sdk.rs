@@ -90,7 +90,7 @@ pub async fn experiments_post(
         Some(Value::Object(fields)) => fields,
         // An array counts as an object with no keys, as in the Next route.
         Some(_) => Map::new(),
-        None => return error_response(400, "Invalid JSON body."),
+        None => return bad_json(),
     };
     let id = text_field(&fields, "id").trim().to_owned();
     if id.is_empty() {
@@ -199,6 +199,12 @@ pub(crate) fn no_store(mut response: Response) -> Response {
 /// A JSON reply `{"error": message}` with the given status.
 pub(crate) fn error_response(status: u16, message: &str) -> Response {
     json_response(status, &json!({ "error": message }))
+}
+
+/// The 400 reply for a body that is not JSON. One fixed message: the parser's
+/// own text would echo the caller's bytes and their position back.
+pub(crate) fn bad_json() -> Response {
+    error_response(400, "Invalid JSON body.")
 }
 
 /// A 500 reply for a failed database call, worded safely for the caller.

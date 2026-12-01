@@ -8,7 +8,8 @@ use super::to_js;
 
 type JsResult<T> = Result<T, JsValue>;
 
-/// True when `id` has the UUID shape of an Overleaf session id. The caller checks it is a string first.
+/// True when `id` is an Overleaf session id: a stored-row UUID or a sealed `wst1.<iv>.<ciphertext>`
+/// token. The caller checks it is a string first.
 #[wasm_bindgen(js_name = isWorkshopSessionId)]
 pub fn is_workshop_session_id(id: &str) -> bool {
     wf_core::overleaf_workshop::is_session_id(id)

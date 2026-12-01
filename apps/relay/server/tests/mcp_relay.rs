@@ -66,6 +66,14 @@ fn disabled() -> SettingsConfig {
 }
 
 fn state(up: &Upstream, settings: SettingsConfig) -> Arc<AppState> {
+    state_with_secret(up, settings, Some("secret"))
+}
+
+fn state_with_secret(
+    up: &Upstream,
+    settings: SettingsConfig,
+    jwt_secret: Option<&str>,
+) -> Arc<AppState> {
     let supabase = format!("http://127.0.0.1:{}", up.port);
     Arc::new(AppState {
         config: Config {
@@ -73,7 +81,7 @@ fn state(up: &Upstream, settings: SettingsConfig) -> Arc<AppState> {
             supabase_url: supabase,
             anon_key: "anon".to_string(),
             service_role_key: "service".to_string(),
-            jwt_secret: Some("secret".to_string()),
+            jwt_secret: jwt_secret.map(str::to_owned),
             allowed_origins: Vec::new(),
             bind: "127.0.0.1:0".parse().expect("addr"),
         },
@@ -217,7 +225,7 @@ async fn relay_post_declared_length_is_413_before_body_parse() {
 async fn relay_post_refuses_bad_bodies() {
     let up = upstream(vec![]).await;
     let cases = [
-        ("{", 400, "Invalid JSON body: "),
+        ("{", 400, "Invalid JSON body."),
         ("[]", 400, "The body must be a JSON object."),
         ("{}", 400, "sessionId and encrypted envelope are required."),
         (
@@ -240,7 +248,7 @@ async fn relay_post_refuses_bad_bodies() {
         let req = request("POST", PATH, Some(SESSION), body);
         let (got, _, reply) = call(&up, enabled(), req).await;
         assert_eq!(got.as_u16(), status, "{body}");
-        assert!(error_of(&reply).starts_with(message), "{body}");
+        assert_eq!(error_of(&reply), message, "{body}");
     }
     assert!(calls(&up, RELAY).is_empty());
 }
@@ -304,6 +312,30 @@ async fn mcp_relay_token_is_accepted_for_relay_post() {
 }
 
 #[tokio::test]
+async fn mcp_relay_token_without_jwt_secret_is_503() {
+    let up = upstream(vec![
+        (SCOPES, vec![json_reply(200, r#"["mcp_relay"]"#)]),
+        (RESOLVE_MCP, vec![json_reply(200, r#""user-1""#)]),
+    ])
+    .await;
+    let payload = json!({"sessionId": SESSION_ID, "envelope": envelope()});
+    let req = request("POST", PATH, Some(API_TOKEN), &payload.to_string());
+    let response = app(state_with_secret(&up, enabled(), None))
+        .oneshot(req)
+        .await
+        .expect("router is infallible");
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("body");
+    let body = serde_json::from_slice::<Value>(&bytes).expect("json body");
+    assert_eq!(
+        error_of(&body),
+        "Server is missing SUPABASE_JWT_SECRET for API token auth."
+    );
+    assert!(calls(&up, RESOLVE_MCP).is_empty());
+    assert!(calls(&up, RELAY).is_empty());
+}
+
+#[tokio::test]
 async fn sdk_token_is_refused_for_relay_post() {
     let up = upstream(vec![(SCOPES, vec![json_reply(200, r#"["sdk"]"#)])]).await;
     let payload = json!({"sessionId": SESSION_ID, "envelope": envelope()});
@@ -342,6 +374,7 @@ async fn relay_get_missing_row_is_404() {
             .target
             .contains(&format!("id=eq.{REQ_ID}"))
     );
+    assert!(calls(&up, RELAY)[0].target.contains("user_id=eq.user-1"));
 }
 
 #[tokio::test]
@@ -387,6 +420,7 @@ async fn relay_patch_stores_reply_with_claim_filter() {
     let seen = calls(&up, RELAY);
     assert_eq!(seen[0].method, "PATCH");
     assert!(seen[0].target.contains("status=eq.claimed"));
+    assert!(seen[0].target.contains("user_id=eq.user-1"));
     assert!(seen[0].target.contains("expires_at=gt."));
     let patch = body_json(&seen[0]);
     assert_eq!(patch["status"], "complete");
@@ -430,6 +464,25 @@ async fn relay_patch_refuses_bad_input() {
         let (status, _, reply) = call(&up, enabled(), req).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(error_of(&reply), message);
+    }
+    assert!(calls(&up, RELAY).is_empty());
+}
+
+#[tokio::test]
+async fn relay_patch_refuses_a_status_the_browser_may_not_set() {
+    let up = upstream(vec![]).await;
+    for status in [
+        json!("pending"),
+        json!("claimed"),
+        json!("expired"),
+        json!("Cancelled"),
+        json!(5),
+    ] {
+        let payload = json!({"id": REQ_ID, "envelope": envelope(), "status": status});
+        let req = request("PATCH", PATH, Some(SESSION), &payload.to_string());
+        let (code, _, reply) = call(&up, enabled(), req).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{status}");
+        assert_eq!(error_of(&reply), "status must be complete or cancelled.");
     }
     assert!(calls(&up, RELAY).is_empty());
 }

@@ -26,7 +26,9 @@ use crate::blob_token::{self, BlobViewPayload, MISSING_SECRET};
 use crate::routes::AppState;
 use crate::s3::S3Object;
 use crate::safe_error::format_error_for_response;
-use crate::sdk::{caller as authenticate, error_response, json_response, query_param, user_db};
+use crate::sdk::{
+    bad_json, caller as authenticate, error_response, json_response, query_param, user_db,
+};
 
 /// The largest upload body the route accepts: the blob cap plus multipart framing.
 pub const UPLOAD_BODY_LIMIT: usize = 25 * 1024 * 1024 + 64 * 1024;
@@ -183,7 +185,7 @@ fn json_object(body: &[u8]) -> Result<Map<String, Value>, Response> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(fields)) => Ok(fields),
         Ok(_) => Ok(Map::new()),
-        Err(err) => Err(error_response(400, &format!("Invalid JSON body: {err}"))),
+        Err(_) => Err(bad_json()),
     }
 }
 
@@ -338,10 +340,14 @@ async fn mint_urls(
     ttl: u64,
     origin: &str,
 ) -> Result<Vec<Value>, BlobError> {
+    check_allowed_bucket(bucket)?;
     let db = user_db(state, caller);
+    // Another user's path may be shared with the caller (the registry read decides),
+    // so only the path's shape is checked here; a malformed path gets `null`.
     let wanted: Vec<String> = paths
         .iter()
         .filter_map(Value::as_str)
+        .filter(|path| is_clean_path(path))
         .map(str::to_owned)
         .collect();
     let tiers = registry_tiers(&db, bucket, &wanted).await?;
@@ -351,6 +357,7 @@ async fn mint_urls(
     for entry in paths {
         let found = entry
             .as_str()
+            .filter(|path| is_clean_path(path))
             .and_then(|path| tiers.get(path).map(|tier| (path, tier)));
         let Some((path, tier)) = found else {
             urls.push(Value::Null);
@@ -376,4 +383,10 @@ async fn mint_urls(
     }
     record_access_many(&db, bucket, &minted).await;
     Ok(urls)
+}
+
+/// A relative path with no `..`, no leading `/` and no `\`: the shape uploads accept
+/// (`check_path_owned`), so no stored path is refused here.
+fn is_clean_path(path: &str) -> bool {
+    !path.is_empty() && !path.contains("..") && !path.starts_with('/') && !path.contains('\\')
 }

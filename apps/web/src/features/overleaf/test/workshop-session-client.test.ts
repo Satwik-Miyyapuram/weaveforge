@@ -13,6 +13,7 @@ before(async () => {
 });
 
 const SESSION = "3f6c2a9e-1b2d-4c5e-8f70-123456789abc";
+const SEALED = "wst1.AAAAAAAAAAAAAAAA.c2VhbGVkLWNsYWltcy1oZXJl";
 
 interface Call {
   url: string;
@@ -48,6 +49,11 @@ test("sign-in POSTs the trimmed cookie with the bearer header and returns the se
   assert.equal(headers.Authorization, "Bearer test-token");
   assert.equal(headers["Content-Type"], "application/json");
   assert.deepEqual(JSON.parse(String(call.init.body)), { cookies: "overleaf_session2=abc" });
+});
+
+test("sign-in accepts a sealed session token", async () => {
+  const { deps } = makeDeps(json({ sessionId: SEALED }, 201));
+  assert.deepEqual(await signInToWorkshop(deps, "overleaf_session2=abc"), { ok: true, sessionId: SEALED });
 });
 
 test("a blank cookie is refused before any request", async () => {
@@ -153,6 +159,12 @@ test("sign-out DELETEs the session with the id encoded in the query", async () =
   assert.equal(call.url, `/api/overleaf/workshop/session?id=${SESSION}`);
   assert.equal(call.init.method, "DELETE");
   assert.equal((call.init.headers as Record<string, string>).Authorization, "Bearer test-token");
+});
+
+test("sign-out sends nothing for a sealed token: it has no row, and a query string reaches access logs", async () => {
+  const { deps, calls } = makeDeps(json({ ok: true }));
+  await signOutOfWorkshop(deps, SEALED);
+  assert.equal(calls.length, 0);
 });
 
 test("sign-out swallows failures: the local session is forgotten either way", async () => {

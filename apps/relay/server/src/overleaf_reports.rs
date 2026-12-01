@@ -20,7 +20,7 @@ use wf_core::overleaf::{
 use crate::postgrest::{DbError, UserDb, eq};
 use crate::routes::AppState;
 use crate::sdk::{
-    caller, db_failure, error_response, json_response, no_store, query_param, user_db,
+    bad_json, caller, db_failure, error_response, json_response, no_store, query_param, user_db,
 };
 
 const TABLE: &str = "overleaf_linked_reports";
@@ -171,7 +171,7 @@ fn parse_object(body: &[u8]) -> Result<Map<String, Value>, Response> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(fields)) => Ok(fields),
         Ok(_) => Err(error_response(400, NOT_OBJECT)),
-        Err(err) => Err(error_response(400, &format!("Invalid JSON body: {err}"))),
+        Err(_) => Err(bad_json()),
     }
 }
 

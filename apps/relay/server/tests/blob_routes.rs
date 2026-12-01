@@ -370,7 +370,7 @@ async fn remove_refuses_bad_requests_before_touching_storage() {
     let (status, value) = send(&up, request("POST", "/api/blobs/remove", "not json")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let message = value["error"].as_str().unwrap_or_default();
-    assert!(message.starts_with("Invalid JSON body: "), "{message}");
+    assert_eq!(message, "Invalid JSON body.");
     assert!(calls(&up, "/phys").is_empty());
     assert!(calls(&up, BLOBS).is_empty());
 }
@@ -445,6 +445,59 @@ async fn signed_urls_link_registered_paths_and_record_access() {
     let access = calls(&up, RPC_ACCESS);
     assert_eq!(access.len(), 1);
     let sent = body_json(access.first().expect("rpc"));
+    assert_eq!(sent["p_paths"], json!(["user-1/a.png"]));
+}
+
+#[tokio::test]
+async fn signed_urls_refuse_an_unknown_bucket() {
+    let up = upstream(vec![]).await;
+    let body = r#"{"bucket":"secrets","paths":["user-1/a.png"]}"#;
+    let req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        body,
+        &[("host", "relay.test")],
+    );
+    let (status, value) = send(&up, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(value, json!({"error": "Unsupported blob bucket."}));
+    assert!(calls(&up, BLOBS).is_empty());
+}
+
+#[tokio::test]
+async fn signed_urls_give_null_for_malformed_paths_and_never_look_them_up() {
+    let up = upstream(vec![
+        (
+            BLOBS,
+            vec![json_reply(
+                200,
+                r#"[{"path":"user-1/a.png","tier":"hot"},{"path":"user-1/../x.png","tier":"hot"}]"#,
+            )],
+        ),
+        (RPC_ACCESS, vec![json_reply(200, "null")]),
+    ])
+    .await;
+    let body = json!({
+        "bucket": "paper-images",
+        "paths": ["user-1/a.png", "user-1/../x.png", "/user-1/b.png", "user-1\\c.png"],
+    })
+    .to_string();
+    let req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        &body,
+        &[("host", "relay.test")],
+    );
+    let (status, value) = send(&up, req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(value["urls"][0].is_string());
+    for index in 1..4 {
+        assert!(value["urls"][index].is_null(), "{index}");
+    }
+    let reads = calls(&up, BLOBS);
+    let lookup = &reads.first().expect("registry read").target;
+    assert!(!lookup.contains(".."), "{lookup}");
+    let sent = body_json(calls(&up, RPC_ACCESS).first().expect("rpc"));
     assert_eq!(sent["p_paths"], json!(["user-1/a.png"]));
 }
 

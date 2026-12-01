@@ -8,6 +8,9 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Method, StatusCode};
 use sha2::{Digest, Sha256};
 use url::Url;
+use wf_core::storage::blob_access::MAX_BLOB_BYTES;
+
+use crate::capped_body::read_capped;
 
 const UNREACHABLE: &str = "Object store unreachable.";
 const OCTET_STREAM: &str = "application/octet-stream";
@@ -164,7 +167,8 @@ pub async fn get_object(
         .and_then(|value| value.to_str().ok())
         .unwrap_or(OCTET_STREAM)
         .to_string();
-    let bytes = reply.bytes().await.ok()?.to_vec();
+    let max = usize::try_from(MAX_BLOB_BYTES).unwrap_or(usize::MAX);
+    let bytes = read_capped(reply, max).await?;
     Some(S3Object {
         bytes,
         content_type,

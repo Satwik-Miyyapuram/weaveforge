@@ -330,7 +330,24 @@ async fn codes_post_rejects_bad_bodies() {
     let (status, value) = send(&up, request("POST", "/api/org/codes", "{")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let message = value["error"].as_str().expect("error text");
-    assert!(message.starts_with("Invalid JSON body: "), "{message}");
+    assert_eq!(message, "Invalid JSON body.");
+}
+
+#[tokio::test]
+async fn codes_post_with_an_unknown_role_is_400_and_touches_nothing() {
+    let up = upstream(vec![(
+        ORGANIZATIONS,
+        vec![json_reply(200, r#"[{"owner_id":"user-1"}]"#)],
+    )])
+    .await;
+    for role in ["owner", "admin", "PHD", "phd "] {
+        let body = json!({"orgId": "org-1", "targetRole": role}).to_string();
+        let (status, value) = send(&up, request("POST", "/api/org/codes", &body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{role}");
+        assert_eq!(value, json!({"error": "Unknown targetRole."}), "{role}");
+    }
+    assert!(calls(&up, ORGANIZATIONS).is_empty());
+    assert!(calls(&up, INVITE_CODES).is_empty());
 }
 
 #[tokio::test]
