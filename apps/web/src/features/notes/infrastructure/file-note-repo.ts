@@ -35,6 +35,7 @@ import {
 import { readyCore } from "@/lib/rust-core";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { aliasItem, itemKey } from "@/backend/providers/files/legacy-item-ids";
 import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
 
 const TYPE = "vault_page";
@@ -175,8 +176,6 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private readonly loaded = new Map<string, string>();
   /** Per page id, the conflict copy this repo last wrote for it, its base and its file text: a retry from that base reuses it. */
   private readonly copies = new Map<string, { id: string; base: string; text: string }>();
-  /** A caller-minted id of a page saved this session, to the path its file took (a note's id is its path). */
-  private readonly aliases = new Map<string, string>();
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -187,7 +186,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
   /** The id `id` stands for: the path a page saved under a minted id took, else `id` itself. */
   private key(id: string): string {
-    return this.aliases.get(id) ?? id;
+    return itemKey(this.fs, id);
   }
 
   private get dir(): string {
@@ -475,7 +474,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const path = found?.path ?? this.newNotePath(all, page.title);
     // A new note's id is its path; a minted id the caller holds resolves to it for this session.
     const id = found ? page.id : path;
-    if (id !== page.id) this.aliases.set(page.id, id);
+    if (id !== page.id) aliasItem(this.fs, page.id, id);
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
     // A legacy file keeps the id it carries; a new note never gets one.
     const stamped = found ? old["weaveforge-id"] !== undefined : false;

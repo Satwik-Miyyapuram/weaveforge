@@ -17,6 +17,7 @@ import { readyCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { conflictBasePath } from "./conflict-path";
+import { aliasItem, forgetItemAlias, itemKey } from "./legacy-item-ids";
 
 /** The kinds the codec knows, by their `weaveforge-type`. */
 export type EntityKind = "log_entry" | "experiment" | "report_section" | "reading_list";
@@ -89,11 +90,6 @@ export class FileEntityStore<T extends { id: string }> {
   private readonly queue = new Map<string, Promise<unknown>>();
   /** Per path, the text last parsed and its row: a rescan parses only files whose text changed. */
   private readonly parsed = new Map<string, { text: string; row: Record<string, unknown> | null }>();
-  /**
-   * Per id a caller made up for a new row (a domain uuid), the path its file took. Lookups by that id find the
-   * file for the rest of the session; it is never written, so the file's id stays its path.
-   */
-  private readonly aliases = new Map<string, string>();
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -172,7 +168,7 @@ export class FileEntityStore<T extends { id: string }> {
 
   /** The id the row is stored under: its path when the caller's id was made up for a new row this session. */
   private key(id: string): string {
-    return this.aliases.get(id) ?? id;
+    return itemKey(this.fs, id);
   }
 
   async find(id: string): Promise<FoundEntity<T> | null> {
@@ -277,7 +273,8 @@ export class FileEntityStore<T extends { id: string }> {
     const taken = new Set([...rows.map((f) => f.path), ...held.map((h) => h.path)].map((p) => p.toLowerCase()));
     const path = await this.freePath(name, taken);
     await writeIfUnchanged(this.fs, path, text, null);
-    if (row.id !== path) this.aliases.set(row.id, path);
+    // A made-up id is never written, so the file's id stays its path; lookups by it find the file this session.
+    if (row.id !== path) aliasItem(this.fs, row.id, path);
     this.loaded.set(path, text);
     return path;
   }
@@ -287,6 +284,6 @@ export class FileEntityStore<T extends { id: string }> {
     const found = await this.find(id);
     if (found) await moveToTrash(this.fs, found.path, Date.now());
     this.loaded.delete(this.key(id));
-    this.aliases.delete(id);
+    forgetItemAlias(this.fs, id);
   }
 }

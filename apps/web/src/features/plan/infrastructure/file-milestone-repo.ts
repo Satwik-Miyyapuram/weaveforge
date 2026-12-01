@@ -26,6 +26,7 @@ import type {
 import { readyCore } from "@/lib/rust-core";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { itemKey } from "@/backend/providers/files/legacy-item-ids";
 
 /** A milestone as the published feed carries it (Rust `FeedMilestone`). */
 export interface FeedItem {
@@ -161,7 +162,7 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
   }
 
   async getById(id: string): Promise<Milestone | null> {
-    return (await this.readAll()).find((f) => f.milestone.id === id)?.milestone ?? null;
+    return (await this.findById(id))?.milestone ?? null;
   }
 
   async list(filter: MilestoneFilter = {}): Promise<Milestone[]> {
@@ -174,7 +175,7 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
 
   async save(milestone: Milestone): Promise<void> {
     const core = readyCore();
-    const found = (await this.readAll()).find((f) => f.milestone.id === milestone.id);
+    const found = await this.findById(milestone.id);
     const path = found?.path ?? (await this.freePath(milestone.title));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
     // A file with no id stays id-less, and a new file whose id is its path is id-less too.
@@ -258,9 +259,15 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     return next;
   }
 
+  /** The milestone `id` names: by its id, or by the path an old or minted id now stands for. */
+  private async findById(id: string) {
+    const key = itemKey(this.fs, id);
+    return (await this.readAll()).find((f) => f.milestone.id === id || f.milestone.id === key);
+  }
+
   /** Moves the milestone's file to `.weaveforge/trash/<day>/<path>`; never unlinks it. */
   async delete(id: string): Promise<void> {
-    const found = (await this.readAll()).find((f) => f.milestone.id === id);
+    const found = await this.findById(id);
     if (found) await moveToTrash(this.fs, found.path, Date.now());
     await this.publishAll();
   }

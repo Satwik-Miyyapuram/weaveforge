@@ -1,11 +1,12 @@
 import { legacyPaperIds } from "@/features/papers";
 import type { PaneLayout } from "@weaveforge/wasm";
 import type { Document, WorkspaceData } from "../application/parts";
-import { remapPaperTabs } from "../application/parts";
+import { legacyItemIds } from "@/backend/providers/files/legacy-item-ids";
+import { remapItemTabs, remapPaperTabs } from "../application/parts";
 
-/** Restored tabs that name a paper by its old id now name its path. */
+/** Restored tabs that name a paper or another item by its old id now name its path. */
 export function remapToLegacyPaperIds(saved: PaneLayout): PaneLayout {
-  return remapPaperTabs(saved, legacyPaperIds());
+  return remapItemTabs(remapPaperTabs(saved, legacyPaperIds()), legacyItemIds());
 }
 
 /** `byKey` without the entries of documents no longer open; `byKey` itself when nothing closed. */

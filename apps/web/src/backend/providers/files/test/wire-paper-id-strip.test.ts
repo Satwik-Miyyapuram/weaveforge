@@ -71,3 +71,36 @@ test("wire: onStripped hears the old id to path map", async () => {
   await files.paperRepository.list();
   assert.deepEqual(heard, [{ "p-1": ALPHA }]);
 });
+
+const NOTE = "notes/idea.note.md";
+const LOG = "logbook/2026/10/2026-10-10--abc123.log.md";
+const STAMPED_NOTE = "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Idea\n---\nbody\n";
+const STAMPED_LOG = `---\nweaveforge-id: l-1\nweaveforge-type: log_entry\ntitle: Day\nlinks: [{"kind":"paper","id":"p-1"},{"kind":"vault_page","id":"n-1"}]\n---\nbody\n`;
+
+test("wire: an opted-in folder drops item ids after the paper pass and links name paths", async () => {
+  const fs = await workspace();
+  await fs.writeFile(NOTE, STAMPED_NOTE);
+  await fs.writeFile(LOG, STAMPED_LOG);
+  const files = wireFileBackend({
+    fs,
+    settings: new MemorySettings(),
+    secrets: new RefusingSecretsStore(),
+    paperIdStrip: { isShared: async () => false },
+  });
+  const notes = await files.rawVaultPageRepository.list({});
+  assert.deepEqual(notes.map((note) => note.id), [NOTE]);
+  for (const path of [ALPHA, NOTE, LOG]) assert.doesNotMatch(await fs.readText(path), /weaveforge-id/, path);
+  const links = JSON.parse(/^links: (.*)$/m.exec(await fs.readText(LOG))![1]!);
+  assert.deepEqual(links, [
+    { kind: "paper", id: ALPHA },
+    { kind: "vault_page", id: NOTE },
+  ]);
+});
+
+test("wire: a folder the caller does not opt in keeps its item ids", async () => {
+  const fs = await workspace();
+  await fs.writeFile(NOTE, STAMPED_NOTE);
+  const files = wireFileBackend({ fs, settings: new MemorySettings(), secrets: new RefusingSecretsStore() });
+  await files.rawVaultPageRepository.list({});
+  assert.match(await fs.readText(NOTE), /weaveforge-id: n-1/);
+});

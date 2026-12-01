@@ -6,6 +6,7 @@ import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readMemberFields } from "../member-frontmatter";
 import { FileReadingListItemRepository, FileReadingListRepository } from "../file-reading-list-repo";
+import { itemKey } from "../legacy-item-ids";
 
 before(loadTestCore);
 
@@ -39,9 +40,9 @@ async function listFiles(fs: MemoryWorkspaceFs): Promise<string[]> {
 
 /** The `[[L]]` a member file uses for a list: the list file's name minus `.md`. */
 async function linkOf(fs: MemoryWorkspaceFs, listId: string): Promise<string> {
-  let path: string | undefined;
-  for (const p of await listFiles(fs)) if ((await fs.readText(p)).includes(listId)) path = p;
-  assert.ok(path, `no list file holds id ${listId}`);
+  // A list is known by its file's path; the id it was saved with maps to it.
+  const path = itemKey(fs, listId);
+  assert.ok((await listFiles(fs)).includes(path), `no list file for ${listId}`);
   return `[[${path.slice(path.lastIndexOf("/") + 1, -".md".length)}]]`;
 }
 
@@ -58,14 +59,14 @@ test("membership lives in the member's frontmatter; the list file holds no membe
 });
 
 test("listItems derives each id as <list>:<target>, orders by file path, and keeps the note", async () => {
-  const { lists, items } = await setup();
+  const { fs, lists, items } = await setup();
   const l = list();
   await lists.save(l);
   await items.add({ id: "x", listId: l.id, paperId: "p2", sortOrder: 0 });
   await items.add({ id: "y", listId: l.id, paperId: "p1", sortOrder: 0, note: "key" });
-  assert.deepEqual(await items.listItems(l.id), [
-    { id: `${l.id}:p1`, listId: l.id, paperId: "p1", sortOrder: 0, note: "key" },
-    { id: `${l.id}:p2`, listId: l.id, paperId: "p2", sortOrder: 1 },
+  assert.deepEqual(await items.listItems(itemKey(fs, l.id)), [
+    { id: `${itemKey(fs, l.id)}:p1`, listId: itemKey(fs, l.id), paperId: "p1", sortOrder: 0, note: "key" },
+    { id: `${itemKey(fs, l.id)}:p2`, listId: itemKey(fs, l.id), paperId: "p2", sortOrder: 1 },
   ]);
   assert.deepEqual(await items.listItems("nope"), []);
 });
@@ -82,16 +83,16 @@ test("two lists with the same name keep separate files, links and members", asyn
   await items.add({ id: "x", listId: a.id, paperId: "p1", sortOrder: 0, note: "for a" });
   await items.add({ id: "y", listId: b.id, paperId: "p2", sortOrder: 0 });
   await items.add({ id: "z", listId: b.id, vaultPageId: "n1", sortOrder: 0 });
-  assert.deepEqual(await items.listItems(a.id), [{ id: `${a.id}:p1`, listId: a.id, paperId: "p1", sortOrder: 0, note: "for a" }]);
+  assert.deepEqual(await items.listItems(itemKey(fs, a.id)), [{ id: `${itemKey(fs, a.id)}:p1`, listId: itemKey(fs, a.id), paperId: "p1", sortOrder: 0, note: "for a" }]);
   assert.deepEqual(
-    (await items.listItems(b.id)).map((i) => i.id).sort(),
-    [`${b.id}:n1`, `${b.id}:p2`].sort(),
+    (await items.listItems(itemKey(fs, b.id))).map((i) => i.id).sort(),
+    [`${itemKey(fs, b.id)}:n1`, `${itemKey(fs, b.id)}:p2`].sort(),
   );
-  assert.deepEqual((await items.listsForPaper("p1")).map((i) => i.listId), [a.id]);
-  assert.deepEqual((await items.listsForNote("n1")).map((i) => i.listId), [b.id]);
+  assert.deepEqual((await items.listsForPaper("p1")).map((i) => i.listId), [itemKey(fs, a.id)]);
+  assert.deepEqual((await items.listsForNote("n1")).map((i) => i.listId), [itemKey(fs, b.id)]);
   await items.remove(`${b.id}:p2`);
-  assert.deepEqual((await items.listItems(b.id)).map((i) => i.id), [`${b.id}:n1`]);
-  assert.equal((await items.listItems(a.id)).length, 1, "removing from b leaves a alone");
+  assert.deepEqual((await items.listItems(itemKey(fs, b.id))).map((i) => i.id), [`${itemKey(fs, b.id)}:n1`]);
+  assert.equal((await items.listItems(itemKey(fs, a.id))).length, 1, "removing from b leaves a alone");
   assert.equal((await lists.list()).filter((l) => l.name === "Review").length, 2);
 });
 
@@ -103,7 +104,7 @@ test("add twice keeps one membership and takes the newer note", async () => {
   await items.add({ id: "b", listId: l.id, paperId: "p1", sortOrder: 0, note: "second" });
   const L = await linkOf(fs, l.id);
   assert.deepEqual(readMemberFields(await fs.readText(P1)), { lists: [L], listNotes: { [L]: "second" } });
-  assert.equal((await items.listItems(l.id)).length, 1);
+  assert.equal((await items.listItems(itemKey(fs, l.id))).length, 1);
 });
 
 test("remove by derived id drops that membership and the lines it leaves empty", async () => {
@@ -113,12 +114,12 @@ test("remove by derived id drops that membership and the lines it leaves empty",
   await items.add({ id: "a", listId: l.id, paperId: "p1", sortOrder: 0, note: "k" });
   await items.add({ id: "b", listId: l.id, paperId: "p2", sortOrder: 0 });
   await items.remove(`${l.id}:p1`);
-  assert.deepEqual((await items.listItems(l.id)).map((i) => i.id), [`${l.id}:p2`]);
+  assert.deepEqual((await items.listItems(itemKey(fs, l.id))).map((i) => i.id), [`${itemKey(fs, l.id)}:p2`]);
   assert.doesNotMatch(await fs.readText(P1), /^(lists|list-notes):/m);
 });
 
 test("listsForPaper and listsForNote read the memberships from the member files", async () => {
-  const { lists, items } = await setup();
+  const { fs, lists, items } = await setup();
   const a = list({ name: "A" });
   const b = list({ name: "B" });
   await lists.save(a);
@@ -126,8 +127,8 @@ test("listsForPaper and listsForNote read the memberships from the member files"
   await items.add({ id: "1", listId: a.id, paperId: "p1", sortOrder: 0 });
   await items.add({ id: "2", listId: b.id, paperId: "p1", sortOrder: 0 });
   await items.add({ id: "3", listId: b.id, vaultPageId: "n1", sortOrder: 0 });
-  assert.deepEqual((await items.listsForPaper("p1")).map((i) => i.listId).sort(), [a.id, b.id].sort());
-  assert.deepEqual((await items.listsForNote("n1")).map((i) => i.listId), [b.id]);
+  assert.deepEqual((await items.listsForPaper("p1")).map((i) => i.listId).sort(), [itemKey(fs, a.id), itemKey(fs, b.id)].sort());
+  assert.deepEqual((await items.listsForNote("n1")).map((i) => i.listId), [itemKey(fs, b.id)]);
   assert.deepEqual(await items.listsForPaper("p2"), []);
 });
 
@@ -139,8 +140,8 @@ test("a note moved outside the app, with its frontmatter, keeps its membership",
   const note = await fs.readText(N1);
   await fs.writeFile(`${ROOT}/notes/Renamed note.note.md`, note);
   await fs.remove(N1);
-  assert.deepEqual(await items.listItems(l.id), [
-    { id: `${l.id}:n1`, listId: l.id, vaultPageId: "n1", sortOrder: 0, note: "key" },
+  assert.deepEqual(await items.listItems(itemKey(fs, l.id)), [
+    { id: `${itemKey(fs, l.id)}:n1`, listId: itemKey(fs, l.id), vaultPageId: "n1", sortOrder: 0, note: "key" },
   ]);
 });
 
@@ -152,7 +153,7 @@ test("a renamed list keeps its file path, so its members still list it", async (
   const before = await listFiles(fs);
   await lists.save({ ...l, name: "Renamed" });
   assert.deepEqual(await listFiles(fs), before);
-  assert.deepEqual((await items.listItems(l.id)).map((i) => i.id), [`${l.id}:p1`]);
+  assert.deepEqual((await items.listItems(itemKey(fs, l.id))).map((i) => i.id), [`${itemKey(fs, l.id)}:p1`]);
 });
 
 test("a caller-supplied list id is kept as the list's id", async () => {
@@ -186,10 +187,10 @@ test("an unrelated key in a member file survives adding and removing its members
 });
 
 test("adding a member to a missing paper or an unknown list is refused", async () => {
-  const { lists, items } = await setup();
+  const { fs, lists, items } = await setup();
   const l = list();
   await lists.save(l);
-  await assert.rejects(items.add({ id: "a", listId: l.id, paperId: "nope", sortOrder: 0 }), NotFoundError);
+  await assert.rejects(items.add({ id: "a", listId: itemKey(fs, l.id), paperId: "nope", sortOrder: 0 }), NotFoundError);
   await assert.rejects(items.add({ id: "b", listId: "missing", paperId: "p1", sortOrder: 0 }), NotFoundError);
 });
 
@@ -201,7 +202,7 @@ test("one paper with an unreadable lists value is skipped and reported; the othe
   await items.add({ id: "b", listId: l.id, vaultPageId: "n1", sortOrder: 0 });
   await fs.writeFile(P1, (await fs.readText(P1)).replace("---\n", "---\nlists: [oops\n"));
   const broken = await fs.readText(P1);
-  assert.deepEqual((await items.listItems(l.id)).map((i) => i.id), [`${l.id}:n1`, `${l.id}:p2`]);
+  assert.deepEqual((await items.listItems(itemKey(fs, l.id))).map((i) => i.id), [`${itemKey(fs, l.id)}:n1`, `${itemKey(fs, l.id)}:p2`]);
   assert.deepEqual(await items.unreadablePaths(), [P1]);
   assert.equal(await fs.readText(P1), broken);
 });
@@ -219,7 +220,7 @@ test("a member file the link scan cannot read is reported, not dropped silently"
   const realWarn = console.warn;
   console.warn = () => {};
   try {
-    assert.deepEqual((await items.listItems(l.id)).map((i) => i.id), [`${l.id}:p2`]);
+    assert.deepEqual((await items.listItems(itemKey(fs, l.id))).map((i) => i.id), [`${itemKey(fs, l.id)}:p2`]);
     assert.deepEqual(await items.unreadablePaths(), [P1]);
   } finally {
     console.warn = realWarn;
@@ -232,8 +233,8 @@ test("deleting a list hides its members; the list file goes to the trash", async
   await lists.save(l);
   await items.add({ id: "a", listId: l.id, paperId: "p1", sortOrder: 0 });
   await lists.delete(l.id);
-  assert.equal(await lists.getById(l.id), null);
-  assert.deepEqual(await items.listItems(l.id), []);
+  assert.equal(await lists.getById(itemKey(fs, l.id)), null);
+  assert.deepEqual(await items.listItems(itemKey(fs, l.id)), []);
   let trashed = 0;
   for await (const e of fs.walk(".weaveforge/trash")) if (e.kind === "file") trashed += 1;
   assert.equal(trashed, 1);
@@ -246,7 +247,7 @@ test("a hand-made list file without order reads as order 0, so list and getTree 
     '---\nweaveforge-id: "l-hand"\nweaveforge-type: reading_list\ntitle: Distillation\ncreated-at: "2026-10-07T10:56:15.188Z"\n---\n',
   );
   await lists.save(list({ id: "l-saved", name: "Alpha", sortOrder: 1 }));
-  assert.deepEqual((await lists.list()).map((l) => [l.id, l.sortOrder]), [["l-hand", 0], ["l-saved", 1]]);
-  assert.deepEqual((await lists.getTree()).map((n) => n.list.id), ["l-hand", "l-saved"]);
+  assert.deepEqual((await lists.list()).map((l) => [l.id, l.sortOrder]), [["l-hand", 0], [itemKey(fs, "l-saved"), 1]]);
+  assert.deepEqual((await lists.getTree()).map((n) => n.list.id), ["l-hand", itemKey(fs, "l-saved")]);
   assert.equal((await lists.getById("l-hand"))?.sortOrder, 0);
 });

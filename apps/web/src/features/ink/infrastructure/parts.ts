@@ -422,12 +422,10 @@ export class FolderInkNotes implements InkNoteLocator {
    * even after the user deletes the note's folder.
    */
   private async migrate(fs: IWorkspaceFs, id: string, notePath: string): Promise<void> {
-    if (!typedCore().isInkNoteId(id)) return;
+    const files = await legacyInkPages(fs, id);
+    if (files.length === 0) return;
     const legacy = typedCore().legacyInkDir(id);
     const record = `${INK_MIGRATED_RECORDS}/${id}`;
-    if (!(await fs.stat(legacy)) || (await fs.stat(record))) return;
-    const files = (await fs.list(legacy)).filter((entry) => entry.kind === "file").map((entry) => entry.path);
-    if (readyCore().inkChunkIdsInListing(files).length === 0) return;
     const target = typedCore().inkStrokesDir(notePath);
     const ours = new Set(files.map((path) => `${baseName(path)}${PART}`));
     const present = new Set<string>();
@@ -726,6 +724,18 @@ async function hasPages(fs: IWorkspaceFs, path: string): Promise<boolean> {
 }
 /** One empty-ish file per note id whose `.ink/<id>/` has been copied beside the note. */
 const INK_MIGRATED_RECORDS = ".weaveforge/ink-migrated";
+
+/**
+ * The files of `.ink/<id>/` while they still wait to be copied beside the note; empty when there
+ * is no such folder, it holds no page, or its record says it was copied. The note must keep
+ * `id` until then: the copy finds the folder by it.
+ */
+export async function legacyInkPages(fs: IWorkspaceFs, id: string): Promise<string[]> {
+  if (!typedCore().isInkNoteId(id)) return [];
+  if (!(await fs.stat(typedCore().legacyInkDir(id))) || (await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return [];
+  const files = (await fs.list(typedCore().legacyInkDir(id))).filter((entry) => entry.kind === "file").map((entry) => entry.path);
+  return readyCore().inkChunkIdsInListing(files).length === 0 ? [] : files;
+}
 const PART = ".part";
 
 /** Writes `destination` through a `.part` file and checks it by hash, so it is either whole or absent. */

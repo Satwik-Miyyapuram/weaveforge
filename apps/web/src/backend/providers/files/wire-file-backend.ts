@@ -31,6 +31,8 @@ import {
 import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from "./file-tag-repo";
 import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
+import { gateUntilItemIdsStripped } from "./item-id-strip";
+import { legacyInkPages } from "@/features/ink/infrastructure/parts";
 
 /**
  * Everything the file backend builds for one folder, keyed as the
@@ -92,9 +94,14 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const { settings, secrets } = parts;
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
-  const stripHook = parts.paperIdStrip
-    ? { onOpen: paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice) }
-    : {};
+  const paperOpen = parts.paperIdStrip
+    ? oncePerFolder(root, paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice))
+    : undefined;
+  const stripHook = paperOpen ? { onOpen: paperOpen } : {};
+  // Item files drop their ids after the paper pass, so old paper ids in their links are known.
+  const items = paperOpen
+    ? gateUntilItemIdsStripped(fs, root, { inkUncopied: async (id) => (await legacyInkPages(fs, id)).length > 0, before: paperOpen })
+    : fs;
   // A share moves the paper's key from its path (also its file path) to its new id.
   const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to, from);
   const checkShare = (from: string, to: string) => shareArtifactClash(fs, rootOf(root), from, to);
@@ -117,14 +124,14 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
         await paperFields.moveProjectFolder(from, to);
       }
     }),
-    experimentRepository: new FileExperimentRepository(fs, root),
-    metricRepository: new FileMetricRepository(fs, root),
-    logEntryRepository: new FileLogEntryRepository(fs, root),
-    reportSectionRepository: new FileReportSectionRepository(fs, root),
-    readingListRepository: new FileReadingListRepository(fs, root),
-    readingListItemRepository: new FileReadingListItemRepository(fs, root),
-    rawVaultPageRepository: new FileNoteRepository(fs, root),
-    milestoneRepository: new FileMilestoneRepository(fs, root),
+    experimentRepository: new FileExperimentRepository(items, root),
+    metricRepository: new FileMetricRepository(items, root),
+    logEntryRepository: new FileLogEntryRepository(items, root),
+    reportSectionRepository: new FileReportSectionRepository(items, root),
+    readingListRepository: new FileReadingListRepository(items, root),
+    readingListItemRepository: new FileReadingListItemRepository(items, root),
+    rawVaultPageRepository: new FileNoteRepository(items, root),
+    milestoneRepository: new FileMilestoneRepository(items, root),
     readerAnnotationRepository: new FileReaderAnnotationRepository(
       fs,
       root,
@@ -140,5 +147,19 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     integrationsStore: new FileIntegrationsStore(settings, secrets),
     aiProposalStore: new FileAiProposalStore(fs),
     aiAuditStore: new FileAiAuditStore(fs),
+  };
+}
+
+/** `run` once per project folder: the paper repository and the item gate share one paper pass. */
+function oncePerFolder(root: ProjectRoot, run: () => Promise<void>): () => Promise<void> {
+  const runs = new Map<string, Promise<void>>();
+  return () => {
+    const folder = rootOf(root);
+    let pending = runs.get(folder);
+    if (!pending) {
+      pending = run();
+      runs.set(folder, pending);
+    }
+    return pending;
   };
 }

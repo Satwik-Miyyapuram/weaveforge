@@ -27,6 +27,7 @@ import {
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { FileEntityStore, type ProjectRoot, writeIfUnchanged } from "./file-entity-store";
+import { itemKey } from "./legacy-item-ids";
 import { LinkIndex, type LinkTarget } from "./link-index";
 import { addListMembership, type MemberFields, listLinkFor, readMemberFields, removeListMembership } from "./member-frontmatter";
 import { legacyMemberLinks, legacyNoteOf, migrateLegacyLists } from "./legacy-list-members";
@@ -127,7 +128,8 @@ export class FileReadingListItemRepository implements IReadingListItemRepository
   }
 
   async listItemsForLists(listIds: readonly string[]): Promise<ReadingListItem[]> {
-    const wanted = new Set(listIds);
+    // A list is known by its path; a caller may still name it by the id it made it with this session.
+    const wanted = new Set(listIds.map((id) => itemKey(this.fs, id)));
     return (await this.memberships()).items.filter((i) => wanted.has(i.listId));
   }
 
@@ -147,7 +149,7 @@ export class FileReadingListItemRepository implements IReadingListItemRepository
   /** The 0.9.6 leftovers: members that are not items (conflicting, unresolved or pending). All lists when no id is given. */
   async legacyLeftovers(listId?: string): Promise<ReadingListLegacyLeftover[]> {
     const { leftovers } = await this.memberships();
-    return listId === undefined ? leftovers : leftovers.filter((l) => l.listId === listId);
+    return listId === undefined ? leftovers : leftovers.filter((l) => l.listId === itemKey(this.fs, listId));
   }
 
   async find(listId: string, paperId: string): Promise<ReadingListItem | null> {
@@ -185,7 +187,7 @@ export class FileReadingListItemRepository implements IReadingListItemRepository
     const link = listLinkFor(list.path);
     const snapshot = await this.links.snapshot();
     for (const { target, path } of snapshot.all()) {
-      if (itemIdOf(list.row.id, target) !== id) continue;
+      if (itemIdOf(list.row.id, target) !== `${list.row.id}${id.slice(at)}`) continue;
       const text = await this.fs.readText(path);
       const next = removeListMembership(text, link);
       if (next !== text) await writeIfUnchanged(this.fs, path, next, text);

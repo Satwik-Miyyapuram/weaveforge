@@ -37,8 +37,25 @@ async function takeCommittedMap(fs: IWorkspaceFs, root: RootLike, file: string):
 /** Old paper id to its path. A missing or unreadable file is an empty map. */
 export async function readLegacyIdMap(fs: IWorkspaceFs, root: RootLike): Promise<Record<string, string>> {
   const file = idMapPath(root);
+  return readIdMapFile(fs, file, () => takeCommittedMap(fs, root, file));
+}
+
+/** Adds `moved` to the saved map. */
+export async function recordLegacyIds(fs: IWorkspaceFs, root: RootLike, moved: Record<string, string>): Promise<void> {
+  await addToIdMapFile(fs, idMapPath(root), moved, () => readLegacyIdMap(fs, root));
+}
+
+/**
+ * Reads an old-id-to-path map. A missing file asks `missing` for its text; a missing,
+ * unreadable or malformed map is empty.
+ */
+export async function readIdMapFile(
+  fs: IWorkspaceFs,
+  file: string,
+  missing: () => Promise<string | null> = async () => null,
+): Promise<Record<string, string>> {
   try {
-    const text = (await fs.stat(file)) ? await fs.readText(file) : await takeCommittedMap(fs, root, file);
+    const text = (await fs.stat(file)) ? await fs.readText(file) : await missing();
     if (text === null) return {};
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -50,12 +67,17 @@ export async function readLegacyIdMap(fs: IWorkspaceFs, root: RootLike): Promise
   }
 }
 
-/** Adds `moved` to the saved map. */
-export async function recordLegacyIds(fs: IWorkspaceFs, root: RootLike, moved: Record<string, string>): Promise<void> {
+/** Merges `moved` into the map at `file`. */
+export async function addToIdMapFile(
+  fs: IWorkspaceFs,
+  file: string,
+  moved: Record<string, string>,
+  current: () => Promise<Record<string, string>> = () => readIdMapFile(fs, file),
+): Promise<void> {
   if (Object.keys(moved).length === 0) return;
-  const file = idMapPath(root);
   await fs.mkdirp(file.slice(0, file.lastIndexOf("/")));
-  await fs.writeFile(file, `${JSON.stringify({ ...(await readLegacyIdMap(fs, root)), ...moved }, null, 2)}\n`);
+  await fs.writeFile(file, `${JSON.stringify({ ...(await current()), ...moved }, null, 2)}
+`);
 }
 
 let known: ReadonlyMap<string, string> = new Map();

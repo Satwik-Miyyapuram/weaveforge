@@ -5,6 +5,7 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readyCore } from "@/lib/rust-core";
 import { FileMilestoneRepository, hasBadDate, type FeedItem } from "../file-milestone-repo";
+import { rememberItemIds } from "@/backend/providers/files/legacy-item-ids";
 
 before(loadTestCore);
 
@@ -344,5 +345,17 @@ test("0.9.8: a milestone file with no weaveforge-id is the milestone at its path
   const text = await fs.readText(path);
   assert.doesNotMatch(text, /weaveforge-id/);
   assert.match(text, /note: mine/);
+  assert.equal((await repo.getById(path))?.status, "done");
+});
+
+test("a milestone whose id was dropped is found and saved by its old id, never duplicated", async () => {
+  const { fs, repo } = setup();
+  const path = "thesis/plan/Submit draft.milestone.md";
+  await fs.writeFile(path, '---\nweaveforge-type: milestone\ntitle: Submit draft\nstatus: planned\ntarget-date: "2026-12-01"\ncreated-at: "2026-11-01T00:00:00Z"\n---\n');
+  rememberItemIds({ "ms-old": path });
+  assert.equal((await repo.getById("ms-old"))?.id, path);
+  await repo.save(milestone({ id: "ms-old", status: "done" }));
+  assert.deepEqual((await files(fs)).filter((f) => f.endsWith(".milestone.md")), [path]);
+  assert.doesNotMatch(await fs.readText(path), /weaveforge-id/);
   assert.equal((await repo.getById(path))?.status, "done");
 });
