@@ -30,9 +30,10 @@ export interface InkTuning {
   /** How long a stroke waits for the OS ink presenter before drawing itself. */
   presenterTimeoutMs: number;
   /**
-   * Ask for `navigator.ink` at all. On by default, as in 0.9.7: the OS trail
-   * keeps the live stroke smooth. Turn off if a real pen shows nothing until
-   * lift (B3).
+   * Ask for `navigator.ink` at all. Off by default: the OS draws its trail as a
+   * straight segment from the last frame to the pen tip, which flashes as a tail
+   * on fast strokes, and the presenter also keeps the canvas synchronized
+   * (slower). A real pen could also show nothing until lift with it (B3).
    */
   delegateNavigatorInk: boolean;
   /** Wet-layer device pixel ratio; 0 means the device's. */
@@ -66,7 +67,7 @@ export interface InkTuning {
 export const DEFAULT_INK_TUNING: Readonly<InkTuning> = Object.freeze({
   wetLayerAboveSvg: true,
   presenterTimeoutMs: 500,
-  delegateNavigatorInk: true,
+  delegateNavigatorInk: false,
   wetDpr: 0,
   thinning: 0.6,
   smoothing: 0.5,
