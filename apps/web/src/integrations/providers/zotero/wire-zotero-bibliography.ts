@@ -95,7 +95,9 @@ export function wireZoteroBibliography(deps: {
       credentials,
       listPapers: () => deps.paperRepository.list(),
       addPaper: (input) => deps.addPaper.addManual(input),
-      savePaper: (paper) => deps.paperRepository.save(paper),
+      savePaper: async (paper) => {
+        await deps.paperRepository.save(paper);
+      },
       deletePaper: (id) => deps.paperRepository.delete(id),
       onItemTags: async (paper, remote) => {
         const names = (remote.tags ?? []).map((t) => t.tag ?? "").filter(Boolean);

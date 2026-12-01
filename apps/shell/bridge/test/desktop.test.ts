@@ -112,6 +112,43 @@ test("an error result rejects with the command's exact message", async () => {
   }
 });
 
+test("reads started together go to the shell as one call, each answered on its own", async () => {
+  const { cmds, calls } = fakeCommands({
+    vaultReadMany: {
+      status: "ok",
+      data: [
+        { text: "a", error: null },
+        { text: null, error: null },
+        { text: null, error: "Unsafe workspace path: ../c.md" },
+      ],
+    },
+  });
+  const shim = desktopShim(cmds, fakeEvents().events);
+  const got = await Promise.allSettled(["a.md", "b.md", "../c.md"].map((p) => shim.readVaultFile(p)));
+  assert.deepEqual(calls, [{ cmd: "vaultReadMany", args: [["a.md", "b.md", "../c.md"]] }]);
+  assert.deepEqual(got.slice(0, 2), [
+    { status: "fulfilled", value: "a" },
+    { status: "fulfilled", value: null },
+  ]);
+  assert.equal(got[2]?.status, "rejected");
+  assert.equal((got[2] as PromiseRejectedResult).reason.message, "Unsafe workspace path: ../c.md");
+});
+
+test("a lone read keeps the single-file call; a failed batch rejects every read in it", async () => {
+  const { cmds, calls } = fakeCommands({
+    vaultRead: { status: "ok", data: "x" },
+    vaultReadMany: error("No workspace folder is chosen yet."),
+  });
+  const shim = desktopShim(cmds, fakeEvents().events);
+  assert.equal(await shim.readVaultFile("a.md"), "x");
+  const got = await Promise.allSettled([shim.readVaultFile("a.md"), shim.readVaultFile("b.md")]);
+  assert.deepEqual(calls.map((c) => c.cmd), ["vaultRead", "vaultReadMany"]);
+  for (const r of got) {
+    assert.equal(r.status, "rejected");
+    assert.equal((r as PromiseRejectedResult).reason.message, "No workspace folder is chosen yet.");
+  }
+});
+
 test("an error result with a code rejects with that code on the Error", async () => {
   const { cmds } = fakeCommands({
     embedTexts: { status: "error", error: { message: "gone", code: "NOT_LOADED" } },
@@ -893,44 +930,4 @@ test("revealAppLog resolves to undefined and throws the shell's message", async 
     async () => desktopShim(bad.cmds, fakeEvents().events).revealAppLog?.(),
     /Could not show the log file/,
   );
-});
-
-test("the 0.9.7 migration wrappers call their commands with the page's arguments and unwrap", async () => {
-  const status = { state: "verified", deviceId: "d1", exportedHere: true, ownRunVerified: true };
-  const counts = { counts: { papers: 2 }, crdtTail: {} };
-  const backup = { deviceId: "d1", dumpPath: "/data/backup.pgdump" };
-  const rows = [{ id: "p1" }];
-  const { cmds, calls } = fakeCommands({
-    migrate097Status: { status: "ok", data: status },
-    migrate097Counts: { status: "ok", data: counts },
-    migrate097Backup: { status: "ok", data: backup },
-    migrate097Read: { status: "ok", data: rows },
-  });
-  const shim = desktopShim(cmds, fakeEvents().events);
-  assert.deepEqual(await shim.migrate097Status!("/w"), status);
-  assert.deepEqual(await shim.migrate097Counts!(), counts);
-  assert.deepEqual(await shim.migrate097Backup!("/w"), backup);
-  assert.deepEqual(await shim.migrate097Read!("papers", ["p0"], 500), rows);
-  assert.equal(await shim.migrate097Read!("papers", null, 500).then(() => "ok"), "ok");
-  assert.equal(await shim.migrate097RemoveOld!("/w"), undefined);
-  assert.equal(await shim.migrate097MarkExported!("/w"), undefined);
-  assert.deepEqual(calls, [
-    { cmd: "migrate097Status", args: ["/w"] },
-    { cmd: "migrate097Counts", args: [] },
-    { cmd: "migrate097Backup", args: ["/w"] },
-    { cmd: "migrate097Read", args: ["papers", ["p0"], 500] },
-    { cmd: "migrate097Read", args: ["papers", null, 500] },
-    { cmd: "migrate097RemoveOld", args: ["/w"] },
-    { cmd: "markExported097", args: ["/w"] },
-  ]);
-});
-
-test("a failed 0.9.7 backup or mark rejects, so the export never runs or marks on a shell error", async () => {
-  const { cmds } = fakeCommands({
-    migrate097Backup: error("backup wrote no file"),
-    markExported097: error("refused: not verified"),
-  });
-  const shim = desktopShim(cmds, fakeEvents().events);
-  await assert.rejects(shim.migrate097Backup!("/w"), { message: "backup wrote no file" });
-  await assert.rejects(shim.migrate097MarkExported!("/w"), { message: "refused: not verified" });
 });

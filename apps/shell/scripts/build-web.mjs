@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { putBackLeftHeld } from "./held-files.mjs";
 
 /**
  * Builds the copy of the app that goes inside the installer.
@@ -37,7 +38,7 @@ import { fileURLToPath } from "node:url";
  * The routes are held aside by renaming their files, not their directories:
  * Windows refuses to rename a directory an editor or language server watches,
  * but renames files inside it freely. They are restored in a `finally`, on a
- * signal, and the build refuses to start if a previous run left one held.
+ * signal, and the next build puts back any a killed run left held.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,8 +64,14 @@ function filesUnder(dir) {
 
 // Next bakes `NEXT_PUBLIC_*` into the bundle at build time. A bundle built
 // without the sign-in settings throws before auth starts, and the installed app
-// sits on "Loading…" forever, so refuse to build one.
-const REQUIRED_ENV = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"];
+// sits on "Loading…" forever; one without the data URLs sends data calls to
+// Supabase REST instead of api.weaveforge.org. Refuse to build either.
+const REQUIRED_ENV = [
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "NEXT_PUBLIC_DATA_URL",
+  "NEXT_PUBLIC_REALTIME_URL",
+];
 const envFiles = [".env", ".env.local", ".env.production", ".env.production.local"]
   .map((name) => path.join(web, name))
   .filter((file) => fs.existsSync(file))
@@ -76,12 +83,16 @@ if (missingEnv.length > 0) {
   throw new Error(`Set ${missingEnv.join(" and ")} in apps/web/.env.local or the environment before bundling the app.`);
 }
 
+// A build killed outright (`taskkill /F`) runs no handler and leaves its routes
+// held. Put back each one whose name is free; refuse only when both copies exist.
 const leftHeld = heldRoutes.flatMap(filesUnder).filter((file) => file.endsWith(HELD));
-if (leftHeld.length > 0) {
+const { restored, clashes } = putBackLeftHeld(leftHeld, HELD);
+if (restored.length > 0) console.log(`Put back ${restored.length} route files an earlier desktop build left held.`);
+if (clashes.length > 0) {
   throw new Error(
-    `${leftHeld[0]} (and ${leftHeld.length - 1} more) is still held from an earlier desktop build that did not ` +
-      `finish. Drop the ${HELD} suffix from each before building again — this script will not guess which ` +
-      "copy is the real one.",
+    `${clashes[0]} (and ${clashes.length - 1} more) is still held from an earlier desktop build that did not ` +
+      `finish, and the original name exists too. Keep one copy of each before building again — this script ` +
+      "will not guess which copy is the real one.",
   );
 }
 

@@ -110,8 +110,11 @@ reader's notes. A paper is identified by its file: its id is the optional
   implements `IPaperRepository` over `IWorkspaceFs`. Every write is conditional
   (`writeTextIf`); when the file changed since it was read, the write reads again and
   re-applies, up to 3 times, then throws `ConflictError`. A `.paper.md` that is not a
-  paper is left out of reads and listed by `failures()`. `writeIds: false` writes no
-  id into new files. `delete(id)` moves the paper file, its `x.annotations.json` and
+  paper is left out of reads and listed by `failures()`. New files get no id by default
+  (0.9.8); `writeIds: true` stamps one, as the tests that need a fixed id do. `save()`
+  returns the id it stored: the path for an id-less paper, the existing id otherwise.
+  `AddPaperUseCase.add` uses that returned id, so the paper it gives back, and any
+  prefetch, carry the stored id. `delete(id)` moves the paper file, its `x.annotations.json` and
   `x.comments.json` and its PDF to the trash under one day; the PDF stays when another
   paper uses it or it is not a workspace path. Each trash name is claimed by an
   exclusive create before the rename, so a file that appears there is never overwritten.

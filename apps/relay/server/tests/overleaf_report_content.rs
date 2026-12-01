@@ -16,7 +16,7 @@ use wf_relay::relay::route::RelayConfig;
 use wf_relay_server::config::Config;
 use wf_relay_server::credential_crypto::{MISSING_KEY, seal};
 use wf_relay_server::limiter::{PAGE_FETCH_LIMIT, PASTE_FETCH_LIMIT, RateLimiter};
-use wf_relay_server::routes::{AppState, app};
+use wf_relay_server::routes::{AppState, retired_app};
 use wf_relay_server::settings::SettingsConfig;
 use wf_relay_server::storage::StorageConfig;
 use wf_relay_server::url_meta::MetaUpstreams;
@@ -101,7 +101,7 @@ async fn call(
     settings: SettingsConfig,
     req: Request<Body>,
 ) -> (StatusCode, HeaderMap, Value) {
-    let response = app(state(up, settings))
+    let response = retired_app(state(up, settings))
         .oneshot(req)
         .await
         .expect("router is infallible");
@@ -285,14 +285,13 @@ async fn clone_failure_is_502_without_the_token() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(headers["cache-control"], "no-store");
     let message = error_of(&body);
-    assert!(
-        message.starts_with("Overleaf git clone failed:"),
-        "{message}"
-    );
-    assert!(!message.contains("tok"), "{message}");
+    assert_eq!(message, "Overleaf git clone failed: project not found.");
     let sent = patches(&up);
     assert_eq!(sent.len(), 1);
-    assert!(body_json(&sent[0])["last_error"].is_string());
+    assert_eq!(
+        body_json(&sent[0])["last_error"],
+        "Overleaf git clone failed: project not found."
+    );
 }
 
 #[tokio::test]

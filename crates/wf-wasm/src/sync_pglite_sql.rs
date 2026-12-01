@@ -1,5 +1,8 @@
 //! SQL-text helpers for the local PGlite client (wf-core `sync::pglite_sql`). The JS names
 //! match `packages/wf-wasm/src/wrappers-10.ts`.
+//!
+//! Test-harness support only: these helpers translate PostgREST queries to SQL so the tests
+//! can check the server-facing PostgREST repos against PGlite. This is not a local database.
 
 use js_sys::Array;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};

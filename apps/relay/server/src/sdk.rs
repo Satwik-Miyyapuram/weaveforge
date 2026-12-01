@@ -1,5 +1,6 @@
-//! The SDK's account routes: who the token belongs to, projects and experiments.
-//! Ported from apps/web/src/app/api/sdk/{whoami,projects,experiments}/route.ts.
+//! The SDK's account routes: who the token belongs to, and experiments.
+//! Ported from apps/web/src/app/api/sdk/{whoami,experiments}/route.ts.
+//! `/api/sdk/projects` is retired (410, see `crate::gone`): projects live in workspace files.
 #![allow(
     clippy::result_large_err,
     reason = "handlers return an early axum Response as the error"
@@ -14,10 +15,10 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
-use crate::auth::{Caller, require_caller, require_mcp_relay};
+use crate::auth::{Caller, require_caller, require_mcp_relay, require_session};
 use crate::postgrest::{DbError, UserDb, eq};
 use crate::routes::AppState;
-use crate::safe_error::format_error_for_response;
+use crate::safe_error::{format_error_for_response, log_line};
 
 /// Columns the server owns; a request that names them is mistaken or probing.
 const SERVER_OWNED_COLUMNS: [&str; 5] = [
@@ -42,7 +43,7 @@ pub async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
     let profile = match db.select("profiles", &query).await {
         Ok(rows) => first_row(rows),
         Err(err) => {
-            eprintln!("[sdk-whoami] profile read failed: {}", err.message);
+            eprintln!("{}", log_line(&err, "sdk-whoami profile read"));
             Value::Null
         }
     };
@@ -54,31 +55,6 @@ pub async fn whoami(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
             "fullName": field(&profile, "full_name"),
         }),
     )
-}
-
-/// `GET /api/sdk/projects?name=`: the id of the project with that name.
-pub async fn projects(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    let caller = match caller(&state, &headers).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
-    let Some(name) = query_param(&uri, "name") else {
-        return error_response(400, "Missing project name.");
-    };
-    let db = user_db(&state, &caller);
-    let query = [
-        ("select", "id,name".to_string()),
-        ("name", eq(&name)),
-        ("limit", "1".to_string()),
-    ];
-    match db.select("projects", &query).await {
-        Ok(rows) => json_response(200, &json!({"projectId": field(&first_row(rows), "id")})),
-        Err(err) => db_failure(&err, "sdk-projects"),
-    }
 }
 
 /// `GET /api/sdk/experiments?id=`: the experiment with that id, or null.
@@ -167,6 +143,16 @@ pub(crate) async fn caller(state: &AppState, headers: &HeaderMap) -> Result<Call
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     require_caller(&state.client, &state.config, authorization)
+        .await
+        .map_err(|err| error_response(err.status, &err.message))
+}
+
+/// A signed-in session, or the refusal reply. API tokens are refused here.
+pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Caller, Response> {
+    let authorization = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    require_session(&state.client, &state.config, authorization)
         .await
         .map_err(|err| error_response(err.status, &err.message))
 }

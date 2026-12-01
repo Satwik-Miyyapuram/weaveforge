@@ -31,7 +31,6 @@ const ALLOW: Record<string, string> = {
   blob_objects: "blob storage RPC, covered by the blob storage tests",
   plan_feed_links: "feed RPC, not a row repository",
   account: "account cascade, partly covered by src/backend/test/account-cascade.test.ts",
-  experiment_push: "push RPC, not a row repository",
 };
 
 /** The repo names the Rust dispatcher answers: every quoted name before `=>` in `repo_step`. */

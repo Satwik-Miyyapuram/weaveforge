@@ -1,6 +1,7 @@
 import { getContainer } from "@/bootstrap";
 import type { ISharedReader, SharedItem } from "@/features/sharing/domain/shared-reader";
 import { readyCore } from "@/lib/rust-core";
+import { logToApp } from "@/lib/error-report/app-log";
 import type {
   Experiment,
   IExperimentRepository,
@@ -11,6 +12,8 @@ import type {
   ManageSharingUseCase,
   Member,
   Paper,
+  Share,
+  ShareableType,
   VaultPage,
 } from "@weaveforge/core";
 
@@ -34,6 +37,8 @@ export type SharedItemDetail = SharedItem & {
   experiment?: Experiment;
   vaultPage?: VaultPage;
   canComment: boolean;
+  /** Set for a note received over the relay: its share key, opened read-only. */
+  relayKey?: string;
 };
 
 /**
@@ -112,12 +117,11 @@ export async function loadSharedItemDetails(
 export interface LoadSharedWithMeScreenData {
   items: SharedItemDetail[];
   members: Member[];
+  /** Types whose shared items could not be read this time; the rest are still in `items`. */
+  unavailable: ShareableType[];
+  /** False when the relay did not answer; the screen then keeps cached note titles. */
+  relayReached: boolean;
 }
-
-/** Offline mode (no account): nothing can be shared with this copy, so no server call is made. */
-export const noSharedWithMe: Pick<LoadSharedWithMeScreenUseCase, "execute"> = {
-  execute: async () => ({ items: [], members: [] }),
-};
 
 export class LoadSharedWithMeScreenUseCase {
   constructor(
@@ -129,34 +133,107 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
+      /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[] | null>;
     },
   ) {}
 
   async execute(): Promise<LoadSharedWithMeScreenData> {
-    const [shares, members] = await Promise.all([
-      this.deps.sharing.listSharedWithMe(),
-      this.deps.members.listDirectory(),
-    ]);
+    // Org shares and relay notes are read apart. The directory only names owners of
+    // shared items; with neither there is nothing to read (also the signed-out case).
+    const orgShares = await this.deps.sharing.listSharedWithMe();
+    const relayAnswer = await this.deps.receivedRelayNotes();
+    const relayReached = relayAnswer !== null;
+    const relayShares = relayAnswer ?? [];
+    if (orgShares.length === 0 && relayShares.length === 0) {
+      return { items: [], members: [], unavailable: [], relayReached };
+    }
+    const members = await this.deps.members.listDirectory();
+    const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
+      id: s.resourceId ?? "",
+      kind: "vault_page",
+      // Titles are kept per browser, so the screen names the note; this layer has only the key.
+      title: "",
+      status: "",
+      ownerId: s.ownerId,
+      canComment: false,
+      relayKey: s.resourceId ?? "",
+    }));
 
-    const groups = await Promise.all(
-      readyCore().shareableTypes().map((type) => {
-        const { ids, owners } = readyCore().shareTargets(shares, type);
+    // One read per type, settled apart, so one failing type does not hide the others.
+    const types = readyCore().shareableTypes();
+    const settled = await Promise.allSettled(
+      types.map((type) => {
+        // Relay-only: no org row to read, so no org call either.
+        if (orgShares.length === 0) return Promise.resolve([]);
+        const { ids, owners } = readyCore().shareTargets(orgShares, type);
         return this.deps.sharedReader.read(type, ids, owners);
       }),
     );
+    const groups: SharedItem[][] = [];
+    const unavailable: ShareableType[] = [];
+    types.forEach((type, i) => {
+      const result = settled[i];
+      if (result?.status === "fulfilled") groups.push(result.value);
+      // A retired table (1.0.0 drops the personal tables) holds nothing to show.
+      // The tables are only held in 0.9.8, so the log still notes a stale schema cache.
+      else if (result && HELD_DROP_TYPES.has(type) && isMissingTable(result.reason)) {
+        logToApp({
+          level: "warn",
+          source: "shared-with-me",
+          message: `missing table for shared ${type} (${errorCode(result.reason)}), read as empty`,
+        });
+      } else if (result) {
+        unavailable.push(type);
+        if (isMissingTable(result.reason)) {
+          logToApp({
+            level: "warn",
+            source: "shared-with-me",
+            message: `missing table for shared ${type} (stale schema cache?)`,
+          });
+        }
+      }
+    });
+    // Every org source down: the error reaches the screen, unless relay notes still have something to show.
+    if (unavailable.length === types.length && relayItems.length === 0) {
+      throw (settled[0] as PromiseRejectedResult).reason;
+    }
     const enriched = await loadSharedItemDetails(groups.flat(), {
       papers: this.deps.papers,
       experiments: this.deps.experiments,
       vaultPages: this.deps.vaultPages,
       readingLists: this.deps.readingLists,
     });
-    const items = enriched.map((item) => ({
+    const orgItems = enriched.map((item) => ({
       ...item,
-      canComment: shares.some((s) =>
+      canComment: orgShares.some((s) =>
         readyCore().shareAllowsComment(s, item.kind, item.id, item.ownerId),
       ),
     }));
+    const items = [...orgItems, ...relayItems];
 
-    return { items, members };
+    return { items, members, unavailable, relayReached };
   }
+}
+
+/**
+ * Types whose table 1.0.0 drops (0165/0167). Only for these is a missing table
+ * expected; elsewhere PGRST205 more likely means a stale schema cache.
+ */
+const HELD_DROP_TYPES: ReadonlySet<ShareableType> = new Set([
+  "paper",
+  "vault_page",
+  "report_section",
+  "reading_list",
+  "milestone",
+]);
+
+/** PostgREST's "table not in the schema cache" (404) or Postgres's undefined_table. */
+function isMissingTable(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "PGRST205" || code === "42P01";
+}
+
+function errorCode(error: unknown): unknown {
+  return (error as { code?: unknown } | null)?.code;
 }

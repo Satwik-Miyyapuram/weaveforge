@@ -19,6 +19,7 @@ access to someone else's document.
 | --- | --- |
 | `POST /grants` | Create a grant (`scope` item or project, `target_id`, `grantee_user`, `permission`, optional `expires_at`). Item grants need you to own the shared doc. |
 | `GET /grants?target_id=…` | List your grants for one item or project. |
+| `GET /grants/received` | List grants naming you (not your own; revoked and expired ones left out), newest first. Web `/shared` reads it; a relay without it answers 404 and the list shows no relay notes. |
 | `DELETE /grants/{id}` | Revoke. Everyone connected re-checks their access at once; a revoked user is told `revoked` and disconnected. |
 
 Revoked grants stop counting straight away. Expired grants stop counting on the
@@ -50,6 +51,28 @@ What happens on the server:
    `lease.handover`.
 5. **The save log is part of the document.** Who saved what and when is a map
    inside the Yjs doc itself, so it survives restarts like any other edit.
+
+### How the desktop app uses it (0.9.8)
+
+Notes are keyed by a share key, not their path: the relay only takes
+`[A-Za-z0-9_-]` ids, and a rename must keep the share. The key is a UUID kept
+in the note's frontmatter as `weaveforge-share`
+(`apps/web/src/backend/providers/files/note-share-keys.ts`).
+
+- **Share**: `RelayShareRepository.grant` writes the key if missing, posts the
+  note body as a Yjs update to `/shared-docs/{key}` (again is harmless), then
+  `POST /grants`. Other types still use the org server.
+- **Edit**: the editor reads the key. No key, no transport. With a key it opens
+  `RelayYjsProvider` and seeds from the body only after the server's sync step
+  2 (`onSynced`), so body and relay state are never added together. Offline or
+  denied before that first sync drops the relay and seeds from the file
+  (`relay-note-transport.ts`).
+- **Write-back**: for now the owner's open editor saves every edit, peers'
+  included. The lease (step 4 above) is not used yet.
+- **Shared with me**: `GET /grants/received` lists the grants naming you. The
+  web opens a received note read-only over the relay (`/shared?relay=<key>`),
+  seeded from the relay only; it sends no update.
+- **Not yet**: unshare/restore from the app.
 
 ### Stopping sharing
 

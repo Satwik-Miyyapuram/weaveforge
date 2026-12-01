@@ -7,8 +7,9 @@
  */
 import { BlobNotFoundError, ConflictError, type IBlobFetcher, type IWorkspaceFs } from "@weaveforge/core";
 import { moveToTrash } from "@/lib/workspace-trash";
-import { conflictCopyPath } from "@/features/migration-097/domain/conflict-path";
+import { conflictCopyPath } from "./conflict-path";
 import { tempPathFor } from "@/lib/temp-path";
+import { rootOf, type RootLike } from "./file-entity-store";
 
 /** `ASSET_DIR` in crates/wf-core/src/sync/folder_layout.rs. */
 const ASSET_DIR = "assets";
@@ -65,8 +66,8 @@ const BUCKET_SCOPES: Record<string, string> = {
   "report-images": "report",
 };
 
-function assetFile(bucket: string, path: string): string {
-  return `${ASSET_DIR}/${BUCKET_SCOPES[bucket] ?? bucket}/${path}`;
+function assetFile(root: string, bucket: string, path: string): string {
+  return `${root ? `${root}/` : ""}${ASSET_DIR}/${BUCKET_SCOPES[bucket] ?? bucket}/${path}`;
 }
 
 /** An image's type from its extension, for an asset with no sidecar to say it; "" when unknown. */
@@ -87,14 +88,18 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 export class FileBlobStore implements IBlobFetcher {
-  constructor(private readonly fs: IWorkspaceFs) {}
+  /** `root` is the project folder `assets/` sits in ("" for the workspace root). */
+  constructor(
+    private readonly fs: IWorkspaceFs,
+    private readonly root: RootLike = "",
+  ) {}
 
   async upload(bucket: string, path: string, blob: Blob, contentType?: string): Promise<void> {
     assertSafe(bucket, path);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const type = contentType || blob.type || "application/octet-stream";
     const digest = await sha256Hex(bytes);
-    const file = assetFile(bucket, path);
+    const file = assetFile(rootOf(this.root), bucket, path);
     // Never replace bytes silently: the same path must hold the same content.
     if (await this.fs.stat(file)) {
       if ((await sha256Hex(await this.fs.readFile(file))) !== digest) {
@@ -110,7 +115,7 @@ export class FileBlobStore implements IBlobFetcher {
   /** Moves the bytes and sidecar to `.weaveforge/trash`; nothing is unlinked. */
   async remove(bucket: string, path: string): Promise<void> {
     assertSafe(bucket, path);
-    const file = assetFile(bucket, path);
+    const file = assetFile(rootOf(this.root), bucket, path);
     for (const target of [file, `${file}.sha256`]) {
       if (await this.fs.stat(target)) await moveToTrash(this.fs, target, Date.now());
     }
@@ -122,22 +127,51 @@ export class FileBlobStore implements IBlobFetcher {
   }
 
   async fetchBytes(bucket: string, path: string): Promise<Uint8Array> {
+    return (await this.readVerified(bucket, path)).bytes;
+  }
+
+  /** The asset's bytes, checked against its sidecar, and the sidecar's content type. */
+  private async readVerified(bucket: string, path: string): Promise<{ bytes: Uint8Array; type: string }> {
     assertSafe(bucket, path);
-    const file = assetFile(bucket, path);
+    const file = assetFile(rootOf(this.root), bucket, path);
     if (!(await this.fs.stat(file))) throw new BlobNotFoundError(bucket, path);
-    const bytes = await this.fs.readFile(file);
+    // Deleted between our look and a read (another window or app): still "not found".
+    // A stat that fails too says nothing, so the read's own error is kept.
+    const notFoundIfGone = async (error: unknown): Promise<never> => {
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      throw error;
+    };
+    const bytes = await this.fs.readFile(file).catch(notFoundIfGone);
     const sidecar = `${file}.sha256`;
     // The file is the truth: an image synced from git or added by hand has no sidecar and reads as-is.
-    if (!(await this.fs.stat(sidecar))) return bytes;
-    const expected = (await this.fs.readText(sidecar)).split("\n")[0];
-    if ((await sha256Hex(bytes)) !== expected) throw new Error(`asset checksum mismatch: ${file}`);
-    return bytes;
+    if (!(await this.fs.stat(sidecar))) {
+      // No sidecar because the whole asset went after the read: "not found", not a bare read.
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      return { bytes, type: typeOf(path) };
+    }
+    const text = await this.fs.readText(sidecar).catch(async (error: unknown) => {
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      // The sidecar alone went after the look: read as-is, like a file that never had one.
+      if (await this.isGone(sidecar)) return null;
+      throw error;
+    });
+    if (text === null) return { bytes, type: typeOf(path) };
+    const [expected = "", type = ""] = text.split("\n");
+    if ((await sha256Hex(bytes)) !== expected) {
+      // The asset itself went after the read (a remove trashes bytes, then sidecar): "not found".
+      if (await this.isGone(file)) throw new BlobNotFoundError(bucket, path);
+      throw new Error(`asset checksum mismatch: ${file}`);
+    }
+    return { bytes, type };
+  }
+
+  /** True only when a stat says the file is not there; a failing stat proves nothing. */
+  private async isGone(file: string): Promise<boolean> {
+    return (await this.fs.stat(file).catch(() => "unknown")) === null;
   }
 
   async fetchBlob(bucket: string, path: string, fallbackContentType?: string): Promise<Blob> {
-    const bytes = await this.fetchBytes(bucket, path);
-    const sidecar = `${assetFile(bucket, path)}.sha256`;
-    const type = (await this.fs.stat(sidecar)) ? (await this.fs.readText(sidecar)).split("\n")[1] : typeOf(path);
+    const { bytes, type } = await this.readVerified(bucket, path);
     return new Blob([new Uint8Array(bytes)], { type: type || fallbackContentType || "application/octet-stream" });
   }
 

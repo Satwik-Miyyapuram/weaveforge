@@ -29,8 +29,12 @@ export function rovingItems(root: HTMLElement): HTMLElement[] {
 export function syncTabStops(root: HTMLElement, current: HTMLElement | null): void {
   const items = rovingItems(root);
   const stop = current && items.includes(current) ? current : items[0];
-  // Hidden ones too, so one that reappears is not a second stop.
-  for (const el of ownControls(root)) el.tabIndex = el === stop ? 0 : -1;
+  // Hidden ones too, so one that reappears is not a second stop. Write only on
+  // change: this runs every render, and a same-value write is still a mutation.
+  for (const el of ownControls(root)) {
+    const want = el === stop ? 0 : -1;
+    if (el.tabIndex !== want) el.tabIndex = want;
+  }
 }
 
 /** Where `key` moves focus from `from`, or null when the key is not ours. */

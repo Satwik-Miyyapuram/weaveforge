@@ -73,7 +73,6 @@ import {
   safeWorkspacePath,
   sameValue,
   scopeNoteIndices,
-  stampWorkspaceId,
   tabSeparatedToMarkdownTable,
   tokenize,
   vaultPageBase,
@@ -492,11 +491,6 @@ test("describePull and describePush give one settings line", () => {
   assert.ok(describePull({ kind: "conflict", files: ["a.md"] }).includes("1 file changed"));
   assert.equal(describePush({ kind: "rejected", reason: "r" }), "Not pushed: r");
   assert.throws(() => describePull({ kind: "bogus" } as never));
-});
-
-test("stampWorkspaceId adds the id only when the file has none", () => {
-  assert.equal(stampWorkspaceId("---\nweaveforge-id: a\n---\nx", "b"), null);
-  assert.ok(stampWorkspaceId("hello", "id1")?.includes("weaveforge-id: id1"));
 });
 
 test("safeWorkspacePath normalizes and refuses escapes from the root", () => {

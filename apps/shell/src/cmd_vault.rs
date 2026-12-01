@@ -7,7 +7,7 @@ use tauri::Manager as _;
 
 use crate::commands::ShellError;
 use crate::prefs::Prefs;
-use crate::vault::{VaultEntry, VaultRoot, VaultSession, VaultState};
+use crate::vault::{NO_ROOT, VaultEntry, VaultRoot, VaultSession, VaultState};
 use crate::vault_choice::{
     Choice, adopt_choice, default_workspace_folder, forget_choice, missing_remembered,
     retry_remembered, setup_needed,
@@ -49,11 +49,26 @@ where
     .unwrap_or_else(|_| Err(TASK_FAILED.to_owned()))
 }
 
+/// `blocking` for a job that only reads, so reads run side by side.
+async fn blocking_read<T, F>(state: &VaultState, job: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&VaultSession) -> Result<T, String> + Send + 'static,
+{
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let session = state.read();
+        job(&session)
+    })
+    .await
+    .unwrap_or_else(|_| Err(TASK_FAILED.to_owned()))
+}
+
 /// The chosen workspace folder, or `None` when none is chosen.
 pub async fn root(state: &VaultState) -> Option<VaultRoot> {
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
-        let session = state.lock();
+        let session = state.read();
         session.root()
     })
     .await
@@ -66,7 +81,39 @@ pub async fn root(state: &VaultState) -> Option<VaultRoot> {
 /// # Errors
 /// No folder chosen, a refused path, or a file over the size cap.
 pub async fn read(state: &VaultState, path: String) -> Result<Option<String>, String> {
-    blocking(state, move |session| session.read_text(&path)).await
+    blocking_read(state, move |session| session.read_text(&path)).await
+}
+
+/// One file's result in `read_many`: its text, nothing when missing, or why it could not be read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct ReadEntry {
+    /// The text; `None` when the file is missing or could not be read.
+    pub text: Option<String>,
+    /// Why this one file could not be read (a refused path, over the size cap).
+    pub error: Option<String>,
+}
+
+/// Texts of many files in one call, in order, so loading a folder costs one round trip instead of one per file.
+///
+/// # Errors
+/// No folder chosen; a bad single file is reported in its own entry.
+pub async fn read_many(state: &VaultState, paths: Vec<String>) -> Result<Vec<ReadEntry>, String> {
+    blocking_read(state, move |session| {
+        if session.root().is_none() {
+            return Err(NO_ROOT.to_owned());
+        }
+        Ok(paths
+            .iter()
+            .map(|path| match session.read_text(path) {
+                Ok(text) => ReadEntry { text, error: None },
+                Err(error) => ReadEntry {
+                    text: None,
+                    error: Some(error),
+                },
+            })
+            .collect())
+    })
+    .await
 }
 
 /// Writes text to a file in the chosen folder, creating its folders.
@@ -86,7 +133,7 @@ pub async fn write(state: &VaultState, path: String, contents: String) -> Result
 /// # Errors
 /// No folder chosen, a refused path, or a file over the size cap.
 pub async fn read_bytes(state: &VaultState, path: String) -> Result<Option<String>, String> {
-    blocking(state, move |session| {
+    blocking_read(state, move |session| {
         let bytes = session.read_bytes(&path)?;
         Ok(bytes.map(|bytes| STANDARD.encode(bytes)))
     })
@@ -126,7 +173,7 @@ pub async fn write_raw(state: &VaultState, path: String, bytes: Vec<u8>) -> Resu
 /// # Errors
 /// No folder chosen, a refused path, or a folder that cannot be read.
 pub async fn list(state: &VaultState, path: Option<String>) -> Result<Vec<VaultEntry>, String> {
-    blocking(state, move |session| session.list(path.as_deref())).await
+    blocking_read(state, move |session| session.list(path.as_deref())).await
 }
 
 /// Metadata for one file or folder; `None` when it is missing.
@@ -134,7 +181,7 @@ pub async fn list(state: &VaultState, path: Option<String>) -> Result<Vec<VaultE
 /// # Errors
 /// No folder chosen.
 pub async fn stat(state: &VaultState, path: String) -> Result<Option<VaultEntry>, String> {
-    blocking(state, move |session| session.stat(&path)).await
+    blocking_read(state, move |session| session.stat(&path)).await
 }
 
 /// Removes one file; a missing file is not an error. Folders are never removed.
@@ -176,7 +223,7 @@ pub async fn vault_choose(
     let Some(_choosing) = Choosing::start() else {
         return Err(ShellError::from(PICK_BUSY.to_owned()));
     };
-    let picked = pick_folder(&app, &window).await;
+    let picked = choose_folder(&app, &window).await;
     let vault = vault.inner().clone();
     let prefs = prefs.inner().clone();
     let watch = watch.inner().clone();
@@ -387,7 +434,7 @@ impl Drop for Choosing {
 
 /// The folder the reader picked, or `None` when the dialog was cancelled or the pick is not a local path.
 #[cfg(desktop)]
-async fn pick_folder(
+async fn choose_folder(
     app: &tauri::AppHandle,
     window: &tauri::WebviewWindow,
 ) -> Option<std::path::PathBuf> {
@@ -408,11 +455,30 @@ async fn pick_folder(
 
 /// Phones have no folder picker: the workspace is the app's own store there (phase 4 design).
 #[cfg(mobile)]
-async fn pick_folder(
+async fn choose_folder(
     _app: &tauri::AppHandle,
     _window: &tauri::WebviewWindow,
 ) -> Option<std::path::PathBuf> {
     None
+}
+
+/// Bridge (`pickFolder`): opens the folder dialog and returns the path, or `None` on cancel or
+/// on a phone. Read-only: it never changes the workspace; `vault_choose` does that.
+///
+/// # Errors
+/// A second dialog while one is open.
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_folder(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, ShellError> {
+    let Some(_choosing) = Choosing::start() else {
+        return Err(ShellError::from(PICK_BUSY.to_owned()));
+    };
+    Ok(choose_folder(&app, &window)
+        .await
+        .map(|path| path.to_string_lossy().into_owned()))
 }
 
 /// Reads a text file in the chosen folder.
@@ -426,6 +492,21 @@ pub async fn vault_read(
     path: String,
 ) -> Result<Option<String>, ShellError> {
     read(state.inner(), path).await.map_err(ShellError::from)
+}
+
+/// Reads many text files in the chosen folder in one call.
+///
+/// # Errors
+/// No folder chosen.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_read_many(
+    state: tauri::State<'_, VaultState>,
+    paths: Vec<String>,
+) -> Result<Vec<ReadEntry>, ShellError> {
+    read_many(state.inner(), paths)
+        .await
+        .map_err(ShellError::from)
 }
 
 /// Writes a text file in the chosen folder.

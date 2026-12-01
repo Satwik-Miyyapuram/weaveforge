@@ -29,12 +29,49 @@ export const MARKER_THEIRS = ">>>>>>> the folder";
 let loaded: Promise<RustCore> | null = null;
 let ready: RustCore | null = null;
 
+/**
+ * The .wasm bytes, fetched whole. Not `instantiateStreaming`: it finishes on the
+ * main thread (v8.wasm.compileConsumeDone) and froze about one cold load in
+ * eight for 2-5 s (0.9.8); `instantiate` on the bytes compiles lazily instead.
+ */
+export async function fetchWasm(url: Pick<URL, "href">): Promise<ArrayBuffer> {
+  // Under webpack the url is its RelativeURL, whose href is the bare path; cache keys are absolute.
+  const href = new URL(url.href, globalThis.location?.href).href;
+  const cache = await openWasmCache();
+  const hit = await cache?.match(href).catch(() => undefined);
+  if (cache) void dropOthers(cache, href);
+  if (hit) return hit.arrayBuffer();
+  const res = await fetch(href);
+  if (!res.ok) throw new Error(`failed to fetch Wasm: ${res.status} ${res.statusText} fetching '${res.url || href}'`);
+  if (cache) await cache.put(href, res.clone()).catch(() => undefined);
+  return res.arrayBuffer();
+}
+
+/**
+ * WebView2's HTTP cache skips the 9 MB .wasm, so each open fetched it again over
+ * the custom protocol (~190 ms, 0.9.8). Cache Storage keeps it (~11 ms). The
+ * file name carries the build hash, so every other entry is an older build.
+ */
+async function openWasmCache(): Promise<Cache | null> {
+  try {
+    return typeof caches === "undefined" ? null : await caches.open("wf-core");
+  } catch {
+    return null;
+  }
+}
+
+async function dropOthers(cache: Cache, href: string): Promise<void> {
+  try {
+    for (const req of await cache.keys()) if (req.url !== href) await cache.delete(req);
+  } catch {
+    // A blocked cache only keeps an old build around.
+  }
+}
+
 export function loadCore(source?: BufferSource): Promise<RustCore> {
   loaded ??= import("@weaveforge/wasm")
     .then(async (core) => {
-      await core.init(
-        source === undefined ? undefined : { module_or_path: source },
-      );
+      await core.init({ module_or_path: source ?? (await fetchWasm(core.wasmUrl())) });
       ready = core;
       // Generated float fields read `number | null` (specta); the core contract keeps `number`.
       setRustCore(core as never);

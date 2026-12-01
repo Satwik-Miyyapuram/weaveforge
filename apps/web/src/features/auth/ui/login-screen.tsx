@@ -6,16 +6,17 @@ import { FormError } from "@/components/form-error";
 import { WeaveForgeLogo } from "@/components/weave-forge-logo";
 import { appOrigin, authRedirectTo, pastedSignInQuery } from "@/lib/desktop/desktop-auth";
 import { desktop } from "@/lib/desktop/desktop-bridge";
-import { enterLocalOnly, localOnlyEntryVisible } from "@/lib/desktop/local-only-entry";
-import { desktopRunExport } from "@/lib/desktop/desktop-run-export";
+import { enterNoAccountOnDesktop } from "@/backend/providers/files/enter-no-account";
 import { runBusy } from "./run-busy";
 import { Button } from "@/components/button";
 
 /**
  * Sign in: password, Google, an emailed code or link, or (desktop only) no
  * account at all. On success the AuthProvider flips to signed-in.
+ * `offerNoAccount` is off where the window already has a workspace, such as
+ * the session-expired overlay: there, signing in again is the only answer.
  */
-export function LoginScreen() {
+export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolean } = {}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSignUp, setIsSignUp] = useState(false);
@@ -28,13 +29,14 @@ export function LoginScreen() {
   // The local-only entry is picking or opening a folder, not signing in.
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Only the desktop app has a database of its own to work in, and only it can
-  // answer this before there is a session. A browser never sees the offer.
+  // Only the desktop app can open a workspace folder without a session, so a
+  // browser never sees the offer. Read after mount: the first render is the server's.
   const [onThisComputer, setOnThisComputer] = useState(false);
   useEffect(() => {
-    setOnThisComputer(typeof desktop()?.queryLocalDb === "function");
+    setOnThisComputer(desktop() !== null);
   }, []);
-
+  // The shell's folder warnings, shown before the reload; Continue goes on.
+  const [folderWarnings, setFolderWarnings] = useState<{ text: string; ok: () => void } | null>(null);
   // When another program holds the sign-in port, the browser's redirect never
   // reaches this window, so the reader pastes the address it was sent to.
   const [portTaken, setPortTaken] = useState(false);
@@ -246,28 +248,29 @@ export function LoginScreen() {
                 </form>
               )}
 
-              {onThisComputer && localOnlyEntryVisible(desktop() !== null) && (
+              {offerNoAccount && onThisComputer && (
                 <Button variant="link"
-                  onClick={() => {
-                    // Desktop only (the web entry is hidden): pick a folder, then
-                    // run this device's export for it if needed; the window reloads onto it.
-                    const shell = desktop();
-                    if (!shell) return;
-                    setOpening(true);
-                    void run(async () => {
-                      try {
-                        const outcome = await enterLocalOnly(shell, desktopRunExport(shell));
-                        if (outcome === "reload") window.location.reload();
-                        if (outcome === "unavailable") throw new Error("This app could not open that workspace folder for local-only use. Try again after restarting the app.");
-                      } finally {
-                        setOpening(false);
-                      }
-                    });
-                  }}
                   disabled={busy}
+                  onClick={() => void run(async () => {
+                    // Picks the folder only; the reloaded window connects it.
+                    await enterNoAccountOnDesktop({
+                      showWarnings: (warnings) => new Promise<void>((resolve) => {
+                        setFolderWarnings({ text: warnings.join(" "), ok: resolve });
+                      }),
+                    });
+                  })}
                 >
-                  {opening ? "Opening folder…" : "Use without an account, local only"}
+                  Use without an account
                 </Button>
+              )}
+
+              {folderWarnings && (
+                <div className="auth-email" role="alert">
+                  <p className="auth-sub">{folderWarnings.text}</p>
+                  <Button variant="primary" onClick={() => { folderWarnings.ok(); setFolderWarnings(null); }}>
+                    Continue
+                  </Button>
+                </div>
               )}
 
               {error && <FormError>{error}</FormError>}

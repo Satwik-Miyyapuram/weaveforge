@@ -23,8 +23,13 @@ export type EntityKind = "log_entry" | "experiment" | "report_section" | "readin
 /** The project folder the entity folders sit in ("" for the workspace root), asked per call. */
 export type ProjectRoot = () => string;
 
-/** How many numbered names a delete (trash) or a conflict copy tries, as for papers and milestones. */
-const TRASH_NAME_ATTEMPTS = 1000;
+/** A fixed project folder, or one asked per call. */
+export type RootLike = string | ProjectRoot;
+
+export const rootOf = (root: RootLike): string => (typeof root === "function" ? root() : root);
+
+/** How many numbered names a save tries when its path is taken. */
+const NAME_ATTEMPTS = 1000;
 
 /** One file as read: where it is, its text, and the row it holds. */
 export interface FoundEntity<T> {
@@ -65,6 +70,8 @@ export class FileEntityStore<T extends { id: string }> {
   private readonly copies: ConflictCopies;
   /** Per id, the end of the saves still running: the next save of that id waits for it. */
   private readonly queue = new Map<string, Promise<unknown>>();
+  /** Per path, the text last parsed and its row: a rescan parses only files whose text changed. */
+  private readonly parsed = new Map<string, { text: string; row: Record<string, unknown> | null }>();
 
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -88,20 +95,34 @@ export class FileEntityStore<T extends { id: string }> {
     const held: HeldFile[] = [];
     if (!(await this.fs.stat(dir))) return { found: [], held };
     const found: FoundEntity<T>[] = [];
-    for await (const entry of this.fs.walk(dir)) {
-      if (entry.kind !== "file" || !entry.path.endsWith(".md")) continue;
+    const paths: string[] = [];
+    for await (const entry of this.fs.walk(dir)) if (entry.kind === "file" && entry.path.endsWith(".md")) paths.push(entry.path);
+    // Read together, not one after another: one IPC round trip each held the workspace load.
+    const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
+    texts.forEach((read, i) => {
+      const path = paths[i]!;
       let row: Record<string, unknown> | null;
       let text = "";
       try {
-        text = await this.fs.readText(entry.path);
-        row = core.entityRowFromFile(this.kind, text);
+        if (read.status === "rejected") throw read.reason;
+        text = read.value;
+        const known = this.parsed.get(path);
+        if (known?.text === text) row = known.row;
+        else {
+          row = core.entityRowFromFile(this.kind, text);
+          this.parsed.set(path, { text, row });
+        }
+        // A copy: callers may change the row they get, never the cached one.
+        if (row) row = structuredClone(row);
       } catch (error) {
-        console.warn(`Skipped ${entry.path}: could not read it.`, error);
-        held.push({ path: entry.path, id: core.entityIdFromText(text) ?? null });
-        continue;
+        console.warn(`Skipped ${path}: could not read it.`, error);
+        held.push({ path, id: core.entityIdFromText(text) ?? null });
+        return;
       }
-      if (row) found.push({ path: entry.path, text, row: row as T });
-    }
+      if (row) found.push({ path, text, row: row as T });
+    });
+    const seen = new Set(paths);
+    for (const path of this.parsed.keys()) if (!seen.has(path)) this.parsed.delete(path);
     return { found: found.sort((a, b) => a.path.localeCompare(b.path)), held };
   }
 
@@ -111,7 +132,7 @@ export class FileEntityStore<T extends { id: string }> {
     for (let n = 1; ; n += 1) {
       const candidate = n === 1 ? path : `${path.slice(0, at)}-${n}${path.slice(at)}`;
       if (!(await this.fs.stat(candidate))) return candidate;
-      if (n >= TRASH_NAME_ATTEMPTS) throw new Error(`${path}: no free name; not saved.`);
+      if (n >= NAME_ATTEMPTS) throw new Error(`${path}: no free name; not saved.`);
     }
   }
 

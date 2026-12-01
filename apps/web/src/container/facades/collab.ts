@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CollabSnapshotHelpers, CollabSession } from "@/features/collab/application/parts";
-import type { ICrdtUpdateStore, ICurrentUserProvider } from "@weaveforge/core";
+import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import { LOCAL_USER_ID, type ICrdtUpdateStore, type ICurrentUserProvider } from "@weaveforge/core";
 
 export class CollabFacade {
   constructor(
@@ -10,6 +11,10 @@ export class CollabFacade {
       db: SupabaseClient;
       session: ICurrentUserProvider;
       projectId: () => string | null;
+      /** Files mode with a relay: notes go live over it under their share key. */
+      relay?: { origin: string; token: () => Promise<string | null>; keys: Pick<NoteShareKeys, "find"> };
+      /** Files mode: the only types still live over Realtime; any other type without a relay is local. */
+      liveTypes?: readonly string[];
     },
   ) {}
 
@@ -38,6 +43,12 @@ export class CollabFacade {
       crdtUpdateStore: snapshot.crdtUpdateStore,
       getSnapshotUpto: snapshot.getSnapshotUpto,
     };
+    const relay = this.inner.relay;
+    if (relay && resourceType === "vault_page") {
+      session.relay = { origin: relay.origin, token: relay.token, shareKey: () => relay.keys.find(resourceId) };
+    } else if (this.inner.liveTypes && !this.inner.liveTypes.includes(resourceType)) {
+      session.local = true;
+    }
     this.sessionCache.set(cacheKey, session);
     return session;
   }
@@ -48,6 +59,11 @@ export class CollabFacade {
       getSnapshotUpto: () => store.getSnapshotUpto(resourceType, resourceId),
       crdtUpdateStore: this.inner.crdtStore,
     };
+  }
+
+  /** Who an edit is by: the signed-in user, or the local user when signed out (files need no account). */
+  async authorId(): Promise<string> {
+    return (await this.inner.session.getCurrentUserId()) ?? LOCAL_USER_ID;
   }
 
   requireUserId() {

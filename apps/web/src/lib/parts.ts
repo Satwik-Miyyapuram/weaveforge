@@ -1,6 +1,5 @@
 import { readBackendConfig } from "@/backend/parts";
-import { isLocalMode } from "@/backend/providers/local/local-identity";
-import { offlineDb } from "@/backend/providers/local/offline-db";
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { createDataClient } from "@/backend/providers/postgrest/parts-1";
 import type { CitationFormat } from "@/features/overleaf/application/parts";
 import { hasScreenCacheData, screenCacheKey } from "@/lib/cache/parts-2";
@@ -233,7 +232,7 @@ export function getDataClient() {
   // The legacy call sites reach for the client directly rather than through
   // the container, so this is where a copy working on this computer has to be
   // answered too — otherwise those few screens alone would go to the network.
-  if (isLocalMode()) return offlineDb();
+  if (isLocalMode()) throw new Error("This is not available in 0.9.8 files mode: the no-account copy has no database.");
 
   const config = readBackendConfig();
   const url = config.supabaseUrl;
@@ -505,6 +504,14 @@ function relayBase(): string | null {
   // Spelled out in full so Next inlines it into the client bundle.
   const base = process.env.NEXT_PUBLIC_RELAY_URL?.trim().replace(/\/+$/, "");
   return base && desktop() === null ? base : null;
+}
+
+/**
+ * The relay that holds shared documents (0.9.8 sharing), or null when the build has none.
+ * Unlike `relayBase`, the desktop uses it too: its in-process relay has no shared documents.
+ */
+export function collabRelayOrigin(): string | null {
+  return process.env.NEXT_PUBLIC_RELAY_URL?.trim().replace(/\/+$/, "") || null;
 }
 
 // --- run-reported ---

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { VaultPage } from "@weaveforge/core";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { readyCore as core } from "@/lib/rust-core";
+import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
 import { FileNoteRepository } from "../file-note-repo";
 
 before(loadTestCore);
@@ -254,95 +254,91 @@ test("a filesystem without a checked write refuses the save rather than overwrit
   assert.equal(await fs.readText(path ?? ""), before);
 });
 
-// --- canvas pages: pure JSON Canvas in notes/<title>.canvas, id in .weaveforge/canvas-ids.json ---
-
-const BOARD = '{\n\t"nodes":[],\n\t"edges":[]\n}';
-const MAP = "thesis/.weaveforge/canvas-ids.json";
-const UUID = "0b7f3c1e-2a4d-4c8e-9f10-123456789abc";
-
-async function idMap(fs: MemoryWorkspaceFs, path = MAP): Promise<Record<string, string>> {
-  return JSON.parse(await fs.readText(path)) as Record<string, string>;
-}
-
-test("a canvas file is listed as a canvas page with its mapped id, title from its name and its JSON as body", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan B.canvas", BOARD);
-  await fs.writeFile(MAP, JSON.stringify({ "notes/Plan B.canvas": UUID }));
-  const [listed] = await repo.list();
-  assert.equal(listed?.id, UUID);
-  assert.equal(listed?.kind, "canvas");
-  assert.equal(listed?.title, "Plan B");
-  assert.equal(listed?.body, BOARD);
-  assert.equal((await repo.getById(UUID))?.kind, "canvas");
-});
-
-test("an unmapped canvas gets an id once, kept in the map; a broken map is never overwritten", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Board.canvas", BOARD);
-  const id = (await repo.list())[0]?.id ?? "";
-  assert.match(id, /^[0-9a-f-]{36}$/);
-  assert.deepEqual(await idMap(fs), { "notes/Board.canvas": id });
-  assert.equal((await repo.list())[0]?.id, id, "the same id on the next read");
-  const other = setup();
-  await other.fs.writeFile("thesis/notes/Board.canvas", BOARD);
-  await other.fs.writeFile(MAP, "not json");
-  assert.equal((await other.repo.list()).length, 1);
-  assert.equal(await other.fs.readText(MAP), "not json");
-});
-
-test("add makes a canvas file named by its title with an empty board, and maps its id", async () => {
-  const { fs, repo } = setup();
-  const added = await repo.add({ title: "Ink Compare", kind: "canvas" });
-  assert.equal(added.kind, "canvas");
-  assert.equal(await fs.readText("thesis/notes/Ink Compare.canvas"), BOARD);
-  assert.deepEqual(await idMap(fs), { "notes/Ink Compare.canvas": added.id });
-  const back = await repo.getById(added.id);
-  assert.equal(back?.title, "Ink Compare");
-  assert.equal(back?.body, BOARD);
-  await assert.rejects(repo.add({ title: "ink compare", kind: "canvas" }), /already exists/);
-});
-
-test("a canvas save writes its JSON as is; an unchanged save writes nothing", async () => {
+test("canvas: add writes <Title>.canvas holding the empty JSON Canvas, or the given body", async () => {
   const { fs, repo } = setup();
   const added = await repo.add({ title: "Board", kind: "canvas" });
-  const body = '{"nodes":[{"id":"a","type":"text","text":"hi","x":0,"y":0,"width":10,"height":10}],"edges":[]}';
-  await repo.save({ ...added, body });
-  assert.equal(await fs.readText("thesis/notes/Board.canvas"), body);
+  assert.equal(added.id, "thesis/notes/Board.canvas");
+  assert.equal(added.title, "Board");
+  assert.equal(added.kind, "canvas");
+  assert.equal(added.body, EMPTY_CANVAS_TEXT);
+  assert.deepEqual(await files(fs), ["thesis/notes/Board.canvas"]);
+  assert.equal(await fs.readText("thesis/notes/Board.canvas"), EMPTY_CANVAS_TEXT);
+  await repo.add({ title: "Sketch", kind: "canvas", body: '{"nodes":[],"edges":[]}' });
+  assert.equal(await fs.readText("thesis/notes/Sketch.canvas"), '{"nodes":[],"edges":[]}');
+});
+
+test("canvas: a hand-written .canvas file is listed as a canvas page titled by its name", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Plan.canvas", '{"nodes":[],"edges":[]}');
+  assert.deepEqual(await repo.getById("thesis/notes/Plan.canvas"), {
+    id: "thesis/notes/Plan.canvas",
+    title: "Plan",
+    body: '{"nodes":[],"edges":[]}',
+    kind: "canvas",
+    sortOrder: 0,
+    createdAt: "",
+    updatedAt: "",
+  });
+  assert.deepEqual((await repo.list()).map((p) => p.id), ["thesis/notes/Plan.canvas"]);
+});
+
+test("canvas: saving a new body writes it verbatim (CRLF as LF); the same body again writes nothing", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Plan.canvas", '{"nodes":[],"edges":[]}');
+  const loaded = (await repo.getById("thesis/notes/Plan.canvas"))!;
+  await repo.save({ ...loaded, body: '{\r\n"nodes":[{"id":"a"}],\r\n"edges":[]\r\n}' }, loaded);
+  assert.equal(await fs.readText("thesis/notes/Plan.canvas"), '{\n"nodes":[{"id":"a"}],\n"edges":[]\n}');
+  assert.deepEqual(await files(fs), ["thesis/notes/Plan.canvas"]);
   let writes = 0;
   const real = fs.writeTextIf.bind(fs);
   fs.writeTextIf = async (p, text, expected) => {
     writes += 1;
     return real(p, text, expected);
   };
-  await repo.update(added.id, { body });
-  await repo.save({ ...added, body });
+  const fresh = (await repo.getById("thesis/notes/Plan.canvas"))!;
+  await repo.save({ ...fresh, body: '{\n"nodes":[{"id":"a"}],\n"edges":[]\n}' });
   assert.equal(writes, 0);
 });
 
-test("a canvas renamed moves its file and its map key; deleted, it goes to the trash and leaves the map", async () => {
+test("canvas: a title taken by a note or another canvas is refused, both ways; writes nothing", async () => {
   const { fs, repo } = setup();
-  const added = await repo.add({ title: "Board", kind: "canvas" });
-  await repo.update(added.id, { title: "Plan" });
-  assert.equal(await fs.stat("thesis/notes/Board.canvas"), null);
-  assert.equal(await fs.readText("thesis/notes/Plan.canvas"), BOARD);
-  assert.deepEqual(await idMap(fs), { "notes/Plan.canvas": added.id });
-  assert.equal((await repo.getById(added.id))?.title, "Plan");
-  await repo.remove(added.id);
-  assert.equal(await repo.getById(added.id), null);
-  assert.deepEqual(await idMap(fs), {});
-  const trash: string[] = [];
-  for await (const entry of fs.walk(".weaveforge/trash")) trash.push(entry.path);
-  assert.equal(trash.length, 1);
+  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
+  await repo.add({ title: "Methods" });
+  const before = await files(fs);
+  await assert.rejects(repo.add({ title: "plan" }), /already exists/);
+  await assert.rejects(repo.add({ title: "Methods", kind: "canvas" }), /already exists/);
+  assert.deepEqual(await files(fs), before);
 });
 
-test("a canvas in a workspace-root repo maps under .weaveforge at the root", async () => {
-  const fs = new MemoryWorkspaceFs();
-  const repo = new FileNoteRepository(fs, "");
-  const added = await repo.add({ title: "Board", kind: "canvas" });
-  assert.deepEqual(await idMap(fs, ".weaveforge/canvas-ids.json"), { "notes/Board.canvas": added.id });
+test("canvas: renaming through update is refused and writes nothing", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
+  await assert.rejects(repo.update("thesis/notes/Plan.canvas", { title: "Other" }), /rename/i);
+  assert.equal(await fs.readText("thesis/notes/Plan.canvas"), "{}");
+  assert.deepEqual(await files(fs), ["thesis/notes/Plan.canvas"]);
+});
+
+test("canvas: delete moves the .canvas file out of notes", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
+  await repo.delete("thesis/notes/Plan.canvas");
+  assert.equal((await files(fs)).includes("thesis/notes/Plan.canvas"), false);
+  assert.equal(await repo.getById("thesis/notes/Plan.canvas"), null);
+});
+
+test("canvas: a parentId is ignored, a canvas file stores no parent", async () => {
+  const { fs, repo } = setup();
+  const note = await repo.add({ title: "Chapter" });
+  const board = await repo.add({ title: "Board", kind: "canvas", parentId: note.id });
+  assert.equal(board.id, "thesis/notes/Board.canvas");
+  assert.equal(board.parentId, undefined);
+  assert.notEqual(await fs.stat("thesis/notes/Board.canvas"), null);
+  assert.equal(await fs.readText("thesis/notes/Board.canvas"), EMPTY_CANVAS_TEXT);
 });
 
 // --- IVaultPageManager: add / update / remove (files mode had none: HIGH 1) ---
+
+const UUID = "0b7f3c1e-2a4d-4c8e-9f10-123456789abc";
 
 test("add writes a note file with a trimmed title, order 0 and the given body", async () => {
   const { fs, repo } = setup();
@@ -602,165 +598,133 @@ test("save: a file changed between read and write keeps both, mine in a conflict
   const copies = (await repo.list()).filter((p) => p.id !== "n-1");
   assert.deepEqual(copies.map((p) => p.body), ["mine\n"]);
 });
-// 0.9.7 upgrade: a note that was ink only stays its legacy `.ink.md` file (type ink_page); the app must list it.
-const INK = "thesis/notes/distill.ink.md";
-const inkFile = (id: string, title: string) =>
-  `---\nweaveforge-id: ${id}\nweaveforge-type: ink_page\ntitle: ${title}\nink-pages: 2\n---\n<!-- page 2 -->\n`;
-
-test("a legacy ink-only .ink.md note is listed, opened and saved in place as ink_page", async () => {
+test("guarded update: typing saves, each against the body the last one stored, never make a copy", async () => {
   const { fs, repo } = setup();
-  await fs.writeFile(INK, inkFile("n-ink", "Distill"));
-  assert.deepEqual((await repo.list()).map((p) => p.title), ["Distill"]);
-  const body = (await repo.getById("n-ink"))?.body ?? "";
-  // Opened as an ink note: the header is built from the frontmatter, so the editor opens it in Ink mode.
-  assert.equal(core().isInkNoteBody(body), true);
-  assert.equal(core().readInkNoteBody(body).meta.pages, 2);
-  assert.equal(core().readInkNoteBody(body).text, "<!-- page 2 -->\n");
-  assert.equal(await repo.pathOf("n-ink"), INK);
-  await repo.update("n-ink", { title: "Distillation" });
-  // Renamed to the new title, still the one legacy .ink.md.
-  const renamed = `${INK.slice(0, INK.lastIndexOf("/"))}/distillation.ink.md`;
-  assert.deepEqual(await files(fs), [renamed], "no .note.md written beside it");
-  const text = await fs.readText(renamed);
-  assert.match(text, /weaveforge-type: ink_page/);
-  assert.match(text, /ink-pages: 2/);
-  assert.match(text, /title: Distillation/);
-  assert.doesNotMatch(text, /weaveforge-ink/, "the ink meta stays in the frontmatter, never the .ink.md body");
+  for (const start of ["", "a", "\n\nlead", "---\nx: 1\n---\nfm-like", "crlf\r\nline", "trail  \n\n\n"]) {
+    const note = await repo.add({ title: `T ${JSON.stringify(start)}`, body: start });
+    let base = note.body;
+    for (const next of [`${start}h`, `${start}he`, `${start}hel\n`, `${start}hel\n\n`, ""]) {
+      const saved = await repo.update(note.id, { body: next, baseBody: base });
+      assert.equal(saved.conflictCopyId, undefined, `${JSON.stringify(start)} -> ${JSON.stringify(next)}`);
+      base = saved.body;
+    }
+  }
+  assert.equal((await files(fs)).length, 6);
 });
 
-test("an .ink.md saved unchanged writes nothing, and a text edit keeps the ink meta in its frontmatter", async () => {
+test("a same-id twin in notes/ (the old mirror's file) never turns typing into conflict copies", async () => {
   const { fs, repo } = setup();
-  // As the upgrade writes it: every field this repo owns is present.
-  const original = inkFile("n-ink", "Distill").replace(
-    "ink-pages: 2\n",
-    'ink-pages: 2\norder: 0\ncreated-at: "2026-11-01T00:00:00Z"\nupdated-at: "2026-11-02T00:00:00Z"\n',
-  );
-  await fs.writeFile(INK, original);
-  const opened = (await repo.getById("n-ink"))!;
-  await repo.save(opened);
-  assert.equal(await fs.readText(INK), original, "byte-identical when unchanged");
-  const meta = core().readInkNoteBody(opened.body).meta;
-  await repo.save({ ...opened, body: core().writeInkNoteBody(meta, "<!-- page 2 -->\nnew words\n") });
-  const text = await fs.readText(INK);
-  assert.match(text, /ink-pages: 2/);
-  assert.match(text, /new words/);
-  assert.doesNotMatch(text, /weaveforge-ink/);
-  assert.equal(core().readInkNoteBody((await repo.getById("n-ink"))!.body).text, "<!-- page 2 -->\nnew words\n");
+  await repo.save(page());
+  const [own] = (await files(fs)).filter((p) => p.endsWith(".note.md"));
+  const text = await fs.readText(own!);
+  // Sorts after the note's own file, as the mirror's `untitled-4.note.md` did beside `untitled-4--3ce938.note.md`.
+  await fs.writeFile("thesis/notes/zzz-twin.note.md", text.replace("We measure things.", ""));
+  // The editor and the list re-read between saves: that read took the twin as the loaded text.
+  for (let i = 0; i < 3; i++) {
+    await repo.getById("n-1");
+    await repo.save(page({ body: `typed ${i}\n` }));
+  }
+  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  assert.equal(copies.length, 0);
+  assert.equal((await repo.getById("n-1"))?.body, "typed 2\n");
 });
 
-test("an .ink.md and a .note.md with one id list once, as the .note.md", async () => {
+test("deleting a note with a same-id twin removes both, so the note does not come back", async () => {
   const { fs, repo } = setup();
-  await fs.writeFile(INK, inkFile("n-1", "Ink side"));
-  await fs.writeFile("thesis/notes/methods.note.md", "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Methods\n---\nbody\n");
-  const all = await repo.list();
-  assert.deepEqual(all.map((p) => p.title), ["Methods"]);
-  assert.equal(await repo.pathOf("n-1"), "thesis/notes/methods.note.md");
+  await repo.save(page());
+  const [own] = (await files(fs)).filter((p) => p.endsWith(".note.md"));
+  await fs.writeFile("thesis/notes/zzz-twin.note.md", await fs.readText(own!));
+  await repo.getById("n-1");
+  await repo.delete("n-1");
+  assert.equal(await repo.getById("n-1"), null);
+  assert.deepEqual((await files(fs)).filter((p) => p.startsWith("thesis/notes/")), []);
 });
 
-test("other files are still ignored: a .note.md of another type and an .ink.md of no ink type", async () => {
+test("deleting a note moves its ink folder to the trash too, so no strokes are left without a note", async () => {
   const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/a.note.md", "---\nweaveforge-id: a\nweaveforge-type: ink_page\ntitle: A\n---\n");
-  await fs.writeFile("thesis/notes/b.ink.md", "---\nweaveforge-id: b\nweaveforge-type: paper\ntitle: B\n---\n");
-  assert.deepEqual(await repo.list(), []);
+  const path = "thesis/notes/methods--q.note.md";
+  await fs.writeFile(path, "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Methods\n---\n");
+  await fs.writeFile("thesis/notes/methods--q.note.ink/01A.inkb", "page");
+  await fs.writeFile("thesis/notes/other--r.note.ink/01B.inkb", "kept");
+  await repo.delete("n-1");
+  assert.deepEqual((await files(fs)).filter((p) => p.startsWith("thesis/")), ["thesis/notes/other--r.note.ink/01B.inkb"]);
+  assert.equal(await fs.stat("thesis/notes/methods--q.note.ink"), null, "the emptied ink folder is gone");
+  const trash: string[] = [];
+  for await (const entry of fs.walk(".weaveforge/trash")) trash.push(entry.path);
+  assert.equal(trash.filter((p) => p.endsWith("/01A.inkb")).length, 1, trash.join(", "));
 });
 
-test("a new note's file is named by its title alone; a taken name gets the id suffix", async () => {
+test("deleting a note with no ink folder trashes only the note", async () => {
   const { fs, repo } = setup();
-  const first = await repo.add({ title: "Results" });
-  assert.deepEqual(await files(fs), ["thesis/notes/results.note.md"]);
-  // Another file already holds the name (here an .ink.md stem's strokes folder) or the slug alone.
-  await fs.writeFile("thesis/notes/methods.note.ink/page-1.inkb", "x");
-  const second = await repo.add({ title: "Methods" });
-  assert.match((await repo.pathOf(second.id)) ?? "", /^thesis\/notes\/methods--[0-9a-f]{6}\.note\.md$/);
-  assert.equal((await repo.getById(first.id))?.title, "Results");
+  await repo.save(page());
+  await repo.delete("n-1");
+  const trash: string[] = [];
+  for await (const entry of fs.walk(".weaveforge/trash")) trash.push(entry.path);
+  assert.equal(trash.length, 1, trash.join(", "));
 });
 
-test("a rename moves the note file and its strokes folder; nothing is left at the old name", async () => {
+test("0.9.8: list reads the note files together and keeps them sorted by path (workspace load)", async () => {
   const { fs, repo } = setup();
-  const note = await repo.add({ title: "Draft", body: "b\n" });
-  await fs.writeFile("thesis/notes/draft.note.ink/page-1.inkb", "ink");
-  const renamed = await repo.update(note.id, { title: "Final Chapter" });
-  assert.equal(renamed.title, "Final Chapter");
-  assert.deepEqual(await files(fs), [
-    "thesis/notes/final-chapter.note.ink/page-1.inkb",
-    "thesis/notes/final-chapter.note.md",
+  for (const [id, title] of [["c", "Gamma"], ["a", "Alpha"], ["b", "Beta"]]) await repo.save(page({ id, title }));
+  const readText = fs.readText.bind(fs);
+  let open = 0;
+  let most = 0;
+  fs.readText = async (path: string) => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open -= 1;
+    return readText(path);
+  };
+  assert.deepEqual((await repo.list()).map((p) => p.title), ["Alpha", "Beta", "Gamma"]);
+  assert.equal(most, 3);
+});
+
+test("0.9.8: a note file with no weaveforge-id is the note at its path, titled from its name", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\nfirst\n");
+  await fs.writeFile("thesis/notes/sub/Plain.note.md", "just text\n");
+  await fs.writeFile("thesis/notes/Paper.note.md", "---\nweaveforge-type: paper\n---\nx\n");
+  const pages = await repo.list();
+  assert.deepEqual(pages.map((p) => [p.id, p.title]), [
+    ["thesis/notes/Ideas.note.md", "Big ideas"],
+    ["thesis/notes/sub/Plain.note.md", "Plain"],
   ]);
-  assert.equal(await fs.readText("thesis/notes/final-chapter.note.ink/page-1.inkb"), "ink");
-  assert.equal((await repo.getById(note.id))?.body, "b\n");
-  assert.equal(await repo.pathOf(note.id), "thesis/notes/final-chapter.note.md");
+  assert.equal((await repo.getById("thesis/notes/sub/Plain.note.md"))?.body, "just text\n");
 });
 
-test("a rename onto a taken file name gets the id suffix; a legacy .ink.md keeps its suffix", async () => {
+test("0.9.8: editing a note with no id keeps it id-less at the same path", async () => {
   const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/final.note.md", "not a note of ours\n");
-  const note = await repo.add({ title: "Draft" });
-  await repo.update(note.id, { title: "Final" });
-  assert.match((await repo.pathOf(note.id)) ?? "", /^thesis\/notes\/final--[0-9a-f]{6}\.note\.md$/);
-  await fs.writeFile(
-    "thesis/notes/sketch--abc123.ink.md",
-    "---\nweaveforge-id: ink-1\nweaveforge-type: ink_page\ntitle: Sketch\n---\n",
-  );
-  await repo.update("ink-1", { title: "Board" });
-  assert.equal(await repo.pathOf("ink-1"), "thesis/notes/board.ink.md");
+  const path = "thesis/notes/Ideas.note.md";
+  await fs.writeFile(path, "---\ntitle: Ideas\ntags: [x]\n---\nold\n");
+  const edited = await repo.update(path, { title: "Better ideas", body: "new\n" });
+  assert.equal(edited.id, path);
+  assert.deepEqual(await files(fs), [path]);
+  const text = await fs.readText(path);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  assert.match(text, /tags:/);
+  assert.equal((await repo.getById(path))?.title, "Better ideas");
 });
 
-test("a rename with the same file name, a case-only rename and a save keep the path", async () => {
+test("0.9.8: parent: [[Name]] is the note with that file name, or else that title, and an edit keeps the link", async () => {
   const { fs, repo } = setup();
-  const note = await repo.add({ title: "draft" });
-  await repo.update(note.id, { title: "Draft" });
-  await repo.update(note.id, { title: "Draft!" });
-  assert.equal(await repo.pathOf(note.id), "thesis/notes/draft.note.md");
-  const kept = "thesis/notes/old--q.note.md";
-  await fs.writeFile(kept, "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Old\n---\nold\n");
-  await repo.update("n-1", { title: "Old", body: "edited\n" });
-  assert.equal(await repo.pathOf("n-1"), kept, "an id-suffixed name of the same title stays");
-  await repo.save(page({ title: "Renamed by save" }));
-  assert.equal(await repo.pathOf("n-1"), kept);
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\n");
+  await fs.writeFile("thesis/notes/Child.note.md", '---\nparent: "[[Ideas]]"\n---\nc\n');
+  await fs.writeFile("thesis/notes/ByTitle.note.md", '---\nparent: "[[big ideas|alias]]"\n---\n');
+  await fs.writeFile("thesis/notes/Lost.note.md", '---\nparent: "[[Nowhere]]"\n---\n');
+  const tree = await repo.getTree();
+  const ideas = tree.find((n) => n.page.id === "thesis/notes/Ideas.note.md");
+  assert.deepEqual(ideas?.children.map((n) => n.page.id).sort(), ["thesis/notes/ByTitle.note.md", "thesis/notes/Child.note.md"]);
+  assert.ok(tree.some((n) => n.page.id === "thesis/notes/Lost.note.md"), "an unresolved link sits at the root");
+  await repo.update("thesis/notes/Child.note.md", { body: "edited\n" });
+  assert.match(await fs.readText("thesis/notes/Child.note.md"), /parent: "?\[\[Ideas\]\]"?/);
 });
 
-// Files exported before 0.9.7 link images relative to the file (`../../assets/notes/…`); the app reads `vault:`.
-const REL = "thesis/notes/figures.note.md";
-// As the upgrade writes it: every field this repo owns is present.
-const OWNED = 'order: 0\ncreated-at: "2026-11-01T00:00:00Z"\nupdated-at: "2026-11-02T00:00:00Z"\n';
-const relFile = (body: string) =>
-  `---\nweaveforge-id: n-rel\nweaveforge-type: vault_page\ntitle: Figures\n${OWNED}---\n${body}`;
-const IMG = "![a](../../assets/notes/u/p/f.webp)\n";
-
-test("a note's relative image links open as vault: refs", async () => {
+test("0.9.8: a note moved under an id-less note gets parent: [[its file name]], not a path", async () => {
   const { fs, repo } = setup();
-  await fs.writeFile(REL, relFile(IMG));
-  assert.equal((await repo.getById("n-rel"))!.body, "![a](vault:u/p/f.webp)\n");
-});
-
-test("a note with relative image links saved unchanged writes nothing, and an edit keeps the relative links", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile(REL, relFile(IMG));
-  const opened = (await repo.getById("n-rel"))!;
-  const before = await fs.readText(REL);
-  await repo.save(opened);
-  assert.equal(await fs.readText(REL), before, "byte-identical when unchanged");
-  await repo.save({ ...opened, body: `${opened.body}more words\n` });
-  const text = await fs.readText(REL);
-  assert.match(text, /\]\(\.\.\/\.\.\/assets\/notes\/u\/p\/f\.webp\)/);
-  assert.doesNotMatch(text, /vault:/);
-  assert.match(text, /more words/);
-});
-
-test("a legacy .ink.md figure with a relative link opens as a vault: figure", async () => {
-  const { fs, repo } = setup();
-  const fig = "![figure x=1 y=2 w=3 h=4](../../assets/notes/u/p/f.webp)\n";
-  const original = inkFile("n-ink", "Distill").replace("ink-pages: 2\n", `ink-pages: 2\n${OWNED}`);
-  await fs.writeFile(INK, original.replace("<!-- page 2 -->\n", `<!-- page 2 -->\n${fig}`));
-  const body = (await repo.getById("n-ink"))!.body;
-  assert.match(core().readInkNoteBody(body).text, /\(vault:u\/p\/f\.webp\)/);
-  const before = await fs.readText(INK);
-  await repo.save((await repo.getById("n-ink"))!);
-  assert.equal(await fs.readText(INK), before, "byte-identical when unchanged");
-});
-
-test("a note without relative links keeps vault: refs on save", async () => {
-  const { fs, repo } = setup();
-  await repo.save(page({ body: "![a](vault:u/p/f.webp)\n" }));
-  const [path] = await files(fs);
-  assert.match(await fs.readText(path!), /\(vault:u\/p\/f\.webp\)/);
+  await fs.writeFile("thesis/notes/Ideas.note.md", "---\ntitle: Big ideas\n---\n");
+  await fs.writeFile("thesis/notes/Child.note.md", "---\ntitle: Child\n---\n");
+  await repo.update("thesis/notes/Child.note.md", { parentId: "thesis/notes/Ideas.note.md" });
+  const text = await fs.readText("thesis/notes/Child.note.md");
+  assert.match(text, /parent: "?\[\[Ideas\]\]"?/);
+  assert.equal((await repo.getById("thesis/notes/Child.note.md"))?.parentId, "thesis/notes/Ideas.note.md");
 });

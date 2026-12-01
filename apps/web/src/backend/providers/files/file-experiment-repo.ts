@@ -115,16 +115,34 @@ export class FileExperimentRepository implements IExperimentRepository, IExperim
     return this.update(id, (current) => applyPatch(current, { resultNote: trimmed || undefined }), seen);
   }
 
-  /** Trashes the file and the folder beside it (`metrics/`), file by file, so nothing is unlinked. */
+  /**
+   * Trashes the file and the folder beside it (`metrics/`), file by file, so nothing is unlinked.
+   * Something deleted meanwhile (another window or app) is skipped; any other failure is thrown.
+   * The `.md` goes last, so after a failure the experiment is still listed and a retry finishes.
+   */
   async remove(id: string): Promise<void> {
     const found = await this.store.find(id);
     if (!found) return;
     const folder = found.path.replace(/\.md$/, "");
     const inside: string[] = [];
-    if (await this.fs.stat(folder)) for await (const e of this.fs.walk(folder)) if (e.kind === "file") inside.push(e.path);
+    try {
+      if (await this.fs.stat(folder)) for await (const e of this.fs.walk(folder)) if (e.kind === "file") inside.push(e.path);
+    } catch (error) {
+      if (!(await this.isGone(folder))) throw error;
+    }
     const now = Date.now();
-    await moveToTrash(this.fs, found.path, now);
-    for (const path of inside) await moveToTrash(this.fs, path, now);
+    for (const path of [...inside, found.path]) {
+      try {
+        await moveToTrash(this.fs, path, now);
+      } catch (error) {
+        if (!(await this.isGone(path))) throw error;
+      }
+    }
+  }
+
+  /** True only when `path` is confirmed missing; a failing stat counts as "still there". */
+  private async isGone(path: string): Promise<boolean> {
+    return (await this.fs.stat(path).catch(() => "unknown")) === null;
   }
 
   /** `seen`: the fields the caller's change was based on; changed on disk since, the save is refused. */

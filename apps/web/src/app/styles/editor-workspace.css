@@ -373,6 +373,12 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Under 900px the phone header (`.brand.mobile-only`: 48px plus its 8px margins
+   in shell.css/dashboard.css) sits above the workspace, so the full height
+   pushed the page 64px past the window. */
+@media (max-width: 899px) {
+  .workspace-shell { height: calc(100dvh - var(--titlebar-h) - 64px); }
+}
 
 .pane-root,
 .pane-split,
@@ -1070,6 +1076,9 @@
   min-width: 0;
   gap: 0;
   overflow-x: auto;
+  /* overflow-x: auto turns on vertical scrolling too; the strip only scrolls
+     sideways. */
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 
@@ -1155,6 +1164,13 @@
 /* The slot's rule spans the tab and its ×; the tab's own shorter one would
    sit on top of it and step where the × begins. */
 :root:root .pane-tab-slot > .wf-tab::after { display: none; }
+
+/* The tab fills the strip's height instead of padding out past it: a
+   larger theme font (CRT) made tabs 7px taller than the 36px strip. */
+:root:root .pane-tab-slot > .wf-tab {
+  align-self: stretch;
+  padding-block: 0;
+}
 
 /* The suffix always shows here: two tabs can share a title, and the tab is the
    one place the path is gone entirely (§3.2). */
@@ -1404,6 +1420,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* An empty query lists every document. Rows off the end of the scroller skip
+   layout and paint; `auto` remembers each row's measured height. */
+.quick-open-group-rows > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
 }
 
 /* The characters the scorer matched. `matched` has been computed since the
@@ -1723,6 +1746,16 @@
   max-width: var(--content-measure);
   margin-inline: auto;
   padding: 48px 48px 144px;
+}
+/* A read body renders the whole text at once, so blocks off screen skip
+   layout and paint until they near the view. Headings stay rendered so
+   outline jumps land; touch pointers render all, as the card columns do,
+   so the page does not grow under a fling. */
+@media (pointer: fine) {
+  .document-read-body > :is(p, pre, table, ul, ol, blockquote, figure) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 4em;
+  }
 }
 
 /* A paper's PDF mode: the reader's paper half filling the pane, with its

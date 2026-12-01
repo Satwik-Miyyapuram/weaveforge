@@ -7,11 +7,14 @@ import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
 import { readyCore } from "@/lib/rust-core";
+import { requestShortcuts } from "@/lib/parts-2";
 
 import { useProject } from "@/features/projects";
 import { useWikilinkCreateMode } from "@/lib/wikilink-create-preference";
 import {
+  commandForChord,
   type Document,
+  isTypingTarget,
   loadWorkspace,
   EditorBases,
   NoteSaves,
@@ -19,22 +22,21 @@ import {
   type WorkspaceData,
   writeLayout,
 } from "../application/parts";
-import { breadcrumbs, creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan, hasInkView } from "@weaveforge/wasm";
-import { hasLazyBody, isCreatableKind, isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor } from "@weaveforge/wasm";
-import type { PaneLayout, PaneSplit, TabRef, WorkspaceTreeNode } from "@weaveforge/wasm";
+import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan, hasInkView, hasLazyBody, isCreatableKind } from "@weaveforge/wasm";
+import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
+import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
-import { DocumentHost, documentSuffix, isCanvasDocument, type DocumentMetrics } from "./document-host";
+import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
 import { CanvasDocument } from "./canvas-document";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
-import { useExplorerPane } from "./use-explorer-pane";
+import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { useWorkspaceChords } from "./use-workspace-chords";
-import { CLOSED_TABS_KEPT, closeWouldLoseWork, keepOpen, store } from "./workspace-screen-support";
-import { getInkSaveStatus } from "@/features/ink/application/parts";
-import { hasPendingBodySave } from "@/features/collab";
+import { CLOSED_TABS_KEPT, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { useLinkTargets } from "./use-link-targets";
+import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
 import { useOutline } from "./use-outline";
 import { requestedTab, useReturnRefresh } from "./use-return-refresh";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
@@ -44,7 +46,7 @@ import { holdOpenNotes } from "@/features/workspace/application/parts-3";
 import type { RenamedVaultPage } from "@/features/vault/application/rename-updates-links";
 import { toastLinkRewriteFailed } from "@/features/vault/application/rename-link-toast";
 import { useInkSaveStatus } from "./use-ink-save-status";
-import { handBackOpenLinkers, handBackRenamedBody, renamedFromTitle } from "../application/rename-hand-back";
+import { handBackRenamedBody } from "../application/rename-hand-back";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
 import { StatusBar, saveState, type SegmentKey } from "./status-bar";
@@ -87,6 +89,8 @@ export function WorkspaceScreen() {
   // The explorer's draft row: what it will make and where. Owned here so the
   // `⌘N` chord and the panel's own buttons start the same thing.
   const [draft, setDraft] = useState<Draft | null>(null);
+  const hasOpenTab = openTabs(layout).length > 0;
+  const { explorerHidden, setExplorerHidden, explorerWidth, setExplorerWidth, keepExplorerWidth, phone, toggleExplorer } = useExplorerLayout(hasOpenTab);
   const { focus, toggleFocus } = useFocusMode();
   const onScreen = useScreenActive();
   useScreenShown("workspace", documents != null);
@@ -96,9 +100,6 @@ export function WorkspaceScreen() {
   // a ref rather than closing over a stale one.
   const activeDocRef = useRef<Document | undefined>(undefined);
   const folderIdsRef = useRef<ReadonlySet<string>>(new Set());
-  const hasOpenTab = openTabs(layout).length > 0;
-  const { phone, explorerHidden, setExplorerHidden, toggleExplorer, explorerWidth, setExplorerWidth, keepExplorerWidth } =
-    useExplorerPane(hasOpenTab);
   // A note open here can hold typing not yet saved; an outside edit to it waits for review.
   const openNoteIds = openTabs(layout).flatMap((tab) => (hasInkView(tab.kind) ? [tab.id] : [])).join(" ");
   useEffect(() => (openNoteIds ? holdOpenNotes(openNoteIds.split(" ")) : undefined), [openNoteIds]);
@@ -125,17 +126,8 @@ export function WorkspaceScreen() {
     for (const key of handles.current.keys()) if (!open.has(key)) handles.current.delete(key);
     setMetrics((current) => keepOpen(current, open));
   }, [layout]);
-  // Saves are debounced inside the editor, so a window closed a keystroke after
-  // typing can have a write still in flight. Counted rather than a boolean:
-  // several panes can be saving at once.
-  const [pending, setPending] = useState(0);
-  // A write that failed leaves the document dirty — "Saved" would be a lie.
-  const [dirty, setDirty] = useState(false);
+  const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
-  // Read by the close guard, which is registered once.
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  const pendingRef = useRef(0);
   const { bodies: hydrated, hydrate, unavailable, retry: retryBody } = useNoteBodies(setDocuments, setError);
   // One save of a note at a time, each naming the body the last one stored.
   // Made once and kept: a new one would drop the queues of saves in flight.
@@ -152,15 +144,26 @@ export function WorkspaceScreen() {
   const [reseeds, setReseeds] = useState(0);
   // Each reload's number: late Overleaf rows apply only to the newest load.
   const loadRef = useRef(0);
+  // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
+  // goes out until the files have loaded.
+  const liveRef = useRef(false);
+  const show = useCallback((next: WorkspaceData) => {
+    setDocuments(next.documents);
+    setCompletions(next.completions);
+    setTree(next.tree);
+    setListsTree(next.listsTree);
+    setMembership(next.membership);
+  }, []);
   const reload = useCallback(async () => {
     const load = ++loadRef.current;
     const data = await loadWorkspace(hydrated);
     const put = (next: WorkspaceData) => {
-      setDocuments(next.documents);
-      setCompletions(next.completions);
-      setTree(next.tree);
-      setListsTree(next.listsTree);
-      setMembership(next.membership);
+      show(next);
+      liveRef.current = true;
+      // Kept for the next open, written once the screen is idle.
+      const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
+      if (typeof requestIdleCallback === "function") requestIdleCallback(keep, { timeout: 2000 });
+      else setTimeout(keep, 500);
     };
     put(data);
     setOverleafPending(Boolean(data.withOverleaf));
@@ -177,7 +180,7 @@ export function WorkspaceScreen() {
       },
     );
     return data;
-  }, [hydrated]);
+  }, [hydrated, show, projectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +191,12 @@ export function WorkspaceScreen() {
         const saved = readLayout(store(), projectId);
         for (const tab of readyCore().closedTabs(saved, readyCore().emptyLayout())) {
           if (hasLazyBody(tab.kind)) hydrate(tab);
+        }
+        // The last session's explorer shows at once; the load below replaces it from the files.
+        const snapshot = readSnapshot(store(), projectId);
+        if (snapshot) {
+          liveRef.current = false;
+          show(snapshot);
         }
         const data = await reload();
         if (cancelled) return;
@@ -200,7 +209,7 @@ export function WorkspaceScreen() {
         const bodyOf = new Map(loaded.map((doc) => [readyCore().tabKey(doc), doc.body]));
         // An Overleaf tab whose rows are still coming is kept, not pruned.
         const late = (tab: TabRef) => Boolean(data.withOverleaf) && tab.kind === "overleaf";
-        let restored = readyCore().pruneLayout(saved, (tab) => readyCore().isPreviewTab(tab) || open.has(readyCore().tabKey(tab)) || late(tab));
+        let restored = readyCore().pruneLayout(remapToLegacyPaperIds(saved), (tab) => readyCore().isPreviewTab(tab) || open.has(readyCore().tabKey(tab)) || late(tab));
         // `?open=kind:id` is how another screen hands a document over — the
         // note screen's Edit on a handwritten note, which only this screen can
         // write in. It opens on top of the restored panes, then leaves the URL
@@ -219,7 +228,7 @@ export function WorkspaceScreen() {
     return () => {
       cancelled = true;
     };
-  }, [reload, hydrate, projectId]);
+  }, [reload, hydrate, projectId, show]);
 
   const apply = useCallback((next: PaneLayout) => {
     const gone = readyCore().closedTabs(layoutRef.current, next);
@@ -252,8 +261,7 @@ export function WorkspaceScreen() {
     [byKey, previewOf],
   );
 
-  const documentsRef = useRef(documents);
-  documentsRef.current = documents;
+  const documentsRef = useOutsideEditRefresh(documents, hydrate);
 
   const save = useCallback(
     async (
@@ -267,14 +275,17 @@ export function WorkspaceScreen() {
       // The editor is not mounted before that, but an editor that saved the
       // 320-character preview would overwrite the note with it — a loss the
       // store cannot undo — so the door is barred here as well.
+      if (!liveRef.current) {
+        setError("The workspace is still loading; the edit was not saved.");
+        return;
+      }
       const doc = documentsRef.current?.find((d) => d.kind === tab.kind && d.id === tab.id);
       if (hasLazyBody(tab.kind) && doc && !doc.hydrated) {
         setError("This note is still loading; the edit was not saved.");
         return;
       }
       const container = getContainer();
-      pendingRef.current += 1;
-      setPending(pendingRef.current);
+      startSave();
       try {
         // Which use case writes a body, as a lookup rather than an
         // `if (kind === …)` chain. It cannot live in `ui/kind.ts` — the values
@@ -351,30 +362,11 @@ export function WorkspaceScreen() {
         // Others fire and forget, so for them the notice is the report.
         if (meta) throw err;
       } finally {
-        pendingRef.current -= 1;
-        setPending(pendingRef.current);
+        endSave();
       }
     },
-    [hydrated, noteSaves, editorBases, reload],
+    [hydrated, noteSaves, editorBases, reload, documentsRef, startSave, endSave, setDirty],
   );
-
-  // The browser only honours the guard if the handler is registered before the
-  // close is attempted, so it lives here rather than being added when a save
-  // starts.
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hold = closeWouldLoseWork({
-        pending: pendingRef.current, dirty: dirtyRef.current,
-        inkPending: getInkSaveStatus().pending, inkFailed: getInkSaveStatus().failed,
-        bodyPending: hasPendingBodySave(),
-      });
-      if (!hold) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
 
   const active = readyCore().activeTabRef(layout);
   const activeKeyOf = active ? readyCore().tabKey(active) : undefined;
@@ -474,20 +466,20 @@ export function WorkspaceScreen() {
       } else {
         const tab = { kind: node.kind, id: node.id };
         const renamed: RenamedVaultPage = await getContainer().vault.manageVaultPage.update(node.id, { title });
+        toastLinkRewriteFailed(renamed);
         const core = readyCore();
-        const renames = new Map([[core.normalizeTitleKey(renamedFromTitle(node)), renamed.title]]);
-        const rewrite = (text: string) => core.rewriteWikilinksOutsideCode(text, renames);
-        const tabs = openTabs(layout);
-        const editorOf = (id: string) => {
-          const open = tabs.find((t) => t.id === id);
-          return open ? handleFor(open).current : null;
-        };
-        toastLinkRewriteFailed(handBackOpenLinkers(renamed, editorOf, rewrite));
-        await handBackRenamedBody(renamed, handleFor(tab).current, (body) => save(tab, body), rewrite);
+        const oldTitle = node.title;
+        const renames = new Map(oldTitle === undefined ? [] : [[core.normalizeTitleKey(oldTitle), renamed.title]]);
+        await handBackRenamedBody(
+          renamed,
+          handleFor(tab).current,
+          (body) => save(tab, body),
+          (text) => core.rewriteWikilinksOutsideCode(text, renames),
+        );
       }
       await reload();
     },
-    [handleFor, layout, reload, save],
+    [handleFor, reload, save],
   );
 
   const moveNode = useCallback(
@@ -532,7 +524,8 @@ export function WorkspaceScreen() {
       const key = readyCore().tabKey(tab);
       const doc = byKey.get(key);
       if (!doc && overleafPending && tab.kind === "overleaf") {
-        return <ScreenLoader status="Loading Overleaf…" showTips={false} compact />;
+        // The tab opens from its id alone; its sidebar row comes with the Overleaf rows.
+        return <DocumentHost tab={tab} mode={readyCore().tabMode(tab)} body="" onSave={(body, meta) => save(tab, body, meta)} onError={setError} inlinePreview={false} />;
       }
       if (!doc) return <p className="muted">This document is no longer in the workspace.</p>;
       if (!doc.hydrated) {
@@ -611,22 +604,7 @@ export function WorkspaceScreen() {
     [tree, listsTree, outline],
   );
 
-  // Breadcrumbs are per pane, because a split shows two documents and each
-  // one has its own path.
-  const crumbsFor = useCallback(
-    (tab: TabRef) => {
-      // The preview shows another document, so it shows that one's path.
-      const shown = readyCore().isPreviewTab(tab) ? previewOf : tab;
-      return shown ? breadcrumbs({ kind: shown.kind, id: shown.id }, tree, listsTree) : [];
-    },
-    [tree, listsTree, previewOf],
-  );
-  // A canvas or legacy `.ink.md` note shows its file's suffix, not the note kind's.
-  const suffixFor = useCallback(
-    (tab: TabRef) => documentSuffix(byKey.get(readyCore().tabKey(tab)), readyCore().kindSuffix(tab.kind)),
-    [byKey],
-  );
-
+  const { crumbsFor, suffixFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
 
   const openNode = useCallback(
     (node: WorkspaceTreeNode, options: { split: boolean }) => {
@@ -648,19 +626,48 @@ export function WorkspaceScreen() {
     }
   }, [apply, byKey]);
 
-  useWorkspaceChords(onScreen, layoutRef, {
-    quickOpen: () => setPaletteOpen(true),
-    duplicate: () => void duplicateActive().catch((e) => setError(formatError(e))),
-    rename: () => void (setExplorerHidden(false), setRenameRequest((n) => n + 1)),
-    reopenTab, toggleExplorer, toggleFocus, apply,
-    newNote: () => {
-      // Into the on-screen note's or section's folder, else the top of Notes;
-      // never Papers. The create table picks the kind, so a root sets its own.
-      const doc = activeDocRef.current;
-      const kind = creationKindFor(doc);
-      setDraft({ kind, ...creationTarget(kind, doc, folderIdsRef.current) });
-    },
-  });
+  // On the window, not the shell: CodeMirror stops propagation of many keys,
+  // and a shortcut must still work with focus inside it.
+  useEffect(() => {
+    // Hidden behind another screen (`workspace-host.tsx`): its chords are not ours.
+    if (!onScreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Only a chord this screen acts on is claimed: a ⌘-number with no tab
+      // behind it falls through to the browser, which switches its own tabs.
+      const command = commandForChord(event, readyCore().focusedTabCount(layoutRef.current));
+      if (!command) return;
+      if (isTypingTarget(event.target as HTMLElement | null)) return;
+      // A key the document already handled (`⌘/` comment, `⌘B` bold, `⌘\`
+      // clear) is the document's; elsewhere the workspace meaning applies.
+      if (event.defaultPrevented) return;
+      // The palette and the app sidebar own these and listen for them unhandled.
+      if (command === "command-palette" || command === "workspace-search" || command === "toggle-sidebar") return;
+      event.preventDefault();
+
+      if (command === "quick-open") return setPaletteOpen(true);
+      if (command === "duplicate-note") return void duplicateActive().catch((e) => setError(formatError(e)));
+      if (command === "rename-doc") return void (setExplorerHidden(false), setRenameRequest((n) => n + 1));
+      if (command === "show-shortcuts") return requestShortcuts("toggle");
+      if (command === "reopen-tab") return reopenTab();
+      if (command === "toggle-explorer") return toggleExplorer();
+      if (command === "toggle-focus") return toggleFocus();
+      if (command === "new-note") {
+        // Into the on-screen note's or section's folder, else the top of Notes;
+        // never Papers. The create table picks the kind, so a root sets its own.
+        const doc = activeDocRef.current;
+        const kind = creationKindFor(doc);
+        setDraft({ kind, ...creationTarget(kind, doc, folderIdsRef.current) });
+        return;
+      }
+
+      // Outside a state updater, so `apply`'s storage write runs once per chord.
+      const next = readyCore().layoutForCommand(layoutRef.current, command);
+      if (next !== layoutRef.current) apply(next);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onScreen, apply, duplicateActive, setExplorerHidden, toggleExplorer, toggleFocus, reopenTab]);
 
   if (error && !documents) return <FormError>{error}</FormError>;
   if (!documents) return <ScreenLoader status="Loading workspace…" />;

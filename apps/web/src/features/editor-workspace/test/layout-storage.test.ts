@@ -1,7 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { LAYOUT_STORAGE_KEY, readLayout, writeLayout } from "../application/parts";
+import { LAYOUT_STORAGE_KEY, readLayout, remapPaperTabs, writeLayout } from "../application/parts";
 import type { PaneSplit } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
@@ -202,4 +202,16 @@ test("a tab left in the old Read mode comes back unchosen, so it opens as it wou
     { kind: "vault_page", id: "n1" },
     { kind: "vault_page", id: "n2", mode: "ink" },
   ]);
+});
+
+test("remapPaperTabs: a paper tab with an old id takes its path; other tabs stay", () => {
+  const core = readyCore();
+  const path = "thesis/papers/a b#1.paper.md";
+  let layout = core.openTab(core.emptyLayout(), { kind: "paper", id: "old-1" });
+  layout = core.openTab(layout, { kind: "vault_page", id: "old-1" });
+  layout = core.openTab(layout, { kind: "paper", id: "other" });
+  const next = remapPaperTabs(layout, new Map([["old-1", path]]));
+  const tabs = core.leaves(next.root).flatMap((leaf) => leaf.tabs.map((tab) => `${tab.kind}:${tab.id}`));
+  assert.deepEqual(tabs, [`paper:${path}`, "vault_page:old-1", "paper:other"]);
+  assert.equal(remapPaperTabs(layout, new Map()), layout, "no map, same layout");
 });

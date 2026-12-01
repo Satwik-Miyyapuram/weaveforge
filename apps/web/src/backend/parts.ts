@@ -13,15 +13,16 @@ import {
   ManageSettingsUseCase as ManageSettingsUseCaseClass,
 } from "@weaveforge/core";
 import type { BackendConfigField } from "@weaveforge/wasm";
-import { isLocalMode, LocalAuthService } from "./providers/local/local-identity";
-import { DeviceSecretsStore } from "./providers/local/parts";
-import { FileSettingsRepository } from "./providers/files/file-settings-repos";
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
+import { NoAccountAuthService } from "./providers/files/no-account-auth";
+import { NoAccountWorkspaceFs } from "./providers/files/no-account-fs";
+import { wireFileBackend } from "./providers/files/wire-file-backend";
+import { DeviceSecretsStore } from "./device-secrets-store";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { createDataClient } from "./providers/postgrest/parts-1";
 import { rustRepository } from "./providers/postgrest/rust-repository";
 import { secretsStoreFor } from "./providers/secrets-store";
 import { SupabaseSessionProvider } from "./providers/supabase-auth/parts";
-import { guardPersonalSettings } from "./light-write-guard";
 
 // --- config ---
 /** Active persistence + auth backend — swap by env without touching features. */
@@ -179,7 +180,7 @@ export interface LightBackend {
 export function wireLightBackend(config: BackendConfig = readBackendConfig()): LightBackend {
   // The same choice the full container makes, made earlier: this runs first,
   // and a window working on this computer must not be asked to sign in.
-  if (isLocalMode()) return wireLocalLightBackend();
+  if (isLocalMode()) return wireNoAccountLightBackend();
 
   if (config.provider !== "postgrest") {
     throw new Error(
@@ -199,37 +200,34 @@ export function wireLightBackend(config: BackendConfig = readBackendConfig()): L
   const db = createDataClient(url, anonKey, config.dataUrl);
   const session = new SupabaseSessionProvider(db);
   const auth = new SupabaseAuthService(db);
-  // The same credentials store the full container will pick, and for the same
-  // reason: this container is the one that handles the sign-in and the very
-  // first settings write, so on a build with no routes of its own it must not
-  // reach for `/api/settings/credentials` either.
-  const settingsRepository = new PostgrestSettingsRepository(db, session, secretsStoreFor(db));
-  // Personal settings writes are refused in a read-only folder (see light-write-guard).
-  // Account rows (acceptDisclaimer, ensureProvisioned) are server rows and are never guarded.
-  const guardedSettings = guardPersonalSettings(settingsRepository);
-  const manageSettings = new ManageSettingsUseCaseClass({ repository: guardedSettings, clock: systemClock });
+  // The same credentials store the full container will pick: this container
+  // handles the sign-in and the very first settings write, so it must keep keys
+  // where the full container would (see `secretsStoreFor`).
+  const settingsRepository = new PostgrestSettingsRepository(db, session, secretsStoreFor());
+  const manageSettings = new ManageSettingsUseCaseClass({ repository: settingsRepository, clock: systemClock });
   return {
     auth,
     manageSettings,
-    preferences: guardedSettings,
+    preferences: settingsRepository,
     selfProvisioner: new PostgrestSelfProvisioner(db),
   };
 }
 
 /**
- * Auth and settings for a copy with no account.
- *
- * Settings are the workspace settings file and the OS keychain, as in files
- * mode; no local database is opened. Provisioning is a no-op: there is no
- * server account to create.
+ * Auth and settings for "work on this computer" (no account). The preferences
+ * live in the open folder's files and the credentials in the device keychain.
+ * Provisioning is a no-op: there is no account row to create.
  */
-function wireLocalLightBackend(): LightBackend {
-  const settingsRepository = new FileSettingsRepository(workspaceSettings, new DeviceSecretsStore());
-  const guardedSettings = guardPersonalSettings(settingsRepository);
+function wireNoAccountLightBackend(): LightBackend {
+  const files = wireFileBackend({
+    fs: new NoAccountWorkspaceFs(),
+    settings: workspaceSettings,
+    secrets: new DeviceSecretsStore(),
+  });
   return {
-    auth: new LocalAuthService(),
-    manageSettings: new ManageSettingsUseCaseClass({ repository: guardedSettings, clock: systemClock }),
-    preferences: guardedSettings,
+    auth: new NoAccountAuthService(),
+    manageSettings: new ManageSettingsUseCaseClass({ repository: files.settingsRepository, clock: systemClock }),
+    preferences: files.settingsRepository,
     selfProvisioner: { ensureProvisioned: async () => {} },
   };
 }

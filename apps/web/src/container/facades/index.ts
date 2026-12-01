@@ -7,7 +7,6 @@
  * design one. This barrel keeps `@/container/facades` resolving as it did.
  */
 
-import { isLocalMode, setLocalMode } from "@/backend/providers/local/local-identity";
 import {
   fetchSuperviseeMilestonesAndLogs,
 } from "@/features/dashboard/application/parts";
@@ -18,7 +17,6 @@ import type {
   LoadPlanScreenUseCase,
   PlanScreenData as PlanScreenLoadData,
 } from "@/features/plan/application/parts";
-import type { PlanFeedLinks } from "@/features/plan/infrastructure/plan-feed-links";
 import type {
   createReferenceActions,
   ReferenceLookupService,
@@ -140,26 +138,6 @@ export class AuthFacade {
     return this.deps.auth;
   }
 
-  /**
-   * Whether this window is working on the computer rather than on an account.
-   *
-   * The answer lives in the local backend provider, which is the one module that
-   * knows which wiring a window was built with. Presentation asking that
-   * provider directly is how a screen ends up knowing which backend is behind
-   * it — the whole point of the facade seam is that it does not have to. The
-   * read is a `localStorage` lookup, so it stays synchronous.
-   */
-  isLocalMode(): boolean {
-    return isLocalMode();
-  }
-
-  /**
-   * Remember the choice. Reloading is still the caller's job: the wiring is
-   * built once, so a flag flipped now only takes effect on the next load.
-   */
-  setLocalMode(on: boolean): void {
-    setLocalMode(on);
-  }
 }
 
 // --- dashboard ---
@@ -227,19 +205,11 @@ export class PlanFacade {
       milestones: IMilestoneRepository;
       manageMilestone: IMilestoneManager;
       notifications: INotificationIntegration;
-      /** The calendar / widget link (Settings → Calendar). */
-      feedLinks: PlanFeedLinks;
-      /** False in files mode: the calendar link is an api_tokens row the files-mode guard refuses. */
-      feedLinksAvailable?: boolean;
     },
   ) {}
 
   loadScreenData(): Promise<PlanScreenData> {
     return this.deps.load.execute();
-  }
-
-  get feedLinksAvailable(): boolean {
-    return this.deps.feedLinksAvailable ?? true;
   }
 
   getMilestone(id: string) {
@@ -248,10 +218,6 @@ export class PlanFacade {
 
   notifyMilestone(event: "added" | "status", milestone: Milestone) {
     return this.deps.notifications.notifyMilestone(event, milestone);
-  }
-
-  get feedLinks() {
-    return this.deps.feedLinks;
   }
 
   get manageMilestone() {
@@ -276,6 +242,15 @@ export class ProjectsFacade {
 
   saveProject(project: Project) {
     return this.deps.projects.save(project);
+  }
+
+  /** Files mode moves the folder, so the id changes; a repository without `rename` keeps the id. */
+  async renameProject(project: Project, name: string): Promise<Project> {
+    const repo = this.deps.projects as IProjectRepository & { rename?: (p: Project, name: string) => Promise<Project> };
+    if (repo.rename) return repo.rename(project, name);
+    const renamed = { ...project, name };
+    await repo.save(renamed);
+    return renamed;
   }
 
   get manageProject() {

@@ -15,9 +15,6 @@ import type { AccountLinkId } from "@weaveforge/wasm";
 import { NavIcon } from "./nav-icon";
 import { useInbox } from "./use-inbox";
 import { MenuItemButton, MenuItemLink } from "@/components/controls";
-import { useLiveSync } from "@/features/offline-sync/ui/use-live-sync";
-import { syncStatus } from "@/features/offline-sync/domain/parts";
-import { desktop } from "@/lib/desktop/desktop-bridge";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 /** A person, for the account menu. The ellipsis said "more things"; this says
@@ -89,11 +86,8 @@ export function HeaderActions({
   const { current, setProject } = useProject();
   const router = useRouter();
   const pathname = usePathname();
-  const { links: inboxRows, local } = useInbox();
-  const live = useLiveSync();
-  const attention = readyCore().accountAttention({ conflicts: live.conflictsCount, inbox: inboxRows, inboxInMenu: inbox });
-  // Sync runs on the desktop only; its state is words in the menu, not a dot.
-  const sync = desktop() ? syncStatus(live) : null;
+  const { links: inboxRows } = useInbox();
+  const attention = readyCore().accountAttention({ conflicts: 0, inbox: inboxRows, inboxInMenu: inbox });
   const labs = memberships ? memberships.filter(typedCore().isExplicitLabMembership) : [];
 
   if (!user) return null;
@@ -139,25 +133,9 @@ export function HeaderActions({
             {row.badge !== undefined && <b className="nav-badge">{row.badge}</b>}
           </MenuItemLink>
         ))}
-      {readyCore().accountLinks({ hasProject: !!current, local }).map((link) => {
+      {readyCore().accountLinks({ hasProject: !!current, local: false }).map((link) => {
         const Icon = ICONS[link.id];
 
-        // Leaving offline mode is not signing out — there is no session to end.
-        // It puts the sign-in screen back, and the local data stays where it is.
-        if (link.id === "signin") {
-          return (
-            <MenuItemButton
-              key={link.id}
-              onClick={() => {
-                getContainer().auth.setLocalMode(false);
-                window.location.reload();
-              }}
-              title="Sign in to sync this work with an account. What is on this computer stays here."
-            >
-              <Icon /><span>{link.label}</span>
-            </MenuItemButton>
-          );
-        }
         if (link.id === "signout") {
           return (
             <MenuItemButton key={link.id} onClick={() => void signOut()} title={user.email}>
@@ -222,7 +200,6 @@ export function HeaderActions({
             <div className="account-menu-head">
               {profile?.fullName && <b>{profile.fullName}</b>}
               {user.email && <span>{user.email}</span>}
-              {sync && sync.state !== "conflict" && <span className="account-menu-sync">{sync.label}</span>}
             </div>
           )}
           {/* What needs the person comes first; the icon's count is these. */}

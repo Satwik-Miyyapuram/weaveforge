@@ -30,7 +30,7 @@ function paper(overrides: Partial<Paper> = {}): Paper {
 
 function setup() {
   const fs = new MemoryWorkspaceFs();
-  return { fs, repo: new FilePaperRepository(fs, ROOT) };
+  return { fs, repo: new FilePaperRepository(fs, ROOT, { writeIds: true }) };
 }
 
 async function onlyFile(fs: MemoryWorkspaceFs): Promise<string> {
@@ -237,6 +237,22 @@ test("one unreadable file in a folder of 3: list keeps the other 2, failures() r
   assert.match(failures[0]!.error, /EACCES/);
 });
 
+test("0.9.8: list reads the paper files together, not one after another (workspace load)", async () => {
+  const { fs, repo } = setup();
+  for (const [id, title] of [["p-1", "One"], ["p-2", "Two"], ["p-3", "Three"]]) await repo.save(paper({ id, title }));
+  const readText = fs.readText.bind(fs);
+  let open = 0;
+  let most = 0;
+  fs.readText = async (path: string) => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open -= 1;
+    return readText(path);
+  };
+  assert.deepEqual((await repo.list()).map((p) => p.id).sort(), ["p-1", "p-2", "p-3"]);
+  assert.equal(most, 3);
+});
+
 test("a CRLF file stays CRLF after setTags", async () => {
   const { fs, repo } = setup();
   await repo.save(paper());
@@ -293,7 +309,7 @@ test("delete keeps a PDF another paper still uses, and never touches one outside
 
 test("delete never overwrites a trash file that appears after it looked (time-of-check gap)", async () => {
   const fs = new MemoryWorkspaceFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   const first = typedCore().trashPathFor(path, Date.now(), 1);
@@ -322,7 +338,7 @@ class RacingFs extends MemoryWorkspaceFs {
 
 test("setTags racing an outside edit keeps that edit", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   fs.race = async () => fs.writeFile(path, (await fs.readText(path)) + "Outside edit.\n");
@@ -334,7 +350,7 @@ test("setTags racing an outside edit keeps that edit", async () => {
 
 test("save racing a trash of the paper file throws ConflictError and does not bring the paper back", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   const path = await onlyFile(fs);
   fs.race = async () => {
@@ -347,7 +363,7 @@ test("save racing a trash of the paper file throws ConflictError and does not br
 
 test("setTags racing a trash of the paper file throws ConflictError and writes nothing", async () => {
   const fs = new RacingFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   await repo.save(paper());
   fs.race = async () => {
     await repo.delete("p-1");
@@ -518,6 +534,42 @@ test("files() lists each paper's id with its file, in one scan", async () => {
   assert.deepEqual(files, expected);
   assert.equal(reads, 2);
 });
+test("0.9.8: a later scan parses only the files whose text changed, and still sees an outside edit", async () => {
+  const { fs, repo } = setup();
+  await repo.save(paper({ id: "p-1", title: "One" }));
+  await repo.save(paper({ id: "p-2", title: "Two" }));
+  const byId = async () => new Map((await repo.list()).map((p) => [p.id, p]));
+  const first = await byId();
+  const again = await byId();
+  // The parsed row is kept per file text: an unchanged file hands back the same parse.
+  assert.equal(again.get("p-1")!.authors, first.get("p-1")!.authors, "p-1 not parsed again");
+  assert.equal(again.get("p-2")!.authors, first.get("p-2")!.authors, "p-2 not parsed again");
+  assert.notEqual(again.get("p-1"), first.get("p-1"), "each call still gets its own Paper object");
+  const path = (await repo.files()).find((f) => f.paperId === "p-2")!.path;
+  await fs.writeFile(path, (await fs.readText(path)).replace("Two", "Two edited"));
+  const edited = await byId();
+  assert.equal(edited.get("p-2")!.title, "Two edited", "an outside edit is picked up");
+  assert.notEqual(edited.get("p-2")!.authors, first.get("p-2")!.authors, "the edited file is parsed again");
+  assert.equal(edited.get("p-1")!.authors, first.get("p-1")!.authors);
+  assert.deepEqual(await repo.listPinnedIds(), []);
+});
+
+test("save: a new paper is written with no weaveforge-id and save() returns its path (0.9.8)", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const repo = new FilePaperRepository(fs, ROOT);
+  const stored = await repo.save(paper({ id: "generated-id" }));
+  const path = await onlyFile(fs);
+  assert.equal(stored, path);
+  assert.doesNotMatch(await fs.readText(path), /weaveforge-id/);
+  assert.equal((await repo.list())[0]?.id, path);
+});
+
+test("save: an existing stamped paper keeps its id and save() returns it (0.9.8)", async () => {
+  const { fs, repo } = setup();
+  await repo.save(paper({ id: "p-1" }));
+  assert.equal(await repo.save(paper({ id: "p-1", title: "Renamed" })), "p-1");
+});
+
 test("save with seen refuses when the summary on disk changed since; the outside edit is kept", async () => {
   const { fs, repo } = setup();
   await repo.save(paper({ summary: "  opened\n\nwith a blank line\n\n" }));

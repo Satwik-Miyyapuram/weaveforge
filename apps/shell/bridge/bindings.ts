@@ -7,12 +7,6 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	/**  Runs a SQL query on the local database. */
-	dbQuery: (sql: string, params: unknown[]) => typedError<unknown[], ShellError_Serialize>(__TAURI_INVOKE("db_query", { sql, params })),
-	/**  Reports the local database's health. */
-	dbState: () => typedError<DbState_Serialize, ShellError_Serialize>(__TAURI_INVOKE("db_state")),
-	/**  Resets the local database. */
-	dbReset: () => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("db_reset")),
 	/**  Calls a local-API channel on the Rust local API, as `ipcRenderer.invoke` did under Electron. */
 	localApiCall: (channel: string, args: unknown[]) => typedError<unknown, ShellError_Serialize>(__TAURI_INVOKE("local_api_call", { channel, args })),
 	/**  Reads one offline file as standard base64; `null` when it is missing. */
@@ -32,24 +26,6 @@ export const commands = {
 	secretRead: (name: string) => typedError<string | null, ShellError_Serialize>(__TAURI_INVOKE("secret_read", { name })),
 	/**  Stores a secret the page may write. */
 	secretWrite: (name: string, value: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("secret_write", { name, value })),
-	/**
-	 *  Moves the old rows into the keychain and records the move. The workspace folder is the vault
-	 *  root on this side, never a value from the page. EXPORT calls it after the export is verified and
-	 *  before remove-old.
-	 * 
-	 *  Returns the names of write-only fields that were not moved, never their values. A rerun after a
-	 *  marker exists moves nothing and returns none.
-	 * 
-	 *  # Errors
-	 *  The keychain's reason when a field is not stored (for example `NoKeychain` on a machine without
-	 *  one), or the database's reason when the rows cannot be read. No marker is written on either.
-	 */
-	migrate097MoveSecrets: () => typedError<string[], ShellError_Serialize>(__TAURI_INVOKE("migrate_097_move_secrets")),
-	/**
-	 *  Whether the old database folder exists. Read only, metadata only: the database is never opened.
-	 *  The page asks this when a read of the old rows fails: a missing folder means no old secrets.
-	 */
-	legacyDbPresent: () => __TAURI_INVOKE<boolean>("legacy_db_present"),
 	/**  Forgets a secret the page may write. */
 	secretClear: (name: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("secret_clear", { name })),
 	/**
@@ -60,8 +36,6 @@ export const commands = {
 	 *  No folder chosen, or the workspace cannot be listed.
 	 */
 	sdkInboxDrain: (rows: unknown[]) => typedError<InboxDrainReply, ShellError_Serialize>(__TAURI_INVOKE("sdk_inbox_drain", { rows })),
-	/**  Tauri command: this machine's id, created on first use in the app data folder. */
-	deviceId: () => typedError<string, string>(__TAURI_INVOKE("device_id")),
 	/**
 	 *  Reads this machine's settings (JSON object text).
 	 * 
@@ -76,46 +50,6 @@ export const commands = {
 	 *  See [`patch_device_settings`]; also no folder chosen.
 	 */
 	deviceSettingsPatch: (patch: string) => typedError<string, ShellError_Serialize>(__TAURI_INVOKE("device_settings_patch", { patch })),
-	/**
-	 *  Exports the 0.9.2 data into workspace files, verifies it, and writes the report. Shares are
-	 *  counted, not granted: the grant sink is not wired, so any grantable share keeps the
-	 *  migration incomplete.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, the database cannot be read, or the report cannot be written.
-	 */
-	migrate093Run: () => typedError<MigrateReply_Serialize, ShellError_Serialize>(__TAURI_INVOKE("migrate_093_run")),
-	/**
-	 *  Where the migration stands, and its report if one exists.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, or the report cannot be read.
-	 */
-	migrate093Status: () => typedError<MigrateReply_Serialize, ShellError_Serialize>(__TAURI_INVOKE("migrate_093_status")),
-	/**  Reads the migration state for `folder`. Never writes. */
-	migrate097Status: (folder: string) => typedError<MigrationStatus_Serialize, ShellError_Serialize>(__TAURI_INVOKE("migrate_097_status", { folder })),
-	/**  Row counts for every personal table, plus the CRDT tail past each snapshot. */
-	migrate097Counts: () => typedError<RowCounts, ShellError_Serialize>(__TAURI_INVOKE("migrate_097_counts")),
-	/**
-	 *  Dumps the local database before the export, changed or not, and keeps a copy as
-	 *  `<folder>/.weaveforge/migration-0.9.7/pre-migration-<stamp>.dump`. The rotation in
-	 *  `local-db-backups` prunes its own `local-pg-*` files and is deleted with the old data; the
-	 *  migration copy is in neither, so the dump `report.json` names outlives both. Never overwrites a
-	 *  backup; any failure is an error, and the web gate then marks nothing.
-	 */
-	migrate097Backup: (folder: string) => typedError<MigrationBackup, ShellError_Serialize>(__TAURI_INVOKE("migrate_097_backup", { folder })),
-	/**
-	 *  One page of exporter `kind`, read-only. `after` is the last key read (one value per key column);
-	 *  `limit` is clamped to 1000. Unknown kinds and `ink` are refused.
-	 */
-	migrate097Read: (kind: string, after: unknown[] | null, limit: number) => typedError<unknown[], ShellError_Serialize>(__TAURI_INVOKE("migrate_097_read", { kind, after, limit })),
-	/**  Deletes the local cluster after a verified migration. See `remove_old_data` for the gates. */
-	migrate097RemoveOld: (folder: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("migrate_097_remove_old", { folder })),
-	/**
-	 *  Records that `folder` holds this device's verified export, so removal can check the folder. The
-	 *  web export calls it after its verify passes; the gate lives in `record_verified_export`.
-	 */
-	markExported097: (folder: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("mark_exported_097", { folder })),
 	/**
 	 *  Writes a text file atomically if it still has digest `expected_hash` (`None` = always).
 	 * 
@@ -219,6 +153,14 @@ export const commands = {
 	 */
 	vaultChoose: () => typedError<Choice_Serialize, ShellError_Serialize>(__TAURI_INVOKE("vault_choose")),
 	/**
+	 *  Bridge (`pickFolder`): opens the folder dialog and returns the path, or `None` on cancel or
+	 *  on a phone. Read-only: it never changes the workspace; `vault_choose` does that.
+	 * 
+	 *  # Errors
+	 *  A second dialog while one is open.
+	 */
+	pickFolder: () => typedError<string | null, ShellError_Serialize>(__TAURI_INVOKE("pick_folder")),
+	/**
 	 *  Whether the first-open question is due, and the folder Skip would use.
 	 * 
 	 *  # Errors
@@ -261,6 +203,13 @@ export const commands = {
 	 *  No folder chosen, a refused path, or a file over the size cap.
 	 */
 	vaultRead: (path: string) => typedError<string | null, ShellError_Serialize>(__TAURI_INVOKE("vault_read", { path })),
+	/**
+	 *  Reads many text files in the chosen folder in one call.
+	 * 
+	 *  # Errors
+	 *  No folder chosen.
+	 */
+	vaultReadMany: (paths: string[]) => typedError<ReadEntry_Serialize[], ShellError_Serialize>(__TAURI_INVOKE("vault_read_many", { paths })),
 	/**
 	 *  Writes a text file in the chosen folder.
 	 * 
@@ -624,19 +573,20 @@ export const commands = {
 	 */
 	planWidgetPalette: () => typedError<{ [key in string]: string } | null, ShellError_Serialize>(__TAURI_INVOKE("plan_widget_palette")),
 	/**
-	 *  The widget's deadlines from the local database, as the web feed's widget JSON.
-	 * 
-	 *  # Errors
-	 *  Returns an error when the local database cannot be read.
-	 */
-	planWidgetData: () => typedError<unknown, ShellError_Serialize>(__TAURI_INVOKE("plan_widget_data")),
-	/**
 	 *  Brings the app forward on its plan page, opening the main window if it is closed.
 	 * 
 	 *  # Errors
 	 *  Returns an error when the main window cannot be opened.
 	 */
 	planWidgetOpen: () => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("plan_widget_open")),
+	/**
+	 *  The widget's deadlines from the chosen folder's milestone files. `None` when no folder is
+	 *  chosen or it cannot be read; the page then asks the owner to open WeaveForge.
+	 * 
+	 *  # Errors
+	 *  Returns an error when the background read fails or the summary cannot be sent.
+	 */
+	planWidgetData: () => typedError<unknown | null, ShellError_Serialize>(__TAURI_INVOKE("plan_widget_data")),
 };
 
 /* Types */
@@ -788,37 +738,6 @@ export type CommitReply_Serialize = {
 	commit: WorkspaceCommit | null,
 	/**  Why nothing was committed, if it was refused or failed. */
 	reason?: string,
-};
-
-/**  The local database's health, as `DesktopLocalDbState` in apps/web/src/lib/desktop/desktop-bridge.ts. */
-export type DbState = DbState_Serialize | DbState_Deserialize;
-
-/**  The local database's health, as `DesktopLocalDbState` in apps/web/src/lib/desktop/desktop-bridge.ts. */
-export type DbState_Deserialize = {
-	/**  Why the database is unusable, or `None` when healthy. */
-	failure?: string | null,
-	/**  The database's data directory. */
-	dataDir: string,
-	/**  The backup this run's database was rebuilt from, when it was. */
-	restoredFrom?: string | null,
-	/**  True when this run started an empty database over lost data, so the page must warn. */
-	recreatedEmpty?: boolean,
-	/**  Where the old data was kept aside when the database was recreated empty. */
-	keptAside?: string | null,
-};
-
-/**  The local database's health, as `DesktopLocalDbState` in apps/web/src/lib/desktop/desktop-bridge.ts. */
-export type DbState_Serialize = {
-	/**  Why the database is unusable, or `None` when healthy. */
-	failure: string | null,
-	/**  The database's data directory. */
-	dataDir: string,
-	/**  The backup this run's database was rebuilt from, when it was. */
-	restoredFrom: string | null,
-	/**  True when this run started an empty database over lost data, so the page must warn. */
-	recreatedEmpty: boolean,
-	/**  Where the old data was kept aside when the database was recreated empty. */
-	keptAside: string | null,
 };
 
 /**  The digest `base_set` stored. */
@@ -1243,121 +1162,6 @@ export type MenuItem_Serialize = {
 	command?: string,
 };
 
-/**  Reply of `migrate_093_status` and `migrate_093_run`. */
-export type MigrateReply = MigrateReply_Serialize | MigrateReply_Deserialize;
-
-/**  Reply of `migrate_093_status` and `migrate_093_run`. */
-export type MigrateReply_Deserialize = {
-	/**  Where the migration stands. */
-	state: MigrateState,
-	/**  The report's workspace path, once one is written. */
-	report_path?: string | null,
-};
-
-/**  Reply of `migrate_093_status` and `migrate_093_run`. */
-export type MigrateReply_Serialize = {
-	/**  Where the migration stands. */
-	state: MigrateState,
-	/**  The report's workspace path, once one is written. */
-	report_path: string | null,
-};
-
-/**  Where the migration stands. */
-export type MigrateState = 
-/**  No report yet. */
-"not_started" | 
-/**  A report exists, but something is pending or failed, so the 0.9.2 database must be kept. */
-"incomplete" | 
-/**  Every row is in files, every grant is in, and the report says so. The database may go. */
-"verified";
-
-/**  What `migrate_097_backup` made: this device's id and the dump to keep. */
-export type MigrationBackup = {
-	/**  This device's id. */
-	deviceId: string,
-	/**  The pre-migration dump in the export folder. */
-	dumpPath: string,
-};
-
-/**  Status of the 0.9.7 migration as the UI sees it. */
-export type MigrationStatus = MigrationStatus_Serialize | MigrationStatus_Deserialize;
-
-/**  Status of the 0.9.7 migration as the UI sees it. */
-export type MigrationStatus_Deserialize = {
-	/**
-	 *  This device's state: `verified`, `incomplete`, `removing`, `removed`, `unexported` (the report
-	 *  exists but has no run from this device, so the export is offered), `unavailable`, or `none`
-	 *  when no report or export exists.
-	 */
-	state: string,
-	/**  When this device's old data was removed (its `removals[device].removedAt` entry). */
-	removedAt?: string | null,
-	/**
-	 *  When this device's own verified run finished (its `finishedAt`); removal needs it at most
-	 *  10 min old.
-	 */
-	verifiedAt?: string | null,
-	/**  Folder named by `<pg_root>/exported-to.json`. */
-	exportedTo?: string | null,
-	/**  Absolute path of the PGDMP backup that "remove old data" checks, when that file exists. */
-	backupPath?: string | null,
-	/**  Kind names (from the newest run's `missing[]`) with unexported items. */
-	missing?: string[] | null,
-	/**  The device this status was read on; only this device's own run and removal entry count. */
-	deviceId: string,
-	/**  The device whose removal is in progress (report.json `removingDeviceId`), when any. */
-	removingDeviceId?: string | null,
-	/**  Whether `exported-to.json` names this folder, compared after canonicalizing both paths. */
-	exportedHere: boolean,
-	/**  Whether this device's latest run in report.json is verified. */
-	ownRunVerified: boolean,
-	/**  Why the migration reports cannot be read (an unreadable conflict copy, a failed listing). */
-	reason?: string | null,
-	/**
-	 *  The step the user takes to clear `reason`, when one is known (for example
-	 *  "delete the conflict copy <name>").
-	 */
-	step?: string | null,
-};
-
-/**  Status of the 0.9.7 migration as the UI sees it. */
-export type MigrationStatus_Serialize = {
-	/**
-	 *  This device's state: `verified`, `incomplete`, `removing`, `removed`, `unexported` (the report
-	 *  exists but has no run from this device, so the export is offered), `unavailable`, or `none`
-	 *  when no report or export exists.
-	 */
-	state: string,
-	/**  When this device's old data was removed (its `removals[device].removedAt` entry). */
-	removedAt?: string,
-	/**
-	 *  When this device's own verified run finished (its `finishedAt`); removal needs it at most
-	 *  10 min old.
-	 */
-	verifiedAt?: string,
-	/**  Folder named by `<pg_root>/exported-to.json`. */
-	exportedTo?: string,
-	/**  Absolute path of the PGDMP backup that "remove old data" checks, when that file exists. */
-	backupPath?: string,
-	/**  Kind names (from the newest run's `missing[]`) with unexported items. */
-	missing?: string[],
-	/**  The device this status was read on; only this device's own run and removal entry count. */
-	deviceId: string,
-	/**  The device whose removal is in progress (report.json `removingDeviceId`), when any. */
-	removingDeviceId?: string,
-	/**  Whether `exported-to.json` names this folder, compared after canonicalizing both paths. */
-	exportedHere: boolean,
-	/**  Whether this device's latest run in report.json is verified. */
-	ownRunVerified: boolean,
-	/**  Why the migration reports cannot be read (an unreadable conflict copy, a failed listing). */
-	reason?: string,
-	/**
-	 *  The step the user takes to clear `reason`, when one is known (for example
-	 *  "delete the conflict copy <name>").
-	 */
-	step?: string,
-};
-
 /**  One download's progress, as the page reads it. Sizes are bytes. */
 export type ModelDownload = ModelDownload_Serialize | ModelDownload_Deserialize;
 
@@ -1457,13 +1261,7 @@ export type Phase =
 /**  The installer is running; the app is about to close and reopen. */
 "installing" | 
 /**  The last check or install failed; `error` says so and a retry is allowed. */
-"failed" | 
-/**
- *  The release is offered but refused until local data is exported and verified. Not a
- *  failure: `error` names the rule. No install starts from here; a new check may offer it
- *  again.
- */
-"held";
+"failed";
 
 /**  The plan widget, as `DesktopPlanWidget` in apps/web/src/lib/desktop/desktop-bridge.ts. */
 export type PlanWidgetStatePayload = {
@@ -1481,6 +1279,25 @@ export type PullNowReply = {
 	paths: string[],
 };
 
+/**  One file's result in `read_many`: its text, nothing when missing, or why it could not be read. */
+export type ReadEntry = ReadEntry_Serialize | ReadEntry_Deserialize;
+
+/**  One file's result in `read_many`: its text, nothing when missing, or why it could not be read. */
+export type ReadEntry_Deserialize = {
+	/**  The text; `None` when the file is missing or could not be read. */
+	text?: string | null,
+	/**  Why this one file could not be read (a refused path, over the size cap). */
+	error?: string | null,
+};
+
+/**  One file's result in `read_many`: its text, nothing when missing, or why it could not be read. */
+export type ReadEntry_Serialize = {
+	/**  The text; `None` when the file is missing or could not be read. */
+	text: string | null,
+	/**  Why this one file could not be read (a refused path, over the size cap). */
+	error: string | null,
+};
+
 /**  How many `vault-changed` batches a rescan sent. */
 export type RescanReply = {
 	/**  Batch count. */
@@ -1493,14 +1310,6 @@ export type RootKind =
 "empty" | 
 /**  Already a workspace we wrote. */
 "existing";
-
-/**  The reply of `migrate_097_counts`. Field names are camelCase on the wire. */
-export type RowCounts = {
-	/**  Table name to row count, for each personal table present. */
-	counts: { [key in string]: number },
-	/**  CRDT kind to `crdt_updates` rows past `snapshot_upto`. */
-	crdtTail: { [key in string]: number },
-};
 
 /**  The error every command returns. The bridge shim throws `new Error(message)`, with `code` set when there is one. */
 export type ShellError = ShellError_Serialize | ShellError_Deserialize;

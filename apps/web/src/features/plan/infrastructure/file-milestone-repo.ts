@@ -25,6 +25,7 @@ import type {
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { moveToTrash } from "@/lib/workspace-trash";
+import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 
 /** A milestone as the published feed carries it (Rust `FeedMilestone`). */
 export interface FeedItem {
@@ -52,17 +53,18 @@ export function hasBadDate(milestone: Milestone): boolean {
   return milestone.targetDate !== undefined && !readyCore().isIsoDay(milestone.targetDate);
 }
 
-/** The frontmatter codec keeps list items as text, so each object comes back as JSON. */
-function asList<T>(value: unknown): T[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item): T[] => {
-    if (typeof item !== "string") return [item as T];
-    try {
-      const parsed: unknown = JSON.parse(item);
-      return parsed !== null && typeof parsed === "object" ? [parsed as T] : [];
-    } catch {
-      return [];
+/** List items that are objects. The frontmatter writer stores an object item as JSON text, so text items are parsed; anything else is dropped. */
+function asObjects<T>(value: unknown): T[] {
+  const items: unknown[] = Array.isArray(value) ? value : [];
+  return items.flatMap((item) => {
+    if (typeof item === "string") {
+      try {
+        item = JSON.parse(item);
+      } catch {
+        return [];
+      }
     }
+    return item !== null && typeof item === "object" && !Array.isArray(item) ? [item as T] : [];
   });
 }
 
@@ -70,16 +72,19 @@ function parse(path: string, text: string): Found | null {
   const core = readyCore();
   const { frontmatter, body } = core.readFrontmatter(text);
   const field = (key: string) => core.frontmatterString(frontmatter, key);
-  const id = field("weaveforge-id");
-  if (!id || field("weaveforge-type") !== TYPE) return null;
+  const stamped = field("weaveforge-id");
+  const type = field("weaveforge-type");
+  // 0.9.8: a milestone file without an id (hand-written) is the milestone at its path.
+  if (type === undefined ? stamped !== undefined : type !== TYPE) return null;
+  const id = stamped || path;
   const status = field("status") as MilestoneStatus | undefined;
   const description = body.trim();
   const milestone: Milestone = {
     id,
-    title: field("title") ?? id,
+    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -`.${TYPE}.md`.length)),
     status: status && STATUSES.includes(status) ? status : "planned",
-    dependencies: asList(frontmatter.dependencies),
-    compute: asList(frontmatter.compute),
+    dependencies: asObjects(frontmatter.dependencies),
+    compute: asObjects(frontmatter.compute),
     createdAt: field("created-at") ?? "",
   };
   if (description) milestone.description = description;
@@ -127,12 +132,13 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
   constructor(
     private readonly fs: IWorkspaceFs,
     /** Project folder the `plan/` folder sits in ("" for the workspace root). */
-    private readonly root: string,
+    private readonly root: RootLike,
     private readonly publish?: PublishFeed,
   ) {}
 
   private get dir(): string {
-    return this.root ? `${this.root}/plan` : "plan";
+    const root = rootOf(this.root);
+    return root ? `${root}/plan` : "plan";
   }
 
   private async readAll(): Promise<Found[]> {
@@ -169,11 +175,12 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
   async save(milestone: Milestone): Promise<void> {
     const core = readyCore();
     const found = (await this.readAll()).find((f) => f.milestone.id === milestone.id);
-    const path = found?.path ?? core.flatPath(TYPE, milestone.id, milestone.title, this.root);
+    const path = found?.path ?? core.flatPath(TYPE, milestone.id, milestone.title, rootOf(this.root));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
+    // A file that carries no id keeps carrying none: its path is its id.
+    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
-      "weaveforge-id": milestone.id,
-      "weaveforge-type": TYPE,
+      ...stamp,
       ...old,
       title: milestone.title,
       status: milestone.status,

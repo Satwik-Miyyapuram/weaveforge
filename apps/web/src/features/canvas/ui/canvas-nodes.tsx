@@ -102,7 +102,10 @@ function CardBody(props: CanvasCardProps & { kind: CanvasNodeKind }) {
 function TextBody({ raw, editing, paste, onChange, onEditStart, onEditEnd }: CanvasCardProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (editing) bodyRef.current?.querySelector<HTMLElement>(".cm-content")?.focus();
+    if (!editing) return;
+    // A frame later: a card made by a press would otherwise lose focus to the pane when that press's mousedown ends.
+    const frame = requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>(".cm-content")?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
   // While a text box is edited it grows to fit its text (page units: scrollHeight ignores the zoom).
   useEffect(() => {

@@ -44,6 +44,28 @@ test("a saved milestone reads back unchanged", async () => {
   assert.deepEqual(await repo.list(), [saved]);
 });
 
+test("dependencies and compute needs read back as objects, not JSON text", async () => {
+  const { repo } = setup();
+  const saved = milestone({
+    dependencies: [
+      { kind: "paper", label: "On-Policy Distillation: \"quotes\", commas", refId: "edd3050c" },
+      { kind: "external", label: "Cluster account" },
+    ],
+    compute: [{ resource: "A100", count: 4, hours: 200 }],
+  });
+  await repo.save(saved);
+  assert.deepEqual(await repo.getById("ms-1"), saved);
+});
+
+test("a list item that is not a JSON object is dropped, not passed on as text", async () => {
+  const { fs, repo } = setup();
+  await repo.save(milestone());
+  const [path] = await files(fs);
+  const text = (await fs.readText(path ?? "")) ?? "";
+  await fs.writeFile(path ?? "", text.replace("---\n", '---\ndependencies: [not json, "{\\"kind\\":\\"external\\",\\"label\\":\\"Ok\\"}"]\n'));
+  assert.deepEqual((await repo.getById("ms-1"))?.dependencies, [{ kind: "external", label: "Ok" }]);
+});
+
 test("dependencies and compute survive a save, and an unreadable item is dropped", async () => {
   const { fs, repo } = setup();
   const saved = milestone({
@@ -270,4 +292,21 @@ test("a file that appears at the trash name during a delete is kept beside the t
   assert.equal(all.length, 2, all.join());
   const texts = await Promise.all(all.map((p) => fs.readText(p)));
   assert.deepEqual(texts.sort(), [mine, "the other delete"].sort());
+});
+
+test("0.9.8: a milestone file with no weaveforge-id is the milestone at its path and stays id-less when saved", async () => {
+  const { fs, repo } = setup();
+  const path = "thesis/plan/Defend.milestone.md";
+  await fs.writeFile(path, "---\nstatus: in_progress\nnote: mine\n---\nPrepare slides\n");
+  await fs.writeFile("thesis/plan/Other.milestone.md", "---\nweaveforge-type: paper\n---\n");
+  const [found] = await repo.list();
+  assert.equal((await repo.list()).length, 1);
+  assert.equal(found!.id, path);
+  assert.equal(found!.title, "Defend");
+  assert.equal(found!.status, "in_progress");
+  await repo.save({ ...found!, status: "done" });
+  const text = await fs.readText(path);
+  assert.doesNotMatch(text, /weaveforge-id/);
+  assert.match(text, /note: mine/);
+  assert.equal((await repo.getById(path))?.status, "done");
 });

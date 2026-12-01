@@ -100,6 +100,11 @@ export class BodySaver<P = undefined> {
     return this.pending !== null || this.inFlight !== null;
   }
 
+  /** Seeded with no typing unsaved: a body stored from outside can replace the text. */
+  canTakeStored(): boolean {
+    return this.ready && !this.busy();
+  }
+
   /** The editor is going away: save `current` if this editor has an unsaved edit. */
   close(current: string): void {
     this.clearTimer();
@@ -209,6 +214,17 @@ export interface CollabSession {
   projectId: () => string | null;
   crdtUpdateStore: Pick<ICrdtUpdateStore, "compact">;
   getSnapshotUpto: () => Promise<number>;
+  /** 0.9.8 files mode: a note's live edits go over the relay, and only while it is shared. */
+  relay?: CollabRelay;
+  /** Files mode with no relay for this type: the file is the only copy, nothing goes live. */
+  local?: boolean;
+}
+
+export interface CollabRelay {
+  origin: string;
+  token: () => Promise<string | null>;
+  /** The note's share key, or null when it is not shared (then nothing goes live). */
+  shareKey: () => Promise<string | null>;
 }
 
 export interface CollabSnapshotHelpers {

@@ -27,7 +27,7 @@ function paper(overrides: Partial<Paper> = {}): Paper {
 
 test("delete keeps the PDF while another paper file cannot be parsed, since it may use it (F97-P2-25)", async () => {
   const fs = new MemoryWorkspaceFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   const pdf = `${ROOT}/papers/pdf/shared.pdf`;
   await fs.writeFile(pdf, "%PDF");
   await repo.save(paper({ pdfPath: pdf }));
@@ -40,7 +40,7 @@ test("delete keeps the PDF while another paper file cannot be parsed, since it m
 
 test("delete still trashes the PDF when every other paper file parses and none uses it", async () => {
   const fs = new MemoryWorkspaceFs();
-  const repo = new FilePaperRepository(fs, ROOT);
+  const repo = new FilePaperRepository(fs, ROOT, { writeIds: true });
   const pdf = `${ROOT}/papers/pdf/own.pdf`;
   await fs.writeFile(pdf, "%PDF");
   await repo.save(paper({ pdfPath: pdf }));

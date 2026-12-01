@@ -4,16 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, type OutlineTextItem, type PdfLink } from "@weaveforge/core";
 import type { DocumentPageText, ReaderContainerSize, ReaderPageSize, PageTextItem, PageTextGeometry } from "@weaveforge/wasm";
 import type { TextLayer } from "pdfjs-dist";
-import { createPdfTextLayer, measurePdfLinks } from "./pdf-text-layer";
+import { clearTextLayerBuilt, createPdfTextLayer, markTextLayerBuilt, measurePdfLinks, rescaleTextLayer } from "./pdf-text-layer";
 import { idle } from "./pdf-page-window";
 import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
+import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { savePdfTextDurably } from "@/features/search/application/parts-1";
+import { storedPdfTextMatches } from "@/features/search/infrastructure/parts-2";
 import { readStoredPdfBytes } from "../../application/parts-3";
 import { pdfObjectUrlBytes, pdfProxyNeedsToken } from "../../application/parts";
 import { useReaderViewport, type ReaderViewportApi } from "../use-reader-viewport";
@@ -154,6 +156,8 @@ export function usePdfRendering({
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Resolves to the PDFium copy of `pdf` when readPdfEngine() picks PDFium, else null (pdf.js paints).
+  const pdfiumReady = useRef<Promise<PdfiumDocument | null>>(Promise.resolve(null));
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
 
@@ -390,14 +394,14 @@ useEffect(() => {
 
           // Keep the text so this document stays searchable after the reader
           // closes. Piggybacks on the pass above — no extra fetch or parse.
-          if (paperId) {
-            const source = {
-              paperId,
-              title: paperTitle ?? "PDF",
-              pages: texts,
-              extractedAt: new Date().toISOString(),
-            };
-            void savePdfTextDurably(getContainer().projects.context.projectId, source);
+          // A reopen extracts the same text: then the save and the reindex are skipped.
+          const projectId = getContainer().projects.context.projectId;
+          const source = paperId
+            ? { paperId, title: paperTitle ?? "PDF", pages: texts, extractedAt: new Date().toISOString() }
+            : null;
+          if (source && !(await storedPdfTextMatches(projectId, source))) {
+            if (cancelled) return;
+            void savePdfTextDurably(projectId, source);
             await idle(cancelSignal);
             if (cancelled) return;
             // Findable now rather than after a reload: index in slices so
@@ -497,6 +501,21 @@ useEffect(() => {
   clearHighlights();
 }, [scale, rotation, clearHighlights, cancelRenderTasks]);
 
+useEffect(() => {
+  if (!pdf || readPdfEngine() !== "pdfium") return;
+  const ready = Promise.all([loadPdfium(), pdf.getData()])
+    .then(([m, bytes]) => openPdfiumDocument(m, bytes))
+    .catch((err: unknown) => {
+      console.warn("[pdfium] falling back to pdf.js", err);
+      return null;
+    });
+  pdfiumReady.current = ready;
+  return () => {
+    pdfiumReady.current = Promise.resolve(null);
+    void ready.then((doc) => doc?.close());
+  };
+}, [pdf]);
+
   const evictPage = useCallback((pageNumber: number) => {
     const task = renderTasks.current.get(pageNumber);
     if (task) {
@@ -538,6 +557,7 @@ useEffect(() => {
         canvas.height = 0;
       }
       const textLayer = host.querySelector<HTMLElement>(".pdf-reader-textlayer");
+      if (textLayer) clearTextLayerBuilt(textLayer);
       textLayer?.replaceChildren();
     }
   }, []);
@@ -565,6 +585,10 @@ useEffect(() => {
           if (!host) return;
           const pdfPage = await holdPageProxy(pageProxies.current, pageNumber, () => pdf.getPage(pageNumber), isStale);
           if (!pdfPage) return;
+          const pdfium = await pdfiumReady.current;
+          if (isStale()) return;
+          // pdf.js `rotation` replaces the page's /Rotate; PDFium adds to it.
+          const pdfiumDegrees = rotation - pdfPage.rotate;
           const viewport = pdfPage.getViewport({ scale, rotation });
           const canvas = host.querySelector("canvas");
           if (!(canvas instanceof HTMLCanvasElement)) return;
@@ -585,13 +609,17 @@ useEffect(() => {
             pageBox.style.height = `${size.cssHeight}px`;
             ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
             const renderStart = perfStart();
-            const renderTask = pdfPage.render({ canvasContext: ctx, viewport });
-            renderTasks.current.set(pageNumber, renderTask);
-            try {
-              await renderTask.promise;
-            } finally {
-              if (renderTasks.current.get(pageNumber) === renderTask) {
-                renderTasks.current.delete(pageNumber);
+            if (pdfium) {
+              paintPdfiumPage(pdfium, ctx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
+            } else {
+              const renderTask = pdfPage.render({ canvasContext: ctx, viewport });
+              renderTasks.current.set(pageNumber, renderTask);
+              try {
+                await renderTask.promise;
+              } finally {
+                if (renderTasks.current.get(pageNumber) === renderTask) {
+                  renderTasks.current.delete(pageNumber);
+                }
               }
             }
             if (isStale()) return;
@@ -617,13 +645,17 @@ useEffect(() => {
               if (!scratchCtx) return;
               scratchCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
               const renderStart = perfStart();
-              const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
-              renderTasks.current.set(pageNumber, renderTask);
-              try {
-                await renderTask.promise;
-              } finally {
-                if (renderTasks.current.get(pageNumber) === renderTask) {
-                  renderTasks.current.delete(pageNumber);
+              if (pdfium) {
+                paintPdfiumPage(pdfium, scratchCtx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
+              } else {
+                const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
+                renderTasks.current.set(pageNumber, renderTask);
+                try {
+                  await renderTask.promise;
+                } finally {
+                  if (renderTasks.current.get(pageNumber) === renderTask) {
+                    renderTasks.current.delete(pageNumber);
+                  }
                 }
               }
               if (isStale()) return;
@@ -660,6 +692,17 @@ useEffect(() => {
             textLayer.className = "pdf-reader-textlayer";
             host.appendChild(textLayer);
           }
+          // A zoom moves the finished layer instead of measuring every glyph again.
+          const geometry = pageGeometries.current.get(pageNumber);
+          if (
+            textLayers.current.has(pageNumber) &&
+            geometry?.contentHash === (contentHash || undefined) &&
+            rescaleTextLayer(textLayer, rotation, viewport.scale)
+          ) {
+            renderedPages.current.add(pageNumber);
+            return;
+          }
+          clearTextLayerBuilt(textLayer);
           textLayers.current.get(pageNumber)?.cancel();
           textLayers.current.delete(pageNumber);
           textLayer.replaceChildren();
@@ -702,6 +745,7 @@ useEffect(() => {
           }
           // Selection and citation decoration key on the item index.
           layer.textDivs.forEach((div, index) => div.setAttribute("data-item-index", String(index)));
+          markTextLayerBuilt(textLayer, rotation);
           perfEnd("pdf:text-layer", textStart, pageNumber);
           const base = pdfPage.getViewport({ scale: 1, rotation: 0 });
           pageGeometries.current.set(pageNumber, {

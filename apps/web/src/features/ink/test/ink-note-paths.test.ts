@@ -109,20 +109,12 @@ test("a note with no file in the folder has no strokes, and a write to it fails 
   assert.deepEqual(await filesUnder(fs, "thesis--2a3407"), {});
 });
 
-test("a note the mirror has not written yet is written by a folder sync, then the page lands beside it", async () => {
+test("a note not on disk yet is not written by ink: the write fails and nothing lands", async () => {
   const fs = await folderWith({});
-  let syncs = 0;
-  const { store } = stores(fs, {
-    syncFolder: async () => {
-      syncs += 1;
-      await fs.mkdirp("thesis--2a3407/notes");
-      await fs.writeFile(NOTE_PATH, noteText(ID));
-    },
-  });
+  const { store } = stores(fs);
   const page = typedCore().newInkChunkId();
-  await store.write(ID, page, bytes(6));
-  assert.equal(syncs, 1);
-  assert.notEqual(await fs.stat(`${STROKES}/${page}.inkb`), null);
+  await assert.rejects(store.write(ID, page, bytes(6)), /no file in the workspace folder/);
+  assert.deepEqual(await filesUnder(fs, "thesis--2a3407"), {});
 });
 
 test("every folder operation runs inside the folder lock", async () => {
@@ -441,4 +433,114 @@ test("a .note.ink folder whose note is gone is still reported as a stray and kep
   const strays = reports.filter((r) => r.level === "warn").map((r) => r.message).join("\n");
   assert.match(strays, /thesis--2a3407\/notes\/gone\.note\.ink/);
   assert.notEqual(await fs.stat(`thesis--2a3407/notes/gone.note.ink/${page}.inkb`), null);
+});
+/** Counts fs calls by method and path. */
+function counting(fs: MemoryWorkspaceFs) {
+  const calls: { op: string; path: string }[] = [];
+  const counted = new Proxy(fs, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== "function" || !["stat", "list", "readText"].includes(String(key))) return value;
+      return (...args: unknown[]) => {
+        calls.push({ op: String(key), path: String(args[0]) });
+        return value.apply(target, args);
+      };
+    },
+  });
+  return { counted, calls };
+}
+
+const manyNotes = (n: number) =>
+  Object.fromEntries(
+    Array.from({ length: n }, (_, i) => {
+      const id = `${String(i).padStart(6, "0")}00-0000-4000-8000-000000000000`;
+      return [`p/notes/n${i}--${id.slice(0, 6)}.note.md`, noteText(id)];
+    }),
+  );
+
+test("a scan looks in the old .ink/ folder once, not once per note", async () => {
+  const a = typedCore().newInkChunkId();
+  const fs = await folderWith({ ...manyNotes(40), [NOTE_PATH]: noteText(ID, [a]), [`${LEGACY}/${a}.inkb`]: bytes(1) });
+  const { counted, calls } = counting(fs);
+  const notes = new FolderInkNotes(() => counted, { report: () => {} });
+  assert.equal(await notes.pathOf(ID), NOTE_PATH);
+  const legacy = calls.filter((c) => c.op === "stat" && (c.path.startsWith(".ink/") || c.path.startsWith(".weaveforge/ink-migrated/")));
+  assert.ok(legacy.length <= 3, `stats of old ink folders: ${legacy.length}`);
+  assert.notEqual(await fs.stat(`${STROKES}/${a}.inkb`), null, "the one old folder is still copied");
+});
+
+test("a new note is found by the id in its file name, without reading every note again", async () => {
+  const fs = await folderWith(manyNotes(40));
+  const { counted, calls } = counting(fs);
+  const notes = new FolderInkNotes(() => counted, { report: () => {} });
+  await notes.pathOf("00000001-0000-4000-8000-000000000000");
+  const id = "a83ae3f8-f7c7-4a73-b881-0df3eeb694fc";
+  const path = "p/notes/untitled--a83ae3.note.md";
+  await fs.writeFile(path, noteText(id));
+  calls.length = 0;
+  assert.equal(await notes.pathOf(id), path);
+  const reads = calls.filter((c) => c.op === "readText");
+  assert.ok(reads.length <= 2, `notes read: ${reads.length}`);
+});
+
+test("a new note whose id is in two file names falls back to the full scan and opens neither", async () => {
+  const id = "a83ae3f8-f7c7-4a73-b881-0df3eeb694fc";
+  const fs = await folderWith({
+    ...manyNotes(3),
+    "p/notes/untitled--a83ae3.note.md": noteText(id),
+    "p/notes/untitled--a83ae3 copy.note.md": noteText(id),
+  });
+  const { notes, reports } = stores(fs);
+  assert.equal(await notes.pathOf(id), null);
+  assert.ok(reports.some((r) => r.level === "error" && r.message.includes(id)));
+});
+
+test("a note named by its id whose ink folder another note shares gets no strokes", async () => {
+  const id = "a83ae3f8-f7c7-4a73-b881-0df3eeb694fc";
+  const fs = await folderWith({
+    "p/notes/x--a83ae3.md": noteText(id),
+    "p/notes/x--a83ae3.ink.md": noteText("9b1c7a52-0d4e-4f1a-8c6b-3e2f1a0b9c8d"),
+  });
+  const { notes } = stores(fs);
+  assert.equal(await notes.pathOf(id), null);
+});
+
+test("the first note opened after start is found by its file name, without reading every note", async () => {
+  const fs = await folderWith(manyNotes(40));
+  const { counted, calls } = counting(fs);
+  const notes = new FolderInkNotes(() => counted, { report: () => {} });
+  assert.equal(await notes.pathOf("00000100-0000-4000-8000-000000000000"), "p/notes/n1--000001.note.md");
+  const reads = calls.filter((c) => c.op === "readText");
+  assert.ok(reads.length <= 2, `notes read: ${reads.length}`);
+});
+
+test("0.9.8: a note file with no weaveforge-id takes ink by its path, found with no full listing", async () => {
+  const plain = "thesis--2a3407/notes/Ideas.md";
+  const fs = await folderWith({ [plain]: "# Ideas\n", [NOTE_PATH]: noteText(ID) });
+  const calls: string[] = [];
+  const counted = new Proxy(fs, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== "function" || !["walk"].includes(String(key))) return value;
+      return (...args: unknown[]) => {
+        calls.push(String(key));
+        return value.apply(target, args);
+      };
+    },
+  });
+  const notes = new FolderInkNotes(() => counted, { report: () => {} });
+  const store = new FsInkChunkStore(() => counted, notes);
+  const page = typedCore().newInkChunkId();
+  await store.write(plain, page, bytes(7));
+  assert.deepEqual(Object.keys(await filesUnder(fs, "thesis--2a3407/notes/Ideas.ink")), [`thesis--2a3407/notes/Ideas.ink/${page}.inkb`]);
+  assert.deepEqual([...(await store.read(plain, page))!], [7]);
+  assert.deepEqual(calls, [], "a path id is checked directly, never by walking the folder");
+  assert.equal(await notes.pathOf(ID), NOTE_PATH, "notes with an id are still found by it");
+});
+
+test("0.9.8: an id-less x/foo.md beside a legacy x/foo.ink.md shares x/foo.ink, so it gets no strokes", async () => {
+  const plain = "thesis--2a3407/notes/losses.md";
+  const fs = await folderWith({ [NOTE_PATH]: noteText(ID), [plain]: "# Losses\n" });
+  const { store } = stores(fs);
+  await assert.rejects(store.write(plain, typedCore().newInkChunkId(), bytes(1)));
 });

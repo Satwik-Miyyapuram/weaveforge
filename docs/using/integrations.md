@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-11-21
+checked: 2026-11-23
 ---
 # Integrations
 
@@ -14,8 +14,9 @@ AI assistants.
 Credentials and connections in WeaveForge belong to two distinct scopes:
 
 - **Personal credentials** (**Settings → Integrations**): Your individual API keys
-  (e.g., Zotero API key, Semantic Scholar key). These are associated with your user
-  account and shared across all your projects.
+  (e.g., Zotero API key, Semantic Scholar key). In the desktop app they are kept in
+  this computer's keychain and shared across all your projects. On the web, API keys
+  can't be saved in 0.9.8; use the desktop app.
 - **Project connectors** (**Settings → Integrations**): Repository links, Overleaf
   sync, and notification channels tied to the active project. Switching projects
   automatically switches the active connectors.
@@ -101,13 +102,21 @@ WeaveForge bridges Markdown research notes with formal LaTeX manuscripts in Over
 
 ### Connecting Overleaf
 
-1. In **Settings → Integrations** (or in **Report → Overleaf**), provide your **Overleaf Git token**
-   (found in Overleaf under **Menu → Git**) and **Overleaf project ID**.
-2. WeaveForge clones the project via the Overleaf Git bridge (or through this computer's
-   keychain in desktop offline mode).
-3. If a token is already saved on this computer, WeaveForge asks **Replace the
-   Overleaf token?** first, because every linked report uses the same token.
-   Nothing changes until you press **Replace token**.
+Open a report's **Overleaf** panel and pick one of the two ways to connect:
+
+- **Sign in to Overleaf** works on any plan. Overleaf opens in an app window,
+  Overleaf compiles the PDF, and in the desktop app you can also edit the files
+  live. Where no sign-in window is available, paste your `overleaf_session2`
+  cookie from overleaf.com instead. On the desktop it is kept encrypted in this
+  device's keychain and removed when you sign out; in the browser it is stored
+  encrypted on the server, works for 24 hours, and is removed when you sign
+  out. Either way it is never shown again.
+- **Edit as files (Git token)** needs an Overleaf plan or institution licence
+  with Git. In the desktop app, go to **Settings → Workspace → Overleaf
+  projects**, save your Overleaf git token (kept in this computer's keychain),
+  then give the project URL and a folder in your workspace. **Pull** brings
+  Overleaf's changes into the folder and **Push** sends yours back; push never
+  overwrites changes made on Overleaf.
 
 ### Two-Way Sync
 
@@ -147,8 +156,7 @@ channel (otherwise the default channel):
 - **Citation alerts**: new papers cite a paper you track.
 - **Daily and weekly logs**: a log entry is saved.
 
-Milestone deadlines are not posted. For deadline reminders, use the Plan calendar feed,
-which can remind you 1 day, 3 days, or 1 week before a due date.
+Milestone deadlines are not posted.
 
 ---
 
@@ -214,13 +222,25 @@ Add the WeaveForge MCP server to your AI client's configuration file (e.g. `clau
 
 ### Human-in-the-Loop Review (`/ai-review`)
 
-AI assistants cannot write directly to your database. Any modification suggested by an
+AI assistants cannot write directly to your workspace. Any modification suggested by an
 AI assistant is saved as a proposal in **`/ai-review`**. Nothing changes until you
 click **Approve** or **Reject**. Some proposals show **Approve and append** or
 **Approve and write cell** instead of **Approve**. See
 [`../building/mcp.md`](../building/mcp.md) for tool specifications.
 
 ---
+
+## Where your keys are stored on the web
+
+Keys you enter on the web (Zotero, Semantic Scholar and other integration tokens) are
+stored encrypted on our server, not as plain text. Some older accounts still hold keys
+saved only as plain text. The server encrypts those keys the next time the web app loads them,
+or earlier if the server operator runs the one-time conversion. Your keys keep working and
+you do not need to enter them again.
+
+If an older version of the app saved a key as plain text after your keys were encrypted,
+the encrypted copy is the one used. If a key you changed in an older version does not
+take effect, enter it again in Settings.
 
 ## 7. Web Browser Capture & Paper Import
 
@@ -265,8 +285,8 @@ NEXT_PUBLIC_GIT_READ_PROVIDERS=github,gitlab      # comma-separated | none
 ```
 
 - Set a provider to `none` to disable that port (noop adapter + hidden Settings rows).
-- User and project tokens are **never** in environment variables; they are stored in the
-  database (or local keychain) with RLS isolation.
+- User and project tokens are **never** in environment variables. The desktop and Android
+  apps keep them in the device's system keychain; the browser does not save API keys.
 
 For comprehensive instructions on writing new adapters, manifests, and contract tests,
 see [`extensions.md`](extensions.md).

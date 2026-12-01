@@ -425,6 +425,15 @@ fn fixed_dirs_and_paper_and_asset_paths() {
     assert_eq!(paper_pdf_path("id1", "p"), "p/papers/pdf/id1.pdf");
     assert_eq!(paper_html_path("id1", ""), "papers/html/id1.html");
     assert_eq!(paper_html_path("id1", "p"), "p/papers/html/id1.html");
+    // An id-less paper's id is its file's path: its PDF and page sit beside that file.
+    assert_eq!(
+        paper_pdf_path("p/papers/Vae.paper.md", "p"),
+        "p/papers/Vae.pdf"
+    );
+    assert_eq!(
+        paper_html_path("p/papers/sub/Vae.paper.md", "p"),
+        "p/papers/sub/Vae.html"
+    );
     assert_eq!(
         asset_path(AssetScope::Notes, "u/p/f.png"),
         "assets/notes/u/p/f.png"

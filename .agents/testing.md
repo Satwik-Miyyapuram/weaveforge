@@ -15,7 +15,7 @@ failure from one tier in one batch before you move on.
 | 0 | eslint, tsgo typecheck, every `check:boundaries` gate (one by one), `check:docs`, `cargo fmt --check` | no | `npm run preflight` (~70 s, 3 at a time; `WF_PREFLIGHT_JOBS=1` uses less RAM) |
 | 1 | unit tests scoped to the feature | no | `node ./scripts/run-tests.mjs src/features/<name>` in `apps/web`; `cargo test -p <crate> -j1` |
 | 2 | clippy, cargo build, the full suite, `git push` (pre-push hook) | yes | `npm run check:pre-push`, `npm run check:rust -- --local` |
-| 3 | WeaveForge Dev build + Dev matrix (§3–4) | yes | once per release |
+| 3 | WeaveForge Dev refresh + desktop e2e suite (§3–4) | yes | once per batch, after all its code is in |
 
 - The typecheck is tsgo (`@typescript/native-preview`): it is about 5× faster
   than tsc and reports the same errors. Do not add tsc back.
@@ -62,7 +62,7 @@ npm run test:web -- --test-name-pattern "find overlay"
 `.claude/launch.json` names the dev servers (`web`, `web-desktop-mode`,
 `web-prod`, `web-worktree`, `pitch-export`). Start one with the preview tool,
 never from the shell. Good for layout and CSS; anything that depends on the
-desktop shell (local DB, file system, app:// routes) is checked in the
+desktop shell (file system, app:// routes) is checked in the
 desktop app below.
 
 ## 3. Desktop: the WeaveForge Dev build
@@ -73,10 +73,9 @@ its own app id, user-data folder and workspace pointer.
 
 ### What keeps Dev apart
 
-- Its own app id, user-data folder and local DB (see the build below).
+- Its own app id, user-data folder and workspace pointer (see the build below).
 - Open a new or demo project in Dev. Never point it at the person's
-  workspace: two apps on one local DB hit EPERM and the reset path can move
-  the DB aside.
+  workspace: two apps writing one workspace's files race each other.
 - Sign-in loopback port 53682 is shared, so Dev logs `EADDRINUSE` while the
   main app runs. Harmless for local-only checks.
 
@@ -90,27 +89,81 @@ this machine: it would migrate from the installed app's data.
 
 ```powershell
 cd apps\shell; node scripts/build-web.mjs; cd ..\..
-node apps/shell/scripts/stage-postgres.mjs <extracted postgres dist> <out>
 cd apps\shell; npm run tauri -- build --no-bundle --config tauri.dev.json
 ```
 
-A release exe reads its migrations and MCP bridge from `<out>\app`, laid out
-as `tauri.bundle.json` maps them: `db\migrations` to `app\migrations`,
-`db\migrations-local` to `app\migrations-local`, and
+A release exe reads its MCP bridge from `<out>\app`, laid out as
+`tauri.bundle.json` maps it:
 `plugins\weaveforge-research\mcp-server\index.mjs` to
-`app\weaveforge-mcp.mjs`. A debug build reads them from the repo instead when
-`WF_DEV_REPO` names the repo root.
-
-`stage-postgres.mjs` takes the extracted
-`postgresql-18.6.1-x86_64-pc-windows-msvc` release of
-theseus-rs/postgresql-binaries (the one CI pins) and writes `<out>\postgres`,
-where the native local database looks for it.
+`app\weaveforge-mcp.mjs`. A debug build reads it from the repo instead when
+`WF_DEV_REPO` names the repo root. 0.9.8 bundles no Postgres and no
+migrations.
 
 Copy `target\release\weaveforge-shell.exe` into `<out>`, and
 `apps\shell\dist\web` to `<out>\web`. Run the exe from `<out>` unbundled, so
 it registers no URL scheme. For CDP set
 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`; the page
 origin is `https://app.localhost`.
+
+### Refresh only what changed
+
+After the first full build, never rebuild everything. `scripts/dev-refresh.mjs`
+reads which files changed since the last refresh and rebuilds only those parts:
+
+```powershell
+node scripts/dev-refresh.mjs --out <dev folder>            # auto: picks web, shell or both
+node scripts/dev-refresh.mjs --out <dev folder> --dry-run  # shows what it would build
+node scripts/dev-refresh.mjs --out <dev folder> --web      # force one part (or --shell)
+```
+
+- A web-only change is a Next rebuild that reuses its cache
+  (`apps/web/.next-desktop`) and a copy into `<out>\web`: no cargo.
+- A shell change is an incremental release cargo build of the shell only,
+  always with `--config tauri.dev.json`. Close Dev first: the exe is locked
+  while it runs.
+- It stamps `<out>\.dev-refresh.json` with the commit, reloads Dev over CDP
+  when the web part ran, and refuses the installed app's folder.
+
+### Desktop end-to-end suite
+
+`apps/web/e2e-desktop` is a Playwright suite that attaches to the running
+WeaveForge Dev over CDP (port 9223) and drives the real app with its real
+folder. It never launches a browser or the installed app.
+
+```powershell
+cd apps\web; npm run test:e2e:desktop
+```
+
+- To run a subset, keep the config: `npx playwright test -c
+  playwright.desktop.config.ts ink notes`. That config runs one worker; with
+  `-c e2e-desktop` Playwright runs specs in parallel on the one Dev page and
+  they break each other's navigation.
+- Specs set up their own state: each opens a project first (`openInProject`
+  in `dev-app.ts`; it picks the first project not named `e2e-*`), and the
+  projects spec reopens the project it started in. A run can start from any
+  screen, the projects screen included.
+- The suite is the tester: `sweep.spec.ts` walks every route, explorer item
+  kind, theme, window size and safe control, and reports what is wrong
+  (console and page errors, error text, stray scrollbars in thin strips, page
+  overflow, broken images, long tasks, slow opens). The tab test clicks every
+  rail tab twice and flags a switch slower than `WF_SWEEP_TAB_MS` (300 ms)
+  and a tab over its layer budget (`.agents/ui-layers.md`); it logs
+  `tab <href>: <n> layers` for each. Report: one file per test in
+  `test-results/desktop-sweep/`. It never presses a control whose name
+  writes, sends, syncs or closes (`DENY` in the spec). Knobs:
+  `WF_SWEEP_ROUTES`, `WF_SWEEP_PER_KIND`, `WF_SWEEP_MAX_CLICKS`,
+  `WF_SWEEP_LONG_MS`, `WF_SWEEP_SLOW_MS`, `WF_SWEEP_TAB_MS`,
+  `WF_SWEEP_CLICKS=0`.
+- When the person finds a bug the sweep missed, first teach the sweep the
+  class of bug (a new check in `sweep-checks.ts`), not only that one case.
+- Flow specs: `startup` (projects load; shell-call budget), `notes`, `ink`,
+  `projects`. `dev-app.ts` holds the fixtures and `countShellCalls`.
+- Budgets for one start: `WF_E2E_READ_BUDGET` (800), `WF_E2E_LIST_BUDGET`
+  (150), `WF_E2E_STAT_BUDGET` (300). Before the 0.9.8 read cache one start
+  made 3944 reads.
+- The web e2e suite (`apps/web/e2e`) never runs the desktop app, so it
+  missed the bugs the person hit in it.
+- Run it once per batch, after `dev-refresh`, not after each change.
 
 ## 4. Drive it over CDP
 
@@ -162,11 +215,8 @@ Two measuring scripts do live in the repo, in `scripts/perf/`:
 
 - `node scripts/perf/memory.mjs` (Dev running, read-only over CDP) prints
   memory per part: JS heap, wasm, DOM, canvases, workers, and the working set
-  of every WebView2 process, the shell, and the Postgres processes the Dev
-  shell started (not other Postgres on the machine).
-- `node scripts/perf/db-start.mjs --bin <postgres bin dir>` times each phase of
-  the local database start (initdb, spawn until ready, connect, migrate, local
-  user) on a scratch cluster in the temp dir. It never opens an app's data.
+  of every WebView2 process and the shell.
+- `node scripts/perf/budget.mjs [--idle]` (Dev running) checks the layer and memory budgets in `ui-layers.md` and exits 1 when one is broken.
 
 Conventions:
 
@@ -185,7 +235,6 @@ Conventions:
   pixels. Synthetic `PointerEvent`s cannot `setPointerCapture`.
 - Keyboard: `Input.dispatchKeyEvent`, `modifiers: 2` for Ctrl.
 - Screenshots come back at the window's DPR unless emulation sets it.
-- Local DB from the page: `window.weaveforge.queryLocalDb(sql, params)`.
 - React state the DOM does not show: walk `__reactFiber$*` up to the
   component's `memoizedProps`.
 - Console noise to ignore: two `Uncaught (in promise)` from the collab

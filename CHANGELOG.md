@@ -13,6 +13,17 @@ tracks at once.
 
 ## [Unreleased]
 
+### Web
+- **Removed:** The web "Install 0.9.7 first." gate.
+- **Changed:** Offline sync is removed; notes are files in the workspace folder. What the server still holds for you, your Overleaf sign-in, stays encrypted.
+- **Changed:** On the desktop and without an account, the app's database client now refuses personal tables before a request is sent, as the web app already did. Organisation, sharing and live-share rows still reach the server.
+- **Fixed:** Error messages no longer repeat text from Overleaf, the sign-in server or storage. They are fixed short messages, with the HTTP status where it helps. Too many confirmation-code requests now ask you to wait a minute, and a sign-in server problem while a code is checked no longer looks like a wrong code. Server logs record only the error kind or status.
+- **Changed:** Sync to folder no longer writes `.weaveforge/tables/`, and Apply no longer restores table rows. Table files that 0.9.7 wrote stay in the folder unread. See [The workspace folder](docs/using/workspace-folder.md).
+- **Removed:** The server no longer keeps API keys, Overleaf Git links or the SDK project list. `/api/settings/credentials`, `/api/overleaf/reports`, `/api/overleaf/connections` and `/api/sdk/projects` answer 410. On the web, keys can't be saved in the browser, and the Overleaf tab no longer offers "Link a project (Git token)". Signing in to Overleaf still works.
+- **Removed:** Calendar links made in earlier versions stop working. Remove that calendar from your calendar app. Settings no longer makes new calendar links.
+- **Changed:** Adding a lab member sends them an email invite to set their own password. You no longer set a password for them.
+- **Changed:** An Overleaf sign-in lasts 24 hours. After that, sign in again.
+
 ### Python SDK
 - **Added:** The SDK reads the token file the desktop app's Connect panel writes under `~/.weaveforge`, so it reaches the local API without a pasted token.
 
@@ -30,7 +41,7 @@ WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your
 ### Server
 - **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
 
-## [0.9.8] - TBD
+## [0.9.8] - 2026-12-01
 
 Desktop (`v0.9.8`). Python SDK stays on 0.7.1; Android stays on 0.9.7; iOS stays on 0.8.0.
 Your data is already in your workspace folder from 0.9.7. Update to 0.9.7 first: 0.9.8 does not move old database data itself.
@@ -39,6 +50,28 @@ Your data is already in your workspace folder from 0.9.7. Update to 0.9.7 first:
 - **Changed:** Device passwords and tokens live only in the OS keychain, never in a file.
 - **Changed:** The no-account copy of your data runs on the workspace files, not the local database.
 - **Removed:** The 0.9.7 local Postgres sync modules are removed from the shared core.
+- **Removed:** The "Start fresh" local-database recovery, the 0.9.7 install gate and old-database detection.
+- **Fixed:** Deleting a note moves its `.md` and its `.inkb` ink file to the workspace trash folder, and a deleted note is no longer offered again on import. 0.9.6 listed this fix, but in 0.9.6 a deleted note's file stayed in place; it is fixed now.
+- **Fixed:** Ink cannot be drawn until the workspace has a folder, so strokes are never kept only in memory.
+- **Fixed:** Renaming a note rewrites the `[[links]]` that point to it, leaving links inside code alone; any note it could not update is named in a message.
+- **Added:** Settings shows which repository the workspace backs up to, with a link to it.
+- **Fixed:** The privacy notice now says where your data really goes: your files on your device and in your workspace folder are the source of truth, GitHub holds a copy when GitHub sync is on, and the server holds only what you share and your lab's organisation data. It no longer claims encryption WeaveForge does not do, and says that the text of a PDF you opened can reach the AI when papers are an allowed source.
+- **Changed:** The workspace opens from the last load's snapshot and refreshes from the files after, so it shows in about 200 ms instead of about 900 ms. The Rust core's `.wasm` is kept in the browser cache between opens.
+- **Added:** Share a note from your workspace folder. The share key sits in the note's `weaveforge-share` property, so a rename or move keeps the share, and everyone with access edits the note live over the relay while your file stays the real copy. Removing the last person ends their access; edits they made that you have not opened yet still reach your file. See [Sharing](docs/using/sharing.md).
+- **Changed:** Notes, milestones, papers and ink without a `weaveforge-id` are known by their path, and a note's parent is an Obsidian `[[Name]]` link.
+- **Changed:** Every top-level folder of the workspace is a project, and renaming a project moves its files to the new folder.
+- **Fixed:** Folder sync only commits the files, since they are the store, and no longer rewrites them in the old `slug--id` layout. Edits made outside the app show up live and are committed with the rest.
+- **Fixed:** A second file with the same id no longer turns typing into conflict copies.
+- **Fixed:** Ink corners are measured over distance, so a fast stroke keeps its sharp corners; PDF wet ink stays on the page until the stroke is saved.
+- **Fixed:** The note editor opens when you are signed out, and member and comment reads without an account answer locally instead of failing.
+- **Removed:** The database-era rows in Settings → Workspace.
+- **Changed:** Faster reader (zoom rescales the text layer, off-screen pages start empty), quick open, search and long read-only notes, and less memory in the background.
+- **Added:** Markdown notes have a visual editing mode beside the code view.
+- **Changed:** The freeform page toolbar uses the same ink bar as notes and PDFs, with a "More" menu for the rest.
+- **Fixed:** Merged duplicate papers no longer come back after a restart.
+- **Fixed:** Opening the app straight onto a paper no longer says "Cannot open this source" while the folder reconnects, and the privacy notice no longer shows again on every start.
+- **Added:** A PDFium page renderer for the PDF reader, off by default. Turn it on with the `pdfEngine` flag.
+- **Added:** Notes others share with you over the relay show under Shared with me. They open read-only, titled "Shared note" until opened.
 
 ## [0.9.7] - 2026-11-23 (set at tag time)
 

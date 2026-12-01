@@ -7,8 +7,9 @@ import type { UserSettings, UserIntegrationDescriptor } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { userSettingsFromCore, userSettingsToCore } from "@/features/settings/infrastructure/parts";
 import { Modal, ModalActions } from "@/components/modal";
-import { KeychainUnavailableError } from "@/backend/providers/local/parts";
+import { KeychainUnavailableError } from "@/backend/device-secrets-store";
 import { KeychainMissingDialog } from "./keychain-missing-dialog";
+import { DEVICE_KEYS_LINE, SkippedKeysNotice } from "./skipped-keys-notice";
 import { ScreenHead } from "@/components/screen-head";
 import { ConnectionState } from "@/components/connection-state";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -30,7 +31,6 @@ import { userIntegrationsForConfig } from "@/integrations/descriptors-resolve";
 import { isOfflineBuild } from "@/deployment/build-target";
 import { AiAccessPanel } from "./ai-access-panel";
 import { AppearancePanel } from "./appearance-panel";
-import { SyncIssuesPanel, SyncSettingsPanel } from "@/features/offline-sync";
 import { DesktopUpdatePanel, useDesktopUpdate } from "./desktop-update-panel";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { formatError } from "@/lib/format-error";
@@ -54,7 +54,6 @@ const mcpTokensServed = GENERATED_MCP_ENABLED && hasServerRoutes();
 const OrgPanel = dynamic(() => import("@/features/org").then((m) => m.OrgPanel), { ssr: false });
 const AppLogPanel = dynamic(() => import("./app-log-panel").then((m) => m.AppLogPanel), { ssr: false });
 const StoragePanel = dynamic(() => import("./storage-panel").then((m) => m.StoragePanel), { ssr: false });
-const RemoveOldDataSection = dynamic(() => import("@/lib/desktop/migrate-097-remove-old-button").then((m) => m.RemoveOldDataSection), { ssr: false });
 const CalendarFeedPanel = dynamic(() => import("./calendar-feed-panel").then((m) => m.CalendarFeedPanel), { ssr: false });
 const DeleteAccountPanel = dynamic(() => import("./delete-account-panel").then((m) => m.DeleteAccountPanel), { ssr: false });
 
@@ -133,8 +132,7 @@ const SETTINGS_TAB_IDS = new Set<string>(SETTINGS_TABS.map((t) => t.id));
  * instead of scrolling to it.
  *
  * `#settings-folder` is aliased to the workspace tab. The tab was called
- * "Folder" until it took on the database as well — the two are one location
- * now — and a link written against the old name should land on the settings it
+ * "Folder" until it was renamed, and a link written against the old name should land on the settings it
  * means rather than on nothing.
  */
 function tabFromHash(hash: string): SettingsTabId | null {
@@ -504,16 +502,24 @@ export function SettingsScreen() {
               <h3 className="settings-group">Integrations</h3>
               <p className="muted">Metadata sources for your library. Tap one to configure it.</p>
               {isOfflineBuild() ? (
-                // The desktop bundle has no `/api/settings/credentials` to seal
-                // them behind, so they go in this machine's database instead —
-                // signed in or not. Saying so is the whole point: a reader who
-                // has just signed in would otherwise reasonably assume the key
-                // went to their account, and it did not. See `DeviceSecretsStore`.
+                // The desktop keeps keys on this machine, signed in or not.
+                // Saying so is the whole point: a reader who has just signed in
+                // would otherwise reasonably assume the key went to their
+                // account, and it did not. See `DeviceSecretsStore`.
+                <>
+                  <p className="muted">
+                    {DEVICE_KEYS_LINE}
+                  </p>
+                  <SkippedKeysNotice />
+                </>
+
+              ) : (
+                // The browser keeps no keys (`RefusingSecretsStore`): say so
+                // before someone types one and the save is refused.
                 <p className="muted">
-                  Keys are kept on this computer, in the app&rsquo;s own folder, protected by its file
-                  permissions. Signing in does not move them to your account.
+                  API keys can&rsquo;t be saved in the browser in this version. Add them in the desktop app.
                 </p>
-              ) : null}
+              )}
               <div className="integration-list">
                 {userIntegrations.map((d) => {
                   const connected = typedCore().isUserIntegrationConnected(
@@ -627,8 +633,6 @@ export function SettingsScreen() {
           <ScreenLoader status="Loading settings…" compact />
         ) : (
           <div id="settings-sync" className="settings-anchor" role="tabpanel" aria-labelledby="settings-tab-sync">
-            <SyncSettingsPanel />
-          <SyncIssuesPanel />
             <SyncSettings />
           </div>
         ))}
@@ -637,7 +641,7 @@ export function SettingsScreen() {
 
       {tab === "data" && (
         <div id="settings-data-panel" role="tabpanel" aria-labelledby="settings-tab-data">
-          {/* Exporting works either way — it reads the database this copy has. */}
+          {/* Exporting works either way — it reads the workspace this copy has. */}
           <ExportDataPanel />
           {/* The record of what went wrong, beside the data it is about. It is
               here rather than in its own tab on purpose: a reader opens this
@@ -645,7 +649,6 @@ export function SettingsScreen() {
               is one they will not find while stuck. */}
           <AppLogPanel />
           <StoragePanel />
-          <RemoveOldDataSection />
           <PrivacyNotice />
           {/* Linking a provider and deleting an account both need the account. */}
           {hasAccount && <GitHubLinkCard />}

@@ -17,7 +17,6 @@ import { useRailTip } from "./rail-tip";
 import { loadOpenGroups, saveOpenGroups } from "./nav-open-groups";
 import { readyCore } from "@/lib/rust-core";
 import { useInbox } from "./use-inbox";
-import { LocalModeBadge } from "@/features/auth/ui/local-mode-badge";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { FoldButton, NavButton, NavLink } from "@/components/controls";
 import { revealActiveNav } from "./reveal-active-nav";
@@ -105,7 +104,8 @@ export function TabBar({
   useEffect(() => {
     revealActiveNav(navScrollRef.current);
   }, [pathname, openGroups]);
-  const railTip = useRailTip(collapsed);
+  // The tip is the rail's; the phone bar gets `collapsed` too, and a tip there pushed the tabs mid-tap.
+  const railTip = useRailTip(breakpoint === "desktop" && collapsed);
   const navClass = [
     "nav",
     navEnter === "slide" ? "nav--enter-slide" : "",
@@ -267,7 +267,6 @@ export function TabBar({
           </div>
           <PdfIndexChip />
           <GitSyncDot />
-          <LocalModeBadge />
         </div>
       )}
     </nav>

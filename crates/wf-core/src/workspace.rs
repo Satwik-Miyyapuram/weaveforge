@@ -1,9 +1,7 @@
 //! Workspace path rules shared by every adapter: relative, normalized, never leaving the root.
 
 pub mod archive_limits;
-pub mod claim_import;
 pub mod coalescer;
-pub mod project_rename;
 pub mod stored_pages;
 
 /// Hidden folder inside a workspace that marks it as WeaveForge's.
@@ -222,7 +220,6 @@ mod tests {
 }
 pub mod asset_mime;
 pub mod auto_apply;
-pub mod folder_diff;
 pub mod folder_report;
 pub mod git_shim;
 pub mod json_apply;

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { listWorkshopProjects } from "@/features/overleaf/infrastructure/workshop-session-client";
 import { isTauriShell } from "@/features/experiments/infrastructure/parts";
 import { useProject } from "@/features/projects";
@@ -17,7 +18,7 @@ let kept: { key: string; at: number; rows: Promise<OverleafTreeRow[]> } | null =
 
 /** The editor sidebar's Overleaf rows, for the open WeaveForge project. */
 export async function overleafSidebarRows(): Promise<OverleafTreeRow[]> {
-  const workshop = canShowWorkshop({ localMode: getContainer().auth.isLocalMode(), shell: isTauriShell() });
+  const workshop = canShowWorkshop({ localMode: isLocalMode(), shell: isTauriShell() });
   const projectId = getContainer().projects.context.projectId ?? null;
   const sessionId = workshop ? browserStore.get() : null;
   const key = JSON.stringify([projectId, sessionId, browserPicksStore.get()]);
@@ -41,7 +42,7 @@ export function OverleafProjectTab({ overleafId }: { overleafId: string }) {
   const [workshop, setWorkshop] = useState<{ on: boolean; shell: boolean } | null>(null);
   useEffect(() => {
     const shell = isTauriShell();
-    setWorkshop({ on: canShowWorkshop({ localMode: getContainer().auth.isLocalMode(), shell }), shell });
+    setWorkshop({ on: canShowWorkshop({ localMode: isLocalMode(), shell }), shell });
   }, []);
   if (!workshop) return null;
   return (
