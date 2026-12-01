@@ -8,7 +8,7 @@
  * when the knob is read:
  *
  * - next stroke: `prediction`, `predictionMs`, `wetLayerAboveSvg`,
- *   `presenterTimeoutMs`, `delegateNavigatorInk`, the input knobs
+ *   `presenterTimeoutMs`, `osInkTrail`, the input knobs
  *   (`inputSmoothing`, `resampleSpacing`) and the shape knobs
  *   (`thinning`, `smoothing`, `streamline`, `taperStart`, `taperEnd`,
  *   `pressureGamma`, `minWidth`; they always apply, as freehand is the only
@@ -34,8 +34,10 @@ export interface InkTuning {
    * straight segment from the last frame to the pen tip, which flashes as a tail
    * on fast strokes, and the presenter also keeps the canvas synchronized
    * (slower). A real pen could also show nothing until lift with it (B3).
+   * Was `delegateNavigatorInk`: renamed so a `true` that 0.9.8 saved with the
+   * whole tuning no longer turns the tails back on. `drawPredicted` likewise.
    */
-  delegateNavigatorInk: boolean;
+  osInkTrail: boolean;
   /** Wet-layer device pixel ratio; 0 means the device's. */
   wetDpr: number;
   thinning: number;
@@ -52,7 +54,7 @@ export interface InkTuning {
    * predictions overshoot as straight lines that flash and vanish as real
    * samples replace them.
    */
-  prediction: boolean;
+  drawPredicted: boolean;
   /**
    * Cap on how far ahead the browser's predicted samples may reach; 0 takes all
    * it gives. It can only shorten the browser's prediction, not extend it.
@@ -67,7 +69,7 @@ export interface InkTuning {
 export const DEFAULT_INK_TUNING: Readonly<InkTuning> = Object.freeze({
   wetLayerAboveSvg: true,
   presenterTimeoutMs: 500,
-  delegateNavigatorInk: false,
+  osInkTrail: false,
   wetDpr: 0,
   thinning: 0.6,
   smoothing: 0.5,
@@ -77,7 +79,7 @@ export const DEFAULT_INK_TUNING: Readonly<InkTuning> = Object.freeze({
   pressureGamma: 1,
   minWidth: 0,
   inputSmoothing: 0,
-  prediction: false,
+  drawPredicted: false,
   predictionMs: 0,
   resampleSpacing: 0,
   holdToShapeMs: 0,
@@ -105,8 +107,8 @@ export const INK_TUNING_RANGES: Record<NumberKey, { min: number; max: number; st
 
 export const INK_TUNING_BOOLS: readonly BoolKey[] = [
   "wetLayerAboveSvg",
-  "delegateNavigatorInk",
-  "prediction",
+  "osInkTrail",
+  "drawPredicted",
 ];
 
 function clampNumber(key: NumberKey, value: unknown): number {
