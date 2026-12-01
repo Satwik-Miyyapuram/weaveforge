@@ -6,6 +6,7 @@ import {
   appendToEntryBody,
   findEntryForDay,
   localDayOf,
+  saveLogDraft,
 } from "../application/log-draft";
 
 function entry(id: string, entryDate: string, createdAt: string, body = `body ${id}`): LogEntry {
@@ -46,4 +47,43 @@ test("appendToEntryBody separates the old and new text with a blank line", () =>
 test("appendToEntryBody keeps only the addition when the existing body is blank", () => {
   assert.equal(appendToEntryBody("  \n", "Wrote notes."), "Wrote notes.");
   assert.equal(appendToEntryBody("", "Wrote notes."), "Wrote notes.");
+});
+
+/** An in-memory logbook: `entries` is what is on disk now. */
+function fakeLogbook(entries: LogEntry[]) {
+  const updates: { id: string; body: string }[] = [];
+  const adds: string[] = [];
+  return {
+    updates,
+    adds,
+    loadEntries: async () => entries,
+    update: async (id: string, patch: { body: string; kind: LogEntry["kind"] }) => {
+      updates.push({ id, body: patch.body });
+      return { ...entries.find((e) => e.id === id)!, ...patch };
+    },
+    add: async (draft: { body: string; kind: LogEntry["kind"] }) => {
+      adds.push(draft.body);
+      return entry("new", "2026-11-20", "2026-11-20T12:00:00Z", draft.body);
+    },
+  };
+}
+
+test("saveLogDraft appends to today's entry as it is on disk now, keeping edits made elsewhere", async () => {
+  // The form loaded "old" when it opened; another window then saved "old + edit".
+  const onDisk = [entry("t", "2026-11-20", "2026-11-20T09:00:00Z", "old\n\nedited elsewhere")];
+  const logbook = fakeLogbook(onDisk);
+  const saved = await saveLogDraft(logbook, { body: "new line", kind: "daily" }, "2026-11-20", true);
+  assert.deepEqual(logbook.updates, [{ id: "t", body: "old\n\nedited elsewhere\n\nnew line" }]);
+  assert.deepEqual(logbook.adds, []);
+  assert.equal(saved.appended, true);
+});
+
+test("saveLogDraft creates an entry when asked to, or when today's entry is gone", async () => {
+  const create = fakeLogbook([entry("t", "2026-11-20", "2026-11-20T09:00:00Z")]);
+  assert.equal((await saveLogDraft(create, { body: "x", kind: "daily" }, "2026-11-20", false)).appended, false);
+  assert.deepEqual(create.adds, ["x"]);
+  const gone = fakeLogbook([]);
+  assert.equal((await saveLogDraft(gone, { body: "y", kind: "daily" }, "2026-11-20", true)).appended, false);
+  assert.deepEqual(gone.adds, ["y"]);
+  assert.deepEqual(gone.updates, []);
 });

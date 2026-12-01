@@ -12,6 +12,7 @@ import {
   appendToEntryBody,
   findEntryForDay,
   localDayOf,
+  saveLogDraft,
   type LogDraft,
 } from "../application/log-draft";
 import { Button } from "@/components/button";
@@ -69,15 +70,18 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
 
   const { busy, error, submit } = useSubmit(async () => {
     const logbook = getContainer().logbook;
-    const appendTo = intent.current === "append" ? today : undefined;
-    const entry = appendTo
-      ? await logbook.addLogEntry.update(appendTo.id, {
-          body: appendToEntryBody(appendTo.body, body),
-          kind: appendTo.kind,
-        })
-      : await logbook.addLogEntry.add({ body, kind });
+    const { entry, appended } = await saveLogDraft(
+      {
+        loadEntries: () => logbook.loadEntries(),
+        update: (id, patch) => logbook.addLogEntry.update(id, patch),
+        add: (draft) => logbook.addLogEntry.add(draft),
+      },
+      { body, kind },
+      localDayOf(new Date()),
+      intent.current === "append",
+    );
     await bestEffort("Git push", () => logbook.pushLog(entry));
-    if (!appendTo) await bestEffort("Chat post", () => logbook.notifyNewLog(entry));
+    if (!appended) await bestEffort("Chat post", () => logbook.notifyNewLog(entry));
     setDraft(EMPTY_LOG_DRAFT);
     onAdded?.();
   });
