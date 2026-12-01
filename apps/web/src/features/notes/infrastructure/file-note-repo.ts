@@ -40,6 +40,9 @@ import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
 const TYPE = "vault_page";
 const SUFFIX = ".note.md";
 const CANVAS = ".canvas";
+/** A note that was ink only before 0.9.7 stays its legacy `.ink.md` file, typed `ink_page` (see migration-097 keepLegacyInk). */
+const INK_TYPE = "ink_page";
+const INK_SUFFIX = ".ink.md";
 const PREVIEW = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
@@ -62,11 +65,12 @@ function parse(path: string, text: string): Found | null {
   const stamped = field("weaveforge-id");
   const type = field("weaveforge-type");
   // 0.9.8: a note file without an id (hand-written, Obsidian) is the note at its path.
-  if (type === undefined ? stamped !== undefined : type !== TYPE) return null;
+  const ink = path.endsWith(INK_SUFFIX);
+  if (type === undefined ? stamped !== undefined : type !== (ink ? INK_TYPE : TYPE)) return null;
   const id = stamped || path;
   const page: VaultPage = {
     id,
-    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -SUFFIX.length)),
+    title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -(ink ? INK_SUFFIX : SUFFIX).length)),
     body,
     sortOrder: Number(field("order") ?? 0) || 0,
     createdAt: field("created-at") ?? "",
@@ -176,10 +180,10 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
   private async readAll(): Promise<Found[]> {
     if (!(await this.fs.stat(this.dir))) return [];
-    const found: Found[] = [];
+    let found: Found[] = [];
     const paths: string[] = [];
     for await (const entry of this.fs.walk(this.dir)) {
-      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
+      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
     }
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.all(paths.map((path) => this.fs.readText(path)));
@@ -187,6 +191,9 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       const parsed = parseAny(paths[i]!, text);
       if (parsed) found.push(parsed);
     });
+    // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
+    const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));
+    found = found.filter((f) => !f.path.endsWith(INK_SUFFIX) || !held.has(f.page.id));
     found.sort((a, b) => a.path.localeCompare(b.path));
     resolveLinkedParents(found);
     // Two files can carry one id (a copied file, an old mirror's twin): the first one is the note, as `find` reads it.
