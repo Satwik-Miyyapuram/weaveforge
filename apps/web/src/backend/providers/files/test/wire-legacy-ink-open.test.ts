@@ -33,3 +33,28 @@ test("wire: opening an opted-in folder copies the owed legacy ink beside its not
   assert.doesNotMatch(await fs.readText(NOTE), /weaveforge-id/, "the id is dropped once its ink is copied");
   assert.deepEqual([...(await fs.readFile(`.ink/abc123/${page}.inkb`))], [1, 2, 3], "the old folder is left as it was");
 });
+
+test("wire: the legacy ink copy on open runs inside the folder lock it is given", async () => {
+  const page = typedCore().newInkChunkId();
+  const fs = new MemoryWorkspaceFs();
+  await fs.mkdirp("notes");
+  await fs.writeFile(NOTE, STAMPED_NOTE);
+  await fs.mkdirp(".ink/abc123");
+  await fs.writeFile(`.ink/abc123/${page}.inkb`, new Uint8Array([1, 2, 3]));
+  let held = 0;
+
+  const files = wireFileBackend({
+    fs,
+    settings: new MemorySettings(),
+    secrets: new RefusingSecretsStore(),
+    paperIdStrip: { isShared: async () => false },
+    inkRun: async (fn) => {
+      held += 1;
+      return fn();
+    },
+  });
+  await files.rawVaultPageRepository.list({});
+
+  assert.equal(held, 1, "the copy took the lock once");
+  assert.deepEqual([...(await fs.readFile(`notes/idea.note.ink/${page}.inkb`))], [1, 2, 3]);
+});
