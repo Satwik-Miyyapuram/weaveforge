@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { claimTrashFolder, moveToTrash } from "../workspace-trash";
+import { claimTrashFolder, isKeptFolderError, moveToTrash } from "../workspace-trash";
 
 before(loadTestCore);
 
@@ -160,4 +160,18 @@ test("a folder switch during a folder claim keeps the marker and its release in 
   await claim.release();
   assert.deepEqual(await files(a), []);
   assert.deepEqual(await files(b), [`${claim.target}.claim`]);
+});
+
+test("a folder that is not empty is kept silently, including Windows os error 145", () => {
+  assert.equal(isKeptFolderError({ code: "ENOTEMPTY" }), true);
+  assert.equal(isKeptFolderError(new Error("ENOTEMPTY: directory not empty")), true);
+  assert.equal(isKeptFolderError(new Error("The directory is not empty. (os error 145)")), true);
+  assert.equal(isKeptFolderError(new Error("os error 145")), true);
+  assert.equal(isKeptFolderError({ code: "ENOENT" }), true);
+});
+
+test("any other failure to remove a folder is not kept, so it is logged", () => {
+  assert.equal(isKeptFolderError(new Error("EPERM: operation not permitted")), false);
+  assert.equal(isKeptFolderError(new Error("os error 5")), false);
+  assert.equal(isKeptFolderError(new Error("os error 1450")), false);
 });
