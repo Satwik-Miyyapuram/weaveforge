@@ -26,10 +26,6 @@ import type {
   AppUpdateStatus,
   AppUpdateStatus_Serialize,
   commands,
-  MigrationBackup,
-  MigrationStatus,
-  MigrationStatus_Serialize,
-  RowCounts,
 } from "./bindings";
 
 /** Compiles only while the generated commands still fit what this shim expects. */
