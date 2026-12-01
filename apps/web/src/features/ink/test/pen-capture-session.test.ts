@@ -330,6 +330,41 @@ test("the dispatched event is not counted twice when its coalesced list ends wit
   assert.equal(counts, 3);
 });
 
+test("a dispatched event a pixel off its coalesced twin at the same time is not a second sample", () => {
+  // The real pen: the dispatched event and the last coalesced one share a time
+  // but not always the exact position (sub-pixel rounding). Kept twice, every
+  // point became a 1–2 unit zig-zag pair, and the drawn stroke wobbled.
+  const harness = sessionHarness();
+  harness.session.pointerDown(pointer({ pointerType: "pen", pointerId: 3, t: 0 }));
+  harness.session.pointerRawUpdate(
+    pointer({
+      pointerType: "pen",
+      pointerId: 3,
+      clientX: 300,
+      clientY: 301,
+      t: 20,
+      getCoalescedEvents: () => [
+        pointer({ pointerType: "pen", pointerId: 3, clientX: 200, clientY: 200, t: 8 }),
+        pointer({ pointerType: "pen", pointerId: 3, clientX: 300.4, clientY: 300.2, t: 20 }),
+      ],
+    }),
+  );
+  harness.session.pointerUp(pointer({ pointerType: "pen", pointerId: 3, clientX: 300, clientY: 301, t: 24 }));
+  const counts = harness.messages
+    .filter(
+      (message) =>
+        message.type === "stroke-begin" ||
+        message.type === "samples" ||
+        message.type === "stroke-end",
+    )
+    .reduce(
+      (sum, message) => sum + ("sample" in message ? message.sample.count : 0),
+      0,
+    );
+  // Down, the coalesced one, and its twin once: three.
+  assert.equal(counts, 3);
+});
+
 test("lifting the pen adds no sample, so the stroke ends where it was drawn", () => {
   // A pointerup repeats the last move's position with a later time and, once
   // the nib is off the glass, zero pressure. Taken as a sample, the filter
