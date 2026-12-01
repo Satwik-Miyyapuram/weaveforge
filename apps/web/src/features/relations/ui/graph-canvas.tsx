@@ -29,6 +29,7 @@ import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
 import { lastBuild, reuseLast } from "./reuse-last";
+import { filterLocal } from "./local-filter";
 
 // Wrapper forwards the ref through an `innerRef` prop because next/dynamic's
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
@@ -183,14 +184,14 @@ export function GraphCanvas({
   );
 
   const topologyKey = useMemo(
-    () => readyCore().graphTopologyKey(readyCore().filterGraphByNodes(rawData.nodes, rawData.links, localSet), localSeed, localDepth),
+    () => readyCore().graphTopologyKey(filterLocal(rawData.nodes, rawData.links, localSet), localSeed, localDepth),
     [rawData, localSet, localSeed, localDepth],
   );
 
   const laneX = useMemo(() => readyCore().timelineLaneX(settings.layout, rawData.nodes), [settings.layout, rawData.nodes]);
 
   const data = useMemo(() => {
-    const filtered = readyCore().filterGraphByNodes(rawData.nodes, rawData.links, localSet);
+    const filtered = filterLocal(rawData.nodes, rawData.links, localSet);
     const nodes = mergeSimNodes(filtered.nodes, simNodesRef.current, pinned, laneX);
     // Nodes start at their remembered settled positions, the rest on a ring.
     const settledStart = seedNodePositions(projectId ?? "", nodes);
