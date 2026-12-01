@@ -2844,7 +2844,7 @@
   line-height: 1.2;
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   border-radius: var(--r-pill);
-  padding: 0 6px;
+  padding: 0 var(--s2);
 }
 /* The rail's seam carries the number; the sheet's old corner label is the reader's. */
 .ink-rail-container .ink-ghost-label { display: none; }
