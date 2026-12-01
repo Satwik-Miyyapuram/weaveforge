@@ -92,9 +92,7 @@ impl BaseStore {
         yjs_state: Option<&[u8]>,
     ) -> Result<String, BaseError> {
         let digest = canonical_digest(text);
-        let unchanged = self
-            .get(item_id)?
-            .is_some_and(|base| base.digest == digest);
+        let unchanged = self.get(item_id)?.is_some_and(|base| base.digest == digest);
         // Yjs first, so a crash never leaves a json that points at a missing state.
         match yjs_state {
             Some(bytes) => write_atomic(&self.yjs_path(item_id), bytes)?,
@@ -108,7 +106,10 @@ impl BaseStore {
             "digest": digest.clone(),
             "updated_at": now_ms(),
         });
-        write_atomic(&self.json_path(item_id), serde_json::to_string(&json)?.as_bytes())?;
+        write_atomic(
+            &self.json_path(item_id),
+            serde_json::to_string(&json)?.as_bytes(),
+        )?;
         Ok(digest)
     }
 
