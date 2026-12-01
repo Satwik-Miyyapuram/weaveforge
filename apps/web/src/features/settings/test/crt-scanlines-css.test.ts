@@ -14,3 +14,7 @@ test("CRT scanlines are hidden for users who ask for more contrast", () => {
 test("CRT scanlines are hidden for users who ask for reduced motion", () => {
   assert.match(css, hideRule("\\(prefers-reduced-motion:\\s*reduce\\)"));
 });
+
+test("CRT scanlines are off while an ink canvas is mounted, so no DOM sits above it", () => {
+  assert.match(css, /:root\[data-theme="crt"\] body:has\(\.ink-canvas\)::after\s*\{\s*display:\s*none;?\s*\}/);
+});
