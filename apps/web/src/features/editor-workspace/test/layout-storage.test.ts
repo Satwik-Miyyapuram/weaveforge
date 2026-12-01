@@ -216,14 +216,14 @@ test("remapPaperTabs: a paper tab with an old id takes its path; other tabs stay
   assert.equal(remapPaperTabs(layout, new Map()), layout, "no map, same layout");
 });
 
-test("remapItemTabs: a non-paper tab with an old item id takes its path; paper tabs stay", () => {
+test("remapItemTabs: a tab with an old item id takes its path; other tabs stay", () => {
   const core = readyCore();
   let layout = core.openTab(core.emptyLayout(), { kind: "vault_page", id: "old-1" });
   layout = core.openTab(layout, { kind: "reading_list", id: "old-2" });
-  layout = core.openTab(layout, { kind: "paper", id: "old-1" });
+  layout = core.openTab(layout, { kind: "paper", id: "paper-1" });
   layout = core.openTab(layout, { kind: "vault_page", id: "kept" });
   const next = remapItemTabs(layout, new Map([["old-1", "thesis/notes/a.note.md"], ["old-2", "thesis/reading-lists/b.list.md"]]));
   const tabs = core.leaves(next.root).flatMap((leaf) => leaf.tabs.map((tab) => `${tab.kind}:${tab.id}`));
-  assert.deepEqual(tabs, ["vault_page:thesis/notes/a.note.md", "reading_list:thesis/reading-lists/b.list.md", "paper:old-1", "vault_page:kept"]);
+  assert.deepEqual(tabs, ["vault_page:thesis/notes/a.note.md", "reading_list:thesis/reading-lists/b.list.md", "paper:paper-1", "vault_page:kept"]);
   assert.equal(remapItemTabs(layout, new Map()), layout, "no map, same layout");
 });

@@ -339,12 +339,12 @@ export function remapPaperTabs(layout: PaneLayout, legacy: ReadonlyMap<string, s
 }
 
 /**
- * The same for the other items (the 0.9.9 item id strip): a tab of any kind but paper that
- * names an old item id (`legacy`: old id to path) takes the item's path.
+ * The same for the other items (the 0.9.9 item id strip): a tab that names an old item id
+ * (`legacy`: old id to path) takes the item's path. Ids are uuids, so no other tab names one.
  */
 export function remapItemTabs(layout: PaneLayout, legacy: ReadonlyMap<string, string>): PaneLayout {
   if (legacy.size === 0) return layout;
-  return remapTabs(layout, (tab) => (tab.kind === "paper" ? undefined : legacy.get(tab.id)));
+  return remapTabs(layout, (tab) => legacy.get(tab.id));
 }
 
 /** `layout` with each tab `pathOf` names a path for taking that path as its id; as is when none does. */
