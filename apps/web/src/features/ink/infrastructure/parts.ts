@@ -369,6 +369,11 @@ export class FolderInkNotes implements InkNoteLocator {
         notes.set(id, paths[0]!);
         continue;
       }
+      const twin = await this.twinNote(fs, paths);
+      if (twin) {
+        notes.set(id, twin);
+        continue;
+      }
       // A copied file keeps the id. Strokes go to neither note rather than into the wrong one's folder.
       this.report(
         "error",
@@ -393,6 +398,20 @@ export class FolderInkNotes implements InkNoteLocator {
       }
     }
     await this.reportStrays(fs, claims, unpaired, legacyIds);
+  }
+
+  /**
+   * One note file and its legacy `.ink.md` twin are one note, as the notes list
+   * shows it: strokes come from the note's own folder, or from the twin's while
+   * the note's has no pages yet. Any other set of same-id files is a copy: null.
+   */
+  private async twinNote(fs: IWorkspaceFs, paths: readonly string[]): Promise<string | null> {
+    const notes = paths.filter((path) => !path.endsWith(LEGACY_INK_NOTE));
+    if (notes.length !== 1 || paths.length !== 2) return null;
+    const note = notes[0]!;
+    if (await hasPages(fs, note)) return note;
+    const twin = paths.find((path) => path !== note)!;
+    return (await hasPages(fs, twin)) ? twin : note;
   }
 
   /**
@@ -692,6 +711,19 @@ async function walkNotes(
 }
 
 const INK_STROKES_SUFFIX = ".ink";
+const LEGACY_INK_NOTE = ".ink.md";
+
+/** Whether the strokes folder of the note at `path` holds any page. */
+async function hasPages(fs: IWorkspaceFs, path: string): Promise<boolean> {
+  try {
+    const dir = typedCore().inkStrokesDir(path);
+    if (!(await fs.stat(dir))) return false;
+    const files = (await fs.list(dir)).filter((entry) => entry.kind === "file").map((entry) => entry.path);
+    return readyCore().inkChunkIdsInListing(files).length > 0;
+  } catch {
+    return false;
+  }
+}
 /** One empty-ish file per note id whose `.ink/<id>/` has been copied beside the note. */
 const INK_MIGRATED_RECORDS = ".weaveforge/ink-migrated";
 const PART = ".part";
