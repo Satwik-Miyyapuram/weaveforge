@@ -32,7 +32,7 @@ import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from 
 import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
 import { gateUntilItemIdsStripped } from "./item-id-strip";
-import { legacyInkPages } from "@/features/ink/infrastructure/parts";
+import { FolderInkNotes, legacyInkPages } from "@/features/ink/infrastructure/parts";
 
 /**
  * Everything the file backend builds for one folder, keyed as the
@@ -98,9 +98,17 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     ? oncePerFolder(root, paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice))
     : undefined;
   const stripHook = paperOpen ? { onOpen: paperOpen } : {};
+  // The legacy ink copy runs on open, not on a lookup miss: the id strip keeps an id until its ink is copied.
+  const inkOpen = oncePerFolder(root, () => new FolderInkNotes(() => fs).copyLegacyInk());
   // Item files drop their ids after the paper pass, so old paper ids in their links are known.
   const items = paperOpen
-    ? gateUntilItemIdsStripped(fs, root, { inkUncopied: async (id) => (await legacyInkPages(fs, id)).length > 0, before: paperOpen })
+    ? gateUntilItemIdsStripped(fs, root, {
+        inkUncopied: async (id) => (await legacyInkPages(fs, id)).length > 0,
+        before: async () => {
+          await paperOpen();
+          await inkOpen();
+        },
+      })
     : fs;
   // A share moves the paper's key from its path (also its file path) to its new id.
   const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to, from);

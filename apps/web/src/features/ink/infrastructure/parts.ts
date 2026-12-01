@@ -307,6 +307,17 @@ export class FolderInkNotes implements InkNoteLocator {
   }
 
   /**
+   * Copies every owed `.ink/<id>/` beside its note now, not on the first lookup miss. The workspace
+   * open runs it, because the id strip waits for those copies before it drops an id.
+   */
+  async copyLegacyInk(): Promise<void> {
+    const fs = this.fs();
+    if (!fs) return;
+    const run = this.options.run ?? unlocked;
+    await run(() => this.scan(fs));
+  }
+
+  /**
    * A note is found by the id's first six characters, which its file name
    * carries (`untitled--a83ae3.note.md`): only those files are read. Anything
    * unclear -- no such file, two of them, an ink folder it shares, an old
@@ -380,14 +391,15 @@ export class FolderInkNotes implements InkNoteLocator {
         `ink: ${paths.join(" and ")} all carry weaveforge-id ${id}; their strokes stay closed until each has its own id`,
       );
     }
-    this.closeSharedFolders(notes);
-    this.paths.clear();
-    for (const [id, path] of notes) this.paths.set(id, path);
     const legacyIds = new Set<string>();
     if (await fs.stat(LEGACY_INK_DIR)) {
       for (const entry of await fs.list(LEGACY_INK_DIR)) if (entry.kind === "dir") legacyIds.add(baseName(entry.path));
     }
     this.legacyIds = legacyIds;
+    await this.claimStrippedNotes(fs, claims, notePaths, legacyIds, notes);
+    this.closeSharedFolders(notes);
+    this.paths.clear();
+    for (const [id, path] of notes) this.paths.set(id, path);
     for (const [id, path] of notes) {
       // Only a note with an old folder has anything to copy; one listing beats a stat per note.
       if (!legacyIds.has(id)) continue;
@@ -398,6 +410,33 @@ export class FolderInkNotes implements InkNoteLocator {
       }
     }
     await this.reportStrays(fs, claims, unpaired, legacyIds);
+  }
+
+  /**
+   * A note the id strip has already made id-less is known by its path in the item id map, one per
+   * project folder. Its old `.ink/<id>/` is copied beside it like any other; without this that
+   * folder is never copied, because the note no longer carries the id a scan looks for.
+   */
+  private async claimStrippedNotes(
+    fs: IWorkspaceFs,
+    claims: ReadonlyMap<string, readonly string[]>,
+    notePaths: readonly string[],
+    legacyIds: ReadonlySet<string>,
+    notes: Map<string, string>,
+  ): Promise<void> {
+    // A note with no id is claimed under its own path (idInFile), so only paths of real ids count as taken.
+    const claimed = new Set([...claims].flatMap(([id, paths]) => paths.filter((path) => path !== id)));
+    const known = new Set(notePaths);
+    for (const mapPath of await itemIdMapFiles(fs)) {
+      for (const [id, path] of Object.entries(await readIdMap(fs, mapPath))) {
+        if (typeof path !== "string" || !legacyIds.has(id) || claims.has(id) || notes.has(id)) continue;
+        if (!known.has(path) || claimed.has(path)) continue;
+        // The note is now known by its old id alone: its own-path entry would make two ids share one folder.
+        notes.delete(path);
+        notes.set(id, path);
+        claimed.add(path);
+      }
+    }
   }
 
   /**
@@ -710,6 +749,29 @@ async function walkNotes(
 
 const INK_STROKES_SUFFIX = ".ink";
 const LEGACY_INK_NOTE = ".ink.md";
+
+/** The old id to path map the id strip keeps, relative to its project folder ("" = the workspace root). */
+const ITEM_ID_MAP = ".weaveforge/local/item-id-map.json";
+
+/** The id map of the workspace root and of each top-level project folder. */
+async function itemIdMapFiles(fs: IWorkspaceFs): Promise<string[]> {
+  const files = [ITEM_ID_MAP];
+  for (const entry of await fs.list("")) {
+    if (entry.kind === "dir" && !baseName(entry.path).startsWith(".")) files.push(`${entry.path}/${ITEM_ID_MAP}`);
+  }
+  return files;
+}
+
+/** A map file's entries; none when it is absent or does not read as a JSON object. */
+async function readIdMap(fs: IWorkspaceFs, path: string): Promise<Record<string, unknown>> {
+  try {
+    // A missing map throws from readText and lands in the catch: no stat, so each folder costs one read.
+    const parsed: unknown = JSON.parse(await fs.readText(path));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Whether the strokes folder of the note at `path` holds any page. */
 async function hasPages(fs: IWorkspaceFs, path: string): Promise<boolean> {
