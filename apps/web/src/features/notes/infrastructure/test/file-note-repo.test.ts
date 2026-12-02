@@ -271,6 +271,13 @@ test("canvas: add writes <Title>.canvas holding the empty JSON Canvas, or the gi
   assert.equal(await fs.readText("thesis/notes/Sketch.canvas"), '{"nodes":[],"edges":[]}');
 });
 
+test("canvas: a title Windows cannot hold as a file name gets the same safe name a note gets", async () => {
+  const { repo } = setup();
+  assert.equal((await repo.add({ title: "CON", kind: "canvas" })).id, "thesis/notes/CON-.canvas");
+  assert.equal((await repo.add({ title: "Plan. ", kind: "canvas" })).id, "thesis/notes/Plan.canvas");
+  assert.equal((await repo.add({ title: "a/b", kind: "canvas" })).id, "thesis/notes/a-b.canvas");
+});
+
 test("canvas: a hand-written .canvas file is listed as a canvas page titled by its name", async () => {
   const { fs, repo } = setup();
   await fs.writeFile("thesis/notes/Plan.canvas", '{"nodes":[],"edges":[]}');
