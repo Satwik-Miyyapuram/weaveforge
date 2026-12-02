@@ -759,12 +759,12 @@ test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the for
 });
 
 // legacy_rows_pending_097(): the 0.9.8 web gate's row probe (wiring is a TODO).
-const pending097Path = join(root, "db/held/0168_legacy_rows_pending_097.sql");
+const pending097Path = join(root, "db/migrations/0168_legacy_rows_pending_097.sql");
 const rollbackPending097Path = join(root, "db/migrations-rollback/0168_legacy_rows_pending_097.sql");
 
-test("legacy_rows_pending_097 is held next to 0165, under db/held, never in db/migrations", () => {
-  assert.ok(existsSync(pending097Path), "db/held/0168_legacy_rows_pending_097.sql exists");
-  assert.ok(!existsSync(join(root, "db/migrations/0168_legacy_rows_pending_097.sql")));
+test("legacy_rows_pending_097 is promoted to db/migrations (applied 2026-12-02), no longer held", () => {
+  assert.ok(existsSync(pending097Path), "db/migrations/0168_legacy_rows_pending_097.sql exists");
+  assert.ok(!existsSync(join(root, "db/held/0168_legacy_rows_pending_097.sql")));
 });
 
 test("legacy_rows_pending_097 is SECURITY DEFINER with an empty search_path and returns boolean", () => {

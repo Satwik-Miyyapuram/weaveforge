@@ -1,4 +1,4 @@
--- Held migration: legacy_rows_pending_097(), the row probe for the 0.9.8 web old-user gate.
+-- Migration: legacy_rows_pending_097(), the row probe for the 0.9.8 web old-user gate.
 --
 -- Returns true when the caller has not marked the 0.9.7 export (profiles.exported_097_at is
 -- null; a caller with no profile row counts as unexported) AND owns at least one row in one
