@@ -219,7 +219,9 @@ fn file_without_id_indexed_by_path() {
     let bare = "no frontmatter at all\n";
     let store = index_files([("p/notes/plain.md", plain), ("p/notes/bare.md", bare)]);
 
-    let entry = store.get("p/notes/plain.md").expect("id-less note indexed by path");
+    let entry = store
+        .get("p/notes/plain.md")
+        .expect("id-less note indexed by path");
     assert_eq!(entry.path, "p/notes/plain.md");
     assert_eq!(entry.title, "Plain");
     assert_eq!(entry.tags, vec!["a".to_owned()]);
