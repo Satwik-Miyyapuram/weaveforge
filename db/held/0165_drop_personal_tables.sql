@@ -101,7 +101,7 @@
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then
 -- `notify pgrst, 'reload schema';`.
 --
--- 0.9.8 web old-user gate: it must use legacy_rows_pending_097() (db/held/0168) BEFORE this
+-- 0.9.8 web old-user gate: it must use legacy_rows_pending_097() (db/migrations/0168) BEFORE this
 -- migration is applied. After 0165 the rows sit in legacy_archive, and the gate falls back to
 -- that RPC when the tables are archived.
 

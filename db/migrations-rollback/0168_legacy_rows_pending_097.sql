@@ -1,4 +1,4 @@
--- Rollback for db/held/0168_legacy_rows_pending_097.sql.
+-- Rollback for db/migrations/0168_legacy_rows_pending_097.sql.
 --
 -- Drops legacy_rows_pending_097() only. It touches no table, so it is safe to run before or
 -- after 0165 and its rollback. Once it is dropped, the 0.9.8 web old-user gate has no row
