@@ -9,7 +9,7 @@
  * and every scroll costs one message, not a page-sized re-raster (§6.2.1).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { InkWorkerMessage } from "../application/capture-protocol";
@@ -336,8 +336,22 @@ export function useInkLayout(deps: InkLayoutDeps) {
     [pageAt, scrollRef],
   );
 
-  /** Measure the pane, so the fit is the container's and not a guess. */
-  useEffect(() => {
+  useMeasuredPane(scrollRef, setContainerWidth, setView);
+
+  return { ensurePageAt, goToPage, pageSlotAt };
+}
+
+/**
+ * Measure the pane, so the fit is the container's and not a guess. A layout
+ * effect, so the first paint is already fitted: measured after paint, a note
+ * opened at the unfitted A4 size for one frame and then shrank.
+ */
+export function useMeasuredPane(
+  scrollRef: InkLayoutDeps["scrollRef"],
+  setContainerWidth: InkLayoutDeps["setContainerWidth"],
+  setView: InkLayoutDeps["setView"],
+) {
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     const measure = () => {
@@ -356,6 +370,4 @@ export function useInkLayout(deps: InkLayoutDeps) {
     // the observer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  return { ensurePageAt, goToPage, pageSlotAt };
 }

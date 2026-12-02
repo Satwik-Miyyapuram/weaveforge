@@ -9,7 +9,7 @@
  * zero drawing latency, and text selection capability.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { INK_A4_HEIGHT, INK_A4_WIDTH, INK_COLOURS, INK_PEN_WIDTHS } from "@weaveforge/core";
 import { loadInkPages, type InkStoredPage } from "../application/parts-1";
@@ -139,8 +139,8 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
   // `[[links]]` read as links, as in a typed note's Read view (DA-101).
   const { resolveWikilink, onWikilinkClick } = useWikilinkNavigation();
 
-  // Measure container width for responsive scaling.
-  useEffect(() => {
+  // Measure container width before the first paint, so the page opens fitted.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const measure = () => {
