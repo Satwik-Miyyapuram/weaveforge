@@ -189,13 +189,54 @@ export function inkFreedrawPath(
     simulatePressure || (shape.pressureGamma === 1 && shape.minWidth === 0)
       ? pressures
       : pressures.map((p) => Math.max(shape.minWidth, p) ** shape.pressureGamma);
-  const kept = mergeClose(points, reshaped);
+  const twins = dropTwins(points, reshaped);
+  const kept = mergeClose(twins.points, twins.pressures);
   if (!simulatePressure) kept.pressures = smoothPressures(kept.points, kept.pressures);
   const dense = densifyHermite(kept.points, kept.pressures);
   return getFreeDrawSvgPath(
     { points: smoothKeepingCorners(dense.points, dense.corners), pressures: dense.pressures, strokeWidth: 0, simulatePressure, lastCommittedPoint: last ? [0, 0] : null },
     options,
   );
+}
+
+/**
+ * A sample this close to the one before it is a repeat, not a move. Some
+ * digitizers report every sample twice, or once more a tenth of a millimetre
+ * aside, so every other step of the stroke is zero long. A curve fitted through
+ * those pairs turns its whole tangent in the zero-length step and kinks there.
+ */
+const TWIN_SPAN = 1.01;
+
+/** A step at least this long after a TWIN_SPAN one marks the pair as twins, not a slow pen. */
+const TWIN_NEXT = 3;
+
+/** Fewer twins than this are a corner or two of a short packed stroke, not a pen that sends pairs. */
+const TWIN_MIN = 4;
+
+/**
+ * The stroke without repeats. A sample within TWIN_SPAN of the one before,
+ * followed by a step of TWIN_NEXT or more, is a twin; when twins make up at
+ * least a sixth of the steps and number TWIN_MIN or more, the pen sent pairs
+ * and each twin is dropped.
+ * A slow pen's short steps come in runs, and a packed stroke has a short step
+ * only here and there, so both stay as they are.
+ */
+function dropTwins(points: number[][], pressures: number[]): { points: number[][]; pressures: number[] } {
+  if (points.length < 3) return { points, pressures };
+  const step = (a: number[], b: number[]) => Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
+  const isTwin = (i: number) =>
+    step(points[i - 1]!, points[i]!) < TWIN_SPAN && step(points[i]!, points[i + 1]!) >= TWIN_NEXT;
+  let twins = 0;
+  for (let i = 1; i < points.length - 1; i++) if (isTwin(i)) twins++;
+  if (twins < TWIN_MIN || twins * 6 < points.length - 1) return { points, pressures };
+  const kept: number[][] = [points[0]!];
+  const keptPressures: number[] = [pressures[0]!];
+  for (let i = 1; i < points.length; i++) {
+    if (i < points.length - 1 && isTwin(i)) continue;
+    kept.push(points[i]!);
+    keptPressures.push(pressures[i]!);
+  }
+  return { points: kept, pressures: keptPressures };
 }
 
 /**

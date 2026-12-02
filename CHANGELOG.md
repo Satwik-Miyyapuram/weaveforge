@@ -37,6 +37,7 @@ WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your
 
 ### Desktop
 - **Changed:** Stable release. Everything in 0.9.10 is included.
+- **Fixed:** Small cursive no longer kinks on pens that send each sample twice.
 
 ### Server
 - **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.

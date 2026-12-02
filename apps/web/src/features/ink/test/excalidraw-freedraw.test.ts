@@ -261,6 +261,29 @@ test("a sample the pen sent twice draws as one, so the curve keeps its tangents"
   assert.equal(inkFreedrawPath([[5, 5], [5, 5], [5, 5]], [0.5, 0.5, 0.5], 3, true, true), inkFreedrawPath([[5, 5]], [0.5], 3, true, true));
 });
 
+test("a repeat sample a hair aside draws as one when the pen sends pairs, and stays when it is rare", () => {
+  const loop: number[][] = [];
+  for (let a = 0; a < 2 * Math.PI; a += 0.2) loop.push([Math.round(100 + 60 * Math.cos(a)), Math.round(100 + 40 * Math.sin(a))]);
+  const press = loop.map((_, i) => 0.3 + 0.002 * i);
+  const once = inkFreedrawPath(loop, press, 3, false, true);
+  // Every other sample sent again half a pixel aside, as some digitizers do.
+  const pairs: number[][] = [];
+  const pairPress: number[] = [];
+  loop.forEach((p, i) => {
+    pairs.push(p);
+    pairPress.push(press[i]!);
+    if (i % 2 && i < loop.length - 1) {
+      pairs.push([p[0]! + 0.5, p[1]!]);
+      pairPress.push(press[i]!);
+    }
+  });
+  assert.equal(inkFreedrawPath(pairs, pairPress, 3, false, true), once);
+  // One such sample in the whole stroke is the pen, not pairs: it is drawn.
+  const one = [...loop.slice(0, 5), [loop[4]![0]! + 0.5, loop[4]![1]!], ...loop.slice(5)];
+  const onePress = [...press.slice(0, 5), press[4]!, ...press.slice(5)];
+  assert.notEqual(inkFreedrawPath(one, onePress, 3, false, true), once);
+});
+
 /** How much the outer edge of a circle about (50, 50) zig-zags from point to point, the end caps left out. */
 function edgeRoughness(d: string): number {
   const nums = d.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
