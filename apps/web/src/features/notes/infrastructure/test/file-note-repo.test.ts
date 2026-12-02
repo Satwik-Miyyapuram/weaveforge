@@ -508,6 +508,29 @@ test("guarded update: an outside edit is kept as a conflict copy, then mine is w
   assert.equal((await repo.getById(note.id))?.body, "mine\n");
 });
 
+test("a conflict copy gets a copy of the note's ink folder, paired by its own name", async () => {
+  const { fs, repo } = setup();
+  const note = await repo.add({ title: "Inked", body: "base\n" });
+  const inkDir = note.id.replace(/\.note\.md$/, ".note.ink");
+  await fs.writeFile(`${inkDir}/01A.inkb`, "page one");
+  await fs.writeFile(`${inkDir}/01B.inkb`, "page two");
+  await repo.update(note.id, { body: "theirs\n" });
+  const saved = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
+  const copyDir = saved.conflictCopyId!.replace(/\.note\.md$/, ".note.ink");
+  assert.notEqual(copyDir, inkDir);
+  assert.equal(await fs.readText(`${copyDir}/01A.inkb`), "page one");
+  assert.equal(await fs.readText(`${copyDir}/01B.inkb`), "page two");
+  assert.equal(await fs.readText(`${inkDir}/01A.inkb`), "page one", "the original keeps its ink");
+});
+
+test("a conflict copy of a note with no ink folder makes no ink folder", async () => {
+  const { fs, repo } = setup();
+  const note = await repo.add({ title: "Plain", body: "base\n" });
+  await repo.update(note.id, { body: "theirs\n" });
+  const saved = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
+  assert.equal(await fs.stat(saved.conflictCopyId!.replace(/\.note\.md$/, ".note.ink")), null);
+});
+
 test("guarded update: a taken conflict-copy title gets the next number", async () => {
   const fs = new MemoryWorkspaceFs();
   const repo = new FileNoteRepository(fs, "thesis", () => "2026-11-23T10:00:00.000Z");

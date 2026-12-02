@@ -802,7 +802,8 @@ pub fn overleaf_path(project_dir: &str) -> String {
 }
 
 /// Extensions of two parts a conflict copy keeps whole, so the copy keeps its kind.
-const CONFLICT_KIND_EXTENSIONS: [&str; 3] = [".paper.md", ".ink.md", ".annotations.json"];
+const CONFLICT_KIND_EXTENSIONS: [&str; 4] =
+    [".note.md", ".paper.md", ".ink.md", ".annotations.json"];
 
 /// Name of the `n`th conflict copy made on `day` (`YYYY-MM-DD`), the one scheme every
 /// conflict copy uses: `dir/name.ext` -> `dir/name (conflict 2026-12-02).ext`, and from

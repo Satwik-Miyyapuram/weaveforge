@@ -452,7 +452,29 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
         : { id: this.newNotePath(all, title), title, body: of.body, sortOrder: of.sortOrder, createdAt: now, updatedAt: now };
     if (of.parentId && of.kind !== "canvas") copy.parentId = of.parentId;
     await this.put(all, copy);
+    const from = all.find((f) => f.page.id === of.id)?.path;
+    if (from && of.kind !== "canvas") await this.copyInkFolder(from, copy.id);
     return copy.id;
+  }
+
+  /** Copies the ink folder of the note at `from` to the one paired by name with the note at `to`; ink pairs by name only. */
+  private async copyInkFolder(from: string, to: string): Promise<void> {
+    let source: string;
+    let dest: string;
+    try {
+      source = readyCore().inkStrokesDir(from);
+      dest = readyCore().inkStrokesDir(to);
+    } catch {
+      return;
+    }
+    if ((await this.fs.stat(source))?.kind !== "dir") return;
+    await this.fs.mkdirp(dest);
+    for (const entry of await this.fs.list(source)) {
+      if (entry.kind !== "file") continue;
+      const target = `${dest}/${entry.path.slice(entry.path.lastIndexOf("/") + 1)}`;
+      if (await this.fs.stat(target)) continue;
+      await this.fs.writeFile(target, await this.fs.readFile(entry.path));
+    }
   }
 
   /** Writes `page` over the file `all` read for it; throws ChangedOnDiskError when that file changed since. */

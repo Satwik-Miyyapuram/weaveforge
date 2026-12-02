@@ -22,6 +22,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use wf_core::ink::ink_paths::ink_strokes_dir;
 use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp, numbered_path, trash_path};
 use wf_core::sync::frontmatter::{bytes_digest, canonical_digest, canonical_text};
 use wf_core::sync::text_merge::{TextMerge, merge_text};
@@ -395,6 +396,7 @@ impl Vault {
                     }
                     match self.write_text_checked(rel, mine, Some(expected.as_str()))? {
                         WriteOutcome::Written { hash } => {
+                            self.copy_ink_beside(rel, &conflict_copy);
                             return Ok(MergeWrite::Conflict {
                                 hash,
                                 conflict_copy,
@@ -461,7 +463,36 @@ impl Vault {
         }
         let copy = self.free_conflict_path(rel)?;
         let dest = self.resolve(&copy)?;
-        copy_prev_to(prev, &dest).map_err(|source| io_err("write", rel, source))
+        copy_prev_to(prev, &dest).map_err(|source| io_err("write", rel, source))?;
+        self.copy_ink_beside(rel, &copy);
+        Ok(())
+    }
+
+    /// Give the conflict copy `copy` of the note `rel` its own copy of the note's ink, which
+    /// pairs with a note by name. Best effort: a page already at the copy's name is kept, and a
+    /// failure leaves the copy without ink rather than failing the write.
+    fn copy_ink_beside(&self, rel: &str, copy: &str) {
+        let (Ok(from), Ok(to)) = (ink_strokes_dir(rel), ink_strokes_dir(copy)) else {
+            return;
+        };
+        let (Ok(from), Ok(to)) = (self.resolve(&from), self.resolve(&to)) else {
+            return;
+        };
+        let Ok(pages) = fs::read_dir(&from) else {
+            return;
+        };
+        if fs::create_dir_all(&to).is_err() {
+            return;
+        }
+        for page in pages.flatten() {
+            if !page.file_type().is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let target = to.join(page.file_name());
+            if !taken(&target) {
+                let _ = fs::copy(page.path(), &target);
+            }
+        }
     }
 
     /// Drop the `.wfprev` of a refused write. When its bytes equal what is on disk now, it is only
@@ -474,11 +505,12 @@ impl Vault {
             let _ = fs::remove_file(prev);
             return;
         }
-        let outcome = self
-            .free_conflict_path(rel)
-            .and_then(|copy| self.resolve(&copy))
-            .map_err(|error| error.to_string())
-            .and_then(|dest| copy_prev_to(prev, &dest).map_err(|error| error.to_string()));
+        let outcome = self.free_conflict_path(rel).and_then(|copy| {
+            let dest = self.resolve(&copy)?;
+            copy_prev_to(prev, &dest).map_err(|source| io_err("write", rel, source))?;
+            self.copy_ink_beside(rel, &copy);
+            Ok(())
+        });
         if let Err(error) = outcome {
             // The `.wfprev` stays, so the replaced bytes are still on disk. Say so rather than
             // drop the failure.
