@@ -247,3 +247,16 @@ test("a zig-zag keeps every vertex within half a screen pixel at 100% and 300% z
     }
   }
 });
+
+test("a sample the pen sent twice draws as one, so the curve keeps its tangents", () => {
+  // A letter loop sampled about 1 mm apart, as a fast pen stores it, with every
+  // other sample repeated, as the user's strokes held about a third of theirs.
+  const loop: number[][] = [];
+  for (let a = 0; a < 2 * Math.PI; a += 0.2) loop.push([Math.round(100 + 60 * Math.cos(a)), Math.round(100 + 40 * Math.sin(a))]);
+  const twice = loop.flatMap((p, i) => (i % 2 ? [p, p] : [p]));
+  const press = (pts: number[][]) => pts.map((_, i) => 0.3 + 0.002 * i);
+  const once = inkFreedrawPath(loop, press(loop), 3, false, true);
+  const repeated = inkFreedrawPath(twice, twice.map((p) => press(loop)[loop.indexOf(p)]!), 3, false, true);
+  assert.equal(repeated, once);
+  assert.equal(inkFreedrawPath([[5, 5], [5, 5], [5, 5]], [0.5, 0.5, 0.5], 3, true, true), inkFreedrawPath([[5, 5]], [0.5], 3, true, true));
+});

@@ -35,7 +35,7 @@
  */
 
 import { getStroke, type StrokeOptions } from "perfect-freehand";
-import { smoothKeepingCorners } from "./corner-smoothing";
+import { CORNER_DEGREES, smoothKeepingCorners, turnDegrees } from "./corner-smoothing";
 import { densifyHermite } from "./hermite-densify";
 
 /** The fields of an Excalidraw freedraw element that the path function reads. */
@@ -163,6 +163,8 @@ export function freedrawShapeKey(shape: FreedrawShape = DEFAULT_FREEDRAW_SHAPE):
  * so a stroke packed before 0.9.5 draws its curve, not straight chords between its
  * samples. Then the points are smoothed, corners kept (corner-smoothing.ts), so a low
  * streamline draws sharp corners without following every shake of the hand.
+ * Samples a step or two apart are first merged into one (mergeClose): the curve
+ * through such a pair turns in the gap between them and draws a kink.
  */
 export function inkFreedrawPath(
   points: number[][],
@@ -187,11 +189,62 @@ export function inkFreedrawPath(
     simulatePressure || (shape.pressureGamma === 1 && shape.minWidth === 0)
       ? pressures
       : pressures.map((p) => Math.max(shape.minWidth, p) ** shape.pressureGamma);
-  const dense = densifyHermite(points, reshaped);
+  const kept = mergeClose(points, reshaped);
+  const dense = densifyHermite(kept.points, kept.pressures);
   return getFreeDrawSvgPath(
     { points: smoothKeepingCorners(dense.points, dense.corners), pressures: dense.pressures, strokeWidth: 0, simulatePressure, lastCommittedPoint: last ? [0, 0] : null },
     options,
   );
+}
+
+/**
+ * Samples closer than this to the first of their run are drawn as one point,
+ * when the samples either side of the run are at least this far off. A fast pen
+ * sends a sample, then one a unit or so on, then jumps 1 to 2 mm; the curve
+ * through both makes the whole turn in that short gap and kinks. A slow pen's
+ * samples are all this close, get no curve fill, and are left as they are, so
+ * their corners stay put.
+ */
+const MERGE_SPAN = 3;
+
+const apart = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) >= MERGE_SPAN;
+
+/**
+ * The stroke with each lone run of samples within MERGE_SPAN, that does not turn
+ * a corner, drawn as one point at their mean, with the run's last pressure. The stroke still starts and ends
+ * where the pen did.
+ */
+function mergeClose(points: number[][], pressures: number[]): { points: number[][]; pressures: number[] } {
+  const merged: number[][] = [];
+  const kept: number[] = [];
+  for (let i = 0; i < points.length; ) {
+    const first = points[i]!;
+    let j = i + 1;
+    while (j < points.length && !apart(points[j]!, first)) j++;
+    const lone = j - i > 1 && (i === 0 || apart(points[i - 1]!, first)) && (j === points.length || apart(points[j - 1]!, points[j]!));
+    // A sharp turn through the run is a corner the pen drew, not a stutter.
+    const corner = lone && i > 0 && j < points.length && turnDegrees(points[i - 1]!, first, points[j]!) > CORNER_DEGREES;
+    if (!lone || corner) {
+      merged.push(first);
+      kept.push(pressures[i]!);
+      i++;
+      continue;
+    }
+    let sx = 0;
+    let sy = 0;
+    for (let k = i; k < j; k++) {
+      sx += points[k]![0]!;
+      sy += points[k]![1]!;
+    }
+    merged.push([sx / (j - i), sy / (j - i)]);
+    kept.push(pressures[j - 1]!);
+    i = j;
+  }
+  if (merged.length > 0) {
+    merged[0] = points[0]!;
+    merged[merged.length - 1] = points[points.length - 1]!;
+  }
+  return { points: merged, pressures: kept };
 }
 
 /**

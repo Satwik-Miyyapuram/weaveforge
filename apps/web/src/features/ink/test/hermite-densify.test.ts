@@ -269,3 +269,25 @@ test("the fill matches curve.rs except at corners, where it follows the chords",
   assert.ok(worstAway < 1e-3, `away from corners the fill left curve.rs by ${worstAway}`);
   assert.ok(mostAtCorner > 0.5, `at corners the fill should follow the chords, not curve.rs (${mostAtCorner.toFixed(2)})`);
 });
+
+test("a sample the pen sent again a step on draws round, not as chords kinked at each pair", () => {
+  // A fast pen's strokes hold pairs: a sample, then one a unit or so further on,
+  // then a 1 to 2 mm jump. Next to the short span the curve must keep the
+  // direction the long spans give, or it draws chords meeting at each pair.
+  for (const radius of [20, 40, 80]) {
+    const sparse: number[][] = [];
+    for (let a = 0; a < 3 * Math.PI; a += 14 / radius) sparse.push([CX + radius * Math.cos(a), CY + radius * Math.sin(a)]);
+    const paired = sparse.flatMap((p, i) => {
+      const q = sparse[i + 1];
+      if (!q) return [p];
+      const l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+      return [p, [p[0]! + (1.5 * (q[0]! - p[0]!)) / l, p[1]! + (1.5 * (q[1]! - p[1]!)) / l]];
+    });
+    const draw = (pts: number[][]) =>
+      freedrawPath(pts.map((p) => p[0]!), pts.map((p) => p[1]!), 3, true);
+    const ends = [sparse[0]!, sparse.at(-1)!] as unknown as [number, number][];
+    const single = sharpestBend(draw(sparse), ends);
+    const pairs = sharpestBend(draw(paired), ends);
+    assert.ok(pairs <= single + 5, `radius ${radius / 10} mm: paired bends ${pairs.toFixed(1)} deg vs single ${single.toFixed(1)} deg`);
+  }
+});
