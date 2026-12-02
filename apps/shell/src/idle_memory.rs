@@ -116,6 +116,10 @@ pub fn watch(window: &tauri::WebviewWindow) {
 /// window is focused, and `false` on the first input after that. Sets the memory target at once.
 #[tauri::command]
 #[specta::specta]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands commands the window by value"
+)]
 pub fn set_input_idle(window: tauri::WebviewWindow<tauri::Wry>, idle: bool) {
     // The state is the main window's; another window's page must not move it.
     if window.label() != crate::MAIN_WINDOW {

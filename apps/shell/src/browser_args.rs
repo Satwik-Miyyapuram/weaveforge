@@ -19,6 +19,7 @@ const WINDOWS_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSma
 const EXTRA_ARGS_ENV: &str = "WF_WEBVIEW_EXTRA_ARGS";
 
 /// The browser arguments for every WebView2 window.
+#[must_use]
 pub fn webview_browser_args() -> String {
     #[cfg(debug_assertions)]
     let extra = std::env::var(EXTRA_ARGS_ENV).ok();

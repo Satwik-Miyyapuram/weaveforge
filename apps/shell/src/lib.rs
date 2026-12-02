@@ -253,10 +253,10 @@ pub(crate) fn change_sink(app: &tauri::AppHandle) -> vault_watcher::ChangeSink {
     let emitter = app.clone();
     Arc::new(move |mut paths: Vec<String>| {
         use tauri::Manager as _;
-        if paths.iter().any(|path| cmd_files::changes_index(path)) {
-            if let Some(index) = emitter.try_state::<cmd_files::IndexSlot>() {
-                index.invalidate();
-            }
+        if paths.iter().any(|path| cmd_files::changes_index(path))
+            && let Some(index) = emitter.try_state::<cmd_files::IndexSlot>()
+        {
+            index.invalidate();
         }
         let before = paths.len();
         paths.retain(|path| path != vault_watcher::OVERFLOW_MARK);
@@ -517,6 +517,7 @@ pub(crate) const MAIN_WINDOW: &str = "main";
 
 /// Opens the main window from its `tauri.conf.json` entry (`create: false`), with the bridge as its init script.
 /// The window stays on the app's own pages: other http(s) links and popups open in the OS browser, as in Electron.
+#[allow(clippy::too_many_lines, reason = "one window builder chain")]
 pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let Some(config) = app
         .config()

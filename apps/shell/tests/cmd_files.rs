@@ -99,7 +99,7 @@ fn file_changes_update_a_built_index_in_place() {
     fs::write(root.join("p/a.md"), "---\nid: n1\ntype: note\n---\nbody\n").unwrap();
     let vault = Vault::new(root.to_path_buf());
     let slot = IndexSlot::default();
-    assert_eq!(slot.with(&vault, |store| store.len()), 1);
+    assert_eq!(slot.with(&vault, wf_core::index::store::IndexStore::len), 1);
 
     fs::write(
         root.join("p/b.md"),
@@ -126,5 +126,5 @@ fn file_changes_update_a_built_index_in_place() {
     .unwrap();
     slot.refresh(&vault, &[".weaveforge/local/x.md"]);
     assert!(slot.with(&vault, |store| store.get("hidden").is_none()));
-    assert_eq!(slot.with(&vault, |store| store.len()), 1);
+    assert_eq!(slot.with(&vault, wf_core::index::store::IndexStore::len), 1);
 }
