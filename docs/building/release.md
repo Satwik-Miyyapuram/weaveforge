@@ -251,8 +251,11 @@ in its `validate` job, before anything is built.
    reads each `.sig` file, takes the URLs from the tag, and writes both manifests into
    the same folder. For a release after 0.9.7, pass the 0.9.7 `latest.json` as the
    third argument (the workflow downloads it from v0.9.7). It fails if a `.sig` is
-   missing or not a minisign signature, or if a version differs from the tag:
+   missing or not a minisign signature, or if a version differs from the tag. Set
+   `RELEASE_NOTES_FILE` to the release's CHANGELOG section (the same file as `<notes.md>`
+   in step 6) so the update notice shows it as "What's new":
    ```powershell
+   $env:RELEASE_NOTES_FILE = "<notes.md>"
    node apps/shell/scripts/write-latest-json.mjs vX.Y.Z <folder-with-both-setup-exe-and-sig> [bridge-latest.json]
    ```
 6. Create the GitHub release as a **pre-release** (not Latest). Attach the MSI
