@@ -100,6 +100,13 @@ test("save writes the colour into project.json and keeps its other keys", async 
   assert.equal(after.createdAt, created.createdAt);
 });
 
+test("save refuses a project.json it cannot parse and leaves the file as it was", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("B/.weaveforge/project.json", '{"description": "mine",');
+  await assert.rejects(repo.save({ id: "B", name: "B", color: "#abcdef", createdAt: "" }), ProjectValidationError);
+  assert.equal(await fs.readText("B/.weaveforge/project.json"), '{"description": "mine",');
+});
+
 test("save of a project whose folder is gone is NotFound", async () => {
   const { repo } = setup();
   await assert.rejects(repo.save({ id: "Gone", name: "Gone", createdAt: "" }), /not found/i);
