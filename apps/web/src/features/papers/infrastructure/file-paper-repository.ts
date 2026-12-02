@@ -67,8 +67,7 @@ const PAPER_SUFFIX = ".paper.md";
  * file that is not a paper is left out of reads and reported by `failures()`; one
  * from a newer app is refused on write.
  *
- * Each call reads the folder; the desktop index (`index_list("paper", …)`) is the
- * faster path once the bridge exposes it.
+ * Each call reads the folder.
  */
 export class FilePaperRepository implements IPaperRepository {
   private readonly writeIds: boolean;

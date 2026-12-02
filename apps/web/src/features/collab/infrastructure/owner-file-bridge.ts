@@ -22,7 +22,7 @@ export type PullDecision =
 export interface PullInput {
   /** Two reads of the file; a half-written file shows up as a disagreement. */
   reads: readonly [string | null, string | null];
-  /** True when a pull-batch event listed this file. */
+  /** True when a git pull wrote this file. */
   listedByPull: boolean;
   /** The file's digest log, or `null` when the log cannot be read. */
   digestLog: readonly string[] | null;
@@ -93,7 +93,7 @@ export function decidePulledText(input: PullInput): PullDecision {
 export type WriteBackResult = { status: "written" } | { status: "changed"; diskText: string };
 
 /**
- * A `Changed` result from `file_write` means the disk text moved on under us: it
+ * A `changed` result from a checked write means the disk text moved on under us: it
  * goes through the read side, and is never overwritten.
  */
 export function afterWriteBack(

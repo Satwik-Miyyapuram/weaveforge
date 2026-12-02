@@ -23,13 +23,13 @@ pub const PICK_BUSY: &str = "A folder dialog is already open. Finish or close it
 /// Said when the blocking task that ran a file operation panicked.
 pub const TASK_FAILED: &str = "The folder could not be read.";
 
-/// Refuses a text write that would put a secret in a synced config file. The same guard
-/// `file_write` runs, so the vault commands cannot bypass it.
+/// Refuses a text write that would put a secret in a synced config file, so the vault
+/// commands cannot bypass the guard.
 fn check_text_write(path: &str, contents: &str) -> Result<(), String> {
     wf_core::settings::secret_guard::check_config_write(path, contents).map_err(|e| e.to_string())
 }
 
-/// The same refusal for bytes, the guard `file_write_bytes` runs.
+/// The same refusal for bytes.
 fn check_bytes_write(path: &str, bytes: &[u8]) -> Result<(), String> {
     wf_core::settings::secret_guard::check_config_bytes(path, bytes).map_err(|e| e.to_string())
 }

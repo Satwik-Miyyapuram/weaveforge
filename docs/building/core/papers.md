@@ -122,10 +122,9 @@ reader's notes. A paper is identified by its file: its id is the optional
   (`apps/web/src/features/papers/infrastructure/file-annotation-pin-repository.ts`)
   keeps a project's pins in `<project>/.weaveforge/annotation-pins.json`, one row per
   (paper, annotation key).
-- Relations: the index reads each paper's `relations`. The shell command
-  `index_relations_graph(rootId, depth)` returns the nodes within `depth` hops (both
-  directions, at most 5) and the edges between them. A target no file declares comes
-  back with `missing: true`. Papers of one project are `index_list("paper", project)`.
+- Relations: the index reads each paper's `relations`; `wf_core::index::graph` builds
+  the nodes within a given number of hops (both directions) and the edges between them.
+  A target no file declares comes back with `missing: true`.
 
 ### Laws
 
