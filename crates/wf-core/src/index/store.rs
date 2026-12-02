@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// One indexed workspace file.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IndexEntry {
-    /// The entity id the file declares.
+    /// The entity id the file declares, else the file's path.
     pub id: String,
     /// The file's path in the workspace.
     pub path: String,
@@ -77,17 +77,23 @@ impl IndexStore {
         Some(removed)
     }
 
-    /// Move the entry at `from` to `to`, keeping its id. False when `from` is absent.
+    /// Move the entry at `from` to `to`, keeping a declared id; a path id moves
+    /// with the file. False when `from` is absent.
     pub fn rename_path(&mut self, from: &str, to: &str) -> bool {
         let Some(mut entry) = self.by_path.remove(from) else {
             return false;
         };
+        let old_id = entry.id.clone();
+        if entry.id == from {
+            entry.id = to.to_owned();
+        }
         entry.path = to.to_owned();
         let id = entry.id.clone();
         let replaced = self.by_path.insert(to.to_owned(), entry);
         if let Some(old) = replaced {
             self.refresh_duplicates(&old.id);
         }
+        self.refresh_duplicates(&old_id);
         self.refresh_duplicates(&id);
         true
     }

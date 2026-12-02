@@ -212,3 +212,37 @@ fn apply_file_matches_a_rebuild() {
         rebuilt.by_path("p/notes/c.md")
     );
 }
+
+#[test]
+fn file_without_id_indexed_by_path() {
+    let plain = "---\ntitle: Plain\ntags: [a]\n---\n\nsee [[Other]]\n";
+    let bare = "no frontmatter at all\n";
+    let store = index_files([("p/notes/plain.md", plain), ("p/notes/bare.md", bare)]);
+
+    let entry = store.get("p/notes/plain.md").expect("id-less note indexed by path");
+    assert_eq!(entry.path, "p/notes/plain.md");
+    assert_eq!(entry.title, "Plain");
+    assert_eq!(entry.tags, vec!["a".to_owned()]);
+    assert_eq!(entry.project_id.as_deref(), Some("p"));
+    assert_eq!(id_of(&store, "p/notes/bare.md"), "p/notes/bare.md");
+    assert_eq!(store.list("", Some("p")).len(), 2);
+    assert!(store.duplicates().is_empty());
+}
+
+#[test]
+fn rename_of_file_without_id_moves_its_path_id() {
+    let mut store = index_files([("p/notes/a.md", "body\n")]);
+
+    assert!(store.rename_path("p/notes/a.md", "p/notes/b.md"));
+    assert!(store.get("p/notes/a.md").is_none());
+    assert_eq!(id_of(&store, "p/notes/b.md"), "p/notes/b.md");
+}
+
+#[test]
+fn apply_file_indexes_file_without_id() {
+    let mut store = IndexStore::new();
+    apply_file(&mut store, "p/notes/a.md", Some("body\n"));
+    assert!(store.get("p/notes/a.md").is_some());
+    apply_file(&mut store, "p/notes/a.md", None);
+    assert!(store.get("p/notes/a.md").is_none());
+}
