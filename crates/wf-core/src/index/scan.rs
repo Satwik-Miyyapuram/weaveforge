@@ -10,8 +10,8 @@ use crate::sync::frontmatter::{
     FileKind, canonical_digest, file_header, file_kind, frontmatter_list,
 };
 
-/// Build the index entry for one markdown or canvas file. None for other files
-/// and for files with no id (a conflict copy without an id is still kept).
+/// Build the index entry for one markdown or canvas file; None for other files.
+/// A file with no legacy `weaveforge-id` is known by its path.
 #[must_use]
 pub fn entry_from_file(path: &str, text: &str) -> Option<IndexEntry> {
     let kind = file_kind(path);
@@ -23,10 +23,9 @@ pub fn entry_from_file(path: &str, text: &str) -> Option<IndexEntry> {
     let id = parsed
         .as_ref()
         .and_then(|found| found.id.clone())
-        .or_else(|| header.id.clone());
-    if id.is_none() && header.conflict_of.is_none() {
-        return None;
-    }
+        .or_else(|| header.id.clone())
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| path.to_owned());
     let (kind_name, title, tags, links) = match parsed.as_ref() {
         Some(found) => (
             found
@@ -44,7 +43,6 @@ pub fn entry_from_file(path: &str, text: &str) -> Option<IndexEntry> {
             wiki_links(text),
         ),
     };
-    let id = id.unwrap_or_default();
     let relations = paper_relations(&kind_name, &id, text);
     Some(IndexEntry {
         id,
