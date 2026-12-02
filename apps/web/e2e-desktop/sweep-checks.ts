@@ -216,6 +216,15 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       }
     }
 
+    // CRT with scanlines on shows glass somewhere: the overlay, or the strips around the ink canvases.
+    // This caught two open notes (one in a hidden tab) leaving the window with no scanlines at all.
+    const plainScreen = matchMedia("(prefers-contrast: more), (prefers-reduced-motion: reduce)").matches;
+    if (d.dataset.theme === "crt" && d.dataset.scanlines !== "off" && !plainScreen) {
+      const overlay = getComputedStyle(document.body, "::after").display !== "none";
+      const strips = [...document.querySelectorAll(".crt-glass-strip")].some((s) => getComputedStyle(s).display !== "none");
+      if (!overlay && !strips) out.push({ kind: "crt-no-scanlines", detail: `${document.querySelectorAll(".ink-canvas").length} ink canvases` });
+    }
+
     const m = document.body.innerText.match(/^.*(Could not load|Something went wrong|Application error|Unhandled Runtime Error|Failed to load).*$/m);
     if (m) out.push({ kind: "error-text", detail: m[0].slice(0, 160) });
 
