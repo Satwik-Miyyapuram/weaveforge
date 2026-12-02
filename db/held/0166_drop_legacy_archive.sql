@@ -7,7 +7,8 @@
 -- Drops every plain table, view and function in legacy_archive one at a time, with no
 -- CASCADE. If a dependency is missed, or the schema holds any other kind of object, a
 -- drop fails and the transaction rolls back.
--- Then re-creates delete_user_account_data without its archive deletes (see below).
+-- Then re-creates delete_user_account_data without its archive deletes (see below) and drops
+-- the 0168 probe legacy_rows_pending_097(), which reads the archive.
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then
 -- `notify pgrst, 'reload schema';`.
 
@@ -24,6 +25,13 @@ begin
     where n.nspname = 'legacy_archive' and k.contype = 'f'
   loop
     execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+
+  -- A policy can name another archive table, so policies go before the table drops.
+  for r in
+    select policyname, tablename from pg_policies where schemaname = 'legacy_archive'
+  loop
+    execute format('drop policy %I on legacy_archive.%I', r.policyname, r.tablename);
   end loop;
 
   -- Views go before the tables they read, so no drop needs CASCADE.
@@ -130,6 +138,9 @@ delete from public.crdt_updates u
     or (u.resource_type = 'lab_snapshot'
         and not exists (select 1 from public.lab_snapshots s where s.id = u.resource_id));
 -- END DECISION BLOCK
+
+-- The 0168 row probe reads legacy_archive; with the archive gone it has nothing left to probe.
+drop function if exists public.legacy_rows_pending_097();
 
 -- No function outside the system schemas may still name the dropped schema; plpgsql resolves tables only
 -- at call time, so such a function would fail later, not here.

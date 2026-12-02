@@ -227,6 +227,22 @@ test("0166 drops archive FKs before the table drops (held, static order)", () =>
   assert.ok(view >= 0 && view < table, "view drops must exist and precede table drops");
 });
 
+test("0166 drops archive policies before the table drops (held, static order)", () => {
+  // A policy can name another archive table (overleaf_linked_reports -> overleaf_connections).
+  const sql = code(held0166Path);
+  const policy = sql.indexOf("drop policy");
+  const table = sql.indexOf("drop table");
+  assert.ok(policy >= 0 && policy < table, "policy drops must exist and precede table drops");
+});
+
+test("0166 drops legacy_rows_pending_097 before its no-archive-reference guard", () => {
+  // The probe reads legacy_archive; with the archive gone it has nothing left to probe.
+  const sql = code(held0166Path);
+  const drop = sql.indexOf("drop function if exists public.legacy_rows_pending_097()");
+  const guard = sql.indexOf("a function still names legacy_archive");
+  assert.ok(drop >= 0 && drop < guard, "0166 must drop the probe before the guard");
+});
+
 test("0166 hard drop lives only under db/held, never in db/migrations", () => {
   const inMigrations = readdirSync(join(root, "db/migrations")).filter((n) =>
     n.startsWith("0166_"),
