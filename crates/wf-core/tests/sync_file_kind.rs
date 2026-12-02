@@ -107,6 +107,11 @@ fn layout_paths() {
         conflict_copy_path("p/papers/x.paper.md", "2026-12-02", 3),
         "p/papers/x (conflict 2026-12-02 3).paper.md"
     );
+    // A note's copy is still a note, so its ink pairs with it by name.
+    assert_eq!(
+        conflict_copy_path("p/notes/n.note.md", "2026-12-02", 1),
+        "p/notes/n (conflict 2026-12-02).note.md"
+    );
     assert_eq!(
         conflict_copy_path("p/x.annotations.json", "2026-12-02", 1),
         "p/x (conflict 2026-12-02).annotations.json"

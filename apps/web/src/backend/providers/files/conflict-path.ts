@@ -4,8 +4,11 @@
  * then `<stem> (conflict YYYY-MM-DD 2)<ext>`, ...
  */
 
-/** Extensions that name a file's kind; a copy's suffix goes before them, so the copy keeps its kind. */
-const KIND_EXTENSIONS = [".paper.md", ".ink.md", ".annotations.json"];
+/**
+ * Extensions that name a file's kind; a copy's suffix goes before them, so the copy keeps its kind. A note's
+ * copy is a note of its own, so it is not matched by COPY_SUFFIX below.
+ */
+const KIND_EXTENSIONS = [".note.md", ".paper.md", ".ink.md", ".annotations.json"];
 
 /** A copy: " (conflict <day>[ N])" before the extension; also the older " (conflict)" and " (conflict N)". */
 const COPY_SUFFIX = / \(conflict(?: \d{4}-\d{2}-\d{2})?(?: \d+)?\)(\.paper\.md|\.ink\.md|\.annotations\.json|\.[^./]*)?$/;

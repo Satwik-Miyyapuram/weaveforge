@@ -14,6 +14,7 @@ use git2::{
 };
 
 use crate::git::repo::{Author, FolderRepo, RepoError, write_excludes};
+use wf_core::ink::ink_paths::ink_strokes_dir;
 use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
 
 /// Name of the remote WeaveForge adds; the user's own remotes (e.g. origin) are never touched.
@@ -647,6 +648,7 @@ fn resolve_conflicts(
     let conflicts = index
         .conflicts()?
         .collect::<Result<Vec<IndexConflict>, git2::Error>>()?;
+    let mut copies = Vec::new();
     for conflict in conflicts {
         let Some(path) = [&conflict.our, &conflict.their, &conflict.ancestor]
             .into_iter()
@@ -670,8 +672,36 @@ fn resolve_conflicts(
             index.add(&unstaged(entry))?;
         }
         if let Some(mut entry) = beside {
-            entry.path = free_name(index, workdir, &path).into_bytes();
+            let copy = free_name(index, workdir, &path);
+            entry.path = copy.clone().into_bytes();
             index.add(&unstaged(entry))?;
+            copies.push((path, copy));
+        }
+    }
+    // Once every conflict is settled, each copied note gets its own copy of the note's ink.
+    for (path, copy) in copies {
+        copy_ink_entries(index, &path, &copy)?;
+    }
+    Ok(())
+}
+
+/// Adds the index entries of `note`'s ink folder again under `copy`'s ink folder (same blobs),
+/// since ink pairs with a note by name only. Nothing for a file that is not a note.
+fn copy_ink_entries(index: &mut Index, note: &str, copy: &str) -> Result<(), RepoError> {
+    let (Ok(from), Ok(to)) = (ink_strokes_dir(note), ink_strokes_dir(copy)) else {
+        return Ok(());
+    };
+    let from = format!("{from}/");
+    let entries: Vec<IndexEntry> = index
+        .iter()
+        .filter(|entry| entry.flags & STAGE_MASK == 0 && entry.path.starts_with(from.as_bytes()))
+        .collect();
+    for mut entry in entries {
+        let rest = String::from_utf8_lossy(&entry.path[from.len()..]).into_owned();
+        let target = format!("{to}/{rest}");
+        if index.get_path(Path::new(&target), 0).is_none() {
+            entry.path = target.into_bytes();
+            index.add(&entry)?;
         }
     }
     Ok(())

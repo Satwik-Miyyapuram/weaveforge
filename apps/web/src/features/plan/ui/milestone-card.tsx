@@ -76,7 +76,7 @@ export function MilestoneCard({
       key: milestoneKey(m.id),
       message: deletedMessage(m.title),
       remove: () => getContainer().plan.manageMilestone.remove(m.id),
-      onDeleted: () => void onChanged(),
+      onDeleted: onChanged,
     });
   }
 
@@ -85,7 +85,7 @@ export function MilestoneCard({
       key: milestoneKey(m.id),
       message: `"${m.title}" removed from your plan`,
       remove: () => getContainer().sharing.unpinShared("milestone", m.id),
-      onDeleted: () => void onChanged(),
+      onDeleted: onChanged,
     });
   }
 

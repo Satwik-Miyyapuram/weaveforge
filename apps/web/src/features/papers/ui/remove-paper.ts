@@ -26,7 +26,7 @@ export const paperKey = (id: string) => `paper:${id}`;
  */
 export function removePaper(
   paper: PaperSummary | Paper,
-  { onHidden, onDeleted }: { onHidden?: () => void; onDeleted?: () => void },
+  { onHidden, onDeleted }: { onHidden?: () => void; onDeleted?: () => unknown },
   papers: PaperRemover = getContainer().papers,
 ): void {
   deferDelete({
@@ -37,7 +37,8 @@ export function removePaper(
       // `null` means the row is already gone, so there is nothing left to
       // delete — but the caller still has to be told, or the card stays.
       if (full) await papers.deletePaper(full);
-      onDeleted?.();
+      // Awaited, so the card stays hidden until the reload has dropped it.
+      await onDeleted?.();
     },
   });
   onHidden?.();

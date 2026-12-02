@@ -182,7 +182,7 @@ function renderMath(source: string, displayMode: boolean, renderer?: MathRendere
  * The closing `$` of an inline formula, by the pandoc rule: it must not follow a
  * space and must not precede a digit. That keeps `$5 and $10` as two prices.
  */
-function closingDollar(s: string, from: number): number {
+export function closingDollar(s: string, from: number): number {
   for (let index = from; index < s.length; index += 1) {
     if (s[index] === "\\") {
       index += 1;

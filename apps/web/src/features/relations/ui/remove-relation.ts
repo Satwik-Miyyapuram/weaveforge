@@ -11,7 +11,7 @@ export const relationKey = (id: string) => `relation:${id}`;
  */
 export function removeRelationLater(
   id: string,
-  onDeleted: () => void,
+  onDeleted: () => unknown,
   remove: (id: string) => Promise<unknown> = (r) => getContainer().graph.removeRelation(r),
 ): void {
   deferDelete({
@@ -19,7 +19,7 @@ export function removeRelationLater(
     message: "Relation deleted",
     commit: async () => {
       await remove(id);
-      onDeleted();
+      await onDeleted();
     },
   });
 }

@@ -14,8 +14,10 @@ import {
   RecordActivity,
   RecordEmpty,
   RecordFacts,
+  RecordAsideToggle,
   RecordSection,
   recordDate,
+  useRecordAside,
   wordCount,
 } from "@/components/record";
 import { RelatedPanel } from "@/components/related-panel";
@@ -112,6 +114,7 @@ export function PaperNote({
   onListChanged?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const aside = useRecordAside();
   const router = useRouter();
   // Text or Ink, as in the Editor's toolbar: a handwritten note opens on its
   // sheet, any other in Text. Only a reader without edit rights reads.
@@ -501,7 +504,7 @@ export function PaperNote({
           ))}
       </header>
 
-      <div className="record-grid">
+      <div className={`record-grid${aside.open ? "" : " record-grid--aside-shut"}`}>
         <div className="record-main">
           <RecordSection
             label="Note"
@@ -624,6 +627,9 @@ export function PaperNote({
         </div>
 
         <aside className="record-aside">
+          <RecordAsideToggle open={aside.open} onToggle={aside.toggle} />
+          {aside.open && (
+          <>
           <PaperFirstPage
             preview={preview}
             readerHref={readerHref}
@@ -653,6 +659,8 @@ export function PaperNote({
           <RecordSection label="Activity">
             <RecordActivity events={activity} />
           </RecordSection>
+          </>
+          )}
         </aside>
       </div>
 

@@ -33,12 +33,12 @@ import { statusLabel } from "@/components/status-select";
 import { ExperimentDetailScreen } from "./experiment-detail-screen";
 import { FormError } from "@/components/form-error";
 import { AddExperimentForm } from "./add-experiment-form";
-import { ExperimentCard } from "./experiment-card";
+import { ExperimentCard, experimentKey } from "./experiment-card";
 import { CompareView } from "./experiments-compare";
 import { Button } from "@/components/button";
 import { Popover } from "@/components/popover";
 import { Menu } from "@/components/menu";
-import { showToast } from "@/lib/toast/index";
+import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { readyCore } from "@/lib/rust-core";
 
 type ExperimentsViewData = ExperimentsScreenData & { ownerNames: Map<string, string> };
@@ -150,11 +150,15 @@ export function ExperimentsScreen() {
   }, [focusFromUrl, load]);
 
   const match = useScreenSearch(search, "experiment");
+  // Runs deleted but still undoable leave the list itself (D-07), so the
+  // columns are dealt once, not again when the reload drops them.
+  const hiddenKeys = useHiddenKeys();
   const visible = useMemo(() => {
     const set = new Set(statusFilter);
-    const byStatus = set.size === 0 ? items : items.filter((e) => set.has(e.status));
+    const shown = items.filter((e) => !hiddenKeys.has(experimentKey(e.id)));
+    const byStatus = set.size === 0 ? shown : shown.filter((e) => set.has(e.status));
     return match(byStatus, (e) => e.id, (e) => [e.name, e.hypothesis, e.branch, e.resultNote].join(" "));
-  }, [items, statusFilter, match]);
+  }, [items, statusFilter, match, hiddenKeys]);
 
   // The static build has no page per experiment, so the list's own route stands
   // in for one: with `?experiment=` set it *is* the experiment's page, the way

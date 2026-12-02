@@ -15,7 +15,7 @@ export type SectionRemover = (section: ReportSection) => Promise<unknown>;
 export function removeSectionLater(
   section: ReportSection,
   subsections: number,
-  { onHidden, onDeleted }: { onHidden?: () => void; onDeleted: () => void },
+  { onHidden, onDeleted }: { onHidden?: () => void; onDeleted: () => unknown },
   remove: SectionRemover = (s) => getContainer().report.removeSection(s),
 ): void {
   const name = deletedMessage(section.title, "Section");
@@ -27,7 +27,7 @@ export function removeSectionLater(
         await remove(section);
       } finally {
         // Reload either way: one delete removes the subtree, and part may be gone.
-        onDeleted();
+        await onDeleted();
       }
     },
   });

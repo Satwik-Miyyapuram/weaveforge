@@ -81,7 +81,8 @@ whose links still use the old title. Update those by hand.
 
 If someone else saves the same note while you do, the two texts are merged. If
 they overlap, your text is kept and theirs appears in the list as
-"<title> (conflict <date>)", numbered "<title> (conflict <date> 2)" if that is taken.
+"<title> (conflict <date>)", numbered "<title> (conflict <date> 2)" if that is taken. The
+copy keeps a copy of the note's handwriting.
 
 This also holds for two tabs of the web app open in the same browser. Their
 saves take turns, so one tab never writes over what the other just saved.

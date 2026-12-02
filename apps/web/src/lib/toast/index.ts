@@ -46,8 +46,12 @@ export interface RemoveLater {
   remove: () => Promise<unknown>;
   /** Runs at once, e.g. leave the page of the deleted item. */
   onHidden?: () => void;
-  /** Runs after the delete, failed or not: reload, never close what is open. */
-  onDeleted?: () => void;
+  /**
+   * Runs after the delete, failed or not: reload, never close what is open.
+   * Return the reload's promise: the item stays hidden until it settles, or
+   * the list shows the deleted item again for a moment and jumps twice.
+   */
+  onDeleted?: () => unknown;
 }
 
 /** Hide an item now and delete it when its Undo toast closes (rule D-07). */
@@ -59,7 +63,7 @@ export function removeLater({ key, message, remove, onHidden, onDeleted }: Remov
       try {
         await remove();
       } finally {
-        onDeleted?.();
+        await onDeleted?.();
       }
     },
   });
