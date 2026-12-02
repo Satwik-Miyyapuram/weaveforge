@@ -225,6 +225,13 @@ export function visualRanges(state: EditorState, ranges?: readonly { from: numbe
         out.push({ from: node.from, to: node.to, kind: "mark", cls: "cm-mdv-code" });
       } else if (name === "Link") {
         out.push({ from: node.from, to: node.to, kind: "mark", cls: "cm-mdv-link" });
+        // The parser reads `[[Note]]` as a link inside brackets: hide both pairs and an alias's `Note|`.
+        if (doc.sliceString(node.from - 1, node.from) === "[" && doc.sliceString(node.to, node.to + 1) === "]") {
+          const pipe = doc.sliceString(node.from + 1, node.to - 1).indexOf("|");
+          hideOffLine(node.from - 1, node.from + 1 + (pipe < 0 ? 0 : pipe + 1));
+          hideOffLine(node.to - 1, node.to + 1);
+          return false;
+        }
       } else if (name === "HeaderMark" && parent?.startsWith("ATXHeading")) {
         // Also hide the space after the `#`s so the heading text starts flush.
         const to = doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;

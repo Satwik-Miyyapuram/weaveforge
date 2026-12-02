@@ -52,6 +52,12 @@ test("link brackets and URL are hidden, link text is not", () => {
   assert.equal(text.includes("x"), false);
 });
 
+test("a [[wikilink]] hides both bracket pairs, and an alias hides the target", () => {
+  const state = stateOf("see [[Some Note]] and [[Other|shown]] end\n\nz", "end");
+
+  assert.deepEqual(hidden(state), ["[[", "]]", "[[Other|", "]]"]);
+});
+
 test("a leading frontmatter block is left raw", () => {
   const doc = "---\ntitle: # no\n---\n# H\nq";
   const state = stateOf(doc, "end");
