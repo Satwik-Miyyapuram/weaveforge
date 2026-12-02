@@ -17,7 +17,7 @@
 
 export const CORNER_DEGREES = 50;
 const CORNER_SPAN = 10;
-/** 1.5 mm: a handwritten loop 1.2 mm across keeps its size within a tenth of a millimetre. */
+/** 1.5 mm: a handwritten loop 2.4 mm across keeps its size within a tenth of a millimetre. */
 const SMOOTHING_SPAN = 15;
 
 export function smoothKeepingCorners(points: number[][], pinned?: readonly boolean[]): number[][] {
