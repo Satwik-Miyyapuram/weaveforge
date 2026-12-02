@@ -439,6 +439,55 @@ fn merge_conflict_keeps_app_text() {
 }
 
 #[test]
+fn merge_conflict_copy_of_a_note_gets_the_notes_ink() {
+    let dir = TempDir::new();
+    let vault = vault_in(&dir);
+    vault
+        .write_file(
+            "n.note.md",
+            b"a
+b
+c",
+        )
+        .unwrap();
+    vault
+        .write_file("n.note.ink/01J0000000000000000000000A.inkb", b"page one")
+        .unwrap();
+    vault
+        .write_file(
+            "n.note.md",
+            b"a
+DISK
+c",
+        )
+        .unwrap();
+    let MergeWrite::Conflict { conflict_copy, .. } = vault
+        .write_text_merging(
+            "n.note.md",
+            "a
+b
+c",
+            "a
+APP
+c",
+        )
+        .unwrap()
+    else {
+        panic!("both sides changed the same line");
+    };
+    assert!(conflict_copy.ends_with(").note.md"), "{conflict_copy}");
+    let ink = format!(
+        "{}.ink/01J0000000000000000000000A.inkb",
+        conflict_copy.trim_end_matches(".md")
+    );
+    assert_eq!(fs::read(at(&dir, &ink)).unwrap(), b"page one");
+    assert_eq!(
+        fs::read(at(&dir, "n.note.ink/01J0000000000000000000000A.inkb")).unwrap(),
+        b"page one"
+    );
+}
+
+#[test]
 fn merge_clean_writes_merged_text() {
     let dir = TempDir::new();
     let vault = vault_in(&dir);

@@ -343,6 +343,52 @@ fn resolving_keep_both_keeps_their_copy_beside_mine() {
 }
 
 #[test]
+fn resolving_keep_both_gives_a_note_copy_the_notes_ink() {
+    let (_bare_dir, url) = bare();
+    let (_a_dir, a) = folder();
+    write(
+        a.root(),
+        "notes/n.note.ink/01J0000000000000000000000A.inkb",
+        "page one",
+    );
+    save(&a, "notes/n.note.md", "one\n", "a1");
+    assert_eq!(push(&a, &cfg(&url)).unwrap(), PushOutcome::Pushed);
+    let (_b_dir, b) = clone_into(&url);
+    save(&a, "notes/n.note.md", "from a\n", "a2");
+    assert_eq!(push(&a, &cfg(&url)).unwrap(), PushOutcome::Pushed);
+    save(&b, "notes/n.note.md", "from b\n", "b2");
+
+    let _ = pull_resolving(&b, &cfg(&url), PullChoice::KeepBoth).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let copy = conflict_copy_path(
+        "notes/n.note.md",
+        &day_stamp(i64::try_from(now).unwrap()),
+        1,
+    );
+    assert!(copy.ends_with(").note.md"), "{copy}");
+    assert_eq!(read(&b, &copy).as_deref(), Some("from a\n"));
+    let copy_ink = format!(
+        "{}.ink/01J0000000000000000000000A.inkb",
+        copy.strip_suffix(".md").unwrap()
+    );
+    assert_eq!(read(&b, &copy_ink).as_deref(), Some("page one"));
+    assert_eq!(
+        read(&b, "notes/n.note.ink/01J0000000000000000000000A.inkb").as_deref(),
+        Some("page one"),
+        "the note keeps its own ink"
+    );
+    let git = Repository::open(b.root()).unwrap();
+    let tree = git.head().unwrap().peel_to_tree().unwrap();
+    assert!(
+        tree.get_path(Path::new(&copy_ink)).is_ok(),
+        "the copy's ink is in the merge"
+    );
+}
+
+#[test]
 fn resolving_keep_both_picks_a_free_name() {
     let (_bare, url, _b_dir, b) = conflicted();
     save(&b, &copy_of_a(1), "older copy\n", "b3");

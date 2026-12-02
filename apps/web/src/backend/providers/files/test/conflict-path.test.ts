@@ -19,6 +19,8 @@ test("kind extensions stay whole", () => {
   assert.equal(conflictCopyPath("p/papers/x.paper.md", DAY, 1), "p/papers/x (conflict 2026-12-02).paper.md");
   assert.equal(conflictCopyPath("n/foo.ink.md", DAY, 2), "n/foo (conflict 2026-12-02 2).ink.md");
   assert.equal(conflictCopyPath("n/x.annotations.json", DAY, 1), "n/x (conflict 2026-12-02).annotations.json");
+  // A note's copy is a note of its own (as the notes repo makes it), so its ink pairs with it by name.
+  assert.equal(conflictCopyPath("p/n.note.md", DAY, 1), "p/n (conflict 2026-12-02).note.md");
   // A name that is only the kind extension has no stem to keep it on.
   assert.equal(conflictCopyPath("p/.paper.md", DAY, 1), "p/.paper (conflict 2026-12-02).md");
 });
