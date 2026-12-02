@@ -140,6 +140,15 @@ async fn confirm_and_delete(
             let message = format_error_for_response(&err, "account delete data");
             error_response(500, &message)
         })?;
+    // The data RPC leaves the OCI copy of the auth user; deleting it fires every
+    // ON DELETE CASCADE to auth.users (tokens, share links, shared docs, grants, profile).
+    let _mirror = db
+        .rpc("delete_auth_user_mirror", &json!({"p_user_id": user_id}))
+        .await
+        .map_err(|err| {
+            let message = format_error_for_response(&err, "account delete user");
+            error_response(500, &message)
+        })?;
     admin_delete_user(state, user_id)
         .await
         .map_err(|message| failure(&message))
