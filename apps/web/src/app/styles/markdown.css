@@ -218,6 +218,8 @@
   padding: 12px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
+  /* Shiki writes its theme's white (or near-black) inline; the page theme wins. */
+  background-color: var(--neutral) !important;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--fs);

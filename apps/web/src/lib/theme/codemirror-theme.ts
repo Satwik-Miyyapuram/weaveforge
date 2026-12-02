@@ -56,7 +56,7 @@ const siteChrome: Settings = {
   gutterBackground: "transparent",
   gutterForeground: "var(--muted)",
   gutterActiveForeground: "var(--ink)",
-  gutterBorder: "transparent",
+  gutterBorder: "var(--line)",
   fontFamily: "var(--font-mono)",
 };
 

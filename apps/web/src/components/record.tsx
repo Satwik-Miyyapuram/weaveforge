@@ -2,7 +2,10 @@
 
 import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
-import type { ReactNode } from "react";
+import { readStored, writeStored } from "@/lib/safe-storage";
+import { useState, type ReactNode } from "react";
+import { IconButton } from "@/components/button";
+import { ChevronIcon } from "@/components/chevron-icon";
 
 /*
  * The record page: one item — a paper, a note, an experiment — laid out as a
@@ -55,6 +58,26 @@ export function RecordSection({
       </h2>
       {children}
     </section>
+  );
+}
+
+/** Whether the side column is open; one choice for every record page this session. */
+export function useRecordAside(): { open: boolean; toggle: () => void } {
+  const [open, setOpen] = useState(() => readStored("record-aside:shut", "session") !== "1");
+  const toggle = () =>
+    setOpen((was) => {
+      writeStored("record-aside:shut", was ? "1" : "0", "session");
+      return !was;
+    });
+  return { open, toggle };
+}
+
+/** Folds the side column; with it shut, this button is all the column keeps. */
+export function RecordAsideToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <IconButton label={open ? "Hide side panel" : "Show side panel"} onClick={onToggle} aria-expanded={open}>
+      <ChevronIcon />
+    </IconButton>
   );
 }
 
