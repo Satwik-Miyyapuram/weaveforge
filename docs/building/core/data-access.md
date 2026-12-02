@@ -91,8 +91,8 @@ Why not now:
 - The wasm module is 1940 KB against a 2000 KB budget; async and fetch plumbing
   would likely push it over.
 - Every read and write in the app would go through new code at once.
-- It would not reach zero TS anyway: Supabase sign-in, the realtime websocket
-  for co-editing and the server-side `safe-fetch.ts` stay in TS regardless.
+- It would not reach zero TS anyway: Supabase sign-in and the realtime
+  websocket for co-editing stay in TS regardless.
 
 ## Doing it later
 
