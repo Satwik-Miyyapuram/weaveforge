@@ -581,6 +581,7 @@ mod explorer_state;
 mod export_files;
 mod figure_label;
 mod git_reason;
+mod github_connect;
 mod graph_build;
 mod graph_colour;
 mod graph_sizing;

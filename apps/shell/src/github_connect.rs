@@ -33,17 +33,12 @@ const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const SLOW_DOWN_STEP: u64 = 5;
 const USER_AGENT: &str = "WeaveForge-Desktop";
 const MAX_BODY: usize = 256 * 1024;
-/// GitHub's longest repo name.
-const MAX_REPO_NAME: usize = 100;
 
-/// Shown when the reader declines on github.com.
-pub const DENIED: &str = "GitHub sign-in was declined.";
-/// Shown when the code ran out before the reader approved.
-pub const EXPIRED: &str = "The GitHub code expired. Start again.";
-/// Shown when the page cancelled the wait.
-pub const CANCELLED: &str = "GitHub sign-in was cancelled.";
-/// Shown when GitHub cannot be reached or answers nonsense.
-pub const UNREACHABLE: &str = "Could not reach GitHub. Check the connection and try again.";
+pub use wf_core::github_connect::{
+    CANCELLED, DENIED, EXPIRED, PollStep, UNREACHABLE, existing_repo_name, is_auth_failure,
+    needs_github_reauth, read_poll, repo_name,
+};
+
 const NOT_STARTED: &str = "Start GitHub sign-in first.";
 
 /// Where GitHub answers: `github.com` for sign-in, `api.github.com` for the rest. Tests point both at a stub.
@@ -115,52 +110,6 @@ pub struct GithubConnected {
     pub created: bool,
 }
 
-/// One poll's outcome.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PollStep {
-    /// Not approved yet.
-    Pending,
-    /// Polling too fast: wait longer.
-    SlowDown,
-    /// Approved: the access token.
-    Token(String),
-    /// The reader declined.
-    Denied,
-    /// The code ran out.
-    Expired,
-    /// Anything else, with GitHub's reason.
-    Failed(String),
-}
-
-/// Reads one `login/oauth/access_token` reply.
-#[must_use]
-pub fn read_poll(body: &[u8]) -> PollStep {
-    let Ok(reply) = serde_json::from_slice::<Value>(body) else {
-        return PollStep::Failed(UNREACHABLE.to_owned());
-    };
-    if let Some(token) = reply.get("access_token").and_then(Value::as_str) {
-        return if token.is_empty() {
-            PollStep::Failed(UNREACHABLE.to_owned())
-        } else {
-            PollStep::Token(token.to_owned())
-        };
-    }
-    match reply.get("error").and_then(Value::as_str) {
-        Some("authorization_pending") => PollStep::Pending,
-        Some("slow_down") => PollStep::SlowDown,
-        Some("access_denied") => PollStep::Denied,
-        Some("expired_token") => PollStep::Expired,
-        other => {
-            let why = reply
-                .get("error_description")
-                .and_then(Value::as_str)
-                .or(other)
-                .unwrap_or("no reason given");
-            PollStep::Failed(format!("GitHub refused the sign-in: {why}"))
-        }
-    }
-}
-
 /// An `application/x-www-form-urlencoded` body; every byte but `A-Za-z0-9-_.~` is escaped.
 #[must_use]
 pub fn form(pairs: &[(&str, &str)]) -> String {
@@ -182,78 +131,8 @@ pub fn form(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-/// `weaveforge-<slug>`: the project slug, else the folder name, else `workspace`, made safe for
-/// GitHub (lowercase ASCII letters, digits, `-`, `_`, `.`; at most 100 characters).
-#[must_use]
-pub fn repo_name(slug: Option<&str>, folder: Option<&str>) -> String {
-    let clean = |s: &str| {
-        let mut out = String::new();
-        for c in s.trim().chars().flat_map(char::to_lowercase) {
-            let c = if c.is_ascii_alphanumeric() || "_.".contains(c) {
-                c
-            } else {
-                '-'
-            };
-            if !(c == '-' && out.ends_with('-')) {
-                out.push(c);
-            }
-        }
-        out.trim_matches(|c| c == '-' || c == '.').to_owned()
-    };
-    let base = [slug, folder]
-        .into_iter()
-        .flatten()
-        .map(clean)
-        .find(|s| !s.is_empty())
-        .unwrap_or_else(|| "workspace".to_owned());
-    let mut name = format!("weaveforge-{base}");
-    name.truncate(MAX_REPO_NAME);
-    name.trim_end_matches(['-', '.']).to_owned()
-}
-
 /// The shell-only flag set when GitHub refused the stored token; the page then offers Reconnect.
 pub const REAUTH_PREF: &str = "github-reauth";
-
-/// Whether a git or GitHub failure means the token was refused or missing.
-#[must_use]
-pub fn is_auth_failure(reason: &str) -> bool {
-    let reason = reason.to_ascii_lowercase();
-    [
-        "token was refused",
-        "add a token",
-        "401",
-        "unauthorized",
-        "authentication",
-        "bad credentials",
-    ]
-    .iter()
-    .any(|sign| reason.contains(sign))
-}
-
-fn is_github(url: &Url) -> bool {
-    url.host_str()
-        .is_some_and(|host| host.eq_ignore_ascii_case("github.com"))
-}
-
-/// Whether `reason`, from a sync with the remote `url`, means GitHub wants a new sign-in.
-#[must_use]
-pub fn needs_github_reauth(url: Option<&str>, reason: &str) -> bool {
-    url.and_then(|u| Url::parse(u).ok())
-        .is_some_and(|u| is_github(&u))
-        && is_auth_failure(reason)
-}
-
-/// The repo name in `remote` when it is `https://github.com/<login>/<name>`, so a reconnect
-/// keeps syncing to the same repo.
-#[must_use]
-pub fn existing_repo_name(remote: Option<&str>, login: &str) -> Option<String> {
-    let url = Url::parse(remote?).ok().filter(is_github)?;
-    let mut parts = url.path_segments()?;
-    let (owner, name, rest) = (parts.next()?, parts.next()?, parts.next());
-    let name = name.strip_suffix(".git").unwrap_or(name);
-    (owner.eq_ignore_ascii_case(login) && !name.is_empty() && rest.is_none())
-        .then(|| name.to_owned())
-}
 
 fn join(base: &Url, path: &str) -> Result<Url, String> {
     base.join(path).map_err(|e| e.to_string())
