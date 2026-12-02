@@ -11,7 +11,7 @@
 //! - otherwise the three are merged line by line ([`merge_text`]); a clean
 //!   merge is written. When both sides changed the same lines, `mine` is
 //!   written and `theirs` is first kept as a new page beside it, the
-//!   "conflict copy", so neither edit is lost. A canvas note merges the same
+//!   conflict copy `Title (conflict <day>)`, so neither edit is lost. A canvas note merges the same
 //!   way, but a merge that no longer parses as a canvas counts as a clash.
 //!
 //! A write that misses the version (someone saved in between) reads again and
@@ -83,30 +83,24 @@ fn reply_or_send(call: &RepoCall, at: usize, query: RepoQuery) -> Result<&Value,
 /// Postgres: a row with the same unique key already exists.
 const UNIQUE_VIOLATION: &str = "23505";
 
-/// The title of the copy that keeps the other side's text. `tag` tells apart
-/// copies made in the same second (empty for the first try).
-fn copy_title(title: &str, now: &str, tag: &str) -> String {
-    let when = now.get(..19).unwrap_or(now).replace('T', " ");
-    if tag.is_empty() {
-        return format!("{title} (conflict copy {when})");
-    }
-    format!("{title} (conflict copy {when}) {tag}")
-}
+/// How many numbered titles a copy tries before the save fails.
+const COPY_TRIES: usize = 50;
 
-/// The tag for try `level` of the copy with `id`: none, its first 8 characters,
-/// then the whole id, which no other page has.
-fn copy_tag(id: &str, level: usize) -> &str {
-    match level {
-        0 => "",
-        1 => id.get(..8).unwrap_or(id),
-        _ => id,
+/// The title of the `number`th copy made on `now`'s day, in the scheme every
+/// conflict copy uses: `Title (conflict 2026-11-12)`, then
+/// `Title (conflict 2026-11-12 2)`...
+fn copy_title(title: &str, now: &str, number: usize) -> String {
+    let day = now.get(..10).unwrap_or(now);
+    if number <= 1 {
+        return format!("{title} (conflict {day})");
     }
+    format!("{title} (conflict {day} {number})")
 }
 
 /// Saves the `n`th conflict copy from reply `at`; `Ok` holds the next reply
 /// offset and the copy's id. The unique title index refuses a title another
-/// page holds (23505), e.g. a copy another device made in the same second:
-/// the copy is then saved again with a tag from its own id.
+/// page holds (23505), e.g. a copy another device made the same day: the copy
+/// is then saved again under the next number.
 fn keep_copy(
     call: &RepoCall,
     mut at: usize,
@@ -114,10 +108,10 @@ fn keep_copy(
     n: usize,
 ) -> Result<(usize, Value), RepoStep> {
     let id = call.id(n);
-    // A later copy in one call shares the first one's second: tag it at once.
-    let mut level = usize::from(n > 0);
+    // A later copy in one call shares the first one's day: number it at once.
+    let mut number = n + 1;
     loop {
-        let copy = conflict_copy(call, existing, &id, copy_tag(&id, level))?;
+        let copy = conflict_copy(call, existing, &id, number)?;
         let Some(reply) = call.replies.get(at) else {
             return Err(soft(save(&call.sub(vec![copy], at))));
         };
@@ -125,8 +119,8 @@ fn keep_copy(
         let Some(error) = reply.get("error") else {
             return Ok((at, json!(id)));
         };
-        if level < 2 && call.reply_error_code(at - 1) == Some(UNIQUE_VIOLATION) {
-            level += 1;
+        if number < n + COPY_TRIES && call.reply_error_code(at - 1) == Some(UNIQUE_VIOLATION) {
+            number += 1;
             continue;
         }
         let message = error.get("message").and_then(Value::as_str).unwrap_or("");
@@ -288,10 +282,10 @@ fn conflict_copy(
     call: &RepoCall,
     existing: &VaultPage,
     id: &str,
-    tag: &str,
+    number: usize,
 ) -> Result<Value, RepoStep> {
     let input = NewVaultPageInput {
-        title: copy_title(&existing.summary.title, call.now(), tag),
+        title: copy_title(&existing.summary.title, call.now(), number),
         body: Some(existing.body.clone()),
         parent_id: existing.summary.parent_id.clone(),
         folder: None,
@@ -462,7 +456,7 @@ mod tests {
         let copy = only(step(input("a\nb", "a\nMINE"), replies.clone()));
         assert_eq!(copy.action, RepoAction::Upsert);
         let body = copy.body.unwrap();
-        assert_eq!(body["title"], "Home (conflict copy 2026-11-12 09:00:00)");
+        assert_eq!(body["title"], "Home (conflict 2026-11-12)");
         assert_eq!(body["body"], "a\nTHEIRS");
         assert_eq!(body["parent_id"], "f1");
         assert_eq!(body["project_id"], "proj");
@@ -633,43 +627,29 @@ THEIRS2"
         replies.extend([Value::Null, json!([]), row("a\nTHEIRS2", 5)]);
         let second = only(step(input(base, mine), replies)).body.unwrap();
         let (first, second) = (first["title"].as_str(), second["title"].as_str());
-        assert_eq!(first, Some("Home (conflict copy 2026-11-12 09:00:00)"));
-        let id = call(json!(null), vec![]).id(1);
-        assert_eq!(
-            second,
-            Some(format!("Home (conflict copy 2026-11-12 09:00:00) {}", &id[..8]).as_str())
-        );
+        assert_eq!(first, Some("Home (conflict 2026-11-12)"));
+        assert_eq!(second, Some("Home (conflict 2026-11-12 2)"));
     }
 
     #[test]
-    fn the_copy_is_soft_and_a_title_taken_elsewhere_is_saved_again_tagged() {
+    fn the_copy_is_soft_and_a_title_taken_elsewhere_is_saved_again_numbered() {
         let (base, mine) = ("a\nb", "a\nMINE");
         let mut replies = vec![row("a\nTHEIRS", 4)];
         let copy = only(step(input(base, mine), replies.clone()));
         assert!(copy.soft, "a refused title must come back as a reply");
         let id = copy.body.unwrap()["id"].clone();
-        // Another device made a copy with this title in the same second.
+        // Another device made a copy with this title the same day.
         replies.push(json!({ "error": { "code": "23505", "message": "dup" } }));
         let again = only(step(input(base, mine), replies.clone()));
         assert_eq!(again.action, RepoAction::Upsert);
         let again = again.body.unwrap();
         assert_eq!(again["id"], id, "the same copy, under a new title");
-        let tag = &id.as_str().unwrap()[..8];
-        assert_eq!(
-            again["title"],
-            format!("Home (conflict copy 2026-11-12 09:00:00) {tag}")
-        );
-        // The short tag clashed too: the whole id is the last resort.
+        assert_eq!(again["title"], "Home (conflict 2026-11-12 2)");
+        // That number was taken too: the next one is tried.
         let mut twice = replies.clone();
         twice.push(json!({ "error": { "code": "23505", "message": "dup" } }));
         let last = only(step(input(base, mine), twice)).body.unwrap();
-        assert_eq!(
-            last["title"],
-            format!(
-                "Home (conflict copy 2026-11-12 09:00:00) {}",
-                id.as_str().unwrap()
-            )
-        );
+        assert_eq!(last["title"], "Home (conflict 2026-11-12 3)");
         replies.push(Value::Null);
         let write = only(step(input(base, mine), replies.clone()));
         assert_eq!(write.action, RepoAction::Update);
@@ -687,13 +667,13 @@ THEIRS2"
             RepoStep::Fail { message, .. } => assert_eq!(message, "denied"),
             other => panic!("{other:?}"),
         }
-        let mut thrice = vec![row("a\nTHEIRS", 4)];
-        thrice.extend(std::iter::repeat_n(
+        let mut all_taken = vec![row("a\nTHEIRS", 4)];
+        all_taken.extend(std::iter::repeat_n(
             json!({ "error": { "code": "23505", "message": "dup" } }),
-            3,
+            COPY_TRIES,
         ));
         assert!(matches!(
-            step(input("a\nb", "a\nMINE"), thrice),
+            step(input("a\nb", "a\nMINE"), all_taken),
             RepoStep::Fail { .. }
         ));
     }

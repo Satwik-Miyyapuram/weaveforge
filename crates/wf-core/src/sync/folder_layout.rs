@@ -801,11 +801,27 @@ pub fn overleaf_path(project_dir: &str) -> String {
     }
 }
 
-/// Name of a conflict copy: `dir/name.ext` -> `dir/name.conflict-<stamp>.ext`.
+/// Extensions of two parts a conflict copy keeps whole, so the copy keeps its kind.
+const CONFLICT_KIND_EXTENSIONS: [&str; 3] = [".paper.md", ".ink.md", ".annotations.json"];
+
+/// Name of the `n`th conflict copy made on `day` (`YYYY-MM-DD`), the one scheme every
+/// conflict copy uses: `dir/name.ext` -> `dir/name (conflict 2026-12-02).ext`, and from
+/// `n = 2` on `dir/name (conflict 2026-12-02 2).ext`. A kind extension stays whole.
 #[must_use]
-pub fn conflict_copy_path(rel: &str, stamp: &str) -> String {
-    let (stem, ext) = split_extension(rel);
-    format!("{stem}.conflict-{stamp}{ext}")
+pub fn conflict_copy_path(rel: &str, day: &str, n: u32) -> String {
+    let (stem, ext) = CONFLICT_KIND_EXTENSIONS
+        .iter()
+        .find_map(|ext| {
+            rel.strip_suffix(ext)
+                .filter(|stem| !stem.ends_with('/') && !stem.is_empty())
+                .map(|stem| (stem, *ext))
+        })
+        .unwrap_or_else(|| split_extension(rel));
+    if n <= 1 {
+        format!("{stem} (conflict {day}){ext}")
+    } else {
+        format!("{stem} (conflict {day} {n}){ext}")
+    }
 }
 
 /// Name of the `n`th copy of a file; `n <= 1` keeps the name: `a/b.md`, 2 -> `a/b 2.md`.

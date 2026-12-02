@@ -52,7 +52,7 @@ fn conflict_copy_not_a_duplicate() {
     let copy = "---\nweaveforge-id: n1\nweaveforge-type: vault_page\ntitle: A\nconflict_of: n1\n---\n\ntwo\n";
     let store = index_files([
         ("p/notes/a.md", a.as_str()),
-        ("p/notes/a.conflict-20261118T101502Z.md", copy),
+        ("p/notes/a (conflict 2026-11-18).md", copy),
     ]);
 
     assert!(store.by_path("p/notes/a.md").is_some_and(|e| !e.duplicate));

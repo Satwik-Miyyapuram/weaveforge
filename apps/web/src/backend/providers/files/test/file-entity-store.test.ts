@@ -128,7 +128,7 @@ test("a save from a stale row keeps the outside edit and puts the row in a confl
     const all = await files(fs);
     assert.equal(all.length, 2, all.join());
     const copy = all.find((p) => p !== path)!;
-    assert.match(copy, /\.experiment \(conflict\)\.md$/);
+    assert.match(copy, /\.experiment \(conflict \d{4}-\d{2}-\d{2}\)\.md$/);
     const copyText = await fs.readText(copy);
     assert.match(copyText, /Mine/);
     assert.doesNotMatch(copyText, /^weaveforge-id:/m, "the copy never repeats the id");

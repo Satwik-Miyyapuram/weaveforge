@@ -167,8 +167,8 @@ test("a save from a stale page keeps the outside edit and puts the page in a con
   assert.equal(await fs.readText(path ?? ""), theirs, "the outside edit is kept");
   const all = await repo.list();
   assert.equal(all.length, 2);
-  const copy = all.find((p) => /conflict copy/.test(p.title))!;
-  assert.match(copy.title, /^Methods \(conflict copy /);
+  const copy = all.find((p) => /\(conflict /.test(p.title))!;
+  assert.match(copy.title, /^Methods \(conflict \d{4}-\d{2}-\d{2}\)$/);
   assert.equal(copy.body, "mine\n");
   // After a fresh read the save goes through.
   const fresh = (await repo.getById("n-1"))!;
@@ -200,7 +200,7 @@ test("three retries of a stale save leave exactly one conflict copy", async () =
   for (let i = 0; i < 3; i += 1) {
     await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   }
-  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]?.body, "mine\n");
 });
@@ -210,7 +210,7 @@ test("a retry with new content updates the one conflict copy", async () => {
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   await assert.rejects(repo.save({ ...loaded, body: "mine, more\n" }, loaded), { name: "ConflictError" });
-  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]?.body, "mine, more\n");
 });
@@ -219,11 +219,11 @@ test("a conflict copy edited since is kept and a retry writes a new copy", async
   const { fs, repo } = setup();
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
-  const first = (await repo.list()).find((p) => /conflict copy/.test(p.title))!;
+  const first = (await repo.list()).find((p) => /\(conflict /.test(p.title))!;
   const firstPath = (await repo.pathOf(first.id))!;
   await fs.writeFile(firstPath, (await fs.readText(firstPath)).replace("mine", "user kept this"));
   await assert.rejects(repo.save({ ...loaded, body: "mine, more\n" }, loaded), { name: "ConflictError" });
-  assert.equal((await repo.list()).filter((p) => /conflict copy/.test(p.title)).length, 2);
+  assert.equal((await repo.list()).filter((p) => /\(conflict /.test(p.title)).length, 2);
   assert.match(await fs.readText(firstPath), /user kept this/);
 });
 
@@ -503,21 +503,21 @@ test("guarded update: an outside edit is kept as a conflict copy, then mine is w
   assert.deepEqual(saved.conflictCopyIds, [saved.conflictCopyId]);
   const copy = await repo.getById(saved.conflictCopyId!);
   assert.equal(copy?.body, "theirs\n");
-  assert.match(copy?.title ?? "", /^Clash \(conflict copy \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)$/);
+  assert.match(copy?.title ?? "", /^Clash \(conflict \d{4}-\d{2}-\d{2}\)$/);
   assert.equal(copy?.sortOrder, 2);
   assert.equal((await repo.getById(note.id))?.body, "mine\n");
 });
 
-test("guarded update: a taken conflict-copy title gets the copy id as a tag", async () => {
+test("guarded update: a taken conflict-copy title gets the next number", async () => {
   const fs = new MemoryWorkspaceFs();
   const repo = new FileNoteRepository(fs, "thesis", () => "2026-11-23T10:00:00.000Z");
-  await repo.add({ title: "Tag (conflict copy 2026-11-23 10:00:00)" });
+  await repo.add({ title: "Tag (conflict 2026-11-23)" });
   const note = await repo.add({ title: "Tag", body: "base\n" });
   await repo.update(note.id, { body: "theirs\n" });
   const saved = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
   const copy = await repo.getById(saved.conflictCopyId!);
-  assert.equal(copy?.title, "Tag (conflict copy 2026-11-23 10:00:00) 2");
-  assert.equal(saved.conflictCopyId, "thesis/notes/Tag (conflict copy 2026-11-23 10-00-00) 2.note.md");
+  assert.equal(copy?.title, "Tag (conflict 2026-11-23 2)");
+  assert.equal(saved.conflictCopyId, "thesis/notes/Tag (conflict 2026-11-23 2).note.md");
   assert.equal(copy?.body, "theirs\n");
 });
 
@@ -590,7 +590,7 @@ test("two stale saves from different bases leave two conflict copies", async () 
   await assert.rejects(repo.save({ ...loaded, body: "first\n" }, loaded), { name: "ConflictError" });
   const other = { ...loaded, body: "a later base\n" };
   await assert.rejects(repo.save({ ...loaded, body: "second\n" }, other), { name: "ConflictError" });
-  const bodies = (await repo.list()).filter((p) => /conflict copy/.test(p.title)).map((p) => p.body).sort();
+  const bodies = (await repo.list()).filter((p) => /\(conflict /.test(p.title)).map((p) => p.body).sort();
   assert.deepEqual(bodies, ["first\n", "second\n"]);
 });
 
@@ -599,10 +599,10 @@ test("a conflict copy carries the saved title; a retry with another title writes
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, title: "Results", body: "mine\n" }, loaded), { name: "ConflictError" });
   await assert.rejects(repo.save({ ...loaded, title: "Findings", body: "mine\n" }, loaded), { name: "ConflictError" });
-  const titles = (await repo.list()).filter((p) => /conflict copy/.test(p.title)).map((p) => p.title).sort();
+  const titles = (await repo.list()).filter((p) => /\(conflict /.test(p.title)).map((p) => p.title).sort();
   assert.equal(titles.length, 2);
-  assert.match(titles[0] ?? "", /^Findings \(conflict copy /);
-  assert.match(titles[1] ?? "", /^Results \(conflict copy /);
+  assert.match(titles[0] ?? "", /^Findings \(conflict \d{4}-\d{2}-\d{2}\)$/);
+  assert.match(titles[1] ?? "", /^Results \(conflict \d{4}-\d{2}-\d{2}\)$/);
 });
 
 test("two quick saves, each based on the one before, both go through", async () => {
@@ -632,7 +632,7 @@ test("save: a file changed between read and write keeps both, mine in a conflict
   };
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   assert.match((await repo.getById("n-1"))!.body, /They edited this/);
-  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.deepEqual(copies.map((p) => p.body), ["mine\n"]);
 });
 test("guarded update: typing saves, each against the body the last one stored, never make a copy", async () => {
@@ -661,7 +661,7 @@ test("a same-id twin in notes/ (the old mirror's file) never turns typing into c
     await repo.getById("n-1");
     await repo.save(page({ body: `typed ${i}\n` }));
   }
-  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 0);
   assert.equal((await repo.getById("n-1"))?.body, "typed 2\n");
 });

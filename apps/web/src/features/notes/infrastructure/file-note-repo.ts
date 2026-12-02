@@ -443,9 +443,9 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const now = this.now();
     // A canvas copy is a file, so its title is sanitised before the taken check.
     const named = (t: string) => (of.kind === "canvas" ? canvasName(t) : t);
-    const base = named(`${of.title} (conflict copy ${now.slice(0, 19).replace("T", " ")})`);
-    let title = base;
-    for (let n = 2; taken(all, title); n += 1) title = named(`${base} ${n}`);
+    const day = now.slice(0, 10);
+    let title = named(`${of.title} (conflict ${day})`);
+    for (let n = 2; taken(all, title); n += 1) title = named(`${of.title} (conflict ${day} ${n})`);
     const copy: VaultPage =
       of.kind === "canvas"
         ? { id: this.canvasPath(title), title, body: of.body, kind: "canvas", sortOrder: 0, createdAt: now, updatedAt: now }

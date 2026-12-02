@@ -11,6 +11,7 @@ import { typedCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { conflictBasePath } from "@/backend/providers/files/conflict-path";
 
 /** A paper file's `relations` (outgoing, `to` a `[[link]]` or id) and custom `fields`. */
 export interface PaperExtras {
@@ -390,7 +391,7 @@ export class FilePaperRepository implements IPaperRepository {
   }
 
   /**
-   * Every `.paper.md` under `<project>/papers/`, in walk order: read, or why not.
+   * Every `.paper.md` under `<project>/papers/` but conflict copies, in walk order: read, or why not.
    * A file that cannot be read is a failure too, so it never empties the list.
    */
   private async scan(): Promise<{ reads: PaperFileRead[]; failures: PaperFileFailure[] }> {
@@ -401,7 +402,7 @@ export class FilePaperRepository implements IPaperRepository {
     const failures: PaperFileFailure[] = [];
     if (!(await this.fs.stat(dir))) return { reads, failures };
     const paths: string[] = [];
-    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX)) paths.push(entry.path);
+    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX) && conflictBasePath(entry.path) === null) paths.push(entry.path);
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
     const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();

@@ -578,10 +578,11 @@ fn json_header(text: &str) -> FileHeader {
     }
 }
 
-/// True when `path` is a conflict or migration copy (`*.conflict-<ts>.<ext>` or
-/// `*.migrated-0.9.4.<ext>`), which never counts as a duplicate id.
+/// True when `path` is a conflict or migration copy (`* (conflict <day>).<ext>`, the
+/// older `*.conflict-<ts>.<ext>`, or `*.migrated-0.9.4.<ext>`), which never counts as a
+/// duplicate id.
 #[must_use]
 pub fn is_conflict_copy(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    name.contains(".conflict-") || name.contains(".migrated-0.9.4.")
+    name.contains(" (conflict ") || name.contains(".conflict-") || name.contains(".migrated-0.9.4.")
 }

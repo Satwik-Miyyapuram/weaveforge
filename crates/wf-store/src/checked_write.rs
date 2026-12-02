@@ -22,9 +22,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use wf_core::sync::folder_layout::{
-    compact_stamp, conflict_copy_path, day_stamp, numbered_path, trash_path,
-};
+use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp, numbered_path, trash_path};
 use wf_core::sync::frontmatter::{bytes_digest, canonical_digest, canonical_text};
 use wf_core::sync::text_merge::{TextMerge, merge_text};
 
@@ -303,7 +301,7 @@ impl Vault {
         let src_real = fs::canonicalize(&src).map_err(|source| io_err("rename", from, source))?;
         let mut aside_rel = None;
         if is_other_file(&src_real, &dest) {
-            let aside = self.free_path(&conflict_copy_path(to, &compact_stamp(now_ms())))?;
+            let aside = self.free_conflict_path(to)?;
             let aside_path = self.resolve(&aside)?;
             fs::rename(&dest, &aside_path).map_err(|source| io_err("rename", to, source))?;
             aside_rel = Some(aside);
@@ -386,8 +384,7 @@ impl Vault {
                     // The copy must hold the bytes that `mine` is about to replace, so it is
                     // written first. If this attempt loses the race, its copy is removed again
                     // (we just created it), so only the winning attempt leaves one copy.
-                    let conflict_copy =
-                        self.free_path(&conflict_copy_path(rel, &compact_stamp(now_ms())))?;
+                    let conflict_copy = self.free_conflict_path(rel)?;
                     let copy_path = self.resolve(&conflict_copy)?;
                     // A file that appeared at the copy's name is never overwritten; the attempt
                     // starts over so the displaced bytes still get a copy of their own.
@@ -432,6 +429,23 @@ impl Vault {
         ))
     }
 
+    /// The first free conflict copy name for `rel` today: `name (conflict <day>).ext`,
+    /// then `name (conflict <day> 2).ext`...
+    fn free_conflict_path(&self, rel: &str) -> Result<String, VaultError> {
+        let day = day_stamp(now_ms());
+        let free = first_free(1..=FREE_NAME_TRIES, |n| {
+            Ok::<_, VaultError>(taken(&self.resolve(&conflict_copy_path(rel, &day, n))?))
+        })?;
+        if let Some(n) = free {
+            return Ok(conflict_copy_path(rel, &day, n));
+        }
+        Err(io_err(
+            "create",
+            rel,
+            io::Error::new(io::ErrorKind::AlreadyExists, "no free file name"),
+        ))
+    }
+
     /// Compare the replaced bytes with what was expected; keep them if they differ.
     fn settle_prev(
         &self,
@@ -445,7 +459,7 @@ impl Vault {
             let _ = fs::remove_file(prev);
             return Ok(());
         }
-        let copy = self.free_path(&conflict_copy_path(rel, &compact_stamp(now_ms())))?;
+        let copy = self.free_conflict_path(rel)?;
         let dest = self.resolve(&copy)?;
         copy_prev_to(prev, &dest).map_err(|source| io_err("write", rel, source))
     }
@@ -461,7 +475,7 @@ impl Vault {
             return;
         }
         let outcome = self
-            .free_path(&conflict_copy_path(rel, &compact_stamp(now_ms())))
+            .free_conflict_path(rel)
             .and_then(|copy| self.resolve(&copy))
             .map_err(|error| error.to_string())
             .and_then(|dest| copy_prev_to(prev, &dest).map_err(|error| error.to_string()));

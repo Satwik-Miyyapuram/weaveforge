@@ -224,7 +224,7 @@ fn unconditional_write_keeps_bytes_another_process_wrote_in_place() {
         .unwrap();
     assert!(matches!(outcome, WriteOutcome::Written { .. }));
     assert_eq!(fs::read_to_string(at(&dir, "v.md")).unwrap(), "v3");
-    let copies = names_containing(dir.path(), ".conflict-");
+    let copies = names_containing(dir.path(), " (conflict ");
     assert_eq!(copies.len(), 1);
     assert_eq!(
         fs::read_to_string(at(&dir, &copies[0])).unwrap(),
@@ -244,7 +244,7 @@ fn no_conflict_copy_when_nothing_displaced() {
     let _ = vault
         .write_text_checked("a.md", "two", Some(hash.as_str()))
         .unwrap();
-    assert!(names_containing(dir.path(), ".conflict-").is_empty());
+    assert!(names_containing(dir.path(), " (conflict ").is_empty());
     assert!(names_containing(dir.path(), PREV_SUFFIX).is_empty());
 }
 
@@ -329,7 +329,7 @@ fn rename_keeps_displaced_target() {
     let aside = vault.rename_checked("a.md", "b.md").unwrap();
     assert_eq!(fs::read_to_string(at(&dir, "b.md")).unwrap(), "A");
     assert!(!at(&dir, "a.md").exists());
-    let copies = names_containing(dir.path(), ".conflict-");
+    let copies = names_containing(dir.path(), " (conflict ");
     assert_eq!(copies.len(), 1);
     assert_eq!(fs::read_to_string(at(&dir, &copies[0])).unwrap(), "B");
     assert_eq!(aside.as_deref(), Some(copies[0].as_str()));
@@ -351,7 +351,7 @@ fn case_only_rename_keeps_the_file_and_makes_no_copy() {
     put(&at(&dir, "A.md"), b"A");
     assert_eq!(vault.rename_checked("A.md", "a.md").unwrap(), None);
     assert_eq!(fs::read_to_string(at(&dir, "a.md")).unwrap(), "A");
-    assert!(names_containing(dir.path(), ".conflict-").is_empty());
+    assert!(names_containing(dir.path(), " (conflict ").is_empty());
 }
 
 #[test]
@@ -430,7 +430,7 @@ fn merge_conflict_keeps_app_text() {
         .unwrap();
     assert!(matches!(result, MergeWrite::Conflict { .. }));
     assert_eq!(fs::read_to_string(at(&dir, "n.md")).unwrap(), "a\nAPP\nc");
-    let copies = names_containing(dir.path(), ".conflict-");
+    let copies = names_containing(dir.path(), " (conflict ");
     assert_eq!(copies.len(), 1);
     assert_eq!(
         fs::read_to_string(at(&dir, &copies[0])).unwrap(),
@@ -471,7 +471,7 @@ fn merge_retry_leaves_one_conflict_copy_with_newest_disk_text() {
         .unwrap();
     assert!(matches!(result, MergeWrite::Conflict { .. }));
     assert_eq!(fs::read_to_string(at(&dir, "r.md")).unwrap(), "a\nAPP\nc");
-    let copies = names_containing(dir.path(), ".conflict-");
+    let copies = names_containing(dir.path(), " (conflict ");
     assert_eq!(
         copies.len(),
         1,
@@ -534,7 +534,7 @@ fn replace_write_refuses_when_another_process_replaces_the_file_after_make_prev(
     // The other process's bytes survive. The replaced bytes ("v1") were the only copy left, so they
     // are kept as a real conflict copy; no `.wfprev` or temp is left behind.
     assert_eq!(fs::read_to_string(&path).unwrap(), "v2 from other");
-    let copies = names_containing(dir.path(), ".conflict-");
+    let copies = names_containing(dir.path(), " (conflict ");
     assert_eq!(copies.len(), 1);
     assert_eq!(fs::read_to_string(at(&dir, &copies[0])).unwrap(), "v1");
     assert!(names_containing(dir.path(), PREV_SUFFIX).is_empty());

@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use git2::build::CheckoutBuilder;
 use git2::{
@@ -13,6 +14,7 @@ use git2::{
 };
 
 use crate::git::repo::{Author, FolderRepo, RepoError, write_excludes};
+use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
 
 /// Name of the remote WeaveForge adds; the user's own remotes (e.g. origin) are never touched.
 pub const SYNC_REMOTE: &str = "weaveforge";
@@ -190,7 +192,7 @@ pub enum PullChoice {
     KeepMine,
     /// Take the remote's copy.
     TakeRemote,
-    /// Keep this folder's copy and put the remote's beside it as `name (remote).ext`.
+    /// Keep this folder's copy and put the remote's beside it as `name (conflict <day>).ext`.
     KeepBoth,
 }
 
@@ -680,28 +682,15 @@ fn unstaged(mut entry: IndexEntry) -> IndexEntry {
     entry
 }
 
-/// `dir/name (remote).ext`, numbered when that name is taken in the index or, as an
-/// untracked file, on disk (F97-P2-7).
+/// `dir/name (conflict <day>).ext`, numbered when that name is taken in the index or,
+/// as an untracked file, on disk (F97-P2-7).
 fn free_name(index: &Index, workdir: Option<&Path>, path: &str) -> String {
-    let (dir, file) = path.rsplit_once('/').map_or(("", path), |(d, f)| (d, f));
-    let (stem, ext) = match file.rfind('.') {
-        Some(dot) if dot > 0 => (&file[..dot], &file[dot..]),
-        _ => (file, ""),
-    };
-    let prefix = if dir.is_empty() {
-        String::new()
-    } else {
-        format!("{dir}/")
-    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let day = day_stamp(now);
     (1..)
-        .map(|n| {
-            let tag = if n == 1 {
-                "remote".to_owned()
-            } else {
-                format!("remote {n}")
-            };
-            format!("{prefix}{stem} ({tag}){ext}")
-        })
+        .map(|n| conflict_copy_path(path, &day, n))
         .find(|candidate| {
             index.get_path(Path::new(candidate), 0).is_none()
                 && !workdir.is_some_and(|dir| dir.join(candidate).symlink_metadata().is_ok())

@@ -91,12 +91,29 @@ fn file_kind_by_path() {
 #[test]
 fn layout_paths() {
     assert_eq!(
-        conflict_copy_path("p/notes/a.md", "20261118T101502Z"),
-        "p/notes/a.conflict-20261118T101502Z.md"
+        conflict_copy_path("p/notes/a.md", "2026-12-02", 1),
+        "p/notes/a (conflict 2026-12-02).md"
     );
     assert_eq!(
-        conflict_copy_path("v1.2/readme", "S"),
-        "v1.2/readme.conflict-S"
+        conflict_copy_path("p/notes/a.md", "2026-12-02", 2),
+        "p/notes/a (conflict 2026-12-02 2).md"
+    );
+    assert_eq!(
+        conflict_copy_path("v1.2/readme", "2026-12-02", 1),
+        "v1.2/readme (conflict 2026-12-02)"
+    );
+    // A kind extension stays whole, so the copy keeps its kind.
+    assert_eq!(
+        conflict_copy_path("p/papers/x.paper.md", "2026-12-02", 3),
+        "p/papers/x (conflict 2026-12-02 3).paper.md"
+    );
+    assert_eq!(
+        conflict_copy_path("p/x.annotations.json", "2026-12-02", 1),
+        "p/x (conflict 2026-12-02).annotations.json"
+    );
+    assert_eq!(
+        conflict_copy_path("p/.paper.md", "2026-12-02", 1),
+        "p/.paper (conflict 2026-12-02).md"
     );
     assert_eq!(numbered_path("a/b.md", 2), "a/b 2.md");
     assert_eq!(numbered_path("a/b.md", 1), "a/b.md");
@@ -119,6 +136,8 @@ fn layout_paths() {
         annotations_path("p/papers/x.pdf"),
         "p/papers/x.annotations.json"
     );
+    assert!(is_conflict_copy("p/a (conflict 2026-12-02).md"));
+    assert!(is_conflict_copy("p/a (conflict 2026-12-02 2).paper.md"));
     assert!(is_conflict_copy("p/a.conflict-20261118T101502Z.md"));
     assert!(is_conflict_copy("p/a.migrated-0.9.4.md"));
     assert!(!is_conflict_copy("p/a.md"));
