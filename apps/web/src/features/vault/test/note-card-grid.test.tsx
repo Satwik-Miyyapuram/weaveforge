@@ -59,3 +59,17 @@ test("a canvas card says Canvas, never its JSON", async () => {
   // A plain note with the same body still shows its text.
   assert.match(card(null), /nodes/);
 });
+
+test("a note deleted under Undo leaves the grid itself, so the columns are dealt once", async () => {
+  // A hidden card that only renders nothing keeps its slot in the round-robin
+  // deal; the reload then removes it and every later card jumps a column.
+  const { loadTestCore } = await import("@/lib/test/load-test-core");
+  await loadTestCore();
+  const { toasts } = await import("@/lib/toast/parts");
+  toasts.deferDelete({ keys: ["note:m0"], message: "x", commit: () => undefined });
+  try {
+    assert.deepEqual(headings(1, 1, 0), [], "the only pinned note is hidden, so no Pinned section");
+  } finally {
+    toasts.undoLatest();
+  }
+});
