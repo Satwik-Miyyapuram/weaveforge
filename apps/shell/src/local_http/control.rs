@@ -550,14 +550,17 @@ impl LocalApiControl {
         if let Err(error) =
             write_mcp_connection(&self.deps.paths, &connection, &(self.deps.tools)())
         {
-            // A token no client file names is one nobody can use or see to revoke.
-            if issued {
-                let _ = self.write_tokens(&tokens);
-            }
-            return Err(format!(
+            let mut message = format!(
                 "Could not write {}: {error}",
                 self.deps.paths.file.display()
-            ));
+            );
+            // A token no client file names is one nobody can use; if it stays, say where to revoke it.
+            if issued && let Err(kept) = self.write_tokens(&tokens) {
+                message.push_str(&format!(
+                    " The new token could not be removed ({kept}); revoke it in Access tokens."
+                ));
+            }
+            return Err(message);
         }
         self.remember(&self.read_tokens());
         self.save_enabled(true)?;
@@ -791,18 +794,34 @@ mod tests {
         }
     }
 
+    /// Secrets in memory; once `.1` is `Some(0)`, writes and clears fail.
     #[derive(Default)]
-    struct FakeSecrets(Mutex<HashMap<String, String>>);
+    struct FakeSecrets(Mutex<HashMap<String, String>>, Mutex<Option<usize>>);
+
+    impl FakeSecrets {
+        fn spend_write(&self) -> Result<(), String> {
+            match &mut *lock(&self.1) {
+                Some(0) => Err("keychain write failed".to_owned()),
+                Some(left) => {
+                    *left -= 1;
+                    Ok(())
+                }
+                None => Ok(()),
+            }
+        }
+    }
 
     impl SecretAccess for FakeSecrets {
         fn read(&self, name: &str) -> Result<Option<String>, String> {
             Ok(lock(&self.0).get(name).cloned())
         }
         fn write(&self, name: &str, value: &str) -> Result<(), String> {
+            self.spend_write()?;
             drop(lock(&self.0).insert(name.to_owned(), value.to_owned()));
             Ok(())
         }
         fn clear(&self, name: &str) -> Result<(), String> {
+            self.spend_write()?;
             drop(lock(&self.0).remove(name));
             Ok(())
         }
@@ -993,6 +1012,26 @@ mod tests {
                 connect,
                 "At most 5 tokens. Revoke one in Access tokens first."
             );
+        });
+    }
+
+    #[test]
+    fn connect_says_so_when_the_unused_token_cannot_be_taken_back() {
+        let rig = rig("rollback", 0, true);
+        run(async {
+            fs::create_dir_all(&rig.file).expect("a folder where the file goes");
+            *lock(&rig.secrets.1) = Some(1);
+            let message = refused(&rig.control, "mcp-connect", &[]).await;
+            assert!(message.starts_with("Could not write "), "{message}");
+            assert!(
+                message.ends_with(
+                    " The new token could not be removed (keychain write failed); revoke it in Access tokens."
+                ),
+                "{message}"
+            );
+            *lock(&rig.secrets.1) = None;
+            let snap = ok(&rig.control, "local-api-state", &[]).await;
+            assert_eq!(snap["tokens"][0]["name"], json!(MCP_CLIENT_TOKEN_NAME));
         });
     }
 
