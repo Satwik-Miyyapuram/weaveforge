@@ -22,7 +22,7 @@ use wf_core::metric_csv::{CsvMetric, decode, encode, merge_chunks};
 use wf_core::sync::entity_file::parse_entity_file;
 use wf_core::sync::folder_layout::metrics_chunk_path;
 
-use crate::checked_write::{WriteOutcome, write_temp};
+use crate::checked_write::{WriteOutcome, sync_parent, write_temp};
 use crate::vault::{EntryKind, Vault, VaultError, io_err, temp_beside};
 
 /// The run name used when a point names none.
@@ -382,10 +382,14 @@ fn place(temp: &Path, target: &Path) -> io::Result<ChunkWrite> {
         Err(_) if fs::symlink_metadata(target).is_ok() => ChunkWrite::AlreadyPresent,
         Err(_) => {
             fs::rename(temp, target)?;
+            sync_parent(target);
             return Ok(ChunkWrite::Written);
         }
     };
     let _ = fs::remove_file(temp);
+    if write == ChunkWrite::Written {
+        sync_parent(target);
+    }
     Ok(write)
 }
 

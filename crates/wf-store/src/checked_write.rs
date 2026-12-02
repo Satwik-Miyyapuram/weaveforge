@@ -145,6 +145,7 @@ impl Vault {
             match fs::hard_link(&temp, &target) {
                 Ok(()) => {
                     let _ = fs::remove_file(&temp);
+                    sync_parent(&target);
                     return written(&target, rel, text);
                 }
                 Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
@@ -194,6 +195,7 @@ impl Vault {
             }
             return Err(io_err("rename", rel, source));
         }
+        sync_parent(&target);
         if let Some(prev) = prev {
             let displaced = match expected {
                 Some(expected) => expected.to_owned(),
@@ -279,7 +281,11 @@ impl Vault {
                 (moved, name_taken)
             };
             match moved {
-                Ok(()) => return Ok(dest_rel),
+                Ok(()) => {
+                    sync_parent(&target);
+                    sync_parent(&dest);
+                    return Ok(dest_rel);
+                }
                 Err(_) if name_taken => {}
                 Err(source) => return Err(io_err("delete", rel, source)),
             }
@@ -311,6 +317,8 @@ impl Vault {
             fs::create_dir_all(parent).map_err(|source| io_err("create folder", to, source))?;
         }
         move_without_replace(&src, &dest).map_err(|source| io_err("rename", from, source))?;
+        sync_parent(&src);
+        sync_parent(&dest);
         Ok(aside_rel)
     }
 
@@ -884,6 +892,19 @@ fn is_no_hard_link(err: &io::Error) -> bool {
         Some(50) | Some(1) => true,
         _ => false,
     }
+}
+
+/// Flushes the folder entry a rename or link just changed, so a power cut on ext4 or f2fs
+/// cannot lose the new name after the save was reported done. Best effort: the bytes are
+/// already synced, and some volumes (Android shared storage) refuse to open a folder. Windows
+/// has no folder fsync; NTFS journals the entry itself.
+pub(crate) fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Renames `src` to `dest` without replacing a file at `dest`, for filesystems without hard
