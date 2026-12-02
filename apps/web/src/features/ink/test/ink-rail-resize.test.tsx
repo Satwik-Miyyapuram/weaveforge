@@ -12,6 +12,7 @@ import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { InkRail, type InkRailProps } from "../ui/ink-rail";
+import { InkPageStatic } from "../ui/ink-page-static";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,6 +72,44 @@ test("the live layer follows the scroller's width when the pane widens", () => {
     scroller.scrollWidth = 2560;
     act(() => resized.forEach((callback) => callback()));
     assert.equal(layerStyle.width, "2560px", "the layer re-measures on resize");
+    act(() => tree.unmount());
+  } finally {
+    Object.assign(g, { ResizeObserver: saved[0], MutationObserver: saved[1] });
+  }
+});
+
+test("only the slot under the live page is covered", () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = [g.ResizeObserver, g.MutationObserver] as const;
+  class Idle {
+    observe() {}
+    disconnect() {}
+  }
+  Object.assign(g, { ResizeObserver: Idle, MutationObserver: Idle });
+  const props: InkRailProps = {
+    children: null,
+    scrollRef: { current: null },
+    pageIndex: 1,
+    pageCount: 3,
+    pageSize: { width: 2100, height: 2970 },
+    scale: 96 / 254,
+    paper: "plain",
+    pages: null,
+    ghosts: new Map(),
+  };
+  try {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(createElement(InkRail, props), {
+        createNodeMock: () => ({ closest: () => null, querySelector: () => null, addEventListener() {}, removeEventListener() {} }),
+      });
+    });
+    // A memo component's rendered node carries the inner function as its type.
+    const inner = (InkPageStatic as unknown as { type: unknown }).type;
+    const covered = () => tree.root.findAll((node) => node.type === inner).map((slot) => slot.props.covered === true);
+    assert.deepEqual(covered(), [false, true, false]);
+    act(() => tree.update(createElement(InkRail, { ...props, pageIndex: 2 })));
+    assert.deepEqual(covered(), [false, false, true]);
     act(() => tree.unmount());
   } finally {
     Object.assign(g, { ResizeObserver: saved[0], MutationObserver: saved[1] });

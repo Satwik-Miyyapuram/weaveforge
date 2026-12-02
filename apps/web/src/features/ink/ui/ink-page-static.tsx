@@ -43,6 +43,8 @@ export interface InkPageStaticProps {
   palette?: InkPalette;
   /** Callback on background load error. */
   onLoadError?: () => void;
+  /** The live page sits over this one (`InkPageCanvasProps.covered`). */
+  covered?: boolean;
 }
 
 export const InkPageStatic = memo(function InkPageStatic({
@@ -60,6 +62,7 @@ export const InkPageStatic = memo(function InkPageStatic({
   strokes,
   palette,
   onLoadError,
+  covered,
 }: InkPageStaticProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [near, setNear] = useState(false);
@@ -129,6 +132,7 @@ export const InkPageStatic = memo(function InkPageStatic({
             pageSize={pageSize}
             scale={scale}
             palette={palette}
+            covered={covered}
           />
         ) : null}
         <span className="ink-ghost-label">{index + 1}</span>

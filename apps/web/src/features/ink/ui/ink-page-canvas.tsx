@@ -21,6 +21,12 @@ export interface InkPageCanvasProps {
   palette?: InkPalette;
   /** Positions in `strokes` left out. */
   hidden?: ReadonlySet<number>;
+  /**
+   * The live page sits over this one and draws the same ink: drawn but not
+   * shown, so the GPU keeps no layer for a copy nobody sees, and the page shows
+   * at once when the live page moves off it.
+   */
+  covered?: boolean;
 }
 
 // An outline is kept with its shape key, so a changed tuning rebuilds it.
@@ -57,6 +63,8 @@ const FILL: React.CSSProperties = {
   pointerEvents: "none",
   zIndex: 1,
 };
+
+const COVERED: React.CSSProperties = { ...FILL, visibility: "hidden" };
 
 export type InkCanvasMode = "bitmaprenderer" | "2d";
 
@@ -168,6 +176,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
   scale,
   palette = INK_RENDER_COLOURS,
   hidden,
+  covered,
 }: InkPageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modeRef = useRef<InkCanvasMode | null>(null);
@@ -210,7 +219,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
     <canvas
       ref={canvasRef}
       className="ink-strokes-static"
-      style={FILL}
+      style={covered ? COVERED : FILL}
     />
   );
 });

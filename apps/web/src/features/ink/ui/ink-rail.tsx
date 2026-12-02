@@ -192,6 +192,7 @@ export function InkRail(props: InkRailProps) {
             resolveWikilink={resolveWikilink}
             strokes={strokesMap?.get(index)}
             palette={palette}
+            covered={index === pageIndex}
           />
         ))}
         {/* The live layer: rendered once, moved per flip, never remounted. Its
