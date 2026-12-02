@@ -54,6 +54,9 @@ The tabs appear in this order.
   stopped working. See the calendar section below.
 - **Data**: **Your data** to export, the **Application log**, **Space on this
   computer**, and **Delete account** at the bottom if you have an account.
+  It asks for a one-time code from your email, then removes your files on the
+  server, your access tokens, share links, shared documents and grants, your
+  profile and your sign-in. Your workspace folder stays on your computer.
 - **Updates**: the version you are running and any update for the desktop app.
 
 ## Themes

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { leaveDeletedAccount } from "../ui/delete-account-panel";
+import { DELETE_ACCOUNT_SCOPE, leaveDeletedAccount } from "../ui/delete-account-panel";
 
 test("a sign-out that throws after a delete still leaves the page (P2-238)", async () => {
   const went: string[] = [];
@@ -20,4 +20,11 @@ test("a sign-out that works leaves the page once", async () => {
   await leaveDeletedAccount(async () => { signedOut += 1; }, (to) => went.push(to));
   assert.equal(signedOut, 1);
   assert.deepEqual(went, ["/"]);
+});
+
+test("the delete copy says the workspace folder is kept, not that papers are deleted", () => {
+  // Files-first: papers, notes and experiments live in the workspace folder,
+  // which deleting the account does not touch.
+  assert.match(DELETE_ACCOUNT_SCOPE, /workspace folder/);
+  assert.doesNotMatch(DELETE_ACCOUNT_SCOPE, /all associated data|all your projects/);
 });
