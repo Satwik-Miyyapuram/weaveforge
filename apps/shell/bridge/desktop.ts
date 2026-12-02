@@ -93,6 +93,7 @@ export interface DesktopCommands {
   vaultRename(from: string, to: string): Promise<Result<null>>;
   watcherRescan(scope: string): Promise<Result<{ batches: number }>>;
   fileDelete(path: string): Promise<Result<{ trashedTo: string }>>;
+  sdkInboxDrain(rows: unknown[]): Promise<Result<{ acked: unknown; skipped: string[] }>>;
   localFileRead(bucket: string, path: string): Promise<Result<string | null>>; // base64
   localFileWrite(
     bucket: string,
@@ -322,6 +323,7 @@ export type DesktopShim = Pick<
   | "statVaultFile"
   | "removeVaultFile"
   | "trashVaultFile"
+  | "drainSdkInbox"
   | "renameVaultFile"
   | "readLocalFile"
   | "writeLocalFile"
@@ -612,6 +614,10 @@ export function desktopShim(
     },
     trashVaultFile: async (path) => {
       unwrap(await cmds.fileDelete(path));
+    },
+    drainSdkInbox: async (rows) => {
+      const reply = unwrap(await cmds.sdkInboxDrain(rows));
+      return { acked: reply.acked as number[], skipped: reply.skipped };
     },
     renameVaultFile: async (from, to) => {
       unwrap(await cmds.vaultRename(from, to));

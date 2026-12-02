@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { FONT_VARIABLES } from "./fonts";
 import "./globals.css";
 import { AuthProvider } from "@/features/auth/ui/auth-provider";
+import { SdkInboxDrain } from "@/features/experiments/ui/sdk-inbox-drain";
 import { AppShell } from "./app-shell";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/theme";
 import { ThemeColorMeta } from "./theme-color-meta";
@@ -90,6 +91,7 @@ export default function RootLayout({
         <DesktopWindowIcon />
         <PlanWidgetTheme />
         <AuthProvider>
+          <SdkInboxDrain />
           <AppShell>{children}</AppShell>
         </AuthProvider>
       </body>
