@@ -4,8 +4,11 @@
  * A point where the path turns by more than CORNER_DEGREES (measured between the
  * nearest points at least CORNER_SPAN units away on either side, so a fast pen's dense
  * samples do not turn hand shake into corners) is a corner and stays exactly where it was
- * drawn, as do both ends. Every other point is averaged with its neighbours
- * (weights 1, 2, 1), SMOOTHING_PASSES times. This lets the freehand outline run
+ * drawn, as do both ends. Every other point becomes the mean of the points within
+ * SMOOTHING_SPAN units of it along the path, weighted down linearly with distance
+ * and stopping at a corner. Measured along the path rather than by sample count,
+ * so a slow pen's dense samples are smoothed over the same length as a fast pen's
+ * sparse ones, and their jitter does not survive as a wobble. This lets the freehand outline run
  * with a low streamline, which reaches into corners, while a shaky circle still
  * draws round. `pinned` marks more points that stay put: the corners a sparse
  * stroke had before it was filled in (hermite-densify.ts), which a span of
@@ -13,8 +16,9 @@
  */
 
 export const CORNER_DEGREES = 50;
-const CORNER_SPAN = 4;
-const SMOOTHING_PASSES = 4;
+const CORNER_SPAN = 10;
+/** 1.5 mm: a handwritten loop 2.4 mm across keeps its size within a tenth of a millimetre. */
+const SMOOTHING_SPAN = 15;
 
 export function smoothKeepingCorners(points: number[][], pinned?: readonly boolean[]): number[][] {
   const n = points.length;
@@ -23,19 +27,29 @@ export function smoothKeepingCorners(points: number[][], pinned?: readonly boole
   pinned?.forEach((pin, i) => {
     if (pin) fixed[i] = true;
   });
-  let current = points;
-  for (let pass = 0; pass < SMOOTHING_PASSES; pass++) {
-    const next = current.slice();
-    for (let i = 1; i < n - 1; i++) {
-      if (fixed[i]) continue;
-      const a = current[i - 1]!;
-      const b = current[i]!;
-      const c = current[i + 1]!;
-      next[i] = [(a[0]! + 2 * b[0]! + c[0]!) / 4, (a[1]! + 2 * b[1]! + c[1]!) / 4];
-    }
-    current = next;
+  const along = [0];
+  for (let i = 1; i < n; i++) {
+    along.push(along[i - 1]! + Math.hypot(points[i]![0]! - points[i - 1]![0]!, points[i]![1]! - points[i - 1]![1]!));
   }
-  return current;
+  const out = points.slice();
+  for (let i = 1; i < n - 1; i++) {
+    if (fixed[i]) continue;
+    let sx = points[i]![0]!;
+    let sy = points[i]![1]!;
+    let sw = 1;
+    for (const step of [-1, 1]) {
+      for (let j = i + step; j >= 0 && j < n; j += step) {
+        const w = 1 - Math.abs(along[j]! - along[i]!) / SMOOTHING_SPAN;
+        if (w <= 0) break;
+        sx += w * points[j]![0]!;
+        sy += w * points[j]![1]!;
+        sw += w;
+        if (fixed[j]) break;
+      }
+    }
+    out[i] = [sx / sw, sy / sw];
+  }
+  return out;
 }
 
 /** The turn, in degrees, from p→q to q→r; 0 when either is empty. */

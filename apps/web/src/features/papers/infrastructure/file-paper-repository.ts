@@ -11,6 +11,7 @@ import { typedCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { conflictBasePath } from "@/backend/providers/files/conflict-path";
 
 /** A paper file's `relations` (outgoing, `to` a `[[link]]` or id) and custom `fields`. */
 export interface PaperExtras {
@@ -350,12 +351,12 @@ export class FilePaperRepository implements IPaperRepository {
     throw new ConflictError(`Paper ${id} kept changing on disk; not saved.`);
   }
 
-  /** `<papers>/<title slug>.paper.md`, or the first free `-n` name. */
+  /** `<papers>/<Title>.paper.md`, or the first free ` n` name, as notes are named. */
   private async newPath(title: string): Promise<string> {
     const core = typedCore();
-    const base = `${core.entityDir("paper", rootOf(this.projectRoot))}/${core.slugFor(title, "untitled")}`;
+    const base = `${core.entityDir("paper", rootOf(this.projectRoot))}/${core.itemFileName(title)}`;
     for (let n = 1; n <= NAME_ATTEMPTS; n += 1) {
-      const path = n === 1 ? `${base}${PAPER_SUFFIX}` : `${base}-${n}${PAPER_SUFFIX}`;
+      const path = n === 1 ? `${base}${PAPER_SUFFIX}` : `${base} ${n}${PAPER_SUFFIX}`;
       if (!(await this.fs.stat(path))) return path;
     }
     throw new ConflictError(`${base}${PAPER_SUFFIX}: no free name; not saved.`);
@@ -390,7 +391,7 @@ export class FilePaperRepository implements IPaperRepository {
   }
 
   /**
-   * Every `.paper.md` under `<project>/papers/`, in walk order: read, or why not.
+   * Every `.paper.md` under `<project>/papers/` but conflict copies, in walk order: read, or why not.
    * A file that cannot be read is a failure too, so it never empties the list.
    */
   private async scan(): Promise<{ reads: PaperFileRead[]; failures: PaperFileFailure[] }> {
@@ -401,7 +402,7 @@ export class FilePaperRepository implements IPaperRepository {
     const failures: PaperFileFailure[] = [];
     if (!(await this.fs.stat(dir))) return { reads, failures };
     const paths: string[] = [];
-    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX)) paths.push(entry.path);
+    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX) && conflictBasePath(entry.path) === null) paths.push(entry.path);
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
     const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
@@ -418,6 +419,14 @@ export class FilePaperRepository implements IPaperRepository {
         failures.push({ path, error: error instanceof Error ? error.message : String(error) });
       }
     });
+    // Two files with one `weaveforge-id` (a copied file, a sync conflict) would read as one paper
+    // that can never be merged: the first by path keeps the id, each other is known by its path.
+    const claimed = new Set<string>();
+    for (const read of [...reads].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+      if (!isStamped(read)) continue;
+      if (claimed.has(read.paper.id)) read.paper = { ...read.paper, id: read.path };
+      else claimed.add(read.paper.id);
+    }
     // Only the files this walk saw: a deleted or unreadable file drops out.
     this.parsed = parsed;
     return { reads, failures };

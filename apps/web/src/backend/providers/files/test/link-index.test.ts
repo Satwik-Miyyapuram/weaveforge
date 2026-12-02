@@ -235,3 +235,15 @@ test("an .ink.md sharing a .note.md's id links as the .note.md", async () => {
   await fs.writeFile(`${notes}/aaa.ink.md`, "---\nweaveforge-id: n3\nweaveforge-type: ink_page\n---\n");
   assert.equal(await index.linkFor({ vaultPageId: "n3" }), "[[Ünïque.note]]");
 });
+
+test("a note with no weaveforge-id is a link target whose id is its path", async () => {
+  const { fs, notes, index } = await setup();
+  await fs.writeFile(`${notes}/plain.note.md`, "---\nweaveforge-type: vault_page\n---\nBody\n");
+  assert.deepEqual(await index.resolve("[[plain.note]]"), { vaultPageId: `${notes}/plain.note.md` });
+});
+
+test("a note with a legacy weaveforge-id still resolves to that id, not its path", async () => {
+  const { fs, notes, index } = await setup();
+  await fs.writeFile(`${notes}/legacy.note.md`, note("n-legacy"));
+  assert.deepEqual(await index.resolve("[[legacy.note]]"), { vaultPageId: "n-legacy" });
+});

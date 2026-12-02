@@ -24,7 +24,7 @@ use crate::gotrue::{
 use crate::postgrest::UserDb;
 use crate::routes::AppState;
 use crate::safe_error::format_error_for_response;
-use crate::sdk::{error_response, json_response};
+use crate::sdk::{bad_json, error_response, json_response};
 
 /// `POST /api/account/delete-user/otp`: emails the caller a confirmation code.
 pub async fn delete_user_otp(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -51,7 +51,7 @@ pub async fn delete_user(
     let fields = match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Object(fields)) => fields,
         Ok(_) => Map::new(),
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     if fields.get("confirmation").and_then(Value::as_str) != Some("DELETE_USER") {
         return error_response(400, "Type DELETE_USER to confirm account deletion.");

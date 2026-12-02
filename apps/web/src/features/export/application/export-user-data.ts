@@ -101,8 +101,8 @@ export async function buildExportFiles(
 
 /**
  * Markdown folder export: the same file map a folder mirror would write, zipped.
- * Opens directly in Obsidian or VS Code — every file carries its `weaveforge-id`
- * in frontmatter, so a re-import matches entities back up regardless of renames.
+ * Opens directly in Obsidian or VS Code. No file carries an id (0.9.9); each is
+ * known by its path.
  */
 export async function buildWorkspaceFolderFiles(
   snapshot: WorkspaceSnapshot,

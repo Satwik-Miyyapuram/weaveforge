@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { setContainerForTests } from "@/bootstrap";
+import { ProjectContext } from "@/features/projects";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { ScreeningPanel } from "../ui/screening-panel";
 
@@ -29,7 +30,7 @@ test("the reason box and decision group carry the paper's title (P2-177)", async
   const papers = [{ id: "p1", title: "Attention" }] as never;
   let r!: ReactTestRenderer;
   await act(async () => {
-    r = create(createElement(ScreeningPanel, { node, papers }));
+    r = create(createElement(ProjectContext.Provider, { value: { current: null } as never }, createElement(ScreeningPanel, { node, papers })));
   });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
   const reason = r.root.findAll((n) => n.type === "input" && n.props.className === "screening-reason");

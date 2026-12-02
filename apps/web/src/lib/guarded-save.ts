@@ -5,7 +5,7 @@
  */
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { ConflictError } from "@weaveforge/core";
-import { conflictCopyPath } from "@/backend/providers/files/conflict-path";
+import { conflictCopyPath, dayStamp } from "@/backend/providers/files/conflict-path";
 
 /** How many "(conflict N)" names a copy tries. */
 const COPY_NAME_ATTEMPTS = 1000;
@@ -21,7 +21,10 @@ export function conflictCopyText(text: string): string {
 export class ConflictCopies {
   private readonly copies = new Map<string, { base: string; path: string; text: string }>();
 
-  constructor(private readonly fs: IWorkspaceFs) {}
+  constructor(
+    private readonly fs: IWorkspaceFs,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   /** After a save of `id` went through, its next conflict starts a new copy. */
   forget(id: string): void {
@@ -31,7 +34,7 @@ export class ConflictCopies {
   /**
    * Keeps `text` (as a copy without the id) in row `id`'s conflict copy and returns its path: the one written
    * last, when it still holds what was written (unchanged text is not written again) and came from the same
-   * `base`, else the first free "(conflict N)" name beside `path`. A copy edited or removed since, or from
+   * `base`, else the first free "(conflict <day>[ N])" name beside `path`. A copy edited or removed since, or from
    * another base, is left alone.
    */
   async keep(id: string, base: string, path: string, text: string): Promise<string> {
@@ -45,8 +48,9 @@ export class ConflictCopies {
         return last.path;
       }
     }
+    const day = dayStamp(this.now());
     for (let n = 1; n <= COPY_NAME_ATTEMPTS; n += 1) {
-      const target = conflictCopyPath(path, n);
+      const target = conflictCopyPath(path, day, n);
       if (await this.fs.writeTextIf(target, copy, null)) {
         this.copies.set(id, { base, path: target, text: copy });
         return target;

@@ -11,12 +11,13 @@ use proptest::prelude::*;
 use wf_core::search::js_text::utf16_len;
 use wf_core::sync::folder_layout::{
     ASSET_DIR, AssetScope, ENTITY_DIRS, FolderNode, KIND_SUFFIX, PAPER_HTML_DIR, PAPER_PDF_DIR,
-    WORKSPACE_META_DIR, WorkspaceEntityType, WorkspaceProject, asset_path, entity_dir,
-    entity_dir_name, flat_path, id_suffix, kind_suffix, log_path, paper_html_path, paper_pdf_path,
-    parse_kind_suffix, project_dir, project_meta_dir, slug_for, strip_kind_suffix, tree_paths,
+    WORKSPACE_META_DIR, WorkspaceEntityType, WorkspaceProject, asset_path, distinct_paths,
+    entity_dir, entity_dir_name, flat_path, id_suffix, kind_suffix, log_path, paper_html_path,
+    paper_pdf_path, parse_kind_suffix, project_dir, project_meta_dir, slug_for, strip_kind_suffix,
+    tree_paths,
 };
 
-const THESIS_ROOT: &str = "msc-thesis--8d7317";
+const THESIS_ROOT: &str = "msc-thesis";
 
 fn node(id: &str, title: &str, parent: Option<&str>) -> FolderNode {
     FolderNode {
@@ -131,9 +132,9 @@ fn kind_cases() {
 #[test]
 fn project_cases() {
     let cases = [
-        ("abcdef123", "My Project", "my-project--abcdef"),
-        ("", "", "project--x"),
-        ("p-1", "con", "con-file--p1"),
+        ("abcdef123", "My Project", "my-project"),
+        ("", "", "project"),
+        ("p-1", "con", "con-file"),
     ];
     for (id, name, want) in cases {
         let project = WorkspaceProject {
@@ -162,8 +163,8 @@ fn dir_cases() {
             "note",
             "notes",
             "proj--abc/notes",
-            "notes/a-title--id1234.note.md",
-            "root/notes/untitled--id.note.md",
+            "notes/a-title.note.md",
+            "root/notes/untitled.note.md",
         ),
         (
             InkPage,
@@ -171,8 +172,8 @@ fn dir_cases() {
             "ink",
             "notes",
             "proj--abc/notes",
-            "notes/a-title--id1234.ink.md",
-            "root/notes/untitled--id.ink.md",
+            "notes/a-title.ink.md",
+            "root/notes/untitled.ink.md",
         ),
         (
             Paper,
@@ -180,8 +181,8 @@ fn dir_cases() {
             "paper",
             "papers",
             "proj--abc/papers",
-            "papers/a-title--id1234.paper.md",
-            "root/papers/untitled--id.paper.md",
+            "papers/a-title.paper.md",
+            "root/papers/untitled.paper.md",
         ),
         (
             ReadingList,
@@ -189,8 +190,8 @@ fn dir_cases() {
             "list",
             "reading-lists",
             "proj--abc/reading-lists",
-            "reading-lists/a-title--id1234.list.md",
-            "root/reading-lists/untitled--id.list.md",
+            "reading-lists/a-title.list.md",
+            "root/reading-lists/untitled.list.md",
         ),
         (
             ReportSection,
@@ -198,8 +199,8 @@ fn dir_cases() {
             "report",
             "report",
             "proj--abc/report",
-            "report/a-title--id1234.report.md",
-            "root/report/untitled--id.report.md",
+            "report/a-title.report.md",
+            "root/report/untitled.report.md",
         ),
         (
             Experiment,
@@ -207,8 +208,8 @@ fn dir_cases() {
             "experiment",
             "experiments",
             "proj--abc/experiments",
-            "experiments/a-title--id1234.experiment.md",
-            "root/experiments/untitled--id.experiment.md",
+            "experiments/a-title.experiment.md",
+            "root/experiments/untitled.experiment.md",
         ),
         (
             Milestone,
@@ -216,8 +217,8 @@ fn dir_cases() {
             "milestone",
             "plan",
             "proj--abc/plan",
-            "plan/a-title--id1234.milestone.md",
-            "root/plan/untitled--id.milestone.md",
+            "plan/a-title.milestone.md",
+            "root/plan/untitled.milestone.md",
         ),
         (
             LogEntry,
@@ -225,8 +226,8 @@ fn dir_cases() {
             "log",
             "logbook",
             "proj--abc/logbook",
-            "logbook/a-title--id1234.log.md",
-            "root/logbook/untitled--id.log.md",
+            "logbook/a-title.log.md",
+            "root/logbook/untitled.log.md",
         ),
     ];
     for (kind, name, suffix, root_dir, project_dir, flat, untitled) in cases {
@@ -255,21 +256,16 @@ fn dir_cases() {
 #[test]
 fn log_cases() {
     let cases = [
-        (
-            "abc",
-            "2026-03-14",
-            "",
-            "logbook/2026/03/2026-03-14--abc.log.md",
-        ),
-        ("abc", "2026", "", "logbook/2026/00/2026--abc.log.md"),
-        ("abc", "", "", "logbook//00/--abc.log.md"),
+        ("abc", "2026-03-14", "", "logbook/2026/03/2026-03-14.log.md"),
+        ("abc", "2026", "", "logbook/2026/00/2026.log.md"),
+        ("abc", "", "", "logbook//00/.log.md"),
         (
             "abc",
             "2026-03-14",
             "proj",
-            "proj/logbook/2026/03/2026-03-14--abc.log.md",
+            "proj/logbook/2026/03/2026-03-14.log.md",
         ),
-        ("x", "a-b-c", "", "logbook/a/b/a-b-c--x.log.md"),
+        ("x", "a-b-c", "", "logbook/a/b/a-b-c.log.md"),
     ];
     for (id, date, root, want) in cases {
         assert_eq!(
@@ -325,13 +321,13 @@ fn tree_cases() {
             ],
             &[
                 ("a", "notes/same.note.md"),
-                ("b", "notes/same--b.note.md"),
-                ("c", "notes/same--c.note.md"),
+                ("b", "notes/same-2.note.md"),
+                ("c", "notes/same-3.note.md"),
             ],
             &[
                 ("a", "proj/notes/same.ink.md"),
-                ("b", "proj/notes/same--b.ink.md"),
-                ("c", "proj/notes/same--c.ink.md"),
+                ("b", "proj/notes/same-2.ink.md"),
+                ("c", "proj/notes/same-3.ink.md"),
             ],
         ),
         (
@@ -377,13 +373,13 @@ fn tree_cases() {
             ],
             &[
                 ("x1", "notes/dup.note.md"),
-                ("x2", "notes/dup--x2/dup--x2.note.md"),
-                ("c", "notes/dup--x2/child.note.md"),
+                ("x2", "notes/dup-2/dup-2.note.md"),
+                ("c", "notes/dup-2/child.note.md"),
             ],
             &[
                 ("x1", "proj/notes/dup.ink.md"),
-                ("x2", "proj/notes/dup--x2/dup--x2.ink.md"),
-                ("c", "proj/notes/dup--x2/child.ink.md"),
+                ("x2", "proj/notes/dup-2/dup-2.ink.md"),
+                ("c", "proj/notes/dup-2/child.ink.md"),
             ],
         ),
         (
@@ -497,18 +493,18 @@ fn every_entity_type_names_its_dir_and_its_suffix_at_the_root_and_in_a_project()
 }
 
 #[test]
-fn a_project_folder_is_a_slug_plus_a_short_id_so_names_may_repeat() {
+fn a_project_folder_is_its_name_with_no_id() {
     assert_eq!(project_dir(&thesis()), THESIS_ROOT);
     let same_name = WorkspaceProject {
         id: "aaaaaaaa-1111-2222-3333-444444444444".to_owned(),
         name: "MSc Thesis".to_owned(),
     };
-    assert_ne!(project_dir(&same_name), THESIS_ROOT);
+    assert_eq!(project_dir(&same_name), THESIS_ROOT);
     let unnamed = WorkspaceProject {
         id: "b2c3d4e5-0000-0000-0000-000000000000".to_owned(),
         name: "???".to_owned(),
     };
-    assert_eq!(project_dir(&unnamed), "project--b2c3d4");
+    assert_eq!(project_dir(&unnamed), "project");
 }
 
 #[test]
@@ -521,19 +517,19 @@ fn every_path_an_entity_can_have_is_inside_its_project() {
             "Attention Is All You Need",
             &dir
         ),
-        format!("{THESIS_ROOT}/papers/attention-is-all-you-need--p1.paper.md"),
+        format!("{THESIS_ROOT}/papers/attention-is-all-you-need.paper.md"),
     );
     assert_eq!(
         flat_path(WorkspaceEntityType::Experiment, "e1", "ROME sweep", &dir),
-        format!("{THESIS_ROOT}/experiments/rome-sweep--e1.experiment.md"),
+        format!("{THESIS_ROOT}/experiments/rome-sweep.experiment.md"),
     );
     assert_eq!(
         flat_path(WorkspaceEntityType::Milestone, "m1", "Submit", &dir),
-        format!("{THESIS_ROOT}/plan/submit--m1.milestone.md"),
+        format!("{THESIS_ROOT}/plan/submit.milestone.md"),
     );
     assert_eq!(
         log_path("l1", "2026-03-14", &dir),
-        format!("{THESIS_ROOT}/logbook/2026/03/2026-03-14--l1.log.md"),
+        format!("{THESIS_ROOT}/logbook/2026/03/2026-03-14.log.md"),
     );
     assert_eq!(
         paper_pdf_path("p1", &dir),
@@ -576,11 +572,11 @@ fn a_projects_bookkeeping_sits_beside_its_files() {
 fn with_no_project_the_old_paths_are_what_they_always_were() {
     assert_eq!(
         flat_path(WorkspaceEntityType::Paper, "p1", "Attention", ""),
-        "papers/attention--p1.paper.md"
+        "papers/attention.paper.md"
     );
     assert_eq!(
         log_path("l1", "2026-03-14", ""),
-        "logbook/2026/03/2026-03-14--l1.log.md"
+        "logbook/2026/03/2026-03-14.log.md"
     );
     assert_eq!(paper_pdf_path("p1", ""), "papers/pdf/p1.pdf");
     let paths = tree_paths(
@@ -628,6 +624,56 @@ fn child_titled_like_folder_note_parent_gets_its_own_path() {
     };
     let (p, c) = (path_of("p"), path_of("c"));
     assert_ne!(p, c, "parent and child map to the same file: {p}");
+    assert_eq!(p, "notes/ideas/ideas.note.md");
+    assert_eq!(c, "notes/ideas/ideas-2.note.md");
+}
+
+#[test]
+fn a_renumbered_parent_does_not_land_on_its_childs_file() {
+    // "B" under "B" becomes `b-2`; the sibling "B" already holds `b-2`, so the
+    // clash child moves on to `b-3`, and its own child "B" keeps plain `b`.
+    let nodes = vec![
+        node("r", "B", None),
+        node("c1", "B", Some("r")),
+        node("c2", "B", Some("r")),
+        node("g", "B", Some("c1")),
+    ];
+    let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+    let got: Vec<(&str, &str)> = paths
+        .iter()
+        .map(|(i, p)| (i.as_str(), p.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("r", "notes/b/b.note.md"),
+            ("c1", "notes/b/b-3/b-3.note.md"),
+            ("c2", "notes/b/b-2.note.md"),
+            ("g", "notes/b/b-3/b.note.md"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_titles_are_numbered_never_given_an_id() {
+    // A title that already reads like a number keeps every path distinct.
+    let nodes = vec![
+        node("x1", "Same 2", None),
+        node("x2", "Same", None),
+        node("x3", "Same", None),
+        node("x4", "Same", None),
+    ];
+    let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+    let got: Vec<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
+    assert_eq!(
+        got,
+        vec![
+            "notes/same-2.note.md",
+            "notes/same.note.md",
+            "notes/same-3.note.md",
+            "notes/same-4.note.md",
+        ]
+    );
 }
 
 proptest! {
@@ -664,4 +710,70 @@ proptest! {
         let unique: HashSet<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
         prop_assert_eq!(unique.len(), nodes.len(), "{:?}", paths);
     }
+
+    #[test]
+    fn tree_paths_stay_unique_and_id_free_when_titles_repeat(
+        picks in proptest::collection::vec((0usize..3, any::<Option<usize>>()), 0..24),
+    ) {
+        // Three titles for up to 24 nodes: most collide, with siblings or with their parent.
+        let titles = ["A", "A 2", "B"];
+        let nodes: Vec<FolderNode> = picks
+            .iter()
+            .enumerate()
+            .map(|(i, (t, pick))| FolderNode {
+                id: format!("id{i}"),
+                title: titles[*t].to_owned(),
+                parent_id: (*pick).filter(|_| i > 0).map(|p| format!("id{}", p % i)),
+            })
+            .collect();
+        let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, "");
+        let unique: HashSet<&str> = paths.iter().map(|(_, p)| p.as_str()).collect();
+        prop_assert_eq!(unique.len(), nodes.len(), "{:?}", paths);
+        for (_, path) in &paths {
+            prop_assert!(!path.contains("--") && !path.contains("id"), "{}", path);
+        }
+    }
+}
+
+#[test]
+fn distinct_paths_number_clashes_in_id_order_and_a_path_id_claims_first() {
+    let clash = "logbook/2026/03/2026-03-14.log.md".to_owned();
+    let paths = distinct_paths([
+        ("zz", clash.clone()),
+        ("aa", clash.clone()),
+        (clash.as_str(), clash.clone()),
+        ("solo", "papers/other.paper.md".to_owned()),
+    ]);
+    assert_eq!(paths[clash.as_str()], clash);
+    assert_eq!(paths["aa"], "logbook/2026/03/2026-03-14 2.log.md");
+    assert_eq!(paths["zz"], "logbook/2026/03/2026-03-14 3.log.md");
+    assert_eq!(paths["solo"], "papers/other.paper.md");
+}
+
+#[test]
+fn distinct_paths_skip_a_numbered_name_already_taken() {
+    let paths = distinct_paths([
+        ("a", "notes/x.note.md".to_owned()),
+        ("b", "notes/x 2.note.md".to_owned()),
+        ("c", "notes/x.note.md".to_owned()),
+    ]);
+    assert_eq!(paths["a"], "notes/x.note.md");
+    assert_eq!(paths["b"], "notes/x 2.note.md");
+    assert_eq!(paths["c"], "notes/x 3.note.md");
+}
+
+#[test]
+fn distinct_paths_treat_names_differing_only_in_case_as_one_file() {
+    let paths = distinct_paths([
+        (
+            "papers/Attention.paper.md",
+            "papers/Attention.paper.md".to_owned(),
+        ),
+        ("new", "papers/attention.paper.md".to_owned()),
+    ]);
+    assert_eq!(
+        paths["papers/Attention.paper.md"],
+        "papers/Attention.paper.md"
+    );
+    assert_eq!(paths["new"], "papers/attention 2.paper.md");
 }

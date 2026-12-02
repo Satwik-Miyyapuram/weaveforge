@@ -35,7 +35,9 @@ test("T4: save then getById returns the entry unchanged; absent is null", async 
   const { repo } = setup();
   const e = entry({ body: "Ünïcode β-VAE\n\n- point", links: [{ type: "experiment", id: "x1" }] });
   await repo.save(e);
-  assert.deepEqual(await repo.getById(e.id), e);
+  const got = await repo.getById(e.id);
+  assert.equal(got?.id, "thesis/logbook/2026/06/2026-06-24.log.md", "a new entry's id is its path");
+  assert.deepEqual(got, { ...e, id: got?.id });
   assert.equal(await repo.getById("nope"), null);
 });
 
@@ -43,7 +45,7 @@ test("files sit in logbook/YYYY/MM under the project", async () => {
   const { fs, repo } = setup();
   await repo.save(entry());
   const [path] = await files(fs);
-  assert.match(path ?? "", /^thesis\/logbook\/2026\/06\/2026-06-24--.+\.log\.md$/);
+  assert.match(path ?? "", /^thesis\/logbook\/2026\/06\/2026-06-24\.log\.md$/);
 });
 
 test("list filters by kind, inclusive date range and body text", async () => {
@@ -52,8 +54,8 @@ test("list filters by kind, inclusive date range and body text", async () => {
   await repo.save(w);
   await repo.save(entry({ entryDate: "2026-06-01", body: "Wrote intro" }));
   await repo.save(entry({ entryDate: "2026-06-30", body: "vae again" }));
-  assert.deepEqual((await repo.list({ kind: "weekly" })).map((e) => e.id), [w.id]);
-  assert.deepEqual((await repo.list({ dateFrom: "2026-06-15", dateTo: "2026-06-15" })).map((e) => e.id), [w.id]);
+  assert.deepEqual((await repo.list({ kind: "weekly" })).map((e) => e.body), [w.body]);
+  assert.deepEqual((await repo.list({ dateFrom: "2026-06-15", dateTo: "2026-06-15" })).map((e) => e.body), [w.body]);
   assert.equal((await repo.list({ bodyContains: "VAE" })).length, 2);
 });
 
@@ -63,7 +65,7 @@ test("list is newest entryDate first, then newest createdAt", async () => {
   const a = entry({ entryDate: "2026-06-20", createdAt: "2026-06-20T08:00:00.000Z" });
   const b = entry({ entryDate: "2026-06-20", createdAt: "2026-06-20T09:00:00.000Z" });
   for (const e of [old, a, b]) await repo.save(e);
-  assert.deepEqual((await repo.list()).map((e) => e.id), [b.id, a.id, old.id]);
+  assert.deepEqual((await repo.list()).map((e) => e.createdAt), [b.createdAt, a.createdAt, old.createdAt]);
 });
 
 test("save is an upsert on id; two entries on one day get two files", async () => {
@@ -90,7 +92,7 @@ test("update keeps id, date and createdAt; checks the body and the id", async ()
   const e = entry();
   await repo.save(e);
   const got = await repo.update(e.id, { body: "  new  ", kind: "weekly" });
-  assert.deepEqual(got, { ...e, body: "new", kind: "weekly" });
+  assert.deepEqual(got, { ...e, id: got.id, body: "new", kind: "weekly" });
   assert.deepEqual(await repo.getById(e.id), got);
   await assert.rejects(repo.update(e.id, { body: " ", kind: "daily" }), LogEntryValidationError);
   await assert.rejects(repo.update("missing", { body: "x", kind: "daily" }), NotFoundError);
@@ -168,4 +170,14 @@ test("update based on an indented body with extra blank lines, as read, goes thr
   assert.notEqual(read, read.trim(), "the body on disk keeps its outer whitespace");
   await repo.update(e.id, { body: "mine", kind: "daily" }, read);
   assert.equal((await repo.getById(e.id))?.body, "mine");
+});
+
+test("add returns the id it is stored under: a path ending .log.md, found and updated in place", async () => {
+  const { fs, repo } = setup();
+  const made = await repo.add({ body: "did things", entryDate: "2026-01-02" });
+  assert.match(made.id, /\.log\.md$/);
+  assert.deepEqual(await repo.getById(made.id), made);
+  await repo.update(made.id, { body: "edited", kind: made.kind });
+  assert.equal((await repo.getById(made.id))?.body, "edited");
+  assert.deepEqual(await files(fs), [made.id]);
 });

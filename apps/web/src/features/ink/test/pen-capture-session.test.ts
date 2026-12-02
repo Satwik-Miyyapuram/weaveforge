@@ -241,60 +241,65 @@ test("a first press that cannot be placed yet does not cost the whole stroke", (
   assert.ok(types.includes("stroke-end"), `the stroke must end, got ${types.join(",")}`);
 });
 
-test("coalesced events are consumed with the dispatched one, not instead of it", () => {
+test("with no coalesced list the dispatched event is the sample", () => {
+  // Safari has no `getCoalescedEvents()`: each move's own sample must still land.
   const harness = sessionHarness();
-  harness.session.pointerDown(
-    pointer({ pointerType: "pen", pointerId: 3, t: 0 }),
+  harness.session.pointerDown(pointer({ pointerType: "pen", pointerId: 3, t: 0 }));
+  harness.session.pointerRawUpdate(
+    pointer({ pointerType: "pen", pointerId: 3, clientX: 200, clientY: 200, t: 8 }),
   );
-  const dispatched = pointer({
-    pointerType: "pen",
-    pointerId: 3,
-    clientX: 300,
-    clientY: 300,
-    t: 20,
-    getCoalescedEvents: () => [
+  harness.session.pointerRawUpdate(
+    pointer({ pointerType: "pen", pointerId: 3, clientX: 300, clientY: 300, t: 16 }),
+  );
+  harness.session.pointerUp(pointer({ pointerType: "pen", pointerId: 3, clientX: 300, clientY: 300, t: 24 }));
+  // Down and the two moves: three.
+  assert.equal(sampleTotal(harness), 3);
+});
+
+test("a dispatched event whose time differs from its coalesced twin is not a second sample", () => {
+  // WebView2: the last coalesced event (a native PointerEvent, `timeStamp` and no
+  // `t`) is the dispatched sample, but its time and sub-pixel position differ
+  // slightly from the dispatched event's. Matching on time kept both, so every
+  // stored point came in a 1-unit pair and the ink wobbled.
+  const harness = sessionHarness();
+  harness.session.pointerDown(pointer({ pointerType: "pen", pointerId: 3, t: 0 }));
+  const native = (clientX: number, clientY: number, timeStamp: number) => {
+    const event = { ...pointer({ pointerType: "pen", pointerId: 3, clientX, clientY, t: 0 }) } as unknown as {
+      t?: number;
+      timeStamp: number;
+    };
+    delete event.t;
+    event.timeStamp = timeStamp;
+    return event as unknown as ReturnType<typeof pointer>;
+  };
+  for (let i = 1; i <= 10; i++) {
+    harness.session.pointerRawUpdate(
       pointer({
         pointerType: "pen",
         pointerId: 3,
-        clientX: 200,
-        clientY: 200,
-        t: 8,
+        clientX: 100 + i * 10,
+        clientY: 100 + i * 10,
+        t: i * 8 + 0.3,
+        getCoalescedEvents: () => [native(100 + i * 10 + 0.4, 100 + i * 10 - 0.6, i * 8)],
       }),
-      pointer({
-        pointerType: "pen",
-        pointerId: 3,
-        clientX: 250,
-        clientY: 250,
-        t: 14,
-      }),
-    ],
-  });
-  harness.session.pointerRawUpdate(dispatched);
-  harness.session.pointerUp(
-    pointer({
-      pointerType: "pen",
-      pointerId: 3,
-      clientX: 300,
-      clientY: 300,
-      t: 24,
-    }),
-  );
-  // Down, two coalesced and the dispatched one: four, with the newest among
-  // them. Consuming only the coalesced list would give three.
-  assert.equal(harness.session.sampleCount, 0, "the stroke is over");
-  const counts = harness.messages
+    );
+  }
+  harness.session.pointerUp(pointer({ pointerType: "pen", pointerId: 3, clientX: 200, clientY: 200, t: 100 }));
+  // Down and one sample per move: eleven, not twenty-one.
+  assert.equal(sampleTotal(harness), 11);
+});
+
+/** Samples posted to the worker across the whole stroke. */
+function sampleTotal(harness: ReturnType<typeof sessionHarness>): number {
+  return harness.messages
     .filter(
       (message) =>
         message.type === "stroke-begin" ||
         message.type === "samples" ||
         message.type === "stroke-end",
     )
-    .reduce(
-      (sum, message) => sum + ("sample" in message ? message.sample.count : 0),
-      0,
-    );
-  assert.equal(counts, 4, "the newest sample is not dropped every frame");
-});
+    .reduce((sum, message) => sum + ("sample" in message ? message.sample.count : 0), 0);
+}
 
 test("the dispatched event is not counted twice when its coalesced list ends with it", () => {
   // Chromium's `getCoalescedEvents()` on a `pointermove` ends with the dispatched
@@ -327,6 +332,41 @@ test("the dispatched event is not counted twice when its coalesced list ends wit
       0,
     );
   // Down, the coalesced one, the dispatched one: three, not five.
+  assert.equal(counts, 3);
+});
+
+test("a dispatched event a pixel off its coalesced twin at the same time is not a second sample", () => {
+  // The real pen: the dispatched event and the last coalesced one share a time
+  // but not always the exact position (sub-pixel rounding). Kept twice, every
+  // point became a 1–2 unit zig-zag pair, and the drawn stroke wobbled.
+  const harness = sessionHarness();
+  harness.session.pointerDown(pointer({ pointerType: "pen", pointerId: 3, t: 0 }));
+  harness.session.pointerRawUpdate(
+    pointer({
+      pointerType: "pen",
+      pointerId: 3,
+      clientX: 300,
+      clientY: 301,
+      t: 20,
+      getCoalescedEvents: () => [
+        pointer({ pointerType: "pen", pointerId: 3, clientX: 200, clientY: 200, t: 8 }),
+        pointer({ pointerType: "pen", pointerId: 3, clientX: 300.4, clientY: 300.2, t: 20 }),
+      ],
+    }),
+  );
+  harness.session.pointerUp(pointer({ pointerType: "pen", pointerId: 3, clientX: 300, clientY: 301, t: 24 }));
+  const counts = harness.messages
+    .filter(
+      (message) =>
+        message.type === "stroke-begin" ||
+        message.type === "samples" ||
+        message.type === "stroke-end",
+    )
+    .reduce(
+      (sum, message) => sum + ("sample" in message ? message.sample.count : 0),
+      0,
+    );
+  // Down, the coalesced one, and its twin once: three.
   assert.equal(counts, 3);
 });
 

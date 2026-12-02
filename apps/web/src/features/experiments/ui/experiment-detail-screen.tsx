@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -28,6 +29,7 @@ import {
 
 import { formatError } from "@/lib/format-error";
 import { AttachArtifactsButton } from "./attach-artifacts-button";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { Artifacts, MetricCurves, usePaperTitle } from "./experiment-panels";
 import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
@@ -95,12 +97,11 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
     void load();
   }, [load]);
 
+  // A hidden kept screen does not poll; the timer restarts when it is shown.
+  const onScreen = useScreenActive();
   const live = exp?.status === "running" && !readyCore().isStaleRunningExperiment(exp);
-  useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [live, load]);
+  // Hidden window or a kept screen out of view: no polling (0.9.6 L4, M-kept screens).
+  useVisibleInterval(live && onScreen, () => void load(), 5000);
 
   const [resultDraft, setResultDraft] = useState<string | null>(null);
   // The result note the draft opened with. A running experiment reloads every few seconds, so

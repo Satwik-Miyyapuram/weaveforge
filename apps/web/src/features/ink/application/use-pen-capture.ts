@@ -329,7 +329,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
       onStrokeEnd: (header, points, pressures) =>
         callbacksRef.current.onStrokeEnd?.(header, points, pressures),
       predict: () =>
-        readInkTuning().prediction &&
+        readInkTuning().drawPredicted &&
         presenterRef.current === null &&
         !delegatedContextRef.current &&
         !(callbacksRef.current.delegating?.() ?? false),
@@ -484,7 +484,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
     const begin = () => {
       const trail = callbacksRef.current.trail;
       const tuning = readInkTuning();
-      if (trail && tuning.delegateNavigatorInk) {
+      if (trail && tuning.osInkTrail) {
         const request =
           trail.request ??
           ((area: Element) => requestInkPresenter(area, undefined, tuning.presenterTimeoutMs));

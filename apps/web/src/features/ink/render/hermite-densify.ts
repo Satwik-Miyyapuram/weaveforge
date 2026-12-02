@@ -58,7 +58,8 @@ function tangentAt(points: readonly number[][], i: number, side: Side, corner: b
 /**
  * True at each stored point that is a corner: it turns by more than
  * CORNER_DEGREES, by at least twice as much as either neighbour that does not
- * turn sharply the other way, and a span next to it is filled.
+ * turn sharply the other way, and a span next to it is filled (on a packed
+ * stroke, also over three times its median sample spacing).
  *
  * - A packed curve turns at every stored point, all the same way (a 1 mm loop by
  *   up to 98 degrees, measured); a corner turns alone.
@@ -66,6 +67,8 @@ function tangentAt(points: readonly number[][], i: number, side: Side, corner: b
  *   sparse Z, M or W) are all corners; across a short span (the 0.1 mm grid's
  *   wobble on a packed curve) they are not.
  * - A pen-rate shake has no filled span, so it is smoothed, never pinned.
+ * - A slow pen's jitter turns sharply between ordinary spans; without the
+ *   median test each such point would be pinned and the line would wobble.
  */
 function storedCorners(points: readonly number[][]): boolean[] {
   const n = points.length;
@@ -73,6 +76,9 @@ function storedCorners(points: readonly number[][]): boolean[] {
   const sides = points.map((q, i) => (i > 0 && i + 1 < n ? turnSide(points[i - 1]!, q, points[i + 1]!) : 0));
   const span = (i: number) =>
     i >= 0 && i + 1 < n ? Math.hypot(points[i + 1]![0]! - points[i]![0]!, points[i + 1]![1]! - points[i]![1]!) : 0;
+  const spans = points.slice(1).map((_, i) => span(i)).sort((a, b) => a - b);
+  const median = spans[spans.length >> 1] ?? 0;
+  const filled = median < HERMITE_MIN_SPAN ? Math.max(HERMITE_MIN_SPAN, 3 * median) : HERMITE_MIN_SPAN;
   // A neighbour that turns sharply the other way, a filled span off, is the
   // next vertex of a zig-zag, not part of the same bend.
   const rival = (i: number, j: number) => {
@@ -83,7 +89,7 @@ function storedCorners(points: readonly number[][]): boolean[] {
     (t, i) =>
       t > CORNER_DEGREES &&
       t >= 2 * Math.max(rival(i, i - 1), rival(i, i + 1)) &&
-      Math.max(span(i - 1), span(i)) > HERMITE_MIN_SPAN,
+      Math.max(span(i - 1), span(i)) > filled,
   );
 }
 

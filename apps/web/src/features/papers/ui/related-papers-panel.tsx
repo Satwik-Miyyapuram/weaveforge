@@ -8,48 +8,54 @@ import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import type { RelatedKind } from "@/features/papers/application/parts-1";
-
-type RelatedHit = {
-  title: string;
-  authors: string[];
-  year?: number;
-  doi?: string;
-  arxivId?: string;
-  url?: string;
-  abstract?: string;
-  citationCount?: number;
-};
+import { showToast } from "@/lib/toast";
+import { addRelatedHit, addRelatedHits, type RelatedAddDeps, type RelatedHit } from "./related-add";
 
 /**
  * The seed is whatever the screen has open — the hydrated paper on the note
  * page, or a summary — and `fetchRelatedPapers` only reads its identifiers, so
  * the projection is enough here.
  */
-export function RelatedPapersPanel({ paper, onChanged }: { paper: PaperSummary; onChanged: () => void }) {
+export function RelatedPapersPanel({
+  paper,
+  library,
+  onListChanged,
+}: {
+  paper: PaperSummary;
+  /** The papers already loaded on the screen; read again only when absent. */
+  library?: readonly PaperSummary[];
+  /** Reloads the list behind the note. It must not close the note. */
+  onListChanged?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<RelatedKind>("related");
   const [hits, setHits] = useState<RelatedHit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function findRelated(kind: RelatedKind) {
+  async function findRelated(next: RelatedKind) {
     setBusy(true);
     setError(null);
     setMsg(null);
     setOpen(true);
+    setKind(next);
     try {
       const { fetchRelatedPapers } = await import(
         "@/features/papers/application/parts-1"
       );
       const c = getContainer();
-      const [library, settings] = await Promise.all([c.papers.loadScreenData(), c.settings.manageSettings.get()]);
-      const next = await fetchRelatedPapers(paper, library.papers, {
-        kind,
+      const [papers, settings] = await Promise.all([
+        library ? Promise.resolve(library) : c.papers.loadScreenData().then((s) => s.papers),
+        c.settings.manageSettings.get(),
+      ]);
+      const found = await fetchRelatedPapers(paper, papers, {
+        kind: next,
         apiKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "apiKey"),
         openAlexKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "openAlexKey"),
       });
-      setHits(next);
-      if (next.length === 0) setMsg(kind === "citedBy" ? "No citing papers found." : "No related papers found.");
+      setHits(found);
+      if (found.length === 0) setMsg(next === "citedBy" ? "No citing papers found." : "No related papers found.");
     } catch (err) {
       setError(formatError(err));
     } finally {
@@ -57,24 +63,39 @@ export function RelatedPapersPanel({ paper, onChanged }: { paper: PaperSummary; 
     }
   }
 
+  function addDeps(): RelatedAddDeps {
+    const c = getContainer();
+    return { addManual: (input) => c.papers.addPaper.addManual(input), addRelation: (plan) => c.graph.addRelation.add(plan) };
+  }
+
   async function addHit(hit: RelatedHit) {
     setBusy(true);
     setError(null);
     try {
-      await getContainer().papers.addPaper.addManual({
-        title: hit.title,
-        authors: hit.authors,
-        year: hit.year,
-        doi: hit.doi,
-        arxivId: hit.arxivId,
-        url: hit.url,
-        summary: hit.abstract,
-      });
+      await addRelatedHit(addDeps(), kind, paper.id, hit);
       setMsg(`Added “${hit.title}”`);
       setHits((prev) => prev.filter((h) => h.title !== hit.title));
-      onChanged();
+      onListChanged?.();
     } catch (err) {
       setError(formatError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addAll() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { added, failed } = await addRelatedHits(addDeps(), kind, paper.id, hits);
+      const done = new Set(added.map((h) => h.title));
+      setHits((prev) => prev.filter((h) => !done.has(h.title)));
+      if (added.length > 0) onListChanged?.();
+      showToast(
+        failed.length === 0
+          ? `Added ${added.length} paper${added.length === 1 ? "" : "s"}`
+          : `Added ${added.length}; ${failed.length} could not be added`,
+      );
     } finally {
       setBusy(false);
     }
@@ -92,6 +113,11 @@ export function RelatedPapersPanel({ paper, onChanged }: { paper: PaperSummary; 
         <div className="related-papers-panel">
           {error && <FormError>{error}</FormError>}
           {msg && <p className="muted">{msg}</p>}
+          {hits.length > 1 && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void addAll()}>
+              Add all {hits.length}
+            </Button>
+          )}
           <ul className="related-papers-list">
             {hits.map((h) => (
               <li key={`${h.doi ?? h.arxivId ?? h.title}`}>

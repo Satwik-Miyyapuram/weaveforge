@@ -249,8 +249,14 @@ pub fn plan_widget_data_from_vault(
     walk_vault(session, "", &mut paths);
     let items: Vec<FeedMilestone> = paths
         .iter()
-        .filter_map(|path| session.read_text(path).ok().flatten())
-        .filter_map(|text| parse_entity_file(&text))
+        .filter_map(|path| {
+            let text = session.read_text(path).ok().flatten()?;
+            let mut file = parse_entity_file(&text)?;
+            if file.id.is_empty() {
+                file.id = path.clone();
+            }
+            Some(file)
+        })
         .filter(|file| file.entity_type == "milestone")
         .map(|file| {
             let project = file.field("project");

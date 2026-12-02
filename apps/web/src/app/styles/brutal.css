@@ -357,16 +357,61 @@
 }
 
 /* ---- CRT glass ----------------------------------------------------------- */
-/* Scanlines and a soft vignette on the page background, under the surfaces.
-   A fixed overlay on top looked the same but cost a window-sized GPU layer and
-   forced everything under it into layers of its own. */
-:root[data-theme="crt"]:not([data-scanlines="off"]) body {
-  background-image:
+/* Scanlines and a soft vignette over the whole app: one fixed,
+   pointer-transparent overlay, above everything but the toasts. It costs a
+   window-sized GPU layer, but on the body background the surfaces hid it.
+   Users who ask for more contrast or reduced motion get the plain screen. */
+:root[data-theme="crt"]:not([data-scanlines="off"]) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-toast) - 1);
+  pointer-events: none;
+  background:
     repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
     radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
 }
+/* No DOM may sit above the ink canvas, or its desynchronized low-latency
+   path is lost (ink-host.tsx), so while one is mounted the one overlay gives
+   way to strips that tile the window around it (crt-glass.tsx), and the
+   canvas gets the lines underneath it. */
+:root[data-theme="crt"] body:has(.ink-canvas)::after { display: none; }
+.crt-glass-strip { display: none; }
+:root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip {
+  display: block;
+  position: fixed;
+  z-index: calc(var(--z-toast) - 1);
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
+    radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
+  background-size: 100vw 100vh;
+  background-repeat: no-repeat;
+}
+:root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--ink-view-width, 0px);
+  height: var(--ink-view-height, 0px);
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px);
+}
+@media (prefers-contrast: more) {
+  :root[data-theme="crt"] body::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="crt"] body::after { display: none; }
+}
 @media print {
-  :root[data-theme="crt"] body { background-image: none; }
+  :root[data-theme="crt"] body::after { display: none; }
+}
+/* The strips and the underlay are the same glass: the same users go without. */
+@media (prefers-contrast: more), (prefers-reduced-motion: reduce), print {
+  :root[data-theme="crt"] .crt-glass-strip,
+  :root[data-theme="crt"] .ink-canvas-dock::before { display: none; }
 }
 
 /* ---- CRT leaning cards ----------------------------------------------------

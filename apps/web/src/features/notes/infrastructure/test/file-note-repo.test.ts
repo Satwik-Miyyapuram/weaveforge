@@ -36,7 +36,8 @@ test("note_body_round_trip: a saved note reads back unchanged", async () => {
   const saved = page({ parentId: "n-0", pinned: true, sortOrder: 3 });
   await repo.save(page({ id: "n-0", title: "Chapter" }));
   await repo.save(saved);
-  assert.deepEqual(await repo.getById("n-1"), saved);
+  // A note's id is its path: the minted ids resolve to the files they took.
+  assert.deepEqual(await repo.getById("n-1"), { ...saved, id: "thesis/notes/Methods.note.md", parentId: "thesis/notes/Chapter.note.md" });
 });
 
 test("note body round trip holds for awkward bodies", async () => {
@@ -104,7 +105,10 @@ test("getTree nests children under parents in sortOrder", async () => {
   const tree = await repo.getTree();
   assert.deepEqual(
     tree.map((n) => [n.page.id, n.children.map((c) => c.page.id)]),
-    [["orphan", []], ["root", ["c1", "c2"]]],
+    [
+      ["thesis/notes/Orphan.note.md", []],
+      ["thesis/notes/Root.note.md", ["thesis/notes/First.note.md", "thesis/notes/Second.note.md"]],
+    ],
   );
   assert.equal((tree[1]?.page as { body?: string }).body, undefined);
 });
@@ -113,9 +117,9 @@ test("list filters by parent and by query; titleTaken ignores case and the page 
   const { repo } = setup();
   await repo.save(page({ id: "a", title: "Alpha", body: "about lasers" }));
   await repo.save(page({ id: "b", title: "Beta", parentId: "a" }));
-  assert.deepEqual((await repo.list({ parentId: null })).map((p) => p.id), ["a"]);
-  assert.deepEqual((await repo.list({ parentId: "a" })).map((p) => p.id), ["b"]);
-  assert.deepEqual((await repo.list({ query: "LASER" })).map((p) => p.id), ["a"]);
+  assert.deepEqual((await repo.list({ parentId: null })).map((p) => p.id), ["thesis/notes/Alpha.note.md"]);
+  assert.deepEqual((await repo.list({ parentId: "a" })).map((p) => p.id), ["thesis/notes/Beta.note.md"]);
+  assert.deepEqual((await repo.list({ query: "LASER" })).map((p) => p.id), ["thesis/notes/Alpha.note.md"]);
   assert.equal(await repo.titleTaken("alpha"), true);
   assert.equal(await repo.titleTaken("Alpha", "a"), false);
   assert.equal(await repo.titleTaken("Gamma"), false);
@@ -163,8 +167,8 @@ test("a save from a stale page keeps the outside edit and puts the page in a con
   assert.equal(await fs.readText(path ?? ""), theirs, "the outside edit is kept");
   const all = await repo.list();
   assert.equal(all.length, 2);
-  const copy = all.find((p) => p.id !== "n-1")!;
-  assert.match(copy.title, /^Methods \(conflict copy /);
+  const copy = all.find((p) => /\(conflict /.test(p.title))!;
+  assert.match(copy.title, /^Methods \(conflict \d{4}-\d{2}-\d{2}\)$/);
   assert.equal(copy.body, "mine\n");
   // After a fresh read the save goes through.
   const fresh = (await repo.getById("n-1"))!;
@@ -196,7 +200,7 @@ test("three retries of a stale save leave exactly one conflict copy", async () =
   for (let i = 0; i < 3; i += 1) {
     await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   }
-  const copies = (await repo.list()).filter((p) => p.id !== "n-1");
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]?.body, "mine\n");
 });
@@ -206,7 +210,7 @@ test("a retry with new content updates the one conflict copy", async () => {
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   await assert.rejects(repo.save({ ...loaded, body: "mine, more\n" }, loaded), { name: "ConflictError" });
-  const copies = (await repo.list()).filter((p) => p.id !== "n-1");
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]?.body, "mine, more\n");
 });
@@ -215,11 +219,11 @@ test("a conflict copy edited since is kept and a retry writes a new copy", async
   const { fs, repo } = setup();
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
-  const first = (await repo.list()).find((p) => p.id !== "n-1")!;
+  const first = (await repo.list()).find((p) => /\(conflict /.test(p.title))!;
   const firstPath = (await repo.pathOf(first.id))!;
   await fs.writeFile(firstPath, (await fs.readText(firstPath)).replace("mine", "user kept this"));
   await assert.rejects(repo.save({ ...loaded, body: "mine, more\n" }, loaded), { name: "ConflictError" });
-  assert.equal((await repo.list()).filter((p) => p.id !== "n-1").length, 2);
+  assert.equal((await repo.list()).filter((p) => /\(conflict /.test(p.title)).length, 2);
   assert.match(await fs.readText(firstPath), /user kept this/);
 });
 
@@ -338,20 +342,49 @@ test("canvas: a parentId is ignored, a canvas file stores no parent", async () =
 
 // --- IVaultPageManager: add / update / remove (files mode had none: HIGH 1) ---
 
-const UUID = "0b7f3c1e-2a4d-4c8e-9f10-123456789abc";
-
 test("add writes a note file with a trimmed title, order 0 and the given body", async () => {
   const { fs, repo } = setup();
   const added = await repo.add({ title: "  Results  ", body: "r\n" });
   assert.equal(added.title, "Results");
   assert.equal(added.sortOrder, 0);
-  assert.match(added.id, /^[0-9a-f-]{36}$/);
+  assert.equal(added.id, "thesis/notes/Results.note.md");
   assert.equal(added.createdAt, added.updatedAt);
   assert.deepEqual(await repo.getById(added.id), added);
   assert.equal((await files(fs)).length, 1);
 });
 
-test("add keeps parent, folder, sortOrder, a given uuid id and a dated createdAt", async () => {
+test("create: a new note's id is its path, and it writes no weaveforge-id line", async () => {
+  const { fs, repo } = setup();
+  const added = await repo.add({ title: "My Idea" });
+  assert.equal(added.id, "thesis/notes/My Idea.note.md");
+  assert.deepEqual(await files(fs), ["thesis/notes/My Idea.note.md"]);
+  assert.doesNotMatch(await fs.readText("thesis/notes/My Idea.note.md"), /weaveforge-id/);
+  const reopened = new FileNoteRepository(fs, "thesis");
+  assert.equal((await reopened.getById(added.id))?.title, "My Idea");
+});
+
+test("create: a file name taken case-insensitively gets a numbered name", async () => {
+  const { fs, repo } = setup();
+  const first = await repo.add({ title: "Idea?" });
+  const second = await repo.add({ title: "idea-" });
+  assert.equal(first.id, "thesis/notes/Idea-.note.md");
+  assert.equal(second.id, "thesis/notes/idea- 2.note.md");
+  assert.equal((await files(fs)).length, 2);
+});
+
+test("an existing stamped note loads with its stamped id and keeps the stamp on save", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const repo = new FileNoteRepository(fs, "thesis");
+  const path = "thesis/notes/Stamped.note.md";
+  await fs.writeFile(path, "---\nweaveforge-id: n-9\nweaveforge-type: vault_page\ntitle: Stamped\n---\nold\n");
+  const loaded = (await repo.getById("n-9"))!;
+  assert.equal(loaded.title, "Stamped");
+  await repo.save({ ...loaded, body: "new\n" });
+  assert.match(await fs.readText(path), /weaveforge-id: n-9/);
+  assert.equal((await repo.getById("n-9"))?.body, "new\n");
+});
+
+test("add keeps parent, folder, sortOrder and a dated createdAt", async () => {
   const { repo } = setup();
   const parent = await repo.add({ title: "Chapter" });
   const added = await repo.add({
@@ -359,25 +392,28 @@ test("add keeps parent, folder, sortOrder, a given uuid id and a dated createdAt
     parentId: parent.id,
     folder: true,
     sortOrder: 4,
-    id: UUID,
     createdAt: "2025-01-02T03:04:05Z",
   });
-  assert.equal(added.id, UUID);
   assert.equal(added.parentId, parent.id);
   assert.equal(added.folder, true);
   assert.equal(added.sortOrder, 4);
   assert.equal(added.createdAt, "2025-01-02T03:04:05Z");
-  assert.deepEqual(await repo.getById(UUID), added);
+  assert.deepEqual(await repo.getById(added.id), added);
 });
 
-test("add refuses a blank title, a taken title (any case), a bad id and a taken id; writes nothing", async () => {
+test("add ignores a given id: the new note's id is its path and no weaveforge-id is written", async () => {
   const { fs, repo } = setup();
-  await repo.add({ title: "Methods", id: UUID });
+  const added = await repo.add({ title: "Methods", id: "0b7f3c1e-2a4d-4c8e-9f10-123456789abc" } as never);
+  assert.match(added.id, /Methods\.note\.md$/);
+  assert.doesNotMatch(await fs.readText(added.id), /weaveforge-id/);
+});
+
+test("add refuses a blank title and a taken title (any case); writes nothing", async () => {
+  const { fs, repo } = setup();
+  await repo.add({ title: "Methods" });
   const before = await files(fs);
   await assert.rejects(repo.add({ title: "   " }), /title is required/);
   await assert.rejects(repo.add({ title: "methods" }), /already exists/);
-  await assert.rejects(repo.add({ title: "Other", id: "../evil" }), /not a valid id/);
-  await assert.rejects(repo.add({ title: "Other", id: UUID }), /already has the id/);
   assert.deepEqual(await files(fs), before);
 });
 
@@ -467,20 +503,21 @@ test("guarded update: an outside edit is kept as a conflict copy, then mine is w
   assert.deepEqual(saved.conflictCopyIds, [saved.conflictCopyId]);
   const copy = await repo.getById(saved.conflictCopyId!);
   assert.equal(copy?.body, "theirs\n");
-  assert.match(copy?.title ?? "", /^Clash \(conflict copy \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)$/);
+  assert.match(copy?.title ?? "", /^Clash \(conflict \d{4}-\d{2}-\d{2}\)$/);
   assert.equal(copy?.sortOrder, 2);
   assert.equal((await repo.getById(note.id))?.body, "mine\n");
 });
 
-test("guarded update: a taken conflict-copy title gets the copy id as a tag", async () => {
+test("guarded update: a taken conflict-copy title gets the next number", async () => {
   const fs = new MemoryWorkspaceFs();
   const repo = new FileNoteRepository(fs, "thesis", () => "2026-11-23T10:00:00.000Z");
-  await repo.add({ title: "Tag (conflict copy 2026-11-23 10:00:00)" });
+  await repo.add({ title: "Tag (conflict 2026-11-23)" });
   const note = await repo.add({ title: "Tag", body: "base\n" });
   await repo.update(note.id, { body: "theirs\n" });
   const saved = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
   const copy = await repo.getById(saved.conflictCopyId!);
-  assert.equal(copy?.title, `Tag (conflict copy 2026-11-23 10:00:00) ${saved.conflictCopyId!.slice(0, 8)}`);
+  assert.equal(copy?.title, "Tag (conflict 2026-11-23 2)");
+  assert.equal(saved.conflictCopyId, "thesis/notes/Tag (conflict 2026-11-23 2).note.md");
   assert.equal(copy?.body, "theirs\n");
 });
 
@@ -553,7 +590,7 @@ test("two stale saves from different bases leave two conflict copies", async () 
   await assert.rejects(repo.save({ ...loaded, body: "first\n" }, loaded), { name: "ConflictError" });
   const other = { ...loaded, body: "a later base\n" };
   await assert.rejects(repo.save({ ...loaded, body: "second\n" }, other), { name: "ConflictError" });
-  const bodies = (await repo.list()).filter((p) => p.id !== "n-1").map((p) => p.body).sort();
+  const bodies = (await repo.list()).filter((p) => /\(conflict /.test(p.title)).map((p) => p.body).sort();
   assert.deepEqual(bodies, ["first\n", "second\n"]);
 });
 
@@ -562,10 +599,10 @@ test("a conflict copy carries the saved title; a retry with another title writes
   const loaded = await editedOutside(fs, repo);
   await assert.rejects(repo.save({ ...loaded, title: "Results", body: "mine\n" }, loaded), { name: "ConflictError" });
   await assert.rejects(repo.save({ ...loaded, title: "Findings", body: "mine\n" }, loaded), { name: "ConflictError" });
-  const titles = (await repo.list()).filter((p) => p.id !== "n-1").map((p) => p.title).sort();
+  const titles = (await repo.list()).filter((p) => /\(conflict /.test(p.title)).map((p) => p.title).sort();
   assert.equal(titles.length, 2);
-  assert.match(titles[0] ?? "", /^Findings \(conflict copy /);
-  assert.match(titles[1] ?? "", /^Results \(conflict copy /);
+  assert.match(titles[0] ?? "", /^Findings \(conflict \d{4}-\d{2}-\d{2}\)$/);
+  assert.match(titles[1] ?? "", /^Results \(conflict \d{4}-\d{2}-\d{2}\)$/);
 });
 
 test("two quick saves, each based on the one before, both go through", async () => {
@@ -595,7 +632,7 @@ test("save: a file changed between read and write keeps both, mine in a conflict
   };
   await assert.rejects(repo.save({ ...loaded, body: "mine\n" }, loaded), { name: "ConflictError" });
   assert.match((await repo.getById("n-1"))!.body, /They edited this/);
-  const copies = (await repo.list()).filter((p) => p.id !== "n-1");
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.deepEqual(copies.map((p) => p.body), ["mine\n"]);
 });
 test("guarded update: typing saves, each against the body the last one stored, never make a copy", async () => {
@@ -624,16 +661,17 @@ test("a same-id twin in notes/ (the old mirror's file) never turns typing into c
     await repo.getById("n-1");
     await repo.save(page({ body: `typed ${i}\n` }));
   }
-  const copies = (await repo.list()).filter((p) => /conflict copy/.test(p.title));
+  const copies = (await repo.list()).filter((p) => /\(conflict /.test(p.title));
   assert.equal(copies.length, 0);
   assert.equal((await repo.getById("n-1"))?.body, "typed 2\n");
 });
 
 test("deleting a note with a same-id twin removes both, so the note does not come back", async () => {
   const { fs, repo } = setup();
-  await repo.save(page());
-  const [own] = (await files(fs)).filter((p) => p.endsWith(".note.md"));
-  await fs.writeFile("thesis/notes/zzz-twin.note.md", await fs.readText(own!));
+  // Only a legacy file carries an id, so only a legacy file can have a same-id twin.
+  const legacy = "---\nweaveforge-id: n-1\nweaveforge-type: vault_page\ntitle: Methods\n---\n";
+  await fs.writeFile("thesis/notes/methods.note.md", legacy);
+  await fs.writeFile("thesis/notes/zzz-twin.note.md", legacy);
   await repo.getById("n-1");
   await repo.delete("n-1");
   assert.equal(await repo.getById("n-1"), null);

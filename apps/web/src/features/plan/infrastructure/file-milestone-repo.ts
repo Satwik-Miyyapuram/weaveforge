@@ -1,6 +1,6 @@
 /**
  * Milestones as workspace files (0.9.5 files-first, L5): one
- * `<root>/plan/<slug>--<id-suffix>.milestone.md` per milestone, frontmatter
+ * `<root>/plan/<Title>.milestone.md` per milestone (id = path), frontmatter
  * `title`, `status`, `target-date`, `created-at`, body = description.
  *
  * Laws (proved in test/file-milestone-repo.test.ts):
@@ -26,6 +26,7 @@ import type {
 import { readyCore } from "@/lib/rust-core";
 import { moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
+import { itemKey } from "@/backend/providers/files/legacy-item-ids";
 
 /** A milestone as the published feed carries it (Rust `FeedMilestone`). */
 export interface FeedItem {
@@ -161,7 +162,7 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
   }
 
   async getById(id: string): Promise<Milestone | null> {
-    return (await this.readAll()).find((f) => f.milestone.id === id)?.milestone ?? null;
+    return (await this.findById(id))?.milestone ?? null;
   }
 
   async list(filter: MilestoneFilter = {}): Promise<Milestone[]> {
@@ -174,11 +175,12 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
 
   async save(milestone: Milestone): Promise<void> {
     const core = readyCore();
-    const found = (await this.readAll()).find((f) => f.milestone.id === milestone.id);
-    const path = found?.path ?? core.flatPath(TYPE, milestone.id, milestone.title, rootOf(this.root));
+    const found = await this.findById(milestone.id);
+    const path = found?.path ?? (await this.freePath(milestone.title));
     const old = found ? core.readFrontmatter(found.text).frontmatter : {};
-    // A file that carries no id keeps carrying none: its path is its id.
-    const stamp = found && old["weaveforge-id"] === undefined ? {} : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
+    // A file with no id stays id-less, and a new file whose id is its path is id-less too.
+    const idless = found ? old["weaveforge-id"] === undefined : milestone.id === path;
+    const stamp = idless ? (found ? {} : { "weaveforge-type": TYPE }) : { "weaveforge-id": milestone.id, "weaveforge-type": TYPE };
     const fields: Record<string, unknown> = {
       ...stamp,
       ...old,
@@ -203,7 +205,7 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     checkDependencies(dependencies);
     checkCompute(compute);
     const milestone: Milestone = {
-      id: crypto.randomUUID(),
+      id: await this.freePath(title),
       title,
       status: input.status ?? "planned",
       dependencies,
@@ -257,11 +259,30 @@ export class FileMilestoneRepository implements IMilestoneRepository, IMilestone
     return next;
   }
 
+  /** The milestone `id` names: by its id, or by the path an old or minted id now stands for. */
+  private async findById(id: string) {
+    const key = itemKey(this.fs, id);
+    return (await this.readAll()).find((f) => f.milestone.id === id || f.milestone.id === key);
+  }
+
   /** Moves the milestone's file to `.weaveforge/trash/<day>/<path>`; never unlinks it. */
   async delete(id: string): Promise<void> {
-    const found = (await this.readAll()).find((f) => f.milestone.id === id);
+    const found = await this.findById(id);
     if (found) await moveToTrash(this.fs, found.path, Date.now());
     await this.publishAll();
+  }
+
+  /** `plan/<Title>.milestone.md`, or ` 2`, ` 3`… when that name is taken ignoring case. */
+  private async freePath(title: string): Promise<string> {
+    const taken = new Set<string>();
+    if (await this.fs.stat(this.dir)) {
+      for await (const entry of this.fs.walk(this.dir)) taken.add(entry.path.toLowerCase());
+    }
+    const stem = `${this.dir}/${readyCore().itemFileName(title)}`;
+    for (let n = 1; ; n++) {
+      const path = `${n === 1 ? stem : `${stem} ${n}`}.${TYPE}.md`;
+      if (!taken.has(path.toLowerCase())) return path;
+    }
   }
 
   private async write(path: string, text: string, expected: string | null): Promise<void> {

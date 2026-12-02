@@ -88,3 +88,32 @@ test("Shift+right-click leaves the system menu (spelling fixes) alone", () => {
   assert.equal(opensAppMenu({ shiftKey: false }), true);
   assert.equal(opensAppMenu({ shiftKey: true }), false);
 });
+
+test("Copy link appears only when the caret is on a link, and copies it", () => {
+  const without = ids(editorMenuItems(ctx()));
+  assert.equal(without.includes("copy-link"), false);
+  const copied: string[] = [];
+  const withLink = ctx({ link: "https://example.org/p", copyLink: () => copied.push("link") });
+  const item = editorMenuItems(withLink).find((i) => i.id === "copy-link")!;
+  assert.equal(item.label, "Copy link");
+  item.onSelect?.();
+  assert.deepEqual(copied, ["link"]);
+  assert.ok(ids(editorMenuItems(ctx({ hasSelection: true, link: "https://x.y", copyLink: () => {} }))).includes("copy-link"));
+});
+
+test("on a Mac the menu shows the Command and Shift symbols", () => {
+  const items = editorMenuItems(ctx({ isMac: true }));
+  assert.equal(items.find((i) => i.id === "paste-formatted")!.accelerator, "\u2318\u21e7V");
+  assert.equal(items.find((i) => i.id === "select-all")!.accelerator, "\u2318A");
+});
+
+test("with a selection, Clean up text lists the cleanups and runs one by id", () => {
+  const ran: string[] = [];
+  const cleanups = [{ id: "table", label: "Tab-separated to table" }];
+  const items = editorMenuItems(ctx({ hasSelection: true, cleanups, cleanup: (id) => ran.push(id) }));
+  const submenu = items.find((i) => i.id === "clean-up")!.submenu as MenuItem[];
+  assert.deepEqual(submenu.map((i) => [i.id, i.label]), [["table", "Tab-separated to table"]]);
+  submenu[0]!.onSelect?.();
+  assert.deepEqual(ran, ["table"]);
+  assert.equal(ids(editorMenuItems(ctx({ hasSelection: true }))).includes("clean-up"), false);
+});

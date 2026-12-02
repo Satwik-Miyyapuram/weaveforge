@@ -31,7 +31,6 @@ pub mod memory_fs;
 pub mod merge;
 pub mod merge_vault_page;
 pub mod migrated_notice;
-pub mod pglite_sql;
 pub mod project_pick;
 pub mod pump_route;
 pub mod repo_web_url;

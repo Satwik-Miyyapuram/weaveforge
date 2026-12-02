@@ -21,6 +21,7 @@ import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge
 import { showNewProject, useProject } from "@/features/projects";
 import { Chip, RowButton } from "./controls";
 import { CloseButton } from "./button";
+import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 
 /** Search-hit order: Rust gives the indices; the rows stay the component's own. */
 function sortHits<T extends { title: string; updatedAt?: string }>(rows: readonly T[], order: HitSort): T[] {
@@ -153,21 +154,6 @@ function writeHistory(history: readonly string[]): void {
 }
 
 /**
- * Event the nav's search button fires.
- *
- * A DOM event rather than shared state or a context: the button lives in the
- * navigation and the palette lives in the shell's main region, two unrelated
- * trees, and threading a "please open" callback between them would put plumbing
- * in every component along the way for one interaction.
- */
-const OPEN_SEARCH_EVENT = "weaveforge:open-search";
-
-/** Ask the palette to open, from anywhere. */
-export function openSearchPalette(): void {
-  window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT));
-}
-
-/**
  * Ctrl/Cmd+K jump palette across papers, notes, report sections, pages and a
  * few actions, under group headings (DA-99).
  */
@@ -261,9 +247,13 @@ export function JumpToPalette() {
         openPalette(next);
       }
     }
-    const onSearch = () => openPalette("search");
+    // Consumes the pending open too, so a later event-driven open does not replay it.
+    const onSearch = () => openPalette(takePendingOpen() ?? "search");
     window.addEventListener("keydown", onKey);
     window.addEventListener(OPEN_SEARCH_EVENT, onSearch);
+    // Asked for before this mounted (the AfterIdle early trigger): open in that mode now.
+    const pending = takePendingOpen();
+    if (pending) openPalette(pending);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(OPEN_SEARCH_EVENT, onSearch);

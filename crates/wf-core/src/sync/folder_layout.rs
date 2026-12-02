@@ -213,6 +213,50 @@ pub fn slug_for(title: &str, fallback: &str) -> String {
     }
 }
 
+/// Characters Windows forbids in a file name, plus control characters.
+fn is_invalid_file_char(ch: char) -> bool {
+    matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control()
+}
+
+/// Readable file name for an item: case and spaces kept, forbidden characters become `-`,
+/// trailing dots and spaces dropped. A reserved device name gets a `-` so Windows accepts it.
+#[must_use]
+pub fn item_file_name(title: &str) -> String {
+    let replaced: String = title
+        .chars()
+        .map(|ch| if is_invalid_file_char(ch) { '-' } else { ch })
+        .collect();
+    let trimmed = replaced.trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        return "Untitled".to_owned();
+    }
+    // The device name is the part before the first dot, as Windows reads it.
+    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    if is_windows_reserved(&stem.to_lowercase()) {
+        format!("{trimmed}-")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// `base` + `suffix` if free, else `base 2` + `suffix`, `base 3` + `suffix`, ...
+/// `taken` must compare case-insensitively, since the filesystem does.
+#[must_use]
+pub fn free_name(base: &str, suffix: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = format!("{base}{suffix}");
+    if !taken(&first) {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}{suffix}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// Short id suffix used to break slug collisions inside one directory.
 #[must_use]
 pub fn id_suffix(id: &str) -> String {
@@ -237,14 +281,10 @@ pub struct WorkspaceProject {
     pub name: String,
 }
 
-/// `slug--id6`, the folder name for a project.
+/// The folder name for a project: its slug, with no id in it (0.9.9).
 #[must_use]
 pub fn project_dir(project: &WorkspaceProject) -> String {
-    format!(
-        "{}--{}",
-        slug_for(&project.name, "project"),
-        id_suffix(&project.id)
-    )
+    slug_for(&project.name, "project")
 }
 
 /// The top-level directory for an entity type, inside a project when given one.
@@ -298,7 +338,7 @@ struct TreeLayout<'a> {
 }
 
 impl<'a> TreeLayout<'a> {
-    /// Slugs are unique per parent; a collision gets `--` and the id suffix.
+    /// Slugs are unique per parent; a collision gets `-2`, `-3`, ... (never an id).
     fn new(nodes: &'a [FolderNode], root: String) -> Self {
         let by_id: HashMap<&str, &FolderNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
         let mut used_per_parent: HashMap<&str, HashSet<String>> = HashMap::new();
@@ -307,28 +347,56 @@ impl<'a> TreeLayout<'a> {
             let used = used_per_parent
                 .entry(parent_of(node).unwrap_or(""))
                 .or_default();
-            let mut slug = slug_for(&node.title, "untitled");
-            if used.contains(&slug) {
-                slug = format!("{slug}--{}", id_suffix(&node.id));
-            }
+            let slug = numbered(used, slug_for(&node.title, "untitled"));
             let _ = used.insert(slug.clone());
             let _ = slug_of.insert(node.id.as_str(), slug);
         }
         // A child whose slug equals its folder-note parent's slug would land
-        // on the parent's file. Give the child an id suffix.
-        let clashes: Vec<&str> = nodes
-            .iter()
-            .filter(|n| {
-                parent_of(n)
-                    .filter(|p| *p != n.id)
-                    .and_then(|p| slug_of.get(p))
-                    == slug_of.get(n.id.as_str())
-            })
-            .map(|n| n.id.as_str())
-            .collect();
-        for id in clashes {
-            let slug = format!("{}--{}", slug_of[id], id_suffix(id));
-            let _ = slug_of.insert(id, slug);
+        // on the parent's file. Give the child the next free number, and check
+        // again: a renumbered parent can now match one of its own children.
+        // Bounded, so a corrupted parent cycle cannot loop forever.
+        for _ in 0..=nodes.len() {
+            let clashes: HashSet<&str> = nodes
+                .iter()
+                .filter(|n| {
+                    parent_of(n)
+                        .filter(|p| *p != n.id)
+                        .and_then(|p| slug_of.get(p))
+                        == slug_of.get(n.id.as_str())
+                })
+                .map(|n| n.id.as_str())
+                .collect();
+            if clashes.is_empty() {
+                break;
+            }
+            // Top-down: a child waits until its renumbered parent has its new
+            // slug, so it is not renamed needlessly. A cycle has no top: rename all.
+            let mut ready: Vec<&str> = nodes
+                .iter()
+                .map(|n| n.id.as_str())
+                .filter(|id| clashes.contains(id))
+                .filter(|id| {
+                    by_id
+                        .get(id)
+                        .and_then(|n| parent_of(n))
+                        .is_none_or(|p| !clashes.contains(p))
+                })
+                .collect();
+            if ready.is_empty() {
+                ready = nodes
+                    .iter()
+                    .map(|n| n.id.as_str())
+                    .filter(|id| clashes.contains(id))
+                    .collect();
+            }
+            for id in ready {
+                let used = used_per_parent
+                    .entry(by_id.get(id).and_then(|n| parent_of(n)).unwrap_or(""))
+                    .or_default();
+                let slug = numbered(used, slug_of[id].clone());
+                let _ = used.insert(slug.clone());
+                let _ = slug_of.insert(id, slug);
+            }
         }
         Self {
             root,
@@ -363,6 +431,17 @@ impl<'a> TreeLayout<'a> {
         let _ = self.dir_cache.insert(node.id.as_str(), dir.clone());
         dir
     }
+}
+
+/// `slug` when no sibling has it, else the first free `slug-N` (N from 2).
+fn numbered(used: &HashSet<String>, slug: String) -> String {
+    if !used.contains(&slug) {
+        return slug;
+    }
+    (2..)
+        .map(|n| format!("{slug}-{n}"))
+        .find(|s| !used.contains(s))
+        .unwrap_or(slug)
 }
 
 /// Path for one node. A node with children is a folder note: a directory
@@ -416,30 +495,79 @@ pub fn tree_paths(
     out
 }
 
-/// Flat path for a non-tree entity, with an id suffix so titles may repeat.
+/// Flat path for a non-tree entity, with no id in the name; an id ending in `.md` is already that path.
 #[must_use]
 pub fn flat_path(entity: WorkspaceEntityType, id: &str, title: &str, project_root: &str) -> String {
+    if id.ends_with(".md") {
+        return id.to_owned();
+    }
     format!(
-        "{}/{}--{}.{}.md",
+        "{}/{}.{}.md",
         entity_dir(entity, project_root),
         slug_for(title, "untitled"),
-        id_suffix(id),
         kind_suffix(entity),
     )
 }
 
-/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14--ab12cd.log.md`.
+/// Logbook is dated, not titled: `logbook/2026/03/2026-03-14.log.md`; an id ending in `.md` is already that path.
 #[must_use]
 pub fn log_path(id: &str, entry_date: &str, project_root: &str) -> String {
+    if id.ends_with(".md") {
+        return id.to_owned();
+    }
     let mut parts = entry_date.split('-');
     let year = parts.next().unwrap_or("unknown");
     let month = parts.next().unwrap_or("00");
     format!(
-        "{}/{year}/{month}/{entry_date}--{}.{}.md",
+        "{}/{year}/{month}/{entry_date}.{}.md",
         entity_dir(WorkspaceEntityType::LogEntry, project_root),
-        id_suffix(id),
         kind_suffix(WorkspaceEntityType::LogEntry),
     )
+}
+
+/// `path` with ` n` after its name's stem, the whole kind suffix kept:
+/// `logbook/2026/03/2026-03-14.log.md` -> `.../2026-03-14 2.log.md`. Unlike
+/// [`numbered_path`], which keeps only `.paper.md` whole, it splits at the name's
+/// first dot, so it is for generated item paths, not user file names.
+#[must_use]
+pub fn numbered_item_path(path: &str, n: u32) -> String {
+    let name_at = path.rfind('/').map_or(0, |i| i + 1);
+    let stem_end = path[name_at..]
+        .find('.')
+        .map_or(path.len(), |i| name_at + i);
+    let (stem, ext) = path.split_at(stem_end);
+    format!("{stem} {n}{ext}")
+}
+
+/// One path per id, no two alike: file names carry no id, so rows on one path
+/// (same-day log entries, same-title papers) take ` 2`, ` 3`, ... An id that is
+/// already a path (`*.md`) claims first; the rest claim in id order, so the result
+/// does not depend on row order. A repeated id keeps the path it claimed first.
+#[must_use]
+pub fn distinct_paths<'a>(
+    rows: impl IntoIterator<Item = (&'a str, String)>,
+) -> HashMap<String, String> {
+    let mut rows: Vec<(&str, String)> = rows.into_iter().collect();
+    rows.sort_by(|a, b| (!a.0.ends_with(".md"), a.0).cmp(&(!b.0.ends_with(".md"), b.0)));
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut out = HashMap::new();
+    for (id, path) in rows {
+        if out.contains_key(id) {
+            continue;
+        }
+        // Case-blind: on Windows and macOS `A.md` and `a.md` are one file.
+        let free = if taken.contains(&path.to_lowercase()) {
+            (2..)
+                .map(|n| numbered_item_path(&path, n))
+                .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+                .unwrap_or(path)
+        } else {
+            path
+        };
+        let _ = taken.insert(free.to_lowercase());
+        let _ = out.insert(id.to_owned(), free);
+    }
+    out
 }
 
 /// Which tree an asset belongs to under `assets/`.
@@ -598,9 +726,6 @@ pub const WORKSPACE_JSON_PATH: &str = ".weaveforge/workspace.json";
 /// This device's local settings; never synced.
 pub const DEVICE_SETTINGS_PATH: &str = ".weaveforge/local/device.json";
 
-/// Local bases database; never synced.
-pub const BASES_DB_PATH: &str = ".weaveforge/local/bases.sqlite";
-
 /// Trash folder for removed files, one dated subfolder per day.
 pub const TRASH_DIR: &str = ".weaveforge/trash";
 
@@ -676,22 +801,38 @@ pub fn overleaf_path(project_dir: &str) -> String {
     }
 }
 
-/// Name of a conflict copy: `dir/name.ext` -> `dir/name.conflict-<stamp>.ext`.
+/// Extensions of two parts a conflict copy keeps whole, so the copy keeps its kind.
+const CONFLICT_KIND_EXTENSIONS: [&str; 3] = [".paper.md", ".ink.md", ".annotations.json"];
+
+/// Name of the `n`th conflict copy made on `day` (`YYYY-MM-DD`), the one scheme every
+/// conflict copy uses: `dir/name.ext` -> `dir/name (conflict 2026-12-02).ext`, and from
+/// `n = 2` on `dir/name (conflict 2026-12-02 2).ext`. A kind extension stays whole.
 #[must_use]
-pub fn conflict_copy_path(rel: &str, stamp: &str) -> String {
-    let (stem, ext) = split_extension(rel);
-    format!("{stem}.conflict-{stamp}{ext}")
+pub fn conflict_copy_path(rel: &str, day: &str, n: u32) -> String {
+    let (stem, ext) = CONFLICT_KIND_EXTENSIONS
+        .iter()
+        .find_map(|ext| {
+            rel.strip_suffix(ext)
+                .filter(|stem| !stem.ends_with('/') && !stem.is_empty())
+                .map(|stem| (stem, *ext))
+        })
+        .unwrap_or_else(|| split_extension(rel));
+    if n <= 1 {
+        format!("{stem} (conflict {day}){ext}")
+    } else {
+        format!("{stem} (conflict {day} {n}){ext}")
+    }
 }
 
-/// Name of the `n`th copy of a file; `n <= 1` keeps the name: `a/b.md`, 2 -> `a/b-2.md`.
-/// A compound extension stays whole, so the copy keeps its kind: `x.paper.md` -> `x-2.paper.md`.
+/// Name of the `n`th copy of a file; `n <= 1` keeps the name: `a/b.md`, 2 -> `a/b 2.md`.
+/// A compound extension stays whole, so the copy keeps its kind: `x.paper.md` -> `x 2.paper.md`.
 #[must_use]
 pub fn numbered_path(rel: &str, n: u32) -> String {
     if n <= 1 {
         return rel.to_owned();
     }
     let (stem, ext) = split_kind_extension(rel);
-    format!("{stem}-{n}{ext}")
+    format!("{stem} {n}{ext}")
 }
 
 /// Where a removed file goes: `.weaveforge/trash/<date>/<rel>`.
@@ -730,4 +871,67 @@ pub fn day_stamp(ms: i64) -> String {
         .chars()
         .take(10)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_path_uses_a_path_id_as_is() {
+        let id = "proj/experiments/ROME sweep.experiment.md";
+        assert_eq!(
+            flat_path(WorkspaceEntityType::Experiment, id, "ROME sweep", "proj"),
+            id
+        );
+    }
+
+    #[test]
+    fn log_path_uses_a_path_id_as_is() {
+        let id = "logbook/2026/03/2026-03-14.log.md";
+        assert_eq!(log_path(id, "2026-03-14", ""), id);
+    }
+
+    #[test]
+    fn item_file_name_keeps_plain_title() {
+        assert_eq!(item_file_name("Meeting Notes"), "Meeting Notes");
+    }
+
+    #[test]
+    fn item_file_name_replaces_invalid_characters() {
+        assert_eq!(item_file_name("Why: how?"), "Why- how-");
+    }
+
+    #[test]
+    fn item_file_name_trims_trailing_dots_and_spaces() {
+        assert_eq!(item_file_name("Plan. "), "Plan");
+    }
+
+    #[test]
+    fn item_file_name_suffixes_reserved_names() {
+        assert_eq!(item_file_name("con"), "con-");
+        assert_eq!(item_file_name("Com1"), "Com1-");
+    }
+
+    #[test]
+    fn item_file_name_empty_is_untitled() {
+        assert_eq!(item_file_name(""), "Untitled");
+        assert_eq!(item_file_name(" . "), "Untitled");
+    }
+
+    #[test]
+    fn free_name_skips_case_insensitive_collision() {
+        let taken = |c: &str| c.eq_ignore_ascii_case("foo.note.md");
+        assert_eq!(free_name("Foo", ".note.md", taken), "Foo 2.note.md");
+    }
+
+    #[test]
+    fn free_name_counts_up_past_taken_names() {
+        let taken = |c: &str| {
+            ["foo.note.md", "foo 2.note.md"]
+                .iter()
+                .any(|t| c.eq_ignore_ascii_case(t))
+        };
+        assert_eq!(free_name("Foo", ".note.md", taken), "Foo 3.note.md");
+    }
 }

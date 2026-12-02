@@ -8,7 +8,7 @@ import { useAuth } from "@/features/auth/ui/auth-provider";
 import { LoginScreen } from "@/features/auth/ui/login-screen";
 import { ThesisLoaderScreen } from "@/components/weaveforge-loader";
 import { ProjectProvider, ProjectSwitcher, ProjectsScreen, useProject } from "@/features/projects";
-import { ProfileProvider } from "@/features/org";
+import { ProfileProvider } from "@/features/org/ui/profile-provider";
 import { PrivacyDisclaimerGate } from "@/features/auth/ui/privacy-disclaimer-gate";
 import { ThemeSyncProvider } from "@/features/settings/ui/theme-sync-provider";
 import { OrgSetupGate } from "@/features/org/ui/org-setup-gate";
@@ -16,12 +16,12 @@ import { useLayoutBreakpoint } from "@/lib/hooks/use-layout-breakpoint";
 import { useIsDetailView, useModuleRegistry, useWorkspaceRoute } from "@/lib/hooks/parts";
 import { WorkspaceHost } from "@/features/editor-workspace/ui/workspace-host";
 import { useNavFolded } from "@/lib/hooks/use-nav-fold";
+import { AfterIdle } from "@/lib/hooks/after-idle";
 import { commandForChord, isTypingTarget } from "@/features/editor-workspace/application/parts";
 import { HeaderActions } from "./header-actions";
 import { TabBar } from "./tabbar";
 import { SubNav } from "./sub-nav";
 import { PageTransition } from "./page-transition";
-import { JumpToPalette } from "@/components/jump-to-palette";
 import { ShortcutsHost } from "@/components/shortcuts-host";
 import { NavPendingProvider } from "@/lib/nav-pending";
 import { ShareDialogHost } from "@/features/sharing/ui/share-dialog-host";
@@ -90,6 +90,10 @@ const MattermostSignedOutHost = dynamic(
   () => import("@/features/sync/ui/mattermost-signed-out-host").then((m) => m.MattermostSignedOutHost),
   { ssr: false },
 );
+// Ctrl/Cmd+K palette: mounted after idle (AfterIdle), so its code is off the boot path.
+const JumpToPalette = dynamic(() => import("@/components/jump-to-palette").then((m) => m.JumpToPalette), {
+  ssr: false,
+});
 
 // Start fetching the Rust core as soon as this module runs, before React's first
 // paint; auth and CoreGate both await it. A failed load is retried by the next caller.
@@ -270,7 +274,9 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
         />
       )}
       <main id="main" className="app-shell">
-        <JumpToPalette />
+        <AfterIdle wakeOnSearch>
+          <JumpToPalette />
+        </AfterIdle>
         <ShortcutsHost />
         {/* Mobile's home for the account controls; on desktop they live in the
             nav. Rendered for one breakpoint only — mounting both and hiding one

@@ -5,6 +5,7 @@ import { Switch } from "@/components/controls";
 import { Select } from "@/components/select";
 import { ANIMATION_SPEED_OPTIONS, sanitizeAnimationSpeed, type AnimationSpeed, sanitizeCardTint, type CardTint, DARK_THEME_OPTIONS, LIGHT_THEME_OPTIONS, CONTROL_SIZE_OPTIONS, SURFACE_STYLE_OPTIONS, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, sanitizeThemeId, sanitizeControlSize, sanitizeSurfaceStyle, type ControlSizeId, type SurfaceStyle, type ThemeConfig } from "@/lib/theme/theme";
 import { persistThemeChange, readLocalAppearance } from "@/lib/theme/theme-persistence";
+import { showsScanlinesRow } from "../application/scanlines-row";
 import { CardTintPicker } from "./card-tint-picker";
 import { ThemeConfigPanel } from "./theme-config-panel";
 import { ThemeCardPicker } from "./theme-card-picker";
@@ -220,7 +221,7 @@ export function AppearancePanel() {
             />
           </div>
         )}
-        {lightTheme === "crt" && (
+        {showsScanlinesRow(lightTheme, darkTheme) && (
           <div className="appearance-row">
             <div className="appearance-row-text">
               <label htmlFor="scanlines">Scanlines</label>

@@ -16,6 +16,8 @@ import { ConflictError } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
+import { conflictBasePath } from "./conflict-path";
+import { aliasItem, forgetItemAlias, itemKey } from "./legacy-item-ids";
 
 /** The kinds the codec knows, by their `weaveforge-type`. */
 export type EntityKind = "log_entry" | "experiment" | "report_section" | "reading_list";
@@ -30,6 +32,22 @@ export const rootOf = (root: RootLike): string => (typeof root === "function" ? 
 
 /** How many numbered names a save tries when its path is taken. */
 const NAME_ATTEMPTS = 1000;
+
+/** The row key a new file is named from (a log entry has no title: its date). */
+const TITLE_KEY: Record<EntityKind, string> = {
+  log_entry: "entryDate",
+  experiment: "name",
+  report_section: "title",
+  reading_list: "name",
+};
+
+/** The kind suffix of a new file's name, as the codec writes it. */
+const KIND_SUFFIX: Record<EntityKind, string> = {
+  log_entry: "log",
+  experiment: "experiment",
+  report_section: "report",
+  reading_list: "list",
+};
 
 /** One file as read: where it is, its text, and the row it holds. */
 export interface FoundEntity<T> {
@@ -96,7 +114,10 @@ export class FileEntityStore<T extends { id: string }> {
     if (!(await this.fs.stat(dir))) return { found: [], held };
     const found: FoundEntity<T>[] = [];
     const paths: string[] = [];
-    for await (const entry of this.fs.walk(dir)) if (entry.kind === "file" && entry.path.endsWith(".md")) paths.push(entry.path);
+    // A conflict copy is the user's text kept beside the item, never an item of its own (it has no id to tell it apart).
+    for await (const entry of this.fs.walk(dir)) {
+      if (entry.kind === "file" && entry.path.endsWith(".md") && conflictBasePath(entry.path) === null) paths.push(entry.path);
+    }
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
     texts.forEach((read, i) => {
@@ -109,7 +130,7 @@ export class FileEntityStore<T extends { id: string }> {
         const known = this.parsed.get(path);
         if (known?.text === text) row = known.row;
         else {
-          row = core.entityRowFromFile(this.kind, text);
+          row = core.entityRowFromFile(this.kind, text, path);
           this.parsed.set(path, { text, row });
         }
         // A copy: callers may change the row they get, never the cached one.
@@ -126,13 +147,18 @@ export class FileEntityStore<T extends { id: string }> {
     return { found: found.sort((a, b) => a.path.localeCompare(b.path)), held };
   }
 
-  /** A path no file holds yet (readable or not): the codec's, or `…--id-2.<kind>.md`, `-3`… */
-  private async freePath(path: string): Promise<string> {
-    const at = path.lastIndexOf("--");
+  /**
+   * A new file's path: `<name>.<kind>.md` in the entity folder (a log entry's in its `YYYY/MM` folder), then
+   * `<name> 2.<kind>.md`… (case-insensitive).
+   */
+  private async freePath(name: string, taken: Set<string>): Promise<string> {
+    const month = this.kind === "log_entry" ? /^(\d{4})-(\d{2})/.exec(name) : null;
+    const dir = readyCore().entityDir(this.kind, this.root()) + (month ? `/${month[1]}/${month[2]}` : "");
     for (let n = 1; ; n += 1) {
-      const candidate = n === 1 ? path : `${path.slice(0, at)}-${n}${path.slice(at)}`;
-      if (!(await this.fs.stat(candidate))) return candidate;
-      if (n >= NAME_ATTEMPTS) throw new Error(`${path}: no free name; not saved.`);
+      const stem = n === 1 ? name : `${name} ${n}`;
+      const candidate = `${dir}/${stem}.${KIND_SUFFIX[this.kind]}.md`;
+      if (!taken.has(candidate.toLowerCase()) && !(await this.fs.stat(candidate))) return candidate;
+      if (n >= NAME_ATTEMPTS) throw new Error(`${name}: no free name; not saved.`);
     }
   }
 
@@ -140,8 +166,14 @@ export class FileEntityStore<T extends { id: string }> {
     return (await this.readAll()).map((f) => f.row);
   }
 
+  /** The id the row is stored under: its path when the caller's id was made up for a new row this session. */
+  private key(id: string): string {
+    return itemKey(this.fs, id);
+  }
+
   async find(id: string): Promise<FoundEntity<T> | null> {
-    return (await this.readAll()).find((f) => f.row.id === id) ?? null;
+    const key = this.key(id);
+    return (await this.readAll()).find((f) => f.row.id === key) ?? null;
   }
 
   async get(id: string): Promise<T | null> {
@@ -156,7 +188,7 @@ export class FileEntityStore<T extends { id: string }> {
   private rowChanged(loadedText: string | undefined, found: FoundEntity<T>): boolean {
     if (loadedText === undefined || loadedText === found.text) return false;
     try {
-      const before = readyCore().entityRowFromFile(this.kind, loadedText);
+      const before = readyCore().entityRowFromFile(this.kind, loadedText, found.path);
       return JSON.stringify(before) !== JSON.stringify(found.row);
     } catch {
       return true;
@@ -167,7 +199,7 @@ export class FileEntityStore<T extends { id: string }> {
   private norm(row: Record<string, unknown>): string {
     const core = readyCore();
     const plain = JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
-    return JSON.stringify(core.entityRowFromFile(this.kind, core.entityFileFromRow(this.kind, null, plain)));
+    return JSON.stringify(core.entityRowFromFile(this.kind, core.entityFileFromRow(this.kind, null, plain), row.id as string));
   }
 
   /**
@@ -190,9 +222,10 @@ export class FileEntityStore<T extends { id: string }> {
    * read or wrote (any read refreshes that, so callers that hold a row for a while should pass `seen`). If
    * another writer changed it, that edit is kept, this row goes to a conflict copy (one per base: a retry
    * updates it), and the save fails with ConflictError until the row is read again. Saves of one id run one
-   * after another, so two quick saves never race each other.
+   * after another, so two quick saves never race each other. Resolves to the id the row is stored under: its
+   * path when the row is new (a new item's id is its path).
    */
-  save(row: T, seen?: Partial<T>): Promise<void> {
+  save(row: T, seen?: Partial<T>): Promise<string> {
     const prior = this.queue.get(row.id) ?? Promise.resolve();
     const run = prior.then(() => this.saveNow(row, seen));
     const tail = run.catch(() => undefined);
@@ -203,51 +236,54 @@ export class FileEntityStore<T extends { id: string }> {
     return run;
   }
 
-  private async saveNow(row: T, seen?: Partial<T>): Promise<void> {
+  private async saveNow(row: T, seen?: Partial<T>): Promise<string> {
     const core = readyCore();
-    const loadedText = seen === undefined ? this.loaded.get(row.id) : undefined;
+    const id = this.key(row.id);
+    const loadedText = seen === undefined ? this.loaded.get(id) : undefined;
     // A copy is reused only by a retry from the same base.
     const basis = seen === undefined ? (loadedText ?? "") : JSON.stringify(seen);
     const { found: rows, held } = await this.scan();
-    const found = rows.find((f) => f.row.id === row.id) ?? null;
-    const blocked = held.find((h) => h.id === row.id);
+    const found = rows.find((f) => f.row.id === id) ?? null;
+    const blocked = held.find((h) => h.id === id || h.path === id);
     if (blocked && !found) {
       throw new Error(`${blocked.path} could not be read; not saved over or duplicated. Fix or move that file first.`);
     }
-    const plain = JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+    const plain: Record<string, unknown> = { ...(JSON.parse(JSON.stringify(row)) as Record<string, unknown>), id };
     if (found) {
       const changed = seen === undefined ? this.rowChanged(loadedText, found) : this.seenChanged(seen, found);
       if (changed) {
         const mine = core.entityFileFromRow(this.kind, loadedText ?? found.text, plain);
-        const copy = await this.copies.keep(row.id, basis, found.path, mine);
+        const copy = await this.copies.keep(id, basis, found.path, mine);
         throw new ConflictError(`${found.path} changed on disk; your version was kept in ${copy}. Reload before saving.`);
       }
       const text = core.entityFileFromRow(this.kind, found.text, plain);
       if (!this.fs.writeTextIf) throw new Error(`${found.path}: this workspace cannot save without overwriting outside edits.`);
       if (!(await this.fs.writeTextIf(found.path, text, found.text))) {
         // Another writer got in between the read and the write: their edit stays, this row goes to a copy.
-        const copy = await this.copies.keep(row.id, basis, found.path, text);
+        const copy = await this.copies.keep(id, basis, found.path, text);
         throw new ConflictError(`${found.path} changed on disk; your version was kept in ${copy}. Reload before saving.`);
       }
-      this.loaded.set(row.id, text);
-      this.copies.forget(row.id);
-      return;
+      this.loaded.set(id, text);
+      this.copies.forget(id);
+      return id;
     }
     const text = core.entityFileFromRow(this.kind, null, plain);
-    const base = core.entityPath(this.kind, plain, this.root());
-    // A file at the codec's path that could not be read may hold this row's id: never write a numbered twin.
-    if (held.some((h) => h.id === null && h.path === base)) {
-      throw new Error(`${base} could not be read; not saved over or duplicated. Fix or move that file first.`);
-    }
-    const path = await this.freePath(base);
+    // No minted id: the file's path is its id, so a new item is named from its title and never takes an id.
+    const name = core.itemFileName(String(plain[TITLE_KEY[this.kind]] ?? ""));
+    const taken = new Set([...rows.map((f) => f.path), ...held.map((h) => h.path)].map((p) => p.toLowerCase()));
+    const path = await this.freePath(name, taken);
     await writeIfUnchanged(this.fs, path, text, null);
-    this.loaded.set(row.id, text);
+    // A made-up id is never written, so the file's id stays its path; lookups by it find the file this session.
+    if (row.id !== path) aliasItem(this.fs, row.id, path);
+    this.loaded.set(path, text);
+    return path;
   }
 
   /** Moves the row's file to the trash; a missing id is not an error. */
   async delete(id: string): Promise<void> {
     const found = await this.find(id);
     if (found) await moveToTrash(this.fs, found.path, Date.now());
-    this.loaded.delete(id);
+    this.loaded.delete(this.key(id));
+    forgetItemAlias(this.fs, id);
   }
 }

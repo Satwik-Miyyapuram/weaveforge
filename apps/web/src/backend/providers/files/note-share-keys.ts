@@ -1,14 +1,16 @@
 /**
- * A note's share key (0.9.8): the relay id of its shared copy, kept in the note's
- * frontmatter as `weaveforge-share` so a rename or a move never breaks the share.
+ * A note's share key (0.9.8): the relay id of its shared copy. Kept in the local map
+ * `.weaveforge/local/share-keys.json` (path -> key), so sharing never writes the note
+ * file. A legacy `weaveforge-share` frontmatter line is read but never written.
  */
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { isShareKey, newShareKey } from "@/features/sharing/infrastructure/relay-share-client";
 import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
-import { writeIfUnchanged } from "./file-entity-store";
-import { frontmatterString, setFrontmatterKeys } from "./member-frontmatter";
+import { changeJsonRows, readJsonRows, type JsonRow } from "@/lib/json-rows-file";
+import { frontmatterString } from "./member-frontmatter";
 
 const KEY = "weaveforge-share";
+const MAP = ".weaveforge/local/share-keys.json";
 
 export class FileNoteShareKeys implements NoteShareKeys {
   constructor(
@@ -19,30 +21,59 @@ export class FileNoteShareKeys implements NoteShareKeys {
 
   async find(noteId: string): Promise<string | null> {
     const path = await this.notes.pathOf(noteId);
-    return path ? frontmatterString(await this.fs.readText(path), KEY) : null;
+    if (!path) return null;
+    const mapped = await this.mapped(path);
+    if (mapped !== undefined) return mapped;
+    return frontmatterString(await this.fs.readText(path), KEY);
   }
 
   async ensure(noteId: string): Promise<string> {
     const path = await this.notes.pathOf(noteId);
     if (!path) throw new Error(`Note ${noteId} not found.`);
-    const text = await this.fs.readText(path);
-    const existing = frontmatterString(text, KEY);
+    const mapped = await this.mapped(path);
+    const existing = mapped !== undefined ? mapped : frontmatterString(await this.fs.readText(path), KEY);
     if (existing !== null) {
       if (!isShareKey(existing)) throw new Error(`${path}: "${existing}" is not a share key.`);
       return existing;
     }
     const key = this.random();
-    const next = setFrontmatterKeys(text, { [KEY]: key });
-    if (next === text) throw new Error(`${path} has no frontmatter to hold its share key.`);
-    await writeIfUnchanged(this.fs, path, next, text);
+    await changeJsonRows(this.fs, MAP, (rows) => [...withoutPath(rows, path), { path, shareKey: key }]);
     return key;
   }
 
   async clear(noteId: string): Promise<void> {
     const path = await this.notes.pathOf(noteId);
     if (!path) return;
-    const text = await this.fs.readText(path);
-    if (frontmatterString(text, KEY) === null) return;
-    await writeIfUnchanged(this.fs, path, setFrontmatterKeys(text, { [KEY]: null }), text);
+    const mapped = await this.mapped(path);
+    if (mapped === null) return;
+    const legacy = frontmatterString(await this.fs.readText(path), KEY);
+    if (mapped === undefined && legacy === null) return;
+    // A legacy line cannot be removed from the note, so a null entry hides it instead.
+    const hide = legacy !== null;
+    await changeJsonRows(this.fs, MAP, (rows) => {
+      const rest = withoutPath(rows, path);
+      return hide ? [...rest, { path, shareKey: null }] : rest;
+    });
   }
+
+  /** Moves the entry when a note is renamed; its share follows the note. */
+  async move(oldPath: string, newPath: string): Promise<void> {
+    const { rows } = await readJsonRows(this.fs, MAP);
+    if (!rows.some((row) => row.path === oldPath)) return;
+    await changeJsonRows(this.fs, MAP, (all) =>
+      all.map((row) => (row.path === oldPath ? { ...row, path: newPath } : row)),
+    );
+  }
+
+  /** The map's entry: a key, null (hidden by unshare), or undefined (no entry). */
+  private async mapped(path: string): Promise<string | null | undefined> {
+    const { rows } = await readJsonRows(this.fs, MAP);
+    const row = rows.find((r) => r.path === path);
+    if (!row) return undefined;
+    return typeof row.shareKey === "string" ? row.shareKey : null;
+  }
+}
+
+function withoutPath(rows: JsonRow[], path: string): JsonRow[] {
+  return rows.filter((row) => row.path !== path);
 }

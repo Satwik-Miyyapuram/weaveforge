@@ -10,6 +10,7 @@ import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
+import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
@@ -25,10 +26,13 @@ import {
   buildPageText,
   loadPdfLib,
   mapOutline,
+  resolveDestination,
   textItemsFromContent,
 } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { useReadingPlace } from "./use-reading-place";
 
 export interface PdfRenderingDeps {
   url: string;
@@ -82,6 +86,7 @@ export interface PdfRendering {
   renderPage: (pageNumber: number) => Promise<void>;
   evictPage: (pageNumber: number) => void;
   clearHighlights: () => void;
+  pendingLocus: { current: PdfReaderProps["locus"] };
 }
 
 /**
@@ -95,34 +100,6 @@ export interface PdfRendering {
  * Splitting them would mean publishing those refs to be co-ordinated from
  * outside, which is how they would fall out of step.
  */
-/**
- * A pdf.js destination — a name to look up, or an explicit array — as a
- * 1-based page and the point it names when it is `/XYZ` (the only kind that
- * carries one). Anything unresolvable is `null`.
- */
-async function resolveDestination(
-  doc: PdfDocument,
-  dest: unknown,
-): Promise<{ page: number; x?: number; y?: number } | null> {
-  try {
-    const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-    if (!Array.isArray(explicit) || !explicit.length) return null;
-    const [ref, kind, x, y] = explicit as [unknown, { name?: string } | undefined, unknown, unknown];
-    const page =
-      typeof ref === "number" ? ref + 1 : ref && typeof ref === "object" ? (await doc.getPageIndex(ref as never)) + 1 : null;
-    if (!page) return null;
-    if (kind?.name === "XYZ") {
-      return {
-        page,
-        ...(typeof x === "number" ? { x } : {}),
-        ...(typeof y === "number" ? { y } : {}),
-      };
-    }
-    return { page };
-  } catch {
-    return null;
-  }
-}
 
 export function usePdfRendering({
   url,
@@ -137,6 +114,11 @@ export function usePdfRendering({
   pageShare = 1,
 }: PdfRenderingDeps): PdfRendering {
   const containerRef = useRef<HTMLDivElement>(null);
+  // The reader stays mounted behind other screens; while it is hidden the
+  // document is released (see the open effect) and reopened on show.
+  const screenActive = useScreenActive();
+  // Survives the release: a cited locus not yet reached.
+  const pendingLocus = useRef(locus);
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -202,6 +184,8 @@ const cancelRenderTasks = useCallback(() => {
 }, []);
 
 useEffect(() => {
+  // Hidden: nothing is open (the cleanup of the last show released it).
+  if (!screenActive) return;
   let cancelled = false;
   let task: ReturnType<PdfLib["getDocument"]> | null = null;
   renderGeneration.current += 1;
@@ -227,7 +211,7 @@ useEffect(() => {
   setPageItems(new Map());
   setPageLinks(new Map());
   setOutline([]);
-  setJump({ status: locus ? "searching" : "idle" });
+  setJump({ status: pendingLocus.current ? "searching" : "idle" });
 
   if (!safeUrl) {
     setError("That PDF link is not allowed — only https URLs can be opened.");
@@ -292,13 +276,8 @@ useEffect(() => {
           const outlinePages: OutlineTextItem[][] = [];
           const itemsByPage = new Map<number, TextItemGeometry[]>();
           const unmeasuredLinks = new Map<number, PdfLink[]>();
-          const linksToMeasure: {
-            pageNumber: number;
-            page: Awaited<ReturnType<PdfDocument["getPage"]>>;
-            content: Awaited<ReturnType<Awaited<ReturnType<PdfDocument["getPage"]>>["getTextContent"]>>;
-            items: TextItemGeometry[];
-            found: PdfLink[];
-          }[] = [];
+          // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
+          const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
           // Named destinations recur: every `[13]` in a paper points at the
           // same `cite.smith2013`, and each resolution is a round trip to the
           // pdf.js worker. Resolve each name once.
@@ -343,13 +322,7 @@ useEffect(() => {
               }
               if (found.length && !cancelled) {
                 unmeasuredLinks.set(n, found);
-                linksToMeasure.push({
-                  pageNumber: n,
-                  page: p,
-                  content,
-                  items,
-                  found,
-                });
+                linksToMeasure.push({ pageNumber: n, items, found });
               }
             } catch {
               /* a page whose annotations will not load simply has none */
@@ -388,6 +361,8 @@ useEffect(() => {
           if (cancelled) return;
 
           detected = readyCore().outlineFromText(outlinePages);
+          // The outline is built; its per-page copies of every text item are not needed again.
+          outlinePages.length = 0;
           publishOutline();
           setPageTexts(texts);
           setPageItems(itemsByPage);
@@ -412,33 +387,22 @@ useEffect(() => {
             if (cancelled) return;
           }
 
-          const measuredLinks = new Map<number, PdfLink[]>(unmeasuredLinks);
-          try {
-            while (linksToMeasure.length > 0) {
-              if (cancelled) return;
-              await idle(cancelSignal);
-              if (cancelled) return;
-              const entry = linksToMeasure.shift()!;
-              try {
-                const measureStart = perfStart();
-                const measured = await measurePdfLinks(
-                  lib,
-                  entry.content,
-                  entry.page.getViewport({ scale: 1, rotation: 0 }),
-                  entry.items,
-                  entry.found,
-                );
-                perfEnd("pdf:measure-links", measureStart, entry.pageNumber);
-                measuredLinks.set(entry.pageNumber, measured);
-              } catch {
-                /* estimate instead */
-              }
-            }
-            if (!cancelled) {
-              setPageLinks(measuredLinks);
-            }
-          } finally {
-            linksToMeasure.length = 0;
+          const measured = await measureQueuedLinks(linksToMeasure, {
+            pause: () => idle(cancelSignal),
+            load: async (n) => {
+              const page = await doc.getPage(n);
+              return { content: await page.getTextContent(), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
+            },
+            measure: async (content, viewport, items, found) => {
+              const measureStart = perfStart();
+              const links = await measurePdfLinks(lib, content, viewport, items, found);
+              perfEnd("pdf:measure-links", measureStart);
+              return links;
+            },
+            isCancelled: () => cancelled,
+          });
+          if (measured && !cancelled) {
+            setPageLinks(new Map([...unmeasuredLinks, ...measured]));
           }
         } catch {
           if (!cancelled) setPageTexts([]);
@@ -468,6 +432,7 @@ useEffect(() => {
     }
   })();
   const proxies = pageProxies.current;
+  const painted = paintedPages.current;
   return () => {
     cancelled = true;
     cancelRenderTasks();
@@ -484,10 +449,24 @@ useEffect(() => {
     } catch {
       /* ignore */
     }
+    // Leaving the reader (unmount or another screen on show) releases the
+    // document and its bitmaps. Dropping `pdf` closes the PDFium copy too.
+    setPdf(null);
+    for (const page of [...painted]) evictPage(page);
+    if (scratchCanvasRef.current) {
+      scratchCanvasRef.current.width = 0;
+      scratchCanvasRef.current.height = 0;
+    }
   };
   // locus intentionally omitted — jump effect owns locus changes
   // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [safeUrl, cancelRenderTasks]);
+}, [safeUrl, cancelRenderTasks, screenActive]);
+
+useEffect(() => {
+  pendingLocus.current = locus;
+}, [locus]);
+
+useReadingPlace({ containerRef, screenActive, safeUrl, pdf, pendingLocus });
 
 const clearHighlights = useCallback(() => {
   containerRef.current?.querySelectorAll(".pdf-reader-hl").forEach((el) => el.remove());
@@ -788,5 +767,6 @@ useEffect(() => {
     renderPage,
     evictPage,
     clearHighlights,
+    pendingLocus,
   };
 }

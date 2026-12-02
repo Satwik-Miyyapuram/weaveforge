@@ -1,14 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import { type QuotationType, type ReaderAnnotation } from "@weaveforge/core";
-import { QUOTATION_TYPE_LABELS } from "@/lib/parts";
+import { copyText, QUOTATION_TYPE_LABELS } from "@/lib/parts";
+import { usePersistedState } from "@/lib/hooks/parts";
+import { showToast } from "@/lib/toast";
 import { readyCore } from "@/lib/rust-core";
 import { READER_ANNOTATION_COLORS } from "../application/parts";
+import { formatAnnotationsMarkdown } from "../application/reader-copy-format";
 import type { AnnotationBacklinkTarget } from "@weaveforge/wasm";
 import { Select } from "@/components/select";
-import { Button } from "@/components/button";
+import { Button, IconButton } from "@/components/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { openContextMenu } from "@/components/context-menu-store";
+import type { MenuItem } from "@/components/menu";
 import { RowButton, Swatch } from "@/components/controls";
 import { SegmentedControl } from "@/components/segmented-control";
 
@@ -50,7 +56,8 @@ export function AnnotationSidebar({
   onPinLocal,
   backlinks = [],
 }: AnnotationSidebarProps) {
-  const [kindFilter, setKindFilter] = useState<AnnotationKindFilter>("all");
+  // Remembered between visits (P11), like the tab that holds this list.
+  const [kindFilter, setKindFilter] = usePersistedState<AnnotationKindFilter>("reader.sidebar.kind", "all");
   const [tagFilter, setTagFilter] = useState("");
   const [pageFilter, setPageFilter] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -87,6 +94,37 @@ export function AnnotationSidebar({
     }
   }
 
+  async function copyFilteredMarkdown() {
+    const ok = await copyText(formatAnnotationsMarkdown(filtered));
+    showToast(ok ? `Copied ${filtered.length} as Markdown` : "Could not copy to the clipboard");
+  }
+
+  function deleteFiltered() {
+    const local = filtered.filter((a) => a.origin === "local");
+    if (!onRemoveLocal || local.length === 0) return;
+    setPendingDelete(local.map((a) => a.id));
+  }
+
+  function removeAnnotations(ids: string[]) {
+    if (!onRemoveLocal) return;
+    for (const id of ids) onRemoveLocal(id);
+    showToast(`Deleted ${ids.length} annotation(s)`);
+  }
+
+  /** Ids awaiting the in-app confirmation (not window.confirm, which ignores the theme). */
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+
+  /** One "⋯" menu for the filtered list: copy always, delete only when local marks can be removed. */
+  function openFilteredMenu(event: MouseEvent<HTMLButtonElement>) {
+    const items: MenuItem[] = [
+      { id: "copy-filtered", label: "Copy filtered as Markdown", onSelect: () => void copyFilteredMarkdown() },
+    ];
+    if (canEditLocal && onRemoveLocal && filtered.some((a) => a.origin === "local")) {
+      items.push({ id: "delete-filtered", label: "Delete filtered", danger: true, onSelect: deleteFiltered });
+    }
+    openContextMenu(event, items);
+  }
+
   function beginEdit(a: ReaderAnnotation) {
     setEditingId(a.id);
     setDraftComment(a.comment);
@@ -113,6 +151,15 @@ export function AnnotationSidebar({
       <div className="pdf-reader-sidebar-head">
         <h2>Annotations</h2>
         <span className="muted">{annotations.length}</span>
+        {filtered.length > 0 && (
+          <IconButton label="Filtered annotations actions" size="sm" onClick={openFilteredMenu}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          </IconButton>
+        )}
       </div>
       {/* What the list shows, the mock's three tabs. Pressed buttons rather than
           a tablist: they filter one list, they do not switch between panels. */}
@@ -284,6 +331,20 @@ export function AnnotationSidebar({
             ))}
           </ul>
         </div>
+      )}
+      {pendingDelete && (
+        <ConfirmDialog
+          title="Delete annotations"
+          body={`Delete ${pendingDelete.length} filtered annotation(s)? This cannot be undone.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => {
+            const ids = pendingDelete;
+            setPendingDelete(null);
+            removeAnnotations(ids);
+          }}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </aside>
   );

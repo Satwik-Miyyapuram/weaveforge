@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::js_collate::locale_compare;
 use crate::search::js_text::is_letter_or_number;
 use crate::sync::folder_layout::{
-    FolderNode, WorkspaceEntityType, entity_dir, entity_dir_name, flat_path, kind_suffix, log_path,
-    tree_paths,
+    FolderNode, WorkspaceEntityType, distinct_paths, entity_dir, entity_dir_name, flat_path,
+    kind_suffix, log_path, tree_paths,
 };
 
 /// What a tree row is: an entity kind, or one of the tree's own rows.
@@ -594,13 +594,21 @@ fn present(value: &Option<String>) -> bool {
 pub fn build_workspace_tree(input: &WorkspaceTreeInput) -> Vec<WorkspaceTreeNode> {
     let root = input.project_root.as_str();
 
+    let paper_paths = distinct_paths(input.papers.iter().map(|paper| {
+        let path = flat_path(WorkspaceEntityType::Paper, &paper.id, &paper.title, root);
+        (paper.id.as_str(), path)
+    }));
     let mut papers: Vec<WorkspaceTreeNode> = input
         .papers
         .iter()
-        .map(|paper| paper_row(paper, root))
+        .map(|paper| paper_row(paper, paper_paths[&paper.id].clone()))
         .collect();
     papers.sort_by(by_label);
 
+    let log_paths = distinct_paths(input.log_entries.iter().map(|entry| {
+        let path = log_path(&entry.id, &entry.entry_date, root);
+        (entry.id.as_str(), path)
+    }));
     let mut log: Vec<WorkspaceTreeNode> = input
         .log_entries
         .iter()
@@ -609,7 +617,7 @@ pub fn build_workspace_tree(input: &WorkspaceTreeInput) -> Vec<WorkspaceTreeNode
                 format!("log_entry:{}", entry.id),
                 TreeNodeKind::LogEntry,
                 entry.entry_date.clone(),
-                log_path(&entry.id, &entry.entry_date, root),
+                log_paths[&entry.id].clone(),
             );
             node.id = Some(entry.id.clone());
             node
@@ -695,10 +703,9 @@ pub fn build_workspace_tree(input: &WorkspaceTreeInput) -> Vec<WorkspaceTreeNode
     ]
 }
 
-/// A paper is two files under one grouping row: its PDF, then its notes.
-fn paper_row(paper: &PaperEntry, root: &str) -> WorkspaceTreeNode {
+/// A paper is two files under one grouping row: its PDF, then its notes at `notes_path`.
+fn paper_row(paper: &PaperEntry, notes_path: String) -> WorkspaceTreeNode {
     let label = trimmed_or(&paper.title, "Untitled");
-    let notes_path = flat_path(WorkspaceEntityType::Paper, &paper.id, &paper.title, root);
     let base = notes_path
         .strip_suffix(".paper.md")
         .unwrap_or(notes_path.as_str())
@@ -1301,17 +1308,17 @@ mod tests {
                 (
                     TreeNodeKind::LogEntry,
                     Some("l2".to_string()),
-                    "logbook/2026/04/2026-04-02--l2.log.md".to_string()
+                    "logbook/2026/04/2026-04-02.log.md".to_string()
                 ),
                 (
                     TreeNodeKind::LogEntry,
                     Some("l1".to_string()),
-                    "logbook/2026/03/2026-03-14--l1.log.md".to_string()
+                    "logbook/2026/03/2026-03-14.log.md".to_string()
                 ),
                 (
                     TreeNodeKind::LogEntry,
                     Some("l3".to_string()),
-                    "logbook/2026/01/2026-01-09--l3.log.md".to_string()
+                    "logbook/2026/01/2026-01-09.log.md".to_string()
                 ),
             ]
         );
@@ -1320,6 +1327,47 @@ mod tests {
             flatten_tree(&tree)
                 .iter()
                 .any(|node| node.kind == TreeNodeKind::LogEntry)
+        );
+    }
+
+    #[test]
+    fn same_day_log_entries_and_same_title_papers_never_share_a_path() {
+        let entry = |id: &str| WorkspaceLogEntry {
+            id: id.into(),
+            entry_date: "2026-03-14".into(),
+        };
+        // Row order reversed against id order: the paths still follow the ids.
+        let tree = build_workspace_tree(&WorkspaceTreeInput {
+            log_entries: vec![entry("l2"), entry("l1")],
+            papers: vec![
+                paper("p2", "Attention", true),
+                paper("p1", "Attention", true),
+            ],
+            ..Default::default()
+        });
+        let path_of = |id: &str| {
+            flatten_tree(&tree)
+                .into_iter()
+                .find(|node| node.id.as_deref() == Some(id) && node.kind != TreeNodeKind::PaperPdf)
+                .map(|node| node.path)
+                .unwrap_or_default()
+        };
+        assert_eq!(path_of("l1"), "logbook/2026/03/2026-03-14.log.md");
+        assert_eq!(path_of("l2"), "logbook/2026/03/2026-03-14 2.log.md");
+        assert_eq!(path_of("p1"), "papers/attention.paper.md");
+        assert_eq!(path_of("p2"), "papers/attention 2.paper.md");
+        let pdfs: Vec<String> = flatten_tree(&tree)
+            .into_iter()
+            .filter(|node| node.kind == TreeNodeKind::PaperPdf)
+            .map(|node| node.path)
+            .collect();
+        assert!(
+            pdfs.contains(&"papers/attention.pdf".to_string()),
+            "{pdfs:?}"
+        );
+        assert!(
+            pdfs.contains(&"papers/attention 2.pdf".to_string()),
+            "{pdfs:?}"
         );
     }
 

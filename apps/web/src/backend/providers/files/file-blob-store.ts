@@ -7,7 +7,7 @@
  */
 import { BlobNotFoundError, ConflictError, type IBlobFetcher, type IWorkspaceFs } from "@weaveforge/core";
 import { moveToTrash } from "@/lib/workspace-trash";
-import { conflictCopyPath } from "./conflict-path";
+import { conflictCopyPath, dayStamp } from "./conflict-path";
 import { tempPathFor } from "@/lib/temp-path";
 import { rootOf, type RootLike } from "./file-entity-store";
 
@@ -43,8 +43,9 @@ const SIDECAR_CONFLICT_DIR = ".weaveforge/migration-0.9.7/sidecar-conflicts";
 async function putSidecar(fs: IWorkspaceFs, sidecar: string, text: string, conflictBase: string): Promise<void> {
   if (!(await fs.stat(sidecar))) return writeAtomic(fs, sidecar, text);
   if ((await fs.readText(sidecar)) === text) return;
+  const day = dayStamp(Date.now());
   for (let n = 0; ; n++) {
-    const target = n === 0 ? conflictBase : conflictCopyPath(conflictBase, n);
+    const target = n === 0 ? conflictBase : conflictCopyPath(conflictBase, day, n);
     if (!(await fs.stat(target))) {
       await fs.mkdirp(target.slice(0, target.lastIndexOf("/")));
       await writeAtomic(fs, target, text);

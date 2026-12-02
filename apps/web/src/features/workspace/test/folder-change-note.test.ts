@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { folderChangedMessage, noteFolderChanges } from "../ui/folder-change-note";
 
-test("an auto-apply is said as a toast with the file count, until stopped", () => {
-  let heard: ((count: number) => void) | null = null;
+test("an auto-apply is said as a toast with the file names, until stopped", () => {
+  let heard: ((count: number, paths: readonly string[]) => void) | null = null;
   const shown: string[] = [];
   const stop = noteFolderChanges(
     (listener) => {
@@ -16,12 +16,21 @@ test("an auto-apply is said as a toast with the file count, until stopped", () =
     },
     (message) => shown.push(message),
   );
-  heard!(3);
-  heard!(1);
-  assert.deepEqual(shown, ["Folder changed: 3 files reloaded.", "Folder changed: 1 file reloaded."]);
+  heard!(1, ["notes/a.md"]);
+  heard!(3, ["a.md", "b.md", "c.md"]);
+  heard!(5, ["a.md", "b.md", "c.md", "d.md", "e.md"]);
+  assert.deepEqual(shown, [
+    "Folder changed: notes/a.md reloaded.",
+    "Folder changed: a.md, b.md, c.md reloaded.",
+    "Folder changed: a.md, b.md, c.md and 2 more reloaded.",
+  ]);
   stop();
   assert.equal(heard, null);
+});
+
+test("with no names, the message gives the count", () => {
   assert.equal(folderChangedMessage(2), "Folder changed: 2 files reloaded.");
+  assert.equal(folderChangedMessage(1), "Folder changed: 1 file reloaded.");
 });
 
 test("the app shell mounts the note on every screen", () => {

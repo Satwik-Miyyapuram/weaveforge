@@ -36,8 +36,8 @@ export function ExportDataPanel() {
       </p>
       <p className="muted">
         The <strong>markdown folder</strong> opens directly in Obsidian or VS Code: one file per
-        note, nested the way your notes are, with images alongside. Every file records its id, so
-        renaming or moving files is safe. The <strong>JSON archive</strong> is the exact
+        note, nested the way your notes are, with images alongside. Files carry no ids; each is
+        known by its path. The <strong>JSON archive</strong> is the exact
         machine-readable shape, better for scripts and backups.
       </p>
       {error && <FormError>{error}</FormError>}

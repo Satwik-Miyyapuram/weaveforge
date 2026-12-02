@@ -42,6 +42,13 @@ pub fn flat_path_js(
     ))
 }
 
+/// [`item_file_name`](folder_layout::item_file_name): the readable file name for a title.
+#[wasm_bindgen(js_name = itemFileName)]
+#[must_use]
+pub fn item_file_name_js(title: &str) -> String {
+    folder_layout::item_file_name(title)
+}
+
 /// [`log_path`](folder_layout::log_path).
 #[wasm_bindgen(js_name = logPath)]
 pub fn log_path_js(id: &str, entry_date: &str, project_root: Option<String>) -> String {
@@ -62,7 +69,7 @@ pub fn paper_html_path_js(paper_id: &str, project_root: Option<String>) -> Strin
 
 /// The `n`th trash name for `rel` removed at `now_ms`:
 /// [`numbered_path`](folder_layout::numbered_path) of [`trash_path`](folder_layout::trash_path)
-/// on the UTC [`day_stamp`](folder_layout::day_stamp), e.g. `.weaveforge/trash/2026-11-19/a/b-2.md`.
+/// on the UTC [`day_stamp`](folder_layout::day_stamp), e.g. `.weaveforge/trash/2026-11-19/a/b 2.md`.
 /// The names the desktop `file_delete` uses. Throws for a `rel` that would
 /// leave the trash (`..`, absolute, drive) (F97-P2-14).
 #[wasm_bindgen(js_name = trashPathFor)]

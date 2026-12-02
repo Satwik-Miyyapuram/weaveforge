@@ -112,6 +112,15 @@ const wrapperSources = () => {
     .join("\n");
 };
 
+test("readGithubPoll returns the GithubPoll shape for each reply", async () => {
+  const { readGithubPoll } = await import("../src/index.js");
+  assert.deepEqual(readGithubPoll('{"error":"authorization_pending"}'), { kind: "pending" });
+  assert.deepEqual(readGithubPoll('{"error":"slow_down"}'), { kind: "slowDown" });
+  assert.deepEqual(readGithubPoll('{"access_token":"gho_x"}'), { kind: "token", token: "gho_x" });
+  assert.deepEqual(readGithubPoll('{"error":"access_denied"}'), { kind: "failed", reason: "GitHub sign-in was declined." });
+  assert.equal(readGithubPoll("not json").kind, "failed");
+});
+
 test("coreInfo returns the core crate version", () => {
   const cargo = read(new URL("../../../Cargo.toml", import.meta.url));
   const version = cargo.match(/^version = "([^"]+)"/m)?.[1];
@@ -166,6 +175,7 @@ test("the wrapper modules declare no types of their own", () => {
   const NARROWINGS = [
     ...["AppLibMenuItem", "AppLibMenuGroup", "AppLibMenuPaletteRow", "AppLibSettingsPaletteRow"],
     "MergedOverleafProject",
+    "GithubPoll",
   ];
   const src = new URL("../src/", import.meta.url);
   const sources = readdirSync(src)

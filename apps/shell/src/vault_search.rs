@@ -92,12 +92,26 @@ fn matching_lines(text: &str, needle: &str) -> Vec<VaultSearchMatch> {
         if matches.len() >= MAX_MATCHES_PER_FILE {
             break;
         }
-        if line.to_lowercase().contains(needle) {
+        if contains_folded(line, needle) {
             let context = utf16_prefix(line, CONTEXT).to_string();
             matches.push(VaultSearchMatch { context });
         }
     }
     matches
+}
+
+/// Whether `line`, lowercased, contains `needle` (already lowercase). ASCII lines and needles are
+/// compared in place, without lowercasing a copy of every line (0.9.6 R14).
+fn contains_folded(line: &str, needle: &str) -> bool {
+    if line.is_ascii() && needle.is_ascii() {
+        let needle = needle.as_bytes();
+        return needle.is_empty()
+            || line
+                .as_bytes()
+                .windows(needle.len())
+                .any(|window| window.eq_ignore_ascii_case(needle));
+    }
+    line.to_lowercase().contains(needle)
 }
 
 /// Splits on `\n`, dropping one `\r` before each `\n` (TS `/\r?\n/`).

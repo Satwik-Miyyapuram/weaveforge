@@ -19,10 +19,11 @@ use axum::response::Response;
 use serde_json::{Value, json};
 use wf_core::error_report::redact::{MAX_REPORT_CHARS, redact_and_cap};
 
+use crate::capped_body::{REPLY_CAP, read_capped};
 use crate::limiter::{Limit, RateLimiter};
 use crate::routes::AppState;
 use crate::safe_error::transport_log_line;
-use crate::sdk::{caller, error_response, json_response};
+use crate::sdk::{bad_json, caller, error_response, json_response};
 
 /// Five reports in a burst, then one an hour: generous for a person, useless as spam.
 const REPORT_LIMIT: Limit = Limit {
@@ -56,7 +57,7 @@ pub async fn report_issue(
     }
     let parsed = match serde_json::from_slice::<Value>(&body) {
         Ok(parsed) => parsed,
-        Err(err) => return error_response(400, &format!("Invalid JSON body: {err}")),
+        Err(_) => return bad_json(),
     };
     let title = text(&parsed, "title", MAX_TITLE).trim();
     let detail = text(&parsed, "detail", MAX_DETAIL);
@@ -165,8 +166,8 @@ async fn file_issue(state: &AppState, token: &str, payload: &Value) -> Result<Va
         eprintln!("[report-issue] tracker answered {}", answer.status());
         return Err(error_response(502, "The issue tracker refused the report."));
     }
-    let created = match answer.bytes().await {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+    let created = match read_capped(answer, REPLY_CAP).await {
+        Some(bytes) => match serde_json::from_slice::<Value>(&bytes) {
             Ok(value) => value,
             Err(err) => {
                 // TS `response.json()` throws here, which the route reports as unreachable.
@@ -177,8 +178,8 @@ async fn file_issue(state: &AppState, token: &str, payload: &Value) -> Result<Va
                 ));
             }
         },
-        Err(err) => {
-            eprintln!("{}", transport_log_line(&err, "report-issue tracker reply"));
+        None => {
+            eprintln!("[report-issue] tracker reply unreadable or over {REPLY_CAP} bytes");
             return Err(error_response(
                 502,
                 "The issue tracker could not be reached.",

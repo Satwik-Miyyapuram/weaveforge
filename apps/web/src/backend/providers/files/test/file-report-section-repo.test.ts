@@ -43,7 +43,8 @@ test("T4: every field round-trips; unicode and duplicate titles are two files", 
   await repo.save(full);
   await repo.save(twin);
   const { updatedAt, ...got } = (await repo.getById(full.id))!;
-  assert.deepEqual(got, full);
+  assert.match(got.id, /^thesis\/.+\.report\.md$/, "a new section's id is its path");
+  assert.deepEqual(got, { ...full, id: got.id });
   assert.match(updatedAt ?? "", /^\d{4}-\d\d-\d\dT/);
   assert.equal((await repo.getById(twin.id))?.title, full.title);
   const files: string[] = [];
@@ -83,22 +84,23 @@ test("list filters by status, top level, title; orders by sortOrder then section
   const child = section({ sortOrder: 1, sectionNo: "2.1", parentId: chap.id, title: "Data" });
   const first = section({ sortOrder: 1, sectionNo: "1", title: "Intro" });
   for (const s of [chap, child, first]) await repo.save(s);
-  assert.deepEqual((await repo.list()).map((s) => s.id), [first.id, child.id, chap.id]);
-  assert.deepEqual((await repo.list({ status: "done" })).map((s) => s.id), [chap.id]);
-  assert.deepEqual((await repo.list({ parentId: null })).map((s) => s.id), [first.id, chap.id]);
-  assert.deepEqual((await repo.list({ parentId: chap.id })).map((s) => s.id), [child.id]);
-  assert.deepEqual((await repo.list({ titleContains: "METH" })).map((s) => s.id), [chap.id]);
+  const titles = (list: ReportSection[]) => list.map((s) => s.title);
+  assert.deepEqual(titles(await repo.list()), ["Intro", "Data", "Methods"]);
+  assert.deepEqual(titles(await repo.list({ status: "done" })), ["Methods"]);
+  assert.deepEqual(titles(await repo.list({ parentId: null })), ["Intro", "Methods"]);
+  assert.deepEqual(titles(await repo.list({ parentId: chap.id })), ["Data"]);
+  assert.deepEqual(titles(await repo.list({ titleContains: "METH" })), ["Methods"]);
 });
 
 test("getTree nests children by sortOrder", async () => {
   const { repo } = setup();
-  const chap = section({ sectionNo: "3" });
-  const s2 = section({ parentId: chap.id, sectionNo: "3.2", sortOrder: 2 });
-  const s1 = section({ parentId: chap.id, sectionNo: "3.1", sortOrder: 1 });
-  for (const s of [chap, s2, s1]) await repo.save(s);
+  await repo.save(section({ sectionNo: "3", title: "Chapter" }));
+  const chapId = (await repo.list())[0]!.id;
+  await repo.save(section({ parentId: chapId, sectionNo: "3.2", sortOrder: 2, title: "Two" }));
+  await repo.save(section({ parentId: chapId, sectionNo: "3.1", sortOrder: 1, title: "One" }));
   const tree = await repo.getTree();
   assert.equal(tree.length, 1);
-  assert.deepEqual(tree[0]!.children.map((c) => c.section.id), [s1.id, s2.id]);
+  assert.deepEqual(tree[0]!.children.map((c) => c.section.title), ["One", "Two"]);
 });
 
 test("add validates and saves; setTitle trims and rejects blank", async () => {
@@ -191,4 +193,15 @@ test("setNotes twice, each based on what the last one wrote, both go through", a
   const one = await repo.setNotes(s.id, "b", "a");
   await repo.setNotes(s.id, "c", one.notes ?? "");
   assert.equal((await repo.getById(s.id))?.notes, "c");
+});
+test("add returns the id it is stored under: a path ending .report.md, found and updated in place", async () => {
+  const { fs, repo } = setup();
+  const made = await repo.add({ title: "New" });
+  assert.match(made.id, /\.report\.md$/);
+  assert.equal((await repo.getById(made.id))?.title, "New");
+  await repo.setTitle(made.id, "Renamed");
+  assert.equal((await repo.getById(made.id))?.title, "Renamed");
+  const paths: string[] = [];
+  for await (const e of fs.walk("")) if (e.kind === "file") paths.push(e.path);
+  assert.deepEqual(paths, [made.id]);
 });

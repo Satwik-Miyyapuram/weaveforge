@@ -16,7 +16,7 @@
  * which is why this component sends coordinates and not stroke indices.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 
 import { InkGesture, StrokeEdgeSplit } from "../application/parts-1";
 import { readInkTuning } from "../application/ink-tuning";
@@ -35,6 +35,7 @@ import { inkSheetRuleStyle } from "./ink-sheet-underlay";
 import { cachedRect } from "./rect-cache";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { FingerPan } from "@/lib/finger-pan";
+import { CrtGlassAround } from "@/lib/theme/crt-glass";
 
 export type { InkPageProps } from "./ink-page-props";
 
@@ -594,7 +595,11 @@ export function InkPage({
         preventing Chromium from dispatching pointercancel and dropping ink
         strokes (§3.3).
       */}
-      <div className="ink-canvas-dock">
+      <div
+        className="ink-canvas-dock"
+        style={{ "--ink-view-width": `${viewWidth}px`, "--ink-view-height": `${viewHeight}px` } as CSSProperties}
+      >
+        <CrtGlassAround target={canvasRef} />
         <canvas
           ref={canvasRef}
           className="ink-canvas"

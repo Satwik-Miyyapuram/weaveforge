@@ -163,7 +163,7 @@ export class FileReportSectionRepository implements IReportSectionRepository, IR
     const stored = await this.store.get(section.id);
     const latest = [stored?.updatedAt, section.updatedAt].filter(Boolean).sort().at(-1);
     const next = { ...section, updatedAt: nextRevision(latest) };
-    await this.store.save(next, seen);
-    return next;
+    const id = await this.store.save(next, seen);
+    return { ...next, id };
   }
 }

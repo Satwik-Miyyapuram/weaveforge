@@ -12,7 +12,13 @@ import {
 import { errorMessage, type ReaderAnnotationType, type FigureTarget } from "@weaveforge/core";
 import type { DocumentSearchMatch, ReaderPageSize, TextSelectionRange, AnchorConfidence } from "@weaveforge/wasm";
 import { readyCore, typedCore } from "@/lib/rust-core";
-import { readStored, writeStored } from "@/lib/safe-storage";
+import { readStored, readStoredJson, writeStored, writeStoredJson } from "@/lib/safe-storage";
+import { usePersistedState } from "@/lib/hooks/parts";
+import {
+  clampReaderPage,
+  parseStoredReaderView,
+  readerViewKey,
+} from "../../application/reader-view-state";
 import { useNarrowWidth } from "./use-narrow-width";
 import type { InkColour, ReaderAnnotation } from "@weaveforge/core";
 // The ink note's own bar, palette and nibs: the reader draws no toolbar of its
@@ -126,7 +132,11 @@ export function PdfReader({
   const rootRef = useRef<HTMLDivElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<JumpState>({ status: locus ? "searching" : "idle" });
-  const [activeSideTab, setActiveSideTab] = useState<"outline" | "references" | "annotations">("outline");
+  // Remembered across papers and visits (P11): the tab the reader was left on.
+  const [activeSideTab, setActiveSideTab] = usePersistedState<"outline" | "references" | "annotations">(
+    "reader.sidebar.tab",
+    "outline",
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   /**
    * Phones: which folded part of the chrome is open. The two rows used to
@@ -183,7 +193,7 @@ export function PdfReader({
       } else if (activeSideTab === tab) setSideFolded(true);
       else setActiveSideTab(tab);
     },
-    [activeSideTab, sideCollapsed, setSideFolded],
+    [activeSideTab, sideCollapsed, setSideFolded, setActiveSideTab],
   );
   useEffect(() => setPenOpen(inkRail), [inkRail]);
   const pen = usePenPrefs();
@@ -332,6 +342,7 @@ export function PdfReader({
     renderPage,
     evictPage,
     clearHighlights,
+    pendingLocus,
   } = usePdfRendering({
     url,
     originalUrl,
@@ -344,6 +355,39 @@ export function PdfReader({
     setJump,
     pageShare: writingPage ? 0.5 : 1,
   });
+  /** The cited locus last reached, so a reopen repaints its highlight without a new search. */
+  const appliedMatch = useRef<{
+    locus: NonNullable<PdfReaderProps["locus"]>;
+    pageNumber: number;
+    confidence: AnchorConfidence;
+  } | null>(null);
+  // The page and zoom this paper was left at (P5). A `?page=` or a locus in the
+  // URL wins. Otherwise restore once the page count is known, then keep saving.
+  const [viewReadyFor, setViewReadyFor] = useState<string | null>(null);
+  const viewRestoredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paperId || numPages < 1 || viewRestoredFor.current === paperId) return;
+    viewRestoredFor.current = paperId;
+    const explicit = typeof page === "number" || Boolean(locus);
+    const saved = explicit
+      ? null
+      : parseStoredReaderView(readStoredJson<unknown>(readerViewKey(paperId), null));
+    if (saved) {
+      viewport.setPage(clampReaderPage(saved.page, numPages));
+      if (saved.fit === "custom") viewport.setCustomScale(saved.scale);
+      else if (saved.fit === "width") viewport.fitWidth();
+      else viewport.fitPage();
+    }
+    setViewReadyFor(paperId);
+  }, [paperId, numPages, page, locus, viewport]);
+  useEffect(() => {
+    if (!paperId || viewReadyFor !== paperId) return;
+    writeStoredJson(readerViewKey(paperId), {
+      page: viewport.page,
+      fit: viewport.fit,
+      scale: viewport.scale,
+    });
+  }, [paperId, viewReadyFor, viewport.page, viewport.fit, viewport.scale]);
   const sidePanel = hasSidePanel({ numPages, annotations: listed.length, canCreate });
   const scale = viewport.renderScale;
   const rotation = viewport.rotation;
@@ -1202,8 +1246,32 @@ export function PdfReader({
   }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
 
   useEffect(() => {
-    if (!pdf || !locus) {
+    // Read the ref, not the prop: a hidden reader unmounts its pdf, and a reopen
+    // must still find a cited locus that has not been reached yet.
+    const target = pendingLocus.current;
+    if (!pdf || !target) {
       clearHighlights();
+      // A reopen of a locus already reached: repaint its highlight in place and
+      // leave the scroll to the reading-place restore.
+      const applied = appliedMatch.current;
+      if (pdf && locus && applied?.locus === locus) {
+        let cancelled = false;
+        void (async () => {
+          await renderPage(applied.pageNumber);
+          if (!cancelled) await highlightOnPage(applied.pageNumber);
+          if (!cancelled) {
+            setJump({
+              status: applied.confidence === "high" ? "found" : "low",
+              pageNumber: applied.pageNumber,
+              confidence: applied.confidence,
+            });
+          }
+        })();
+        return () => {
+          cancelled = true;
+          clearHighlights();
+        };
+      }
       setJump({ status: "idle" });
       return;
     }
@@ -1239,6 +1307,8 @@ export function PdfReader({
           );
           host?.scrollIntoView({ behavior: "smooth", block: "center" });
           viewport.setPage(match.pageNumber);
+          pendingLocus.current = undefined;
+          appliedMatch.current = { locus: target, pageNumber: match.pageNumber, confidence };
           setJump({
             status: confidence === "high" ? "found" : "low",
             pageNumber: match.pageNumber,
@@ -1267,6 +1337,7 @@ export function PdfReader({
 
         if (cancelled) return;
         if (!firstMatch) {
+          pendingLocus.current = undefined;
           setJump({ status: "missed" });
           return;
         }
@@ -1278,7 +1349,10 @@ export function PdfReader({
           await paintMatch(firstMatch, finalConfidence);
         }
       } catch {
-        if (!cancelled && !firstMatch) setJump({ status: "missed" });
+        if (!cancelled && !firstMatch) {
+          pendingLocus.current = undefined;
+          setJump({ status: "missed" });
+        }
       }
     })();
     return () => {
@@ -1803,6 +1877,8 @@ export function PdfReader({
                 void createFromPending(type, color, comment);
               }}
               onCancel={() => setPendingCreate(null)}
+              quote={pendingCreate.quote}
+              paperTitle={paperTitle}
             />
           )}
           {!pendingCreate && canCreate && (!penOpen || markPopover?.ann.type === "text") && markPopover && (
@@ -1815,6 +1891,8 @@ export function PdfReader({
                 rememberRecolour(markPopover.ann.type, colour, inkPalette);
                 void updateLocal(markPopover.ann.id, { color: colour });
               }}
+              quote={markPopover.ann.text}
+              paperTitle={paperTitle}
               onComment={(comment) => {
                 setMarkAt(null);
                 void updateLocal(markPopover.ann.id, { comment });

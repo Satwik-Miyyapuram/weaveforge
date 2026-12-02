@@ -10,6 +10,7 @@ import { getContainer } from "@/bootstrap";
 import { MetricChart } from "./metric-chart";
 import { MetricGrid } from "./metric-grid";
 import { usePolledLoad } from "./use-polled-load";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { isTauriShell } from "../infrastructure/parts";
 import { FormError } from "@/components/form-error";
 import { Chip } from "@/components/controls";
@@ -250,10 +251,12 @@ export function MetricCurves({
   live?: boolean;
   chartHeight?: number;
 }) {
+  // A hidden kept screen stops polling; showing it again refreshes at once.
+  const onScreen = useScreenActive();
   const { data: points, error: loadError } = usePolledLoad(
     experimentId,
     () => getContainer().experiments.metricHistory(experimentId),
-    live ? 5000 : null,
+    live && onScreen ? 5000 : null,
   );
   // A PostgREST refusal is a plain object; String() of it was "[object Object]".
   const error = loadError ? formatError(loadError) : null;

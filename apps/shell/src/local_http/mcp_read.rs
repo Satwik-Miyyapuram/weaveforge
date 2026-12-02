@@ -225,27 +225,16 @@ pub(crate) fn pick(entries: &[Entry], needle: &Value, what: &str) -> Result<Entr
     }
 }
 
-/// The entry's `weaveforge-id`; a note or milestone with none is known by its path (0.9.8).
+/// The entry's legacy `weaveforge-id`, else its path: an item is known by its path.
 ///
 /// # Errors
-/// Any other file has no id yet.
+/// Never; the `Result` keeps the callers' `?` unchanged.
 pub(crate) fn id_of(entry: &Entry) -> Result<String, String> {
-    if let Some(id) = entry.id.clone().filter(|id| !id.is_empty()) {
-        return Ok(id);
-    }
-    if matches!(
-        entry.entity_type,
-        WorkspaceEntityType::VaultPage
-            | WorkspaceEntityType::InkPage
-            | WorkspaceEntityType::Paper
-            | WorkspaceEntityType::Milestone
-    ) {
-        return Ok(entry.path.clone());
-    }
-    Err(format!(
-        "{} has no weaveforge-id yet; open the folder in WeaveForge once so it gets one.",
-        entry.path
-    ))
+    Ok(entry
+        .id
+        .clone()
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| entry.path.clone()))
 }
 
 /// A non-empty string frontmatter field, or `None`.
@@ -602,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn id_less_note_paper_or_milestone_is_its_path_and_others_still_need_an_id() {
+    fn id_less_item_of_any_kind_is_its_path() {
         assert_eq!(
             id_of(&entry(Some("n-1"), WorkspaceEntityType::Paper)).expect("id"),
             "n-1"
@@ -612,6 +601,9 @@ mod tests {
             WorkspaceEntityType::InkPage,
             WorkspaceEntityType::Paper,
             WorkspaceEntityType::Milestone,
+            WorkspaceEntityType::ReadingList,
+            WorkspaceEntityType::Experiment,
+            WorkspaceEntityType::LogEntry,
         ] {
             assert_eq!(
                 id_of(&entry(None, kind)).expect("path"),
@@ -622,9 +614,6 @@ mod tests {
                 "thesis/notes/Ideas.note.md"
             );
         }
-        let err =
-            id_of(&entry(None, WorkspaceEntityType::ReadingList)).expect_err("lists need an id");
-        assert!(err.contains("has no weaveforge-id yet"), "{err}");
     }
 
     #[test]

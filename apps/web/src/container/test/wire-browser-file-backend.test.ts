@@ -50,10 +50,12 @@ test("a note round-trips through the OPFS-style workspace folder", async () => {
   const fs = new MemoryWorkspaceFs();
   const wired = await wiredOver(fs);
   await wired.rawVaultPageRepository.save(note());
-  assert.deepEqual(await wired.rawVaultPageRepository.getById("n-1"), note());
+  // A note's id is its file's path.
+  const id = "notes/Literature plan.note.md";
+  assert.deepEqual(await wired.rawVaultPageRepository.getById(id), note({ id }));
   assert.deepEqual(
     (await wired.rawVaultPageRepository.list({})).map((n) => n.id),
-    ["n-1"],
+    [id],
   );
   const files: string[] = [];
   for await (const entry of fs.walk("notes")) files.push(entry.path);

@@ -25,7 +25,7 @@ export type AutoSyncState =
   | { kind: "idle"; syncedAt: number; pulled: boolean }
   | { kind: "syncing" }
   | { kind: "offline" }
-  | { kind: "error"; message: string; retryAt: number };
+  | { kind: "error"; message: string; retryAt: number; conflict?: true };
 
 export interface AutoSyncDeps {
   /** The remote as the shell holds it. */
@@ -83,7 +83,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
     backoffTimer = null;
   };
 
-  const fail = (message: string) => {
+  const fail = (message: string, conflict = false) => {
     const wait = timing.backoffMs[Math.min(failures, timing.backoffMs.length - 1)]!;
     failures++;
     clearBackoff();
@@ -91,7 +91,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       backoffTimer = null;
       request();
     }, wait);
-    set({ kind: "error", message, retryAt: deps.now() + wait });
+    set({ kind: "error", message, retryAt: deps.now() + wait, ...(conflict ? { conflict: true as const } : {}) });
   };
 
   const once = async () => {
@@ -102,7 +102,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       set({ kind: "syncing" });
       const outcome = await deps.sync();
       const problem = problemOf(outcome);
-      if (problem) return fail(problem);
+      if (problem) return fail(problem, outcome.pulled.pull?.kind === "conflict");
       failures = 0;
       const kind = outcome.pulled.pull?.kind;
       set({ kind: "idle", syncedAt: deps.now(), pulled: kind === "fast-forward" || kind === "merged" });

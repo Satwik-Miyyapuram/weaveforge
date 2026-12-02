@@ -97,7 +97,7 @@ test("the toggle stores the choice", async () => {
 
 test("a shell with one-click updates shows its version and checks through the shell", async () => {
   const calls = { status: 0, check: 0 };
-  const idle = { phase: "idle", current: "0.9.1", version: null, percent: null, error: null };
+  const idle = { phase: "idle", current: "0.9.1", version: null, percent: null, error: null, notes: null };
   g.window = {
     weaveforge: {
       fetchTitle: () => Promise.resolve({}),

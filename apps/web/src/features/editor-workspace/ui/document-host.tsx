@@ -20,7 +20,7 @@
  * is one more row there and one more case here when it lands.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { EditorView } from "@codemirror/view";
 
@@ -253,7 +253,30 @@ export function surfaceBody(saved: string, live: string | null): string {
   return live ?? saved;
 }
 
-export function DocumentHost({
+/**
+ * A reader that flattens each document version once. CodeMirror documents are
+ * immutable, so the input, keyup and change reports of one keystroke share a
+ * single `toString()` of the whole note (0.9.6 N9).
+ */
+export function docText(): (doc: { toString(): string }) => string {
+  let last: object | undefined;
+  let text = "";
+  return (doc) => {
+    if (doc !== last) {
+      last = doc;
+      text = doc.toString();
+    }
+    return text;
+  };
+}
+
+/**
+ * Memoised: the workspace re-renders on every metrics report, and each open
+ * tab's host (hidden ones too) used to render again with it (0.9.6 N2).
+ */
+export const DocumentHost = memo(DocumentHostView);
+
+function DocumentHostView({
   tab,
   mode,
   title,
@@ -287,8 +310,10 @@ export function DocumentHost({
   const createRef = useRef(onCreateNote);
   createRef.current = onCreateNote;
 
+  const textOf = useMemo(docText, []);
+
   const watch = useCallback((view: EditorView) => {
-    const report = () => reportMetrics({ text: view.state.doc.toString(), cursor: cursorAt(view) });
+    const report = () => reportMetrics({ text: textOf(view.state.doc), cursor: cursorAt(view) });
     report();
     // `input` is CodeMirror's own DOM event for "the document changed", and a
     // selection change arrives as a keyup or a mouseup next to it. Listening on
@@ -305,7 +330,7 @@ export function DocumentHost({
       view.dom.removeEventListener("mouseup", onInput);
       view.dom.removeEventListener("focus", onInput);
     };
-  }, [reportMetrics]);
+  }, [reportMetrics, textOf]);
 
   // The live text, kept here as well as reported, because the preview below
   // reads it: a preview of the last save is a preview of half a minute ago.
@@ -319,18 +344,18 @@ export function DocumentHost({
       // The metrics report runs only where the pane asked for one; the live
       // text is always kept, because the preview is always one toggle away.
       const inner = metricsAsked ? watch(view) : undefined;
-      setLiveBody(view.state.doc.toString());
+      setLiveBody(textOf(view.state.doc));
       return inner;
     },
-    [metricsAsked, watch],
+    [metricsAsked, watch, textOf],
   );
   // Paste, undo and remote edits never fire a DOM input event, so the live
   // text follows CodeMirror's own change report.
   const onDocChange = useCallback((view: EditorView) => {
-    const text = view.state.doc.toString();
+    const text = textOf(view.state.doc);
     setLiveBody(text);
     reportMetrics({ text, cursor: cursorAt(view) });
-  }, [reportMetrics]);
+  }, [reportMetrics, textOf]);
   const [previewMode] = useMdPreviewMode();
 
   const imagePaste = useMemo<ImagePasteConfig | undefined>(() => {

@@ -166,6 +166,27 @@
      `overflow: auto` on the scroller still reaches the rest when zoomed. */
   width: max-content;
 }
+/* The page break: a dashed seam centred in the desk gap above every page after
+   the first, with that page's number just below it — the same mark the ink
+   rail draws. Never takes a pointer; tokens only, so every theme draws it in
+   its own colours. */
+.pdf-reader-page-row + .pdf-reader-page-row::before {
+  content: "Page " attr(data-page);
+  position: absolute;
+  inset-inline: 0;
+  top: -9px;
+  height: 0;
+  border-top: 1px dashed var(--border-strong);
+  color: var(--faint);
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  line-height: 1.2;
+  text-align: end;
+  padding-top: 2px;
+  padding-inline-end: 8px;
+  z-index: 3;
+  pointer-events: none;
+}
 .pdf-reader-page {
   position: relative;
   background: var(--pdf-paper);

@@ -26,6 +26,10 @@ import {
 } from "@codemirror/view";
 import { createCodeMirrorThemeForSite } from "@/lib/theme/codemirror-theme";
 import { pasteCleanup, pasteCleanupKeymap } from "@/components/markdown/markdown-paste-cleanup";
+import { listIndentCommand } from "@/components/markdown/markdown-list-indent";
+import { matchTags } from "@/components/markdown/markdown-tag-match";
+import { parseWikilinkQuery } from "@/components/markdown/markdown-wikilink-query";
+import { shouldScanTypedLinks } from "@/components/markdown/markdown-typed-links";
 import { imagePaste, type ImagePasteConfig } from "@/components/markdown/markdown-image-paste";
 import { pendingInsertSupport } from "@/components/markdown/markdown-pending-insert";
 import { markdownFormatKeymap } from "@/components/markdown/markdown-format-commands";
@@ -107,7 +111,7 @@ function createTypedLinks(
 ): Extension {
   const offered = new Set<string>();
   return EditorView.updateListener.of((update) => {
-    if (!update.docChanged && !update.selectionSet && !update.focusChanged) return;
+    if (!shouldScanTypedLinks(update, createNoteRef.current !== undefined)) return;
     const create = createNoteRef.current;
     if (!create) return;
     const caret = update.view.hasFocus ? update.state.selection.main.head : -1;
@@ -190,8 +194,9 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
   const wikilinkSource = (ctx: CompletionContext): CompletionResult | null => {
     const before = ctx.matchBefore(/\[\[[^\]\n]*/);
     if (!before || (before.from === before.to && !ctx.explicit)) return null;
-    const query = before.text.slice(2);
-    const options: Completion[] = matchingCompletions(completionsRef.current, query).map((c) => ({
+    const { note, completable } = parseWikilinkQuery(before.text.slice(2));
+    if (!completable) return null;
+    const options: Completion[] = matchingCompletions(completionsRef.current, note).map((c) => ({
       label: c.label,
       detail: c.detail,
       apply: (view, _completion, from, to) => {
@@ -206,7 +211,7 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     // The create row: offered only for a title that matches nothing exactly,
     // so a person who has typed a known name sees one row, not a duplicate
     // offer to make a second note by the same name (titles are unique).
-    const title = query.trim();
+    const title = note;
     const create = opts.createNoteRef?.current;
     if (create && title && !hasExactTitle(completionsRef.current, title)) {
       options.push({
@@ -240,10 +245,11 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     if (!/\s/.test(prev)) return null;
     const query = before.text.slice(1).toLowerCase();
     if (!query && !ctx.explicit) return null;
-    const options = tags
-      .filter((t) => t.toLowerCase().includes(query))
-      .slice(0, 20)
-      .map((t) => ({ label: `#${t}`, apply: `#${t}`, type: "text" as const }));
+    const options = matchTags(tags, query).map((t) => ({
+      label: `#${t}`,
+      apply: `#${t}`,
+      type: "text" as const,
+    }));
     if (!options.length) return null;
     return { from: before.from, options, filter: false };
   };
@@ -312,7 +318,12 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     keymap.of(pasteCleanupKeymap({ settings: () => pasteSettings.current })),
     // Google Docs' formatting keys, ahead of the default keymap so Mod-i and Mod-u are ours.
     keymap.of(markdownFormatKeymap()),
-    markdownContextMenu,
+    // Before the default keymap, whose Tab inserts a plain tab character.
+    keymap.of([
+      { key: "Tab", run: listIndentCommand(false) },
+      { key: "Shift-Tab", run: listIndentCommand(true) },
+    ]),
+    markdownContextMenu(() => pasteSettings.current),
     spellcheck,
     keymap.of([...markdownTabKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
     drawSelection(),

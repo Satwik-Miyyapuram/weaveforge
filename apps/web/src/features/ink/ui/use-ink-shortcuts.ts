@@ -2,7 +2,7 @@
 
 /**
  * The ink keyboard, per §6.5: tools, undo, recognise, print and export, the
- * selection — and the wheel that zooms.
+ * selection — and, through use-ink-scroll-nav, the wheel, page keys and pan.
  *
  * A bare `p` is still the pen — only the shifted form prints. The listener is
  * on the window rather than on the canvas, because a keypress arrives wherever
@@ -18,6 +18,7 @@ import { usePaneFocused } from "@/lib/hooks/use-pane-focused";
 
 import type { InkWorkerMessage } from "../application/capture-protocol";
 import type { InkBarTool } from "./ink-bar";
+import { useInkScrollNav } from "./use-ink-scroll-nav";
 
 /** What the shortcuts need from the host. */
 export interface InkShortcutsDeps {
@@ -183,23 +184,6 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
     setZoom,
   ]);
 
-  /** Zoom without plumbing a gesture: ⌘/Ctrl and the wheel, or the buttons. */
-  useEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      let dy = event.deltaY;
-      if (event.deltaMode === 1) dy *= 24;
-      else if (event.deltaMode === 2) dy *= 100;
-      dy = Math.max(-200, Math.min(200, dy));
-      const factor = Math.exp(-dy * 0.002);
-      setZoom((value: number) => readyCore().clampInkZoom(value * factor));
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-    // The scroller is what it zooms inside; it is measured once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // The wheel zoom, page keys and the mouse pan (§use-ink-scroll-nav).
+  useInkScrollNav(scrollRef, setZoom);
 }

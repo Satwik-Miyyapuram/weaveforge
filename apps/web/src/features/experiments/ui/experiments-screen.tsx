@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVisibleInterval } from "@/lib/hooks/use-visible-interval";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useWhileShown } from "@/app/keep-alive";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import {
   EXPERIMENT_STATUSES,
   type Experiment,
@@ -42,7 +45,9 @@ type ExperimentsViewData = ExperimentsScreenData & { ownerNames: Map<string, str
 
 export function ExperimentsScreen() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // A hidden kept screen keeps the URL it was last shown with, so it never rewrites it.
+  const searchParams = useWhileShown(useSearchParams());
+  const onScreen = useScreenActive();
   const [error, setError] = useState<string | null>(null);
 
   const isSharedView = searchParams.get("shared") === "1";
@@ -92,6 +97,7 @@ export function ExperimentsScreen() {
     // A build with a page per experiment sends the reader there. A static one
     // has no such page, and shows the experiment here instead.
     if (isOfflineBuild()) return;
+    if (!onScreen) return;
     if (!focusFromUrl) {
       appliedFocus.current = null;
       return;
@@ -99,7 +105,7 @@ export function ExperimentsScreen() {
     if (appliedFocus.current === focusFromUrl) return;
     appliedFocus.current = focusFromUrl;
     router.replace(`/experiments/${focusFromUrl}`);
-  }, [focusFromUrl, router]);
+  }, [focusFromUrl, router, onScreen]);
 
   const { isReadOnly: isReadOnlyExperiment, sharedOwnerName, isPinned: isPinnedExperiment } = usePinnedSharing({ isSharedView, pinnedSharedBy, ownerNames });
 
@@ -111,11 +117,8 @@ export function ExperimentsScreen() {
     () => items.some((e) => e.status === "running" && !readyCore().isStaleRunningExperiment(e)),
     [items],
   );
-  useEffect(() => {
-    if (!hasLiveRunning) return;
-    const t = setInterval(() => { void load(); }, 5000);
-    return () => clearInterval(t);
-  }, [hasLiveRunning, load]);
+  // Hidden window or a kept screen out of view: no polling (0.9.6 L4, M-kept screens).
+  useVisibleInterval(hasLiveRunning && onScreen, () => void load(), 5000);
 
   // Stale-run cleanup, once per mount and deliberately *not* part of the load.
   //

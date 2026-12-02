@@ -89,6 +89,12 @@ test("links inside fenced or inline code are not rewritten", async () => {
   assert.equal(rows.get("one")!.body, "```\n[[Two]]\n```\n`[[Two]]` and [[Renamed]]");
 });
 
+test("a rename's result names the title the note had before it", async () => {
+  const { repo } = memoryPages([page("one", "One", "Body"), page("two", "Two", "Body")]);
+  const renamed = (await repo.update("two", { title: "Renamed" })) as { previousTitle?: string };
+  assert.equal(renamed.previousTitle, "Two");
+});
+
 test("a rename skips the rewrite while another note still has the old title", async () => {
   const { rows, updates, repo } = memoryPages([
     page("one", "One", "[[Two]]"),
@@ -98,6 +104,17 @@ test("a rename skips the rewrite while another note still has the old title", as
   await repo.update("two", { title: "Renamed" });
   assert.deepEqual(updates, ["two"]);
   assert.equal(rows.get("one")!.body, "[[Two]]");
+});
+
+test("a rename while a duplicate old title exists is flagged ambiguous, with no previous title", async () => {
+  const { repo } = memoryPages([
+    page("one", "One", "[[Two]]"),
+    page("two", "Two", "Body"),
+    page("dup", "two", "Same title, other case"),
+  ]);
+  const renamed = (await repo.update("two", { title: "Renamed" })) as { ambiguous?: boolean; previousTitle?: string };
+  assert.equal(renamed.ambiguous, true);
+  assert.equal(renamed.previousTitle, undefined, "the links to the old title are not this note's to rewrite");
 });
 
 test("a rename refused as a duplicate title rewrites nothing", async () => {

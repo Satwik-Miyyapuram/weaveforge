@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useWhileShown } from "@/app/keep-alive";
 import { type VaultPage, type VaultPageSummary } from "@weaveforge/core";
 import type { ReadingList } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
@@ -44,7 +45,8 @@ import { Menu } from "@/components/menu";
 
 export function VaultScreen() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // A hidden kept screen keeps the URL it was last shown with.
+  const searchParams = useWhileShown(useSearchParams());
   const selectedId = searchParams.get("page");
   const isSharedView = searchParams.get("shared") === "1";
 
@@ -215,12 +217,15 @@ export function VaultScreen() {
     [pinnedSharedBy, ownerNames],
   );
 
-  function openPage(id: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("page", id);
-    setPushed();
-    navTransition("forward", () => router.push(`/notes?${params.toString()}`));
-  }
+  const openPage = useCallback(
+    (id: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("page", id);
+      setPushed();
+      navTransition("forward", () => router.push(`/notes?${params.toString()}`));
+    },
+    [searchParams, setPushed, router],
+  );
 
   /** New note: an Untitled note, opened, title focused to type over (DA-71). */
   async function createUntitled() {

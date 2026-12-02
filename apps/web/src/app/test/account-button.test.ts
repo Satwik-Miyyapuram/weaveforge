@@ -71,3 +71,21 @@ test("the line above the account row stays put when the sidebar opens or closes"
   assert.match(css, /\.layout\.nav-collapsed \.nav-bottom\.desktop-only \{[^}]*padding-top: 16px; padding-bottom: 16px;/);
   assert.match(css, /\n  \.nav-account-row \{[^}]*gap: 8px; min-height: 42px;/);
 });
+
+test("in local mode the account menu offers Sign in, never Sign out", () => {
+  // accountLinks swaps Sign out for Sign in when told the copy has no account;
+  // the menu has to tell it, and treat Sign in as leaving local mode.
+  const src = read("../header-actions.tsx");
+  assert.match(src, /accountLinks\(\{ hasProject: !!current, local: isLocalMode\(\) \}\)/);
+  assert.match(src, /link\.id === "signout" \|\| link\.id === "signin"/);
+});
+
+test("the header's account bar sits level with the other header actions on desktop", () => {
+  // shell.css gives .project-picker-bar 12px of bottom padding for the stacked
+  // mobile layout; in the desktop header row that padding lifts the account
+  // and sync icons above their neighbours.
+  const nav = read("../styles/nav.css");
+  const desktop = nav.slice(nav.indexOf("@media (min-width: 900px)"));
+  const rule = /\.project-picker-bar\s*\{([^}]*)\}/.exec(desktop)?.[1] ?? "";
+  assert.match(rule, /padding:\s*0;/);
+});

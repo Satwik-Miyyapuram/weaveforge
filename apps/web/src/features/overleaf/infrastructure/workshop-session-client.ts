@@ -9,6 +9,8 @@ import { readyCore } from "@/lib/rust-core";
 
 export const WORKSHOP_SESSION_PATH = "/api/overleaf/workshop/session";
 export const WORKSHOP_PROJECTS_PATH = "/api/overleaf/workshop/projects";
+/** Prefix of a sealed session token (wf-core `SEALED_SESSION_PREFIX`). */
+const SEALED_SESSION_PREFIX = "wst1.";
 
 export interface WorkshopClientDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -28,7 +30,7 @@ export type WorkshopProjectsResult =
   | { ok: true; projects: WorkshopProject[] }
   | { ok: false; expired: boolean; message: string };
 
-/** Verifies the Overleaf cookie server-side and returns the session id it was stored under. */
+/** Verifies the Overleaf cookie server-side and returns its session id: a sealed token, or a stored-row UUID from older servers. */
 export async function signInToWorkshop(deps: WorkshopClientDeps, cookies: string): Promise<WorkshopSignInResult> {
   const trimmed = cookies.trim();
   if (!trimmed) return { ok: false, message: "Paste your Overleaf session cookie first." };
@@ -54,8 +56,12 @@ export async function listWorkshopProjects(deps: WorkshopClientDeps, sessionId: 
   return { ok: true, projects: [...projects].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
-/** Forgets the stored session server-side. Best effort: the caller forgets it locally regardless. */
+/**
+ * Forgets the stored session server-side. Best effort: the caller forgets it locally regardless.
+ * A sealed token has no row to delete, and sending it in a query string would put it in access logs.
+ */
 export async function signOutOfWorkshop(deps: WorkshopClientDeps, sessionId: string): Promise<void> {
+  if (sessionId.startsWith(SEALED_SESSION_PREFIX)) return;
   try {
     await deps.fetch(`${relayUrl(WORKSHOP_SESSION_PATH)}?id=${encodeURIComponent(sessionId)}`, {
       method: "DELETE",

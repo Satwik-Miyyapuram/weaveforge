@@ -178,17 +178,21 @@ pub(crate) fn open_window(
     login: tauri::Url,
 ) -> Result<(), ()> {
     let popup_app = app.clone();
-    tauri::WebviewWindowBuilder::new(app, spec.label, tauri::WebviewUrl::External(login))
-        .title(spec.title)
-        .inner_size(520.0, 760.0)
-        .incognito(true)
-        .on_new_window(move |url, _features| {
-            crate::open_outside(&popup_app, &url);
-            tauri::webview::NewWindowResponse::Deny
-        })
-        .build()
-        .map(|_| ())
-        .map_err(|_| ())
+    crate::browser_args::with_browser_args(tauri::WebviewWindowBuilder::new(
+        app,
+        spec.label,
+        tauri::WebviewUrl::External(login),
+    ))
+    .title(spec.title)
+    .inner_size(520.0, 760.0)
+    .incognito(true)
+    .on_new_window(move |url, _features| {
+        crate::open_outside(&popup_app, &url);
+        tauri::webview::NewWindowResponse::Deny
+    })
+    .build()
+    .map(|_| ())
+    .map_err(|_| ())
 }
 
 /// The one sign-in at a time. A caller that finds one in flight waits for its outcome, and

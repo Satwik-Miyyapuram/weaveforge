@@ -169,9 +169,12 @@ export class PenCaptureSession {
   /**
    * A raw pointer update: the coalesced events *and* the dispatched one.
    *
-   * `getCoalescedEvents()` returns the events merged *into* this dispatch and
-   * deliberately does not include the dispatch itself, so consuming only the
-   * coalesced list drops the newest sample every frame.
+   * The spec's coalesced list always ends with the dispatched event's own
+   * sample, but not always at the same sub-pixel position or the same
+   * `timeStamp` (WebView2 differs in both). So a non-empty list is the whole
+   * update and its last row takes the dispatched flag; the dispatched event
+   * is added on its own only when there is no list (Safari). Kept twice,
+   * every sample is a 1–2 unit zig-zag pair and the stroke wobbles.
    */
   pointerRawUpdate(event: PenPointerEvent): void {
     if (this.pointerId === null || event.pointerId !== this.pointerId) return;
@@ -181,10 +184,12 @@ export class PenCaptureSession {
       return;
     }
     this.newest = event;
-    const rows: RawRow[] = safeEvents(event.getCoalescedEvents?.bind(event)).map(
-      (sample) => this.rawRow(sample, 0),
+    const coalesced = safeEvents(event.getCoalescedEvents?.bind(event));
+    const last = coalesced[coalesced.length - 1];
+    const rows: RawRow[] = coalesced.map((sample) =>
+      this.rawRow(sample, sample === last ? CAPTURE_FLAG_DISPATCHED : 0),
     );
-    rows.push(this.rawRow(event, CAPTURE_FLAG_DISPATCHED));
+    if (last === undefined) rows.push(this.rawRow(event, CAPTURE_FLAG_DISPATCHED));
     this.postBatch(rows, event);
 
     // Prediction is for the fallback path only: while the OS is drawing the wet

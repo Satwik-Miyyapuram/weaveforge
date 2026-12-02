@@ -193,7 +193,7 @@ fn clashing_saves_keep_both_texts() {
         copy["title"]
             .as_str()
             .unwrap()
-            .starts_with("Plan (conflict copy ")
+            .starts_with("Plan (conflict 20")
     );
 }
 

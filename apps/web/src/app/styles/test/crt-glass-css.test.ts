@@ -1,8 +1,8 @@
 /**
- * The CRT scanlines and vignette are the body's background, not a fixed
- * full-screen overlay. The overlay was its own window-sized GPU layer, and
- * everything under it had to be composited separately to keep it on top: about
- * 100 MB more than brutal-dark in the reader.
+ * The CRT scanlines and vignette lie over the whole app, as one fixed,
+ * pointer-transparent overlay below the toasts. In 0.9.8 they were moved to the
+ * body's background to save a GPU layer, but then the surfaces covered them and
+ * the user wanted them everywhere again.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,17 +23,55 @@ function rule(selector: string): string {
   assert.fail(`no rule for ${selector}`);
 }
 
-test("CRT has no fixed full-screen overlay", () => {
-  assert.doesNotMatch(css, /data-theme="crt"[^{}]*body::after/);
+const OVERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) body::after';
+
+test("CRT scanlines and vignette are a fixed overlay over the whole app", () => {
+  const overlay = rule(OVERLAY);
+  assert.match(overlay, /position:\s*fixed/);
+  assert.match(overlay, /inset:\s*0/);
+  assert.match(overlay, /pointer-events:\s*none/);
+  assert.match(overlay, /z-index:\s*calc\(var\(--z-toast\) - 1\)/);
+  assert.match(overlay, /repeating-linear-gradient\(/);
+  assert.match(overlay, /radial-gradient\(/);
 });
 
-test("CRT scanlines and vignette are the body's background image", () => {
-  const body = rule(':root[data-theme="crt"]:not([data-scanlines="off"]) body');
-  assert.match(body, /background-image:[^;]*repeating-linear-gradient\(/);
-  assert.match(body, /background-image:[^;]*radial-gradient\(/);
-  assert.doesNotMatch(body, /position:\s*fixed/);
+test("the body keeps no scanline background under the overlay", () => {
+  assert.doesNotMatch(css, /data-theme="crt"\]:not\(\[data-scanlines="off"\]\) body\s*\{/);
 });
 
-test("printing CRT drops the scanlines", () => {
-  assert.match(css, /@media print\s*\{\s*:root\[data-theme="crt"\] body\s*\{\s*background-image:\s*none/);
+test("more contrast, reduced motion and print drop the overlay", () => {
+  for (const media of ["(prefers-contrast: more)", "(prefers-reduced-motion: reduce)", "print"]) {
+    const rules = css.split(`@media ${media}`)[1] ?? "";
+    assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] body::after\s*\{\s*display:\s*none/, media);
+  }
+});
+
+const STRIP = ':root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip';
+const UNDERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before';
+
+test("with an ink canvas mounted the glass goes on around it, not off", () => {
+  assert.match(rule(':root[data-theme="crt"] body:has(.ink-canvas)::after'), /display:\s*none/);
+  assert.match(rule(".crt-glass-strip"), /display:\s*none/);
+  const strip = rule(STRIP);
+  assert.match(strip, /display:\s*block/);
+  assert.match(strip, /position:\s*fixed/);
+  assert.match(strip, /pointer-events:\s*none/);
+  assert.match(strip, /z-index:\s*calc\(var\(--z-toast\) - 1\)/);
+  assert.match(strip, /repeating-linear-gradient\(/);
+  assert.match(strip, /radial-gradient\(/);
+  assert.match(strip, /background-size:\s*100vw 100vh/);
+});
+
+test("the canvas gets the lines underneath it, never over it", () => {
+  const underlay = rule(UNDERLAY);
+  assert.match(underlay, /z-index:\s*-1/);
+  assert.match(underlay, /pointer-events:\s*none/);
+  assert.match(underlay, /width:\s*var\(--ink-view-width/);
+  assert.match(underlay, /height:\s*var\(--ink-view-height/);
+  assert.match(underlay, /repeating-linear-gradient\(/);
+});
+
+test("more contrast, reduced motion and print drop the strips and the underlay too", () => {
+  const rules = css.split("@media (prefers-contrast: more), (prefers-reduced-motion: reduce), print")[1] ?? "";
+  assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] \.crt-glass-strip,\s*:root\[data-theme="crt"\] \.ink-canvas-dock::before\s*\{\s*display:\s*none/);
 });

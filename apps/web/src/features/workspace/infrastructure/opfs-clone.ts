@@ -1,5 +1,6 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 
+import { conflictCopyPath, dayStamp } from "@/backend/providers/files/conflict-path";
 import { loadCore } from "@/lib/rust-core";
 
 /**
@@ -13,7 +14,7 @@ import { loadCore } from "@/lib/rust-core";
  *
  * Pushes are fast-forward only. A push that loses the race pulls first: where
  * both sides changed a file, the remote file is kept at its path and the web
- * text is written beside it as `<name>.conflict-<stamp>.<ext>`. Nothing is
+ * text is written beside it as `<name> (conflict <day>).<ext>`. Nothing is
  * ever reset or force-pushed. Shared-item files are left out of commits unless
  * this tab holds the write-back lease (D-8a).
  *
@@ -110,32 +111,6 @@ export async function gitBlobSha(bytes: Uint8Array): Promise<string> {
   all.set(bytes, header.byteLength);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", all));
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** `20261120T101200Z` for file names, as the desktop's conflict copies use. */
-function compactStamp(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 19).replace(/[-:]/g, "") + "Z";
-}
-
-/** Two-part extensions that name a file type; a conflict copy goes before them. */
-const COMPOUND_EXTENSIONS = [".ink.md", ".annotations.json"];
-
-/** Where the extension of `path` starts, or -1 when the file has none. */
-function extensionStart(path: string): number {
-  const slash = path.lastIndexOf("/");
-  const name = path.slice(slash + 1);
-  for (const ext of COMPOUND_EXTENSIONS) {
-    if (name.length > ext.length && name.endsWith(ext)) return path.length - ext.length;
-  }
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 ? -1 : slash + 1 + dot;
-}
-
-/** `dir/name.ext` -> `dir/name<suffix>.ext`; a dot in a folder name is not an extension. */
-function withSuffix(path: string, suffix: string): string {
-  const at = extensionStart(path);
-  if (at < 0) return `${path}${suffix}`;
-  return `${path.slice(0, at)}${suffix}${path.slice(at)}`;
 }
 
 /** A path's local blob id (null when gone) and its bytes, when present. */
@@ -263,9 +238,9 @@ export class WebClone {
 
   /** A conflict-copy path for `path` that is not taken yet. */
   private async freeConflictPath(path: string, taken: (path: string) => boolean): Promise<string> {
-    const base = withSuffix(path, `.conflict-${compactStamp(this.options.now())}`);
+    const day = dayStamp(this.options.now());
     for (let n = 1; ; n++) {
-      const candidate = n === 1 ? base : withSuffix(base, `-${n}`);
+      const candidate = conflictCopyPath(path, day, n);
       if (!taken(candidate) && !(await this.fs.stat(candidate))) return candidate;
     }
   }

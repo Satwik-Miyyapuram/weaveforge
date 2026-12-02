@@ -5,3 +5,4 @@ export * from "./ink-render-strokes.js";
 export * from "./overleaf-project-list.js";
 export * from "./editor-workspace-typing-target.js";
 export * from "./app-lib.js";
+export * from "./github-poll.js";

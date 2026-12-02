@@ -335,13 +335,27 @@ export function remapPaperTabs(layout: PaneLayout, legacy: ReadonlyMap<string, s
   const core = readyCore();
   // Keyed by the core's tab key, so a remap matches only a paper tab, never a tab of another kind.
   const byKey = new Map([...legacy].map(([id, path]) => [core.tabKey({ kind: "paper", id }), path]));
+  return remapTabs(layout, (tab) => byKey.get(core.tabKey(tab)));
+}
+
+/**
+ * The same for the other items (the 0.9.9 item id strip): a tab that names an old item id
+ * (`legacy`: old id to path) takes the item's path. Ids are uuids, so no other tab names one.
+ */
+export function remapItemTabs(layout: PaneLayout, legacy: ReadonlyMap<string, string>): PaneLayout {
+  if (legacy.size === 0) return layout;
+  return remapTabs(layout, (tab) => legacy.get(tab.id));
+}
+
+/** `layout` with each tab `pathOf` names a path for taking that path as its id; as is when none does. */
+function remapTabs(layout: PaneLayout, pathOf: (tab: { kind: string; id: string }) => string | undefined): PaneLayout {
   let changed = false;
   const walk = (node: unknown): unknown => {
     if (!node || typeof node !== "object") return node;
     const record = node as Record<string, unknown>;
     if (record.type === "leaf" && Array.isArray(record.tabs)) {
       const tabs = record.tabs.map((tab: { kind: string; id: string }) => {
-        const path = byKey.get(core.tabKey(tab));
+        const path = pathOf(tab);
         if (path === undefined) return tab;
         changed = true;
         return { ...tab, id: path };

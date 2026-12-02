@@ -1,5 +1,5 @@
-//! Blob registry rows, viewer lookups and tiered object operations, as the web's
-//! `blob-registry.ts` and `blob-access.ts` do them.
+//! Blob registry rows, viewer lookups and tiered object operations for the
+//! server's `blob_objects` table (shared and org items only).
 
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};

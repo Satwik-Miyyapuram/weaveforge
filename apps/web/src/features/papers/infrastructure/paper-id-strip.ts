@@ -344,7 +344,7 @@ async function dropIdFrom(fs: IWorkspaceFs, path: string, text: string): Promise
 }
 
 /** A conflict copy: its frontmatter names `conflictOf:` (the id line was renamed, see file-entity-store). */
-function isConflictCopy(text: string): boolean {
+export function isConflictCopy(text: string): boolean {
   if (!text.startsWith("---")) return false;
   const close = text.indexOf("\n---", 3);
   return close >= 0 && /^conflictOf:/m.test(text.slice(0, close));

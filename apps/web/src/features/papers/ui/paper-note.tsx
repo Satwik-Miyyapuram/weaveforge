@@ -2,7 +2,7 @@
 
 import { InlineError } from "@/components/form-error";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PAPER_STATUSES, type Paper, type PaperStatus } from "@weaveforge/core";
+import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { removePaper } from "./remove-paper";
 import { describeRejection, formatError } from "@/lib/format-error";
@@ -38,6 +38,7 @@ import { PaperExternalLink } from "./paper-external-link";
 import { highlightsDigest, reRenderPaperSourceNote } from "../application/parts-2";
 import { PaperAnnotations } from "./paper-annotations";
 import { showToast } from "@/lib/toast/index";
+import { runStatusChange } from "./status-change";
 import { PaperFieldsStrip } from "./paper-fields";
 import { PaperFirstPage, usePaperPreview } from "./paper-first-page";
 import { StatusSelect, statusLabel } from "@/components/status-select";
@@ -91,6 +92,8 @@ export function PaperNote({
   onChanged,
   onDeleted = onChanged,
   onConflict = onChanged,
+  library,
+  onListChanged,
 }: {
   paper: Paper;
   readOnly?: boolean;
@@ -103,6 +106,10 @@ export function PaperNote({
   onConflict?: () => void;
   /** After the delete commits, when the Undo toast closes. Defaults to `onChanged`. */
   onDeleted?: () => void;
+  /** The list already on screen, so related papers need no reload. */
+  library?: readonly PaperSummary[];
+  /** Reloads the list behind the note without closing it. */
+  onListChanged?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
@@ -171,12 +178,28 @@ export function PaperNote({
   const displayTitle = useMemo(() => readyCore().titleFromFileName(paper.title), [paper.title]);
   const summaryIsInk = useMemo(() => readyCore().isInkNoteBody(paper.summary ?? ""), [paper.summary]);
 
-  async function changeStatus(status: PaperStatus) {
-    setBusy(true);
-    try { onReplace(await getContainer().papers.updatePaper.setStatus(paper.id, status)); }
-    // Called as `void changeStatus(st)`: a refusal must show, not escape (P2-192).
-    catch (err) { setSaveError(formatError(err)); }
-    finally { setBusy(false); }
+  function changeStatus(status: PaperStatus) {
+    void runStatusChange(
+      {
+        setStatus: (id, st) => getContainer().papers.updatePaper.setStatus(id, st as PaperStatus),
+        onReplace,
+        // Shown on the note itself, not only as a toast (P2-192).
+        notify: setSaveError,
+        setBusy,
+      },
+      paper.id,
+      status,
+    );
+  }
+
+  async function copyTitle() {
+    const title = readyCore().titleFromFileName(paper.title);
+    try {
+      await navigator.clipboard.writeText(title);
+      showToast("Title copied");
+    } catch (err) {
+      showToast(`Couldn't copy the title: ${formatError(err)}`);
+    }
   }
 
   // The summary the next save is based on: what the editor opened with or last saved, never text a reload
@@ -385,7 +408,7 @@ export function PaperNote({
         copyCitation: () => void copyCitation(),
         copyReference: () => void copyPaperAs("reference", paper, getContainer().papers),
         copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
-        copyTitle: () => void navigator.clipboard.writeText(readyCore().titleFromFileName(paper.title)),
+        copyTitle: () => void copyTitle(),
         setStatus: (status) => void changeStatus(status as PaperStatus),
         toggleWatch: () => void toggleCitationTracking(),
         editIdentifiers: () => setEditingIds(true),
@@ -586,7 +609,7 @@ export function PaperNote({
 
           {!readOnly && (
             <RecordSection label="Linked papers" tag="By hand">
-              <RelatedPapersPanel paper={paper} onChanged={onChanged} />
+              <RelatedPapersPanel paper={paper} library={library} onListChanged={onListChanged} />
             </RecordSection>
           )}
 

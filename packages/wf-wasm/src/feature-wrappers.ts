@@ -9,7 +9,7 @@ export type * from "./bindings.js";
 export * from "./ts-types.js";
 
 // Names more than one source exports: explicit exports pick the caller-facing one.
-export { isTypingTarget, mergeOverleafProjects, overleafProjectMatches, toRenderStrokes } from "./modules.js";
+export { isTypingTarget, mergeOverleafProjects, overleafProjectMatches, readGithubPoll, toRenderStrokes } from "./modules.js";
 export type { BibPaperInput } from "../pkg/wf_wasm.js";
 export type { BibPaperInput as BibPaperInputRow } from "./bindings.js";
 export type {

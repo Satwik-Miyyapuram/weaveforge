@@ -163,7 +163,8 @@ export class LinkIndex {
           const raw: unknown = core.paperRowFromFile(text).id;
           id = typeof raw === "string" && raw ? raw : entry.path;
         } else {
-          id = core.frontmatterString(core.readFrontmatter(text).frontmatter, "weaveforge-id") ?? undefined;
+          // A note without an id is still a link target; its path is its id, as for papers.
+          id = core.frontmatterString(core.readFrontmatter(text).frontmatter, "weaveforge-id") || entry.path;
         }
       } catch (error) {
         // A file whose frontmatter cannot be parsed may still be a member or a link target: report it.

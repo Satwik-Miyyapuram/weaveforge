@@ -8,6 +8,7 @@ import { DeviceSecretsStore } from "@/backend/device-secrets-store";
 import { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 import { DesktopWorkspaceFs, type VaultFileBridge } from "@/features/workspace/infrastructure/parts";
 import { collabRelayOrigin, systemClock } from "@/lib/parts";
+import { folderLock } from "@/features/workspace/application/folder-lock";
 import { liveStripFollowups, showStripNotice } from "./paper-id-strip-followups";
 import { overlayFileRepositories, type PersonalBackend } from "./with-file-repositories";
 import { readOnlyDb } from "./read-only-repositories";
@@ -47,7 +48,7 @@ export function wireDesktopFileBackend(
       (id) => postgrest.shareRepository.listForResource("paper", id),
       () => postgrest.session.getCurrentUserId(),
     );
-    const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice } });
+    const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice }, inkRun: (fn) => folderLock.run(fn) });
     const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository);
     // Settings writes must reach the folder: the use case is rebuilt over the file repository.
     // The container's database client (db) stays live for org and sharing tables only. 0.9.8:

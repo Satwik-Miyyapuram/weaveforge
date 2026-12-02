@@ -201,7 +201,7 @@ async fn api_post_refuses_bad_bodies() {
     let (status, _, value) = reply(&up, settings(true), request("POST", API, "{not json")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let message = value["error"].as_str().unwrap_or_default();
-    assert!(message.starts_with("Invalid JSON body: "), "{message}");
+    assert_eq!(message, "Invalid JSON body.");
     assert!(calls(&up, TOKENS).is_empty());
 }
 
@@ -315,6 +315,11 @@ async fn api_delete_reports_missing_and_removed_tokens() {
     let first = deletes.first().expect("delete");
     assert_eq!(first.method, "DELETE");
     assert!(first.target.contains("id=eq.abc"), "{}", first.target);
+    assert!(
+        first.target.contains("user_id=eq.user-1"),
+        "{}",
+        first.target
+    );
 }
 
 #[tokio::test]
@@ -393,5 +398,7 @@ async fn mcp_delete_removes_a_token() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(value, json!({"ok": true}));
     let deletes = calls(&up, TOKENS);
-    assert!(deletes.first().expect("delete").target.contains("id=eq.m1"));
+    let target = &deletes.first().expect("delete").target;
+    assert!(target.contains("id=eq.m1"), "{target}");
+    assert!(target.contains("user_id=eq.user-1"), "{target}");
 }

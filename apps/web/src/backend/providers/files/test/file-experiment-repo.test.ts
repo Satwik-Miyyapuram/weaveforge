@@ -44,7 +44,9 @@ test("T4: every field round-trips, unicode included; absent is null", async () =
     relatedPaper: "p1",
   });
   await repo.save(e);
-  assert.deepEqual(await repo.getById(e.id), e);
+  const got = await repo.getById(e.id);
+  assert.match(got?.id ?? "", /^thesis\/experiments\/.+\.experiment\.md$/, "a new experiment's id is its path");
+  assert.deepEqual(got, { ...e, id: got?.id });
   assert.equal(await repo.getById("nope"), null);
 });
 
@@ -54,10 +56,10 @@ test("list filters by status, related paper and name; newest first", async () =>
   const b = run({ name: "beta", relatedPaper: "p1", createdAt: "2026-06-02T00:00:00.000Z" });
   const c = run({ name: "ALPHA two", createdAt: "2026-06-03T00:00:00.000Z" });
   for (const e of [a, b, c]) await repo.save(e);
-  assert.deepEqual((await repo.list()).map((e) => e.id), [c.id, b.id, a.id]);
-  assert.deepEqual((await repo.list({ status: "done" })).map((e) => e.id), [a.id]);
-  assert.deepEqual((await repo.list({ relatedPaper: "p1" })).map((e) => e.id), [b.id]);
-  assert.deepEqual((await repo.list({ nameContains: "alpha" })).map((e) => e.id), [c.id, a.id]);
+  assert.deepEqual((await repo.list()).map((e) => e.name), [c.name, b.name, a.name]);
+  assert.deepEqual((await repo.list({ status: "done" })).map((e) => e.name), [a.name]);
+  assert.deepEqual((await repo.list({ relatedPaper: "p1" })).map((e) => e.name), [b.name]);
+  assert.deepEqual((await repo.list({ nameContains: "alpha" })).map((e) => e.name), [c.name, a.name]);
 });
 
 test("patch writes only the given fields; an undefined key clears it", async () => {
@@ -135,8 +137,8 @@ test("delete moves the experiment's metrics folder to the trash with it", async 
   const paths: string[] = [];
   for await (const e of fs.walk("thesis")) if (e.kind === "file") paths.push(e.path);
   const fileOf = (slug: string) => paths.find((p) => p.includes(`/${slug}`))!;
-  const chunk = `${fileOf("run-a").replace(/\.md$/, "")}/metrics/main/b1.csv`;
-  const kept = `${fileOf("run-b").replace(/\.md$/, "")}/metrics/main/b1.csv`;
+  const chunk = `${fileOf("Run A.").replace(/\.md$/, "")}/metrics/main/b1.csv`;
+  const kept = `${fileOf("Run B.").replace(/\.md$/, "")}/metrics/main/b1.csv`;
   await fs.writeFile(chunk, "run,step,metric,value\nmain,0,loss,1\n");
   await fs.writeFile(kept, "run,step,metric,value\nmain,0,loss,2\n");
   await repo.delete(a.id);
@@ -285,4 +287,16 @@ test("setResultNote based on an indented note with extra blank lines, as read, g
   assert.notEqual(read, read.trim(), "the note on disk keeps its outer whitespace");
   await repo.setResultNote(e.id, "mine", read);
   assert.equal((await repo.getById(e.id))?.resultNote, "mine");
+});
+
+test("add returns the id it is stored under: a path ending .experiment.md, found and updated in place", async () => {
+  const { fs, repo } = setup();
+  const made = await repo.add({ name: "Run A" });
+  assert.match(made.id, /\.experiment\.md$/);
+  assert.deepEqual(await repo.getById(made.id), made);
+  await repo.setStatus(made.id, "running");
+  assert.equal((await repo.getById(made.id))?.status, "running");
+  const paths: string[] = [];
+  for await (const e of fs.walk("")) if (e.kind === "file") paths.push(e.path);
+  assert.deepEqual(paths, [made.id]);
 });

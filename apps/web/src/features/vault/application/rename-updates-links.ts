@@ -18,6 +18,10 @@ export type RenamedVaultPage = EditedVaultPage & {
   readonly linkRewrittenBody?: string;
   /** The other notes left out because an editor holds them; also named in `linkRewriteFailed`. */
   readonly linkRewriteOpen?: readonly { readonly id: string; readonly title: string }[];
+  /** The title the note had before this rename, so a caller can rewrite links to it. */
+  readonly previousTitle?: string;
+  /** Another note still has the old title, so no links were rewritten and no open editor is handed back. */
+  readonly ambiguous?: boolean;
 };
 
 /**
@@ -40,7 +44,9 @@ export function withRenameLinkRewrite<T extends VaultPages>(pages: T): T {
     const core = readyCore();
     const oldKey = core.normalizeTitleKey(before.title);
     const all = await pages.list();
-    if (all.some((p) => p.id !== id && core.normalizeTitleKey(p.title) === oldKey)) return saved;
+    if (all.some((p) => p.id !== id && core.normalizeTitleKey(p.title) === oldKey)) {
+      return { ...saved, ambiguous: true };
+    }
     const renames = new Map([[oldKey, saved.title]]);
     const failed: string[] = [];
     const open: { id: string; title: string }[] = [];
@@ -76,7 +82,7 @@ export function withRenameLinkRewrite<T extends VaultPages>(pages: T): T {
       }
     }
     const handed = handBack !== undefined && handBack !== saved.body ? { linkRewrittenBody: handBack } : {};
-    if (failed.length === 0) return Object.keys(handed).length === 0 ? saved : { ...saved, ...handed };
+    if (failed.length === 0) return { ...saved, ...handed, previousTitle: before.title };
     // The rename itself saved; a retry would see the new title and rewrite
     // nothing, so the notes still holding [[Old]] are named here.
     logToApp({
@@ -85,7 +91,13 @@ export function withRenameLinkRewrite<T extends VaultPages>(pages: T): T {
       message: `Renamed "${before.title}" to "${saved.title}", but ${failed.length} note(s) still link to the old title`,
       detail: failed.join("\n"),
     });
-    return { ...saved, ...handed, linkRewriteFailed: failed, ...(open.length > 0 ? { linkRewriteOpen: open } : {}) };
+    return {
+      ...saved,
+      ...handed,
+      previousTitle: before.title,
+      linkRewriteFailed: failed,
+      ...(open.length > 0 ? { linkRewriteOpen: open } : {}),
+    };
   };
   return Object.assign(Object.create(pages) as T, { update });
 }

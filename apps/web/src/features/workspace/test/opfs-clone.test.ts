@@ -267,11 +267,11 @@ test("web_push_conflict_writes_copy: the remote file is kept and the web text sa
   await fs.writeFile("p/a.md", "web text");
   remote.push({ "p/a.md": "desktop text" });
   const result = await clone.sync("web edits");
-  assert.deepEqual(result.conflicts, ["p/a.conflict-20261120T101200Z.md"]);
+  assert.deepEqual(result.conflicts, ["p/a (conflict 2026-11-20).md"]);
   assert.equal(await fs.readText("p/a.md"), "desktop text");
-  assert.equal(await fs.readText("p/a.conflict-20261120T101200Z.md"), "web text");
+  assert.equal(await fs.readText("p/a (conflict 2026-11-20).md"), "web text");
   assert.equal(remote.text("p/a.md"), "desktop text");
-  assert.equal(remote.text("p/a.conflict-20261120T101200Z.md"), "web text");
+  assert.equal(remote.text("p/a (conflict 2026-11-20).md"), "web text");
   assert.equal(await clone.unpushed(), 0);
 });
 
@@ -348,7 +348,7 @@ test("pulls and saves go through one lock per workspace", async () => {
   assert.ok(locks.names.every((name) => name === `weaveforge-web-clone:${LOCK_NAME}`), locks.names.join(","));
 });
 
-test("conflict copies keep compound extensions: foo.conflict-<stamp>.ink.md", async () => {
+test("conflict copies keep compound extensions: foo (conflict <day>).ink.md", async () => {
   const { remote, fs, clone } = setup({ "n/foo.ink.md": "base", "n/x.annotations.json": "base" });
   await clone.clone();
   await clone.read("n/foo.ink.md");
@@ -358,10 +358,10 @@ test("conflict copies keep compound extensions: foo.conflict-<stamp>.ink.md", as
   remote.push({ "n/foo.ink.md": "desk ink", "n/x.annotations.json": "desk notes" });
   const result = await clone.sync("compound");
   assert.deepEqual(result.conflicts, [
-    "n/foo.conflict-20261120T101200Z.ink.md",
-    "n/x.conflict-20261120T101200Z.annotations.json",
+    "n/foo (conflict 2026-11-20).ink.md",
+    "n/x (conflict 2026-11-20).annotations.json",
   ]);
-  assert.equal(await fs.readText("n/foo.conflict-20261120T101200Z.ink.md"), "web ink");
+  assert.equal(await fs.readText("n/foo (conflict 2026-11-20).ink.md"), "web ink");
 });
 
 /*

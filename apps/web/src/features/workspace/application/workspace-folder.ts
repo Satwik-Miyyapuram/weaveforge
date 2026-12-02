@@ -348,10 +348,10 @@ function watchForChanges(): void {
   watchFolderForChanges();
 }
 
-const takenInListeners = new Set<(count: number) => void>();
+const takenInListeners = new Set<(count: number, paths: readonly string[]) => void>();
 
-/** Hear how many files changed in the folder from outside the app, each time some did. */
-export function onOutsideEditsTakenIn(listener: (count: number) => void): () => void {
+/** Hear how many files changed in the folder from outside the app, and which, each time some did. */
+export function onOutsideEditsTakenIn(listener: (count: number, paths: readonly string[]) => void): () => void {
   takenInListeners.add(listener);
   return () => takenInListeners.delete(listener);
 }
@@ -412,7 +412,7 @@ function reportFolderChanges(paths: readonly string[]): void {
     await folderLock.idle();
     const fs = activeFs;
     if (!fs) return;
-    let outside = 0;
+    const outside: string[] = [];
     let removed = false;
     for (const path of candidates) {
       const text = await fs.readText(path).catch(() => null);
@@ -420,14 +420,14 @@ function reportFolderChanges(paths: readonly string[]): void {
       // shell keeps quiet about the app's own removals, so this one came from outside.
       if (text === null) removed = true;
       if (text === null || isOwnWrite(recordedAs(path), text)) continue;
-      outside += 1;
+      outside.push(path);
     }
     // Folder closed meanwhile: these belong to a folder no longer shown.
     if (activeFs !== fs) return;
     // A screen cached before the change would repaint without it on its next open.
-    if (outside > 0 || removed) clearAllScreenCaches();
-    if (outside === 0) return;
-    notifyEach(takenInListeners, "outside-edits-taken-in", outside);
+    if (outside.length > 0 || removed) clearAllScreenCaches();
+    if (outside.length === 0) return;
+    notifyEach(takenInListeners, "outside-edits-taken-in", outside.length, outside);
     requestSync();
   })().catch((error: unknown) => {
     console.warn("Could not check folder changes:", error);

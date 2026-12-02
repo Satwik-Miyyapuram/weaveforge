@@ -23,6 +23,23 @@ fn value(get: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// Shortest `BLOB_VIEW_SECRET` accepted: 32 bytes, as an HMAC key should be.
+/// `openssl rand -base64 48` gives 64 characters.
+pub const MIN_VIEW_SECRET_LEN: usize = 32;
+
+/// `BLOB_VIEW_SECRET`, trimmed; None when unset, blank or shorter than
+/// `MIN_VIEW_SECRET_LEN`, so a weak key reads as "not configured".
+fn view_secret(get: &impl Fn(&str) -> Option<String>) -> Option<String> {
+    let secret = value(get, "BLOB_VIEW_SECRET")?;
+    if secret.len() < MIN_VIEW_SECRET_LEN {
+        eprintln!(
+            "[storage] BLOB_VIEW_SECRET is shorter than {MIN_VIEW_SECRET_LEN} bytes; blob viewing stays off."
+        );
+        return None;
+    }
+    Some(secret)
+}
+
 impl StorageConfig {
     /// Reads the storage settings through `get`, an environment lookup.
     #[must_use]
@@ -86,7 +103,7 @@ impl StorageConfig {
             tiered,
             hot,
             cold,
-            view_secret: value(&get, "BLOB_VIEW_SECRET"),
+            view_secret: view_secret(&get),
         }
     }
 

@@ -21,6 +21,7 @@ type MenuCommands = Pick<
   | "titleBarColors"
   | "windowFocus"
   | "windowIconSet"
+  | "setInputIdle"
   | "osUsesLightTheme"
 >;
 
@@ -133,6 +134,12 @@ export function desktopBridge(
         .catch((error: unknown) => {
           console.warn("The window focus was not set:", error);
         });
+    },
+    // No Result to unwrap: the command returns nothing, so only a failed call is logged.
+    setInputIdle: (idle) => {
+      void cmds.setInputIdle(idle).catch((error: unknown) => {
+        console.warn("The input idle state was not set:", error);
+      });
     },
   };
 }

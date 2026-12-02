@@ -422,6 +422,39 @@ test("a legacy .ink.md with strokes, moved on disk with its folder to a .note.md
   assert.deepEqual(reports.filter((r) => r.level !== "info"), []);
 });
 
+test("a .note.md with a same-id legacy .ink.md twin shows the twin's strokes while its own folder has none", async () => {
+  const a = typedCore().newInkChunkId();
+  const note = "thesis--2a3407/notes/losses.note.md";
+  const fs = await folderWith({
+    [note]: plainNoteText(ID),
+    [NOTE_PATH]: noteText(ID, [a]),
+    [`${STROKES}/${a}.inkb`]: bytes(3),
+  });
+  const { store, reports } = stores(fs);
+  assert.deepEqual(await store.list(ID), [a]);
+  assert.deepEqual([...(await store.read(ID, a))!], [3]);
+  assert.deepEqual(reports.filter((r) => r.level === "error"), [], "a twin is not a copied-id clash");
+});
+
+test("a .note.md with its own pages keeps them even beside a same-id legacy .ink.md twin", async () => {
+  const a = typedCore().newInkChunkId();
+  const b = typedCore().newInkChunkId();
+  const note = "thesis--2a3407/notes/losses.note.md";
+  const own = "thesis--2a3407/notes/losses.note.ink";
+  const fs = await folderWith({
+    [note]: plainNoteText(ID),
+    [`${own}/${b}.inkb`]: bytes(9),
+    [NOTE_PATH]: noteText(ID, [a]),
+    [`${STROKES}/${a}.inkb`]: bytes(3),
+  });
+  const { store } = stores(fs);
+  assert.deepEqual(await store.list(ID), [b]);
+  const c = typedCore().newInkChunkId();
+  await store.write(ID, c, bytes(4));
+  assert.notEqual(await fs.stat(`${own}/${c}.inkb`), null, "new strokes go beside the .note.md");
+  assert.equal(await fs.stat(`${STROKES}/${c}.inkb`), null);
+});
+
 test("a .note.ink folder whose note is gone is still reported as a stray and kept", async () => {
   const page = typedCore().newInkChunkId();
   const fs = await folderWith({

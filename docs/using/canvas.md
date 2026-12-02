@@ -144,8 +144,8 @@ save is checked against what is stored. If nobody else changed the canvas, your
 version is written. If somebody did, the two versions are merged. When the
 merge is clean, the merged canvas is written. When it is not clean, or the
 merge would not be a valid canvas, your version is saved and theirs is kept as a
-copy named "<title> (conflict copy <date> <time>)" beside it. The copy is a
-canvas too, so you can open it and move things across. Nothing is thrown away.
+copy named "<title> (conflict <date>)" beside it, or "<title> (conflict <date> 2)"
+if that name is taken. The copy is a canvas too, so you can open it and move things across. Nothing is thrown away.
 
 While you are editing, a change made somewhere else waits until your save
 lands. Then the canvas shows what was stored: the merge, or their version if it

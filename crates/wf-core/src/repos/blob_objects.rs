@@ -1,6 +1,6 @@
 //! The `blob_objects` registry as Rust-planned queries.
 //!
-//! Ported from `PostgrestBlobRegistry` in `apps/web/src/storage/providers/postgrest/blob-registry.ts`,
+//! Ported from the web's former `PostgrestBlobRegistry` (removed in 0.9.9),
 //! plus the two inline queries of `purgeUserBlobs` in `apps/web/src/backend/account/purge-user-blobs.ts`
 //! (`listForUser`, `deleteForUser`). Bucket removal stays in TS. The `getMany` Map is built in TS
 //! from the array this returns, keyed by `path`. Rows map with [`to_domain`]; timestamps are

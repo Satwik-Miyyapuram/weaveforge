@@ -75,3 +75,32 @@ export async function mapOutline(
   }
   return out;
 }
+
+/**
+ * A pdf.js destination — a name to look up, or an explicit array — as a
+ * 1-based page and the point it names when it is `/XYZ` (the only kind that
+ * carries one). Anything unresolvable is `null`.
+ */
+export async function resolveDestination(
+  doc: PdfDocument,
+  dest: unknown,
+): Promise<{ page: number; x?: number; y?: number } | null> {
+  try {
+    const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+    if (!Array.isArray(explicit) || !explicit.length) return null;
+    const [ref, kind, x, y] = explicit as [unknown, { name?: string } | undefined, unknown, unknown];
+    const page =
+      typeof ref === "number" ? ref + 1 : ref && typeof ref === "object" ? (await doc.getPageIndex(ref as never)) + 1 : null;
+    if (!page) return null;
+    if (kind?.name === "XYZ") {
+      return {
+        page,
+        ...(typeof x === "number" ? { x } : {}),
+        ...(typeof y === "number" ? { y } : {}),
+      };
+    }
+    return { page };
+  } catch {
+    return null;
+  }
+}

@@ -48,10 +48,11 @@ impl EntityFile {
 /// Writes `file` in canonical form (LF, NFC).
 #[must_use]
 pub fn render_entity_file(file: &EntityFile) -> String {
-    let mut pairs = vec![
-        (ID_KEY.to_owned(), Value::String(file.id.clone())),
-        (TYPE_KEY.to_owned(), Value::String(file.entity_type.clone())),
-    ];
+    let mut pairs = Vec::new();
+    if !file.id.is_empty() {
+        pairs.push((ID_KEY.to_owned(), Value::String(file.id.clone())));
+    }
+    pairs.push((TYPE_KEY.to_owned(), Value::String(file.entity_type.clone())));
     if let Some(wf) = file.wf {
         pairs.push((WF_KEY.to_owned(), Value::from(wf)));
     }
@@ -68,12 +69,12 @@ pub fn render_entity_file(file: &EntityFile) -> String {
     canonical_text(&write_frontmatter(&pairs, &file.body))
 }
 
-/// Reads an entity file; `None` when it has no `weaveforge-id` or type.
+/// Reads an entity file; `None` when it has no `weaveforge-type`; `id` is empty when the file has no `weaveforge-id`.
 #[must_use]
 pub fn parse_entity_file(text: &str) -> Option<EntityFile> {
     let parsed = read_frontmatter(&canonical_text(text));
     let mut fields = parsed.frontmatter;
-    let id = frontmatter_string(&fields, ID_KEY)?;
+    let id = frontmatter_string(&fields, ID_KEY).unwrap_or_default();
     let entity_type = frontmatter_string(&fields, TYPE_KEY)?;
     let wf = fields.get(WF_KEY).and_then(Value::as_u64);
     let _ = fields.shift_remove(ID_KEY);
@@ -144,6 +145,29 @@ pub fn replace_body(text: &str, body: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn file_without_id_parses_with_empty_id() {
+        let file = parse_entity_file("---\nweaveforge-type: milestone\ntitle: Launch\n---\nbody\n")
+            .expect("has type");
+        assert_eq!(file.id, "");
+        assert_eq!(file.entity_type, "milestone");
+        assert_eq!(file.field("title").as_deref(), Some("Launch"));
+    }
+
+    #[test]
+    fn render_without_id_writes_no_id_key() {
+        let file = parse_entity_file("---\nweaveforge-type: milestone\ntitle: Launch\n---\nbody\n")
+            .expect("has type");
+        let out = render_entity_file(&file);
+        assert!(!out.contains("weaveforge-id"), "{out}");
+        assert!(out.contains("weaveforge-type: milestone"), "{out}");
+    }
+
+    #[test]
+    fn file_without_type_is_none() {
+        assert!(parse_entity_file("---\ntitle: x\n---\nbody\n").is_none());
+    }
 
     #[test]
     fn f97_p2_13_set_field_drops_the_old_block_list() {

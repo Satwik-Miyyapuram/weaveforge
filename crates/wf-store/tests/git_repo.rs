@@ -601,6 +601,27 @@ fn log_filters_by_path() {
 }
 
 #[test]
+fn log_by_path_keeps_the_delete_and_reads_folders() {
+    let dir = TempDir::new();
+    let repo = FolderRepo::new(dir.path());
+    repo.init().unwrap();
+    write(dir.path(), "n/x.md", b"1");
+    let _ = repo.commit_all("add", me()).unwrap();
+    write(dir.path(), "other.md", b"o");
+    let _ = repo.commit_all("unrelated", me()).unwrap();
+    write(dir.path(), "n/y.md", b"y");
+    let _ = repo.commit_all("sibling", me()).unwrap();
+    fs::remove_file(dir.path().join("n/x.md")).unwrap();
+    let _ = repo.commit_all("delete", me()).unwrap();
+    assert_eq!(messages(&repo.log(None, Some("n/x.md"))), ["delete", "add"]);
+    assert_eq!(
+        messages(&repo.log(None, Some("n"))),
+        ["delete", "sibling", "add"]
+    );
+    assert!(repo.log(None, Some("missing.md")).is_empty());
+}
+
+#[test]
 fn log_empty_for_unborn_or_no_repo() {
     let dir = TempDir::new();
     let repo = FolderRepo::new(dir.path());

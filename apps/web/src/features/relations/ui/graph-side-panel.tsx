@@ -2,6 +2,7 @@
 
 import { readyCore } from "@/lib/rust-core";
 import { useEffect, useMemo, useState } from "react";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import {
   type Paper, type PaperRelation, type RelationType, type ReportSection, type VaultPage } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
@@ -75,15 +76,16 @@ export function GraphSidePanel({
   onSelectConcept: (name: string) => void;
 }) {
   const visible = Boolean(paper || note || section || conceptName);
+  const screenActive = useScreenActive();
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !screenActive) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [visible, onClose]);
+  }, [visible, screenActive, onClose]);
 
   if (!visible) return null;
 

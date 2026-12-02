@@ -46,13 +46,26 @@ function setup(root = "thesis") {
   return { fs, store };
 }
 
+/** The id of the one row in the store: a new item's id is its path. */
+async function onlyId(store: FileEntityStore<Row>): Promise<string> {
+  const [only] = await store.all();
+  assert.ok(only);
+  return only.id;
+}
+
+/** The row to save as an update of the store's one row (its id is its path). */
+async function rowOf(store: FileEntityStore<Row>, over: Partial<Row> = {}): Promise<Row> {
+  return row({ ...over, id: await onlyId(store) });
+}
+
 test("T4: a saved row reads back unchanged, at the codec's path", async () => {
   const { fs, store } = setup();
   const saved = row({ name: "Ünïcode — “run”", resultNote: "Line 1\nLine 2" });
-  await store.save(saved);
-  assert.deepEqual(await store.get(saved.id), saved);
-  assert.deepEqual(await store.all(), [saved]);
-  assert.deepEqual(await files(fs), [readyCore().entityPath("experiment", { ...saved }, "thesis")]);
+  const id = await store.save(saved);
+  assert.ok(id.startsWith("thesis/experiments/") && id.endsWith(".experiment.md"), id);
+  assert.deepEqual(await store.get(id), { ...saved, id });
+  assert.deepEqual(await store.all(), [{ ...saved, id }]);
+  assert.deepEqual(await files(fs), [id]);
 });
 
 test("the workspace root ('') keeps entity folders at the top", async () => {
@@ -81,7 +94,7 @@ test("a save keeps the path and every key the kind does not own", async () => {
   assert.deepEqual(await files(fs), [path]);
   const after = await fs.readText(path);
   assert.match(after, /mine: hello/);
-  assert.equal((await store.get(row().id))?.name, "Renamed");
+  assert.equal((await store.get((await onlyId(store))))?.name, "Renamed");
 });
 
 test("a save never overwrites a file changed on disk since it was read", async () => {
@@ -98,7 +111,7 @@ test("a save never overwrites a file changed on disk since it was read", async (
 test("a save from a stale row keeps the outside edit and puts the row in a conflict copy", async () => {
   const { fs, store } = setup();
   await store.save(row());
-  const loaded = await store.get(row().id);
+  const loaded = await store.get((await onlyId(store)));
   assert.ok(loaded);
   const [path] = await files(fs);
   assert.ok(path);
@@ -115,7 +128,7 @@ test("a save from a stale row keeps the outside edit and puts the row in a confl
     const all = await files(fs);
     assert.equal(all.length, 2, all.join());
     const copy = all.find((p) => p !== path)!;
-    assert.match(copy, /\.experiment \(conflict\)\.md$/);
+    assert.match(copy, /\.experiment \(conflict \d{4}-\d{2}-\d{2}\)\.md$/);
     const copyText = await fs.readText(copy);
     assert.match(copyText, /Mine/);
     assert.doesNotMatch(copyText, /^weaveforge-id:/m, "the copy never repeats the id");
@@ -136,11 +149,11 @@ test("after a conflict, a save without a fresh read still refuses; a fresh read 
   await assert.rejects(store.save(row({ name: "Mine" })), (e: Error) => e.name === "ConflictError");
   await assert.rejects(store.save(row({ name: "Mine again" })), (e: Error) => e.name === "ConflictError");
   assert.equal((await files(fs)).length, 2, "the refused saves share one copy");
-  const fresh = await store.get(row().id);
+  const fresh = await store.get((await onlyId(store)));
   assert.ok(fresh);
   await store.save({ ...fresh, name: "Mine" });
-  assert.equal((await store.get(row().id))?.name, "Mine");
-  assert.equal((await store.get(row().id))?.status, "running");
+  assert.equal((await store.get((await onlyId(store))))?.name, "Mine");
+  assert.equal((await store.get((await onlyId(store))))?.status, "running");
 });
 
 /** Saves the row, then changes its status on disk as another app would; returns the file's path and new text. */
@@ -158,7 +171,7 @@ const isConflict = (e: Error) => e.name === "ConflictError";
 test("a stale save with its base conflicts even after an unrelated read refreshed the store", async () => {
   const { fs, store } = setup();
   await store.save(row());
-  const base = await store.get(row().id);
+  const base = await store.get((await onlyId(store)));
   assert.ok(base);
   const [path] = await files(fs);
   const theirs = (await fs.readText(path!)).replace('status: "planned"', 'status: "running"');
@@ -174,10 +187,10 @@ test("a stale save with its base conflicts even after an unrelated read refreshe
 test("a save whose base matches the file goes through and keeps the outside edit's other fields", async () => {
   const { fs, store } = setup();
   await editedOutside(fs, store);
-  const base = await store.get(row().id);
+  const base = await store.get((await onlyId(store)));
   assert.ok(base);
   await store.save({ ...base, name: "Mine" }, base);
-  const saved = await store.get(row().id);
+  const saved = await store.get((await onlyId(store)));
   assert.equal(saved?.name, "Mine");
   assert.equal(saved?.status, "running");
   assert.equal((await files(fs)).length, 1);
@@ -219,7 +232,7 @@ test("two saves in a row from one store need no read in between", async () => {
   await store.save(row());
   await store.save(row({ status: "running" }));
   await store.save(row({ status: "done" }));
-  assert.equal((await store.get(row().id))?.status, "done");
+  assert.equal((await store.get((await onlyId(store))))?.status, "done");
 });
 
 test("a filesystem without conditional writes refuses to save", async () => {
@@ -232,13 +245,13 @@ test("a filesystem without conditional writes refuses to save", async () => {
 test("delete moves the file to .weaveforge/trash/<day>/, a second delete takes a fresh name", async () => {
   const { fs, store } = setup();
   await store.save(row());
-  await store.delete(row().id);
+  await store.delete((await onlyId(store)));
   await store.save(row());
-  await store.delete(row().id);
+  await store.delete((await onlyId(store)));
   const all = await files(fs);
   assert.equal(all.length, 2);
   assert.ok(all.every((p) => p.startsWith(".weaveforge/trash/")), all.join());
-  assert.equal(await store.get(row().id), null);
+  assert.deepEqual(await store.all(), []);
   await store.delete("missing");
 });
 
@@ -256,7 +269,7 @@ test("0.9.8: a file that appears at the trash name after the look is never overw
       planted = target;
     }
   };
-  await store.delete(row().id);
+  await store.delete((await onlyId(store)));
   assert.equal(await fs.readText(planted), "THEIRS", "the other file is kept");
   const all = await files(fs);
   assert.equal(all.length, 2, all.join());
@@ -272,7 +285,7 @@ test("0.9.8: a failed move leaves no empty placeholder in the trash and keeps th
   fs.rename = async () => {
     throw new Error("EACCES");
   };
-  await assert.rejects(store.delete(row().id), /EACCES/);
+  await assert.rejects(store.delete((await onlyId(store))), /EACCES/);
   assert.deepEqual(await files(fs), [path]);
   assert.equal(await fs.readText(path), text);
 });
@@ -331,7 +344,7 @@ test("a delete racing another into the same trash name keeps both files", async 
       await fs.writeTextIf!(target, "the other delete", null);
     }
   };
-  await store.delete(row().id);
+  await store.delete((await onlyId(store)));
   const all = await files(fs);
   assert.equal(all.length, 2, all.join());
   const texts = await Promise.all(all.map((p) => fs.readText(p)));
@@ -339,7 +352,7 @@ test("a delete racing another into the same trash name keeps both files", async 
 });
 test("unreadable, empty, foreign and newer files are skipped, not fatal", async () => {
   const { fs, store } = setup();
-  await store.save(row());
+  const id = await store.save(row());
   await fs.writeFile("thesis/experiments/empty.experiment.md", "");
   await fs.writeFile("thesis/experiments/plain.md", "# just a note\n");
   await fs.writeFile(
@@ -354,7 +367,7 @@ test("unreadable, empty, foreign and newer files are skipped, not fatal", async 
   const warned: unknown[] = [];
   console.warn = (...args: unknown[]) => void warned.push(args);
   try {
-    assert.deepEqual((await store.all()).map((r) => r.id), [row().id]);
+    assert.deepEqual((await store.all()).map((r) => r.id), [id]);
   } finally {
     console.warn = warn;
   }
@@ -397,29 +410,25 @@ test("reads the exporter's shape: a 0.9.5 serializer file", async () => {
 
 test("an unreadable file keeps its id and name: a save never overwrites or duplicates it", async () => {
   const { fs, store } = setup();
-  await store.save(row());
-  const [kept] = await files(fs);
-  assert.ok(kept);
+  const kept = await store.save(row());
   const text = (await fs.readText(kept)).replace("wf: 3", "wf: 99");
   await fs.writeFile(kept, text);
   const warn = console.warn;
   console.warn = () => {};
   try {
-    // The row's own file is unreadable now: refuse, rather than write a second file with the same id.
-    await assert.rejects(store.save(row({ status: "done" })), /could not be read/);
-    // Another item whose name would land on that exact file takes a different name.
-    const clash = readyCore().entityPath("experiment", { id: "bbbbbbbb2", name: "Ablation" }, "thesis");
-    const clashText = "---\nweaveforge-id: zzz\nweaveforge-type: experiment\nwf: 99\n---\n";
-    await fs.writeFile(clash, clashText);
-    await store.save(row({ id: "bbbbbbbb2" }));
-    assert.equal(await fs.readText(clash), clashText);
+    // The row's own file is unreadable now: refuse, rather than write a second file for the same row.
+    await assert.rejects(store.save({ ...row({ status: "done" }), id: kept }), /could not be read/);
+    // Another item whose name would land on that exact file takes a numbered name.
+    const other = await store.save(row({ id: "fedcba9876543210" }));
+    assert.match(other, /Ablation 2\.experiment\.md$/);
+    assert.equal(await fs.readText(kept), text);
+    assert.equal((await store.get(other))?.name, "Ablation");
   } finally {
     console.warn = warn;
   }
-  assert.equal(await fs.readText(kept), text);
-  assert.equal((await files(fs)).length, 3);
-  assert.equal((await store.get("bbbbbbbb2"))?.name, "Ablation");
+  assert.equal((await files(fs)).length, 2);
 });
+
 
 test("a read that fails (I/O) on the row's own file blocks the save: no duplicate id", async () => {
   const { fs, store } = setup();
@@ -434,7 +443,7 @@ test("a read that fails (I/O) on the row's own file blocks the save: no duplicat
   const warn = console.warn;
   console.warn = () => {};
   try {
-    await assert.rejects(store.save(row({ status: "done" })), /could not be read/);
+    await assert.rejects(store.save({ ...row({ status: "done" }), id: path }), /could not be read/);
   } finally {
     console.warn = warn;
   }
@@ -462,7 +471,7 @@ test("a concurrent readAll does not clear the refusal of an in-flight save", asy
   const warn = console.warn;
   console.warn = () => {};
   try {
-    const saving = store.save(row({ status: "done" })).then(() => "saved", (e: Error) => e.message);
+    const saving = store.save({ ...row({ status: "done" }), id: path }).then(() => "saved", (e: Error) => e.message);
     while (calls < 1) await new Promise((r) => setImmediate(r));
     await store.readAll();
     release();
@@ -473,16 +482,45 @@ test("a concurrent readAll does not clear the refusal of an in-flight save", asy
   assert.equal((await files(fs)).length, 1);
 });
 
-test("a log entry whose codec path is taken gets a numbered name that keeps its --id", async () => {
+test("a log entry whose title path is taken gets a numbered name and keeps its file", async () => {
   const fs = new MemoryWorkspaceFs();
   const store = new FileEntityStore<{ id: string; entryDate: string }>(fs, () => "thesis", "log_entry");
-  const base = readyCore().entityPath("log_entry", { id: "logid01", entryDate: "2026-06-24" }, "thesis");
-  await fs.writeFile(base, "# a hand-made note at that path\n");
-  await store.save({ id: "logid01", entryDate: "2026-06-24" });
-  const numbered = base.replace("--logid01", "-2--logid01");
-  assert.equal(await fs.readText(base), "# a hand-made note at that path\n");
-  assert.ok(await fs.stat(numbered), `expected ${numbered}`);
-  assert.deepEqual(await store.get("logid01"), { id: "logid01", entryDate: "2026-06-24", body: "" });
+  const first = await store.save({ id: "logid01", entryDate: "2026-06-24" });
+  const firstText = await fs.readText(first);
+  const second = await store.save({ id: "logid02", entryDate: "2026-06-24" });
+  assert.notEqual(second, first);
+  assert.match(second, / 2\.log\.md$/);
+  assert.equal(await fs.readText(first), firstText);
+  assert.deepEqual(await store.get(second), { id: second, entryDate: "2026-06-24", body: "" });
+});
+
+
+test("0.9.9: a new item has no minted id: no weaveforge-id, named by its title, its id is its path", async () => {
+  const { fs, store } = setup();
+  await store.save(row());
+  const [path] = await files(fs);
+  assert.equal(path, "thesis/experiments/Ablation.experiment.md");
+  assert.doesNotMatch(await fs.readText(path), /^weaveforge-id:/m);
+  assert.deepEqual((await store.all()).map((r) => r.id), [path]);
+});
+
+test("0.9.9: a second new item with the same title takes `<Title> 2`", async () => {
+  const { fs, store } = setup();
+  await store.save(row({ id: "aaaaaaaa1" }));
+  await store.save(row({ id: "bbbbbbbb2" }));
+  assert.deepEqual(await files(fs), [
+    "thesis/experiments/Ablation 2.experiment.md",
+    "thesis/experiments/Ablation.experiment.md",
+  ]);
+});
+
+test("0.9.9: an existing file that carries weaveforge-id still loads with its stamped id", async () => {
+  const { fs, store } = setup();
+  await fs.writeFile(
+    "thesis/experiments/Old.experiment.md",
+    "---\nweaveforge-id: e1\nweaveforge-type: experiment\ntitle: Old\nstatus: done\ncreated-at: 2026-01-01T00:00:00Z\n---\n",
+  );
+  assert.equal((await store.get("e1"))?.name, "Old");
 });
 
 // REVIEW-B P1/P2: the caller's base (`seen`), conflict copies per base, and saves of one id in a queue.
@@ -490,30 +528,33 @@ test("a log entry whose codec path is taken gets a numbered name that keeps its 
 test("two quick saves, each based on the row the last one wrote, both go through", async () => {
   const { store } = setup();
   const first = row();
-  await store.save(first);
-  const second = { ...first, name: "One" };
-  await store.save(second, first);
+  const id = await store.save(first);
+  const base = { ...first, id };
+  const second = { ...base, name: "One" };
+  await store.save(second, base);
   await store.save({ ...second, name: "Two" }, second);
-  assert.equal((await store.get(first.id))?.name, "Two");
+  assert.equal((await store.get(id))?.name, "Two");
 });
+
 
 test("a base that differs from the file only by codec normalisation is not a conflict", async () => {
   const { store } = setup();
-  const saved = row({ resultNote: "a\nb" });
-  await store.save(saved);
+  const id = await store.save(row({ resultNote: "a\nb" }));
+  const saved = row({ resultNote: "a\nb", id });
   // CRLF, a null field and a key the kind does not own all normalise away in the codec.
   const base = { ...saved, resultNote: "a\r\nb", relatedPaper: null, extra: 1 } as unknown as Row;
   await store.save({ ...saved, name: "Mine" }, base);
-  assert.equal((await store.get(saved.id))?.name, "Mine");
+  assert.equal((await store.get(id))?.name, "Mine");
 });
+
 
 test("a partial base conflicts only when one of its own fields changed outside", async () => {
   const { fs, store } = setup();
   const { path, theirs } = await editedOutside(fs, store); // status planned -> running
-  const current = await store.get(row().id);
+  const current = await store.get((await onlyId(store)));
   assert.ok(current);
   await store.save({ ...current, resultNote: "mine" }, { resultNote: undefined });
-  assert.equal((await store.get(row().id))?.resultNote, "mine");
+  assert.equal((await store.get((await onlyId(store))))?.resultNote, "mine");
   await assert.rejects(store.save({ ...current, status: "done" }, { status: "planned" }), isConflict);
   assert.match(await fs.readText(path), /status: "running"/);
   assert.notEqual(theirs, "");
@@ -524,11 +565,11 @@ test("two different stale bases keep two conflict copies", async () => {
   await store.save(row());
   const [path] = await files(fs);
   assert.ok(path);
-  const first = await store.get(row().id);
+  const first = await store.get((await onlyId(store)));
   assert.ok(first);
   await fs.writeFile(path, (await fs.readText(path)).replace('status: "planned"', 'status: "running"'));
   await assert.rejects(store.save({ ...first, name: "Mine 1" }, first), isConflict);
-  const second = await store.get(row().id);
+  const second = await store.get((await onlyId(store)));
   assert.ok(second);
   await fs.writeFile(path, (await fs.readText(path)).replace('status: "running"', 'status: "done"'));
   await assert.rejects(store.save({ ...second, name: "Mine 2" }, second), isConflict);
@@ -543,13 +584,13 @@ test("concurrent saves of one id from one store both land; the last one wins", a
   const { store } = setup();
   await store.save(row());
   await Promise.all([store.save(row({ name: "A" })), store.save(row({ name: "B" }))]);
-  assert.equal((await store.get(row().id))?.name, "B");
+  assert.equal((await store.get((await onlyId(store))))?.name, "B");
 });
 
 test("concurrent saves from the same base: the second is kept in a conflict copy", async () => {
   const { fs, store } = setup();
-  const base = row();
-  await store.save(base);
+  const id = await store.save(row());
+  const base = { ...row(), id };
   const [path] = await files(fs);
   assert.ok(path);
   const [a, b] = await Promise.allSettled([
@@ -559,11 +600,12 @@ test("concurrent saves from the same base: the second is kept in a conflict copy
   assert.equal(a.status, "fulfilled");
   assert.equal(b.status, "rejected");
   assert.ok(isConflict((b as PromiseRejectedResult).reason as Error));
-  assert.equal((await store.get(base.id))?.name, "A");
+  assert.equal((await store.get(id))?.name, "A");
   const copy = (await files(fs)).find((p) => p !== path);
   assert.ok(copy, "B is kept in a copy");
   assert.match(await fs.readText(copy), /title: "B"/);
 });
+
 
 test("a save that loses a race to an outside edit keeps both: theirs in the file, mine in a copy", async () => {
   const { fs, store } = setup();

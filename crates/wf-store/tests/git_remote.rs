@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use git2::{Oid, Repository};
+use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
 use wf_store::git::remote::{
     PULL_FIRST, PullChoice, PullOutcome, PushOutcome, RemoteConfig, RemoteStatus, describe_pull,
     describe_push, pull, pull_listing, pull_resolving, push, redact_secret, redact_secret_for,
@@ -315,46 +316,48 @@ fn resolving_take_remote_merges_with_their_copy() {
     assert_eq!(read(&b, "notes/a.md").as_deref(), Some("from a\n"));
 }
 
+/// The `n`th conflict copy of `notes/a.md` made today.
+fn copy_of_a(n: u32) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    conflict_copy_path("notes/a.md", &day_stamp(i64::try_from(now).unwrap()), n)
+}
+
 #[test]
 fn resolving_keep_both_keeps_their_copy_beside_mine() {
     let (_bare, url, _b_dir, b) = conflicted();
     let outcome = pull_resolving(&b, &cfg(&url), PullChoice::KeepBoth).unwrap();
     assert!(matches!(outcome, PullOutcome::Merged { .. }), "{outcome:?}");
     assert_eq!(read(&b, "notes/a.md").as_deref(), Some("from b\n"));
-    assert_eq!(read(&b, "notes/a (remote).md").as_deref(), Some("from a\n"));
+    assert!(
+        copy_of_a(1).starts_with("notes/a (conflict "),
+        "{}",
+        copy_of_a(1)
+    );
+    assert_eq!(read(&b, &copy_of_a(1)).as_deref(), Some("from a\n"));
     let git = Repository::open(b.root()).unwrap();
     let tree = git.head().unwrap().peel_to_tree().unwrap();
-    assert!(tree.get_path(Path::new("notes/a (remote).md")).is_ok());
+    assert!(tree.get_path(Path::new(&copy_of_a(1))).is_ok());
 }
 
 #[test]
 fn resolving_keep_both_picks_a_free_name() {
     let (_bare, url, _b_dir, b) = conflicted();
-    save(&b, "notes/a (remote).md", "older copy\n", "b3");
+    save(&b, &copy_of_a(1), "older copy\n", "b3");
     let _ = pull_resolving(&b, &cfg(&url), PullChoice::KeepBoth).unwrap();
-    assert_eq!(
-        read(&b, "notes/a (remote).md").as_deref(),
-        Some("older copy\n")
-    );
-    assert_eq!(
-        read(&b, "notes/a (remote 2).md").as_deref(),
-        Some("from a\n")
-    );
+    assert_eq!(read(&b, &copy_of_a(1)).as_deref(), Some("older copy\n"));
+    assert_eq!(read(&b, &copy_of_a(2)).as_deref(), Some("from a\n"));
 }
 
 #[test]
 fn f97_p2_7_keep_both_never_overwrites_an_untracked_file() {
     let (_bare, url, _b_dir, b) = conflicted();
-    std::fs::write(b.root().join("notes/a (remote).md"), "untracked\n").unwrap();
+    std::fs::write(b.root().join(copy_of_a(1)), "untracked\n").unwrap();
     let _ = pull_resolving(&b, &cfg(&url), PullChoice::KeepBoth).unwrap();
-    assert_eq!(
-        read(&b, "notes/a (remote).md").as_deref(),
-        Some("untracked\n")
-    );
-    assert_eq!(
-        read(&b, "notes/a (remote 2).md").as_deref(),
-        Some("from a\n")
-    );
+    assert_eq!(read(&b, &copy_of_a(1)).as_deref(), Some("untracked\n"));
+    assert_eq!(read(&b, &copy_of_a(2)).as_deref(), Some("from a\n"));
 }
 
 #[test]

@@ -384,6 +384,13 @@ export interface DesktopBridge {
   setWindowFocus?(on: boolean): void;
 
   /**
+   * True when the window has gone idle (no input for 30 s), false on the next
+   * input. The shell then drops WebView2 to its lower memory level. Optional
+   * because an installed shell may predate it.
+   */
+  setInputIdle?(idle: boolean): void;
+
+  /**
    * Post one line to the shell's application log, and read it back.
    *
    * The record has to outlive the window: a page that has died cannot report
@@ -483,6 +490,8 @@ export interface DesktopAppUpdate {
   percent: number | null;
   /** Why the last check or install failed, fit to show. */
   error: string | null;
+  /** The offered release's notes ("What's new"), when it has any. */
+  notes: string | null;
 }
 
 /** A local Zotero response, flattened for the wire. */

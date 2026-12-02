@@ -207,20 +207,24 @@ mod window {
         let url = "app://localhost/plan-widget/"
             .parse()
             .map_err(|_| tauri::Error::WindowNotFound)?;
-        let window = WebviewWindowBuilder::new(app, WIDGET_WINDOW, WebviewUrl::CustomProtocol(url))
-            .title("WeaveForge plan")
-            .use_https_scheme(true)
-            .decorations(false)
-            .transparent(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .resizable(false)
-            .always_on_bottom(true)
-            .shadow(false)
-            .inner_size(f64::from(PLAN_WIDGET_WIDTH), f64::from(PLAN_WIDGET_HEIGHT))
-            .visible(false)
-            .initialization_script(WIDGET_SCRIPT)
-            .build()?;
+        let window = crate::browser_args::with_browser_args(WebviewWindowBuilder::new(
+            app,
+            WIDGET_WINDOW,
+            WebviewUrl::CustomProtocol(url),
+        ))
+        .title("WeaveForge plan")
+        .use_https_scheme(true)
+        .decorations(false)
+        .transparent(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .resizable(false)
+        .always_on_bottom(true)
+        .shadow(false)
+        .inner_size(f64::from(PLAN_WIDGET_WIDTH), f64::from(PLAN_WIDGET_HEIGHT))
+        .visible(false)
+        .initialization_script(WIDGET_SCRIPT)
+        .build()?;
         let spot = place_widget(saved_bounds(app), &work_areas(&window), primary(&window));
         window.set_size(LogicalSize::new(
             f64::from(PLAN_WIDGET_WIDTH),

@@ -7,11 +7,14 @@
  * nothing when auto-sync is off: no folder, no remote, or no token.
  */
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import Link from "next/link";
 
 import { Button } from "@/components/button";
+import { showToast } from "@/lib/toast/index";
 
 import { autoSyncView, onAutoSyncView, retryAutoSync, type AutoSyncState } from "../application/auto-sync";
+import { errorToastFor } from "../application/sync-error-toast";
 
 export type SyncDot = { tone: "good" | "info" | "muted" | "danger"; text: string; label: string };
 
@@ -33,7 +36,11 @@ export function syncDot(state: AutoSyncState, time: (at: number) => string = clo
     case "offline":
       return { tone: "muted", text: "Offline", label: "Git sync: offline. It syncs when you are back online." };
     case "error":
-      return { tone: "danger", text: "Sync failed", label: `Git sync failed: ${state.message} Next try at ${time(state.retryAt)}.` };
+      return {
+        tone: "danger",
+        text: `Sync failed: ${state.message}`,
+        label: `Git sync failed: ${state.message} Next try at ${time(state.retryAt)}.`,
+      };
   }
 }
 
@@ -59,6 +66,7 @@ export function GitSyncDotView({
           Retry
         </Button>
       ) : null}
+      {state.kind === "error" && state.conflict ? <Link href="/settings#settings-workspace">Resolve</Link> : null}
     </span>
   );
 }
@@ -67,5 +75,11 @@ const OFF: AutoSyncState = { kind: "off" };
 
 export function GitSyncDot() {
   const state = useSyncExternalStore(onAutoSyncView, autoSyncView, () => OFF);
+  const lastToast = useRef<string | null>(null);
+  useEffect(() => {
+    const next = errorToastFor(lastToast.current, state);
+    lastToast.current = next.last;
+    if (next.toast) showToast(next.toast);
+  }, [state]);
   return <GitSyncDotView state={state} onRetry={retryAutoSync} />;
 }

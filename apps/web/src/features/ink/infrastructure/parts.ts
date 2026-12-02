@@ -1,232 +1,13 @@
 import { readyCore, typedCore } from "@/lib/rust-core";
 import {
-  BlobNotFoundError,
   LEGACY_INK_DIR,
-  type IBlobFetcher,
-  type ICurrentUserProvider,
   type IWorkspaceFs,
   type WorkspaceStat,
 } from "@weaveforge/core";
 import { logToApp } from "@/lib/error-report/app-log";
-import {
-  InkNoFolderError,
-  type InkChunkStore,
-  type InkMigrationMarks,
-} from "../application/parts-1";
+import type { InkChunkStore, InkMigrationMarks } from "../application/parts-1";
 
-// --- blob-ink-chunk-store ---
-/**
- * Chunks in the encrypted blob bucket the vault's assets already use.
- *
- * The key (bucket, content type and `<userId>/<noteId>/ink/<ulid>.inkb` layout)
- * is built by Rust, so the row the bucket's policy keys on is the same one every
- * other vault asset uses. The bucket cannot be listed from here, so `list`
- * answers `null` and the note's declared order is the whole truth; a chunk this
- * store holds that no note names is unreachable, which is the trade the plan
- * accepts for the cloud path.
- */
-export class BlobInkChunkStore implements InkChunkStore {
-  constructor(
-    private readonly blobs: IBlobFetcher,
-    private readonly session: ICurrentUserProvider,
-  ) {}
-
-  private async path(noteId: string, chunkId: string): Promise<string> {
-    // Ids are checked before the user: the key builder checks the note id,
-    // then the chunk id, whatever user it is given.
-    readyCore().inkChunkBlobKey("-", noteId, chunkId);
-    const userId = await this.session.requireUserId();
-    return readyCore().inkChunkBlobKey(userId, noteId, chunkId);
-  }
-
-  async read(noteId: string, chunkId: string): Promise<Uint8Array | null> {
-    try {
-      return await this.blobs.fetchBytes(
-        readyCore().inkChunkBlobSpec().bucket,
-        await this.path(noteId, chunkId),
-      );
-    } catch (err) {
-      // Only "not there" is an empty page. A read that failed (offline, a
-      // server error, a bad decrypt) is thrown, so the page is not mistaken
-      // for an empty one and saved over.
-      if (err instanceof BlobNotFoundError) return null;
-      throw err;
-    }
-  }
-
-  async write(
-    noteId: string,
-    chunkId: string,
-    bytes: Uint8Array,
-  ): Promise<void> {
-    const { bucket, contentType } = readyCore().inkChunkBlobSpec();
-    const blob = new Blob([bytes as BlobPart], { type: contentType });
-    await this.blobs.upload(
-      bucket,
-      await this.path(noteId, chunkId),
-      blob,
-      contentType,
-    );
-  }
-
-  async remove(noteId: string, chunkId: string): Promise<void> {
-    await this.blobs.remove(
-      readyCore().inkChunkBlobSpec().bucket,
-      await this.path(noteId, chunkId),
-    );
-  }
-
-  async list(): Promise<null> {
-    return null;
-  }
-}
-
-// --- unavailable-ink-chunk-store ---
-/**
- * The desktop with no workspace folder open. Ink has nowhere to go there, so
- * every call fails loudly; the bucket is never used on the desktop.
- */
-export class UnavailableInkChunkStore implements InkChunkStore {
-  async read(_noteId: string, _chunkId: string): Promise<never> {
-    throw new InkNoFolderError();
-  }
-  async write(_noteId: string, _chunkId: string, _bytes: Uint8Array): Promise<never> {
-    throw new InkNoFolderError();
-  }
-  async remove(_noteId: string, _chunkId: string): Promise<never> {
-    throw new InkNoFolderError();
-  }
-  async list(_noteId: string): Promise<never> {
-    throw new InkNoFolderError();
-  }
-}
-
-// --- copy-on-read-ink-chunk-store ---
-/**
- * The desktop's folder store, with the legacy bucket behind it for migration.
- *
- * `prepareNote` (run by every load) copies each declared page the folder lacks
- * from the bucket, reads it back, and only when every declared page is in the
- * folder or confirmed absent from the bucket writes the note's migrated
- * marker. A marked note never asks the bucket again, so a page erased here or
- * by a pull stays erased. The bucket is never written or removed here.
- *
- * Before the marker, only pages the note declared when it was opened can be in
- * the bucket. A page minted on this device since (a fresh note's first page, a
- * page added, a page written or erased here) is answered from the folder
- * alone, so an offline or signed-out bucket cannot make it unreadable. A
- * declared legacy page whose bucket read fails still throws: it may hold
- * strokes, and saving over it would lose them.
- */
-export class CopyOnReadInkChunkStore implements InkChunkStore {
-  /** Per note, this session: ids the note declared when opened, so maybe in the bucket. */
-  private readonly legacy = new Map<string, Set<string>>();
-  /** Per note, this session: ids written or erased here, never asked of the bucket. */
-  private readonly local = new Map<string, Set<string>>();
-
-  constructor(
-    private readonly folder: InkChunkStore & InkMigrationMarks,
-    private readonly bucket: InkChunkStore,
-  ) {}
-
-  async prepareNote(noteId: string, declared: readonly string[]): Promise<void> {
-    if (await this.folder.isMigrated(noteId)) return;
-    const local = this.localIds(noteId);
-    const legacy = this.legacy.get(noteId) ?? new Set<string>();
-    for (const id of declared) if (!local.has(id)) legacy.add(id);
-    this.legacy.set(noteId, legacy);
-    // Nothing to copy, so no marker: it would make an empty strokes folder beside every note opened.
-    if (legacy.size === 0) return;
-    const settled = await Promise.all(
-      [...legacy].map(async (chunkId) => {
-        try {
-          await this.copyIn(noteId, chunkId);
-          return true;
-        } catch {
-          // The page's own read reports it; the note just stays unmarked.
-          return false;
-        }
-      }),
-    );
-    if (!settled.every(Boolean)) return;
-    try {
-      await this.folder.markMigrated(noteId);
-    } catch {
-      // No marker yet only means the next load settles the note again.
-    }
-  }
-
-  async read(noteId: string, chunkId: string): Promise<Uint8Array | null> {
-    const local = await this.folder.read(noteId, chunkId);
-    if (local) return local;
-    if (await this.folder.isMigrated(noteId)) return null;
-    if (this.localIds(noteId).has(chunkId)) return null;
-    const legacy = this.legacy.get(noteId);
-    // A note opened this session: only its declared pages can be in the bucket.
-    if (legacy && !legacy.has(chunkId)) return null;
-    return this.copyIn(noteId, chunkId);
-  }
-
-  async write(noteId: string, chunkId: string, bytes: Uint8Array): Promise<void> {
-    await this.folder.write(noteId, chunkId, bytes);
-    this.markLocal(noteId, chunkId);
-  }
-
-  async remove(noteId: string, chunkId: string): Promise<void> {
-    await this.folder.remove(noteId, chunkId);
-    this.markLocal(noteId, chunkId);
-  }
-
-  list(noteId: string): Promise<string[] | null> {
-    return this.folder.list(noteId);
-  }
-
-  /** Remember a page settled here, unless the bucket may still owe this note a copy of it. */
-  private markLocal(noteId: string, chunkId: string): void {
-    // A legacy page written here is in the folder now; one erased here must not
-    // be copied back by the next prepare.
-    this.localIds(noteId).add(chunkId);
-    this.legacy.get(noteId)?.delete(chunkId);
-  }
-
-  private localIds(noteId: string): Set<string> {
-    let ids = this.local.get(noteId);
-    if (!ids) {
-      ids = new Set<string>();
-      this.local.set(noteId, ids);
-    }
-    return ids;
-  }
-
-  /**
-   * The page from the folder, else copied in from the bucket and read back.
-   * `null` when neither holds it. Throws when the bucket read failed.
-   */
-  private async copyIn(noteId: string, chunkId: string): Promise<Uint8Array | null> {
-    const present = await this.folder.read(noteId, chunkId);
-    if (present) return present;
-    const legacy = await this.bucket.read(noteId, chunkId);
-    if (!legacy) return null;
-    // A pull may have landed the page while the bucket answered: the folder's
-    // copy wins. The folder port has no atomic create-if-absent (its `rename`
-    // is copy-then-delete on both adapters), so this re-check narrows the
-    // window rather than closing it.
-    const landed = await this.folder.read(noteId, chunkId);
-    if (landed) return landed;
-    await this.folder.write(noteId, chunkId, legacy);
-    const copied = await this.folder.read(noteId, chunkId);
-    if (!copied || !sameBytes(copied, legacy)) {
-      throw new Error(`ink: copy of page ${chunkId} did not read back from the folder`);
-    }
-    return legacy;
-  }
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}
+export { BlobInkChunkStore, CopyOnReadInkChunkStore, UnavailableInkChunkStore } from "./parts-2";
 
 // --- fs-ink-chunk-store ---
 /** Runs folder work under the folder lock; the identity where there is none. */
@@ -307,6 +88,17 @@ export class FolderInkNotes implements InkNoteLocator {
   }
 
   /**
+   * Copies every owed `.ink/<id>/` beside its note now, not on the first lookup miss. The workspace
+   * open runs it, because the id strip waits for those copies before it drops an id.
+   */
+  async copyLegacyInk(): Promise<void> {
+    const fs = this.fs();
+    if (!fs) return;
+    const run = this.options.run ?? unlocked;
+    await run(() => this.scan(fs));
+  }
+
+  /**
    * A note is found by the id's first six characters, which its file name
    * carries (`untitled--a83ae3.note.md`): only those files are read. Anything
    * unclear -- no such file, two of them, an ink folder it shares, an old
@@ -369,20 +161,26 @@ export class FolderInkNotes implements InkNoteLocator {
         notes.set(id, paths[0]!);
         continue;
       }
+      const twin = await this.twinNote(fs, paths);
+      if (twin) {
+        notes.set(id, twin);
+        continue;
+      }
       // A copied file keeps the id. Strokes go to neither note rather than into the wrong one's folder.
       this.report(
         "error",
         `ink: ${paths.join(" and ")} all carry weaveforge-id ${id}; their strokes stay closed until each has its own id`,
       );
     }
-    this.closeSharedFolders(notes);
-    this.paths.clear();
-    for (const [id, path] of notes) this.paths.set(id, path);
     const legacyIds = new Set<string>();
     if (await fs.stat(LEGACY_INK_DIR)) {
       for (const entry of await fs.list(LEGACY_INK_DIR)) if (entry.kind === "dir") legacyIds.add(baseName(entry.path));
     }
     this.legacyIds = legacyIds;
+    await this.claimStrippedNotes(fs, claims, notePaths, legacyIds, notes);
+    this.closeSharedFolders(notes);
+    this.paths.clear();
+    for (const [id, path] of notes) this.paths.set(id, path);
     for (const [id, path] of notes) {
       // Only a note with an old folder has anything to copy; one listing beats a stat per note.
       if (!legacyIds.has(id)) continue;
@@ -396,6 +194,47 @@ export class FolderInkNotes implements InkNoteLocator {
   }
 
   /**
+   * A note the id strip has already made id-less is known by its path in the item id map, one per
+   * project folder. Its old `.ink/<id>/` is copied beside it like any other; without this that
+   * folder is never copied, because the note no longer carries the id a scan looks for.
+   */
+  private async claimStrippedNotes(
+    fs: IWorkspaceFs,
+    claims: ReadonlyMap<string, readonly string[]>,
+    notePaths: readonly string[],
+    legacyIds: ReadonlySet<string>,
+    notes: Map<string, string>,
+  ): Promise<void> {
+    // A note with no id is claimed under its own path (idInFile), so only paths of real ids count as taken.
+    const claimed = new Set([...claims].flatMap(([id, paths]) => paths.filter((path) => path !== id)));
+    const known = new Set(notePaths);
+    for (const mapPath of await itemIdMapFiles(fs)) {
+      for (const [id, path] of Object.entries(await readIdMap(fs, mapPath))) {
+        if (typeof path !== "string" || !legacyIds.has(id) || claims.has(id) || notes.has(id)) continue;
+        if (!known.has(path) || claimed.has(path)) continue;
+        // The note is now known by its old id alone: its own-path entry would make two ids share one folder.
+        notes.delete(path);
+        notes.set(id, path);
+        claimed.add(path);
+      }
+    }
+  }
+
+  /**
+   * One note file and its legacy `.ink.md` twin are one note, as the notes list
+   * shows it: strokes come from the note's own folder, or from the twin's while
+   * the note's has no pages yet. Any other set of same-id files is a copy: null.
+   */
+  private async twinNote(fs: IWorkspaceFs, paths: readonly string[]): Promise<string | null> {
+    const notes = paths.filter((path) => !path.endsWith(LEGACY_INK_NOTE));
+    if (notes.length !== 1 || paths.length !== 2) return null;
+    const note = notes[0]!;
+    if (await hasPages(fs, note)) return note;
+    const twin = paths.find((path) => path !== note)!;
+    return (await hasPages(fs, twin)) ? twin : note;
+  }
+
+  /**
    * Copy `.ink/<id>/` into the note's own folder, once. A page the folder
    * already holds is never overwritten, so a copy cut off half way is finished
    * on the next scan. When every page is across, a record under
@@ -403,12 +242,10 @@ export class FolderInkNotes implements InkNoteLocator {
    * even after the user deletes the note's folder.
    */
   private async migrate(fs: IWorkspaceFs, id: string, notePath: string): Promise<void> {
-    if (!typedCore().isInkNoteId(id)) return;
+    const files = await legacyInkPages(fs, id);
+    if (files.length === 0) return;
     const legacy = typedCore().legacyInkDir(id);
     const record = `${INK_MIGRATED_RECORDS}/${id}`;
-    if (!(await fs.stat(legacy)) || (await fs.stat(record))) return;
-    const files = (await fs.list(legacy)).filter((entry) => entry.kind === "file").map((entry) => entry.path);
-    if (readyCore().inkChunkIdsInListing(files).length === 0) return;
     const target = typedCore().inkStrokesDir(notePath);
     const ours = new Set(files.map((path) => `${baseName(path)}${PART}`));
     const present = new Set<string>();
@@ -692,8 +529,56 @@ async function walkNotes(
 }
 
 const INK_STROKES_SUFFIX = ".ink";
+const LEGACY_INK_NOTE = ".ink.md";
+
+/** The old id to path map the id strip keeps, relative to its project folder ("" = the workspace root). */
+const ITEM_ID_MAP = ".weaveforge/local/item-id-map.json";
+
+/** The id map of the workspace root and of each top-level project folder. */
+async function itemIdMapFiles(fs: IWorkspaceFs): Promise<string[]> {
+  const files = [ITEM_ID_MAP];
+  for (const entry of await fs.list("")) {
+    if (entry.kind === "dir" && !baseName(entry.path).startsWith(".")) files.push(`${entry.path}/${ITEM_ID_MAP}`);
+  }
+  return files;
+}
+
+/** A map file's entries; none when it is absent or does not read as a JSON object. */
+async function readIdMap(fs: IWorkspaceFs, path: string): Promise<Record<string, unknown>> {
+  try {
+    // A missing map throws from readText and lands in the catch: no stat, so each folder costs one read.
+    const parsed: unknown = JSON.parse(await fs.readText(path));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Whether the strokes folder of the note at `path` holds any page. */
+async function hasPages(fs: IWorkspaceFs, path: string): Promise<boolean> {
+  try {
+    const dir = typedCore().inkStrokesDir(path);
+    if (!(await fs.stat(dir))) return false;
+    const files = (await fs.list(dir)).filter((entry) => entry.kind === "file").map((entry) => entry.path);
+    return readyCore().inkChunkIdsInListing(files).length > 0;
+  } catch {
+    return false;
+  }
+}
 /** One empty-ish file per note id whose `.ink/<id>/` has been copied beside the note. */
 const INK_MIGRATED_RECORDS = ".weaveforge/ink-migrated";
+
+/**
+ * The files of `.ink/<id>/` while they still wait to be copied beside the note; empty when there
+ * is no such folder, it holds no page, or its record says it was copied. The note must keep
+ * `id` until then: the copy finds the folder by it.
+ */
+export async function legacyInkPages(fs: IWorkspaceFs, id: string): Promise<string[]> {
+  if (!typedCore().isInkNoteId(id)) return [];
+  if (!(await fs.stat(typedCore().legacyInkDir(id))) || (await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return [];
+  const files = (await fs.list(typedCore().legacyInkDir(id))).filter((entry) => entry.kind === "file").map((entry) => entry.path);
+  return readyCore().inkChunkIdsInListing(files).length === 0 ? [] : files;
+}
 const PART = ".part";
 
 /** Writes `destination` through a `.part` file and checks it by hash, so it is either whole or absent. */

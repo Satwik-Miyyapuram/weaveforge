@@ -33,7 +33,7 @@ const CHOICES: Record<Choice, [idle: string, busy: string, help: string]> = {
   "keep-both": [
     "Keep both",
     "Merging…",
-    "Pull again, keeping this machine's copy and saving the remote's beside it as “name (remote)”.",
+    "Pull again, keeping this machine's copy and saving the remote's beside it as “name (conflict <date>)”.",
   ],
 };
 

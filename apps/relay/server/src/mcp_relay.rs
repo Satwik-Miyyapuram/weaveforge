@@ -20,7 +20,7 @@ use wf_core::sync::instant::{format_instant, parse_instant};
 use crate::postgrest::eq;
 use crate::routes::AppState;
 use crate::sdk::{
-    db_failure, error_response, json_response, mcp_caller, no_store, query_param, user_db,
+    bad_json, db_failure, error_response, json_response, mcp_caller, no_store, query_param, user_db,
 };
 
 const TABLE: &str = "ai_mcp_relay_requests";
@@ -104,6 +104,7 @@ pub async fn relay_get(
     let query = [
         ("select", "id, status, response_enc, expires_at".to_string()),
         ("id", eq(&id)),
+        ("user_id", eq(&caller.user_id)),
     ];
     let mut row = match user_db(&state, &caller).select(TABLE, &query).await {
         Ok(rows) => first_row(rows),
@@ -136,7 +137,10 @@ pub async fn relay_patch(
         Ok(fields) => fields,
         Err(response) => return response,
     };
-    let cancelled = fields.get("status").and_then(Value::as_str) == Some("cancelled");
+    let Some(status) = patch_status(fields.get("status")) else {
+        return error_response(400, "status must be complete or cancelled.");
+    };
+    let cancelled = status == "cancelled";
     let envelope = fields.get("envelope").cloned().unwrap_or(Value::Null);
     if !truthy(fields.get("id")) || (!cancelled && !valid_envelope(&envelope)) {
         return error_response(400, "id and encrypted response are required.");
@@ -150,11 +154,11 @@ pub async fn relay_patch(
     };
     let now = now_ms();
     let patch = json!({
-        "status": patch_status(fields.get("status")),
+        "status": status,
         "response_enc": if cancelled { Value::Null } else { envelope },
         "completed_at": format_instant(now),
     });
-    let query = claimable_query(id, now);
+    let query = claimable_query(id, &caller.user_id, now);
     match user_db(&state, &caller)
         .update_returning(TABLE, &query, &patch)
         .await
@@ -234,7 +238,7 @@ fn object_body(body: &[u8]) -> Result<Map<String, Value>, Response> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Object(fields)) => Ok(fields),
         Ok(_) => Err(error_response(400, "The body must be a JSON object.")),
-        Err(err) => Err(error_response(400, &format!("Invalid JSON body: {err}"))),
+        Err(_) => Err(bad_json()),
     }
 }
 
@@ -249,18 +253,23 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// The status to write: the body's `status` when it is set, else `complete`.
-fn patch_status(status: Option<&Value>) -> Value {
+/// The status to write: `complete` when the body sets none, `complete` or
+/// `cancelled` when it does; `None` for anything else (a browser never sets
+/// `pending`, `claimed` or `expired`).
+fn patch_status(status: Option<&Value>) -> Option<&'static str> {
     match status {
-        Some(value) if !value.is_null() => value.clone(),
-        _ => json!("complete"),
+        None | Some(Value::Null) => Some("complete"),
+        Some(Value::String(value)) if value == "complete" => Some("complete"),
+        Some(Value::String(value)) if value == "cancelled" => Some("cancelled"),
+        Some(_) => None,
     }
 }
 
-/// The filter for a request that is still claimed and has not expired yet.
-fn claimable_query(id: &str, now: i64) -> [(&'static str, String); 4] {
+/// The filter for the caller's request that is still claimed and has not expired yet.
+fn claimable_query(id: &str, user_id: &str, now: i64) -> [(&'static str, String); 5] {
     [
         ("id", eq(id)),
+        ("user_id", eq(user_id)),
         ("status", eq("claimed")),
         ("expires_at", format!("gt.{}", format_instant(now))),
         ("select", "id".to_string()),

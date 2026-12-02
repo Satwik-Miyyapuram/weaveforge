@@ -54,6 +54,7 @@
   animation: live-pulse 1.6s ease-in-out infinite;
 }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 .compare {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

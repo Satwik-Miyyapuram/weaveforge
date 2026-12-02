@@ -9,7 +9,8 @@ use wf_store::bases::BaseStore;
 
 #[test]
 fn base_store_round_trip() {
-    let store = BaseStore::open_in_memory().unwrap();
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
     let digest = store
         .set("item-1", "a\r\nb", Some(&[1u8, 2, 3][..]))
         .unwrap();
@@ -34,8 +35,34 @@ fn base_store_persists_on_disk() {
 }
 
 #[test]
+fn base_store_writes_json_files_under_local_bases() {
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
+    let _ = store.set("item-1", "hello", Some(&[4u8][..])).unwrap();
+    let bases_dir = dir.path().join(".weaveforge/local/bases");
+    let json_count = std::fs::read_dir(&bases_dir)
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "json")
+        })
+        .count();
+    assert_eq!(json_count, 1);
+    let reopened = BaseStore::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.get("item-1").unwrap(),
+        store.get("item-1").unwrap()
+    );
+}
+
+#[test]
 fn base_store_keeps_yjs_state_when_text_unchanged() {
-    let store = BaseStore::open_in_memory().unwrap();
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
     let _ = store.set("item-1", "first", Some(&[7u8][..])).unwrap();
     let _ = store.set("item-1", "first", None).unwrap();
     let base = store.get("item-1").unwrap().unwrap();
@@ -44,7 +71,8 @@ fn base_store_keeps_yjs_state_when_text_unchanged() {
 
 #[test]
 fn base_store_drops_stale_yjs_state_when_text_changes() {
-    let store = BaseStore::open_in_memory().unwrap();
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
     let _ = store.set("item-1", "first", Some(&[7u8][..])).unwrap();
     let _ = store.set("item-1", "second", None).unwrap();
     let base = store.get("item-1").unwrap().unwrap();
@@ -53,8 +81,30 @@ fn base_store_drops_stale_yjs_state_when_text_changes() {
 }
 
 #[test]
+fn base_store_removes_yjs_file_when_text_changes_without_state() {
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
+    let _ = store.set("item-1", "first", Some(&[7u8][..])).unwrap();
+    let _ = store.set("item-1", "second", None).unwrap();
+    assert_eq!(store.get("item-1").unwrap().unwrap().yjs_state, None);
+    let yjs_files = std::fs::read_dir(dir.path().join(".weaveforge/local/bases"))
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "yjs")
+        })
+        .count();
+    assert_eq!(yjs_files, 0);
+}
+
+#[test]
 fn base_store_replaces_and_removes() {
-    let store = BaseStore::open_in_memory().unwrap();
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
     let _ = store.set("item-1", "first", None).unwrap();
     let _ = store.set("item-1", "second", Some(&[9u8][..])).unwrap();
     assert_eq!(store.get("item-1").unwrap().unwrap().text, "second");
@@ -67,9 +117,40 @@ fn base_store_replaces_and_removes() {
 fn base_store_set_reports_a_failed_write() {
     let dir = TempDir::new();
     let store = BaseStore::open(dir.path()).unwrap();
-    // Another connection drops the table under the open store, so the next write must fail.
-    let other =
-        rusqlite::Connection::open(dir.path().join(".weaveforge/local/bases.sqlite")).unwrap();
-    other.execute_batch("DROP TABLE bases").unwrap();
+    // The folder vanishes under the open store, so the next write must fail.
+    std::fs::remove_dir_all(dir.path().join(".weaveforge/local/bases")).unwrap();
     assert!(store.set("item-1", "hello", None).is_err());
+}
+
+#[test]
+fn base_store_concurrent_sets_of_one_item_all_succeed() {
+    let dir = TempDir::new();
+    let root = dir.path().to_path_buf();
+    let writers: Vec<_> = (0..8)
+        .map(|i| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                let store = BaseStore::open(&root).unwrap();
+                for n in 0..25 {
+                    let _ = store.set("item-1", &format!("w{i} n{n}"), None).unwrap();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    let store = BaseStore::open(&root).unwrap();
+    assert!(store.get("item-1").unwrap().unwrap().text.starts_with('w'));
+    let leftovers = std::fs::read_dir(root.join(".weaveforge/local/bases"))
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .path()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        })
+        .count();
+    assert_eq!(leftovers, 0);
 }

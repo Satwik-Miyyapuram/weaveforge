@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useWhileShown } from "@/app/keep-alive";
 import type {
   Paper,
   ReadingList,
@@ -45,7 +46,8 @@ const fetchListItems = (ids: readonly string[]) => getContainer().readingLists.l
  * only — all data access goes through the container.
  */
 export function ListsScreen() {
-  const searchParams = useSearchParams();
+  // A hidden kept screen keeps the URL it was last shown with.
+  const searchParams = useWhileShown(useSearchParams());
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);

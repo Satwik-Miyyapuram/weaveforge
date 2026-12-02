@@ -4,6 +4,8 @@
 //!
 //! The thresholds and the frame CSP are defined here once; the wasm layer exposes them to TS.
 
+use std::sync::LazyLock;
+
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -206,13 +208,12 @@ pub fn parse_paper_html_document(paper_id: &str, text: &str) -> Option<PaperHtml
     if end < start {
         return None;
     }
-    let url = first_capture(r#"<meta name="weaveforge-source" content="([^"]*)">"#, text)?;
+    let url = first_capture(SOURCE_RE.as_ref(), text)?;
     if url.is_empty() {
         return None;
     }
-    let saved_at = first_capture(r#"<meta name="weaveforge-saved" content="([^"]*)">"#, text)
-        .unwrap_or_default();
-    let title = first_capture(r"(?s)<title>(.*?)</title>", text).unwrap_or_default();
+    let saved_at = first_capture(SAVED_RE.as_ref(), text).unwrap_or_default();
+    let title = first_capture(TITLE_RE.as_ref(), text).unwrap_or_default();
     let body = text.get(start + ARTICLE_OPEN.len()..end).unwrap_or("");
     let body = body.strip_prefix('\n').unwrap_or(body);
     let body = body.strip_suffix('\n').unwrap_or(body);
@@ -225,10 +226,17 @@ pub fn parse_paper_html_document(paper_id: &str, text: &str) -> Option<PaperHtml
     })
 }
 
-/// The first capture group of `pattern` in `text`, when it matches.
-fn first_capture(pattern: &str, text: &str) -> Option<String> {
-    let regex = Regex::new(pattern).ok()?;
-    regex
+// The kept file's head fields; each compiled once (0.9.6 R12).
+static SOURCE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"<meta name="weaveforge-source" content="([^"]*)">"#).ok());
+static SAVED_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"<meta name="weaveforge-saved" content="([^"]*)">"#).ok());
+static TITLE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)<title>(.*?)</title>").ok());
+
+/// The first capture group of `regex` in `text`, when it matches.
+fn first_capture(regex: Option<&Regex>, text: &str) -> Option<String> {
+    regex?
         .captures(text)
         .and_then(|captures| captures.get(1))
         .map(|found| found.as_str().to_owned())

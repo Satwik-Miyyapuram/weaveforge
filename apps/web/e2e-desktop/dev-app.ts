@@ -197,8 +197,8 @@ export async function nameNewNote(page: Page, name: string): Promise<void> {
 }
 
 /**
- * The vault path of the note titled `title`. Notes-screen New note writes `untitled--<id6>.note.md`
- * (or `untitled-2--…`) whatever it is named, the explorer `<name>--<id6>.note.md`; match the frontmatter.
+ * The vault path of the note titled `title`. Notes-screen New note writes `Untitled.note.md`
+ * (or `Untitled 2.note.md`) whatever it is named, the explorer `<name>.note.md`; match the frontmatter.
  */
 export function findNoteFile(page: Page, title: string): Promise<string | null> {
   return page.evaluate(async (title) => {
@@ -211,7 +211,7 @@ export function findNoteFile(page: Page, title: string): Promise<string | null> 
           const last = e.path.split("/").pop() ?? "";
           if (last.startsWith(".")) continue;
           if (e.kind === "dir") next.push(e.path);
-          else if ((last.startsWith("untitled") || last.startsWith(`${title}--`)) && last.endsWith(".md")) {
+          else if ((last.toLowerCase().startsWith("untitled") || last.startsWith(title)) && last.endsWith(".md")) {
             const text = ((await wf.readVaultFile(e.path)) as string | null) ?? "";
             const head = text.startsWith("---") ? text.slice(0, text.indexOf("\n---", 3)) : "";
             const named = head.split("\n").some((line) => /^title:/.test(line) && line.slice(6).trim().replace(/^["']|["']$/g, "") === title);

@@ -28,6 +28,7 @@ use wf_relay::relay::shared::{Answer, RelayRequest, refuse};
 use crate::auth::require_user;
 use crate::blob_routes::{self, UPLOAD_BODY_LIMIT};
 use crate::config::Config;
+use crate::github_device::{self, GithubDeviceUpstream};
 use crate::limiter::RateLimiter;
 use crate::org_routes;
 use crate::sdk;
@@ -144,6 +145,7 @@ pub fn app(state: Arc<AppState>) -> Router {
         .merge(plan_feed_routes())
         .merge(account_routes())
         .merge(integration_routes())
+        .merge(github_device_routes(state.client.clone()))
         .merge(gone_routes())
         .layer(cors)
         .with_state(state)
@@ -238,6 +240,11 @@ fn integration_routes() -> Router<Arc<AppState>> {
             "/api/overleaf/workshop/pdf",
             post(overleaf_workshop::pdf_post),
         )
+}
+
+/// GitHub's device-flow calls for the web app, through the relay's client to github.com.
+fn github_device_routes(client: reqwest::Client) -> Router<Arc<AppState>> {
+    github_device::routes(GithubDeviceUpstream::production(client))
 }
 
 fn cors_layer(origins: &[String]) -> CorsLayer {

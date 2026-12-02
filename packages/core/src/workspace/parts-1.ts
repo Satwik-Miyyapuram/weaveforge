@@ -316,6 +316,8 @@ export interface ExistingEntity {
   type: WorkspaceEntityType;
   title: string;
   body: string;
+  /** The folder path the workspace writes this entity to; an id-less file is matched by it. */
+  path?: string;
 }
 
 // --- fs-port ---

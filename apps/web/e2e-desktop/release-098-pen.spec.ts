@@ -11,7 +11,7 @@
  * to the lasso (crates/wf-core/src/ink/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
  */
 import type { CDPSession, Locator, Page } from "@playwright/test";
-import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openRoute, test } from "./dev-app";
+import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, test } from "./dev-app";
 
 type Box = { x: number; y: number; width: number; height: number };
 type Pen = { force?: number; tiltX?: number; buttons?: number };
@@ -135,6 +135,9 @@ test.describe.serial("0.9.8 simulated pen", () => {
     sheet = app.locator(".ink-canvas").first();
     await expect(sheet).toBeVisible({ timeout: 20_000 });
     await expect(sheet).not.toHaveAttribute("aria-busy", "true", { timeout: 10_000 });
+    // Opening Ink scrolls the sheet into view smoothly; a stroke drawn mid-scroll bends as the sheet moves under the pen.
+    let last = "";
+    await expect.poll(async () => { const now = JSON.stringify(await sheet.boundingBox()); const still = now === last; last = now; return still; }, { intervals: [200] }).toBe(true);
     scale = await dpr(app);
     await recordPointers(app);
 
@@ -274,7 +277,9 @@ test.describe.serial("0.9.8 simulated pen", () => {
       app.on("console", (m) => { if (m.text().includes("[pdfium]")) warnings.push(m.text()); });
       const dir = PAPER.slice(0, PAPER.lastIndexOf("/"));
       const list = async () => ((await app.evaluate((d) => (window as any).weaveforge.listVaultFiles(d), dir)) as { path: string }[]).map((f) => f.path);
-      await openInProject(app, "/papers");
+      // The paper sits in ai-stuff; earlier specs may leave another project open.
+      await openProject(app, PAPER.slice(0, PAPER.indexOf("/")));
+      await openRoute(app, "/papers");
       const files = await list();
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
       try {

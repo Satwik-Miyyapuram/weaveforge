@@ -99,13 +99,47 @@ export function closeAppDb(): void {
 }
 
 // --- blob-fetch-cache ---
-/** Cross-hook in-flight + settled cache for blob fetches. */
+/**
+ * Cross-hook in-flight + settled cache for blob fetches.
+ *
+ * Settled blobs are bounded by bytes, least recently used out first: unbounded,
+ * every figure fetched in a session stayed in memory for the life of the tab.
+ * Map order is insertion order, so a read moves its entry to the end.
+ */
+export const BLOB_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
 const settled = new Map<string, Blob>();
+let settledBytes = 0;
 const inflight = new Map<string, Promise<Blob | null>>();
 
 /** Forget every fetched blob; sign-out calls this so the next user refetches. */
 export function clearBlobFetchCache(): void {
   settled.clear();
+  settledBytes = 0;
+}
+
+function settledGet(key: string): Blob | undefined {
+  const blob = settled.get(key);
+  if (blob) {
+    settled.delete(key);
+    settled.set(key, blob);
+  }
+  return blob;
+}
+
+function settledSet(key: string, blob: Blob): void {
+  const old = settled.get(key);
+  if (old) {
+    settled.delete(key);
+    settledBytes -= old.size;
+  }
+  if (blob.size > BLOB_CACHE_BUDGET_BYTES) return;
+  settled.set(key, blob);
+  settledBytes += blob.size;
+  for (const [oldest, evicted] of settled) {
+    if (settledBytes <= BLOB_CACHE_BUDGET_BYTES) break;
+    settled.delete(oldest);
+    settledBytes -= evicted.size;
+  }
 }
 
 function cacheKey(bucket: string, path: string): string {
@@ -118,7 +152,7 @@ function fetchBlobCached(
   fetcher: (path: string) => Promise<Blob>,
 ): Promise<Blob | null> {
   const key = cacheKey(bucket, path);
-  const hit = settled.get(key);
+  const hit = settledGet(key);
   if (hit) return Promise.resolve(hit);
 
   const pending = inflight.get(key);
@@ -126,7 +160,7 @@ function fetchBlobCached(
 
   const promise = fetcher(path)
     .then((blob) => {
-      settled.set(key, blob);
+      settledSet(key, blob);
       return blob;
     })
     .catch(() => null)
@@ -148,7 +182,7 @@ export async function fetchBlobsCached(
   const missing: string[] = [];
 
   for (const path of paths) {
-    const hit = settled.get(cacheKey(bucket, path));
+    const hit = settledGet(cacheKey(bucket, path));
     if (hit) out.set(path, hit);
     else missing.push(path);
   }
@@ -158,7 +192,7 @@ export async function fetchBlobsCached(
   if (fetchBatch && missing.length > 1) {
     const batch = await fetchBatch(missing);
     for (const [path, blob] of batch) {
-      settled.set(cacheKey(bucket, path), blob);
+      settledSet(cacheKey(bucket, path), blob);
       out.set(path, blob);
     }
     return out;

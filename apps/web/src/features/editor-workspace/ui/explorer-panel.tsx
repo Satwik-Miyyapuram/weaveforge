@@ -29,6 +29,11 @@ import {
   writeSections,
   type ExplorerSection,
 } from "../application/parts";
+import { rowMenuIds, type RowMenuId } from "../application/explorer-row-menu";
+import { explorerEmptyAction } from "../application/explorer-panel-state";
+import { onExplorerRowKey, type PaintedRow } from "./explorer-row-keys";
+import { openContextMenu } from "@/components/context-menu-store";
+import { showToast } from "@/lib/toast";
 import { EXPLORER_ROW_METRICS, EXPLORER_ROW_PX } from "./explorer-window-constants";
 import { findRow, useExplorerWindow } from "./use-explorer-window";
 import { useExplorerExpansion } from "./use-explorer-expansion";
@@ -40,7 +45,7 @@ import {
   InlineTitle,
   RefreshGlyph,
 } from "./explorer-glyphs";
-import { isMacPlatform } from "@/lib/parts";
+import { copyText, isMacPlatform } from "@/lib/parts";
 import { FoldButton } from "@/components/controls";
 import { Button, CloseButton, IconButton } from "@/components/button";
 
@@ -61,11 +66,6 @@ const NEW_HERE: { kind: CreateKind; label: string; icon: React.ReactNode }[] = [
 export interface ExplorerSelection {
   kind: TreeNodeKind;
   id: string;
-}
-
-/** One row plus the position it sits at in the panel's single flat list. */
-interface PaintedRow extends VisibleRow {
-  index: number;
 }
 
 /**
@@ -146,6 +146,8 @@ export function ExplorerPanel({
   const [problem, setProblem] = useState<{ key: string; message: string } | null>(null);
   /** The row a drag is over and may drop on. */
   const [dropKey, setDropKey] = useState<string | null>(null);
+  /** The letters typed on a focused row, and when the last one came. */
+  const typeAhead = useRef({ buffer: "", at: 0 });
   // The filter narrows every section at once and opens whatever it matched.
   const filtered = useMemo(() => {
     const forced = new Set<string>();
@@ -361,62 +363,67 @@ export function ExplorerPanel({
   );
   const flatByKey = useMemo(() => new Map(flat.map((row) => [row.node.key, row])), [flat]);
 
-  const onKeyDown = (event: React.KeyboardEvent, row: PaintedRow) => {
-    const { node } = row;
-    const step = (delta: number) => {
-      const next = flat[row.index + delta];
-      if (!next) return;
-      event.preventDefault();
-      focusRow(next.node.key);
-    };
+  const onKeyDown = (event: React.KeyboardEvent, row: PaintedRow) =>
+    onExplorerRowKey(event, row, {
+      flat,
+      expanded: effectiveExpanded,
+      typeAhead,
+      focusRow,
+      setOpen,
+      activate,
+      startRename: (node) => {
+        if (!canRename(rowOnly(node))) return false;
+        setProblem(null);
+        setRenaming(node.key);
+        return true;
+      },
+    });
 
-    if (event.key === "ArrowDown") return step(1);
-    if (event.key === "ArrowUp") return step(-1);
-    if (event.key === "Home") {
-      event.preventDefault();
-      if (flat[0]) focusRow(flat[0].node.key);
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      const last = flat[flat.length - 1];
-      if (last) focusRow(last.node.key);
-      return;
-    }
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      if (node.children.length === 0) return;
-      // Right on an open row moves into it, which is what makes a keyboard walk
-      // down a deep tree feel like one gesture rather than open-then-descend.
-      if (effectiveExpanded.has(node.key)) step(1);
-      else setOpen(node.key);
-      return;
-    }
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      if (node.children.length > 0 && effectiveExpanded.has(node.key)) {
-        setOpen(node.key);
-        return;
+  /** The right-click menu of a row: the same actions its hover buttons and F2 start. */
+  const rowMenu = (node: WorkspaceTreeNode) => {
+    const labels: Record<RowMenuId, string> = {
+      open: "Open",
+      rename: "Rename",
+      "new-note-here": "New note here",
+      "copy-link": "Copy link",
+      "copy-path": "Copy path",
+    };
+    const ids = rowMenuIds({
+      document: isDocumentKind(node.kind) && !node.folder && Boolean(node.id),
+      renamable: Boolean(onRename) && canRename(rowOnly(node)),
+      canCreateNote: Boolean(onDraft) && creatableUnder(rowOnly(node)).includes("note"),
+    });
+    const run = (id: RowMenuId) => {
+      if (id === "open") activate(node);
+      if (id === "rename") {
+        setProblem(null);
+        setRenaming(node.key);
       }
-      // Otherwise climb: the nearest row above with a smaller indent.
-      const depth = row.depth;
-      for (let i = row.index - 1; i >= 0; i--) {
-        if (flat[i]!.depth < depth) {
-          focusRow(flat[i]!.node.key);
-          return;
-        }
+      if (id === "new-note-here") startDraft("note", node);
+      if (id === "copy-link") {
+        void copyText(`[[${node.label}]]`).then((ok) => showToast(ok ? "Link copied" : "Could not copy the link"));
       }
+      if (id === "copy-path") {
+        void copyText(node.path).then((ok) => showToast(ok ? "Path copied" : "Could not copy the path"));
+      }
+    };
+    return ids.map((id) => ({ id, label: labels[id], onSelect: () => run(id) }));
+  };
+
+  let visibleRows = 0;
+  for (const rows of filtered.byId.values()) visibleRows += rows.length;
+  const emptyAction = explorerEmptyAction(query, visibleRows);
+  /** New note from the empty tree, or a note named after the filter. */
+  const runEmptyAction = async () => {
+    if (!emptyAction) return;
+    if (emptyAction.kind === "new-note") {
+      startDraft("note");
       return;
     }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      activate(node);
-      return;
-    }
-    if (event.key === "F2" && canRename(rowOnly(node))) {
-      event.preventDefault();
-      setProblem(null);
-      setRenaming(node.key);
+    try {
+      await onCreate?.({ kind: "note", ...creationTarget("note", activeDoc, folderIds) }, emptyAction.title);
+    } catch (error) {
+      showToast(errorMessage(error));
     }
   };
 
@@ -581,6 +588,11 @@ export function ExplorerPanel({
                             activate(node);
                           }}
                           onKeyDown={(event) => painted && onKeyDown(event, painted)}
+                          onContextMenu={(event) => {
+                            if (renaming === node.key) return;
+                            setFocusKey(node.key);
+                            openContextMenu(event, rowMenu(node));
+                          }}
                           draggable={draggable}
                           onDragStart={(event) => {
                             event.dataTransfer.setData(EXPLORER_DRAG_TYPE, node.key);
@@ -766,6 +778,11 @@ export function ExplorerPanel({
             );
           })}
         </ul>
+        {emptyAction && onDraft && (emptyAction.kind === "new-note" || onCreate) ? (
+          <Button variant="ghost" size="sm" onClick={() => void runEmptyAction()}>
+            {emptyAction.kind === "new-note" ? "New note" : `Create '${emptyAction.title}'`}
+          </Button>
+        ) : null}
       </div>
     </nav>
   );

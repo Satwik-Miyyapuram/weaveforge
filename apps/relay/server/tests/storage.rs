@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use wf_relay_server::s3::S3Target;
-use wf_relay_server::storage::StorageConfig;
+use wf_relay_server::storage::{MIN_VIEW_SECRET_LEN, StorageConfig};
 
 const R2_MISSING_ALL: &str = "Tiered storage is not configured: missing R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET.";
 
@@ -146,8 +146,17 @@ fn target_for_hot_with_missing_r2_returns_the_hot_error() {
 
 #[test]
 fn view_secret_is_trimmed_and_blank_is_none() {
-    let set = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", " s3cret ")]]));
-    assert_eq!(set.view_secret, Some("s3cret".to_string()));
+    let secret = "k".repeat(MIN_VIEW_SECRET_LEN);
+    let padded = format!(" {secret} ");
+    let set = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", padded.as_str())]]));
+    assert_eq!(set.view_secret, Some(secret));
     let blank = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", "   ")]]));
     assert_eq!(blank.view_secret, None);
+}
+
+#[test]
+fn view_secret_shorter_than_the_minimum_is_none() {
+    let short = "k".repeat(MIN_VIEW_SECRET_LEN - 1);
+    let cfg = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", short.as_str())]]));
+    assert_eq!(cfg.view_secret, None);
 }

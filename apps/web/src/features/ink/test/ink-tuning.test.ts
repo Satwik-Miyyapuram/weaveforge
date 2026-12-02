@@ -24,9 +24,17 @@ test("nothing stored gives the defaults", () => {
 test("the shipped defaults keep today's behaviour, with the wet layer raised", () => {
   assert.equal(DEFAULT_INK_TUNING.wetLayerAboveSvg, true);
   assert.equal(DEFAULT_INK_TUNING.presenterTimeoutMs, 500);
-  assert.equal(DEFAULT_INK_TUNING.delegateNavigatorInk, false);
-  assert.equal(DEFAULT_INK_TUNING.prediction, true);
+  assert.equal(DEFAULT_INK_TUNING.osInkTrail, false);
+  assert.equal(DEFAULT_INK_TUNING.drawPredicted, false);
   assert.equal(DEFAULT_INK_TUNING.holdToShapeMs, 0);
+});
+
+test("a tail-drawing switch saved on by an older build stays off", () => {
+  // 0.9.8 saved the whole tuning, with the OS presenter and prediction on.
+  const t = parseInkTuning({ delegateNavigatorInk: true, prediction: true });
+  assert.equal(t.osInkTrail, false);
+  assert.equal(t.drawPredicted, false);
+  assert.equal(parseInkTuning({ osInkTrail: true, drawPredicted: true }).osInkTrail, true);
 });
 
 test("numbers are clamped to their range and non-numbers fall back", () => {

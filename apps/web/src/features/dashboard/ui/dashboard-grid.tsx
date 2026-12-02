@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Layout, ResponsiveLayouts } from "react-grid-layout/legacy";
 import { Responsive } from "react-grid-layout/legacy";
 import "react-grid-layout/css/styles.css";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import "react-resizable/css/styles.css";
 
 import {
@@ -113,6 +114,8 @@ export function DashboardGrid({
   const enterFiredRef = useRef(false);
   const [gridWidth, setGridWidth] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // A hidden grid is display:none and measures 0: its observers wait until it is shown.
+  const screenActive = useScreenActive();
 
   const cols = breakpoint === "sm" ? COLS.sm : COLS.lg;
   const rowHeight = breakpoint === "sm" ? ROW_HEIGHT.sm : ROW_HEIGHT.lg;
@@ -167,11 +170,11 @@ export function DashboardGrid({
 
   useEffect(() => {
     const el = wrapRef.current;
-    if (!el) return;
+    if (!el || !screenActive) return;
     const ro = new ResizeObserver(() => measureGridWidth());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measureGridWidth]);
+  }, [measureGridWidth, screenActive]);
 
   const gridGuideStyle = useMemo((): CSSProperties | undefined => {
     if (!editing || gridWidth <= 0) return undefined;
@@ -186,7 +189,7 @@ export function DashboardGrid({
   const [measuredRows, setMeasuredRows] = useState<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
     const wrap = wrapRef.current;
-    if (!wrap || editing || gridWidth <= 0) return;
+    if (!wrap || editing || gridWidth <= 0 || !screenActive) return;
     const measure = () => {
       const next = new Map<string, number>();
       wrap.querySelectorAll<HTMLElement>("[data-fit-id]").forEach((fit) => {
@@ -204,7 +207,7 @@ export function DashboardGrid({
     const ro = new ResizeObserver(measure);
     wrap.querySelectorAll("[data-fit-id]").forEach((fit) => ro.observe(fit));
     return () => ro.disconnect();
-  }, [editing, gridWidth, layout, breakpoint, rowHeight, gridMargin]);
+  }, [editing, gridWidth, layout, breakpoint, rowHeight, gridMargin, screenActive]);
 
   const rglLayouts = useMemo<ResponsiveLayouts>(() => {
     const view = (items: DashboardLayoutItem[], cols: number) => {
