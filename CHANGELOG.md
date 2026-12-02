@@ -41,6 +41,21 @@ WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your
 ### Server
 - **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
 
+## [0.9.10] - 2026-12-02
+
+Desktop (`v0.9.10`). Python SDK stays on 0.7.1; Android stays on 0.9.7; iOS stays on 0.8.0.
+
+### Desktop
+- **Fixed:** CRT scanlines show over every open pane, with several tabs or a split view too.
+- **Fixed:** Deleting a note, paper or run moves the cards once instead of two or three times.
+- **Fixed:** A note's conflict copy is a note of its own, `<name> (conflict YYYY-MM-DD).note.md`, and gets its own copy of the note's ink.
+- **Fixed:** Files without an id are indexed by their path again, so lookups, lists and the relations graph see them.
+- **Fixed:** "What's new" in the update notice shows the release notes.
+- **Changed:** Live Preview (the eye button) works in every Markdown editor: headings are sized, markers are hidden, pipe tables, `$$` maths and inline maths render, and `[[Note]]` links show without brackets. The line or block under the cursor stays raw.
+- **Changed:** The document toolbar on record pages has the same frame as the page under it.
+- **Changed:** A grey rule separates line numbers from text, and code blocks follow the theme instead of white.
+- **Added:** The side panel on note, paper and experiment pages folds away to widen the editor.
+
 ## [0.9.9] - 2026-12-02
 
 Desktop (`v0.9.9`). Python SDK stays on 0.7.1; Android stays on 0.9.7; iOS stays on 0.8.0.
