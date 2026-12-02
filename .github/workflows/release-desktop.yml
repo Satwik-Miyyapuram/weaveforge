@@ -164,18 +164,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download v0.9.7 --pattern latest.json --dir bridge
 
-      # The writer fails on a non-canonical tag, a missing .sig, a tauri.conf.json version other than the tag, or a bridge that is not the 0.9.7 latest.json. The bridge is fetched from v0.9.7, so the byte check holds.
-      - name: Write latest-v2.json and latest.json
-        run: |
-          bridge=""
-          if [ "$TAG" != "v0.9.7" ]; then bridge="bridge/latest.json"; fi
-          node apps/shell/scripts/write-latest-json.mjs "$TAG" dist $bridge
-
       - name: Release notes from CHANGELOG
         run: |
           version="${TAG#v}"
           awk -v head="## [$version]" 'index($0, head) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "no CHANGELOG entry for $version" >&2; exit 1; fi
+
+      # The writer fails on a non-canonical tag, a missing .sig, a tauri.conf.json version other than the tag, or a bridge that is not the 0.9.7 latest.json. The bridge is fetched from v0.9.7, so the byte check holds.
+      # The notes go into latest-v2.json; the update notice shows them as "What's new". The 0.9.7 bridge keeps its own bytes.
+      - name: Write latest-v2.json and latest.json
+        env:
+          RELEASE_NOTES_FILE: notes.md
+        run: |
+          bridge=""
+          if [ "$TAG" != "v0.9.7" ]; then bridge="bridge/latest.json"; fi
+          node apps/shell/scripts/write-latest-json.mjs "$TAG" dist $bridge
 
       # A failed earlier run can leave a draft for this tag; delete only drafts, never a published release.
       - name: Remove a leftover draft for this tag

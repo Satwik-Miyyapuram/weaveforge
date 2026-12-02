@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildFromFiles, writeManifests } from "./write-latest-json.mjs";
+import { buildFromFiles, cliOptions, writeManifests } from "./write-latest-json.mjs";
 import { compareVersions, versionFromTag } from "./release-manifest.mjs";
 
 const SIG = Buffer.from(
@@ -270,4 +270,22 @@ test("a tag with a leading zero in a version part is not a desktop release tag",
   assert.equal(versionFromTag("v0.9.07"), null);
   assert.equal(versionFromTag("v0.9.7"), "0.9.7");
   assert.equal(versionFromTag("v0.10.0"), "0.10.0");
+});
+
+test("the CLI puts the release notes file into the manifest, so the update notice can show What's new", () => {
+  const root = mkdtempSync(join(tmpdir(), "wf-cli-"));
+  try {
+    const notesPath = join(root, "notes.md");
+    writeFileSync(notesPath, "### Desktop\n- **Fixed:** Ink.\n");
+    const options = cliOptions(["v0.9.9", root], { RELEASE_NOTES_FILE: notesPath });
+    assert.equal(options.notes, "### Desktop\n- **Fixed:** Ink.\n");
+    assert.equal(options.tag, "v0.9.9");
+    assert.equal(options.bridgeText, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the CLI writes empty notes when no release notes file is given", () => {
+  assert.equal(cliOptions(["v0.9.9", "dist"], {}).notes, "");
 });

@@ -115,14 +115,24 @@ export function writeManifests(options) {
   return manifest;
 }
 
-function main(argv) {
+/**
+ * The writer's options from the command line. `RELEASE_NOTES_FILE` names the
+ * release notes (the CHANGELOG section) that the update notice shows as "What's new".
+ */
+export function cliOptions(argv, env) {
   const [tag, assetsDir, bridgePath] = argv;
   if (!tag || !assetsDir) {
     throw new Error("usage: write-latest-json.mjs <tag> <assets-dir> [bridge-latest.json]");
   }
   const bridgeText = bridgePath ? readFileSync(bridgePath, "utf8") : undefined;
-  const dir = resolve(assetsDir);
-  writeManifests({ tag, assetsDir: dir, bridgeText });
+  const notes = env.RELEASE_NOTES_FILE ? readFileSync(env.RELEASE_NOTES_FILE, "utf8") : "";
+  return { tag, assetsDir: resolve(assetsDir), bridgeText, notes };
+}
+
+function main(argv) {
+  const options = cliOptions(argv, process.env);
+  const dir = options.assetsDir;
+  writeManifests(options);
   console.log(`wrote ${join(dir, MANIFEST_NAME)} and ${join(dir, LEGACY_MANIFEST_NAME)}`);
 }
 
