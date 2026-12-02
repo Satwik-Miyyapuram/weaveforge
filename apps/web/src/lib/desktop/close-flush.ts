@@ -60,18 +60,24 @@ export function holdCloseWhile(
 type VisibilityHost = EventTarget & { visibilityState?: string };
 
 /**
- * Run `flush` when the page is sent to the background. Android can kill a
- * backgrounded app without `pagehide`, so writes still on their debounce must
+ * Run `flush` when the page is sent to the background or its window loses
+ * focus. Android can kill a backgrounded app without `pagehide`, and Windows
+ * shutdown ends the app with neither, so writes still on their debounce must
  * start here. Returns the stop.
  */
 export function flushWhenHidden(
   flush: () => void,
   doc: VisibilityHost | undefined = typeof document === "undefined" ? undefined : document,
+  win: EventTarget | undefined = typeof window === "undefined" ? undefined : window,
 ): () => void {
   if (typeof doc?.addEventListener !== "function") return () => {};
   const onChange = () => {
     if (doc.visibilityState === "hidden") flush();
   };
   doc.addEventListener("visibilitychange", onChange);
-  return () => doc.removeEventListener("visibilitychange", onChange);
+  win?.addEventListener("blur", flush);
+  return () => {
+    doc.removeEventListener("visibilitychange", onChange);
+    win?.removeEventListener("blur", flush);
+  };
 }

@@ -155,6 +155,18 @@ test("an app sent to the background writes now (Android may kill it there, with 
   assert.equal(flushed, 1, "a stopped editor stops listening");
 });
 
+test("a window that loses focus writes now (Windows shutdown fires no pagehide or hide)", () => {
+  const { doc } = fakeDoc();
+  const win = new EventTarget();
+  let flushed = 0;
+  const stop = flushWhenHidden(() => void flushed++, doc, win);
+  win.dispatchEvent(new Event("blur"));
+  assert.equal(flushed, 1);
+  stop();
+  win.dispatchEvent(new Event("blur"));
+  assert.equal(flushed, 1, "a stopped editor stops listening");
+});
+
 test("no document (server render) is a no-op", () => {
   const stop = flushWhenHidden(() => assert.fail("must not flush"), undefined);
   stop();
