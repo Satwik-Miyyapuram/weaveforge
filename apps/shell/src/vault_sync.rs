@@ -19,7 +19,7 @@ use crate::git::{
 };
 use crate::github_connect::{REAUTH_PREF, needs_github_reauth};
 use crate::prefs::{PrefValue, Prefs};
-use crate::secrets::Secrets;
+use crate::secrets::{SecretError, Secrets};
 use crate::vault::{NO_ROOT, VaultState};
 
 /// Said when the page asks for an action that is not one of `SYNC_ACTIONS`.
@@ -54,6 +54,9 @@ pub struct SyncSettings {
     pub token: Option<String>,
     /// Whether GitHub refused the token and the reader must sign in again.
     pub needs_reconnect: bool,
+    /// Why the keychain could not be read, when it failed for a reason other than having no
+    /// keychain; remote actions are refused rather than run without the token.
+    pub token_error: Option<String>,
 }
 
 /// The git operations a sync runs, so tests can swap them.
@@ -199,14 +202,21 @@ pub struct VaultSyncReply {
     pub push: Option<SyncPush>,
 }
 
-/// The stored sync settings. Read errors and empty values count as absent.
+/// The stored sync settings. Read errors and empty values count as absent; a keychain read
+/// error other than having no keychain is kept in `token_error`.
 #[must_use]
 pub fn read_settings(prefs: &Prefs, secrets: &Secrets) -> SyncSettings {
+    let (token, token_error) = match secrets.read("git-sync-token") {
+        Ok(token) => (non_empty(token), None),
+        Err(SecretError::NoKeychain) => (None, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
     SyncSettings {
         enabled: matches!(prefs.read("vault-git"), Ok(Some(PrefValue::Flag(true)))),
         url: non_empty(pref_text(prefs, "vault-git-remote")),
-        token: non_empty(secrets.read("git-sync-token").ok().flatten()),
+        token,
         needs_reconnect: matches!(prefs.read(REAUTH_PREF), Ok(Some(PrefValue::Flag(true)))),
+        token_error,
     }
 }
 
@@ -297,6 +307,9 @@ pub async fn sync(
     }
     if action == "settings" {
         return Ok(base);
+    }
+    if let Some(reason) = settings.token_error {
+        return Err(reason);
     }
     let state = if settings.enabled {
         probe_state(queue, ops, root.as_path(), timeout).await?

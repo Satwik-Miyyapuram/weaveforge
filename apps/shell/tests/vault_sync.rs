@@ -154,6 +154,7 @@ fn settings(enabled: bool) -> SyncSettings {
         url: Some(URL.to_owned()),
         token: Some("ghp_tok".to_owned()),
         needs_reconnect: false,
+        token_error: None,
     }
 }
 
@@ -277,8 +278,53 @@ fn read_settings_reads_all_three_values() {
             url: Some(URL.to_owned()),
             token: Some("t".to_owned()),
             needs_reconnect: false,
+            token_error: None,
         }
     );
+}
+
+#[tokio::test]
+async fn a_locked_keychain_refuses_remote_actions_instead_of_running_without_the_token() {
+    let dir = TempDir::new();
+    let prefs = prefs_in(&dir);
+    let store: Arc<CredentialStore> = keyring_core::mock::Store::new().expect("mock store");
+    let secrets = Secrets::new(Some(store.clone()), SERVICE);
+    secrets.write("git-sync-token", "t").expect("write");
+    let lock = || {
+        let entry = store.build(SERVICE, "git-sync-token", None).expect("entry");
+        let cred: &keyring_core::mock::Cred = entry.as_any().downcast_ref().expect("mock cred");
+        cred.set_error(keyring_core::Error::NoStorageAccess("locked".into()));
+    };
+    lock();
+    let locked = read_settings(&prefs, &secrets);
+    assert_eq!(locked.token, None);
+    let reason = locked.token_error.clone().expect("the read error is kept");
+    assert!(reason.contains("locked"), "{reason}");
+    let root = TempDir::new();
+    let shown = sync(
+        &GitQueue::default(),
+        ops(probe_own),
+        Some(root.path().to_path_buf()),
+        "settings",
+        locked.clone(),
+        TIMEOUT,
+    )
+    .await;
+    assert!(shown.is_ok(), "settings still answer");
+    for action in ["status", "connect", "pull", "push", "keep-mine"] {
+        let refused = sync(
+            &GitQueue::default(),
+            ops(probe_own),
+            Some(root.path().to_path_buf()),
+            action,
+            locked.clone(),
+            TIMEOUT,
+        )
+        .await;
+        assert_eq!(refused, Err(reason.clone()), "{action}");
+    }
+    let unlocked = read_settings(&prefs, &secrets);
+    assert_eq!((unlocked.token.as_deref(), unlocked.token_error), (Some("t"), None));
 }
 
 // note_auth
