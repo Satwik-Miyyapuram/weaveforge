@@ -190,6 +190,7 @@ export function inkFreedrawPath(
       ? pressures
       : pressures.map((p) => Math.max(shape.minWidth, p) ** shape.pressureGamma);
   const kept = mergeClose(points, reshaped);
+  if (!simulatePressure) kept.pressures = smoothPressures(kept.points, kept.pressures);
   const dense = densifyHermite(kept.points, kept.pressures);
   return getFreeDrawSvgPath(
     { points: smoothKeepingCorners(dense.points, dense.corners), pressures: dense.pressures, strokeWidth: 0, simulatePressure, lastCommittedPoint: last ? [0, 0] : null },
@@ -245,6 +246,37 @@ function mergeClose(points: number[][], pressures: number[]): { points: number[]
     merged[merged.length - 1] = points[points.length - 1]!;
   }
   return { points: merged, pressures: kept };
+}
+
+/**
+ * How far along the stroke, in units, a pressure is averaged with its
+ * neighbours. A digitizer's pressure jumps a little from sample to sample; drawn
+ * as is, a slow stroke's width wobbles. A hand changes its pressure over
+ * millimetres, so 2 mm keeps the swell of a stroke and drops the jitter.
+ */
+const PRESSURE_SPAN = 20;
+
+/** Each pressure as the mean of those within PRESSURE_SPAN along the stroke, nearer ones weighing more. */
+function smoothPressures(points: number[][], pressures: number[]): number[] {
+  const along = [0];
+  for (let i = 1; i < points.length; i++) {
+    along.push(along[i - 1]! + Math.hypot(points[i]![0]! - points[i - 1]![0]!, points[i]![1]! - points[i - 1]![1]!));
+  }
+  return pressures.map((_, i) => {
+    let sum = 0;
+    let weights = 0;
+    for (let j = i; j >= 0 && along[i]! - along[j]! < PRESSURE_SPAN; j--) {
+      const w = 1 - (along[i]! - along[j]!) / PRESSURE_SPAN;
+      sum += w * pressures[j]!;
+      weights += w;
+    }
+    for (let j = i + 1; j < points.length && along[j]! - along[i]! < PRESSURE_SPAN; j++) {
+      const w = 1 - (along[j]! - along[i]!) / PRESSURE_SPAN;
+      sum += w * pressures[j]!;
+      weights += w;
+    }
+    return sum / weights;
+  });
 }
 
 /**

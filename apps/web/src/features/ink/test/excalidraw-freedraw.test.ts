@@ -260,3 +260,37 @@ test("a sample the pen sent twice draws as one, so the curve keeps its tangents"
   assert.equal(repeated, once);
   assert.equal(inkFreedrawPath([[5, 5], [5, 5], [5, 5]], [0.5, 0.5, 0.5], 3, true, true), inkFreedrawPath([[5, 5]], [0.5], 3, true, true));
 });
+
+/** How much the outer edge of a circle about (50, 50) zig-zags from point to point, the end caps left out. */
+function edgeRoughness(d: string): number {
+  const nums = d.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+  const edge: number[][] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const angle = Math.atan2(nums[i + 1]! - 50, nums[i]! - 50);
+    const r = Math.hypot(nums[i]! - 50, nums[i + 1]! - 50);
+    if (r > 40 && Math.abs(angle) > 0.5) edge.push([angle, r]);
+  }
+  edge.sort((p, q) => p[0]! - q[0]!);
+  let sum = 0;
+  for (let i = 1; i + 1 < edge.length; i++) sum += (edge[i]![1]! - (edge[i - 1]![1]! + edge[i + 1]![1]!) / 2) ** 2;
+  return Math.sqrt(sum / (edge.length - 2));
+}
+
+test("a pen's noisy pressure does not make the width wobble", () => {
+  // A true circle drawn slowly, each sample's pressure off by up to 0.2 like a
+  // real digitizer's, against the same circle at steady pressure.
+  for (const step of [1, 4]) {
+    for (const width of [4, 20]) {
+      let seed = 7;
+      const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;
+      const n = Math.round((2 * Math.PI * 40) / step);
+      const pts = Array.from({ length: n + 1 }, (_, i) => {
+        const a = (i / n) * 2 * Math.PI;
+        return [50 + 40 * Math.cos(a), 50 + 40 * Math.sin(a)];
+      });
+      const steady = edgeRoughness(inkFreedrawPath(pts, pts.map(() => 0.55), width, false, true));
+      const noisy = edgeRoughness(inkFreedrawPath(pts, pts.map(() => 0.55 + noise()), width, false, true));
+      assert.ok(noisy < steady * 1.3 + 0.01, `step ${step}, width ${width}: roughness ${noisy} vs ${steady} steady`);
+    }
+  }
+});
