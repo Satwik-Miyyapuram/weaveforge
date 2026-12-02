@@ -6,6 +6,7 @@
  * Reading GitHub's poll reply and naming the repo are wf-core's
  * (`github_connect.rs`), shared with the shell.
  */
+import type { GithubPoll } from "@weaveforge/wasm";
 
 /** What GitHub hands out to start the flow. */
 export interface GithubDeviceCode {
@@ -19,11 +20,7 @@ export interface GithubDeviceCode {
 }
 
 /** One poll, as wf-core `readGithubPoll` reads it; a refusal carries a reason fit to show. */
-export type GithubPoll =
-  | { kind: "pending" }
-  | { kind: "slowDown" }
-  | { kind: "token"; token: string }
-  | { kind: "failed"; reason: string };
+export type { GithubPoll };
 
 export interface GithubDeviceDeps {
   fetch: typeof fetch;
