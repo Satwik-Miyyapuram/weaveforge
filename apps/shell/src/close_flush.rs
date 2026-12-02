@@ -1,5 +1,5 @@
-//! Closing the window, quitting from the menu or installing an update first lets the page
-//! save. The editors write their last debounced edit on `pagehide` (note body, ink, canvas,
+//! Closing the window, quitting (from the menu, the Dock or the OS ending the session) or
+//! installing an update first lets the page save. The editors write their last debounced edit on `pagehide` (note body, ink, canvas,
 //! workspace settings), but a window torn down by the shell, or `exit(0)`, fires no
 //! `pagehide`. So the shell runs the page's flush (`__wfFlushForClose`, in
 //! `apps/web/src/lib/desktop/close-flush.ts`): it fires `pagehide` and resolves once no editor
@@ -54,6 +54,18 @@ pub fn watch<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     });
 }
 
+/// Holds an exit the user asked for (not one the shell made with `exit`) until the page has
+/// saved, then exits. A quit that closes no window, such as the macOS Dock's, gets here.
+pub fn hold_exit<R: Runtime>(app: &tauri::AppHandle<R>, api: &tauri::ExitRequestApi) {
+    static GATE: CloseGate = CloseGate(AtomicBool::new(false));
+    if !GATE.hold() {
+        return;
+    }
+    api.prevent_exit();
+    let exiting = app.clone();
+    flush_then(app, move || exiting.exit(0));
+}
+
 /// Asks the page to save, then runs `done` once it has (off the event loop).
 pub fn flush_then<R: Runtime>(app: &tauri::AppHandle<R>, done: impl FnOnce() + Send + 'static) {
     let app = app.clone();
@@ -66,6 +78,13 @@ pub fn flush_then<R: Runtime>(app: &tauri::AppHandle<R>, done: impl FnOnce() + S
 /// Asks the page to save and blocks until it answers, at most [`CAP`]. Returns at once when
 /// there is no main window or the script cannot run.
 pub fn flush_and_wait<R: Runtime>(app: &tauri::AppHandle<R>) {
+    flush_waiting(app, |answer| {
+        let _ = answer.recv_timeout(CAP);
+    });
+}
+
+/// Runs the flush script and lets `wait` wait for the page's answer.
+fn flush_waiting<R: Runtime>(app: &tauri::AppHandle<R>, wait: impl FnOnce(&mpsc::Receiver<()>)) {
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -74,9 +93,91 @@ pub fn flush_and_wait<R: Runtime>(app: &tauri::AppHandle<R>) {
         let _ = flushed.send(());
     });
     if window.eval(FLUSH_SCRIPT).is_ok() {
-        let _ = answer.recv_timeout(CAP);
+        wait(&answer);
     }
     app.unlisten(listening);
+}
+
+/// Windows ending the session (shut down, restart, sign out) closes no window and fires no
+/// exit the shell can hold: tao exits the process on `WM_ENDSESSION`. Every window hears
+/// `WM_QUERYENDSESSION` before any hears `WM_ENDSESSION`, so the main window saves there.
+/// The flush runs on the UI thread, which the page's answer needs, so it pumps messages
+/// while it waits instead of blocking. If the shutdown is then cancelled the page has had a
+/// `pagehide` it did not need; its edits are on disk either way.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod session_end {
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Instant;
+
+    use tauri::{Manager as _, Runtime};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, PostQuitMessage, TranslateMessage, MSG,
+        PM_REMOVE, QS_ALLINPUT, WM_QUERYENDSESSION, WM_QUIT,
+    };
+
+    use super::CAP;
+
+    /// The main window's flush, set once when its window is watched.
+    static FLUSH: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    /// Saves the page when Windows asks the main window whether the session may end.
+    pub fn watch<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let app = window.app_handle().clone();
+        if FLUSH.set(Box::new(move || super::flush_waiting(&app, pump_until))).is_err() {
+            return;
+        }
+        // SAFETY: the window is alive and owned by this (the UI) thread.
+        let _ = unsafe { SetWindowSubclass(HWND(hwnd.0), Some(on_message), 1, 0) };
+    }
+
+    unsafe extern "system" fn on_message(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_QUERYENDSESSION
+            && let Some(flush) = FLUSH.get()
+        {
+            flush();
+        }
+        // SAFETY: passes the message on unchanged to the window's own procedure.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    /// Runs this thread's messages until the page answers, at most [`CAP`].
+    fn pump_until(answer: &mpsc::Receiver<()>) {
+        let end = Instant::now() + CAP;
+        while answer.try_recv().is_err() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            let mut msg = MSG::default();
+            // SAFETY: plain message-loop calls on this thread's queue.
+            unsafe {
+                while PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    if msg.message == WM_QUIT {
+                        // Not ours to take: put it back for the real loop.
+                        PostQuitMessage(i32::try_from(msg.wParam.0).unwrap_or(0));
+                        return;
+                    }
+                    let _ = TranslateMessage(&raw const msg);
+                    let _ = DispatchMessageW(&raw const msg);
+                }
+                let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).min(25);
+                let _ = MsgWaitForMultipleObjects(None, false, wait, QS_ALLINPUT);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -89,6 +190,13 @@ mod tests {
         assert!(gate.hold());
         assert!(!gate.hold());
         assert!(!gate.hold());
+    }
+
+    #[test]
+    fn the_shell_waits_longer_than_the_page_and_less_than_windows() {
+        // The page caps its flush at 3 s; Windows calls an app hung after 5 s at shutdown.
+        assert!(CAP > Duration::from_millis(3000));
+        assert!(CAP < Duration::from_millis(5000));
     }
 
     #[test]

@@ -192,11 +192,13 @@ pub fn run() -> tauri::Result<()> {
             },
         )
         .build(tauri::generate_context!())?;
-    app.run(|handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    app.run(|handle, event| match event {
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => close_flush::hold_exit(handle, &api),
+        tauri::RunEvent::Exit => {
             stop_local_api(handle);
             stop_helpers(handle);
         }
+        _ => {}
     });
     Ok(())
 }
@@ -587,6 +589,8 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         .build()
         .map(|window| {
             close_flush::watch(&window);
+            #[cfg(windows)]
+            close_flush::session_end::watch(&window);
             idle_memory::watch(&window);
             boot_mark(app, "main window created");
         })
