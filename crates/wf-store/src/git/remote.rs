@@ -13,8 +13,12 @@ use git2::{
     Signature, Tree, TreeWalkMode, TreeWalkResult,
 };
 
+use sha2::{Digest, Sha256};
+
 use crate::git::repo::{Author, FolderRepo, RepoError, write_excludes};
-use wf_core::ink::ink_paths::ink_strokes_dir;
+use wf_core::ink::ink_paths::{
+    ink_chunk_path, ink_strokes_dir, new_ink_chunk_id, parse_ink_chunk_path,
+};
 use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
 
 /// Name of the remote WeaveForge adds; the user's own remotes (e.g. origin) are never touched.
@@ -142,7 +146,7 @@ pub struct PullBatch {
     pub paths: Vec<String>,
 }
 
-/// Like [`pull`], and lists the paths the pull wrote (the `pull-batch` event). This folder's
+/// Like [`pull`], and lists the paths the pull wrote. This folder's
 /// own pending changes are committed first and are not listed.
 ///
 /// # Errors
@@ -672,7 +676,10 @@ fn resolve_conflicts(
             index.add(&unstaged(entry))?;
         }
         if let Some(mut entry) = beside {
-            let copy = free_name(index, workdir, &path);
+            // An ink page is read by its chunk id, so their side becomes a new page of the note.
+            let copy = parse_ink_chunk_path(&path)
+                .and_then(|page| free_page_name(index, workdir, &page.note_path, entry.id))
+                .unwrap_or_else(|| free_name(index, workdir, &path));
             entry.path = copy.clone().into_bytes();
             index.add(&unstaged(entry))?;
             copies.push((path, copy));
@@ -726,6 +733,25 @@ fn free_name(index: &Index, workdir: Option<&Path>, path: &str) -> String {
                 && !workdir.is_some_and(|dir| dir.join(candidate).symlink_metadata().is_ok())
         })
         .unwrap_or_default()
+}
+
+/// A path for a new page of `note` that is free in the index and on disk. The chunk id's
+/// random part is drawn from the page's blob id, so no random source is needed.
+fn free_page_name(index: &Index, workdir: Option<&Path>, note: &str, blob: Oid) -> Option<String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64);
+    (0u32..64).find_map(|n| {
+        let seed = Sha256::new()
+            .chain_update(blob.as_bytes())
+            .chain_update(n.to_le_bytes())
+            .finalize();
+        let id = new_ink_chunk_id(now, &seed[..10]).ok()?;
+        let candidate = ink_chunk_path(note, &id).ok()?;
+        (index.get_path(Path::new(&candidate), 0).is_none()
+            && !workdir.is_some_and(|dir| dir.join(&candidate).symlink_metadata().is_ok()))
+        .then_some(candidate)
+    })
 }
 
 /// The our-side and their-side paths of every conflict in `index`, sorted and deduplicated.
