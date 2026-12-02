@@ -12,6 +12,19 @@
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then
 -- `notify pgrst, 'reload schema';`.
 
+-- 0. Refuse unless 0165 and 0167 are applied: the drop and the re-created account
+-- deletion below assume both archives exist.
+do $$
+begin
+  if to_regclass('legacy_archive.papers') is null then
+    raise exception '0166 refused: 0165 is not applied (legacy_archive.papers is missing).';
+  end if;
+  if to_regclass('legacy_archive.projects') is null then
+    raise exception '0166 refused: 0167 is not applied (legacy_archive.projects is missing).';
+  end if;
+end
+$$;
+
 do $$
 declare
   r record;
@@ -105,7 +118,8 @@ begin
 
   -- The CRDT history of the user's own experiments and check-ins, collaborators' edits
   -- included: those resources go with the user (user_id FK to auth.users ON DELETE
-  -- CASCADE), but crdt_updates has no FK to the resource and author_id is SET NULL
+  -- CASCADE, once the relay deletes the OCI auth.users mirror through 0169's
+  -- delete_auth_user_mirror), but crdt_updates has no FK to the resource and author_id is SET NULL
   -- (0143), so nothing else removes it.
   delete from crdt_updates u
    where (u.resource_type = 'experiment' and u.resource_id in (

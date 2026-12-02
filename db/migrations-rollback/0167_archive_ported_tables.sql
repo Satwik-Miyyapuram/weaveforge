@@ -23,11 +23,23 @@
 
 -- 1. Milestone comments back to public. 0167 copied them to the archive, then deleted
 --    them from public. 0165 left milestone comments live, so none are archived before.
-insert into comments
-  overriding system value
-  select a.* from legacy_archive.comments_personal a
-  where a.resource_type = 'milestone'
-    and not exists (select 1 from comments c where c.id = a.id);
+--    Columns are matched by name, so a column added to the live table later cannot shift data.
+do $$
+declare
+  cols text;
+begin
+  select string_agg(quote_ident(a.column_name), ', ' order by a.ordinal_position) into cols
+    from information_schema.columns a
+   where a.table_schema = 'legacy_archive' and a.table_name = 'comments_personal';
+  execute format(
+    'insert into public.comments (%1$s) overriding system value
+       select %1$s from legacy_archive.comments_personal a
+        where a.resource_type = ''milestone''
+          and not exists (select 1 from public.comments c where c.id = a.id)',
+    cols
+  );
+end
+$$;
 delete from legacy_archive.comments_personal where resource_type = 'milestone';
 
 -- 2. Move the ported tables back to public, then restore their grants (see header).
@@ -160,7 +172,7 @@ as $$
 declare
   t text;
   stmt text;
-  col text;
+  cond text;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -199,16 +211,15 @@ begin
       else null
     end;
     if stmt is null then
-      select c.column_name into col
+      -- Every owner column: a row goes if it names the user in any of them.
+      select string_agg(format('%I = $1', c.column_name), ' or ') into cond
         from information_schema.columns c
        where c.table_schema = 'legacy_archive' and c.table_name = t
-         and c.column_name in ('user_id', 'owner_id', 'author_id')
-       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-       limit 1;
-      if col is null then
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
+      if cond is null then
         raise exception 'legacy_archive.% has no owner column and no parent join in delete_user_account_data', t;
       end if;
-      stmt := format('delete from legacy_archive.%I where %I = $1', t, col);
+      stmt := format('delete from legacy_archive.%I where %s', t, cond);
     end if;
     execute stmt using p_user_id;
   end loop;

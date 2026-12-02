@@ -18,7 +18,8 @@
 -- crdt_updates), because projects moves. Each must exist, or the migration refuses.
 -- project_keys moves with projects, so its FK moves too and 0166 drops it.
 --
--- Rollback for this file is not written yet. It must re-add the dropped FKs NOT VALID.
+-- Rollback: db/migrations-rollback/0167_archive_ported_tables.sql (re-adds the dropped FKs
+-- NOT VALID).
 --
 -- Run as one transaction (psql -1 -v ON_ERROR_STOP=1), then
 -- `notify pgrst, 'reload schema';`.
@@ -26,12 +27,32 @@
 -- 0. Guard, as in 0165: refuse unless every owner of moved rows is exported.
 do $$
 declare
+  tables text[] := array[
+    'user_settings', 'overleaf_connections', 'overleaf_linked_reports',
+    'overleaf_workshop_sessions', 'milestones', 'projects', 'project_keys'
+  ];
   t text;
-  col text;
+  cols text[];
   ts text;
+  src text;
+  nullsql text;
   n bigint;
   total bigint := 0;
+  oids oid[];
+  deps text;
 begin
+  -- psql -1 sends BEGIN first, so a statement inside it starts after its transaction.
+  if transaction_timestamp() = statement_timestamp() then
+    raise exception '0167 refused: run it inside one transaction (psql -1), so the guard''s locks hold until the move.';
+  end if;
+
+  -- 0167 builds on the 0165 archive (comments_personal, the archived papers and projects
+  -- children) and replaces its account-deletion body.
+  if to_regclass('legacy_archive.papers') is null
+     or to_regclass('legacy_archive.comments_personal') is null then
+    raise exception '0167 refused: 0165 is not applied (legacy_archive.papers or comments_personal is missing). Apply 0165 first.';
+  end if;
+
   if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'profiles'
@@ -40,43 +61,113 @@ begin
     raise exception '0167 refused: profiles.exported_097_at is missing. Apply 0164 first.';
   end if;
 
-  foreach t in array array[
-    'user_settings', 'overleaf_connections', 'overleaf_linked_reports',
-    'overleaf_workshop_sessions', 'milestones', 'projects', 'project_keys'
-  ]
+  -- Hold every source table until commit: no write can slip in after the checks below.
+  foreach t in array tables
+  loop
+    if to_regclass('public.' || t) is not null then
+      execute format('lock table public.%I in access exclusive mode', t);
+    end if;
+  end loop;
+  lock table public.comments in exclusive mode;
+
+  -- A live view or a policy on a live table that reads a moved table would keep
+  -- reading it by OID after the move, as its owner, past the revoke on legacy_archive.
+  -- Objects already in legacy_archive (0165's policies on archived tables) are not live.
+  select coalesce(array_agg(to_regclass('public.' || x)::oid), array[]::oid[]) into oids
+    from unnest(tables) x
+   where to_regclass('public.' || x) is not null;
+  select string_agg(distinct s.obj, ', ') into deps
+    from (
+      select 'view ' || v.oid::regclass::text as obj
+        from pg_depend d
+        join pg_rewrite r on r.oid = d.objid
+        join pg_class v on v.oid = r.ev_class
+       where d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass
+         and d.refobjid = any(oids) and v.oid <> all(oids)
+         and v.relnamespace <> 'legacy_archive'::regnamespace
+      union all
+      select 'policy ' || pol.polname || ' on ' || pol.polrelid::regclass::text
+        from pg_depend d
+        join pg_policy pol on pol.oid = d.objid
+        join pg_class pc on pc.oid = pol.polrelid
+       where d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_class'::regclass
+         and d.refobjid = any(oids) and pol.polrelid <> all(oids)
+         and pc.relnamespace <> 'legacy_archive'::regnamespace
+    ) s;
+  if deps is not null then
+    raise exception '0167 refused: live objects still read moved tables: %', deps;
+  end if;
+
+  foreach t in array tables
   loop
     if to_regclass('public.' || t) is null then
       continue;
     end if;
-
-    select c.column_name into col
-      from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = t
-       and c.column_name in ('user_id', 'owner_id', 'author_id')
-     order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-     limit 1;
-    if col is null then
-      continue;
+    if to_regclass('legacy_archive.' || t) is not null then
+      raise exception '0167 refused: % is in both public and legacy_archive', t;
     end if;
 
-    select 'greatest(' || string_agg(quote_ident(c.column_name), ', ') || ')' into ts
-      from information_schema.columns c
-     where c.table_schema = 'public' and c.table_name = t
-       and c.column_name in ('created_at', 'updated_at');
-    if ts is null then
-      ts := 'null::timestamptz';
+    -- (uid, changed) rows for this table. project_keys has no owner column and takes the
+    -- owner from its project; the left join keeps an orphan key as a row with no owner.
+    src := case t
+      when 'project_keys' then
+        'select p.user_id as uid, greatest(p.created_at, x.created_at) as changed
+           from public.project_keys x left join public.projects p on p.id = x.project_id'
+      else null
+    end;
+    nullsql := format('select count(*) from (%s) o where o.uid is null', src);
+
+    if src is null then
+      -- Every owner column counts: a row is checked once per owner it names.
+      select array_agg(c.column_name::text order by c.column_name) into cols
+        from information_schema.columns c
+       where c.table_schema = 'public' and c.table_name = t
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
+      if cols is null then
+        raise exception '0167 refused: public.% has no owner column and no parent join in the guard', t;
+      end if;
+
+      select 'greatest(' || string_agg(quote_ident(c.column_name), ', ') || ')' into ts
+        from information_schema.columns c
+       where c.table_schema = 'public' and c.table_name = t
+         and c.column_name in ('created_at', 'updated_at');
+      if ts is null then
+        ts := 'null::timestamptz';
+      end if;
+
+      select string_agg(format('select %I as uid, %s as changed from public.%I x', c, ts, t), ' union all ')
+        into src
+        from unnest(cols) c;
+      nullsql := format(
+        'select count(*) from public.%I where coalesce(%s) is null',
+        t, (select string_agg(quote_ident(c), ', ') from unnest(cols) c)
+      );
     end if;
 
+    -- A row no owner can export would be archived unexported: refuse.
+    execute nullsql into n;
+    if n > 0 then
+      raise exception '0167 refused: public.% has % row(s) with no owner, so no one can export them', t, n;
+    end if;
+
+    -- A row with no timestamp cannot be shown to predate the export, so it counts as changed.
     execute format(
-      'select count(distinct x.uid) from (
-         select %1$I as uid, %2$s as changed from public.%3$I where %1$I is not null
-       ) x
-       left join public.profiles p on p.user_id = x.uid
-       where p.exported_097_at is null or x.changed > p.exported_097_at',
-      col, ts, t
+      'select count(distinct o.uid) from (%s) o
+         left join public.profiles p on p.user_id = o.uid
+        where o.uid is not null
+          and (p.exported_097_at is null or o.changed is null or o.changed > p.exported_097_at)',
+      src
     ) into n;
     total := total + n;
   end loop;
+
+  -- Milestone comments with no author: no one can export them.
+  select count(*) into n
+    from public.comments c
+   where c.resource_type = 'milestone' and c.author_id is null;
+  if n > 0 then
+    raise exception '0167 refused: % milestone comment(s) have no author, so no one can export them', n;
+  end if;
 
   -- Milestone comments: authors not exported, or a comment written after the export.
   select count(distinct c.author_id) into n
@@ -84,7 +175,8 @@ begin
     left join public.profiles p on p.user_id = c.author_id
    where c.resource_type = 'milestone'
      and c.author_id is not null
-     and (p.exported_097_at is null or c.created_at > p.exported_097_at);
+     and (p.exported_097_at is null
+          or greatest(c.created_at, coalesce(c.resolved_at, c.created_at)) > p.exported_097_at);
   total := total + n;
 
   if total > 0 then
@@ -245,7 +337,7 @@ as $$
 declare
   t text;
   stmt text;
-  col text;
+  cond text;
 begin
   if p_user_id is null then
     raise exception 'user id required';
@@ -303,16 +395,15 @@ begin
       else null
     end;
     if stmt is null then
-      select c.column_name into col
+      -- Every owner column: a row goes if it names the user in any of them.
+      select string_agg(format('%I = $1', c.column_name), ' or ') into cond
         from information_schema.columns c
        where c.table_schema = 'legacy_archive' and c.table_name = t
-         and c.column_name in ('user_id', 'owner_id', 'author_id')
-       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-       limit 1;
-      if col is null then
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
+      if cond is null then
         raise exception 'legacy_archive.% has no owner column and no parent join in delete_user_account_data', t;
       end if;
-      stmt := format('delete from legacy_archive.%I where %I = $1', t, col);
+      stmt := format('delete from legacy_archive.%I where %s', t, cond);
     end if;
     execute stmt using p_user_id;
   end loop;

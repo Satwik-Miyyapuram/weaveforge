@@ -111,17 +111,16 @@ begin
         'select exists (select 1 from %I.%I x join %I.%I p on p.id = x.%I where p.user_id = $1)',
         sch, t, psch, pt, pc);
     else
-      select c.column_name into col
+      -- Every owner column: a row is pending if it names the user in any of them.
+      select string_agg(format('%I = $1', c.column_name), ' or ') into col
         from information_schema.columns c
        where c.table_schema = sch and c.table_name = t
-         and c.column_name in ('user_id', 'owner_id', 'author_id')
-       order by array_position(array['user_id', 'owner_id', 'author_id'], c.column_name)
-       limit 1;
+         and c.column_name in ('user_id', 'owner_id', 'author_id');
       -- 0165 refuses to move a table with no owner column and no parent join, so a miss means drift: NULL.
       if col is null then
         return null;
       end if;
-      stmt := format('select exists (select 1 from %I.%I where %I = $1)', sch, t, col);
+      stmt := format('select exists (select 1 from %I.%I where %s)', sch, t, col);
     end if;
 
     execute stmt into hit using uid;
