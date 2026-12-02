@@ -41,6 +41,24 @@ WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your
 ### Server
 - **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
 
+## [0.9.9] - 2026-12-02
+
+Desktop (`v0.9.9`). Python SDK stays on 0.7.1; Android stays on 0.9.7; iOS stays on 0.8.0.
+
+### Desktop
+- **Fixed:** Ink follows the pen without wobble. Each pen sample is drawn once, slow strokes are smoothed along the path, and pen pressure is averaged over 2 mm so a stroke's width stays even.
+- **Fixed:** No more flashing tails while writing: the OS ink presenter and the browser's predicted samples are off by default, and switches saved on by older builds are ignored.
+- **Fixed:** CRT scanlines show over the whole app again, around ink canvases too.
+- **Changed:** Item files carry no ids. A file's path is its identity; `weaveforge-id` is removed from item files when the workspace opens, and exported markdown folders have no ids.
+- **Changed:** Same-name files are named `Title 2`, `Title 3` everywhere, and every conflict copy is named `<name> (conflict YYYY-MM-DD)`.
+- **Fixed:** Merging duplicate papers works on two files that share an id.
+- **Fixed:** Legacy `.ink.md` ink notes are listed again and keep their strokes; deleting a note also moves its hidden `.ink.md` twin to the trash.
+- **Added:** "What's new" in the update notice.
+- **Added:** Reader, editor, papers and explorer improvements: add all related papers at once, row menus, type-ahead, page-break markers with page numbers in ink and PDFs, and Ctrl+Shift+. toggles a quote.
+- **Changed:** Faster and lighter: tabs stay alive, the graph reuses its last layout, search is debounced, the file index updates in place, zoomed PDF pages are capped so they never go blank, and the WebView trims its memory when you stop typing or writing.
+- **Fixed:** In local mode the header offers Sign in, not Sign out. Deleting an annotation is confirmed in-app.
+- **Removed:** SQLite and the PGlite helpers are gone from the app.
+
 ## [0.9.8] - 2026-12-01
 
 Desktop (`v0.9.8`). Python SDK stays on 0.7.1; Android stays on 0.9.7; iOS stays on 0.8.0.

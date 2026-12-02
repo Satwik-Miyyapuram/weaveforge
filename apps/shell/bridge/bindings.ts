@@ -662,6 +662,8 @@ export type AppUpdateStatus_Deserialize = {
 	percent?: number | null,
 	/**  A message the page can show as it is. */
 	error?: string | null,
+	/**  The offered release's notes ("What's new"), when the manifest has any. */
+	notes?: string | null,
 };
 
 /**  What the page needs to draw the notice and the Settings row. */
@@ -676,6 +678,8 @@ export type AppUpdateStatus_Serialize = {
 	percent: number | null,
 	/**  A message the page can show as it is. */
 	error: string | null,
+	/**  The offered release's notes ("What's new"), when the manifest has any. */
+	notes: string | null,
 };
 
 /**  A stored base, as the page sees it. */
