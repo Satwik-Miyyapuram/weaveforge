@@ -205,6 +205,15 @@ export const commands = {
 	 */
 	vaultRename: (from: string, to: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("vault_rename", { from, to })),
 	/**
+	 *  Moves one file in the chosen folder in one step, never replacing a file at `to`.
+	 *  Answers `false`, and moves nothing, when `to` is taken.
+	 * 
+	 *  # Errors
+	 *  No folder chosen, a refused path, a secret moved into a config file, a missing
+	 *  or folder source, or the rename failing.
+	 */
+	vaultRenameNew: (from: string, to: string) => typedError<boolean, ShellError_Serialize>(__TAURI_INVOKE("vault_rename_new", { from, to })),
+	/**
 	 *  Runs a sync action (settings, status, connect, pull or push) on the chosen folder.
 	 * 
 	 *  # Errors

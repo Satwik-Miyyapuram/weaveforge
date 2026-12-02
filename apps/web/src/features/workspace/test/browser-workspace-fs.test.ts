@@ -384,6 +384,46 @@ test("a rename whose copy does not read back puts back the file that was at the 
   assert.equal(await fs.readText("old.md"), "the whole body");
 });
 
+test("renameNew moves a file onto a free name", async () => {
+  const { fs } = workspace();
+  await fs.writeFile("old.md", "body");
+  assert.equal(await fs.renameNew("old.md", "new.md"), true);
+  assert.equal(await fs.readText("new.md"), "body");
+  assert.equal(await fs.stat("old.md"), null);
+});
+
+test("renameNew never replaces a file at the new name, and keeps the source", async () => {
+  const { fs } = workspace();
+  await fs.writeFile("old.md", "mine");
+  await fs.writeFile("new.md", "theirs");
+  assert.equal(await fs.renameNew("old.md", "new.md"), false);
+  assert.equal(await fs.readText("new.md"), "theirs");
+  assert.equal(await fs.readText("old.md"), "mine");
+});
+
+test("renameNew checks the new name under its lock, so a save that lands first is kept", async () => {
+  const { fs } = workspace();
+  await fs.writeFile("old.md", "mine");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let landed = false;
+  const request = (async (name: string, run: () => Promise<unknown>) => {
+    if (!landed) {
+      landed = true;
+      await fs.writeFile("new.md", "theirs");
+    }
+    return run();
+  }) as never;
+  Object.defineProperty(globalThis, "navigator", { value: { locks: { request } }, configurable: true, writable: true });
+  try {
+    assert.equal(await fs.renameNew("old.md", "new.md"), false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  }
+  assert.equal(await fs.readText("new.md"), "theirs");
+  assert.equal(await fs.readText("old.md"), "mine");
+});
+
 test("a rename still replaces the file at the new name (a temp file saved over its target)", async () => {
   const { fs } = workspace();
   await fs.writeFile("a.md", "old");

@@ -276,6 +276,52 @@ class FailingOnce extends MemoryWorkspaceFs {
   }
 }
 
+/** A file lands at `target` just before the move onto it, as an outside sync might write it. */
+class ArrivesBeforeMove extends MemoryWorkspaceFs {
+  constructor(private target: string) {
+    super();
+  }
+
+  override async rename(from: string, to: string): Promise<void> {
+    await this.land(to);
+    return super.rename(from, to);
+  }
+
+  override async renameNew(from: string, to: string): Promise<boolean> {
+    await this.land(to);
+    return super.renameNew(from, to);
+  }
+
+  private async land(to: string) {
+    if (to !== this.target) return;
+    this.target = "";
+    await this.writeFile(to, "theirs");
+  }
+}
+
+test("a file that lands at a `--id6` move's target mid-move is not replaced", async () => {
+  const fs = new ArrivesBeforeMove("thesis/notes/b.md");
+  await fs.writeFile("thesis--abc123/notes/a.md", "a");
+  await fs.writeFile("thesis--abc123/notes/b.md", "mine");
+  const { repo, moves } = setup(fs);
+  await repo.list();
+  assert.equal(await fs.readText("thesis/notes/b.md"), "theirs");
+  assert.equal(await fs.readText("thesis--abc123/notes/b.md"), "mine");
+  assert.deepEqual(moves, []);
+});
+
+test("a file that lands at a root project file's target mid-move is not replaced", async () => {
+  const fs = new ArrivesBeforeMove("Thesis/.overleaf.json");
+  await fs.writeFile(".weaveforge/workspace.json", JSON.stringify({ name: "Thesis" }));
+  await fs.writeFile("notes/a.md", "a");
+  await fs.writeFile(".overleaf.json", "mine");
+  const { repo, moves } = setup(fs);
+  await repo.list();
+  assert.equal(await fs.readText("Thesis/.overleaf.json"), "theirs");
+  assert.equal(await fs.readText(".overleaf.json"), "mine");
+  assert.deepEqual(moves, []);
+});
+
 test("a `--id6` move cut short is finished on the next launch and only then re-keyed", async () => {
   const fs = new FailingOnce("thesis--abc123/notes/b.md");
   await fs.writeFile("thesis--abc123/notes/a.md", "a");

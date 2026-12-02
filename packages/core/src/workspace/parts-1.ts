@@ -358,6 +358,19 @@ export interface IWorkspaceFs {
   walk(dir: string): AsyncIterable<WorkspaceStat>;
   stat(path: string): Promise<WorkspaceStat | null>;
   rename(from: string, to: string): Promise<void>;
+  /**
+   * Move a file only while nothing is at `to`. False = something is, and
+   * nothing moved. Optional: without it, `renameIfAbsent` checks first.
+   */
+  renameNew?(from: string, to: string): Promise<boolean>;
+}
+
+/** Moves `from` to `to` unless something is already at `to`; false = nothing moved. */
+export async function renameIfAbsent(fs: IWorkspaceFs, from: string, to: string): Promise<boolean> {
+  if (fs.renameNew) return fs.renameNew(from, to);
+  if (await fs.stat(to)) return false;
+  await fs.rename(from, to);
+  return true;
 }
 
 /**

@@ -15,6 +15,7 @@
 import {
   NotFoundError,
   ProjectValidationError,
+  renameIfAbsent,
   type IProjectManager,
   type IProjectRepository,
   type IWorkspaceFs,
@@ -185,12 +186,8 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
     for (const dir of dirs) complete = (await moveFolder(this.fs, dir, `${target}/${dir}`)) && complete;
     for (const file of ROOT_PROJECT_FILES) {
       if (!(await this.fs.stat(file))) continue;
-      if (await this.fs.stat(`${target}/${file}`)) {
-        complete = false;
-        continue;
-      }
       await this.fs.mkdirp(`${target}/${file}`.split("/").slice(0, -1).join("/"));
-      await this.fs.rename(file, `${target}/${file}`);
+      if (!(await renameIfAbsent(this.fs, file, `${target}/${file}`))) complete = false;
     }
     await this.writeExtras(target, {
       color: typeof workspace.color === "string" ? workspace.color : undefined,
@@ -288,11 +285,7 @@ async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<b
   for (const dir of dirs) await fs.mkdirp(moved(dir));
   let complete = true;
   for (const path of files) {
-    if (await fs.stat(moved(path))) {
-      complete = false;
-      continue;
-    }
-    await fs.rename(path, moved(path));
+    if (!(await renameIfAbsent(fs, path, moved(path)))) complete = false;
   }
   for (const dir of [...dirs, from].sort((a, b) => b.length - a.length)) {
     if ((await fs.list(dir)).length > 0) continue;

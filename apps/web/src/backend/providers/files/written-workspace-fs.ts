@@ -1,4 +1,4 @@
-import type { IWorkspaceFs } from "@weaveforge/core";
+import { renameIfAbsent, type IWorkspaceFs } from "@weaveforge/core";
 
 /**
  * `fs` that calls `onWrite` after each change it makes (a write, a conditional write that
@@ -22,6 +22,11 @@ export function writtenWorkspaceFs(fs: IWorkspaceFs, onWrite: () => void): IWork
     walk: (dir) => fs.walk(dir),
     stat: (path) => fs.stat(path),
     rename: after((from: string, to: string) => fs.rename(from, to)),
+    renameNew: async (from, to) => {
+      const moved = await renameIfAbsent(fs, from, to);
+      if (moved) onWrite();
+      return moved;
+    },
   };
   if (fs.writeTextIf) {
     written.writeTextIf = async (path, text, expected) => {

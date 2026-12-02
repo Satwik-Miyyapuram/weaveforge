@@ -216,6 +216,8 @@ export interface DesktopBridge {
   drainSdkInbox?(rows: unknown[]): Promise<{ acked: number[]; skipped: string[] }>;
   /** Move one file in one step, replacing a file already at `to` (the workspace port's rename). */
   renameVaultFile?(from: string, to: string): Promise<void>;
+  /** Move one file in one step, never replacing one at `to`; answers whether it moved. */
+  renameVaultFileNew?(from: string, to: string): Promise<boolean>;
   /**
    * Commit what the mirror wrote, if folder history is switched on.
    *

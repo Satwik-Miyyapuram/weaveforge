@@ -140,6 +140,12 @@ export class MemoryWorkspaceFs implements IWorkspaceFs {
     await this.writeFile(target, bytes);
   }
 
+  async renameNew(from: string, to: string): Promise<boolean> {
+    if (await this.stat(to)) return false;
+    await this.rename(from, to);
+    return true;
+  }
+
   /** Test helper: the whole tree as a path→text map. */
   toRecord(): Record<string, string> {
     const decoder = new TextDecoder();

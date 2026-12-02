@@ -1,4 +1,4 @@
-import type { IWorkspaceFs, WorkspaceStat } from "@weaveforge/core";
+import { renameIfAbsent, type IWorkspaceFs, type WorkspaceStat } from "@weaveforge/core";
 
 /** `fs` seen from one folder: paths go in and come out relative to it. "" is `fs` itself. */
 export function scopedWorkspaceFs(fs: IWorkspaceFs, folder: string): IWorkspaceFs {
@@ -24,6 +24,7 @@ export function scopedWorkspaceFs(fs: IWorkspaceFs, folder: string): IWorkspaceF
       return stat && outOf(stat);
     },
     rename: (from, to) => fs.rename(into(from), into(to)),
+    renameNew: (from, to) => renameIfAbsent(fs, into(from), into(to)),
   };
   if (fs.writeTextIf) scoped.writeTextIf = (path, text, expected) => fs.writeTextIf!(into(path), text, expected);
   return scoped;

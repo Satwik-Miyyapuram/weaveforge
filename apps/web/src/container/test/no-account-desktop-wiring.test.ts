@@ -56,3 +56,6 @@ test("no-account container wires File* repositories for each personal kind", () 
 test("no-account files refuse while no folder is open", async () => {
   await assert.rejects(() => new NoAccountWorkspaceFs().readText("paper.json"), /Open a folder/);
 });
+test("a no-account no-replace move refuses while no folder is open", async () => {
+  await assert.rejects(() => new NoAccountWorkspaceFs().renameNew("a.md", "b.md"), /Open a folder/);
+});

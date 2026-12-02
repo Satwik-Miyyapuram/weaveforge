@@ -1,4 +1,4 @@
-import type { IWorkspaceFs, WorkspaceStat } from "@weaveforge/core";
+import { renameIfAbsent, type IWorkspaceFs, type WorkspaceStat } from "@weaveforge/core";
 import { activeWorkspaceFs, folderRestored } from "@/features/workspace/application/workspace-folder";
 
 const NO_FOLDER = "Open a folder to keep working without an account.";
@@ -60,5 +60,9 @@ export class NoAccountWorkspaceFs implements IWorkspaceFs {
   }
   async rename(from: string, to: string): Promise<void> {
     return (await restoredFolder()).rename(from, to);
+  }
+
+  async renameNew(from: string, to: string): Promise<boolean> {
+    return renameIfAbsent(await restoredFolder(), from, to);
   }
 }

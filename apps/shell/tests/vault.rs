@@ -514,3 +514,22 @@ fn write_text_if_compares_canonical_text() {
     );
     assert_eq!(session.read_text("c.md"), Ok(Some("two\n".to_owned())));
 }
+
+// Project folder moves: a no-replace rename never overwrites a file at the target.
+#[test]
+fn rename_new_moves_onto_a_free_name_and_never_replaces() {
+    let dir = TempDir::new();
+    let session = session_at(dir.path());
+    put(&dir.path().join("a.md"), b"mine");
+    put(&dir.path().join("taken.md"), b"theirs");
+
+    assert!(!session.rename_new("a.md", "taken.md").unwrap());
+    assert_eq!(fs::read(dir.path().join("taken.md")).unwrap(), b"theirs");
+    assert_eq!(fs::read(dir.path().join("a.md")).unwrap(), b"mine");
+
+    assert!(session.rename_new("a.md", "Thesis/a.md").unwrap());
+    assert_eq!(fs::read(dir.path().join("Thesis/a.md")).unwrap(), b"mine");
+    assert!(!dir.path().join("a.md").exists());
+
+    assert!(session.rename_new("missing.md", "b.md").is_err());
+}

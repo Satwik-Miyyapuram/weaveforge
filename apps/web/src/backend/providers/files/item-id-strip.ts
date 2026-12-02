@@ -1,4 +1,4 @@
-import type { IWorkspaceFs } from "@weaveforge/core";
+import { renameIfAbsent, type IWorkspaceFs } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import { addToIdMapFile, readIdMapFile, readLegacyIdMap } from "@/features/papers/infrastructure/paper-id-map";
@@ -272,6 +272,7 @@ export function gateUntilItemIdsStripped(fs: IWorkspaceFs, root: RootLike, optio
     list: async (path) => (await ready(), fs.list(path)),
     stat: async (path) => (await ready(), fs.stat(path)),
     rename: async (from, to) => (await ready(), fs.rename(from, to)),
+    renameNew: async (from, to) => (await ready(), renameIfAbsent(fs, from, to)),
     walk: async function* (path) {
       await ready();
       yield* fs.walk(path);

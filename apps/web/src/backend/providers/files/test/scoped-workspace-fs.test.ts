@@ -21,6 +21,17 @@ test("a scoped fs reads and writes inside its folder, with paths relative to it"
   assert.equal(Boolean(fs.writeTextIf), Boolean(base.writeTextIf));
 });
 
+test("a scoped no-replace move stays inside its folder and keeps a file at the new name", async () => {
+  const base = new MemoryWorkspaceFs();
+  await base.writeFile("thesis/a.md", "A");
+  await base.writeFile("thesis/b.md", "B");
+  const fs = scopedWorkspaceFs(base, "thesis");
+  assert.equal(await fs.renameNew!("a.md", "b.md"), false);
+  assert.equal(await base.readText("thesis/b.md"), "B");
+  assert.equal(await fs.renameNew!("a.md", "c.md"), true);
+  assert.equal(await base.readText("thesis/c.md"), "A");
+});
+
 test("no folder is the workspace itself", () => {
   const base = new MemoryWorkspaceFs();
   assert.equal(scopedWorkspaceFs(base, ""), base);
