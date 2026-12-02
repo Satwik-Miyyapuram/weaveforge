@@ -191,6 +191,56 @@ test.describe.serial("0.9.8 simulated pen", () => {
     expect(d.at(Math.round(50 * scale), Math.round(35 * scale), Math.round(4 * scale)), "no dot under the tap").toBeGreaterThan(0);
   });
 
+  test("small fast cursive keeps every loop and follows the pen", async ({ app }) => {
+    // Right of the tap dot in the same band. Five 6 px loops like `lllll` (curve-smoothness.test.ts's `cursive`),
+    // twenty samples a loop, 4 ms apart with no await per sample: 80 ms a loop, about 150 mm/s, fast handwriting.
+    const b = await band(sheet, 0.41);
+    const [x0, y0, r] = [b.x + 150, b.y + 35, 6];
+    const path = (t: number): [number, number] => [x0 + 0.4 * r * t + r * Math.sin(t), y0 + 1.6 * r * Math.cos(t)];
+    const end = 10 * Math.PI;
+    const points = Array.from({ length: 101 }, (_, i) => path((i / 100) * end));
+    const before = await shot(app, b);
+    const t0 = Date.now() / 1000;
+    const send = (type: "mousePressed" | "mouseMoved" | "mouseReleased", [x, y]: [number, number], i: number) =>
+      cdp.send("Input.dispatchMouseEvent", {
+        type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "pen", force: type === "mouseReleased" ? 0 : 0.5,
+        tiltX: 0, tiltY: 0, timestamp: t0 + i * 0.004,
+      } as never);
+    await Promise.all([
+      send("mousePressed", points[0]!, 0),
+      ...points.slice(1).map((p, i) => send("mouseMoved", p, i + 1)),
+      send("mouseReleased", points[points.length - 1]!, points.length),
+    ]);
+    await app.waitForTimeout(400);
+    const d = await inkDiff(app, before, await shot(app, b));
+    const s = (v: number) => Math.round(v * scale);
+    // The settled end is the filtered end, not the lift point (pointerUp), so it may stop up to 5 px short as
+    // the straight-line lift test allows. The path starts at x0; the loops between its ends only turn back.
+    const lift = path(end);
+    const [left, right] = [x0 - b.x + 1, lift[0] - b.x - 5];
+    const run = d.columns.slice(s(left), s(right));
+    expect(run.filter(Boolean).length / run.length, "gaps in the cursive").toBeGreaterThan(0.97);
+    // Every point of the true path, 40 a loop, has ink within 2 px, up to 5 px before the lift.
+    const off = Array.from({ length: 201 }, (_, i) => path((i / 200) * end))
+      .filter(([x, y]) => Math.hypot(x - lift[0], y - lift[1]) > 5)
+      .filter(([x, y]) => d.at(s(x - b.x), s(y - b.y), s(2)) === 0)
+      .map(([x, y]) => [Math.round(x - b.x), Math.round(y - b.y)]);
+    expect(off, "path points with no ink near them").toEqual([]);
+    // Each loop is open: some row through it, from halfway between the crossing (t = pi +- 1.15) and the top
+    // (t = pi) down to near the crossing, reads ink, then paper, then ink. The loop is under 5 px wide there,
+    // so the paper may be one pixel, and smoothing takes a pixel or so off the tip.
+    const shut = [0, 1, 2, 3, 4]
+      .map((k) => path(Math.PI + 2 * Math.PI * k)[0])
+      .filter((x) => {
+        const rows = Array.from({ length: s(2.3) + 1 }, (_, j) => s(y0 - 6.8 - b.y) + j);
+        const row = (py: number) => Array.from({ length: 2 * s(5) + 1 }, (_, i) => (d.at(s(x - b.x) - s(5) + i, py, 0) > 0 ? 1 : 0)).join("");
+        return !rows.some((py) => /^0*1+0+1+0*$/.test(row(py)));
+      })
+      .map((x) => Math.round(x - b.x));
+    expect(shut, "loops filled in or collapsed").toEqual([]);
+  });
+
   test("pressing harder draws a wider line", async ({ app }) => {
     const b = await band(sheet, 0.53, 90);
     const before = await shot(app, b);
