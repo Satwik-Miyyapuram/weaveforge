@@ -13,7 +13,7 @@ import { toastLinkRewriteFailed } from "../../application/rename-link-toast";
 import type { RenamedVaultPage } from "../../application/rename-updates-links";
 import type { EditorHandle } from "@/components/editor-handle";
 import { CommentsIcon, DeleteIcon, OpenIcon } from "@/components/view-icons";
-import { RecordEmpty, RecordFacts, RecordSection, recordDate, wordCount } from "@/components/record";
+import { RecordAsideToggle, RecordEmpty, RecordFacts, RecordSection, recordDate, useRecordAside, wordCount } from "@/components/record";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { DocumentBody } from "@/components/document-body";
@@ -87,6 +87,7 @@ export function PageEditor({
   focusTitle?: boolean;
 }) {
   const [title, setTitle] = useState(page.title);
+  const aside = useRecordAside();
   // Text or Ink, as in the Editor's toolbar.
   const [mode, setMode] = useState<NoteMode>(() => openMode(page.body));
   const modeRef = useRef<NoteMode>(mode);
@@ -372,7 +373,7 @@ export function PageEditor({
         <p className="record-mono record-meta">{meta}</p>
       </header>
 
-      <div className="record-grid">
+      <div className={`record-grid${aside.open ? "" : " record-grid--aside-shut"}`}>
         <div className="record-main">
           <RecordSection
             label={canvas ? "Canvas" : ink ? "Pages" : "Text"}
@@ -441,6 +442,9 @@ export function PageEditor({
         </div>
 
         <aside className="record-aside">
+          <RecordAsideToggle open={aside.open} onToggle={aside.toggle} />
+          {aside.open && (
+          <>
           <NoteComments
             resourceType="vault_page"
             resourceId={page.id}
@@ -482,6 +486,8 @@ export function PageEditor({
           {/* Backlinks are what points here; Related is what the graph, the
               wording and the meaning suggest is adjacent, linked or not. */}
           <RelatedPanel seedKind="note" seedId={page.id} variant="record" />
+          </>
+          )}
         </aside>
       </div>
 

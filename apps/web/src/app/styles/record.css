@@ -142,6 +142,7 @@
 .record-doc--ink .ink-wrap {
   height: min(78vh, 1100px);
   border: 1px solid var(--border);
+  border-top: 0;
 }
 /* Ink in focus (components/ink-focus.tsx): the sheet full-bleed over the page,
    the pen palette floating on it (editor-workspace.css), one corner exit. */
@@ -159,7 +160,11 @@
   min-height: calc(8 * 1.75em);
   max-height: min(78vh, 1100px);
   border: 1px solid var(--border);
+  border-top: 0;
 }
+/* The document bar shares the frame of the surface under it, so the toolbar
+   and the sheet read as one box with one line between them. */
+.record-doc:is(.record-doc--edit, .record-doc--ink) > .document-toolbar { border: 1px solid var(--border); }
 /* A canvas on a record page: a fixed reading-height board, as it has no text height to grow with. */
 .record-doc--canvas {
   height: min(78vh, 1100px);

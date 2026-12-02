@@ -45,3 +45,16 @@ test("Undo keeps the paper and never deletes it", async () => {
   assert.deepEqual(deleted, []);
   assert.equal(toasts.hiddenKeys().has("paper:p1"), false);
 });
+
+test("the paper stays hidden until the list has reloaded", async () => {
+  const { papers } = fakePapers();
+  let finishReload!: () => void;
+  const reload = new Promise<void>((r) => (finishReload = r));
+  removePaper(summary, { onDeleted: () => reload }, papers);
+  toasts.flush();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(toasts.hiddenKeys().has("paper:p1"), "still hidden while the list reloads");
+  finishReload();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(toasts.hiddenKeys().has("paper:p1"), false);
+});

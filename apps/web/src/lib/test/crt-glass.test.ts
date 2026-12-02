@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { stripsAround, type Rect } from "@/lib/theme/crt-glass";
+import { glassOwner, stripsAround, type Rect } from "@/lib/theme/crt-glass";
 
 const area = (r: Rect) => r.width * r.height;
 const overlaps = (a: Rect, b: Rect) =>
@@ -13,7 +13,7 @@ const overlaps = (a: Rect, b: Rect) =>
 
 test("the strips cover the window except the hole, and never overlap it or each other", () => {
   const hole = { left: 240, top: 80, width: 900, height: 600 };
-  const strips = stripsAround(hole, 1400, 900);
+  const strips = stripsAround([hole], 1400, 900);
   assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 1400 * 900 - area(hole));
   for (const s of strips) assert.equal(overlaps(s, hole), false);
   for (let i = 0; i < strips.length; i++)
@@ -21,24 +21,65 @@ test("the strips cover the window except the hole, and never overlap it or each 
 });
 
 test("a hole touching the window edges leaves no empty strips", () => {
-  const strips = stripsAround({ left: 0, top: 50, width: 1000, height: 750 }, 1000, 800);
+  const strips = stripsAround([{ left: 0, top: 50, width: 1000, height: 750 }], 1000, 800);
   assert.deepEqual(strips, [{ left: 0, top: 0, width: 1000, height: 50 }]);
 });
 
 test("a hole partly off screen is clipped to the window", () => {
-  const strips = stripsAround({ left: -20, top: -10, width: 520, height: 410 }, 1000, 800);
+  const strips = stripsAround([{ left: -20, top: -10, width: 520, height: 410 }], 1000, 800);
   assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 1000 * 800 - 500 * 400);
   for (const s of strips) assert.ok(s.left >= 0 && s.top >= 0 && s.width > 0 && s.height > 0);
 });
 
 test("an empty or off-screen hole gives the whole window as one strip", () => {
   const whole = [{ left: 0, top: 0, width: 1000, height: 800 }];
-  assert.deepEqual(stripsAround({ left: 0, top: 0, width: 0, height: 0 }, 1000, 800), whole);
-  assert.deepEqual(stripsAround({ left: 2000, top: 0, width: 300, height: 300 }, 1000, 800), whole);
+  assert.deepEqual(stripsAround([{ left: 0, top: 0, width: 0, height: 0 }], 1000, 800), whole);
+  assert.deepEqual(stripsAround([{ left: 2000, top: 0, width: 300, height: 300 }], 1000, 800), whole);
 });
 
 test("fractional rects are snapped outward, so the hole never shrinks onto the canvas", () => {
-  const strips = stripsAround({ left: 10.4, top: 20.6, width: 100.2, height: 50.1 }, 200, 100);
+  const strips = stripsAround([{ left: 10.4, top: 20.6, width: 100.2, height: 50.1 }], 200, 100);
   const hole = { left: 10, top: 20, width: 101, height: 51 };
   for (const s of strips) assert.equal(overlaps(s, hole), false);
+});
+
+test("no hole at all gives the whole window as one strip", () => {
+  assert.deepEqual(stripsAround([], 1000, 800), [{ left: 0, top: 0, width: 1000, height: 800 }]);
+});
+
+test("two canvases side by side (split view): the strips cover the window minus both", () => {
+  const holes = [
+    { left: 100, top: 80, width: 400, height: 600 },
+    { left: 600, top: 120, width: 300, height: 500 },
+  ];
+  const strips = stripsAround(holes, 1000, 800);
+  assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 1000 * 800 - area(holes[0]!) - area(holes[1]!));
+  for (const s of strips) for (const h of holes) assert.equal(overlaps(s, h), false);
+  for (let i = 0; i < strips.length; i++)
+    for (let j = i + 1; j < strips.length; j++) assert.equal(overlaps(strips[i]!, strips[j]!), false);
+});
+
+test("overlapping holes are cut once", () => {
+  const holes = [
+    { left: 100, top: 100, width: 200, height: 200 },
+    { left: 200, top: 200, width: 200, height: 200 },
+  ];
+  const strips = stripsAround(holes, 500, 500);
+  assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 500 * 500 - (200 * 200 * 2 - 100 * 100));
+});
+
+// A note tab kept alive in the background keeps its canvas mounted at 0x0.
+const hidden = { left: 0, top: 0, width: 0, height: 0 };
+const shown = { left: 100, top: 100, width: 500, height: 400 };
+
+test("the first visible canvas draws the glass, and every visible canvas is a hole", () => {
+  assert.deepEqual(glassOwner([hidden, shown, hidden, shown]), { owner: 1, holes: [shown, shown] });
+});
+
+test("with every canvas hidden, the first one draws the whole window", () => {
+  assert.deepEqual(glassOwner([hidden, hidden]), { owner: 0, holes: [] });
+});
+
+test("with no canvas, nobody draws", () => {
+  assert.equal(glassOwner([]), null);
 });

@@ -218,6 +218,8 @@
   padding: 12px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
+  /* Shiki writes its theme's white (or near-black) inline; the page theme wins. */
+  background-color: var(--neutral) !important;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--fs);
@@ -319,17 +321,18 @@
 .markdown-code-editor .cm-line:has(.cm-md-h5) .cm-md-mark { color: var(--cm-md-h5); font-weight: 700; }
 .markdown-code-editor .cm-line:has(.cm-md-h6) .cm-md-mark { color: var(--cm-md-h6); font-weight: 700; }
 
-/* Live Preview (visual editing): headings sized, marks hidden by the editor. */
-.markdown-code-editor .cm-md-visual .cm-mdv-h1 { font-size: 1.6em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-h2 { font-size: 1.4em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-h3 { font-size: 1.25em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-h4 { font-size: 1.1em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-h5 { font-size: 1em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-h6 { font-size: 0.95em; font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-strong { font-weight: 700; }
-.markdown-code-editor .cm-md-visual .cm-mdv-em { font-style: italic; }
-.markdown-code-editor .cm-md-visual .cm-mdv-code { font-family: var(--font-mono); background: var(--status-neutral); border-radius: var(--r-sm); }
-.markdown-code-editor .cm-md-visual .cm-mdv-link { color: var(--accent); text-decoration: underline; }
+/* Live Preview (visual editing): headings sized, marks hidden, tables and maths rendered by the editor. */
+.cm-md-visual .cm-mdv-h1 { font-size: 1.6em; font-weight: 700; }
+.cm-md-visual .cm-mdv-h2 { font-size: 1.4em; font-weight: 700; }
+.cm-md-visual .cm-mdv-h3 { font-size: 1.25em; font-weight: 700; }
+.cm-md-visual .cm-mdv-h4 { font-size: 1.1em; font-weight: 700; }
+.cm-md-visual .cm-mdv-h5 { font-size: 1em; font-weight: 700; }
+.cm-md-visual .cm-mdv-h6 { font-size: 0.95em; font-weight: 700; }
+.cm-md-visual .cm-mdv-strong { font-weight: 700; }
+.cm-md-visual .cm-mdv-em { font-style: italic; }
+.cm-md-visual .cm-mdv-code { font-family: var(--font-mono); background: var(--status-neutral); border-radius: var(--r-sm); }
+.cm-md-visual .cm-mdv-link { color: var(--accent); text-decoration: underline; }
+.cm-md-visual .cm-mdv-block { cursor: text; white-space: normal; }
 
 .vault-screen .summary,
 .vault-screen .summary-empty { margin: 0; }

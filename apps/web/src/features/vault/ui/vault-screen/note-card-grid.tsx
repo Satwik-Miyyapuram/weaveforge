@@ -2,6 +2,8 @@
 
 import type { VaultPage, VaultPageSummary } from "@weaveforge/core";
 import { CardColumns } from "@/components/card-columns";
+import { useHiddenKeys } from "@/lib/toast/index";
+import { noteKey } from "./note-key";
 import { NoteCard } from "./note-card";
 
 type Note = VaultPageSummary | VaultPage;
@@ -15,9 +17,9 @@ const DEFER_AFTER = 20;
  * label shows only under a "Pinned" section.
  */
 export function NoteCardGrid({
-  mine,
-  unpinned,
-  shared,
+  mine: allMine,
+  unpinned: allUnpinned,
+  shared: allShared,
   isPinned,
   sharedOwnerName,
   onOpen,
@@ -31,6 +33,14 @@ export function NoteCardGrid({
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
+  // Notes deleted but still undoable leave the grid itself (D-07): a card that
+  // only renders nothing keeps its slot in the deal, and the reload then moves
+  // every later card to another column.
+  const hiddenKeys = useHiddenKeys();
+  const shown = (notes: readonly Note[]) => notes.filter((p) => !hiddenKeys.has(noteKey(p.id)));
+  const mine = shown(allMine);
+  const unpinned = shown(allUnpinned);
+  const shared = shown(allShared);
   const own = (p: Note) => <NoteCard page={p} onOpen={onOpen} onChanged={onChanged} />;
   return (
     <>

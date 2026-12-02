@@ -26,6 +26,17 @@ test("the editor on a record page grows from about eight lines", () => {
   assert.doesNotMatch(rule, /(^|[^-])height:/, "a fixed height boxes one line in 665 px");
 });
 
+test("a record page's document toolbar is framed with the surface under it", () => {
+  // The writing surface and ink sheet carry a border, so a bare toolbar above
+  // them was the one part of the page with no frame.
+  const css = read("app/styles/record.css");
+  const rule = /\.record-doc:is\(\.record-doc--edit, \.record-doc--ink\) > \.document-toolbar \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(rule, /border:\s*1px solid var\(--border\)/);
+  for (const surface of [/\.record-doc--edit \.md-live \{([^}]*)\}/, /\.record-doc--ink \.ink-wrap \{([^}]*)\}/]) {
+    assert.match(surface.exec(css)?.[1] ?? "", /border-top:\s*0/, "one line between toolbar and surface, not two");
+  }
+});
+
 test("the owner sees the paper's sections under the note: Annotations, Abstract, Linked papers, Comments", () => {
   // Only a reader without edit rights is ever in Read, so a Read-only gate hid them from the owner.
   const note = read("features/papers/ui/paper-note.tsx");

@@ -64,6 +64,51 @@ export async function takeLongTasks(page: Page, where: string, overMs: number): 
 }
 
 /**
+ * Arm before deleting a card: records each burst of changes to the card grids
+ * and whether the deleted card's title was on screen after it.
+ */
+export async function armGridWatch(page: Page, title: string): Promise<void> {
+  await page.evaluate((t) => {
+    const w = window as any;
+    w.__wfGrid?.observer.disconnect();
+    const state = { bursts: [] as { at: number; shown: boolean }[], observer: null as MutationObserver | null };
+    const shown = () =>
+      [...document.querySelectorAll(".card-columns-item")].some((c) => c.textContent?.includes(t));
+    state.observer = new MutationObserver((records) => {
+      const inGrid = records.some((r) => (r.target as Element).closest?.(".card-columns"));
+      if (!inGrid) return;
+      const now = performance.now();
+      const last = state.bursts.at(-1);
+      // Changes within one 100 ms window are one relayout.
+      if (last && now - last.at < 100) last.shown = shown();
+      else state.bursts.push({ at: now, shown: shown() });
+    });
+    state.observer.observe(document.body, { childList: true, subtree: true });
+    w.__wfGrid = state;
+  }, title);
+}
+
+/**
+ * Drains the grid watch. One delete must move the cards once: a deleted card
+ * that comes back for a moment, or a second relayout, is the jump people see.
+ */
+export async function takeGridJumps(page: Page, where: string): Promise<Issue[]> {
+  const bursts: { shown: boolean }[] = await page.evaluate(() => {
+    const w = window as any;
+    w.__wfGrid?.observer.disconnect();
+    const b = w.__wfGrid?.bursts ?? [];
+    w.__wfGrid = undefined;
+    return b;
+  });
+  const issues: Issue[] = [];
+  const gone = bursts.findIndex((b) => !b.shown);
+  if (gone >= 0 && bursts.slice(gone).some((b) => b.shown))
+    issues.push({ where, kind: "grid-jump", detail: "the deleted card came back before it left for good" });
+  if (bursts.length > 1) issues.push({ where, kind: "grid-jump", detail: `${bursts.length} relayouts for one delete` });
+  return issues;
+}
+
+/**
  * Waits until the page shows no loading state (a "Loading…" line, aria-busy, a skeleton, spinner or loading class)
  * for 300 ms, and returns how long that took from `since`. Gives up at `capMs`.
  */
@@ -214,6 +259,15 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
           scrollIssues++;
         }
       }
+    }
+
+    // CRT with scanlines on shows glass somewhere: the overlay, or the strips around the ink canvases.
+    // This caught two open notes (one in a hidden tab) leaving the window with no scanlines at all.
+    const plainScreen = matchMedia("(prefers-contrast: more), (prefers-reduced-motion: reduce)").matches;
+    if (d.dataset.theme === "crt" && d.dataset.scanlines !== "off" && !plainScreen) {
+      const overlay = getComputedStyle(document.body, "::after").display !== "none";
+      const strips = [...document.querySelectorAll(".crt-glass-strip")].some((s) => getComputedStyle(s).display !== "none");
+      if (!overlay && !strips) out.push({ kind: "crt-no-scanlines", detail: `${document.querySelectorAll(".ink-canvas").length} ink canvases` });
     }
 
     const m = document.body.innerText.match(/^.*(Could not load|Something went wrong|Application error|Unhandled Runtime Error|Failed to load).*$/m);

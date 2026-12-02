@@ -1,5 +1,6 @@
 /** Notes in the running Dev app: typing survives autosave with no reload or conflict copy, and a deleted note stays deleted. */
 import { expect, findNoteFile, openInProject, test } from "./dev-app";
+import { armGridWatch, takeGridJumps } from "./sweep-checks";
 
 // Selectors, all found in apps/web/src (no test ids exist for these):
 // - "New note" button: components/button.tsx:63 sets aria-label from the IconButton label; used at features/editor-workspace/ui/explorer-panel.tsx:429.
@@ -103,10 +104,13 @@ test.describe("notes", () => {
     await createNote(app, name);
     await openInProject(app, "/notes");
     await app.getByRole("button", { name: `More actions for ${name}`, exact: true }).click();
+    await armGridWatch(app, name);
     await app.getByText("Delete note", { exact: true }).click();
     // Deferred delete commits when its toast closes (lib/toast/index.ts removeLater).
     await expect(app.locator(".toast-message").filter({ hasText: name })).toHaveCount(0, { timeout: 20_000 });
     await app.waitForTimeout(2_000);
+    // The cards move once, when the note hides; the commit and reload move nothing.
+    expect(await takeGridJumps(app, "/notes delete")).toEqual([]);
     await app.reload();
     await app.waitForTimeout(5_000);
     await expect(app.getByText(name, { exact: true }), "deleted note is not listed").toHaveCount(0);

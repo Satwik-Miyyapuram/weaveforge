@@ -391,7 +391,7 @@ export function PapersScreen() {
           onBack={closePaper}
           onReplace={replace}
           onChanged={() => { closePaper(); void load(); }}
-          onDeleted={() => void load()}
+          onDeleted={load}
           onConflict={() => {
             // A refused summary save: re-read the paper and keep the page open on the text on disk.
             const id = openPaper.id;

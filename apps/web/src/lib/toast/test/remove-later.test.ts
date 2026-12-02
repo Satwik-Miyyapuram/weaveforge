@@ -49,3 +49,17 @@ test("a failed delete still reloads and says what failed", async () => {
   assert.match(toasts.snapshot().at(-1)?.message ?? "", /Could not delete: offline/);
   toasts.flush();
 });
+
+test("the key stays hidden until the reload after the delete has finished", async () => {
+  // Unhiding before the list reloads shows the deleted card again for a moment,
+  // and the reload then removes it: the grid jumps twice for one delete.
+  let finishReload!: () => void;
+  const reload = new Promise<void>((r) => (finishReload = r));
+  removeLater({ key: "exp:4", message: "x", remove: async () => undefined, onDeleted: () => reload });
+  toasts.flush();
+  await settle();
+  assert.ok(toasts.hiddenKeys().has("exp:4"), "still hidden while the list reloads");
+  finishReload();
+  await settle();
+  assert.equal(toasts.hiddenKeys().has("exp:4"), false);
+});

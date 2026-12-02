@@ -1,15 +1,17 @@
 "use client";
 
 /**
- * The CRT glass around an ink canvas.
+ * The CRT glass around the ink canvases.
  *
  * The glass is one fixed overlay (`body::after`, brutal.css), but no DOM may
- * sit over the desynchronized ink canvas (ink-host.tsx), so the overlay is off
- * while a canvas is mounted. In its place this draws the same glass as up to
- * four fixed strips that tile the window around the canvas; the canvas itself
- * gets the lines underneath it (`.ink-canvas-dock::before`). The strips are
- * styled only under the CRT theme with scanlines on, so elsewhere they are
- * inert. With two canvases on screen it draws nothing, as before.
+ * sit over a desynchronized ink canvas (ink-host.tsx), so the overlay is off
+ * while a canvas is mounted. In its place one canvas (the first visible one)
+ * draws the same glass as fixed strips that tile the window around every
+ * visible canvas; each canvas gets the lines underneath it
+ * (`.ink-canvas-dock::before`). Note tabs kept alive in the background keep
+ * their canvas mounted at 0x0; those are not holes. With every canvas hidden,
+ * the first one draws the whole window. The strips are styled only under the
+ * CRT theme with scanlines on, so elsewhere they are inert.
  */
 
 import { useEffect, useState, type RefObject } from "react";
@@ -24,19 +26,88 @@ export interface Rect {
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
 
-/** The window minus `hole`, as at most four non-overlapping strips; the hole is snapped outward to whole pixels. */
-export function stripsAround(hole: Rect, viewWidth: number, viewHeight: number): Rect[] {
-  const left = clamp(Math.floor(hole.left), viewWidth);
-  const top = clamp(Math.floor(hole.top), viewHeight);
-  const right = clamp(Math.ceil(hole.left + hole.width), viewWidth);
-  const bottom = clamp(Math.ceil(hole.top + hole.height), viewHeight);
-  if (right <= left || bottom <= top) return [{ left: 0, top: 0, width: viewWidth, height: viewHeight }];
-  return [
-    { left: 0, top: 0, width: viewWidth, height: top },
-    { left: 0, top: bottom, width: viewWidth, height: viewHeight - bottom },
-    { left: 0, top, width: left, height: bottom - top },
-    { left: right, top, width: viewWidth - right, height: bottom - top },
-  ].filter((strip) => strip.width > 0 && strip.height > 0);
+/**
+ * The window minus every hole, as non-overlapping strips: one horizontal band
+ * per run between hole edges, cut around the holes in that band. Holes are
+ * snapped outward to whole pixels and clipped to the window.
+ */
+export function stripsAround(holes: Rect[], viewWidth: number, viewHeight: number): Rect[] {
+  const boxes = holes
+    .map((hole) => ({
+      left: clamp(Math.floor(hole.left), viewWidth),
+      top: clamp(Math.floor(hole.top), viewHeight),
+      right: clamp(Math.ceil(hole.left + hole.width), viewWidth),
+      bottom: clamp(Math.ceil(hole.top + hole.height), viewHeight),
+    }))
+    .filter((box) => box.right > box.left && box.bottom > box.top);
+  const edges = [...new Set([0, viewHeight, ...boxes.flatMap((box) => [box.top, box.bottom])])].sort((a, b) => a - b);
+  const strips: Rect[] = [];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const top = edges[i]!;
+    const height = edges[i + 1]! - top;
+    const cuts = boxes.filter((box) => box.top <= top && box.bottom > top).sort((a, b) => a.left - b.left);
+    let x = 0;
+    for (const cut of [...cuts, { left: viewWidth, right: viewWidth }]) {
+      if (cut.left > x) strips.push({ left: x, top, width: cut.left - x, height });
+      x = Math.max(x, cut.right);
+    }
+  }
+  return strips;
+}
+
+const visible = (rect: Rect) => rect.width > 0 && rect.height > 0;
+
+/** Which canvas draws the glass (the first visible one, else the first), and the holes it cuts. */
+export function glassOwner(canvases: Rect[]): { owner: number; holes: Rect[] } | null {
+  if (canvases.length === 0) return null;
+  const first = canvases.findIndex(visible);
+  return { owner: Math.max(first, 0), holes: canvases.filter(visible) };
+}
+
+// One measurement for all mounted canvases, so exactly one of them draws.
+const mounted = new Map<HTMLElement, (strips: Rect[]) => void>();
+let frame = 0;
+let observer: ResizeObserver | null = null;
+
+function measureAll() {
+  frame = 0;
+  const elements = [...mounted.keys()];
+  const plan = glassOwner(elements.map((element) => element.getBoundingClientRect()));
+  elements.forEach((element, index) => {
+    const strips = plan && index === plan.owner ? stripsAround(plan.holes, window.innerWidth, window.innerHeight) : [];
+    mounted.get(element)!(strips);
+  });
+}
+
+function schedule() {
+  if (!frame) frame = requestAnimationFrame(measureAll);
+}
+
+function mount(element: HTMLElement, setStrips: (strips: Rect[]) => void) {
+  if (mounted.size === 0) {
+    observer = new ResizeObserver(schedule);
+    observer.observe(document.body);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, { capture: true, passive: true });
+  }
+  mounted.set(element, setStrips);
+  observer!.observe(element);
+  measureAll();
+}
+
+function unmount(element: HTMLElement) {
+  mounted.delete(element);
+  observer?.unobserve(element);
+  if (mounted.size > 0) {
+    schedule();
+    return;
+  }
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  observer?.disconnect();
+  observer = null;
+  window.removeEventListener("resize", schedule);
+  window.removeEventListener("scroll", schedule, { capture: true });
 }
 
 export function CrtGlassAround({ target }: { target: RefObject<HTMLElement | null> }) {
@@ -45,27 +116,8 @@ export function CrtGlassAround({ target }: { target: RefObject<HTMLElement | nul
   useEffect(() => {
     const element = target.current;
     if (!element) return;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const alone = document.querySelectorAll(".ink-canvas").length <= 1;
-      setStrips(alone ? stripsAround(element.getBoundingClientRect(), window.innerWidth, window.innerHeight) : []);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    measure();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(element);
-    observer.observe(document.body);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, { capture: true });
-    };
+    mount(element, setStrips);
+    return () => unmount(element);
   }, [target]);
 
   if (strips.length === 0) return null;

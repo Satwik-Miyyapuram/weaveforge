@@ -11,7 +11,6 @@ import {
 } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { readyCore, typedCore } from "@/lib/rust-core";
-import { readStored, writeStored } from "@/lib/safe-storage";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -21,10 +20,12 @@ import { NoteComments, ShareButton } from "@/features/sharing";
 import { CommentsIcon } from "@/components/view-icons";
 import {
   RecordActivity,
+  RecordAsideToggle,
   RecordEmpty,
   RecordFacts,
   RecordSection,
   recordDate,
+  useRecordAside,
 } from "@/components/record";
 
 import { formatError } from "@/lib/format-error";
@@ -33,8 +34,7 @@ import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { Artifacts, MetricCurves, usePaperTitle } from "./experiment-panels";
 import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
-import { ChevronIcon } from "@/components/chevron-icon";
-import { Button, IconButton, IconLink } from "@/components/button";
+import { Button, IconLink } from "@/components/button";
 
 
 export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
@@ -47,14 +47,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   // and replaces the whole screen. A failed upload must not do that.
   const [attachError, setAttachError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [asideOpen, setAsideOpen] = useState(
-    () => readStored("record-aside:shut", "session") !== "1",
-  );
-  const toggleAside = () =>
-    setAsideOpen((open) => {
-      writeStored("record-aside:shut", open ? "1" : "0", "session");
-      return !open;
-    });
+  const { open: asideOpen, toggle: toggleAside } = useRecordAside();
   const resultRef = useRef<HTMLParagraphElement>(null);
   const paperTitle = usePaperTitle(exp?.relatedPaper);
 
@@ -317,12 +310,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
           </div>
 
           <aside className="record-aside">
-            <IconButton label={asideOpen ? "Hide side panel" : "Show side panel"}
-              onClick={toggleAside}
-              aria-expanded={asideOpen}
-            >
-              <ChevronIcon />
-            </IconButton>
+            <RecordAsideToggle open={asideOpen} onToggle={toggleAside} />
             {asideOpen && (
             <>
             <RecordSection label="Record">
