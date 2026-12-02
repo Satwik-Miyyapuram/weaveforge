@@ -249,6 +249,7 @@ async fn failed_tiered_delete_keeps_rows_and_counts_failures() {
         }),
         cold: None,
         view_secret: None,
+        view_origin: None,
     };
     let err = purge_user_blobs(&state(&up, storage), "u1")
         .await

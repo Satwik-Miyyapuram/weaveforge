@@ -155,6 +155,20 @@ fn view_secret_is_trimmed_and_blank_is_none() {
 }
 
 #[test]
+fn view_origin_is_trimmed_without_a_trailing_slash_and_blank_is_none() {
+    let set = StorageConfig::from_env(env_of(&[&[(
+        "BLOB_VIEW_ORIGIN",
+        " https://api.weaveforge.org/relay/ ",
+    )]]));
+    assert_eq!(
+        set.view_origin,
+        Some("https://api.weaveforge.org/relay".to_string())
+    );
+    let blank = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_ORIGIN", "  ")]]));
+    assert_eq!(blank.view_origin, None);
+}
+
+#[test]
 fn view_secret_shorter_than_the_minimum_is_none() {
     let short = "k".repeat(MIN_VIEW_SECRET_LEN - 1);
     let cfg = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", short.as_str())]]));
