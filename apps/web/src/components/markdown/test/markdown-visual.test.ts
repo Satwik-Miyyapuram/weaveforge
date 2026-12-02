@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
-import { markdownVisual, visualDecorations, visualRanges } from "@/components/markdown/markdown-visual";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { inlineMathSpans, markdownVisual, visualBlocks, visualDecorations, visualRanges } from "@/components/markdown/markdown-visual";
 
 function stateOf(doc: string, cursor: "start" | "end" | number = "end"): EditorState {
   const at = cursor === "start" ? 0 : cursor === "end" ? doc.length : cursor;
@@ -104,4 +106,54 @@ test("only the visible ranges get decorations, and a node spanning two of them i
   assert.ok(shown.every((r) => r.from !== far), "a heading outside the ranges is not decorated");
   assert.equal(shown.filter((r) => r.cls === "cm-mdv-strong").length, 1, "the bold run is marked once");
   assert.ok(visualRanges(state).some((r) => r.from === far), "with no ranges the whole document is decorated");
+});
+
+function blocks(state: EditorState): string[] {
+  return visualBlocks(state).map((b) => state.doc.sliceString(b.from, b.to));
+}
+
+test("a pipe table off the cursor becomes one rendered block; with the cursor in it, it stays raw", () => {
+  const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+  const doc = `intro\n\n${table}\n\nafter`;
+
+  assert.deepEqual(blocks(stateOf(doc, "end")), [table]);
+  assert.deepEqual(blocks(stateOf(doc, doc.indexOf("| 1"))), []);
+});
+
+test("display maths off the cursor becomes a rendered block, alone or across lines", () => {
+  const multi = "$$\nE = mc^2\n$$";
+  const single = "$$a^2 + b^2$$";
+  const doc = `${multi}\n\ntext\n\n${single}\n\nend`;
+
+  assert.deepEqual(blocks(stateOf(doc, "end")), [multi, single]);
+  assert.deepEqual(blocks(stateOf(doc, doc.indexOf("E ="))), [single]);
+});
+
+test("display maths inside a fenced code block stays raw", () => {
+  assert.deepEqual(blocks(stateOf("```\n$$\nx\n$$\n```\n\nq", "end")), []);
+});
+
+test("inline maths follows the preview's rules: $5 and $10 are prices, \\( \\) and $$ $$ are maths", () => {
+  const spans = (text: string) => inlineMathSpans(text).map((s) => text.slice(s.from, s.to));
+  assert.deepEqual(spans("area $x^2$ here"), ["$x^2$"]);
+  assert.deepEqual(spans("costs $5 and $10"), []);
+  assert.deepEqual(spans("a \\(y\\) and $$z$$ b"), ["\\(y\\)", "$$z$$"]);
+  assert.deepEqual(spans("escaped \\$x$ no"), []);
+});
+
+test("inline maths off the cursor line is replaced; on the cursor line or in code it is not", () => {
+  const doc = "see $x^2$ and `$y$`\n\nlast";
+  const maths = (state: EditorState) =>
+    visualRanges(state)
+      .filter((r) => r.kind === "math")
+      .map((r) => state.doc.sliceString(r.from, r.to));
+
+  assert.deepEqual(maths(stateOf(doc, "end")), ["$x^2$"]);
+  assert.deepEqual(maths(stateOf(doc, "start")), []);
+});
+
+test("Live Preview styles apply in every Markdown editor, not only the field editor", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../../app/styles/markdown.css", import.meta.url)), "utf8");
+  assert.match(css, /^\.cm-md-visual \.cm-mdv-h1 \{/m);
+  assert.doesNotMatch(css, /\.markdown-code-editor \.cm-md-visual/);
 });
