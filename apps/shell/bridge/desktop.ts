@@ -91,6 +91,7 @@ export interface DesktopCommands {
   vaultStat(path: string): Promise<Result<DesktopVaultEntry | null>>;
   vaultRemove(path: string): Promise<Result<null>>;
   vaultRename(from: string, to: string): Promise<Result<null>>;
+  watcherRescan(scope: string): Promise<Result<{ batches: number }>>;
   fileDelete(path: string): Promise<Result<{ trashedTo: string }>>;
   localFileRead(bucket: string, path: string): Promise<Result<string | null>>; // base64
   localFileWrite(
@@ -209,6 +210,9 @@ export const VAULT_CHANGED_EVENT = "vault-changed";
 
 /** The event the shell emits, with the reason, when the folder watch stops seeing changes. */
 export const VAULT_WATCH_LOST_EVENT = "vault-watch-lost";
+
+/** The event the shell emits when the OS dropped folder events; a rescan re-reports every file. */
+export const VAULT_WATCH_OVERFLOW_EVENT = "vault-watch-overflow";
 
 /** The event the shell emits with the whole update status each time it changes. */
 export const APP_UPDATE_EVENT = "app-update";

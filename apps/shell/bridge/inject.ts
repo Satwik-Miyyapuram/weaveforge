@@ -9,6 +9,7 @@ import {
   desktopShim,
   type DesktopCommands,
   type DesktopEvents,
+  VAULT_WATCH_OVERFLOW_EVENT,
 } from "./desktop";
 import type { commands } from "./bindings";
 import { listen } from "./tauri-core";
@@ -81,6 +82,19 @@ export function desktopBridge(
     })
     .catch((error: unknown) => {
       console.warn("Sign-in links will not reach the page:", error);
+    });
+  // Also once per page: the rescan's `vault-changed` batches reach every subscriber.
+  void events
+    .listen(VAULT_WATCH_OVERFLOW_EVENT, () => {
+      void cmds
+        .watcherRescan("workspace")
+        .then(unwrap)
+        .catch((error: unknown) => {
+          console.warn("Missed outside changes to the workspace folder were not rescanned:", error);
+        });
+    })
+    .catch((error: unknown) => {
+      console.warn("Missed outside changes to the workspace folder will not be rescanned:", error);
     });
   return {
     version: info.version,
