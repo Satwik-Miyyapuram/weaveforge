@@ -645,7 +645,7 @@ pub async fn vault_remove(
 ///
 /// # Errors
 /// No folder chosen, a refused path, a secret moved into a config file, a missing
-/// source, or the rename failing.
+/// or folder source, or the rename failing.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_rename(
