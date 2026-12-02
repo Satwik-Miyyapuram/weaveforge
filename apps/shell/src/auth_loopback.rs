@@ -382,10 +382,13 @@ where
 /// Reads until the blank line that ends a request head, or gives up at `MAX_HEAD` bytes.
 async fn read_head(stream: &mut TcpStream) -> Option<Vec<u8>> {
     let mut head = Vec::new();
+    // Bytes before `seen` were already searched; three are kept so a split "\r\n\r\n" is found.
+    let mut seen = 0;
     loop {
-        if head.windows(4).any(|w| w == b"\r\n\r\n") {
+        if head[seen..].windows(4).any(|w| w == b"\r\n\r\n") {
             return Some(head);
         }
+        seen = head.len().saturating_sub(3);
         if head.len() >= MAX_HEAD {
             return None;
         }
