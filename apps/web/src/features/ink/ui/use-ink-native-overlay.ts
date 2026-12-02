@@ -149,9 +149,10 @@ export function useInkNativeOverlay(deps: InkNativeOverlayDeps) {
       // stroke must carry the pen and page in force now (P1-1).
       session.setTool({ width: nib, tool, colour, pageIndex });
       // Down, one raw update carrying the rest as its coalesced events, up.
-      // The up event adds no sample, so the last one rides the raw update.
+      // The up event adds no sample, so the last one rides the raw update. As on
+      // the web, the coalesced list ends with the dispatched sample itself.
       const rest = events.slice(1);
-      const dispatched = rest.pop();
+      const dispatched = rest[rest.length - 1];
       session.pointerDown(first);
       if (dispatched)
         session.pointerRawUpdate({

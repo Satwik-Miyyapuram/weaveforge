@@ -155,6 +155,8 @@ test("the session marks the dispatched sample and not the coalesced ones", () =>
   const coalesced: PenPointerEvent[] = [
     { ...base, clientX: 12, clientY: 10, t: 4 },
     { ...base, clientX: 14, clientY: 10, t: 8 },
+    // The list ends with the dispatched event's own sample, as the spec says.
+    { ...base, clientX: 16, clientY: 10, t: 12 },
   ];
   const move: PenPointerEvent = {
     ...base,

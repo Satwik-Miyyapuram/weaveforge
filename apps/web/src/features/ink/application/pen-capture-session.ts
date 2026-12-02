@@ -169,11 +169,12 @@ export class PenCaptureSession {
   /**
    * A raw pointer update: the coalesced events *and* the dispatched one.
    *
-   * Chromium's `getCoalescedEvents()` ends with the dispatched event's own
-   * sample, at the same time but not always the same sub-pixel position. That
-   * last row takes the dispatched flag; the dispatched event is added on its
-   * own only when it is newer than every coalesced one, so the newest sample
-   * is never dropped and never kept twice (a twin is a 1–2 unit zig-zag).
+   * The spec's coalesced list always ends with the dispatched event's own
+   * sample, but not always at the same sub-pixel position or the same
+   * `timeStamp` (WebView2 differs in both). So a non-empty list is the whole
+   * update and its last row takes the dispatched flag; the dispatched event
+   * is added on its own only when there is no list (Safari). Kept twice,
+   * every sample is a 1–2 unit zig-zag pair and the stroke wobbles.
    */
   pointerRawUpdate(event: PenPointerEvent): void {
     if (this.pointerId === null || event.pointerId !== this.pointerId) return;
@@ -185,11 +186,10 @@ export class PenCaptureSession {
     this.newest = event;
     const coalesced = safeEvents(event.getCoalescedEvents?.bind(event));
     const last = coalesced[coalesced.length - 1];
-    const twin = last !== undefined && eventTime(last) === eventTime(event);
     const rows: RawRow[] = coalesced.map((sample) =>
-      this.rawRow(sample, twin && sample === last ? CAPTURE_FLAG_DISPATCHED : 0),
+      this.rawRow(sample, sample === last ? CAPTURE_FLAG_DISPATCHED : 0),
     );
-    if (!twin) rows.push(this.rawRow(event, CAPTURE_FLAG_DISPATCHED));
+    if (last === undefined) rows.push(this.rawRow(event, CAPTURE_FLAG_DISPATCHED));
     this.postBatch(rows, event);
 
     // Prediction is for the fallback path only: while the OS is drawing the wet
