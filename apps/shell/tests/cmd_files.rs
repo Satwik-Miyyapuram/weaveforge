@@ -96,14 +96,18 @@ fn file_changes_update_a_built_index_in_place() {
     let root = dir.path();
     fs::create_dir_all(root.join("p")).unwrap();
     fs::create_dir_all(root.join(".weaveforge/local")).unwrap();
-    fs::write(root.join("p/a.md"), "---\nid: n1\ntype: note\n---\nbody\n").unwrap();
+    fs::write(
+        root.join("p/a.md"),
+        "---\nweaveforge-id: n1\nweaveforge-type: note\n---\nbody\n",
+    )
+    .unwrap();
     let vault = Vault::new(root.to_path_buf());
     let slot = IndexSlot::default();
     assert_eq!(slot.with(&vault, wf_core::index::store::IndexStore::len), 1);
 
     fs::write(
         root.join("p/b.md"),
-        "---\nid: n2\ntype: note\n---\n[[n1]]\n",
+        "---\nweaveforge-id: n2\nweaveforge-type: note\n---\n[[n1]]\n",
     )
     .unwrap();
     slot.refresh(&vault, &["p/b.md"]);
@@ -121,7 +125,7 @@ fn file_changes_update_a_built_index_in_place() {
 
     fs::write(
         root.join(".weaveforge/local/x.md"),
-        "---\nid: hidden\ntype: note\n---\n",
+        "---\nweaveforge-id: hidden\nweaveforge-type: note\n---\n",
     )
     .unwrap();
     slot.refresh(&vault, &[".weaveforge/local/x.md"]);
