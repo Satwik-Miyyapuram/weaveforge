@@ -45,3 +45,11 @@ test("a torn or corrupt audit line is skipped, so the accepted count still works
   );
   assert.equal(await store.countAccepted(), 2);
 });
+
+test("saves fired together all land, none overwrites another", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const store = new FileAiAuditStore(fs);
+  const records = [record(), record({ action: "rejected" }), record()];
+  await Promise.all(records.map((r) => store.save(r)));
+  assert.equal(await store.countAccepted(), 2);
+});
