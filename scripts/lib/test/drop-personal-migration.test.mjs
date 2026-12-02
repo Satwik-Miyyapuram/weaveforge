@@ -52,6 +52,9 @@ const ARCHIVED_HIT_ALLOWED = [
   "apps/web/src/container/test/org-db-guard.test.ts",
   "apps/web/src/container/test/read-only-backend.test.ts",
   "apps/web/src/container/test/read-only-db.test.ts",
+  // Later tests that call fakes (a spy client, a SQL recorder), never the server.
+  "apps/web/src/backend/test/pglite-client.test.ts",
+  "apps/web/src/container/test/shared-read-guard.test.ts",
 ];
 
 /** SQL with `--` line comments removed, so prose in headers cannot trip a check. */
