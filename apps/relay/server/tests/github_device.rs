@@ -240,24 +240,41 @@ fn field(body: &str, name: &str) -> Option<String> {
 
 #[tokio::test]
 async fn with_the_app_the_code_route_uses_its_client_id() {
-    let up = serve(vec![(GITHUB_CODE, vec![json(200, r#"{"device_code":"dc"}"#)])]).await;
-    let (status, _) = post_app(&up, CODE_PATH, "{}".to_owned()).await;
+    let up = serve(vec![(
+        GITHUB_CODE,
+        vec![json(200, r#"{"device_code":"dc"}"#)],
+    )])
+    .await;
+    let (status, _) = post_app(&up, CODE_PATH, r#"{"app":true}"#.to_owned()).await;
     assert_eq!(status, StatusCode::OK);
     let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
     assert!(form.contains("client_id=Iv23app"), "{form}");
-    assert!(!form.contains("app-secret"), "the device flow sends no secret: {form}");
+    assert!(
+        !form.contains("app-secret"),
+        "the device flow sends no secret: {form}"
+    );
 }
 
 #[tokio::test]
 async fn with_the_app_the_refresh_token_leaves_the_relay_only_sealed() {
     let reply = r#"{"access_token":"ghu_a","expires_in":28800,"refresh_token":"ghr_secret1","refresh_token_expires_in":15897600,"token_type":"bearer","scope":""}"#;
     let up = serve(vec![(GITHUB_TOKEN, vec![json(200, reply)])]).await;
-    let (status, body) = post_app(&up, TOKEN_PATH, r#"{"device_code":"abc"}"#.to_owned()).await;
+    let (status, body) = post_app(
+        &up,
+        TOKEN_PATH,
+        r#"{"device_code":"abc","app":true}"#.to_owned(),
+    )
+    .await;
+    let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
+    assert!(form.contains("client_id=Iv23app"), "{form}");
     assert_eq!(status, StatusCode::OK);
     assert!(!body.contains("ghr_secret1"), "{body}");
     assert_eq!(field(&body, "access_token").as_deref(), Some("ghu_a"));
     let sealed = field(&body, "sealed_refresh").expect("sealed_refresh");
-    assert_eq!(credential_crypto::open(&sealed, Some(KEY)).unwrap(), "ghr_secret1");
+    assert_eq!(
+        credential_crypto::open(&sealed, Some(KEY)).unwrap(),
+        "ghr_secret1"
+    );
     assert_eq!(
         field(&body, "install_url").as_deref(),
         Some("https://github.com/apps/weaveforge/installations/new")
@@ -268,7 +285,12 @@ async fn with_the_app_the_refresh_token_leaves_the_relay_only_sealed() {
 async fn with_the_app_a_pending_poll_passes_through() {
     let reply = r#"{"error":"authorization_pending"}"#;
     let up = serve(vec![(GITHUB_TOKEN, vec![json(200, reply)])]).await;
-    let (status, body) = post_app(&up, TOKEN_PATH, r#"{"device_code":"abc"}"#.to_owned()).await;
+    let (status, body) = post_app(
+        &up,
+        TOKEN_PATH,
+        r#"{"device_code":"abc","app":true}"#.to_owned(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, reply);
 }
@@ -278,7 +300,10 @@ async fn refresh_without_the_app_is_404_with_no_upstream_call() {
     let up = serve(vec![]).await;
     let (status, body) = post(&up, REFRESH_PATH, r#"{"sealed_refresh":"x"}"#.to_owned()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(field(&body, "error").as_deref(), Some("refresh_not_configured"));
+    assert_eq!(
+        field(&body, "error").as_deref(),
+        Some("refresh_not_configured")
+    );
     assert!(up.seen().is_empty());
 }
 
@@ -293,7 +318,10 @@ async fn refresh_sends_the_secret_and_reseals_the_new_refresh_token() {
     assert!(!body.contains("ghr_secret2"), "{body}");
     assert_eq!(field(&body, "access_token").as_deref(), Some("ghu_b"));
     let resealed = field(&body, "sealed_refresh").expect("sealed_refresh");
-    assert_eq!(credential_crypto::open(&resealed, Some(KEY)).unwrap(), "ghr_secret2");
+    assert_eq!(
+        credential_crypto::open(&resealed, Some(KEY)).unwrap(),
+        "ghr_secret2"
+    );
     let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
     for part in [
         "client_id=Iv23app",
@@ -333,10 +361,21 @@ async fn refresh_github_refuses_is_401() {
 #[test]
 fn the_app_is_configured_only_with_id_secret_and_key() {
     let env = |pairs: &'static [(&'static str, &'static str)]| {
-        move |key: &str| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
+        move |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned())
+        }
     };
     assert!(GithubApp::from_env(env(&[])).is_none());
-    assert!(GithubApp::from_env(env(&[("GITHUB_APP_CLIENT_ID", "Iv"), ("GITHUB_APP_CLIENT_SECRET", "s")])).is_none());
+    assert!(
+        GithubApp::from_env(env(&[
+            ("GITHUB_APP_CLIENT_ID", "Iv"),
+            ("GITHUB_APP_CLIENT_SECRET", "s")
+        ]))
+        .is_none()
+    );
     let app = GithubApp::from_env(env(&[
         ("GITHUB_APP_CLIENT_ID", "Iv"),
         ("GITHUB_APP_CLIENT_SECRET", "s"),
@@ -346,4 +385,48 @@ fn the_app_is_configured_only_with_id_secret_and_key() {
     .expect("configured");
     assert_eq!(app.client_id, "Iv");
     assert_eq!(app.slug, None, "a blank slug is no slug");
+}
+
+// A client that does not ask for the App (the web build before it, which has no install
+// step) keeps the OAuth App even when the relay has the App configured.
+#[tokio::test]
+async fn with_the_app_a_code_request_without_the_flag_keeps_the_oauth_app() {
+    for body in ["{}", "", "not json", r#"{"app":false}"#] {
+        let up = serve(vec![(
+            GITHUB_CODE,
+            vec![json(200, r#"{"device_code":"dc"}"#)],
+        )])
+        .await;
+        let (status, _) = post_app(&up, CODE_PATH, body.to_owned()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
+        assert!(
+            form.contains("client_id=Ov23liGTr77x2QN93Qmw"),
+            "{body}: {form}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn with_the_app_a_token_request_without_the_flag_keeps_the_oauth_app_unsealed() {
+    let reply = r#"{"access_token":"gho_a","token_type":"bearer","scope":"repo"}"#;
+    let up = serve(vec![(GITHUB_TOKEN, vec![json(200, reply)])]).await;
+    let (status, body) = post_app(&up, TOKEN_PATH, r#"{"device_code":"abc"}"#.to_owned()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, reply, "no seal, no install link");
+    let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
+    assert!(form.contains("client_id=Ov23liGTr77x2QN93Qmw"), "{form}");
+}
+
+#[tokio::test]
+async fn without_the_app_the_flag_falls_back_to_the_oauth_app() {
+    let up = serve(vec![(
+        GITHUB_CODE,
+        vec![json(200, r#"{"device_code":"dc"}"#)],
+    )])
+    .await;
+    let (status, _) = post(&up, CODE_PATH, r#"{"app":true}"#.to_owned()).await;
+    assert_eq!(status, StatusCode::OK);
+    let form = String::from_utf8_lossy(&up.seen()[0].body).into_owned();
+    assert!(form.contains("client_id=Ov23liGTr77x2QN93Qmw"), "{form}");
 }

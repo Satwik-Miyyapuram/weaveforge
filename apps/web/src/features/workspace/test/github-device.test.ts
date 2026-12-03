@@ -70,7 +70,7 @@ test("the code comes from the relay, without a client id or secret from the page
   assert.deepEqual(code, { ...CODE, expiresIn: 899, interval: 7 });
   assert.equal(calls[0]!.url, "https://relay.test/api/github/device/code");
   assert.equal(calls[0]!.method, "POST");
-  assert.deepEqual(calls[0]!.body, {});
+  assert.deepEqual(calls[0]!.body, { app: true }, "asks the relay for the GitHub App");
 });
 
 test("a refused or unreachable code request says why", async () => {
@@ -90,7 +90,7 @@ test("polls at the interval, slows down when told, and returns the token", async
   assert.deepEqual(got, { token: "gho_x", sealedRefresh: null, installUrl: null });
   assert.deepEqual(slept, [5000, 5000, 10000, 10000]);
   assert.ok(calls.every((c) => c.url === "https://relay.test/api/github/device/token"));
-  assert.deepEqual(calls[0]!.body, { device_code: "dc" });
+  assert.deepEqual(calls[0]!.body, { device_code: "dc", app: true });
 });
 
 test("with the GitHub App the relay's sealed refresh token and install page come with the token", async () => {

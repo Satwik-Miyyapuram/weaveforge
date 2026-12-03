@@ -62,7 +62,9 @@ async function post(deps: Pick<GithubDeviceDeps, "fetch" | "relay">, path: strin
 
 /** Ask GitHub, through the relay, for the code the user types at `verificationUri`. */
 export async function requestDeviceCode(deps: GithubDeviceDeps): Promise<GithubDeviceCode> {
-  const response = await post(deps, "/api/github/device/code", {});
+  // `app: true` asks for the GitHub App (expiring tokens + refresh); the relay keeps
+  // the OAuth App for callers that do not ask, such as builds with no install step.
+  const response = await post(deps, "/api/github/device/code", { app: true });
   const reply = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   const text = (key: string) => (typeof reply?.[key] === "string" ? (reply[key] as string) : null);
   const deviceCode = text("device_code");
@@ -104,7 +106,7 @@ export async function waitForGithubToken(
       throw new Error(CANCELLED);
     }
     if (signal.aborted) throw new Error(CANCELLED);
-    const response = await post(deps, "/api/github/device/token", { device_code: code.deviceCode });
+    const response = await post(deps, "/api/github/device/token", { device_code: code.deviceCode, app: true });
     const body = await response.text().catch(() => "");
     const poll = deps.readPoll(body);
     if (poll.kind === "token") {

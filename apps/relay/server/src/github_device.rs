@@ -5,7 +5,8 @@
 //! returns GitHub's JSON body and status unchanged. Nothing here is logged: the body and
 //! the token stay out of the relay's logs.
 //!
-//! With a GitHub App configured ([`GithubApp`]), GitHub also hands out a refresh token.
+//! With a GitHub App configured ([`GithubApp`]) and asked for by the client (`"app": true`
+//! on both device calls; other clients keep the OAuth App), GitHub also hands out a refresh token.
 //! The relay never returns it in the clear: it seals it with the server's key, the browser
 //! keeps only the sealed copy, and `POST /api/github/token/refresh` trades it (with the
 //! App's secret, which never leaves the server) for a fresh access token and a new seal.
@@ -120,10 +121,25 @@ impl GithubDeviceUpstream {
         }
     }
 
-    /// The App's client id when there is one, else the OAuth App's.
-    fn client_id(&self) -> &str {
-        self.app.as_ref().map_or(CLIENT_ID, |app| app.client_id.as_str())
+    /// The App when the caller asked for it and one is configured. A caller that does
+    /// not ask (a client with no install step) keeps the OAuth App.
+    fn app_for(&self, wants_app: bool) -> Option<&GithubApp> {
+        self.app.as_ref().filter(|_| wants_app)
     }
+}
+
+/// The client id of `app`, or the OAuth App's without one.
+fn client_id(app: Option<&GithubApp>) -> &str {
+    app.map_or(CLIENT_ID, |app| app.client_id.as_str())
+}
+
+/// The body `POST /api/github/device/code` takes; any body without `"app": true`,
+/// empty or not JSON included, asks for the OAuth App.
+#[derive(Deserialize, Default)]
+struct CodeRequest {
+    /// The caller wants the GitHub App's device flow.
+    #[serde(default)]
+    app: bool,
 }
 
 /// The body `POST /api/github/device/token` takes.
@@ -131,6 +147,9 @@ impl GithubDeviceUpstream {
 struct TokenRequest {
     /// The device code the browser got from `/api/github/device/code`.
     device_code: String,
+    /// The caller asked for the App when it got the device code.
+    #[serde(default)]
+    app: bool,
 }
 
 /// The body `POST /api/github/token/refresh` takes.
@@ -156,26 +175,29 @@ where
 }
 
 /// `POST /api/github/device/code`: asks GitHub for a device code and user code.
-/// The request body is read only to enforce the size cap; its content is ignored.
+/// `{"app": true}` in the body asks for the GitHub App; anything else gets the OAuth App.
 async fn device_code(
     Extension(upstream): Extension<Arc<GithubDeviceUpstream>>,
     Extension(callers): Extension<Arc<RateLimiter>>,
     headers: HeaderMap,
-    _body: Bytes,
+    body: Bytes,
 ) -> Response {
     if let Err(retry) = callers.take(&caller(&headers), Instant::now()) {
         return too_many(retry);
     }
+    let request = serde_json::from_slice::<CodeRequest>(&body).unwrap_or_default();
+    let app = upstream.app_for(request.app);
     forward(
         &upstream,
         GITHUB_DEVICE_CODE,
-        &[("client_id", upstream.client_id()), ("scope", SCOPE)],
+        &[("client_id", client_id(app)), ("scope", SCOPE)],
     )
     .await
 }
 
 /// `POST /api/github/device/token`: polls GitHub for the access token. GitHub's
-/// `authorization_pending` and `slow_down` replies pass through unchanged. With the App,
+/// `authorization_pending` and `slow_down` replies pass through unchanged. With the App
+/// (asked for by `"app": true`, as on the code request),
 /// the token reply's refresh token is swapped for its sealed copy and the install link.
 async fn device_token(
     Extension(upstream): Extension<Arc<GithubDeviceUpstream>>,
@@ -192,21 +214,21 @@ async fn device_token(
     if !valid_device_code(&request.device_code) {
         return refuse(StatusCode::BAD_REQUEST, BAD_DEVICE_CODE);
     }
+    let app = upstream.app_for(request.app);
     let reply = exchange(
         &upstream,
         GITHUB_TOKEN,
         &[
-            ("client_id", upstream.client_id()),
+            ("client_id", client_id(app)),
             ("device_code", &request.device_code),
             ("grant_type", DEVICE_GRANT),
         ],
     )
     .await;
-    let (status, bytes) = match reply {
-        Ok(reply) => reply,
-        Err(response) => return response,
+    let Some((status, bytes)) = reply else {
+        return unreachable();
     };
-    let Some(app) = upstream.app.as_ref().filter(|_| status.is_success()) else {
+    let Some(app) = app.filter(|_| status.is_success()) else {
         return json_reply(status, bytes);
     };
     match sealed_reply(app, &bytes) {
@@ -254,9 +276,8 @@ async fn refresh_token(
         ],
     )
     .await;
-    let (status, bytes) = match reply {
-        Ok(reply) => reply,
-        Err(response) => return response,
+    let Some((status, bytes)) = reply else {
+        return unreachable();
     };
     if !status.is_success() {
         return refuse(StatusCode::UNAUTHORIZED, BAD_REFRESH_TOKEN);
@@ -283,7 +304,10 @@ fn sealed_reply(app: &GithubApp, bytes: &[u8]) -> Sealed {
     let Ok(serde_json::Value::Object(mut reply)) = serde_json::from_slice(bytes) else {
         return Sealed::NoToken;
     };
-    if !reply.get("access_token").is_some_and(serde_json::Value::is_string) {
+    if !reply
+        .get("access_token")
+        .is_some_and(serde_json::Value::is_string)
+    {
         return Sealed::NoToken;
     }
     if let Some(serde_json::Value::String(refresh)) = reply.remove("refresh_token") {
@@ -331,18 +355,24 @@ fn valid_device_code(code: &str) -> bool {
 /// POSTs `pairs` as a form to `path` on GitHub and returns GitHub's status and JSON body.
 async fn forward(upstream: &GithubDeviceUpstream, path: &str, pairs: &[(&str, &str)]) -> Response {
     match exchange(upstream, path, pairs).await {
-        Ok((status, bytes)) => json_reply(status, bytes),
-        Err(response) => response,
+        Some((status, bytes)) => json_reply(status, bytes),
+        None => unreachable(),
     }
 }
 
+/// The 502 reply for GitHub out of reach or answering out of bounds.
+fn unreachable() -> Response {
+    refuse(StatusCode::BAD_GATEWAY, UNREACHABLE)
+}
+
 /// POSTs `pairs` as a form to `path` on GitHub; GitHub's status and body. A network
-/// failure, a status other than 2xx or 4xx, or a reply over the size cap, is a 502 reply.
+/// failure, a status other than 2xx or 4xx, or a reply over the size cap, is `None`
+/// ([`unreachable`]).
 async fn exchange(
     upstream: &GithubDeviceUpstream,
     path: &str,
     pairs: &[(&str, &str)],
-) -> Result<(StatusCode, Vec<u8>), Response> {
+) -> Option<(StatusCode, Vec<u8>)> {
     let url = format!("{}/{path}", upstream.base.trim_end_matches('/'));
     let form = pairs
         .iter()
@@ -357,19 +387,15 @@ async fn exchange(
         .body(form)
         .send()
         .await;
-    let unreachable = || refuse(StatusCode::BAD_GATEWAY, UNREACHABLE);
-    let Ok(response) = sent else {
-        return Err(unreachable());
-    };
+    let response = sent.ok()?;
     let status =
         StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     if !(status.is_success() || status.is_client_error()) {
-        return Err(unreachable());
+        return None;
     }
     read_capped(response, REPLY_CAP)
         .await
         .map(|bytes| (status, bytes))
-        .ok_or_else(unreachable)
 }
 
 /// A JSON reply with `status` and `body`.
