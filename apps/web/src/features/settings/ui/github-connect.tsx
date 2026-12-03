@@ -8,6 +8,7 @@ import { formatError } from "@/lib/format-error";
 import {
   cancelGithubConnect,
   finishGithubConnect,
+  githubConnectUploads,
   startGithubConnect,
   uploadWorkspace,
 } from "@/features/workspace/application/parts-2";
@@ -19,7 +20,9 @@ type Upload = "uploading" | "synced" | "failed";
  * it, wait while the shell polls, name the private repo it made, then upload
  * the workspace to it at once. A failed upload shows why, with Retry. When
  * GitHub refused the stored token, says so and offers Reconnect, which keeps
- * the same repo. The token never reaches the page.
+ * the same repo. The token never reaches the page. In a browser, which has
+ * no shell, the page signs in itself and only remembers the repo: there is no
+ * folder to upload, and the token stays in memory.
  */
 export function GithubConnect({
   onConnected,
@@ -80,7 +83,7 @@ export function GithubConnect({
         setCode(null);
       }
     }
-    if (done && mine === turn.current) await send(mine);
+    if (done && mine === turn.current && githubConnectUploads()) await send(mine);
   }
 
   /** The first upload; Retry runs it again. */

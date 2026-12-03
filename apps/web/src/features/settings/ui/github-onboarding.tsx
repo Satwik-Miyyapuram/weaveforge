@@ -7,8 +7,10 @@ import { usePersistedState } from "@/lib/hooks/parts";
 import {
   folderRemoteSync,
   githubConnectAvailable,
+  githubConnectUploads,
   onGithubReauth,
 } from "@/features/workspace/application/parts-2";
+import { webGithubRepo } from "@/features/workspace/application/web-github";
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { GithubConnect } from "./github-connect";
 import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
@@ -25,7 +27,8 @@ const SNOOZE_KEY = `${GITHUB_ONBOARDING_KEY}.snoozeUntil`;
  * server sync and the card never comes back; Settings → Workspace folder
  * still has the button. When GitHub refuses the stored token, at start or
  * on any later sync, the card comes back, even after Skip, to ask for a new
- * sign-in. Paints nothing in a browser or on an older shell.
+ * sign-in. In a browser it shows after sign-in until a repo is connected or
+ * the card is answered. Paints nothing on an older shell.
  */
 export function GithubOnboarding() {
   const [show, setShow] = useState(false);
@@ -45,6 +48,11 @@ export function GithubOnboarding() {
     // folder chosen after mount is checked for a remote too.
     const check = () => {
       const answered = readStored(GITHUB_ONBOARDING_KEY);
+      // A browser has no folder: the card is about the remembered repo only.
+      if (!githubConnectUploads()) {
+        if (!answered && !webGithubRepo()) setShow(true);
+        return;
+      }
       // Rejects when no folder is chosen yet: nothing to sync, so no card.
       void folderRemoteSync("settings")
         .then((reply) => {

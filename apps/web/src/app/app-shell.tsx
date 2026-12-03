@@ -69,7 +69,7 @@ const GitSyncDot = dynamic(
   () => import("@/features/workspace/ui/git-sync-dot").then((m) => m.GitSyncDot),
   { ssr: false },
 );
-/* Desktop only, and only until answered once. */
+/* Desktop and browser (not an older shell), and only until answered once. */
 const GithubOnboarding = dynamic(
   () => import("@/features/settings/ui/github-onboarding").then((m) => m.GithubOnboarding),
   { ssr: false },

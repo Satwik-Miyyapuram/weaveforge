@@ -145,6 +145,23 @@ function readRepo(body: Record<string, unknown> | null, created: boolean): Githu
 }
 
 /**
+ * The account's most recently pushed private `weaveforge-*` repo, such as the
+ * one the desktop made for the workspace, or null when it has none.
+ */
+export async function newestWorkspaceRepo(fetcher: typeof fetch, token: string): Promise<GithubRepo | null> {
+  const { status, body } = await api(
+    fetcher,
+    token,
+    "/user/repos?affiliation=owner&visibility=private&sort=pushed&per_page=100",
+  );
+  if (status !== 200 || !Array.isArray(body)) throw new Error(`GitHub would not list the repositories (${status}).`);
+  const found = (body as Record<string, unknown>[]).find(
+    (repo) => repo.private === true && typeof repo.name === "string" && repo.name.startsWith("weaveforge-"),
+  );
+  return found ? readRepo(found, false) : null;
+}
+
+/**
  * Make the private repo `name` (with a first commit, so it has a branch to
  * push onto), or reuse it when `login` already owns a private repo by that name.
  */
