@@ -35,6 +35,12 @@ export function rowsOf(line: string, metrics: TextFlowMetrics): number {
   );
 }
 
+/** The rows each source line wraps to on a sheet of `pageSize` at scale 1, which lays a flowing note out. */
+export function sheetRowsOfLine(pageSize: { width: number; height: number }): (line: string) => number {
+  const metrics = textFlowMetrics(pageSize, 1);
+  return (line) => (metrics ? rowsOf(line, metrics) : 1);
+}
+
 /**
  * Flow `pages` (each page's pure text) so that no page holds more than fits.
  *

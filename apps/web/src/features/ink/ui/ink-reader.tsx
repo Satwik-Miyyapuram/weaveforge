@@ -18,7 +18,9 @@ import { INK_RENDER_COLOURS, readThemePalette, type InkPalette } from "../render
 import type { InkHostDeps } from "./ink-host-types";
 import { InkPageStatic } from "./ink-page-static";
 import { pureInkPageText } from "./ink-sheet-underlay";
-import { useFlowedTextPages } from "./ink-text-flow";
+import { inkFlowingPages } from "../application/ink-flowing-flag";
+import { loadFlowingNote, readOnlyInkChunks } from "./ink-flowing-note";
+import { sheetRowsOfLine, useFlowedTextPages } from "./ink-text-flow";
 import { useDecodedStrokes } from "./use-decoded-strokes";
 import { useGhostImages } from "./use-ghost-images";
 import { useInkFigureUrls } from "./use-ink-figure-urls";
@@ -76,14 +78,23 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
   );
 
   // Load stored chunk pages for the note — after the host that may have just
-  // unmounted has finished writing its last save.
+  // unmounted has finished writing its last save. A flowing note loads as the
+  // host lays it out; the reader never writes, so moved ink is not stored again.
+  const [flowingSheets, setFlowingSheets] = useState<string[] | null>(null);
   useEffect(() => {
     let live = true;
+    const rowsOfLine = sheetRowsOfLine(pageSize);
     void awaitInkWrites(noteId)
-      .then(() => loadInkPages(deps.chunks, noteId, meta))
-      .then((loaded) => {
+      .then(async () => {
+        const flowing = inkFlowingPages()
+          ? await loadFlowingNote(readOnlyInkChunks(deps.chunks), noteId, meta, textPages, rowsOfLine)
+          : null;
+        return flowing ?? { pages: await loadInkPages(deps.chunks, noteId, meta), layout: null };
+      })
+      .then(({ pages: loaded, layout }) => {
         if (!live) return;
         setPages(loaded);
+        setFlowingSheets(layout?.sheets ?? null);
       })
       // The reader only shows; a failed load leaves the pages it has (21-17).
       .catch((err: unknown) => {
@@ -92,7 +103,7 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
     return () => {
       live = false;
     };
-  }, [deps.chunks, noteId, meta]);
+  }, [deps.chunks, noteId, meta, textPages, pageSize]);
 
   // Decode strokes for all pages.
   const strokesMap = useDecodedStrokes({ pages });
@@ -103,8 +114,8 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
   // Shown flowed, as the ink editor shows it (§ink-text-flow): what runs
   // past a page's foot continues on the next, and past the last, on new ones.
   const pureTextPages = useMemo(
-    () => textPages.map((text) => pureInkPageText(text)),
-    [textPages],
+    () => (flowingSheets ?? textPages).map((text) => pureInkPageText(text)),
+    [flowingSheets, textPages],
   );
   const flowedText = useFlowedTextPages(pureTextPages, pageSize, scale);
   const pageCount = Math.max(pages?.length ?? 1, textPages.length, flowedText.length);

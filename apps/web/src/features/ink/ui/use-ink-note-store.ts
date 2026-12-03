@@ -24,7 +24,7 @@ import { decideInkWrite } from "./ink-save-decision";
 import type { InkSave } from "./use-ink-worker-rpc";
 import { type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
 import { inkFlowingPages } from "../application/ink-flowing-flag";
-import { flowingSheetChunk, loadFlowingNote } from "./ink-flowing-note";
+import { flowingNoteText, flowingSheetChunk, loadFlowingNote } from "./ink-flowing-note";
 
 import {
   InkNoFolderError,
@@ -101,6 +101,14 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
    * carries (§4.8) — the index counts the `vault:` refs in this body, so a
    * body built anywhere else would count a different one.
    */
+  /** A flowing note's layout from its load; null while the note is paged. */
+  const layoutRef = useRef<InkNoteLayout | null>(null);
+  /** The text pages to write; a flowing note's are one (`flowingNoteText`). */
+  const noteTextPages = useCallback((): string[] => {
+    const texts = textPagesRef.current;
+    return layoutRef.current && texts.length > 1 ? flowingNoteText(texts) : [...texts];
+  }, [textPagesRef]);
+
   const noteBody = useCallback((): { meta: InkNoteMeta; body: string } => {
     const pages = pagesRef.current ?? [];
     const meta: InkNoteMeta = {
@@ -110,9 +118,9 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     };
     return {
       meta,
-      body: readyCore().writeInkNoteBody(meta, typedCore().joinInkTextLayer(textPagesRef.current)),
+      body: readyCore().writeInkNoteBody(meta, typedCore().joinInkTextLayer(noteTextPages())),
     };
-  }, [metaRef, pagesRef, textPagesRef]);
+  }, [metaRef, pagesRef, noteTextPages]);
 
   /** Why the note's ink is not all there, or not all saved, when it is not. */
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -153,8 +161,6 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
    * changes nothing React can see; the rail's static slots decode from this.
    */
   const [chunkVersion, setChunkVersion] = useState(0);
-  /** A flowing note's layout from its load; null while the note is paged. */
-  const layoutRef = useRef<InkNoteLayout | null>(null);
   /** Each flowing sheet's source lines, for the host to show; null while paged. */
   const [flowingSheets, setFlowingSheets] = useState<string[] | null>(null);
   // Read at load only: a new measure (the sheet resized) must not reload the note.

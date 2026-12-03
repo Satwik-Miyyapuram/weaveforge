@@ -54,7 +54,7 @@ import { useLatestRef } from "./use-latest-ref";
 import { InkRail } from "./ink-rail";
 import { InkStoreAlert } from "./ink-store-alert";
 import { InkTextLayer } from "./ink-text-layer";
-import { rowsOf, textFlowMetrics, useSheetTextPages } from "./ink-text-flow";
+import { sheetRowsOfLine, useSheetTextPages } from "./ink-text-flow";
 import { useDecodedStrokes } from "./use-decoded-strokes";
 import { InkPageInk } from "./ink-page-ink";
 import { useLiveSheetInk } from "./use-live-sheet-ink";
@@ -196,13 +196,7 @@ export function InkHost({
   /** Client coordinates to page units (§use-sheet-projection). */
   const project = useSheetProjection(sheetRef, pageSize);
   /** The rows a source line wraps to on the sheet, which lays a flowing note out. */
-  const rowsOfLine = useCallback(
-    (line: string) => {
-      const metrics = textFlowMetrics(pageSize, 1);
-      return metrics ? rowsOf(line, metrics) : 1;
-    },
-    [pageSize],
-  );
+  const rowsOfLine = useMemo(() => sheetRowsOfLine(pageSize), [pageSize]);
 
   /** Declared before the store and the pen: see §use-unmount-ends-stroke. */
   const { endStrokeRef, unmountedRef } = useUnmountEndsStroke();

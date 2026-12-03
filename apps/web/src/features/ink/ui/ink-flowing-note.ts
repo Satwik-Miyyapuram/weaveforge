@@ -110,3 +110,19 @@ export async function flowingSheetChunk(
   const chunk = inkChunksFromSheets(sheets, layout.blocks, layout.hashes, INK_A4_HEIGHT)[index]!;
   return encodeInkFlowChunk(chunk.page, chunk.section, codec);
 }
+
+/** `store` for a view that only shows: a load's rewrites of moved ink are dropped. */
+export function readOnlyInkChunks(store: InkChunkStore): InkChunkStore {
+  return Object.create(store, {
+    write: { value: async () => {} },
+    remove: { value: async () => {} },
+  }) as InkChunkStore;
+}
+
+/**
+ * A flowing note's text as one page. Text a sheet wrote into its own slot
+ * (recognition, figures) follows the note's text, so no page marker is written.
+ */
+export function flowingNoteText(texts: readonly string[]): string[] {
+  return [texts.filter((text) => text.trim().length > 0).join("\n\n")];
+}

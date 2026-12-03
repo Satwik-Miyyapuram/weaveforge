@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
 
 import { MemoryInkChunkStore } from "../application/parts-1";
-import { flowingSheetChunk, loadFlowingNote } from "../ui/ink-flowing-note";
+import { flowingNoteText, flowingSheetChunk, loadFlowingNote, readOnlyInkChunks } from "../ui/ink-flowing-note";
 import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
@@ -89,6 +89,18 @@ test("ink whose block moved to the next sheet is stored on that sheet's chunk", 
   assert.deepEqual(moved.section.strokeBlocks, [1]);
 });
 
+test("a load through a read-only store shows moved ink and writes nothing", async () => {
+  const store = new MemoryInkChunkStore();
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
+  const before = await store.read(NOTE, id);
+  const rows = (line: string) => (line === "a" ? 36 : 1);
+  const loaded = await loadFlowingNote(readOnlyInkChunks(store), NOTE, meta([id]), ["a\n\nb"], rows);
+  assert.ok(loaded);
+  assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), [[400, 136]]);
+  assert.deepEqual(await store.read(NOTE, id), before);
+  assert.deepEqual(await store.list(NOTE), [id]);
+});
+
 test("a blank sheet stores nothing", async () => {
   const loaded = await loadFlowingNote(new MemoryInkChunkStore(), NOTE, meta(), ["a"], oneRow);
   assert.ok(loaded);
@@ -106,4 +118,13 @@ test("a note with version 1 chunks, page markers or a page background stays page
   assert.equal(await loadFlowingNote(empty, NOTE, meta(), ["a", "b"], oneRow), null);
   const background = "![page background](vault:p/scan.png)\nnotes";
   assert.equal(await loadFlowingNote(empty, NOTE, meta(), [background], oneRow), null);
+});
+
+test("text a sheet added is kept after the note's text, never as a page", () => {
+  assert.deepEqual(flowingNoteText(["# T\n\nbody"]), ["# T\n\nbody"]);
+  // Recognition on sheet 2 wrote slot 2, leaving slot 1 a hole.
+  const texts = ["# T"];
+  texts[2] = "recognised";
+  assert.deepEqual(flowingNoteText(texts), ["# T\n\nrecognised"]);
+  assert.deepEqual(flowingNoteText([]), [""]);
 });
