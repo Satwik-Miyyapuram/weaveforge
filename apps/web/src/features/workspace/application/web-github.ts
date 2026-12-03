@@ -39,6 +39,8 @@ let pending: { code: GithubDeviceCode; abort: AbortController } | null = null;
 let token: string | null = null;
 let refreshing: Promise<string | null> | null = null;
 const listeners = new Set<() => void>();
+let installing: string | null = null;
+const installListeners = new Set<(url: string | null) => void>();
 
 function announce(): void {
   for (const listener of [...listeners]) listener();
@@ -112,16 +114,40 @@ async function waitForInstall(
   signal: AbortSignal,
 ): Promise<void> {
   let opened = false;
-  while (!(await githubAppInstalledForAll(d.fetch, got, login))) {
-    if (!opened) d.open?.(installUrl);
-    opened = true;
-    try {
-      await d.sleep(INSTALL_POLL * 1000, signal);
-    } catch {
-      throw new Error(CANCELLED);
+  try {
+    while (!(await githubAppInstalledForAll(d.fetch, got, login))) {
+      // A popup blocker may stop this open, so the card also links to the page.
+      if (!opened) {
+        d.open?.(installUrl);
+        setInstallUrl(installUrl);
+        opened = true;
+      }
+      try {
+        await d.sleep(INSTALL_POLL * 1000, signal);
+      } catch {
+        throw new Error(CANCELLED);
+      }
+      if (signal.aborted) throw new Error(CANCELLED);
     }
-    if (signal.aborted) throw new Error(CANCELLED);
+  } finally {
+    if (opened) setInstallUrl(null);
   }
+}
+
+function setInstallUrl(url: string | null): void {
+  installing = url;
+  for (const listener of [...installListeners]) listener(url);
+}
+
+/** The GitHub App's install page while finish waits for it, else null. */
+export function webGithubInstallUrl(): string | null {
+  return installing;
+}
+
+/** Called with the install page when the wait for it starts, and null when it ends. Answers the unsubscribe. */
+export function onWebGithubInstall(listener: (url: string | null) => void): () => void {
+  installListeners.add(listener);
+  return () => void installListeners.delete(listener);
 }
 
 /** Stop waiting; the pending finish rejects as cancelled. */

@@ -12,10 +12,12 @@ import {
   finishWebGithubConnect,
   forgetWebGithubToken,
   onWebGithubChange,
+  onWebGithubInstall,
   refreshWebGithubToken,
   startWebGithubConnect,
   WEB_GITHUB_REPO_KEY,
   WEB_GITHUB_SESSION_KEY,
+  webGithubInstallUrl,
   webGithubRepo,
   webGithubSignedIn,
   webGithubToken,
@@ -197,6 +199,39 @@ test("when the app cannot reach every repo yet, finish opens its install page an
   assert.deepEqual(opened, [INSTALL]);
   assert.equal(calls.filter((c) => c === "GET /user/installations").length, 2);
   assert.ok(calls.indexOf(LIST) > calls.lastIndexOf("GET /user/installations"), "repos are read once installed");
+});
+
+test("while waiting for the install, its page is announced for a link, then cleared", async () => {
+  const answers = [{ status: 200, body: { installations: [] } }, INSTALLED];
+  const { d } = deps({
+    "POST /api/github/device/code": CODE,
+    "POST /api/github/device/token": SEALED_TOKEN,
+    "GET /user/installations": () => answers.shift() ?? INSTALLED,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("weaveforge-thesis", "2026-12-01")] },
+  });
+  const heard: (string | null)[] = [];
+  const off = onWebGithubInstall((url) => heard.push(url));
+  await startWebGithubConnect(d);
+  await finishWebGithubConnect(d);
+  off();
+  assert.deepEqual(heard, [INSTALL, null]);
+  assert.equal(webGithubInstallUrl(), null);
+});
+
+test("a cancelled install wait clears the link too", async () => {
+  const { d } = deps({
+    "POST /api/github/device/code": CODE,
+    "POST /api/github/device/token": SEALED_TOKEN,
+    "GET /user": USER,
+    "GET /user/installations": () => {
+      cancelWebGithubConnect();
+      return { status: 200, body: { installations: [] } };
+    },
+  });
+  await startWebGithubConnect(d);
+  await assert.rejects(finishWebGithubConnect(d), /cancelled/);
+  assert.equal(webGithubInstallUrl(), null);
 });
 
 test("cancel stops the wait for the install too", async () => {

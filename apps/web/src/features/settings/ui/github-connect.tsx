@@ -12,6 +12,7 @@ import {
   startGithubConnect,
   uploadWorkspace,
 } from "@/features/workspace/application/parts-2";
+import { onWebGithubInstall, webGithubInstallUrl } from "@/features/workspace/application/web-github";
 
 type Upload = "uploading" | "synced" | "failed";
 
@@ -45,6 +46,10 @@ export function GithubConnect({
   const turn = useRef(0);
   // True while the shell polls GitHub for a device code.
   const waiting = useRef(false);
+  // In a browser, the GitHub App's install page while sign-in waits for it.
+  const [installUrl, setInstallUrl] = useState<string | null>(webGithubInstallUrl);
+
+  useEffect(() => onWebGithubInstall(setInstallUrl), []);
 
   useEffect(
     () => () => {
@@ -139,6 +144,14 @@ export function GithubConnect({
             </Button>
           </div>
         </div>
+      )}
+      {installUrl && (
+        <p className="muted" role="status">
+          WeaveForge needs its GitHub app on your repositories.{" "}
+          <a href={installUrl} target="_blank" rel="noopener noreferrer">
+            Install the app
+          </a>
+        </p>
       )}
       {!code && needsReconnect && !connected && (
         <p className="github-connect-reauth" role="alert">

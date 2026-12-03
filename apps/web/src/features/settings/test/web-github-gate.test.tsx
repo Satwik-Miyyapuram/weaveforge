@@ -186,3 +186,49 @@ test("a dropped token brings the gate back", async () => {
   });
   assert.match(textOf(tree.root), /Sign in to GitHub again/);
 });
+
+test("while GitHub waits for the app install, the card links to the install page, then drops the link", async () => {
+  const install = "https://github.com/apps/weaveforge-git/installations/new";
+  const installed = { installations: [{ account: { login: "octo" }, repository_selection: "all" }] };
+  const answers: unknown[] = [{ installations: [] }, installed];
+  const routes: Record<string, unknown> = {
+    "POST /api/github/device/code": { device_code: "dc", user_code: "AB-12", verification_uri: "https://github.com/login/device", interval: 1 },
+    "POST /api/github/device/token": { sealed_refresh: "sealed1", install_url: install },
+    "GET /user": { login: "octo" },
+    "GET /user/repos?affiliation=owner&visibility=private&sort=pushed&per_page=100": [
+      { name: "weaveforge-thesis", full_name: "octo/weaveforge-thesis", private: true, owner: { login: "octo" }, default_branch: "main", pushed_at: "2026-12-01" },
+    ],
+  };
+  let wake: () => void = () => undefined;
+  let sleeps = 0;
+  const d: GithubDeviceDeps = {
+    fetch: (async (url: string, init?: RequestInit) => {
+      const key = `${init?.method ?? "GET"} ${url.replace("https://api.github.com", "").replace("relay:", "")}`;
+      if (key === "GET /user/installations") return new Response(JSON.stringify(answers.shift() ?? installed), { status: 200 });
+      return key in routes ? new Response(JSON.stringify(routes[key]), { status: 200 }) : new Response("{}", { status: 404 });
+    }) as typeof fetch,
+    relay: (p) => `relay:${p}`,
+    readPoll: (() => ({ kind: "token", token: "ghu_x" })) as GithubDeviceDeps["readPoll"],
+    // The token poll's sleep passes; the install wait's is held until woken.
+    sleep: () => (sleeps++ === 0 ? Promise.resolve() : new Promise<void>((r) => (wake = r))),
+    open: () => undefined,
+  };
+  const tree = await mount(createElement(GithubConnect));
+  let finished!: Promise<unknown>;
+  await act(async () => {
+    await startWebGithubConnect(d);
+    finished = finishWebGithubConnect(d);
+    await settle();
+  });
+  const links = tree.root.findAll((n) => n.type === "a" && textOf(n).includes("Install the app"));
+  assert.equal(links.length, 1, "a link the browser cannot block, beside the popup");
+  assert.equal(links[0]!.props.href, install);
+  assert.equal(links[0]!.props.target, "_blank");
+  assert.match(String(links[0]!.props.rel), /noopener/);
+  await act(async () => {
+    wake();
+    await finished;
+    await settle();
+  });
+  assert.equal(tree.root.findAll((n) => n.type === "a" && textOf(n).includes("Install the app")).length, 0);
+});
