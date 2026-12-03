@@ -28,8 +28,8 @@ fetch`, indistinguishable from a dead network.
 | Host | Serves | Deployed from |
 |---|---|---|
 | `app.weaveforge.org` | the web app (and the Android TWA wraps this host) | `apps/web` on Vercel |
-| `www.weaveforge.org` | the pitch site and the docs (`/docs/*`) | `apps/pitch` on GitHub Pages (`apps/pitch/public/CNAME`) |
-| `docs.weaveforge.org` | legacy docs address — redirects to `www.weaveforge.org/docs/` | DNS only |
+| `www.weaveforge.org` | the pitch site; old `/docs/*` pages redirect to the help site | `apps/pitch` on GitHub Pages (`apps/pitch/public/CNAME`) |
+| `docs.weaveforge.org` | the help site; `www.weaveforge.org/docs/*` redirects here | the OCI server |
 | `api.weaveforge.org` | PostgREST data + realtime | the self-hosted box — [oracle-shift-guide](oracle-shift.md) |
 
 `CORS_ALLOWED_ORIGINS` on the API box must list `https://app.weaveforge.org`

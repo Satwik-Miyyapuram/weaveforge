@@ -57,7 +57,7 @@ test("disabled entries and a missing menu (browser, macOS) give no menu actions"
 });
 
 test("the docs link is the documentation site", () => {
-  assert.equal(DOCS_URL, "https://www.weaveforge.org/docs/");
+  assert.equal(DOCS_URL, "https://docs.weaveforge.org/");
 });
 
 test("a shortcuts request opens the sheet; a toggle flips it", () => {

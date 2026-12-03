@@ -13,7 +13,7 @@ use crate::vault::VaultState;
 /// The DOM event the page listens for (`MENU_COMMAND_EVENT` in `desktop-title-bar.tsx`).
 pub const PAGE_COMMAND_EVENT: &str = "weaveforge:menu-command";
 /// The documentation site the Help menu's Documentation entry opens.
-pub const DOCS_URL: &str = "https://www.weaveforge.org/docs/";
+pub const DOCS_URL: &str = "https://docs.weaveforge.org/";
 /// The error for a menu entry that cannot run (unknown, a separator, or disabled).
 pub const NOT_AVAILABLE: &str = "That menu entry is not available.";
 /// The error for a title bar colour that is not `#rrggbb`.
