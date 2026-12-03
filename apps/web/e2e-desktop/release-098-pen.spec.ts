@@ -227,15 +227,26 @@ test.describe.serial("0.9.8 simulated pen", () => {
       .filter(([x, y]) => d.at(s(x - b.x), s(y - b.y), s(2)) === 0)
       .map(([x, y]) => [Math.round(x - b.x), Math.round(y - b.y)]);
     expect(off, "path points with no ink near them").toEqual([]);
-    // Each loop is open: some row through it, from halfway between the crossing (t = pi +- 1.15) and the top
-    // (t = pi) down to near the crossing, reads ink, then paper, then ink. The loop is under 5 px wide there,
-    // so the paper may be one pixel, and smoothing takes a pixel or so off the tip.
+    // Each loop is open: inside a box from above its top (t = pi, y0 - 9.6) to below the crossing (t = pi +- 2.13,
+    // y0 + 5.1) and above the joins (y0 + 9.6), some paper pixel has ink left, right, above and below it. Below the
+    // crossing the strands part into an X that is open at the bottom, so only a hole passes. The loop narrows to a
+    // pixel or two near its top and where the hole sits depends on how the stroke lands on the pixel grid, so the
+    // hole may be anywhere in the box.
     const shut = [0, 1, 2, 3, 4]
       .map((k) => path(Math.PI + 2 * Math.PI * k)[0])
       .filter((x) => {
-        const rows = Array.from({ length: s(2.3) + 1 }, (_, j) => s(y0 - 6.8 - b.y) + j);
-        const row = (py: number) => Array.from({ length: 2 * s(5) + 1 }, (_, i) => (d.at(s(x - b.x) - s(5) + i, py, 0) > 0 ? 1 : 0)).join("");
-        return !rows.some((py) => /^0*1+0+1+0*$/.test(row(py)));
+        const [x1, x2, y1, y2] = [s(x - 5 - b.x), s(x + 5 - b.x), s(y0 - 11 - b.y), s(y0 + 7 - b.y)];
+        const ink = (px: number, py: number) => d.at(px, py, 0) > 0;
+        const walls = (px: number, py: number, dx: number, dy: number) => {
+          for (let qx = px + dx, qy = py + dy; qx >= x1 && qx <= x2 && qy >= y1 && qy <= y2; qx += dx, qy += dy)
+            if (ink(qx, qy)) return true;
+          return false;
+        };
+        for (let py = y1; py <= y2; py++)
+          for (let px = x1; px <= x2; px++)
+            if (!ink(px, py) && walls(px, py, -1, 0) && walls(px, py, 1, 0) && walls(px, py, 0, -1) && walls(px, py, 0, 1))
+              return false;
+        return true;
       })
       .map((x) => Math.round(x - b.x));
     expect(shut, "loops filled in or collapsed").toEqual([]);
@@ -341,6 +352,11 @@ test.describe.serial("0.9.8 simulated pen", () => {
           const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
           expect(wasm, "PDFium never loaded").toBe(true);
         }
+        // The reader reopens where the paper was last read, and the pen mounts only on pages on screen.
+        const pageNumber = app.getByRole("spinbutton", { name: "Page number" }).first();
+        await pageNumber.fill("1");
+        await pageNumber.press("Enter");
+        await expect(page).toBeInViewport({ ratio: 0.3, timeout: 10_000 });
         await app.getByRole("button", { name: "Pen (P)" }).first().click();
         // The pen's sheet mounts over the page once the tool is on; its worker comes up a moment later.
         await page.locator(".pdf-reader-ink-pen canvas").waitFor({ timeout: 10_000 });
