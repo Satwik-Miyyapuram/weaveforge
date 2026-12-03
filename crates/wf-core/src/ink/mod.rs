@@ -13,6 +13,7 @@
 )]
 
 pub mod chunk;
+pub mod chunk_flow;
 pub mod chunk_read;
 pub mod clip_to_area;
 pub mod curve;

@@ -223,6 +223,11 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 /// Fails on a short buffer, a foreign magic, an unknown version or flag, or a
 /// payload size that does not match the bytes.
 pub fn read_ink_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
+    read_chunk_header(bytes, INK_CHUNK_VERSION)
+}
+
+/// [`read_ink_chunk_header`] for a chunk of `expected` version.
+pub(super) fn read_chunk_header(bytes: &[u8], expected: u16) -> Result<InkChunkHeader, String> {
     if bytes.len() < INK_CHUNK_HEADER_BYTES {
         return Err(format!(
             "ink: chunk is {} bytes, shorter than its header",
@@ -235,9 +240,9 @@ pub fn read_ink_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
         return Err(format!("ink: not an ink chunk (magic {quoted})"));
     }
     let version = u16_at(bytes, 4);
-    if version != INK_CHUNK_VERSION {
+    if version != expected {
         return Err(format!(
-            "ink: chunk version {version}, this build reads {INK_CHUNK_VERSION}"
+            "ink: chunk version {version}, this build reads {expected}"
         ));
     }
     let flags = u16_at(bytes, 6);
@@ -267,6 +272,16 @@ pub fn read_ink_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
 /// The 16-byte header for a body of `body_size` bytes stored as `payload_size`.
 #[must_use]
 pub fn ink_chunk_header_bytes(body_size: u32, payload_size: u32, compressed: bool) -> Vec<u8> {
+    chunk_header_bytes(INK_CHUNK_VERSION, body_size, payload_size, compressed)
+}
+
+/// [`ink_chunk_header_bytes`] for a chunk of `version`.
+pub(super) fn chunk_header_bytes(
+    version: u16,
+    body_size: u32,
+    payload_size: u32,
+    compressed: bool,
+) -> Vec<u8> {
     let flags = if compressed {
         INK_CHUNK_FLAG_COMPRESSED
     } else {
@@ -274,7 +289,7 @@ pub fn ink_chunk_header_bytes(body_size: u32, payload_size: u32, compressed: boo
     };
     let mut header = Vec::with_capacity(INK_CHUNK_HEADER_BYTES);
     header.extend_from_slice(INK_CHUNK_MAGIC);
-    header.extend_from_slice(&INK_CHUNK_VERSION.to_le_bytes());
+    header.extend_from_slice(&version.to_le_bytes());
     header.extend_from_slice(&flags.to_le_bytes());
     header.extend_from_slice(&body_size.to_le_bytes());
     header.extend_from_slice(&payload_size.to_le_bytes());

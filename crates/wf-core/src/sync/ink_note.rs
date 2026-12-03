@@ -524,6 +524,18 @@ mod tests {
     }
 
     #[test]
+    fn a_flowing_body_without_markers_is_one_page_kept_whole() {
+        let body = "# Title
+
+first paragraph
+
+- item
+
+last";
+        assert_eq!(split_ink_text_layer(body), vec![body]);
+    }
+
+    #[test]
     fn marker_must_be_the_whole_line() {
         assert_eq!(
             split_ink_text_layer("<!-- page x -->\n<!-- page 2 --> tail"),
