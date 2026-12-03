@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One top-level markdown block as laid out on the text column.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Block {
     /// Left edge on the column.

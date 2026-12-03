@@ -247,6 +247,22 @@ export {
   pageFromChunkBytes,
 } from "./ink/parts-1.js";
 
+export {
+  inkAnchorAt,
+  inkPlaceAnchor,
+  inkBlockFingerprint,
+  inkMatchBlocks,
+  inkReanchor,
+  inkPaginate,
+  encodeInkFlowChunkBody,
+  checkInkFlowChunkBody,
+  type InkFlowBlock,
+  type InkAnchor,
+  type InkPageBlock,
+  type InkPageBreak,
+  type InkFlowSection,
+} from "./ink/flow.js";
+
 export { INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO, type InkSegmentation, type RecognisedLineText } from "./ink/parts.js";
 
 export {

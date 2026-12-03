@@ -1,0 +1,137 @@
+//! Flowing ink notes for JavaScript (wf-core `ink::flow`, `ink::chunk_flow`).
+//! The JS names match `packages/core/src/ink/flow.ts`.
+
+use serde::Serialize;
+use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
+use wf_core::ink::chunk_flow::{self, FlowSection};
+use wf_core::ink::flow::{self, Anchor, Block, PageBlock};
+use wf_core::ink::ink_page::InkPage;
+
+use super::to_js;
+
+fn from<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsError> {
+    serde_wasm_bindgen::from_value(value).map_err(|error| JsError::new(&error.to_string()))
+}
+
+fn js(value: &impl Serialize) -> Result<JsValue, JsError> {
+    to_js(value).map_err(|error| JsError::new(&error.to_string()))
+}
+
+/// [`anchor_at`](flow::anchor_at): the anchor of a stroke starting at `(x, y)`.
+///
+/// # Errors
+///
+/// Fails when `blocks` is not a list of blocks.
+#[wasm_bindgen(js_name = inkAnchorAt, unchecked_return_type = "B.Anchor")]
+pub fn ink_anchor_at_js(
+    x: f64,
+    y: f64,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+) -> Result<JsValue, JsError> {
+    js(&flow::anchor_at(x, y, &from::<Vec<Block>>(blocks)?))
+}
+
+/// [`place`](flow::place): the stroke origin an anchor places on the layout.
+///
+/// # Errors
+///
+/// Fails when the arguments are not an anchor and a list of blocks.
+#[wasm_bindgen(js_name = inkPlaceAnchor)]
+pub fn ink_place_anchor_js(
+    #[wasm_bindgen(unchecked_param_type = "B.Anchor")] anchor: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+) -> Result<Vec<f64>, JsError> {
+    let (x, y) = flow::place(from::<Anchor>(anchor)?, &from::<Vec<Block>>(blocks)?);
+    Ok(vec![x, y])
+}
+
+/// [`fingerprint`](flow::fingerprint): a block's text hash, blind to whitespace.
+#[must_use]
+#[wasm_bindgen(js_name = inkBlockFingerprint)]
+pub fn ink_block_fingerprint_js(text: &str) -> u32 {
+    flow::fingerprint(text)
+}
+
+/// [`match_blocks`](flow::match_blocks): each old block's new index, or `null`.
+///
+/// # Errors
+///
+/// Fails only if the result cannot be converted.
+#[wasm_bindgen(js_name = inkMatchBlocks, unchecked_return_type = "(number | null)[]")]
+pub fn ink_match_blocks_js(old: &[u32], new: &[u32]) -> Result<JsValue, JsError> {
+    js(&flow::match_blocks(old, new))
+}
+
+/// [`reanchor`](flow::reanchor): anchors moved onto the new blocks.
+///
+/// # Errors
+///
+/// Fails when the arguments are not anchors, matches and blocks.
+#[wasm_bindgen(js_name = inkReanchor, unchecked_return_type = "B.Anchor[]")]
+pub fn ink_reanchor_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Anchor[]")] anchors: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (number | null)[]")] matched: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] old_blocks: JsValue,
+) -> Result<JsValue, JsError> {
+    js(&flow::reanchor(
+        &from::<Vec<Anchor>>(anchors)?,
+        &from::<Vec<Option<usize>>>(matched)?,
+        &from::<Vec<Block>>(old_blocks)?,
+    ))
+}
+
+/// [`paginate`](flow::paginate): where each sheet starts.
+///
+/// # Errors
+///
+/// Fails when `blocks` is not a list of page blocks.
+#[wasm_bindgen(js_name = inkPaginate, unchecked_return_type = "B.PageBreak[]")]
+pub fn ink_paginate_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly B.PageBlock[]")] blocks: JsValue,
+    page_height: f64,
+) -> Result<JsValue, JsError> {
+    js(&flow::paginate(&from::<Vec<PageBlock>>(blocks)?, page_height))
+}
+
+/// [`encode_ink_flow_chunk_body`](chunk_flow::encode_ink_flow_chunk_body): a page and its flow
+/// section packed into an uncompressed version 2 body.
+///
+/// # Errors
+///
+/// Fails on a page or section the format cannot hold.
+#[wasm_bindgen(js_name = encodeInkFlowChunkBody)]
+pub fn encode_ink_flow_chunk_body_js(
+    #[wasm_bindgen(unchecked_param_type = "object")] page: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "B.FlowSection")] section: JsValue,
+) -> Result<Vec<u8>, JsError> {
+    chunk_flow::encode_ink_flow_chunk_body(&from::<InkPage>(page)?, &from::<FlowSection>(section)?)
+        .map_err(|error| JsError::new(&error))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FlowBody {
+    base_length: usize,
+    info: wf_core::ink::chunk::InkChunkBodyInfo,
+    section: FlowSection,
+}
+
+/// [`check_ink_flow_chunk_body`](chunk_flow::check_ink_flow_chunk_body): the version 1 part's
+/// length and info, and the flow section, of a body that passed every check.
+///
+/// # Errors
+///
+/// Fails on a body whose tables or section do not add up.
+#[wasm_bindgen(
+    js_name = checkInkFlowChunkBody,
+    unchecked_return_type = "{ baseLength: number; info: B.InkChunkBodyInfo; section: B.FlowSection }"
+)]
+pub fn check_ink_flow_chunk_body_js(body: &[u8]) -> Result<JsValue, JsError> {
+    let (base_length, info, section) =
+        chunk_flow::check_ink_flow_chunk_body(body).map_err(|error| JsError::new(&error))?;
+    js(&FlowBody {
+        base_length,
+        info,
+        section,
+    })
+}

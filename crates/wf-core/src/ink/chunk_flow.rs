@@ -12,6 +12,7 @@ use super::chunk::{
     encode_ink_chunk_body, read_chunk_header,
 };
 use super::ink_page::InkPage;
+use serde::{Deserialize, Serialize};
 
 /// The flowing-note chunk version.
 pub const INK_FLOW_CHUNK_VERSION: u16 = 2;
@@ -19,7 +20,9 @@ pub const INK_FLOW_CHUNK_VERSION: u16 = 2;
 const NOTE_START: u32 = u32::MAX;
 
 /// Which block each stroke hangs from, and the blocks' fingerprints when saved.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
 pub struct FlowSection {
     /// One per stroke: the block index, or `None` for the note's start.
     pub stroke_blocks: Vec<Option<u32>>,

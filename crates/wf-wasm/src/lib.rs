@@ -57,6 +57,7 @@ mod hit_test;
 mod hybrid_fusion;
 mod ink;
 mod ink_chunk;
+mod ink_flow;
 mod ink_engine_title;
 mod ink_page;
 mod ink_palette;
