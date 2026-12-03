@@ -21,10 +21,18 @@ import {
 /** The repo this browser connected to, as `webGithubRepo` returns it. */
 export const WEB_GITHUB_REPO_KEY = "weaveforge.webGithubRepo";
 
-export type WebGithubRepo = Omit<DesktopGithubConnected, "created">;
+export type WebGithubRepo = Omit<DesktopGithubConnected, "created"> & {
+  /** The default branch; repos remembered before it was kept follow "main". */
+  branch?: string;
+};
 
 let pending: { code: GithubDeviceCode; abort: AbortController } | null = null;
 let token: string | null = null;
+const listeners = new Set<() => void>();
+
+function announce(): void {
+  for (const listener of [...listeners]) listener();
+}
 
 async function defaultDeps(): Promise<GithubDeviceDeps> {
   const core = await loadCore();
@@ -63,8 +71,14 @@ export async function finishWebGithubConnect(deps?: GithubDeviceDeps): Promise<D
     (await newestWorkspaceRepo(d.fetch, got)) ?? (await ensureGithubRepo(d.fetch, got, login, "weaveforge-workspace"));
   if (pending === mine) pending = null;
   token = got;
-  const saved: WebGithubRepo = { login, repo: repo.fullName, url: `https://github.com/${repo.fullName}.git` };
+  const saved: WebGithubRepo = {
+    login,
+    repo: repo.fullName,
+    url: `https://github.com/${repo.fullName}.git`,
+    branch: repo.branch,
+  };
   writeStoredJson(WEB_GITHUB_REPO_KEY, saved);
+  announce();
   return { ...saved, created: repo.created };
 }
 
@@ -82,4 +96,16 @@ export function webGithubRepo(): WebGithubRepo | null {
 /** This tab's GitHub token, or null before Connect GitHub (or after a reload). */
 export function webGithubToken(): string | null {
   return token;
+}
+
+/** GitHub refused the token: drop it, so the app asks for a new sign-in. The repo stays remembered. */
+export function forgetWebGithubToken(): void {
+  token = null;
+  announce();
+}
+
+/** Called after Connect GitHub and after the token is dropped. Answers the unsubscribe. */
+export function onWebGithubChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 }

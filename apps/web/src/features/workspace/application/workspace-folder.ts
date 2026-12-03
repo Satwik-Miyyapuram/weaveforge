@@ -356,6 +356,14 @@ export function onOutsideEditsTakenIn(listener: (count: number, paths: readonly 
   return () => takenInListeners.delete(listener);
 }
 
+/** Files a browser pull wrote or removed: drop cached reads, repaint, and say which. */
+export function reportPulledChanges(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  forgetVaultPaths(paths);
+  clearAllScreenCaches();
+  notifyEach(takenInListeners, "outside-edits-taken-in", paths.length, paths);
+}
+
 /**
  * Listen to the shell's folder watcher, where there is one.
  *

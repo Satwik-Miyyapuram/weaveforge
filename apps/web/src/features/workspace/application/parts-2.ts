@@ -221,7 +221,8 @@ function githubShell(): GithubShell | null {
 }
 
 /** A plain browser: no shell at all (an older shell is not one). */
-function inBrowser(): boolean {
+/** A plain browser: no shell, so the files live in OPFS, cloned from the GitHub repo. */
+export function inBrowser(): boolean {
   return desktop() === null;
 }
 

@@ -413,63 +413,6 @@ test("onboarding stays away when a remote is already set or the shell is older",
   assert.equal((await mount(createElement(GithubOnboarding))).toJSON(), null);
 });
 
-/** A plain browser: no `window.weaveforge` at all, GitHub reached over the relay. */
-function stubBrowser(stored: Record<string, string> = {}) {
-  const store: Record<string, string> = { ...stored };
-  const opened: string[] = [];
-  const fetched: string[] = [];
-  g.window = {
-    localStorage: {
-      getItem: (k: string) => store[k] ?? null,
-      setItem: (k: string, v: string) => void (store[k] = v),
-      removeItem: (k: string) => void delete store[k],
-    },
-    open: (u: string) => void opened.push(u),
-  };
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string) => {
-    fetched.push(String(url));
-    if (String(url).endsWith("/api/github/device/code")) {
-      return new Response(
-        JSON.stringify({ device_code: "dc", user_code: "WXYZ-9876", verification_uri: "https://github.com/login/device", interval: 5 }),
-        { status: 200 },
-      );
-    }
-    return new Response("{}", { status: 404 });
-  }) as typeof fetch;
-  return { store, opened, fetched, restore: () => void (globalThis.fetch = realFetch) };
-}
-
-test("in a browser the card shows after sign-in, and Connect GitHub signs in there", async () => {
-  const web = stubBrowser();
-  try {
-    const tree = await mount(createElement(GithubOnboarding));
-    assert.match(textOf(tree.root), /Sync with GitHub/);
-    assert.ok(!textOf(tree.root).includes("Workspace folder"), "no folder settings in a browser");
-    await click(tree, "Connect GitHub");
-    await act(async () => {
-      for (let i = 0; i < 50 && !textOf(tree.root).includes("WXYZ-9876"); i++) await settle();
-    });
-    assert.match(textOf(tree.root), /WXYZ-9876/);
-    assert.deepEqual(web.opened, ["https://github.com/login/device"]);
-    assert.ok(web.fetched.some((u) => u.endsWith("/api/github/device/code")));
-    await click(tree, "Cancel");
-    assert.equal(web.store[GITHUB_ONBOARDING_KEY], undefined);
-  } finally {
-    web.restore();
-  }
-});
-
-test("in a browser the card stays away once a repo is remembered or the card was answered", async () => {
-  const repo = JSON.stringify({ login: "octo", repo: "octo/weaveforge-x", url: "https://github.com/octo/weaveforge-x.git" });
-  let web = stubBrowser({ "weaveforge.webGithubRepo": repo });
-  assert.equal((await mount(createElement(GithubOnboarding))).toJSON(), null);
-  web.restore();
-  web = stubBrowser({ [GITHUB_ONBOARDING_KEY]: "skipped" });
-  assert.equal((await mount(createElement(GithubOnboarding))).toJSON(), null);
-  web.restore();
-});
-
 const isBackupLine = (n: ReactTestInstance) => n.type === "p" && textOf(n).startsWith("Backs up to");
 const backsUp = (tree: ReactTestRenderer) => tree.root.findAll(isBackupLine);
 const backupLine = (tree: ReactTestRenderer) => tree.root.find(isBackupLine);

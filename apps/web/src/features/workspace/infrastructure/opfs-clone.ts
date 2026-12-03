@@ -86,6 +86,8 @@ interface Manifest {
 export interface SyncResult {
   /** Conflict copies written by the pull. */
   conflicts: string[];
+  /** Local paths written or removed, conflict copies included; unfetched files are not. */
+  changed: string[];
 }
 
 /** Serializes calls made by this tab; used when `navigator.locks` is missing. */
@@ -149,13 +151,50 @@ export class WebClone {
     return stat?.kind === "file" ? this.fs.readFile(path) : null;
   }
 
-  /** Record the remote tree; no file bytes are fetched. */
-  async clone(): Promise<void> {
+  /**
+   * Record the remote tree; no file bytes are fetched. A file already here at
+   * a remote path is adopted: the same bytes count as fetched, other bytes move
+   * to a conflict copy and the remote text takes the path, so nothing made in
+   * this browser before the clone is pushed over the remote.
+   */
+  async clone(): Promise<SyncResult> {
     return this.exclusive(async () => {
       const head = await this.remote.head();
       const files: Record<string, Entry> = {};
+      const manifest: Manifest = { head: head.commit, files };
       for (const file of head.files) files[file.path] = { sha: file.sha, fetched: false };
-      await this.save({ head: head.commit, files });
+      const conflicts: string[] = [];
+      const adopted: string[] = [];
+      for (const file of head.files) {
+        const bytes = await this.bytesAt(file.path);
+        if (!bytes) continue;
+        if ((await gitBlobSha(bytes)) !== file.sha) {
+          const copy = await this.freeConflictPath(file.path, (p) => p in files);
+          await this.fs.writeFile(copy, bytes);
+          conflicts.push(copy);
+          adopted.push(file.path);
+          await this.fs.writeFile(file.path, await this.remote.blob(file.sha));
+        }
+        files[file.path]!.fetched = true;
+      }
+      await this.save(manifest);
+      return { conflicts, changed: conflicts.flatMap((copy, i) => [copy, adopted[i]!]) };
+    });
+  }
+
+  /** Fetch every file not fetched yet, so the app sees the whole tree; returns their paths. */
+  async fetchMissing(): Promise<string[]> {
+    return this.exclusive(async () => {
+      const manifest = await this.manifest();
+      const fetched: string[] = [];
+      for (const [path, entry] of Object.entries(manifest.files).sort(([a], [b]) => a.localeCompare(b))) {
+        if (entry.fetched) continue;
+        if (!(await this.fs.stat(path))) await this.fs.writeFile(path, await this.remote.blob(entry.sha));
+        entry.fetched = true;
+        fetched.push(path);
+      }
+      if (fetched.length > 0) await this.save(manifest);
+      return fetched;
     });
   }
 
@@ -260,6 +299,7 @@ export class WebClone {
     remoteShas: Map<string, string>,
     manifest: Manifest,
     conflicts: string[],
+    changed: string[],
   ): Promise<void> {
     const incoming = await this.remote.blob(theirs);
     const now = await this.localSha(path, manifest.files[path]);
@@ -268,13 +308,16 @@ export class WebClone {
       const copy = await this.freeConflictPath(path, taken);
       await this.fs.writeFile(copy, incoming);
       conflicts.push(copy);
+      changed.push(copy);
     } else {
       if (keepSeenCopy && seen.bytes) {
         const copy = await this.freeConflictPath(path, taken);
         await this.fs.writeFile(copy, seen.bytes);
         conflicts.push(copy);
+        changed.push(copy);
       }
       await this.fs.writeFile(path, incoming);
+      changed.push(path);
     }
     manifest.files[path] = { sha: theirs, fetched: true };
   }
@@ -292,7 +335,8 @@ export class WebClone {
     const manifest = await this.manifest();
     const head = await this.remote.head();
     const conflicts: string[] = [];
-    if (head.commit === manifest.head) return { conflicts };
+    const changed: string[] = [];
+    if (head.commit === manifest.head) return { conflicts, changed };
     const remoteShas = new Map(head.files.map((f) => [f.path, f.sha]));
     const paths = new Set([...Object.keys(manifest.files), ...remoteShas.keys()]);
     for (const path of [...paths].sort()) {
@@ -305,12 +349,15 @@ export class WebClone {
       if (local.sha === base) {
         // Unchanged here: take theirs.
         if (theirs === null) {
-          if (local.bytes && (await this.localSha(path, entry)).sha === base) await this.fs.remove(path);
+          if (local.bytes && (await this.localSha(path, entry)).sha === base) {
+            await this.fs.remove(path);
+            changed.push(path);
+          }
           delete manifest.files[path];
         } else if (lazy || (!entry && !local.bytes)) {
           manifest.files[path] = { sha: theirs, fetched: false };
         } else {
-          await this.takeRemote(path, theirs, local, false, remoteShas, manifest, conflicts);
+          await this.takeRemote(path, theirs, local, false, remoteShas, manifest, conflicts, changed);
         }
       } else if (local.sha === theirs) {
         if (theirs === null) delete manifest.files[path];
@@ -319,12 +366,12 @@ export class WebClone {
         // Deleted there, edited here: keep the file; it is now a local addition.
         delete manifest.files[path];
       } else {
-        await this.takeRemote(path, theirs, local, true, remoteShas, manifest, conflicts);
+        await this.takeRemote(path, theirs, local, true, remoteShas, manifest, conflicts, changed);
       }
     }
     manifest.head = head.commit;
     await this.save(manifest);
-    return { conflicts };
+    return { conflicts, changed };
   }
 
   /** Push local changes fast-forward only; `behind` when the remote moved. */
@@ -350,11 +397,13 @@ export class WebClone {
   /** Pull, then push; a push that loses a race pulls and pushes once more. */
   async sync(message: string): Promise<SyncResult> {
     return this.exclusive(async () => {
-      const conflicts = (await this.pullLocked()).conflicts;
+      const { conflicts, changed } = await this.pullLocked();
       for (let attempt = 0; attempt < 2; attempt++) {
         const pushed = await this.pushLocked(message);
-        if (pushed.kind !== "behind") return { conflicts };
-        conflicts.push(...(await this.pullLocked()).conflicts);
+        if (pushed.kind !== "behind") return { conflicts, changed };
+        const again = await this.pullLocked();
+        conflicts.push(...again.conflicts);
+        changed.push(...again.changed);
       }
       throw new Error("The remote kept moving; try again.");
     });

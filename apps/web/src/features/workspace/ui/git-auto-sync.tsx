@@ -3,7 +3,9 @@
 import { useEffect } from "react";
 
 import { createAutoSync, showAutoSync, wireAutoSync } from "../application/auto-sync";
-import { folderRemoteSync, pullThenPush, remoteSyncAvailable } from "../application/parts-2";
+import { folderRemoteSync, inBrowser, pullThenPush, remoteSyncAvailable } from "../application/parts-2";
+import { onWebGithubChange } from "../application/web-github";
+import { onBrowserFileSaved, webSync } from "../application/web-sync";
 import { folderSession, onFolderConnected, onVaultCommit } from "../application/workspace-folder";
 
 /**
@@ -12,10 +14,12 @@ import { folderSession, onFolderConnected, onVaultCommit } from "../application/
  *
  * It starts with the app and asks each time whether there is anything to sync:
  * with no desktop folder, no remote or no token, a run is a quiet no-op. A
- * folder connected later is synced at once.
+ * folder connected later is synced at once. In a browser it syncs the OPFS
+ * clone of the GitHub repo instead, once GitHub is connected.
  */
 export function GitAutoSync() {
   useEffect(() => {
+    if (inBrowser()) return syncBrowser();
     if (!remoteSyncAvailable()) return;
     const engine = createAutoSync({
       remote: () =>
@@ -35,4 +39,16 @@ export function GitAutoSync() {
   }, []);
 
   return null;
+}
+
+function syncBrowser(): () => void {
+  const web = webSync();
+  const engine = createAutoSync({ remote: web.remote, sync: web.sync, isOnline: () => navigator.onLine, now: Date.now });
+  const unwire = wireAutoSync(engine, { onCommit: onBrowserFileSaved, target: window });
+  // A new sign-in should not wait out the backoff a refused token left.
+  const offGithub = onWebGithubChange(() => engine.retry());
+  return () => {
+    offGithub();
+    unwire();
+  };
 }

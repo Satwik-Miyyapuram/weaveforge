@@ -10,6 +10,8 @@ import type { GithubDeviceDeps } from "../infrastructure/github-device";
 import {
   cancelWebGithubConnect,
   finishWebGithubConnect,
+  forgetWebGithubToken,
+  onWebGithubChange,
   startWebGithubConnect,
   WEB_GITHUB_REPO_KEY,
   webGithubRepo,
@@ -84,10 +86,16 @@ test("finish reuses the newest private weaveforge-* repo and remembers it, not t
     login: "octo",
     repo: "octo/weaveforge-thesis",
     url: "https://github.com/octo/weaveforge-thesis.git",
+    branch: "main",
     created: false,
   });
   assert.ok(!calls.includes("POST /user/repos"), "no new repo when one exists");
-  assert.deepEqual(webGithubRepo(), { login: "octo", repo: "octo/weaveforge-thesis", url: "https://github.com/octo/weaveforge-thesis.git" });
+  assert.deepEqual(webGithubRepo(), {
+    login: "octo",
+    repo: "octo/weaveforge-thesis",
+    url: "https://github.com/octo/weaveforge-thesis.git",
+    branch: "main",
+  });
   assert.ok(!JSON.stringify(store).includes("gho_x"), "token never stored");
   assert.equal(webGithubToken(), "gho_x");
 });
@@ -125,4 +133,24 @@ test("a refusal from GitHub is shown as its reason", async () => {
   const { d } = deps({ "POST /api/github/device/code": CODE }, () => ({ kind: "failed", reason: "GitHub refused the sign-in: expired" }));
   await startWebGithubConnect(d);
   await assert.rejects(finishWebGithubConnect(d), /expired/);
+});
+
+test("connect and a refused token are announced; forgetting keeps the repo", async () => {
+  const { d } = deps({
+    "POST /api/github/device/code": CODE,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("weaveforge-thesis", "2026-12-01")] },
+  });
+  let heard = 0;
+  const off = onWebGithubChange(() => heard++);
+  await startWebGithubConnect(d);
+  await finishWebGithubConnect(d);
+  assert.equal(heard, 1);
+  forgetWebGithubToken();
+  assert.equal(heard, 2);
+  assert.equal(webGithubToken(), null);
+  assert.equal(webGithubRepo()?.repo, "octo/weaveforge-thesis");
+  off();
+  forgetWebGithubToken();
+  assert.equal(heard, 2);
 });

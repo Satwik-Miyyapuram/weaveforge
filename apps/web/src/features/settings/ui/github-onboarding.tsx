@@ -7,14 +7,14 @@ import { usePersistedState } from "@/lib/hooks/parts";
 import {
   folderRemoteSync,
   githubConnectAvailable,
-  githubConnectUploads,
+  inBrowser,
   onGithubReauth,
 } from "@/features/workspace/application/parts-2";
-import { webGithubRepo } from "@/features/workspace/application/web-github";
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { GithubConnect } from "./github-connect";
 import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
-import { SKIP_COPY, WEB_SKIP_COPY } from "../application/github-onboarding-copy";
+import { SKIP_COPY } from "../application/github-onboarding-copy";
+import { WebGithubGate } from "./web-github-gate";
 
 /** Set once the card is answered: "skipped" or "connected". */
 export const GITHUB_ONBOARDING_KEY = "weaveforge.githubOnboarding";
@@ -27,10 +27,14 @@ const SNOOZE_KEY = `${GITHUB_ONBOARDING_KEY}.snoozeUntil`;
  * server sync and the card never comes back; Settings → Workspace folder
  * still has the button. When GitHub refuses the stored token, at start or
  * on any later sync, the card comes back, even after Skip, to ask for a new
- * sign-in. In a browser it shows after sign-in until a repo is connected or
- * the card is answered. Paints nothing on an older shell.
+ * sign-in. Paints nothing on an older shell. A browser has no folder, so its
+ * files live in GitHub: it gets `WebGithubGate` instead, with no Skip.
  */
 export function GithubOnboarding() {
+  return inBrowser() ? <WebGithubGate /> : <DesktopGithubOnboarding />;
+}
+
+function DesktopGithubOnboarding() {
   const [show, setShow] = useState(false);
   const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState(false);
@@ -48,11 +52,6 @@ export function GithubOnboarding() {
     // folder chosen after mount is checked for a remote too.
     const check = () => {
       const answered = readStored(GITHUB_ONBOARDING_KEY);
-      // A browser has no folder: the card is about the remembered repo only.
-      if (!githubConnectUploads()) {
-        if (!answered && !webGithubRepo()) setShow(true);
-        return;
-      }
       // Rejects when no folder is chosen yet: nothing to sync, so no card.
       void folderRemoteSync("settings")
         .then((reply) => {
@@ -136,9 +135,7 @@ export function GithubOnboarding() {
           </Button>
         }
       />
-      <p className="release-notice-body">
-        {githubConnectUploads() ? SKIP_COPY : WEB_SKIP_COPY}
-      </p>
+      <p className="release-notice-body">{SKIP_COPY}</p>
       {done && (
         <Button variant="secondary" onClick={() => close("connected")}>
           Done
