@@ -1180,6 +1180,7 @@
 /* The crumb buttons' 28px box, centred in the tab strip's height. */
 :root:root .explorer-filter {
   height: 28px;
+  min-height: 28px;
   padding-block: 0;
 }
 

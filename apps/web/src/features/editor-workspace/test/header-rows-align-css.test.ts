@@ -31,6 +31,8 @@ test("the filter row is the tab strip's height, its box the crumb buttons' 28px"
   assert.equal(px(".explorer-search", "height"), px(".pane-tabs", "height"));
   assert.match(rule(".explorer-search"), /padding:\s*0 8px;/);
   assert.equal(px(":root:root .explorer-filter", "height"), 28);
+  // Every input's min-height is --control-lg (36px), which outranks a height.
+  assert.equal(px(":root:root .explorer-filter", "min-height"), 28);
   assert.match(rule(":root:root .explorer-filter"), /padding-block:\s*0/);
 });
 
