@@ -127,7 +127,8 @@ test.describe.serial("phone mode", () => {
     const editor = app.locator(".cm-content:visible").first();
     await expect(editor).toContainText("first line", { timeout: 30_000 });
     const line = (await editor.getByText("first line").boundingBox())!;
-    await tap(line.x + line.width + 2, line.y + line.height / 2);
+    // The match is the whole .cm-line block, so its right edge is the editor's: tap just inside it, past the text.
+    await tap(line.x + line.width - 4, line.y + line.height / 2);
     await expect.poll(() => app.evaluate(() => document.activeElement?.closest(".cm-content") !== null)).toBe(true);
     await app.keyboard.press("End");
     await app.keyboard.type(" typed on a phone", { delay: 20 });
