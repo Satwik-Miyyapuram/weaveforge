@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-import { INK_A4_HEIGHT, INK_A4_WIDTH } from "@weaveforge/core";
+import { INK_A4_HEIGHT, INK_A4_WIDTH, inkNoteLayout } from "@weaveforge/core";
 
 import { loadTestCore } from "@/lib/test/load-test-core";
 import {
@@ -120,6 +120,26 @@ test("each sheet is a full A4 page, 1:1, with a page break between sheets", () =
   assert.ok(/height:\s*auto/.test(html), "the body grows past one page when printed");
   assert.equal((html.match(/<body>/g) ?? []).length, 1, "one document");
   assert.equal((html.match(/<\/html>/g) ?? []).length, 1, "one document");
+});
+
+test("print equals screen: a flowing note prints one sheet per laid-out sheet, broken where the screen breaks", () => {
+  // Three blocks each too tall to share a sheet: the layout puts one per sheet.
+  const layout = inkNoteLayout("alpha\n\nbeta\n\ngamma", [19, 1, 19, 1, 20], [], 72, INK_A4_HEIGHT, 120, 150);
+  assert.deepEqual(layout.sheets, ["alpha\n", "beta\n", "gamma"]);
+  const render = (text: string) => `<p>${text.trim()}</p>`;
+  const pages: InkPrintPageLayers[] = layout.sheets.map((text, index) => ({
+    underlayHtml: pageUnderlayHtml(fakeRoot({}), index, text, render),
+    figures: [],
+    paper: "plain",
+  }));
+  const each = sheets(inkPrintPagesDocument(shared, pages));
+  assert.equal(each.length, layout.sheets.length, "as many printed sheets as screen sheets");
+  const words = ["alpha", "beta", "gamma"];
+  layout.blocks.forEach((block, index) => {
+    const sheet = Math.floor(block.top / INK_A4_HEIGHT);
+    assert.ok(each[sheet]!.includes(words[index]!), `block ${index} prints on the sheet the screen puts it on`);
+    for (const other of words.filter((_, n) => n !== index)) assert.ok(!each[sheet]!.includes(other));
+  });
 });
 
 test("one page prints exactly as the single-page document did", () => {
