@@ -170,7 +170,7 @@ pub struct PageBlock {
 }
 
 /// The first block and line on a sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct PageBreak {
     #[cfg_attr(feature = "specta", specta(type = u32))]

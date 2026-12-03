@@ -2,7 +2,7 @@
  * Flowing ink notes (plan `ink-flowing-a4.md`): strokes anchored to markdown
  * blocks, block matching across edits, page breaks, and the version 2 chunk
  * body that stores each stroke's block. All logic is Rust (`ink::flow`,
- * `ink::flow_page`, `ink::chunk_flow`); these wrappers only type it. Units are 0.1 mm.
+ * `ink::flow_blocks`, `ink::flow_layout`, `ink::flow_page`, `ink::chunk_flow`); these wrappers only type it. Units are 0.1 mm.
  */
 import { rust } from "../shared/rust.js";
 import { InkChunkError, type InkChunkBodyInfo } from "./parts-1.js";
@@ -102,6 +102,44 @@ export function inkPlacePage(
 /** A stored section moved onto the blocks the note has now; ink of a deleted block is kept. */
 export function inkReanchorSection(section: InkFlowSection, hashes: readonly number[]): InkFlowSection {
   return rust().inkReanchorSection(section, Uint32Array.from(hashes));
+}
+
+/** A note's text split into the top-level markdown blocks ink anchors to. */
+export function inkMarkdownBlocks(text: string): string[] {
+  return rust().inkMarkdownBlocks(text);
+}
+
+/**
+ * Each block's place on the column of sheets stacked edge to edge: a block
+ * that starts a sheet sits at `padTop` below the sheet's top.
+ */
+export function inkColumnBlocks(
+  blocks: readonly InkPageBlock[],
+  breaks: readonly InkPageBreak[],
+  sheetHeight: number,
+  padTop: number,
+  left: number,
+): InkFlowBlock[] {
+  return rust().inkColumnBlocks(blocks, breaks, sheetHeight, padTop, left);
+}
+
+/** The lowest point of each block's ink, from a page anchored to its blocks; 0 without ink. */
+export function inkBlockInkBottoms(
+  page: InkPage,
+  strokeBlocks: readonly (number | null)[],
+  blockCount: number,
+): number[] {
+  return rust().inkBlockInkBottoms(page, strokeBlocks, blockCount);
+}
+
+/** Per-sheet pages stacked into one column page, sheet `k` moved down by `k × sheetHeight`. */
+export function inkMergeSheets(sheets: readonly InkPage[], sheetHeight: number): InkPage {
+  return rust().inkMergeSheets(sheets, sheetHeight);
+}
+
+/** A column page cut into at least `count` sheets; a stroke goes to the sheet under its first point. */
+export function inkSplitColumn(column: InkPage, sheetHeight: number, count: number): InkPage[] {
+  return rust().inkSplitColumn(column, sheetHeight, count);
 }
 
 /** Run a Rust chunk call, raising its refusal as an `InkChunkError`. */

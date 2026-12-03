@@ -14,6 +14,11 @@ import {
   inkAnchorAt,
   inkAnchorPage,
   inkBlockFingerprint,
+  inkBlockInkBottoms,
+  inkColumnBlocks,
+  inkMarkdownBlocks,
+  inkMergeSheets,
+  inkSplitColumn,
   inkMatchBlocks,
   inkPaginate,
   inkPlaceAnchor,
@@ -104,4 +109,59 @@ test("a page anchored to its blocks follows text inserted above, and round-trips
 test("a stored section follows its blocks to their new places", () => {
   const stored = { strokeBlocks: [0, 1, 2, null], blockHashes: [10, 20, 30] };
   assert.deepEqual(inkReanchorSection(stored, [20, 10]), { strokeBlocks: [1, 0, 0, null], blockHashes: [20, 10] });
+});
+
+test("a note's text splits into its markdown blocks", () => {
+  assert.deepEqual(inkMarkdownBlocks("# Title\nbody line\nmore\n\n- one\n- two\n\n```\na\n\nb\n```"), [
+    "# Title",
+    "body line\nmore",
+    "- one",
+    "- two",
+    "```\na\n\nb\n```",
+  ]);
+  assert.deepEqual(inkMarkdownBlocks("  \n"), []);
+});
+
+test("blocks take their tops from the sheet breaks, and ink deepens a block", () => {
+  const pageBlocks = [1000, 1000, 1000].map((height) => ({ height, inkBottom: 0, lineBottoms: [] }));
+  const breaks = inkPaginate(pageBlocks, INK_A4_HEIGHT - 240);
+  const laid = inkColumnBlocks(pageBlocks, breaks, INK_A4_HEIGHT, 120, 150);
+  assert.deepEqual(laid.map((b) => b.top), [120, 1120, INK_A4_HEIGHT + 120]);
+  const page: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [
+      { points: [0, 10, 0, 300], pressures: [128, 128], width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 },
+      { points: [0, 900], pressures: [128], width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 },
+    ],
+    lines: [],
+  };
+  assert.deepEqual(inkBlockInkBottoms(page, [1, null], 3), [0, 300, 0]);
+});
+
+test("a column splits into sheets by each stroke's first point and merges back", () => {
+  const pen = (points: number[]) => ({
+    points,
+    pressures: points.filter((_, i) => i % 2 === 0).map(() => 128),
+    width: 20,
+    tool: "pen" as const,
+    colour: "blue" as const,
+    t0: 0,
+    shape: "none" as const,
+    lineIndex: 0,
+  });
+  const column: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [pen([10, 100]), pen([10, INK_A4_HEIGHT + 50])],
+    lines: [],
+  };
+  const sheets = inkSplitColumn(column, INK_A4_HEIGHT, 3);
+  assert.equal(sheets.length, 3);
+  assert.deepEqual(sheets[1]!.strokes[0]!.points, [10, 50]);
+  assert.deepEqual(inkMergeSheets(sheets, INK_A4_HEIGHT), column);
 });

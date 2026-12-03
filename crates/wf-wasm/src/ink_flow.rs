@@ -4,9 +4,9 @@
 use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use wf_core::ink::chunk_flow::{self, FlowSection};
-use wf_core::ink::flow::{self, Anchor, Block, PageBlock};
-use wf_core::ink::flow_page;
+use wf_core::ink::flow::{self, Anchor, Block, PageBlock, PageBreak};
 use wf_core::ink::ink_page::InkPage;
+use wf_core::ink::{flow_blocks, flow_layout, flow_page};
 
 use super::to_js;
 
@@ -201,5 +201,91 @@ pub fn ink_reanchor_section_js(
     js(&flow_page::reanchor_section(
         &from::<FlowSection>(section)?,
         hashes,
+    ))
+}
+
+/// [`markdown_blocks`](flow_blocks::markdown_blocks): a note's text split into
+/// the top-level markdown blocks ink anchors to.
+///
+/// # Errors
+///
+/// Fails only if the list cannot be handed to JavaScript.
+#[wasm_bindgen(js_name = inkMarkdownBlocks, unchecked_return_type = "string[]")]
+pub fn ink_markdown_blocks_js(text: &str) -> Result<JsValue, JsError> {
+    js(&flow_blocks::markdown_blocks(text))
+}
+
+/// [`column_blocks`](flow_layout::column_blocks): each block's place on the
+/// column of stacked sheets.
+///
+/// # Errors
+///
+/// Fails when the arguments are not page blocks and page breaks.
+#[wasm_bindgen(js_name = inkColumnBlocks, unchecked_return_type = "B.Block[]")]
+pub fn ink_column_blocks_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly B.PageBlock[]")] blocks: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.PageBreak[]")] breaks: JsValue,
+    sheet_height: f64,
+    pad_top: f64,
+    left: f64,
+) -> Result<JsValue, JsError> {
+    js(&flow_layout::column_blocks(
+        &from::<Vec<PageBlock>>(blocks)?,
+        &from::<Vec<PageBreak>>(breaks)?,
+        sheet_height,
+        pad_top,
+        left,
+    ))
+}
+
+/// [`ink_bottoms`](flow_layout::ink_bottoms): the lowest point of each block's ink.
+///
+/// # Errors
+///
+/// Fails when the arguments are not a page and stroke blocks.
+#[wasm_bindgen(js_name = inkBlockInkBottoms, unchecked_return_type = "number[]")]
+pub fn ink_block_ink_bottoms_js(
+    #[wasm_bindgen(unchecked_param_type = "object")] page: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (number | null)[]")] stroke_blocks: JsValue,
+    block_count: usize,
+) -> Result<JsValue, JsError> {
+    js(&flow_layout::ink_bottoms(
+        &from::<InkPage>(page)?,
+        &from::<Vec<Option<u32>>>(stroke_blocks)?,
+        block_count,
+    ))
+}
+
+/// [`merge_sheets`](flow_layout::merge_sheets): per-sheet pages stacked into one column page.
+///
+/// # Errors
+///
+/// Fails when `sheets` is not a list of pages.
+#[wasm_bindgen(js_name = inkMergeSheets, unchecked_return_type = "B.InkPage")]
+pub fn ink_merge_sheets_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly object[]")] sheets: JsValue,
+    sheet_height: f64,
+) -> Result<JsValue, JsError> {
+    js(&flow_layout::merge_sheets(
+        &from::<Vec<InkPage>>(sheets)?,
+        sheet_height,
+    ))
+}
+
+/// [`split_column`](flow_layout::split_column): a column page cut into sheets.
+///
+/// # Errors
+///
+/// Fails when `column` is not a page.
+#[wasm_bindgen(js_name = inkSplitColumn, unchecked_return_type = "B.InkPage[]")]
+pub fn ink_split_column_js(
+    #[wasm_bindgen(unchecked_param_type = "object")] column: JsValue,
+    sheet_height: f64,
+    count: usize,
+) -> Result<JsValue, JsError> {
+    js(&flow_layout::split_column(
+        &from::<InkPage>(column)?,
+        sheet_height,
+        count,
     ))
 }
