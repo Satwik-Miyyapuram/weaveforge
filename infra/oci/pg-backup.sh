@@ -4,7 +4,25 @@
 #
 # Install on the OCI VM:
 #   sudo install -m 755 pg-backup.sh /usr/local/bin/weaveforge-pg-backup
-#   sudo systemctl enable --now weaveforge-pg-backup.timer   (daily, like disk-watch)
+#   sudo systemctl enable --now weaveforge-pg-backup.timer
+#
+# with these two units in /etc/systemd/system/:
+#
+#   weaveforge-pg-backup.service
+#     [Unit]
+#     Description=Daily dump of the WeaveForge database
+#     [Service]
+#     Type=oneshot
+#     ExecStart=/usr/local/bin/weaveforge-pg-backup
+#
+#   weaveforge-pg-backup.timer
+#     [Unit]
+#     Description=Dump the WeaveForge database once a day
+#     [Timer]
+#     OnCalendar=*-*-* 03:30:00 UTC
+#     Persistent=true
+#     [Install]
+#     WantedBy=timers.target
 #
 # Each run writes daily-<UTC time>.dump (pg_dump custom format) and keeps the
 # newest KEEP of them. Dumps taken by hand (pre-0165.dump and so on) are never
