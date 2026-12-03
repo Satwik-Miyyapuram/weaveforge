@@ -250,6 +250,19 @@ test("copy-on-read: a page in neither home is empty, and a failed bucket read th
   assert.equal(folder.size, 0);
 });
 
+test("copy-on-read: a note known by its path was never in the bucket, so its pages read empty, not unreadable", async () => {
+  // Files-first notes carry no id; the bucket key needs one and refuses a path.
+  const pathId = "ai-stuff/notes/map.note.md";
+  const folder = new MemoryInkChunkStore();
+  const chunk = typedCore().newInkChunkId();
+  const store = new CopyOnReadInkChunkStore(folder, blobStore(new BlobNotFoundError("vault-assets", "x")));
+  await store.prepareNote(pathId, [chunk]);
+  assert.equal(await store.read(pathId, chunk), null);
+  const bytes = new Uint8Array([1, 2, 3]);
+  await store.write(pathId, chunk, bytes);
+  assert.deepEqual(await store.read(pathId, chunk), bytes);
+});
+
 /** A blob fetcher whose reads answer with `fail`, and a session with one user. */
 function blobStore(fail: unknown) {
   const blobs = {

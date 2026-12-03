@@ -110,6 +110,11 @@ export class UnavailableInkChunkStore implements InkChunkStore {
  * declared legacy page whose bucket read fails still throws: it may hold
  * strokes, and saving over it would lose them.
  */
+/** A note known by its path (files-first) has no id, so the bucket never held its pages. */
+function inBucket(noteId: string): boolean {
+  return readyCore().isInkNoteId(noteId);
+}
+
 export class CopyOnReadInkChunkStore implements InkChunkStore {
   /** Per note, this session: ids the note declared when opened, so maybe in the bucket. */
   private readonly legacy = new Map<string, Set<string>>();
@@ -122,7 +127,7 @@ export class CopyOnReadInkChunkStore implements InkChunkStore {
   ) {}
 
   async prepareNote(noteId: string, declared: readonly string[]): Promise<void> {
-    if (await this.folder.isMigrated(noteId)) return;
+    if (!inBucket(noteId) || (await this.folder.isMigrated(noteId))) return;
     const local = this.localIds(noteId);
     const legacy = this.legacy.get(noteId) ?? new Set<string>();
     for (const id of declared) if (!local.has(id)) legacy.add(id);
@@ -151,7 +156,7 @@ export class CopyOnReadInkChunkStore implements InkChunkStore {
   async read(noteId: string, chunkId: string): Promise<Uint8Array | null> {
     const local = await this.folder.read(noteId, chunkId);
     if (local) return local;
-    if (await this.folder.isMigrated(noteId)) return null;
+    if (!inBucket(noteId) || (await this.folder.isMigrated(noteId))) return null;
     if (this.localIds(noteId).has(chunkId)) return null;
     const legacy = this.legacy.get(noteId);
     // A note opened this session: only its declared pages can be in the bucket.
