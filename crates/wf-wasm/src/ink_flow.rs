@@ -361,3 +361,34 @@ pub fn ink_chunks_from_sheets_js(
         sheet_height,
     ))
 }
+
+/// [`note_layout`](flow_note::note_layout): a flowing note's blocks, their
+/// fingerprints and each sheet's text.
+///
+/// # Errors
+///
+/// Fails when `ink` is not stored sheets.
+#[wasm_bindgen(
+    js_name = inkNoteLayout,
+    unchecked_return_type = "{ blocks: B.Block[]; hashes: number[]; sheets: string[] }"
+)]
+pub fn ink_note_layout_js(
+    text: &str,
+    line_rows: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "readonly { page: object; section: B.FlowSection }[]")]
+    ink: JsValue,
+    row_height: f64,
+    sheet_height: f64,
+    pad_top: f64,
+    left: f64,
+) -> Result<JsValue, JsError> {
+    js(&flow_note::note_layout(
+        text,
+        line_rows,
+        &from::<Vec<StoredSheet>>(ink)?,
+        row_height,
+        sheet_height,
+        pad_top,
+        left,
+    ))
+}

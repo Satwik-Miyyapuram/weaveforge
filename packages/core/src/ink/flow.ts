@@ -202,6 +202,33 @@ export function inkChunksFromSheets(
   return rust().inkChunksFromSheets(sheets, blocks, Uint32Array.from(hashes), sheetHeight);
 }
 
+/** A flowing note laid out on sheets (Rust `NoteLayout`). */
+export interface InkNoteLayout {
+  /** Each block's place on the column. */
+  blocks: InkFlowBlock[];
+  /** Each block's fingerprint. */
+  hashes: number[];
+  /** Each sheet's source lines, joined by `\n`. */
+  sheets: string[];
+}
+
+/**
+ * Lay `text` out as sheets `sheetHeight` tall with `padTop` above and below
+ * the text; `lineRows` is the rows each source line wraps to, `rowHeight` tall.
+ * Stored `ink` deepens its blocks, which can move them to the next sheet.
+ */
+export function inkNoteLayout(
+  text: string,
+  lineRows: readonly number[],
+  ink: readonly InkStoredSheet[],
+  rowHeight: number,
+  sheetHeight: number,
+  padTop: number,
+  left: number,
+): InkNoteLayout {
+  return rust().inkNoteLayout(text, Float64Array.from(lineRows), ink, rowHeight, sheetHeight, padTop, left);
+}
+
 /** A whole version 2 chunk file, compressed by the same rule as version 1. */
 export async function encodeInkFlowChunk(
   page: InkPage,

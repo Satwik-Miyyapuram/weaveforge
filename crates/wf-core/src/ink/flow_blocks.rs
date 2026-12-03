@@ -53,55 +53,72 @@ fn is_quote(line: &str) -> bool {
 /// The note's blocks in order, each without its trailing newline.
 #[must_use]
 pub fn markdown_blocks(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|raw| raw.strip_suffix('\r').unwrap_or(raw))
+        .collect();
+    markdown_block_lines(text)
+        .into_iter()
+        .map(|(start, end)| lines[start..end].join("\n"))
+        .collect()
+}
+
+/// Each block's source lines, `start..end`, counting lines split at `\n`.
+#[must_use]
+pub fn markdown_block_lines(text: &str) -> Vec<(usize, usize)> {
     let mut blocks = Vec::new();
-    let mut lines: Vec<&str> = Vec::new();
+    // The first line of the block being gathered and the line after its last.
+    let mut span: Option<(usize, usize)> = None;
     let mut open: Option<Open> = None;
-    let mut flush = |lines: &mut Vec<&str>, open: &mut Option<Open>| {
-        if !lines.is_empty() {
-            blocks.push(lines.join("\n"));
-            lines.clear();
+    let mut flush = |span: &mut Option<(usize, usize)>, open: &mut Option<Open>| {
+        if let Some(range) = span.take() {
+            blocks.push(range);
         }
         *open = None;
     };
-    for raw in text.split('\n') {
+    let push = |span: &mut Option<(usize, usize)>, index: usize| {
+        let start = span.map_or(index, |(start, _)| start);
+        *span = Some((start, index + 1));
+    };
+    for (index, raw) in text.split('\n').enumerate() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if let Some(Open::Fence(fence)) = &open {
             let closed = closes_fence(line, fence);
-            lines.push(line);
+            push(&mut span, index);
             if closed {
-                flush(&mut lines, &mut open);
+                flush(&mut span, &mut open);
             }
             continue;
         }
         if line.trim().is_empty() {
-            flush(&mut lines, &mut open);
+            flush(&mut span, &mut open);
         } else if let Some(fence) = fence_of(line) {
-            flush(&mut lines, &mut open);
-            lines.push(line);
+            flush(&mut span, &mut open);
+            push(&mut span, index);
             open = Some(Open::Fence(fence));
         } else if is_heading(line) {
-            flush(&mut lines, &mut open);
-            lines.push(line);
-            flush(&mut lines, &mut open);
+            flush(&mut span, &mut open);
+            push(&mut span, index);
+            flush(&mut span, &mut open);
         } else if is_list_item(line) {
-            flush(&mut lines, &mut open);
-            lines.push(line);
+            flush(&mut span, &mut open);
+            push(&mut span, index);
             open = Some(Open::Prose);
         } else if is_quote(line) {
             if !matches!(open, Some(Open::Quote)) {
-                flush(&mut lines, &mut open);
+                flush(&mut span, &mut open);
             }
-            lines.push(line);
+            push(&mut span, index);
             open = Some(Open::Quote);
         } else {
             if matches!(open, Some(Open::Quote)) {
-                flush(&mut lines, &mut open);
+                flush(&mut span, &mut open);
             }
-            lines.push(line);
+            push(&mut span, index);
             open = Some(Open::Prose);
         }
     }
-    flush(&mut lines, &mut open);
+    flush(&mut span, &mut open);
     blocks
 }
 
@@ -166,6 +183,14 @@ mod tests {
         assert_eq!(
             blocks("| a | b |\n| - | - |\n| 1 | 2 |\n\nx"),
             vec!["| a | b |\n| - | - |\n| 1 | 2 |", "x"]
+        );
+    }
+
+    #[test]
+    fn block_lines_name_each_blocks_source_lines() {
+        assert_eq!(
+            markdown_block_lines("\n# T\nbody\n\n\n- a\n```\nx\n\n```"),
+            vec![(1, 2), (2, 3), (5, 6), (6, 10)]
         );
     }
 

@@ -23,6 +23,7 @@ import {
   inkColumnBlocks,
   inkMarkdownBlocks,
   inkMergeSheets,
+  inkNoteLayout,
   inkSplitColumn,
   inkMatchBlocks,
   inkPaginate,
@@ -203,4 +204,15 @@ test("sheets store as version 2 chunks and come back where their blocks are now"
   // Text added above pushed block 3 down 100.
   const pushed = laid.map((b, i) => (i === 2 ? { ...b, top: b.top + 100 } : b));
   assert.deepEqual(inkSheetsFromChunks(back, [1, 2, 3], pushed, INK_A4_HEIGHT, 2)[1]!.strokes[0]!.points, [500, 250]);
+});
+
+test("a note lays out as sheets whose text breaks where its blocks do", () => {
+  const laid = inkNoteLayout("a\n\nb\n\nc", [19, 1, 19, 1, 20], [], 72, INK_A4_HEIGHT, 120, 150);
+  assert.deepEqual(
+    laid.blocks.map((b) => b.top),
+    [120, INK_A4_HEIGHT + 120, 2 * INK_A4_HEIGHT + 120],
+  );
+  assert.deepEqual(laid.hashes, ["a", "b", "c"].map(inkBlockFingerprint));
+  assert.deepEqual(laid.sheets, ["a\n", "b\n", "c"]);
+  assert.deepEqual(inkNoteLayout("", [], [], 72, INK_A4_HEIGHT, 120, 150).sheets, [""]);
 });
