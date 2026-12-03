@@ -183,7 +183,9 @@
   flex: none;
   align-items: center;
   gap: 1px;
-  height: 36px;
+  /* The toolbar's height, and the filter row below the tab strip's, so each
+     row of the explorer ends where the Editor's row beside it ends. */
+  height: 46px;
   padding: 0 8px 0 12px;
 }
 
@@ -200,7 +202,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  padding: 0 8px 8px;
+  height: 36px;
+  padding: 0 8px;
 }
 
 .explorer-filter {
@@ -1169,6 +1172,14 @@
    larger theme font (CRT) made tabs 7px taller than the 36px strip. */
 :root:root .pane-tab-slot > .wf-tab {
   align-self: stretch;
+  padding-block: 0;
+  /* The tree's size: CRT's button size is set for its pixel font. */
+  font-size: var(--fs);
+}
+
+/* The crumb buttons' 28px box, centred in the tab strip's height. */
+:root:root .explorer-filter {
+  height: 28px;
   padding-block: 0;
 }
 
