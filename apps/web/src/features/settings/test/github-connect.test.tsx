@@ -445,6 +445,7 @@ test("in a browser the card shows after sign-in, and Connect GitHub signs in the
   try {
     const tree = await mount(createElement(GithubOnboarding));
     assert.match(textOf(tree.root), /Sync with GitHub/);
+    assert.ok(!textOf(tree.root).includes("Workspace folder"), "no folder settings in a browser");
     await click(tree, "Connect GitHub");
     await act(async () => {
       for (let i = 0; i < 50 && !textOf(tree.root).includes("WXYZ-9876"); i++) await settle();

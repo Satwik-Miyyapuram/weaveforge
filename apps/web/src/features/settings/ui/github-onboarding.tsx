@@ -14,7 +14,7 @@ import { webGithubRepo } from "@/features/workspace/application/web-github";
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { GithubConnect } from "./github-connect";
 import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
-import { SKIP_COPY } from "../application/github-onboarding-copy";
+import { SKIP_COPY, WEB_SKIP_COPY } from "../application/github-onboarding-copy";
 
 /** Set once the card is answered: "skipped" or "connected". */
 export const GITHUB_ONBOARDING_KEY = "weaveforge.githubOnboarding";
@@ -137,7 +137,7 @@ export function GithubOnboarding() {
         }
       />
       <p className="release-notice-body">
-        {SKIP_COPY}
+        {githubConnectUploads() ? SKIP_COPY : WEB_SKIP_COPY}
       </p>
       {done && (
         <Button variant="secondary" onClick={() => close("connected")}>
