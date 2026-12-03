@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { DocumentModeSwitch, canSplit, modeOptions } from "../document-mode-switch";
+import { PreviewIcon } from "../view-icons";
 import {
   MD_SPLIT_KEY,
   readMdSplitSide,
@@ -173,6 +174,16 @@ test("Visual editing is a Text-only toggle that shows whether Live Preview is on
     const btn = on.match(/<button[^>]*aria-label="Visual editing"[^>]*>/);
     assert.ok(btn, "Visual editing is a named button");
     assert.match(btn[0], /aria-pressed="true"/);
+  }));
+
+test("Visual editing does not wear the toolbar Preview's eye: one icon, one meaning", () =>
+  withStorage(() => {
+    const on = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    const visual = on.match(/aria-label="Visual editing"[^>]*>([\s\S]*?)<\/button>/);
+    assert.ok(visual);
+    // An eye is the almond outline with a pupil, whatever the exact numbers.
+    assert.match(renderToStaticMarkup(<PreviewIcon />), /M2 12s3\.\d-7/);
+    assert.doesNotMatch(visual[1] ?? "", /M2 12s3\.\d-7/);
   }));
 
 test("Visual editing is hidden on Ink, where there is no Markdown text to edit", () =>
