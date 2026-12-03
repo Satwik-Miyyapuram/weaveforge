@@ -12,11 +12,14 @@ import {
   decodeInkChunkBody,
   encodeInkFlowChunkBody,
   inkAnchorAt,
+  inkAnchorPage,
   inkBlockFingerprint,
   inkMatchBlocks,
   inkPaginate,
   inkPlaceAnchor,
+  inkPlacePage,
   inkReanchor,
+  inkReanchorSection,
   pageFromChunkBytes,
   type InkFlowBlock,
   type InkPage,
@@ -77,4 +80,28 @@ test("a version 2 body keeps the strokes and their blocks; version 1 does not re
   assert.deepEqual(back, section);
   assert.deepEqual(pageFromChunkBytes(body.subarray(0, baseLength)).strokes, page.strokes);
   assert.throws(() => decodeInkChunkBody(body));
+});
+
+test("a page anchored to its blocks follows text inserted above, and round-trips", () => {
+  const page: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [
+      { points: [400, 200, 410, 600], pressures: [128, 128], width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 },
+    ],
+    lines: [],
+  };
+  const { page: relative, section } = inkAnchorPage(page, blocks, [1, 2]);
+  assert.deepEqual(section, { strokeBlocks: [1], blockHashes: [1, 2] });
+  assert.deepEqual(relative.strokes[0]!.points, [250, 8, 260, 408]);
+  assert.deepEqual(inkPlacePage(relative, section.strokeBlocks, blocks), page);
+  const grown = blocks.map((b, i) => (i === 1 ? { ...b, top: b.top + 72 } : b));
+  assert.deepEqual(inkPlacePage(relative, section.strokeBlocks, grown).strokes[0]!.points, [400, 272, 410, 672]);
+});
+
+test("a stored section follows its blocks to their new places", () => {
+  const stored = { strokeBlocks: [0, 1, 2, null], blockHashes: [10, 20, 30] };
+  assert.deepEqual(inkReanchorSection(stored, [20, 10]), { strokeBlocks: [1, 0, 0, null], blockHashes: [20, 10] });
 });

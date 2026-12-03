@@ -119,6 +119,7 @@ The app's ink worker, renderers and storage are in TypeScript too. These files t
 | `chunk_flow` | `encode_ink_flow_chunk_body`, `check_ink_flow_chunk_body`, `ink_flow_chunk_header_bytes`, `read_ink_flow_chunk_header` | `encodeInkFlowChunkBody`, `checkInkFlowChunkBody`; header fns native only | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
 | `constants` | `ink_constants` | — | — |
 | `flow` | `anchor_at`, `place`, `fingerprint`, `match_blocks`, `reanchor`, `paginate` | `inkAnchorAt`, `inkPlaceAnchor`, `inkBlockFingerprint`, `inkMatchBlocks`, `inkReanchor`, `inkPaginate` | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
+| `flow_page` | `anchor_page`, `place_page`, `reanchor_section` | `inkAnchorPage`, `inkPlacePage`, `inkReanchorSection` | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
 | `page_buffer` | `bounds_of`, `bounds_intersect`, `bounds_union`, `bounds_contain`, `page_bounds`, `kept_indices`, `clamp_background_index`, `stroke_pressures` | `inkBoundsOf`, `inkBoundsIntersect`, `inkBoundsUnion`, `inkBoundsContain`, `inkPageBounds`, `inkKeptIndices`, `inkClampBackgroundIndex`, `inkStrokePressures` | `apps/web/src/features/ink/application/parts-3.ts` |
 | `stroke_history` | `stroke_history_step` | `inkStrokeHistoryStep` | `apps/web/src/features/ink/worker/ink-page-logic.ts` |
 | `worker_route` | `ink_worker_route`, `pen_pressure_byte` | `inkWorkerRoute`, `inkPenPressureByte` | `apps/web/src/features/ink/worker/ink-worker.ts` |

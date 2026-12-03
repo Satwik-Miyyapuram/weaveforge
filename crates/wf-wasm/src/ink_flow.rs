@@ -5,6 +5,7 @@ use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use wf_core::ink::chunk_flow::{self, FlowSection};
 use wf_core::ink::flow::{self, Anchor, Block, PageBlock};
+use wf_core::ink::flow_page;
 use wf_core::ink::ink_page::InkPage;
 
 use super::to_js;
@@ -90,7 +91,10 @@ pub fn ink_paginate_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.PageBlock[]")] blocks: JsValue,
     page_height: f64,
 ) -> Result<JsValue, JsError> {
-    js(&flow::paginate(&from::<Vec<PageBlock>>(blocks)?, page_height))
+    js(&flow::paginate(
+        &from::<Vec<PageBlock>>(blocks)?,
+        page_height,
+    ))
 }
 
 /// [`encode_ink_flow_chunk_body`](chunk_flow::encode_ink_flow_chunk_body): a page and its flow
@@ -134,4 +138,68 @@ pub fn check_ink_flow_chunk_body_js(body: &[u8]) -> Result<JsValue, JsError> {
         info,
         section,
     })
+}
+
+#[derive(Serialize)]
+struct AnchoredPage {
+    page: InkPage,
+    section: FlowSection,
+}
+
+/// [`anchor_page`](flow_page::anchor_page): the page with points relative to
+/// each stroke's block, and the section to store beside it.
+///
+/// # Errors
+///
+/// Fails when the arguments are not a page, blocks and fingerprints.
+#[wasm_bindgen(
+    js_name = inkAnchorPage,
+    unchecked_return_type = "{ page: B.InkPage; section: B.FlowSection }"
+)]
+pub fn ink_anchor_page_js(
+    #[wasm_bindgen(unchecked_param_type = "object")] page: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+    hashes: &[u32],
+) -> Result<JsValue, JsError> {
+    let (page, section) = flow_page::anchor_page(
+        &from::<InkPage>(page)?,
+        &from::<Vec<Block>>(blocks)?,
+        hashes,
+    );
+    js(&AnchoredPage { page, section })
+}
+
+/// [`place_page`](flow_page::place_page): a stored page placed on the current layout.
+///
+/// # Errors
+///
+/// Fails when the arguments are not a page, stroke blocks and blocks.
+#[wasm_bindgen(js_name = inkPlacePage, unchecked_return_type = "B.InkPage")]
+pub fn ink_place_page_js(
+    #[wasm_bindgen(unchecked_param_type = "object")] page: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (number | null)[]")] stroke_blocks: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+) -> Result<JsValue, JsError> {
+    js(&flow_page::place_page(
+        &from::<InkPage>(page)?,
+        &from::<Vec<Option<u32>>>(stroke_blocks)?,
+        &from::<Vec<Block>>(blocks)?,
+    ))
+}
+
+/// [`reanchor_section`](flow_page::reanchor_section): a stored section moved onto the
+/// blocks the note has now.
+///
+/// # Errors
+///
+/// Fails when `section` is not a flow section.
+#[wasm_bindgen(js_name = inkReanchorSection, unchecked_return_type = "B.FlowSection")]
+pub fn ink_reanchor_section_js(
+    #[wasm_bindgen(unchecked_param_type = "B.FlowSection")] section: JsValue,
+    hashes: &[u32],
+) -> Result<JsValue, JsError> {
+    js(&flow_page::reanchor_section(
+        &from::<FlowSection>(section)?,
+        hashes,
+    ))
 }

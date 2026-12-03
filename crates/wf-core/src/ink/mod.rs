@@ -21,6 +21,7 @@ pub mod decode;
 pub mod eraser_sweep;
 pub mod figure;
 pub mod flow;
+pub mod flow_page;
 pub mod hit_test;
 pub mod ink_engine;
 pub mod ink_page;

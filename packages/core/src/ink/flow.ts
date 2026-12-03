@@ -2,7 +2,7 @@
  * Flowing ink notes (plan `ink-flowing-a4.md`): strokes anchored to markdown
  * blocks, block matching across edits, page breaks, and the version 2 chunk
  * body that stores each stroke's block. All logic is Rust (`ink::flow`,
- * `ink::chunk_flow`); these wrappers only type it. Units are 0.1 mm.
+ * `ink::flow_page`, `ink::chunk_flow`); these wrappers only type it. Units are 0.1 mm.
  */
 import { rust } from "../shared/rust.js";
 import { InkChunkError, type InkChunkBodyInfo } from "./parts-1.js";
@@ -79,6 +79,29 @@ export function inkReanchor(
 /** Where each sheet starts for a text column `pageHeight` tall; an empty note has one sheet. */
 export function inkPaginate(blocks: readonly InkPageBlock[], pageHeight: number): InkPageBreak[] {
   return rust().inkPaginate(blocks, pageHeight);
+}
+
+/** A page with points relative to each stroke's block, and the section to store beside it. */
+export function inkAnchorPage(
+  page: InkPage,
+  blocks: readonly InkFlowBlock[],
+  hashes: readonly number[],
+): { page: InkPage; section: InkFlowSection } {
+  return rust().inkAnchorPage(page, blocks, Uint32Array.from(hashes));
+}
+
+/** A stored page placed on the current layout; `strokeBlocks` must match `blocks` (`inkReanchorSection`). */
+export function inkPlacePage(
+  page: InkPage,
+  strokeBlocks: readonly (number | null)[],
+  blocks: readonly InkFlowBlock[],
+): InkPage {
+  return rust().inkPlacePage(page, strokeBlocks, blocks);
+}
+
+/** A stored section moved onto the blocks the note has now; ink of a deleted block is kept. */
+export function inkReanchorSection(section: InkFlowSection, hashes: readonly number[]): InkFlowSection {
+  return rust().inkReanchorSection(section, Uint32Array.from(hashes));
 }
 
 /** Run a Rust chunk call, raising its refusal as an `InkChunkError`. */
