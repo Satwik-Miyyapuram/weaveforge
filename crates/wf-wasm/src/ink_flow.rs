@@ -5,6 +5,7 @@ use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 use wf_core::ink::chunk_flow::{self, FlowSection};
 use wf_core::ink::flow::{self, Anchor, Block, PageBlock, PageBreak};
+use wf_core::ink::flow_note::{self, StoredSheet};
 use wf_core::ink::ink_page::InkPage;
 use wf_core::ink::{flow_blocks, flow_layout, flow_page};
 
@@ -287,5 +288,76 @@ pub fn ink_split_column_js(
         &from::<InkPage>(column)?,
         sheet_height,
         count,
+    ))
+}
+
+/// [`ink_flow_chunk_header_bytes`](chunk_flow::ink_flow_chunk_header_bytes): the
+/// header of a version 2 chunk.
+#[must_use]
+#[wasm_bindgen(js_name = inkFlowChunkHeaderBytes)]
+pub fn ink_flow_chunk_header_bytes_js(
+    body_size: u32,
+    payload_size: u32,
+    compressed: bool,
+) -> Vec<u8> {
+    chunk_flow::ink_flow_chunk_header_bytes(body_size, payload_size, compressed)
+}
+
+/// [`read_ink_flow_chunk_header`](chunk_flow::read_ink_flow_chunk_header): a
+/// version 2 header.
+///
+/// # Errors
+///
+/// Fails on a header the format refuses, a version 1 one included.
+#[wasm_bindgen(js_name = readInkFlowChunkHeader, unchecked_return_type = "B.InkChunkHeader")]
+pub fn read_ink_flow_chunk_header_js(bytes: &[u8]) -> Result<JsValue, JsError> {
+    js(&chunk_flow::read_ink_flow_chunk_header(bytes).map_err(|error| JsError::new(&error))?)
+}
+
+/// [`sheets_from_chunks`](flow_note::sheets_from_chunks): the sheets to show
+/// from a flowing note's stored chunks.
+///
+/// # Errors
+///
+/// Fails when the arguments are not stored sheets and blocks.
+#[wasm_bindgen(js_name = inkSheetsFromChunks, unchecked_return_type = "B.InkPage[]")]
+pub fn ink_sheets_from_chunks_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly { page: object; section: B.FlowSection }[]")]
+    chunks: JsValue,
+    hashes: &[u32],
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+    sheet_height: f64,
+    count: usize,
+) -> Result<JsValue, JsError> {
+    js(&flow_note::sheets_from_chunks(
+        &from::<Vec<StoredSheet>>(chunks)?,
+        hashes,
+        &from::<Vec<Block>>(blocks)?,
+        sheet_height,
+        count,
+    ))
+}
+
+/// [`chunks_from_sheets`](flow_note::chunks_from_sheets): the chunks to store
+/// for a flowing note's sheets.
+///
+/// # Errors
+///
+/// Fails when the arguments are not pages and blocks.
+#[wasm_bindgen(
+    js_name = inkChunksFromSheets,
+    unchecked_return_type = "{ page: B.InkPage; section: B.FlowSection }[]"
+)]
+pub fn ink_chunks_from_sheets_js(
+    #[wasm_bindgen(unchecked_param_type = "readonly object[]")] sheets: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly B.Block[]")] blocks: JsValue,
+    hashes: &[u32],
+    sheet_height: f64,
+) -> Result<JsValue, JsError> {
+    js(&flow_note::chunks_from_sheets(
+        &from::<Vec<InkPage>>(sheets)?,
+        &from::<Vec<Block>>(blocks)?,
+        hashes,
+        sheet_height,
     ))
 }

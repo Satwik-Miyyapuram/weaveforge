@@ -75,7 +75,7 @@ fn sheet_of(points: &[f64], sheet_height: f64) -> usize {
 }
 
 /// `page` with every point and line moved down by `dy`.
-fn moved(mut page: InkPage, dy: f64) -> InkPage {
+pub(super) fn moved(mut page: InkPage, dy: f64) -> InkPage {
     for stroke in &mut page.strokes {
         for [_, y] in stroke.points.as_chunks_mut::<2>().0 {
             *y += dy;

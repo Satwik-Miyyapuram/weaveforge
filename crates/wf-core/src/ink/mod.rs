@@ -23,6 +23,7 @@ pub mod figure;
 pub mod flow;
 pub mod flow_blocks;
 pub mod flow_layout;
+pub mod flow_note;
 pub mod flow_page;
 pub mod hit_test;
 pub mod ink_engine;

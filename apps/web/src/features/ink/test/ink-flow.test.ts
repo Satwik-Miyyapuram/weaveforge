@@ -9,6 +9,11 @@ import assert from "node:assert/strict";
 import {
   INK_A4_HEIGHT,
   checkInkFlowChunkBody,
+  decodeInkFlowChunk,
+  encodeInkFlowChunk,
+  inkChunksFromSheets,
+  inkSheetsFromChunks,
+  decodeInkChunk,
   decodeInkChunkBody,
   encodeInkFlowChunkBody,
   inkAnchorAt,
@@ -164,4 +169,38 @@ test("a column splits into sheets by each stroke's first point and merges back",
   assert.equal(sheets.length, 3);
   assert.deepEqual(sheets[1]!.strokes[0]!.points, [10, 50]);
   assert.deepEqual(inkMergeSheets(sheets, INK_A4_HEIGHT), column);
+});
+
+test("sheets store as version 2 chunks and come back where their blocks are now", async () => {
+  const pen = (points: number[]) => ({
+    points,
+    pressures: points.filter((_, i) => i % 2 === 0).map(() => 128),
+    width: 20,
+    tool: "pen" as const,
+    colour: "blue" as const,
+    t0: 0,
+    shape: "none" as const,
+    lineIndex: 0,
+  });
+  const sheet = (strokes: ReturnType<typeof pen>[]): InkPage => ({
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes,
+    lines: [],
+  });
+  const laid = [...blocks, { left: 150, top: INK_A4_HEIGHT + 120, height: 72 }];
+  const sheets = [sheet([pen([400, 200, 410, 260])]), sheet([pen([500, 150])])];
+  const stored = inkChunksFromSheets(sheets, laid, [1, 2, 3], INK_A4_HEIGHT);
+  assert.deepEqual(stored.map((s) => s.section.strokeBlocks), [[1], [2]]);
+  const files = await Promise.all(stored.map((s) => encodeInkFlowChunk(s.page, s.section)));
+  // A version 1 reader refuses the file rather than misreading it.
+  await assert.rejects(decodeInkChunk(files[0]!));
+  const back = await Promise.all(files.map((file) => decodeInkFlowChunk(file)));
+  assert.deepEqual(back, stored);
+  assert.deepEqual(inkSheetsFromChunks(back, [1, 2, 3], laid, INK_A4_HEIGHT, 2), sheets);
+  // Text added above pushed block 3 down 100.
+  const pushed = laid.map((b, i) => (i === 2 ? { ...b, top: b.top + 100 } : b));
+  assert.deepEqual(inkSheetsFromChunks(back, [1, 2, 3], pushed, INK_A4_HEIGHT, 2)[1]!.strokes[0]!.points, [500, 250]);
 });

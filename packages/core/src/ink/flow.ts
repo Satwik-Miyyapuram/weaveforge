@@ -5,7 +5,14 @@
  * `ink::flow_blocks`, `ink::flow_layout`, `ink::flow_page`, `ink::chunk_flow`); these wrappers only type it. Units are 0.1 mm.
  */
 import { rust } from "../shared/rust.js";
-import { InkChunkError, type InkChunkBodyInfo } from "./parts-1.js";
+import {
+  INK_CHUNK_HEADER_BYTES,
+  InkChunkError,
+  identityInkChunkCodec,
+  pageFromChunkBytes,
+  type InkChunkBodyInfo,
+  type InkChunkCodec,
+} from "./parts-1.js";
 import type { InkPage } from "./parts-2.js";
 
 /** One top-level markdown block as laid out on the text column (Rust `Block`). */
@@ -166,4 +173,69 @@ export function checkInkFlowChunkBody(body: Uint8Array): {
   section: InkFlowSection;
 } {
   return flowCall(() => rust().checkInkFlowChunkBody(body));
+}
+
+/** One stored sheet of a flowing note: points relative to their blocks, and the section. */
+export interface InkStoredSheet {
+  page: InkPage;
+  section: InkFlowSection;
+}
+
+/** The sheets to show from stored chunks, laid on today's `blocks` (fingerprints `hashes`); at least `count`. */
+export function inkSheetsFromChunks(
+  chunks: readonly InkStoredSheet[],
+  hashes: readonly number[],
+  blocks: readonly InkFlowBlock[],
+  sheetHeight: number,
+  count: number,
+): InkPage[] {
+  return rust().inkSheetsFromChunks(chunks, Uint32Array.from(hashes), blocks, sheetHeight, count);
+}
+
+/** The chunks to store for a flowing note's sheets, one per sheet, anchored to `blocks`. */
+export function inkChunksFromSheets(
+  sheets: readonly InkPage[],
+  blocks: readonly InkFlowBlock[],
+  hashes: readonly number[],
+  sheetHeight: number,
+): InkStoredSheet[] {
+  return rust().inkChunksFromSheets(sheets, blocks, Uint32Array.from(hashes), sheetHeight);
+}
+
+/** A whole version 2 chunk file, compressed by the same rule as version 1. */
+export async function encodeInkFlowChunk(
+  page: InkPage,
+  section: InkFlowSection,
+  codec: InkChunkCodec = identityInkChunkCodec,
+): Promise<Uint8Array> {
+  const core = rust();
+  const body = encodeInkFlowChunkBody(page, section);
+  let payload = body;
+  let compressed = false;
+  if (core.inkChunkShouldTryCompress(body.length)) {
+    const packed = await codec.compress(body);
+    if (core.inkChunkStoresCompressed(body.length, packed.length)) {
+      payload = packed;
+      compressed = true;
+    }
+  }
+  const chunk = new Uint8Array(INK_CHUNK_HEADER_BYTES + payload.length);
+  chunk.set(core.inkFlowChunkHeaderBytes(body.length, payload.length, compressed), 0);
+  chunk.set(payload, INK_CHUNK_HEADER_BYTES);
+  return chunk;
+}
+
+/** Read a version 2 chunk file back into its page and section; a version 1 file is refused. */
+export async function decodeInkFlowChunk(
+  bytes: Uint8Array,
+  codec: InkChunkCodec = identityInkChunkCodec,
+): Promise<InkStoredSheet> {
+  const header = flowCall(() => rust().readInkFlowChunkHeader(bytes));
+  const payload = bytes.subarray(INK_CHUNK_HEADER_BYTES);
+  const body = header.compressed ? await codec.decompress(payload) : payload;
+  if (body.length !== header.bodySize) {
+    throw new InkChunkError(`ink: inflate produced ${body.length} bytes, the header says ${header.bodySize}`);
+  }
+  const { baseLength, section } = checkInkFlowChunkBody(body);
+  return { page: pageFromChunkBytes(body.subarray(0, baseLength)), section };
 }
