@@ -38,7 +38,7 @@
 .markdown img.md-figure-left { float: left; margin: 8px 16px 8px 0; }
 .markdown img.md-figure-right { float: right; margin: 8px 0 8px 16px; }
 .markdown img.md-figure-center { display: block; margin: 12px auto; float: none; }
-.markdown .math-display { overflow-x: auto; margin: 12px 0; padding: 4px 0; }
+.markdown .math-display { overflow-x: auto; overflow-y: hidden; margin: 12px 0; padding: 4px 0; }
 /* Display maths written mid-line (`text $$x$$ text`): stays in the line, scrolls rather than overflowing. */
 .markdown .math-display-inline { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
 .markdown blockquote { margin: 12px 0; padding: 4px 12px; border-left: 3px solid var(--line); color: var(--muted); }
