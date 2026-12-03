@@ -28,7 +28,7 @@ use wf_relay::relay::shared::{Answer, RelayRequest, refuse};
 use crate::auth::require_user;
 use crate::blob_routes::{self, UPLOAD_BODY_LIMIT};
 use crate::config::Config;
-use crate::github_device::{self, GithubDeviceUpstream};
+use crate::github_device::{self, GithubApp, GithubDeviceUpstream};
 use crate::limiter::RateLimiter;
 use crate::org_routes;
 use crate::sdk;
@@ -244,7 +244,10 @@ fn integration_routes() -> Router<Arc<AppState>> {
 
 /// GitHub's device-flow calls for the web app, through the relay's client to github.com.
 fn github_device_routes(client: reqwest::Client) -> Router<Arc<AppState>> {
-    github_device::routes(GithubDeviceUpstream::production(client))
+    github_device::routes(GithubDeviceUpstream::production(
+        client,
+        GithubApp::from_env(|key| std::env::var(key).ok()),
+    ))
 }
 
 fn cors_layer(origins: &[String]) -> CorsLayer {
