@@ -61,6 +61,12 @@ export interface PenCaptureDeps {
     clientY: number,
   ) => { x: number; y: number } | null;
   /**
+   * The surface's zoom, 1 at 100%. The filter is tuned for the hand's motion at
+   * 100%, so it sees page units times this: zoomed in, a small loop is still a
+   * hand-sized loop and is not smoothed away. Absent, 1.
+   */
+  filterScale?: () => number;
+  /**
    * The newest filtered sample and its instantaneous width, for the trail.
    * `event` is the dispatched sample — the one a presenter may be handed —
    * and is absent for a coalesced one.
@@ -359,6 +365,13 @@ export class PenCaptureSession {
     const kept = rows.filter((row): row is number[] => row !== null);
     if (kept.length === 0) return 0;
     const raw = new Float64Array(kept.flat());
+    const scale = this.deps.filterScale?.() || 1;
+    if (scale !== 1) {
+      for (let at = 0; at < raw.length; at += 6) {
+        raw[at] = raw[at]! * scale;
+        raw[at + 1] = raw[at + 1]! * scale;
+      }
+    }
     const batch: CaptureBatch = this.deps.stream.consume(raw, now());
 
     for (let i = 0; i < batch.count; i++) {
@@ -367,11 +380,11 @@ export class PenCaptureSession {
       const flags = batch.flags[i] ?? 0;
       // Each sample index below `count` has its five fields; a missing one reads as 0.
       const sample: FilteredNibSample = {
-        x: batch.samples[at] ?? 0,
-        y: batch.samples[at + 1] ?? 0,
+        x: (batch.samples[at] ?? 0) / scale,
+        y: (batch.samples[at + 1] ?? 0) / scale,
         pressure: batch.samples[at + 2] ?? 0,
         t: batch.samples[at + 3] ?? 0,
-        velocity: batch.samples[at + 4] ?? 0,
+        velocity: (batch.samples[at + 4] ?? 0) / scale,
       };
       const predicted = (flags & CAPTURE_FLAG_PREDICTED) !== 0;
       // The trail is told where to start *before* the sample is posted, and with

@@ -137,6 +137,8 @@ export interface UsePenCaptureOptions {
     clientX: number,
     clientY: number,
   ) => { x: number; y: number } | null;
+  /** The surface's zoom, 1 at 100%, read per batch (`PenCaptureDeps.filterScale`). */
+  filterScale?: () => number;
   /** The surface's box, read only when a touch needs the quadrant rule. */
   bounds?: () => PenGateEvent["bounds"];
   pageIndex: number;
@@ -312,6 +314,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
       stream: filterRef.current,
       writer,
       project: (x, y) => callbacksRef.current.project(x, y),
+      filterScale: () => callbacksRef.current.filterScale?.() ?? 1,
       onLive: (sample, width, event) => {
         // The trail is moved in the handler, before the sample is posted, with
         // the same width the worker bakes in. A presenter that refuses the event

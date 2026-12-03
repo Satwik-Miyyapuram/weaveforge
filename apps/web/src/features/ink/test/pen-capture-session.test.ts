@@ -72,6 +72,7 @@ function sessionHarness(
   options: {
     delegating?: boolean;
     project?: (x: number, y: number) => { x: number; y: number } | null;
+    filterScale?: () => number;
   } = {},
 ): SessionHarness {
   const messages: InkWorkerMessage[] = [];
@@ -101,6 +102,7 @@ function sessionHarness(
     stream: new CaptureStream(),
     writer,
     project: options.project ?? ((x, y) => ({ x: x * 10, y: y * 10 })),
+    filterScale: options.filterScale,
     onLive: () => {
       harness.trail += 1;
     },
@@ -700,4 +702,29 @@ test("ending the stroke with none in progress sends nothing", () => {
 
   assert.equal(harness.session.endStroke(), false);
   assert.equal(harness.messages.length, before, "no message is posted");
+});
+
+test("small loops written zoomed in keep the shape they have at 100%: the filter sees the hand, not the page", () => {
+  // Twelve 9 px loops at writing speed, one 4 ms sample each: the matrix's tiny cursive.
+  const loops = (h: SessionHarness) => {
+    h.session.pointerDown(pointer({ pointerType: "pen", pointerId: 7, clientX: 100, clientY: 100, t: 0 }));
+    let t = 0;
+    for (let i = 1; i <= 12 * 16; i++) {
+      t += 4;
+      const a = (i / 16) * 2 * Math.PI;
+      const x = 100 + i * 0.45 + 3.5 * Math.sin(a);
+      const y = 100 - 4.5 * (1 - Math.cos(a));
+      h.session.pointerRawUpdate(pointer({ pointerType: "pen", pointerId: 7, clientX: x, clientY: y, t }));
+      h.session.flush();
+    }
+    h.session.pointerUp(pointer({ pointerType: "pen", pointerId: 7, clientX: 100 + 12 * 16 * 0.45, clientY: 100, t: t + 4 }));
+    return h.stroke.points;
+  };
+  const atFull = loops(sessionHarness());
+  // At 400% the same screen motion covers a quarter of the page units.
+  const atZoom = loops(sessionHarness({ project: (x, y) => ({ x: x * 2.5, y: y * 2.5 }), filterScale: () => 4 }));
+  assert.equal(atZoom.length, atFull.length);
+  for (let i = 0; i < atFull.length; i++) {
+    assert.ok(Math.abs(atZoom[i]! * 4 - atFull[i]!) < 0.01, `point ${i}: ${atZoom[i]! * 4} vs ${atFull[i]}`);
+  }
 });

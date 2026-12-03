@@ -107,6 +107,9 @@ export function InkHost({
     useInkPrefs();
   const { width, highlighterWidth } = widths;
   const [zoom, setZoom] = useState(1);
+  // The zoom as of this render, for the pen's filter mid-stroke.
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const [pageGap, setPageGap] = usePageGap();
   const [containerWidth, setContainerWidth] = useState(0);
   /** The scroller's visible box: the canvas is never larger than this. */
@@ -255,6 +258,7 @@ export function InkHost({
     canvasRef,
     sheetRef,
     project,
+    filterScale: () => zoomRef.current,
     pageIndex,
     tool,
     width,
