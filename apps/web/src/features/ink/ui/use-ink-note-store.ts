@@ -22,7 +22,9 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 import { awaitInkWrites, beginInkSave, getInkSaveStatus, trackInkWrite } from "../application/parts";
 import { decideInkWrite } from "./ink-save-decision";
 import type { InkSave } from "./use-ink-worker-rpc";
-import { type InkNoteMeta } from "@weaveforge/core";
+import { type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
+import { inkFlowingPages } from "../application/ink-flowing-flag";
+import { flowingSheetChunk, loadFlowingNote } from "./ink-flowing-note";
 
 import {
   InkNoFolderError,
@@ -55,6 +57,8 @@ export interface InkNoteStoreDeps {
   setPageCount: (count: number) => void;
   /** The page index, clamped by a load and moved by a flip or an append. */
   setPageIndex: (index: number | ((index: number) => number)) => void;
+  /** The rows a source line wraps to on an A4 sheet; with it, the note may load flowing. */
+  rowsOfLine?: (line: string) => number;
 }
 
 /** How long after the last stroke the page is written. */
@@ -86,6 +90,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     pageCount,
     setPageCount,
     setPageIndex,
+    rowsOfLine,
   } = deps;
 
   /**
@@ -148,6 +153,13 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
    * changes nothing React can see; the rail's static slots decode from this.
    */
   const [chunkVersion, setChunkVersion] = useState(0);
+  /** A flowing note's layout from its load; null while the note is paged. */
+  const layoutRef = useRef<InkNoteLayout | null>(null);
+  /** Each flowing sheet's source lines, for the host to show; null while paged. */
+  const [flowingSheets, setFlowingSheets] = useState<string[] | null>(null);
+  // Read at load only: a new measure (the sheet resized) must not reload the note.
+  const rowsOfLineRef = useRef(rowsOfLine);
+  rowsOfLineRef.current = rowsOfLine;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The save is late and coalesced: one write after the last stroke settles. */
   const persistRef = useRef<() => Promise<void>>(async () => {});
@@ -189,7 +201,11 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
         const saved = await requestSave();
         const decision = decideInkWrite(current, saved, pageIndex);
         if (decision.action === "write" && saved.bytes) {
-          await chunks.write(noteId, current.chunkId, saved.bytes);
+          // A flowing sheet is stored as version 2; the page keeps the bytes the canvas reads.
+          const layout = layoutRef.current;
+          const stored = layout ? await flowingSheetChunk(saved.bytes, pageIndex, layout) : saved.bytes;
+          if (stored) await chunks.write(noteId, current.chunkId, stored);
+          else await chunks.remove(noteId, current.chunkId);
           current.chunk = saved.bytes;
           setChunkVersion((v) => v + 1);
         } else if (decision.action === "remove") {
@@ -260,9 +276,18 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     setLoadError(null);
     setCanInk(false);
     void awaitInkWrites(noteId)
-      .then(() => loadInkPages(chunks, noteId, metaRef.current))
-      .then((pages) => {
+      .then(async () => {
+        const rowsOfLine = rowsOfLineRef.current;
+        const flowing =
+          rowsOfLine && inkFlowingPages()
+            ? await loadFlowingNote(chunks, noteId, metaRef.current, textPagesRef.current, rowsOfLine)
+            : null;
+        return flowing ?? { pages: await loadInkPages(chunks, noteId, metaRef.current), layout: null };
+      })
+      .then(({ pages, layout }) => {
         if (!live) return;
+        layoutRef.current = layout;
+        setFlowingSheets(layout?.sheets ?? null);
         pagesRef.current = pages;
         setPageCount(pages.length);
         setPageIndex((index) => Math.min(index, pages.length - 1));
@@ -276,7 +301,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     return () => {
       live = false;
     };
-  }, [chunks, noteId, metaRef, pagesRef, setPageCount, setPageIndex]);
+  }, [chunks, noteId, metaRef, pagesRef, textPagesRef, setPageCount, setPageIndex]);
 
   /**
    * A new blank page after the last, in the note's order, and the index it
@@ -290,7 +315,8 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   const pushBlankPage = useCallback(
     (pages: InkStoredPage[]) => {
       pages.push({ chunkId: typedCore().newInkChunkId(), chunk: null, paper: metaRef.current.paper });
-      textPagesRef.current.push("");
+      // A flowing note keeps its text on one page: a text page here would write a page marker.
+      if (!layoutRef.current) textPagesRef.current.push("");
     },
     [metaRef, textPagesRef],
   );
@@ -350,5 +376,6 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     goToPage,
     loadError,
     canInk,
+    flowingSheets,
   };
 }

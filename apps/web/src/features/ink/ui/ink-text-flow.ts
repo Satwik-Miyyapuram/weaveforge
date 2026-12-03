@@ -27,7 +27,7 @@ export interface TextFlowMetrics {
 }
 
 /** The rows a source line takes once wrapped. */
-function rowsOf(line: string, metrics: TextFlowMetrics): number {
+export function rowsOf(line: string, metrics: TextFlowMetrics): number {
   if (line.length === 0) return 1;
   return Math.max(
     1,

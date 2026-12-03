@@ -54,7 +54,7 @@ import { useLatestRef } from "./use-latest-ref";
 import { InkRail } from "./ink-rail";
 import { InkStoreAlert } from "./ink-store-alert";
 import { InkTextLayer } from "./ink-text-layer";
-import { useSheetTextPages } from "./ink-text-flow";
+import { rowsOf, textFlowMetrics, useSheetTextPages } from "./ink-text-flow";
 import { useDecodedStrokes } from "./use-decoded-strokes";
 import { InkPageInk } from "./ink-page-ink";
 import { useLiveSheetInk } from "./use-live-sheet-ink";
@@ -195,6 +195,14 @@ export function InkHost({
   });
   /** Client coordinates to page units (§use-sheet-projection). */
   const project = useSheetProjection(sheetRef, pageSize);
+  /** The rows a source line wraps to on the sheet, which lays a flowing note out. */
+  const rowsOfLine = useCallback(
+    (line: string) => {
+      const metrics = textFlowMetrics(pageSize, 1);
+      return metrics ? rowsOf(line, metrics) : 1;
+    },
+    [pageSize],
+  );
 
   /** Declared before the store and the pen: see §use-unmount-ends-stroke. */
   const { endStrokeRef, unmountedRef } = useUnmountEndsStroke();
@@ -216,6 +224,7 @@ export function InkHost({
     goToPage,
     loadError,
     canInk,
+    flowingSheets,
   } = useInkNoteStore({
       noteId,
       onSave,
@@ -228,6 +237,7 @@ export function InkHost({
       pageCount,
       setPageCount,
       setPageIndex,
+      rowsOfLine,
     });
 
   /**
@@ -561,9 +571,9 @@ export function InkHost({
     setZoom,
   });
 
-  // The text as shown, flowed across pages (§ink-text-flow).
+  // The text as shown, flowed across pages (§ink-text-flow); a flowing note's sheets already fit.
   const flowedText = useSheetTextPages(
-    textPagesRef.current,
+    flowingSheets ?? textPagesRef.current,
     pageCount,
     pageSize,
     scale,

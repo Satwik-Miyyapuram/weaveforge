@@ -1,0 +1,109 @@
+/**
+ * A flowing note through its chunk store (plan `ink-flowing-a4.md` §3.4):
+ * version 2 chunks load as the sheets the host draws on, ink follows the
+ * text it was written beside, and anything not yet flowing stays paged.
+ */
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
+
+import { MemoryInkChunkStore } from "../application/parts-1";
+import { flowingSheetChunk, loadFlowingNote } from "../ui/ink-flowing-note";
+import { typedCore } from "@/lib/rust-core";
+import { loadTestCore } from "@/lib/test/load-test-core";
+
+before(loadTestCore);
+
+const NOTE = "01HZZZZZZZZZZZZZZZZZZZZZZZ";
+const oneRow = () => 1;
+
+function sheet(points: number[]): InkPage {
+  return {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [
+      { points, pressures: points.filter((_, i) => i % 2 === 0).map(() => 128), width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 },
+    ],
+    lines: [],
+  };
+}
+
+function meta(pageOrder: string[] = []) {
+  return { ...typedCore().defaultInkNoteMeta(), pageOrder };
+}
+
+async function strokesOf(bytes: Uint8Array | null): Promise<(readonly number[])[]> {
+  return bytes ? pageFromChunk(await decodeInkChunk(bytes)).strokes.map((s) => s.points) : [];
+}
+
+/** Store `page` as sheet 0 of a note whose text is `text`, as the host's save does. */
+async function storeSheet(store: MemoryInkChunkStore, text: string, page: InkPage): Promise<string> {
+  const loaded = await loadFlowingNote(store, NOTE, meta(), [text], oneRow);
+  assert.ok(loaded);
+  const id = loaded.pages[0]!.chunkId;
+  const bytes = await flowingSheetChunk(await encodeInkChunk(page), 0, loaded.layout);
+  assert.ok(bytes);
+  await store.write(NOTE, id, bytes);
+  return id;
+}
+
+test("a new note lays out flowing: one blank sheet, nothing written", async () => {
+  const store = new MemoryInkChunkStore();
+  const loaded = await loadFlowingNote(store, NOTE, meta(), [""], oneRow);
+  assert.ok(loaded);
+  assert.equal(loaded.pages.length, 1);
+  assert.equal(loaded.pages[0]!.chunk, null);
+  assert.deepEqual(loaded.layout.sheets, [""]);
+  assert.deepEqual(await store.list(NOTE), []);
+});
+
+test("a saved sheet stores as version 2 and its ink follows text added above", async () => {
+  const store = new MemoryInkChunkStore();
+  // "b" starts at 120 + 2 rows of 72 = 264; the stroke sits 16 below its top.
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
+  const stored = await decodeInkFlowChunk((await store.read(NOTE, id))!);
+  assert.deepEqual(stored.section.strokeBlocks, [1]);
+  const loaded = await loadFlowingNote(store, NOTE, meta([id]), ["x\n\na\n\nb"], oneRow);
+  assert.ok(loaded);
+  assert.equal(loaded.pages[0]!.chunkId, id);
+  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 424]]);
+});
+
+test("ink whose block moved to the next sheet is stored on that sheet's chunk", async () => {
+  const store = new MemoryInkChunkStore();
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
+  // "a" now fills 36 rows: with its blank row, "b" no longer fits on sheet 0.
+  const rows = (line: string) => (line === "a" ? 36 : 1);
+  const loaded = await loadFlowingNote(store, NOTE, meta([id]), ["a\n\nb"], rows);
+  assert.ok(loaded);
+  assert.deepEqual(loaded.layout.sheets, ["a\n", "b"]);
+  assert.equal(loaded.pages.length, 2);
+  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), []);
+  assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), [[400, 136]]);
+  // On disk too, so the next save of either sheet cannot duplicate the stroke.
+  assert.equal(await store.read(NOTE, id), null);
+  const moved = await decodeInkFlowChunk((await store.read(NOTE, loaded.pages[1]!.chunkId))!);
+  assert.deepEqual(moved.section.strokeBlocks, [1]);
+});
+
+test("a blank sheet stores nothing", async () => {
+  const loaded = await loadFlowingNote(new MemoryInkChunkStore(), NOTE, meta(), ["a"], oneRow);
+  assert.ok(loaded);
+  const blank = { ...sheet([]), strokes: [] };
+  assert.equal(await flowingSheetChunk(await encodeInkChunk(blank), 0, loaded.layout), null);
+  assert.equal(await flowingSheetChunk(null, 0, loaded.layout), null);
+});
+
+test("a note with version 1 chunks, page markers or a page background stays paged", async () => {
+  const store = new MemoryInkChunkStore();
+  const id = typedCore().newInkChunkId();
+  await store.write(NOTE, id, await encodeInkChunk(sheet([10, 10])));
+  assert.equal(await loadFlowingNote(store, NOTE, meta([id]), ["a"], oneRow), null);
+  const empty = new MemoryInkChunkStore();
+  assert.equal(await loadFlowingNote(empty, NOTE, meta(), ["a", "b"], oneRow), null);
+  const background = "![page background](vault:p/scan.png)\nnotes";
+  assert.equal(await loadFlowingNote(empty, NOTE, meta(), [background], oneRow), null);
+});
