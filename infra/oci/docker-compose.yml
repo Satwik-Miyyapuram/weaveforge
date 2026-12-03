@@ -352,6 +352,12 @@ services:
       OVERLEAF_CREDENTIAL_KEY: ${OVERLEAF_CREDENTIAL_KEY:-}
       GITHUB_ISSUES_TOKEN: ${GITHUB_ISSUES_TOKEN:-}
       GITHUB_ISSUES_REPO: ${GITHUB_ISSUES_REPO:-}
+      # Browser GitHub sign-in through the GitHub App (expiring tokens + refresh).
+      # All three of id, secret and key, or the relay uses the plain OAuth app.
+      GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
+      GITHUB_REFRESH_KEY: ${GITHUB_REFRESH_KEY:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
     volumes:
       - ./relay-collab-log:/var/lib/relay/collab-log
     mem_limit: 128m

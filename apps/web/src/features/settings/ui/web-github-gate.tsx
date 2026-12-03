@@ -5,19 +5,20 @@ import { Button } from "@/components/button";
 import { FormError } from "@/components/form-error";
 import { Modal } from "@/components/modal";
 import { formatError } from "@/lib/format-error";
-import { onWebGithubChange, webGithubRepo, webGithubToken } from "@/features/workspace/application/web-github";
+import { onWebGithubChange, webGithubRepo, webGithubSignedIn } from "@/features/workspace/application/web-github";
 import { webSync } from "@/features/workspace/application/web-sync";
 import { GithubConnect } from "./github-connect";
 
 type Phase = "connect" | "copying" | "failed" | "open";
 
-const connected = () => webGithubRepo() !== null && webGithubToken() !== null;
+const connected = () => webGithubRepo() !== null && webGithubSignedIn();
 
 /**
  * In a browser the files live in the user's GitHub repo, so the app stays
  * behind this until GitHub is connected and the repo is copied in. There is
- * no Skip. The token is kept in memory only, so a reload, or GitHub refusing
- * it, brings the gate back to sign in again.
+ * no Skip. The token is kept in memory only; with the GitHub App's kept
+ * refresh token a reload stays signed in, and without it, or once GitHub
+ * refuses both, the gate comes back to sign in again.
  */
 export function WebGithubGate({ sync = () => webSync().sync() }: { sync?: () => Promise<unknown> }) {
   const [phase, setPhase] = useState<Phase>(() => (connected() ? "open" : "connect"));

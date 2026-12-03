@@ -30,6 +30,17 @@ export interface GithubDeviceDeps {
   readPoll(body: string): GithubPoll;
   /** Resolves after `ms`, or rejects when `signal` aborts. */
   sleep(ms: number, signal: AbortSignal): Promise<void>;
+  /** Opens a GitHub page for the user (`window.open`). */
+  open?(url: string): void;
+}
+
+/** What the sign-in hands back. The two extras come only when the relay runs the GitHub App. */
+export interface GithubSignIn {
+  token: string;
+  /** The refresh token, sealed by the relay; only the relay can open it. */
+  sealedRefresh: string | null;
+  /** Where the user installs the app on their account. */
+  installUrl: string | null;
 }
 
 export const UNREACHABLE = "Could not reach GitHub. Check the connection and try again.";
@@ -37,7 +48,7 @@ export const CANCELLED = "GitHub sign-in was cancelled.";
 /** Seconds added to the poll interval on each `slow_down` (RFC 8628 §3.5). */
 const SLOW_DOWN_STEP = 5;
 
-async function post(deps: GithubDeviceDeps, path: string, body: unknown): Promise<Response> {
+async function post(deps: Pick<GithubDeviceDeps, "fetch" | "relay">, path: string, body: unknown): Promise<Response> {
   try {
     return await deps.fetch(deps.relay(path), {
       method: "POST",
@@ -66,6 +77,16 @@ export async function requestDeviceCode(deps: GithubDeviceDeps): Promise<GithubD
   return { deviceCode, userCode, verificationUri, expiresIn, interval };
 }
 
+/** The string at `key` of a JSON body, or null. */
+function field(body: string, key: string): string | null {
+  try {
+    const value = (JSON.parse(body) as Record<string, unknown> | null)?.[key];
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Poll until the code is entered, refused or out of time; resolves with the
  * access token. Rejects with a reason fit to show, or `CANCELLED` on abort.
@@ -74,7 +95,7 @@ export async function waitForGithubToken(
   code: GithubDeviceCode,
   deps: GithubDeviceDeps,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<GithubSignIn> {
   let interval = Math.max(1, code.interval);
   for (;;) {
     try {
@@ -84,11 +105,32 @@ export async function waitForGithubToken(
     }
     if (signal.aborted) throw new Error(CANCELLED);
     const response = await post(deps, "/api/github/device/token", { device_code: code.deviceCode });
-    const poll = deps.readPoll(await response.text().catch(() => ""));
-    if (poll.kind === "token") return poll.token;
+    const body = await response.text().catch(() => "");
+    const poll = deps.readPoll(body);
+    if (poll.kind === "token") {
+      return { token: poll.token, sealedRefresh: field(body, "sealed_refresh"), installUrl: field(body, "install_url") };
+    }
     if (poll.kind === "failed") throw new Error(poll.reason);
     if (poll.kind === "slowDown") interval += SLOW_DOWN_STEP;
   }
+}
+
+/**
+ * Swap a sealed refresh token at the relay for a fresh access token and the
+ * next seal (GitHub rotates refresh tokens). Null when the relay or GitHub
+ * refuses it, or the relay has no GitHub App; rejects `UNREACHABLE` otherwise.
+ */
+export async function refreshGithubToken(
+  deps: Pick<GithubDeviceDeps, "fetch" | "relay">,
+  sealed: string,
+): Promise<{ token: string; sealedRefresh: string } | null> {
+  const response = await post(deps, "/api/github/token/refresh", { sealed_refresh: sealed });
+  const body = await response.text().catch(() => "");
+  const token = field(body, "access_token");
+  const sealedRefresh = field(body, "sealed_refresh");
+  if (response.ok && token && sealedRefresh) return { token, sealedRefresh };
+  if (response.status === 401 || response.status === 404) return null;
+  throw new Error(UNREACHABLE);
 }
 
 /** A repo the workspace can push to. */
@@ -133,6 +175,24 @@ export async function githubLogin(fetcher: typeof fetch, token: string): Promise
   const { status, body } = await api(fetcher, token, "/user");
   if (status === 200 && typeof body?.login === "string") return body.login;
   throw new Error(`GitHub would not say who signed in (${status}).`);
+}
+
+/**
+ * Whether the GitHub App is installed on `login`'s own account for every
+ * repository: its user token reaches only repos the app is installed on, and
+ * it must make or find the workspace repo.
+ */
+export async function githubAppInstalledForAll(fetcher: typeof fetch, token: string, login: string): Promise<boolean> {
+  const { status, body } = await api(fetcher, token, "/user/installations");
+  if (status !== 200 || !Array.isArray(body?.installations)) return false;
+  return (body.installations as Record<string, unknown>[]).some((installation) => {
+    const account = (installation.account as { login?: unknown } | undefined)?.login;
+    return (
+      typeof account === "string" &&
+      account.toLowerCase() === login.toLowerCase() &&
+      installation.repository_selection === "all"
+    );
+  });
 }
 
 function readRepo(body: Record<string, unknown> | null, created: boolean): GithubRepo {

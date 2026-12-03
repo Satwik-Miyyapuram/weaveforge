@@ -15,8 +15,10 @@ import {
 import { BrowserWorkspaceFs } from "../infrastructure/parts";
 import {
   forgetWebGithubToken,
+  refreshWebGithubToken,
   type WebGithubRepo,
   webGithubRepo,
+  webGithubSignedIn,
   webGithubToken,
 } from "./web-github";
 import { reportPulledChanges } from "./workspace-folder";
@@ -86,13 +88,22 @@ export interface WebSync {
   }>;
 }
 
-/** Runs a GitHub call with this tab's token; a refused token is dropped, so the gate asks again. */
+/**
+ * Runs a GitHub call with this tab's token, first swapping the kept refresh
+ * token for one when there is none. A refused token is refreshed once and the
+ * call retried; refused again, it is dropped, so the gate asks again.
+ */
 export async function withWebGithubToken(
   call: (token: string) => Promise<Response>,
+  refresh: () => Promise<string | null> = () => refreshWebGithubToken(),
 ): Promise<Response> {
-  const token = webGithubToken();
+  const token = webGithubToken() ?? (await refresh());
   if (!token) throw new Error(WEB_RECONNECT_MESSAGE);
-  const response = await call(token);
+  let response = await call(token);
+  if (response.status === 401) {
+    const fresh = await refresh();
+    if (fresh) response = await call(fresh);
+  }
   if (response.status === 401) {
     forgetWebGithubToken();
     throw new Error(WEB_RECONNECT_MESSAGE);
@@ -134,7 +145,7 @@ export function createWebSync(deps: WebSyncDeps): WebSync {
     async remote() {
       return {
         url: webGithubRepo()?.url ?? null,
-        hasToken: webGithubToken() !== null,
+        hasToken: webGithubSignedIn(),
       };
     },
     sync() {

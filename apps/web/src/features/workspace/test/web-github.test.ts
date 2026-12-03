@@ -12,9 +12,12 @@ import {
   finishWebGithubConnect,
   forgetWebGithubToken,
   onWebGithubChange,
+  refreshWebGithubToken,
   startWebGithubConnect,
   WEB_GITHUB_REPO_KEY,
+  WEB_GITHUB_SESSION_KEY,
   webGithubRepo,
+  webGithubSignedIn,
   webGithubToken,
 } from "../application/web-github";
 
@@ -22,6 +25,7 @@ const g = globalThis as { window?: unknown };
 let store: Record<string, string>;
 
 beforeEach(() => {
+  forgetWebGithubToken();
   store = {};
   g.window = {
     localStorage: {
@@ -41,14 +45,18 @@ const REPO = (name: string, pushed: string) => ({
   pushed_at: pushed,
 });
 
+type Reply = { status: number; body: unknown };
+
 /** Deps whose fetch answers from `routes` (keyed "METHOD path") and records every call. */
-function deps(routes: Record<string, { status: number; body: unknown }>, poll: () => unknown = () => ({ kind: "token", token: "gho_x" })) {
+function deps(routes: Record<string, Reply | (() => Reply)>, poll: () => unknown = () => ({ kind: "token", token: "gho_x" })) {
   const calls: string[] = [];
+  const opened: string[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     const path = url.replace("https://api.github.com", "").replace("relay:", "");
     const key = `${init?.method ?? "GET"} ${path}`;
     calls.push(key);
-    const hit = routes[key];
+    const route = routes[key];
+    const hit = typeof route === "function" ? route() : route;
     if (!hit) return new Response("{}", { status: 404 });
     return new Response(JSON.stringify(hit.body), { status: hit.status });
   }) as typeof fetch;
@@ -57,8 +65,9 @@ function deps(routes: Record<string, { status: number; body: unknown }>, poll: (
     relay: (p) => `relay:${p}`,
     readPoll: poll as GithubDeviceDeps["readPoll"],
     sleep: (_ms, signal) => (signal.aborted ? Promise.reject(new Error("aborted")) : Promise.resolve()),
+    open: (url) => void opened.push(url),
   };
-  return { d, calls };
+  return { d, calls, opened };
 }
 
 const CODE = {
@@ -153,4 +162,114 @@ test("connect and a refused token are announced; forgetting keeps the repo", asy
   off();
   forgetWebGithubToken();
   assert.equal(heard, 2);
+});
+
+const INSTALL = "https://github.com/apps/weaveforge/installations/new";
+const SEALED_TOKEN = { status: 200, body: { sealed_refresh: "sealed1", install_url: INSTALL } };
+const INSTALLED = { status: 200, body: { installations: [{ account: { login: "octo" }, repository_selection: "all" }] } };
+
+test("with the GitHub App, finish keeps the sealed refresh token in this browser, never the token", async () => {
+  const { d, opened } = deps({
+    "POST /api/github/device/code": CODE,
+    "POST /api/github/device/token": SEALED_TOKEN,
+    "GET /user/installations": INSTALLED,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("weaveforge-thesis", "2026-12-01")] },
+  });
+  await startWebGithubConnect(d);
+  await finishWebGithubConnect(d);
+  assert.equal(JSON.parse(store[WEB_GITHUB_SESSION_KEY]!).sealedRefresh, "sealed1");
+  assert.ok(!JSON.stringify(store).includes("gho_x"), "token never stored");
+  assert.deepEqual(opened, [], "already installed: no install page");
+});
+
+test("when the app cannot reach every repo yet, finish opens its install page and waits for it", async () => {
+  const answers = [{ status: 200, body: { installations: [] } }, INSTALLED];
+  const { d, opened, calls } = deps({
+    "POST /api/github/device/code": CODE,
+    "POST /api/github/device/token": SEALED_TOKEN,
+    "GET /user/installations": () => answers.shift() ?? INSTALLED,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("weaveforge-thesis", "2026-12-01")] },
+  });
+  await startWebGithubConnect(d);
+  await finishWebGithubConnect(d);
+  assert.deepEqual(opened, [INSTALL]);
+  assert.equal(calls.filter((c) => c === "GET /user/installations").length, 2);
+  assert.ok(calls.indexOf(LIST) > calls.lastIndexOf("GET /user/installations"), "repos are read once installed");
+});
+
+test("cancel stops the wait for the install too", async () => {
+  const { d } = deps({
+    "POST /api/github/device/code": CODE,
+    "POST /api/github/device/token": SEALED_TOKEN,
+    "GET /user": USER,
+    "GET /user/installations": () => {
+      cancelWebGithubConnect();
+      return { status: 200, body: { installations: [] } };
+    },
+  });
+  await startWebGithubConnect(d);
+  await assert.rejects(finishWebGithubConnect(d), /cancelled/);
+  assert.equal(store[WEB_GITHUB_SESSION_KEY], undefined);
+});
+
+test("a refresh swaps the sealed token once for everyone asking at the same time", async () => {
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  assert.equal(webGithubSignedIn(), true, "a session counts as signed in after a reload");
+  const { d, calls } = deps({ "POST /api/github/token/refresh": { status: 200, body: { access_token: "ghu_b", sealed_refresh: "sealed2" } } });
+  let heard = 0;
+  const off = onWebGithubChange(() => heard++);
+  const [a, b] = await Promise.all([refreshWebGithubToken(d), refreshWebGithubToken(d)]);
+  off();
+  assert.deepEqual([a, b], ["ghu_b", "ghu_b"]);
+  assert.equal(calls.length, 1);
+  assert.equal(webGithubToken(), "ghu_b");
+  assert.equal(JSON.parse(store[WEB_GITHUB_SESSION_KEY]!).sealedRefresh, "sealed2");
+  assert.equal(heard, 0, "a refresh changes nothing the gate shows");
+});
+
+test("a refused refresh tries the seal another tab just rotated, once", async () => {
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  const sent: string[] = [];
+  const { d } = deps({
+    "POST /api/github/token/refresh": () => {
+      const seal = JSON.parse(store[WEB_GITHUB_SESSION_KEY]!).sealedRefresh as string;
+      sent.push(seal);
+      if (seal === "sealed1") {
+        store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed2" });
+        return { status: 401, body: { error: "bad_refresh_token" } };
+      }
+      return { status: 200, body: { access_token: "ghu_c", sealed_refresh: "sealed3" } };
+    },
+  });
+  assert.equal(await refreshWebGithubToken(d), "ghu_c");
+  assert.deepEqual(sent, ["sealed1", "sealed2"]);
+});
+
+test("a refused refresh with no newer seal signs this browser out; with no seal nothing is asked", async () => {
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  const { d, calls } = deps({ "POST /api/github/token/refresh": { status: 401, body: { error: "bad_refresh_token" } } });
+  assert.equal(await refreshWebGithubToken(d), null);
+  assert.equal(store[WEB_GITHUB_SESSION_KEY], undefined);
+  assert.equal(webGithubSignedIn(), false);
+  assert.equal(await refreshWebGithubToken(d), null);
+  assert.equal(calls.length, 1);
+});
+
+test("an unreachable relay keeps the seal for the next try", async () => {
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  const { d } = deps({});
+  d.fetch = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  await assert.rejects(refreshWebGithubToken(d), /Could not reach GitHub/);
+  assert.equal(JSON.parse(store[WEB_GITHUB_SESSION_KEY]!).sealedRefresh, "sealed1");
+});
+
+test("forgetting the token also drops the seal, so the app asks for a new sign-in", () => {
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  forgetWebGithubToken();
+  assert.equal(store[WEB_GITHUB_SESSION_KEY], undefined);
+  assert.equal(webGithubSignedIn(), false);
 });

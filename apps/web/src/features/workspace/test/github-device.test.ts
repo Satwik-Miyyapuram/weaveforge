@@ -8,9 +8,11 @@ import { test } from "node:test";
 import {
   CANCELLED,
   ensureGithubRepo,
+  githubAppInstalledForAll,
   type GithubDeviceDeps,
   type GithubPoll,
   githubLogin,
+  refreshGithubToken,
   requestDeviceCode,
   UNREACHABLE,
   waitForGithubToken,
@@ -84,11 +86,54 @@ test("polls at the interval, slows down when told, and returns the token", async
   const polls: GithubPoll[] = [{ kind: "pending" }, { kind: "slowDown" }, { kind: "pending" }, { kind: "token", token: "gho_x" }];
   const { fetcher, calls } = fakeFetch(() => ({ status: 200, body: { poll: polls.shift() } }));
   const slept: number[] = [];
-  const token = await waitForGithubToken(CODE, deps(fetcher, slept), new AbortController().signal);
-  assert.equal(token, "gho_x");
+  const got = await waitForGithubToken(CODE, deps(fetcher, slept), new AbortController().signal);
+  assert.deepEqual(got, { token: "gho_x", sealedRefresh: null, installUrl: null });
   assert.deepEqual(slept, [5000, 5000, 10000, 10000]);
   assert.ok(calls.every((c) => c.url === "https://relay.test/api/github/device/token"));
   assert.deepEqual(calls[0]!.body, { device_code: "dc" });
+});
+
+test("with the GitHub App the relay's sealed refresh token and install page come with the token", async () => {
+  const install = "https://github.com/apps/weaveforge/installations/new";
+  const { fetcher } = fakeFetch(() => ({
+    status: 200,
+    body: { poll: { kind: "token", token: "ghu_a" }, sealed_refresh: "sealed1", install_url: install },
+  }));
+  const got = await waitForGithubToken(CODE, deps(fetcher), new AbortController().signal);
+  assert.deepEqual(got, { token: "ghu_a", sealedRefresh: "sealed1", installUrl: install });
+});
+
+test("a sealed refresh token is swapped at the relay for a new token and a new seal", async () => {
+  const { fetcher, calls } = fakeFetch(() => ({ status: 200, body: { access_token: "ghu_b", sealed_refresh: "sealed2", expires_in: 28800 } }));
+  assert.deepEqual(await refreshGithubToken(deps(fetcher), "sealed1"), { token: "ghu_b", sealedRefresh: "sealed2" });
+  assert.equal(calls[0]!.url, "https://relay.test/api/github/token/refresh");
+  assert.equal(calls[0]!.method, "POST");
+  assert.deepEqual(calls[0]!.body, { sealed_refresh: "sealed1" });
+});
+
+test("a refused or unconfigured refresh is null; an unreachable one says so", async () => {
+  const refused = fakeFetch(() => ({ status: 401, body: { error: "bad_refresh_token" } }));
+  assert.equal(await refreshGithubToken(deps(refused.fetcher), "s"), null);
+  const off = fakeFetch(() => ({ status: 404, body: { error: "refresh_not_configured" } }));
+  assert.equal(await refreshGithubToken(deps(off.fetcher), "s"), null);
+  const offline = fakeFetch(() => "offline");
+  await assert.rejects(refreshGithubToken(deps(offline.fetcher), "s"), { message: UNREACHABLE });
+  const broken = fakeFetch(() => ({ status: 502, body: null }));
+  await assert.rejects(refreshGithubToken(deps(broken.fetcher), "s"), { message: UNREACHABLE });
+});
+
+test("the app counts as installed only on the account itself, for every repository", async () => {
+  const answer = (installations: unknown[]) => fakeFetch(() => ({ status: 200, body: { total_count: installations.length, installations } }));
+  const all = answer([{ account: { login: "Octo" }, repository_selection: "all" }]);
+  assert.equal(await githubAppInstalledForAll(all.fetcher, "t", "octo"), true);
+  assert.equal(all.calls[0]!.url, "https://api.github.com/user/installations");
+  assert.equal(all.calls[0]!.auth, "Bearer t");
+  const some = answer([{ account: { login: "octo" }, repository_selection: "selected" }]);
+  assert.equal(await githubAppInstalledForAll(some.fetcher, "t", "octo"), false);
+  const org = answer([{ account: { login: "acme" }, repository_selection: "all" }]);
+  assert.equal(await githubAppInstalledForAll(org.fetcher, "t", "octo"), false);
+  const refused = fakeFetch(() => ({ status: 403, body: null }));
+  assert.equal(await githubAppInstalledForAll(refused.fetcher, "t", "octo"), false);
 });
 
 test("a refusal stops the wait with its reason", async () => {

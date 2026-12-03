@@ -13,7 +13,14 @@ import { loadTestCore } from "@/lib/test/load-test-core";
 
 import type { GithubDeviceDeps } from "../infrastructure/github-device";
 import type { CommitOutcome, FileChange, GitRemote, RemoteHead } from "../infrastructure/opfs-clone";
-import { finishWebGithubConnect, forgetWebGithubToken, onWebGithubChange, startWebGithubConnect, webGithubToken } from "../application/web-github";
+import {
+  finishWebGithubConnect,
+  forgetWebGithubToken,
+  onWebGithubChange,
+  startWebGithubConnect,
+  WEB_GITHUB_SESSION_KEY,
+  webGithubToken,
+} from "../application/web-github";
 import { announcingFs, createWebSync, onBrowserFileSaved, WEB_RECONNECT_MESSAGE, withWebGithubToken } from "../application/web-sync";
 import { onOutsideEditsTakenIn, reportPulledChanges } from "../application/workspace-folder";
 
@@ -164,6 +171,43 @@ test("a refused token is dropped and announced", async () => {
   assert.equal(webGithubToken(), null);
   assert.equal(heard, 1);
   off();
+});
+
+test("with no token in memory a GitHub call refreshes it first", async () => {
+  const seen: string[] = [];
+  const response = await withWebGithubToken(async (token) => (seen.push(token), new Response("ok")), async () => "ghu_b");
+  assert.equal(await response.text(), "ok");
+  assert.deepEqual(seen, ["ghu_b"]);
+});
+
+test("a refused token is refreshed once and the call retried", async () => {
+  await connect();
+  const seen: string[] = [];
+  const response = await withWebGithubToken(
+    async (token) => (seen.push(token), new Response("{}", { status: token === "gho_x" ? 401 : 200 })),
+    async () => "ghu_b",
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(seen, ["gho_x", "ghu_b"]);
+});
+
+test("when the refreshed token is refused too, it is dropped and the app asks to reconnect", async () => {
+  await connect();
+  let refreshes = 0;
+  await assert.rejects(
+    withWebGithubToken(async () => new Response("{}", { status: 401 }), async () => (refreshes++, "ghu_b")),
+    new RegExp(WEB_RECONNECT_MESSAGE),
+  );
+  assert.equal(refreshes, 1);
+  assert.equal(webGithubToken(), null);
+});
+
+test("after a reload a kept sign-in counts as a token for auto-sync", async () => {
+  await connect();
+  forgetWebGithubToken();
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  const { sync } = setup({});
+  assert.equal((await sync.remote()).hasToken, true);
 });
 
 test("pulled paths are announced like outside edits", () => {

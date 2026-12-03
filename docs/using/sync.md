@@ -38,8 +38,9 @@ The status dot shows **Synced <time>**, **Syncing…**, **Offline** (it syncs wh
 ### Token and sign-in
 
 - On desktop, the GitHub token stays in this machine's keychain. The page never sees it.
+- In a browser, the token stays in memory only. When the relay runs WeaveForge's GitHub App, the browser also keeps a refresh token that only the relay can open, so a reload stays signed in and an expired token is swapped for a new one. On first sign-in the app opens GitHub's install page; install it for all repositories and the app carries on by itself.
 - The app asks GitHub only for the `repo` scope, the narrowest scope that can create a private repository.
-- There is no client secret. Sign-in uses GitHub's device flow, which needs none.
+- The app holds no client secret. Sign-in uses GitHub's device flow, which needs none; only the relay holds the GitHub App's secret, to refresh tokens.
 - GitHub's code expires (about 15 min). If it expires, the app says **The GitHub code expired. Start again.** Click **Connect GitHub** again.
 
 ### When GitHub refuses the token

@@ -2,24 +2,33 @@
  * GitHub sign-in in a browser, where no shell does it: the device flow over
  * the relay, then the account's newest private `weaveforge-*` repo (the one
  * the desktop made), or a new `weaveforge-workspace`. The repo is remembered
- * in this browser; the token stays in memory only and goes on reload.
+ * in this browser; the token stays in memory only and goes on reload. When
+ * the relay runs the GitHub App, its refresh token, sealed by the relay, is
+ * kept too, and a reload or an expired token swaps it for a new token.
  */
 import type { DesktopGithubCode, DesktopGithubConnected } from "@/lib/desktop/desktop-bridge";
 import { relayUrl } from "@/lib/parts";
 import { loadCore } from "@/lib/rust-core";
-import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
+import { readStoredJson, removeStored, writeStoredJson } from "@/lib/safe-storage";
 import {
+  CANCELLED,
   ensureGithubRepo,
+  githubAppInstalledForAll,
   type GithubDeviceCode,
   type GithubDeviceDeps,
   githubLogin,
   newestWorkspaceRepo,
+  refreshGithubToken,
   requestDeviceCode,
   waitForGithubToken,
 } from "../infrastructure/github-device";
 
 /** The repo this browser connected to, as `webGithubRepo` returns it. */
 export const WEB_GITHUB_REPO_KEY = "weaveforge.webGithubRepo";
+/** The relay-sealed refresh token: `{sealedRefresh}`. */
+export const WEB_GITHUB_SESSION_KEY = "weaveforge.webGithubSession";
+/** Seconds between checks while the user installs the GitHub App. */
+const INSTALL_POLL = 5;
 
 export type WebGithubRepo = Omit<DesktopGithubConnected, "created"> & {
   /** The default branch; repos remembered before it was kept follow "main". */
@@ -28,6 +37,7 @@ export type WebGithubRepo = Omit<DesktopGithubConnected, "created"> & {
 
 let pending: { code: GithubDeviceCode; abort: AbortController } | null = null;
 let token: string | null = null;
+let refreshing: Promise<string | null> | null = null;
 const listeners = new Set<() => void>();
 
 function announce(): void {
@@ -49,8 +59,14 @@ async function defaultDeps(): Promise<GithubDeviceDeps> {
           reject(new Error("aborted"));
         });
       }),
+    open: (url) => void window.open(url, "_blank", "noopener"),
   };
 }
+
+const storedSeal = (): string | null => {
+  const seal = readStoredJson<{ sealedRefresh?: unknown } | null>(WEB_GITHUB_SESSION_KEY, null)?.sealedRefresh;
+  return typeof seal === "string" ? seal : null;
+};
 
 /** Ask GitHub for the code the user types at `verificationUri`. */
 export async function startWebGithubConnect(deps?: GithubDeviceDeps): Promise<DesktopGithubCode> {
@@ -65,12 +81,14 @@ export async function finishWebGithubConnect(deps?: GithubDeviceDeps): Promise<D
   const mine = pending;
   if (!mine) throw new Error("Press Connect GitHub first.");
   const d = deps ?? (await defaultDeps());
-  const got = await waitForGithubToken(mine.code, d, mine.abort.signal);
+  const { token: got, sealedRefresh: seal, installUrl } = await waitForGithubToken(mine.code, d, mine.abort.signal);
   const login = await githubLogin(d.fetch, got);
+  if (installUrl) await waitForInstall(d, got, login, installUrl, mine.abort.signal);
   const repo =
     (await newestWorkspaceRepo(d.fetch, got)) ?? (await ensureGithubRepo(d.fetch, got, login, "weaveforge-workspace"));
   if (pending === mine) pending = null;
   token = got;
+  if (seal) writeStoredJson(WEB_GITHUB_SESSION_KEY, { sealedRefresh: seal });
   const saved: WebGithubRepo = {
     login,
     repo: repo.fullName,
@@ -80,6 +98,30 @@ export async function finishWebGithubConnect(deps?: GithubDeviceDeps): Promise<D
   writeStoredJson(WEB_GITHUB_REPO_KEY, saved);
   announce();
   return { ...saved, created: repo.created };
+}
+
+/**
+ * The GitHub App's token reaches only repos the app is installed on: until it
+ * is installed for all of `login`'s repos, open the install page and wait.
+ */
+async function waitForInstall(
+  d: GithubDeviceDeps,
+  got: string,
+  login: string,
+  installUrl: string,
+  signal: AbortSignal,
+): Promise<void> {
+  let opened = false;
+  while (!(await githubAppInstalledForAll(d.fetch, got, login))) {
+    if (!opened) d.open?.(installUrl);
+    opened = true;
+    try {
+      await d.sleep(INSTALL_POLL * 1000, signal);
+    } catch {
+      throw new Error(CANCELLED);
+    }
+    if (signal.aborted) throw new Error(CANCELLED);
+  }
 }
 
 /** Stop waiting; the pending finish rejects as cancelled. */
@@ -98,9 +140,42 @@ export function webGithubToken(): string | null {
   return token;
 }
 
-/** GitHub refused the token: drop it, so the app asks for a new sign-in. The repo stays remembered. */
+/** Signed in to GitHub in this browser: a token in memory, or a kept refresh token to get one. */
+export function webGithubSignedIn(): boolean {
+  return token !== null || storedSeal() !== null;
+}
+
+/**
+ * Swap the kept refresh token for a new token. Callers at the same time share
+ * one swap. A refused swap is retried once when another tab has just rotated
+ * the seal; otherwise this browser is signed out and it answers null.
+ * Rejects when the relay cannot be reached, keeping the seal.
+ */
+export function refreshWebGithubToken(deps?: Pick<GithubDeviceDeps, "fetch" | "relay">): Promise<string | null> {
+  refreshing ??= (async () => {
+    const d = deps ?? { fetch: (...args: Parameters<typeof fetch>) => fetch(...args), relay: relayUrl };
+    let seal = storedSeal();
+    for (let tries = 0; seal && tries < 2; tries++) {
+      const got = await refreshGithubToken(d, seal);
+      if (got) {
+        writeStoredJson(WEB_GITHUB_SESSION_KEY, { sealedRefresh: got.sealedRefresh });
+        token = got.token;
+        return got.token;
+      }
+      const now = storedSeal();
+      if (now === seal) break;
+      seal = now;
+    }
+    if (storedSeal() !== null) forgetWebGithubToken();
+    return null;
+  })().finally(() => (refreshing = null));
+  return refreshing;
+}
+
+/** GitHub refused the token: drop it and its refresh token, so the app asks for a new sign-in. The repo stays remembered. */
 export function forgetWebGithubToken(): void {
   token = null;
+  removeStored(WEB_GITHUB_SESSION_KEY);
   announce();
 }
 

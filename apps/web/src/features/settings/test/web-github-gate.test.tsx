@@ -16,6 +16,7 @@ import {
   forgetWebGithubToken,
   startWebGithubConnect,
   WEB_GITHUB_REPO_KEY,
+  WEB_GITHUB_SESSION_KEY,
 } from "@/features/workspace/application/web-github";
 import { GithubConnect } from "../ui/github-connect";
 import { GithubOnboarding } from "../ui/github-onboarding";
@@ -129,6 +130,13 @@ test("a remembered repo without a token (after reload) asks to sign in again, na
   store[WEB_GITHUB_REPO_KEY] = JSON.stringify({ login: "octo", repo: "octo/weaveforge-x", url: "https://github.com/octo/weaveforge-x.git" });
   const tree = await mount(createElement(WebGithubGate, { sync: async () => undefined }));
   assert.match(textOf(tree.root), /Sign in to GitHub again to open your files in octo\/weaveforge-x/);
+});
+
+test("a remembered repo with a kept sign-in opens without asking; sync refreshes the token", async () => {
+  store[WEB_GITHUB_REPO_KEY] = JSON.stringify({ login: "octo", repo: "octo/weaveforge-x", url: "https://github.com/octo/weaveforge-x.git" });
+  store[WEB_GITHUB_SESSION_KEY] = JSON.stringify({ sealedRefresh: "sealed1" });
+  const tree = await mount(createElement(WebGithubGate, { sync: async () => undefined }));
+  assert.equal(tree.toJSON(), null);
 });
 
 test("signing in copies the repo, showing Copying, then the gate opens", async () => {
