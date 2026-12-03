@@ -232,6 +232,7 @@ export function InkHost({
       setPageCount,
       setPageIndex,
       rowsOfLine,
+      backup: deps.backup,
     });
 
   /**

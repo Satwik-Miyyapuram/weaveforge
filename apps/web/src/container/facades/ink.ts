@@ -45,11 +45,17 @@ export class InkFacade {
       vocabulary: () => Promise<readonly (readonly string[])[]>;
       /** The Settings switch for pen haptics; on when absent. */
       hapticsOn?: () => boolean;
+      /** Copies a note's body and chunks aside before it moves to flowing; throws when it cannot. */
+      backup?: (noteId: string, body: string, chunks: ReadonlyMap<string, Uint8Array>) => Promise<void>;
     },
   ) {}
 
   get chunks(): InkChunkStore {
     return this.deps.chunks;
+  }
+
+  get backup() {
+    return this.deps.backup;
   }
 
   /**
