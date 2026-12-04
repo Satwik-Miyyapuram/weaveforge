@@ -134,7 +134,7 @@ export function WorkspaceScreen() {
   }, [layout]);
   const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
-  const { bodies: hydrated, hydrate, unavailable, retry: retryBody } = useNoteBodies(setDocuments, setError);
+  const { bodies: hydrated, hydrate, unavailable, retry: retryBody, forgetGone } = useNoteBodies(setDocuments, setError);
   // One save of a note at a time, each naming the body the last one stored.
   // Made once and kept: a new one would drop the queues of saves in flight.
   // `hydrated` is `useNoteBodies`'s ref map, the same map every render.
@@ -165,6 +165,7 @@ export function WorkspaceScreen() {
     const data = await loadWorkspace(hydrated);
     const put = (next: WorkspaceData) => {
       show(next);
+      forgetGone();
       liveRef.current = true;
       // Kept for the next open, written once the screen is idle.
       const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
@@ -186,7 +187,7 @@ export function WorkspaceScreen() {
       },
     );
     return data;
-  }, [hydrated, show, projectId]);
+  }, [hydrated, show, projectId, forgetGone]);
 
   useEffect(() => {
     let cancelled = false;
@@ -267,7 +268,7 @@ export function WorkspaceScreen() {
     [byKey, previewOf],
   );
 
-  const documentsRef = useOutsideEditRefresh(documents, hydrate);
+  const documentsRef = useOutsideEditRefresh(documents, hydrate, reload);
 
   const save = useCallback(
     async (

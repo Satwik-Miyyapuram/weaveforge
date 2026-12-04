@@ -79,7 +79,15 @@ export function useNoteBodies(
     },
     [hydrate, markUnavailable],
   );
-  return { bodies: bodies.current, hydrate, unavailable, retry };
+  // A reload re-reads the tree, so a path marked gone may hold a note again.
+  // A failed read keeps its mark: it has its own Retry.
+  const forgetGone = useCallback(() => {
+    setUnavailable((current) => {
+      if (![...current.values()].some((problem) => !problem.retryable)) return current;
+      return new Map([...current].filter(([, problem]) => problem.retryable));
+    });
+  }, []);
+  return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone };
 }
 
 /**

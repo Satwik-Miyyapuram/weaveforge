@@ -4,7 +4,7 @@ import { before, test } from "node:test";
 import { forgetOwnWrites, recordOwnWrite } from "@/backend/providers/files/own-writes";
 import { getScreenCache, screenCacheKey, setScreenCache } from "@/lib/cache/parts-2";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { chooseDesktopFolder, closeFolder, onOutsideEditsTakenIn } from "../application/workspace-folder";
+import { chooseDesktopFolder, closeFolder, onOutsideEditsTakenIn, onOutsideRemovals } from "../application/workspace-folder";
 
 before(async () => {
   await loadTestCore();
@@ -115,5 +115,15 @@ test("a Windows-separator echo of the app's own write is not an outside edit", a
   recordOwnWrite("notes/outside.md", "edited");
   shell.changed(["notes\\outside.md"]);
   await waitFor(heard, 10);
+  assert.deepEqual(heard, []);
+});
+
+test("a file removed outside the app is heard as a removal, not announced as an edit", async (t) => {
+  const { shell, heard } = await connect(t, {});
+  const removals: number[] = [];
+  t.after(onOutsideRemovals(() => removals.push(1)));
+  shell.changed(["notes/gone.md"]);
+  await waitFor(removals, 50);
+  assert.deepEqual(removals, [1]);
   assert.deepEqual(heard, []);
 });

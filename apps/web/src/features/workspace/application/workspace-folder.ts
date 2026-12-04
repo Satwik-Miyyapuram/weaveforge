@@ -356,6 +356,14 @@ export function onOutsideEditsTakenIn(listener: (count: number, paths: readonly 
   return () => takenInListeners.delete(listener);
 }
 
+const removalListeners = new Set<() => void>();
+
+/** Hear when files were removed from the folder outside the app. */
+export function onOutsideRemovals(listener: () => void): () => void {
+  removalListeners.add(listener);
+  return () => removalListeners.delete(listener);
+}
+
 /** Files a browser pull wrote or removed: drop cached reads, repaint, and say which. */
 export function reportPulledChanges(paths: readonly string[]): void {
   if (paths.length === 0) return;
@@ -434,9 +442,9 @@ function reportFolderChanges(paths: readonly string[]): void {
     if (activeFs !== fs) return;
     // A screen cached before the change would repaint without it on its next open.
     if (outside.length > 0 || removed) clearAllScreenCaches();
-    if (outside.length === 0) return;
-    notifyEach(takenInListeners, "outside-edits-taken-in", outside.length, outside);
-    requestSync();
+    if (removed) for (const listener of [...removalListeners]) listener();
+    if (outside.length > 0) notifyEach(takenInListeners, "outside-edits-taken-in", outside.length, outside);
+    if (outside.length > 0 || removed) requestSync();
   })().catch((error: unknown) => {
     console.warn("Could not check folder changes:", error);
   });

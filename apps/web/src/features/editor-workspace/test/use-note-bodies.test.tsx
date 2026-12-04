@@ -37,6 +37,30 @@ test("a note that no longer exists is reported, not left loading", async () => {
   assert.equal(h.current.unavailable.get("n1")?.retryable, false);
 });
 
+test("a reload forgets the notes marked gone, so a note made again at that path opens", async () => {
+  let page: unknown = null;
+  withPage(() => Promise.resolve(page));
+  const { h } = await harness();
+  await act(async () => h.current.hydrate(TAB));
+  await h.flush();
+  assert.equal(h.current.unavailable.get("n1")?.retryable, false);
+  page = { body: "again" };
+  await act(async () => h.current.forgetGone());
+  assert.equal(h.current.unavailable.has("n1"), false, "the gone mark is dropped");
+  await act(async () => h.current.hydrate(TAB));
+  await h.flush();
+  assert.equal(h.current.bodies.get("n1"), "again");
+});
+
+test("a reload keeps a failed fetch's mark, which has its own Retry", async () => {
+  withPage(() => Promise.reject(new Error("offline")));
+  const { h } = await harness();
+  await act(async () => h.current.hydrate(TAB));
+  await h.flush();
+  await act(async () => h.current.forgetGone());
+  assert.equal(h.current.unavailable.get("n1")?.retryable, true);
+});
+
 test("a failed fetch is reported on the tab and Retry asks again", async () => {
   let calls = 0;
   withPage(() => (++calls === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({ body: "full" })));
