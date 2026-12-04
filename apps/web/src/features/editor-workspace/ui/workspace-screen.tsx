@@ -165,7 +165,7 @@ export function WorkspaceScreen() {
     const data = await loadWorkspace(hydrated);
     // Outside changes start reloads back to back; an older one landing last would hide the newest files.
     if (load !== loadRef.current) return data;
-    const put =(next: WorkspaceData) => {
+    const put = (next: WorkspaceData) => {
       show(next);
       forgetGone();
       liveRef.current = true;
