@@ -9,7 +9,7 @@ import type { InkSvgFigure } from "@weaveforge/wasm";
 import { loadInOrder } from "../application/parts";
 import { readInkTuning } from "../application/ink-tuning";
 import { drawInkStrokes } from "./ink-page-canvas";
-import { inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, type InkPrintPageLayers } from "./ink-print-pages";
+import { inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, screenFontSheet, type InkPrintPageLayers } from "./ink-print-pages";
 import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
@@ -352,7 +352,11 @@ export function usePageExport(deps: PageExportDeps) {
             lineHeight: INK_UNDERLAY.lineHeight,
           },
           rule: inkSheetRuleStyle(scale),
-          styleSheets: documentStyleSheets(document),
+          styleSheets: [
+            ...documentStyleSheets(document),
+            // The text is laid out in the body's font (ink-text-flow); print it in it.
+            screenFontSheet(getComputedStyle(document.body).fontFamily),
+          ],
         },
         pages,
       ),

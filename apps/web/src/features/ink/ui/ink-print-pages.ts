@@ -50,6 +50,18 @@ export function pageUnderlayHtml(
   return text.trim() ? render(text) : "";
 }
 
+/**
+ * The screen's font for the printed text. The print frame has none of the
+ * app's root classes or theme attributes, so the theme's font never reaches it
+ * and the text fell back to the frame's default serif. A family that could
+ * break out of the rule is dropped.
+ */
+export function screenFontSheet(fontFamily: string): { text: string } {
+  const family = fontFamily.trim();
+  if (!family || /[;{}<>]/.test(family)) return { text: "" };
+  return { text: `.ink-print-page .ink-sheet-text-underlay { font-family: ${family}; }` };
+}
+
 /** Sheets one under another on screen; one sheet per paper page in print. */
 const PAGES_STYLE = `<style>
   body { flex-direction: column; align-items: center; gap: 24px; }

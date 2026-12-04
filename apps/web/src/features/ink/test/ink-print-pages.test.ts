@@ -18,6 +18,7 @@ import {
   findPageUnderlay,
   inkPrintPagesDocument,
   pageUnderlayHtml,
+  screenFontSheet,
   type InkPrintPageLayers,
   type InkPrintShared,
 } from "../ui/ink-print-pages";
@@ -145,4 +146,18 @@ test("print equals screen: a flowing note prints one sheet per laid-out sheet, b
 test("one page prints exactly as the single-page document did", () => {
   const page: InkPrintPageLayers = { underlayHtml: "<p>x</p>", figures: [], paper: "plain" };
   assert.equal(sheets(inkPrintPagesDocument(shared, [page])).length, 1);
+});
+
+test("the printed text is set in the screen's font, not the frame's default serif", () => {
+  // The frame has none of the app's root classes or theme attributes, so the
+  // theme's font never reaches it; the screen's resolved family is carried over.
+  const family = 'Rubik, "Rubik Fallback", ui-sans-serif, sans-serif';
+  const sheet = screenFontSheet(family);
+  assert.equal(sheet.text, `.ink-print-page .ink-sheet-text-underlay { font-family: ${family}; }`);
+  const html = inkPrintPagesDocument({ ...shared, styleSheets: [...shared.styleSheets, sheet] }, [
+    { underlayHtml: "<p>x</p>", figures: [], paper: "plain" },
+  ]);
+  assert.ok(html.includes(sheet.text!), "the font rule is in the print document");
+  assert.equal(screenFontSheet("").text, "", "no family: no rule");
+  assert.equal(screenFontSheet("x;} body{color:red").text, "", "a family that breaks out of the rule is dropped");
 });
