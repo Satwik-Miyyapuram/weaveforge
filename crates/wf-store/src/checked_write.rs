@@ -827,7 +827,12 @@ fn is_other_file(src_real: &Path, dest: &Path) -> bool {
 /// no-replace step (it refuses an existing name on NTFS and POSIX), then the old name goes.
 /// A case-only rename of the same file is the one case that must rename over its own name.
 fn move_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
-    move_with_link(src, dest, |s, d| fs::hard_link(s, d), |p| fs::remove_file(p))
+    move_with_link(
+        src,
+        dest,
+        |s, d| fs::hard_link(s, d),
+        |p| fs::remove_file(p),
+    )
 }
 
 /// `move_without_replace` with the link and remove steps injected, so tests can simulate a

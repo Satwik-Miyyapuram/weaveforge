@@ -107,15 +107,15 @@ fn flush_waiting<R: Runtime>(app: &tauri::AppHandle<R>, wait: impl FnOnce(&mpsc:
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod session_end {
-    use std::sync::{mpsc, OnceLock};
+    use std::sync::{OnceLock, mpsc};
     use std::time::Instant;
 
     use tauri::{Manager as _, Runtime};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, PostQuitMessage, TranslateMessage, MSG,
-        PM_REMOVE, QS_ALLINPUT, WM_QUERYENDSESSION, WM_QUIT,
+        DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage,
+        QS_ALLINPUT, TranslateMessage, WM_QUERYENDSESSION, WM_QUIT,
     };
 
     use super::CAP;
@@ -129,7 +129,10 @@ pub mod session_end {
             return;
         };
         let app = window.app_handle().clone();
-        if FLUSH.set(Box::new(move || super::flush_waiting(&app, pump_until))).is_err() {
+        if FLUSH
+            .set(Box::new(move || super::flush_waiting(&app, pump_until)))
+            .is_err()
+        {
             return;
         }
         // SAFETY: the window is alive and owned by this (the UI) thread.

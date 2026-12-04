@@ -696,7 +696,12 @@ pub async fn vault_rename_new(
 
 /// Checks a move onto a config path for secrets and notes both ends as the app's own
 /// change, before the move, so the watcher cannot report it as an outside edit.
-fn note_move(session: &VaultSession, watch: &WatchSlot, from: &str, to: &str) -> Result<(), String> {
+fn note_move(
+    session: &VaultSession,
+    watch: &WatchSlot,
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
     let is_config = wf_core::settings::secret_guard::is_config_path(to);
     // A file over the read cap is not noted; its arrival is reported like any other.
     let bytes = if is_config {

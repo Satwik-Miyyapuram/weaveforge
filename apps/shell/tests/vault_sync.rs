@@ -324,7 +324,10 @@ async fn a_locked_keychain_refuses_remote_actions_instead_of_running_without_the
         assert_eq!(refused, Err(reason.clone()), "{action}");
     }
     let unlocked = read_settings(&prefs, &secrets);
-    assert_eq!((unlocked.token.as_deref(), unlocked.token_error), (Some("t"), None));
+    assert_eq!(
+        (unlocked.token.as_deref(), unlocked.token_error),
+        (Some("t"), None)
+    );
 }
 
 // note_auth

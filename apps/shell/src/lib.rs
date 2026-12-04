@@ -193,7 +193,9 @@ pub fn run() -> tauri::Result<()> {
         )
         .build(tauri::generate_context!())?;
     app.run(|handle, event| match event {
-        tauri::RunEvent::ExitRequested { code: None, api, .. } => close_flush::hold_exit(handle, &api),
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } => close_flush::hold_exit(handle, &api),
         tauri::RunEvent::Exit => {
             stop_local_api(handle);
             stop_helpers(handle);

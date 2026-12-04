@@ -305,7 +305,8 @@ async fn confirmed_code_deletes_the_account() {
     let rpc_body: Value = serde_json::from_slice(&rpc.first().expect("rpc").body).expect("json");
     assert_eq!(rpc_body, json!({"p_user_id": "u1"}));
     let mirror = calls(&up, "POST", MIRROR);
-    let mirror_body: Value = serde_json::from_slice(&mirror.first().expect("mirror").body).expect("json");
+    let mirror_body: Value =
+        serde_json::from_slice(&mirror.first().expect("mirror").body).expect("json");
     assert_eq!(mirror_body, json!({"p_user_id": "u1"}));
     assert_eq!(calls(&up, "DELETE", ADMIN_DELETE).len(), 1);
 }
