@@ -15,10 +15,7 @@ import s from "./scrolly.module.css";
  * marks the page `data-js`, so a reader without JavaScript sees every stage
  * finished rather than every stage blank.
  */
-export function useScrolly(
-  rootRef: RefObject<HTMLElement | null>,
-  onSection: (id: string) => void,
-) {
+export function useScrolly(rootRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -82,9 +79,7 @@ export function useScrolly(
 
     const term = root.querySelector<HTMLElement>("[data-term]");
     const cmds = term ? [...term.querySelectorAll<HTMLElement>("[data-cmd]")] : [];
-    const sections = [...root.querySelectorAll<HTMLElement>("[data-section]")];
     const bar = root.querySelector<HTMLElement>("[data-progress]");
-    let lastSection = "";
 
     const paint = () => {
       const vh = window.innerHeight;
@@ -107,13 +102,6 @@ export function useScrolly(
           c.classList.toggle(s.on!, i < shown);
           c.classList.toggle(s.cur!, i === shown - 1);
         });
-      }
-
-      let active = sections[0]?.dataset.section ?? "";
-      for (const sec of sections) if (sec.getBoundingClientRect().top < vh * 0.35) active = sec.dataset.section ?? active;
-      if (active !== lastSection) {
-        lastSection = active;
-        onSection(active);
       }
     };
 
@@ -150,5 +138,5 @@ export function useScrolly(
       window.clearInterval(timer);
       delete root.dataset.js;
     };
-  }, [rootRef, onSection]);
+  }, [rootRef]);
 }
