@@ -461,3 +461,18 @@ test("a save after an outside edit writes the edited text, not the old one", asy
   assert.ok(saved.at(-1)!.includes("edited elsewhere"));
   assert.ok(!saved.at(-1)!.includes("old"));
 });
+
+test("an outside edit bumps the reload count so the canvas loads its page again, and an own save does not", async () => {
+  const chunks = new CountingStore();
+  const { handle, bodyOf, edit } = mountOnBody(chunks, "old");
+  await settle();
+  const first = handle().reload;
+  await act(async () => {
+    await handle().saveBody();
+  });
+  await settle();
+  assert.equal(handle().reload, first, "own save");
+  edit(bodyOf("edited elsewhere"));
+  await settle();
+  assert.ok(handle().reload > first, "outside edit");
+});

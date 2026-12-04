@@ -219,6 +219,7 @@ export function InkHost({
     loadError,
     canInk,
     flowingSheets,
+    reload,
   } = useInkNoteStore({
       noteId,
       onSave,
@@ -395,6 +396,7 @@ export function InkHost({
     noteBody: () => noteBody().body,
     pageIndex,
     pageCount,
+    reload,
     pagesRef,
     metaRef,
     textPagesRef,

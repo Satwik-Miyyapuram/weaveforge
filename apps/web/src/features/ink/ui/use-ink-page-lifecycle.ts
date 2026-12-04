@@ -32,6 +32,11 @@ export interface InkPageLifecycleDeps {
   pageIndex: number;
   /** How many pages the note has; 0 means the sidecar has not answered. */
   pageCount: number;
+  /**
+   * Changes when the store reloads the note after an outside edit, so the
+   * worker gets the page's newly placed chunk even on the same page.
+   */
+  reload?: number;
   /** The pages, once the sidecar has answered. */
   pagesRef: { current: InkStoredPage[] | null };
   /** The note's header, for the recognition engine a page's lines use. */
@@ -72,6 +77,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     noteBody,
     pageIndex,
     pageCount,
+    reload,
     pagesRef,
     metaRef,
     textPagesRef,
@@ -161,10 +167,12 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     };
     // `loaded` is in the list so the effect runs once the sidecar has answered,
     // but not when the text flow adds pages: that reload would drop unsaved
-    // strokes (21-19).
+    // strokes (21-19). `reload` changes only after an outside edit, whose
+    // pending strokes were saved before the note was read again.
   }, [
     loaded,
     pageIndex,
+    reload,
     pagesRef,
     metaRef,
     requestModel,

@@ -288,6 +288,8 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
 
   /** Bumped when the file changed under the open note, so the ink loads again. */
   const [reload, setReload] = useState(0);
+  /** The reload whose pages `pagesRef` now holds; the canvas loads its page again when it changes. */
+  const [placedReload, setPlacedReload] = useState(0);
   const seenRef = useRef({ noteId, body });
   useEffect(() => {
     const seen = seenRef.current;
@@ -369,6 +371,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
         layoutRef.current = layout;
         setFlowingSheets(layout?.sheets ?? null);
         pagesRef.current = pages;
+        setPlacedReload(reload);
         setPageCount(pages.length);
         setPageIndex((index) => Math.min(index, pages.length - 1));
         setCanInk(true);
@@ -450,6 +453,8 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     scheduleSave,
     flushSave,
     chunkVersion,
+    /** Bumped when an outside edit reloads the ink, so the canvas loads its page again. */
+    reload: placedReload,
     appendPage,
     ensurePageCount,
     onAddPage,
