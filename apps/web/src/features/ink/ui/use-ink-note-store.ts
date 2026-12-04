@@ -40,6 +40,8 @@ export interface InkNoteStoreDeps {
   noteId: string;
   /** Where the body goes when a page, the order or the text layer changes. */
   onSave?: (body: string) => Promise<void>;
+  /** The note's body as the file now holds it; a change made elsewhere reloads the ink. */
+  body?: string;
   /** The sidecar. */
   chunks: InkChunkStore;
   /** The note's header, as it will be written back. */
@@ -98,6 +100,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   const {
     noteId,
     onSave,
+    body,
     chunks,
     metaRef,
     pagesRef,
@@ -157,11 +160,18 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     [noteId],
   );
 
+  /** The bodies this note last wrote: one coming back from the file is no outside edit. */
+  const ownBodiesRef = useRef<string[]>([]);
+  const markOwn = useCallback((next: string) => {
+    ownBodiesRef.current = [...ownBodiesRef.current.slice(-7), next];
+  }, []);
+
   /** The body as the header and text layer now stand. Never rejects: a failure is reported. */
   const saveBodyOk = useCallback(async (): Promise<boolean> => {
     if (!pagesRef.current || !onSave) return true;
     const { meta, body: next } = noteBody();
     metaRef.current = meta;
+    markOwn(next);
     try {
       await onSave(next);
       return true;
@@ -169,7 +179,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
       reportSaveFailure(err);
       return false;
     }
-  }, [noteBody, onSave, metaRef, pagesRef, reportSaveFailure]);
+  }, [noteBody, onSave, metaRef, pagesRef, reportSaveFailure, markOwn]);
   const saveBody = useCallback(async () => {
     await saveBodyOk();
   }, [saveBodyOk]);
@@ -275,6 +285,24 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   // A layout cleanup runs before the ref above moves on, so a note switch (not only an
   // unmount) writes the pending save into the note it was made on (F97-P1-3).
   useLayoutEffect(() => () => flushSave(), [flushSave, noteId]);
+
+  /** Bumped when the file changed under the open note, so the ink loads again. */
+  const [reload, setReload] = useState(0);
+  const seenRef = useRef({ noteId, body });
+  useEffect(() => {
+    const seen = seenRef.current;
+    seenRef.current = { noteId, body };
+    // A new note loads anyway; only the same note's file changing is news.
+    if (body === undefined || noteId !== seen.noteId || body === seen.body) return;
+    if (ownBodiesRef.current.includes(body)) return;
+    // Another app wrote the note. Its text goes in first, so the pending save
+    // flushed here carries it and the edit is never written over.
+    const read = readyCore().readInkNoteBody(body);
+    metaRef.current = read.meta;
+    textPagesRef.current = typedCore().splitInkTextLayer(read.text);
+    flushSave();
+    setReload((n) => n + 1);
+  }, [noteId, body, metaRef, textPagesRef, flushSave]);
   // Closing or quitting the window runs no unmount, so the last strokes inside
   // INK_SAVE_DELAY_MS are written here.
   useEffect(() => {
@@ -321,7 +349,11 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
               textPagesRef.current,
               rowsOfLine,
               (old) => backupInk(noteId, oldBody, old),
-              (body) => save(bodyOf([body])),
+              (text) => {
+                const next = bodyOf([text]);
+                markOwn(next);
+                return save(next);
+              },
             ),
           );
           if (text) textPagesRef.current = text;
@@ -349,7 +381,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     return () => {
       live = false;
     };
-  }, [chunks, noteId, metaRef, pagesRef, textPagesRef, setPageCount, setPageIndex]);
+  }, [chunks, noteId, metaRef, pagesRef, textPagesRef, setPageCount, setPageIndex, markOwn, reload]);
 
   /**
    * A new blank page after the last, in the note's order, and the index it

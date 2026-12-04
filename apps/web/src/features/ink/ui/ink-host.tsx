@@ -222,6 +222,7 @@ export function InkHost({
   } = useInkNoteStore({
       noteId,
       onSave,
+      body,
       chunks: deps.chunks,
       metaRef,
       pagesRef,

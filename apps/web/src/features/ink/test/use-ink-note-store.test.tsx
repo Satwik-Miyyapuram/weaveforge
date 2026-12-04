@@ -8,7 +8,7 @@
  */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { act, create } from "react-test-renderer";
 
 
@@ -17,7 +17,7 @@ import { InkNoFolderError, MemoryInkChunkStore, type InkStoredPage } from "../ap
 import { awaitInkWrites } from "../application/parts";
 import { INK_NEEDS_FOLDER, INK_SAVE_DELAY_MS, INK_SAVE_FAILED, useInkNoteStore } from "../ui/use-ink-note-store";
 import { useInkWorkerRpc, type InkSave } from "../ui/use-ink-worker-rpc";
-import { typedCore } from "@/lib/rust-core";
+import { readyCore, typedCore } from "@/lib/rust-core";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -377,4 +377,87 @@ test("ink still on its debounce is written when the app goes to the background (
     if (hadWin) g.window = beforeWin;
     else delete g.window;
   }
+});
+/** Mount the hook on a body the test can change, as the pane does on a file edit. */
+function mountOnBody(chunks: RecordingStore, text: string) {
+  const meta = { ...typedCore().defaultInkNoteMeta(), pageOrder: [typedCore().newInkChunkId()] };
+  const bodyOf = (t: string) => readyCore().writeInkNoteBody(meta, t);
+  const metaRef = { current: meta };
+  const textPagesRef = { current: [text] };
+  const pagesRef: { current: InkStoredPage[] | null } = { current: null };
+  const saved: string[] = [];
+  let handle: Handle | null = null;
+  let setBody: (body: string) => void = () => {};
+  const onSave = async (body: string) => {
+    saved.push(body);
+    setBody(body);
+  };
+  const noop = () => {};
+  function Probe() {
+    const [body, set] = useState(bodyOf(text));
+    setBody = set;
+    handle = useInkNoteStore({
+      noteId: NOTE,
+      body,
+      onSave,
+      chunks,
+      metaRef,
+      pagesRef,
+      textPagesRef,
+      requestSave: async () => ({ bytes: null, cleared: false, pageIndex: 0 }),
+      pageIndex: 0,
+      pageCount: 1,
+      setPageCount: noop,
+      setPageIndex: noop,
+    });
+    return null;
+  }
+  act(() => void mounted.push(create(createElement(Probe))));
+  return { handle: () => handle!, textPagesRef, saved, bodyOf, edit: (body: string) => act(() => setBody(body)) };
+}
+
+class CountingStore extends RecordingStore {
+  lists = 0;
+  override async list(noteId: string): Promise<string[]> {
+    this.lists += 1;
+    return super.list(noteId);
+  }
+}
+
+test("a body edited outside the app reloads the ink view with its text", async () => {
+  const chunks = new CountingStore();
+  const { textPagesRef, bodyOf, edit } = mountOnBody(chunks, "old");
+  await settle();
+  const loads = chunks.lists;
+  edit(bodyOf("new text"));
+  await settle();
+  assert.deepEqual(textPagesRef.current, ["new text"]);
+  assert.ok(chunks.lists > loads, "the ink was loaded again");
+});
+
+test("the note's own save coming back does not reload the ink view", async () => {
+  const chunks = new CountingStore();
+  const { handle, textPagesRef, saved } = mountOnBody(chunks, "mine");
+  await settle();
+  const loads = chunks.lists;
+  await act(async () => {
+    await handle().saveBody();
+  });
+  await settle();
+  assert.equal(saved.length, 1);
+  assert.deepEqual(textPagesRef.current, ["mine"]);
+  assert.equal(chunks.lists, loads);
+});
+
+test("a save after an outside edit writes the edited text, not the old one", async () => {
+  const chunks = new CountingStore();
+  const { handle, saved, bodyOf, edit } = mountOnBody(chunks, "old");
+  await settle();
+  edit(bodyOf("edited elsewhere"));
+  await settle();
+  await act(async () => {
+    await handle().saveBody();
+  });
+  assert.ok(saved.at(-1)!.includes("edited elsewhere"));
+  assert.ok(!saved.at(-1)!.includes("old"));
 });
