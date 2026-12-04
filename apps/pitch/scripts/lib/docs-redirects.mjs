@@ -18,15 +18,23 @@ export function redirectTarget(oldRel, stems) {
   return `${DOCS_ORIGIN}/`;
 }
 
+/**
+ * Browsers that saw the old docs.weaveforge.org -> www.weaveforge.org/docs/
+ * redirect keep it as permanent, so going to the same URL lands back here in a
+ * loop. The page goes to the target with a query those cached redirects do not
+ * match; the link and canonical stay the plain URL.
+ */
 export function redirectPage(target) {
-  const href = target.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const js = JSON.stringify(target).replace(/</g, "\\u003c");
+  const escape = (url) => url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const href = escape(target);
+  const go = `${target}?from=www`;
+  const js = JSON.stringify(go).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<meta http-equiv="refresh" content="0; url=${href}">
+<meta http-equiv="refresh" content="0; url=${escape(go)}">
 <link rel="canonical" href="${href}">
 <title>Moved to the help site</title>
 </head>
