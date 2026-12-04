@@ -85,7 +85,7 @@ test("F97-P2-29: an export that throws mid-draw still closes every figure bitmap
 function exportDeps(over: Partial<PageExportDeps>, errors: string[]): PageExportDeps {
   return {
     requestExport: async () => null,
-    requestModel: async () => ({ lines: [] }) as never,
+    requestModel: async () => ({ lines: [], strokes: [] }) as never,
     noteId: "n1",
     pageIndex: 0,
     textPages: { current: [""] },
@@ -149,7 +149,7 @@ function selectionOptions(over: Partial<UseInkSelectionOptions>): UseInkSelectio
     selection: [7],
     setSelection: () => undefined,
     setSelectionBounds: () => undefined,
-    requestModel: async () => ({ lines: [] }) as never,
+    requestModel: async () => ({ lines: [], strokes: [] }) as never,
     sheetInk: { ids: [7], strokes: [stroke] } as never,
     pageSize: A4,
     wrapRef: { current: null },

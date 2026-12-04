@@ -9,7 +9,7 @@ import type { InkSvgFigure } from "@weaveforge/wasm";
 import { loadInOrder } from "../application/parts";
 import { readInkTuning } from "../application/ink-tuning";
 import { drawInkStrokes } from "./ink-page-canvas";
-import { inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, screenFontSheet, type InkPrintPageLayers } from "./ink-print-pages";
+import { inkExtent, inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, screenFontSheet, type InkPrintPageLayers } from "./ink-print-pages";
 import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
@@ -179,25 +179,27 @@ export async function composeWithFigures(
  * A page the worker is not holding, as the worker's transparent export would
  * draw it: its background image (if any) over the whole page, then its saved
  * strokes, drawn by the same code the page's canvas uses. `null` for a page
- * with neither.
+ * with neither. With `extent`, the canvas reaches that far so ink past the
+ * page's edge is kept; the background still covers the page only.
  */
 async function savedPageInk(
   strokes: readonly InkStroke[],
   background: Blob | null,
   pageSize: { width: number; height: number },
   palette: InkPalette,
+  extent: { width: number; height: number } = pageSize,
 ): Promise<Blob | null> {
   const drawn = readyCore().toRenderStrokes(strokes, palette);
   if (drawn.length === 0 && !background) return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(pageSize.width * PNG_EXPORT_SCALE);
-  canvas.height = Math.round(pageSize.height * PNG_EXPORT_SCALE);
+  canvas.width = Math.round(extent.width * PNG_EXPORT_SCALE);
+  canvas.height = Math.round(extent.height * PNG_EXPORT_SCALE);
   const context = canvas.getContext("2d");
   if (!context) return null;
   if (background) {
     const bitmap = await createImageBitmap(background);
     try {
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, pageSize.width * PNG_EXPORT_SCALE, pageSize.height * PNG_EXPORT_SCALE);
     } finally {
       bitmap.close();
     }
@@ -315,9 +317,13 @@ export function usePageExport(deps: PageExportDeps) {
       );
       // The current page's ink comes from the worker, which runs ahead of its
       // save; every other page's from its saved strokes. Asked transparent:
-      // the print document lays its own paper down.
+      // the print document lays its own paper down. Ink past the page's edge
+      // is drawn here at its full reach, so the print can give it more sheets.
+      const current = index === pageIndex;
+      const strokes = current ? (await requestModel()).strokes : (savedStrokes.get(index) ?? []);
+      const extent = inkExtent(strokes, pageSize);
       let ink: Blob | null;
-      if (index === pageIndex) {
+      if (current && !extent) {
         ink = await requestExport(PNG_EXPORT_SCALE, true);
       } else {
         const path = typedCore().inkPageBackground(layer);
@@ -329,12 +335,13 @@ export function usePageExport(deps: PageExportDeps) {
             // A missing attachment is a page without its background.
           }
         }
-        ink = await savedPageInk(savedStrokes.get(index) ?? [], background, pageSize, palette);
+        ink = await savedPageInk(strokes, background, pageSize, palette, extent);
       }
       pages.push({
         underlayHtml: pageUnderlayHtml(host, index, texts[index] ?? "", renderMarkdownPlain),
         figures,
         inkUrl: ink ? await blobToDataUrl(ink) : undefined,
+        inkExtent: extent,
         paper,
       });
     }
@@ -371,6 +378,7 @@ export function usePageExport(deps: PageExportDeps) {
     palette,
     paper,
     requestExport,
+    requestModel,
     root,
     savedStrokes,
     scale,

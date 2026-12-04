@@ -16,6 +16,7 @@ import { INK_A4_HEIGHT, INK_A4_WIDTH, inkNoteLayout } from "@weaveforge/core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import {
   findPageUnderlay,
+  inkExtent,
   inkPrintPagesDocument,
   pageUnderlayHtml,
   screenFontSheet,
@@ -160,4 +161,25 @@ test("the printed text is set in the screen's font, not the frame's default seri
   assert.ok(html.includes(sheet.text!), "the font rule is in the print document");
   assert.equal(screenFontSheet("").text, "", "no family: no rule");
   assert.equal(screenFontSheet("x;} body{color:red").text, "", "a family that breaks out of the rule is dropped");
+});
+
+test("ink past the page's edge prints on a second sheet that starts just before the first ends", () => {
+  const pageSize = { width: INK_A4_WIDTH, height: INK_A4_HEIGHT };
+  const stroke = (points: number[], width = 20) => ({ points, width });
+  assert.equal(inkExtent([stroke([100, 100, 2000, 2800])], pageSize), undefined, "inside the page: no extent");
+  assert.equal(inkExtent([], pageSize), undefined);
+  // Past the right edge, half the nib included.
+  assert.deepEqual(inkExtent([stroke([100, 100, 2600, 400], 40)], pageSize), { width: 2620, height: INK_A4_HEIGHT });
+  assert.deepEqual(inkExtent([stroke([100, 3100])], pageSize), { width: INK_A4_WIDTH, height: 3110 });
+
+  const each = sheets(
+    inkPrintPagesDocument(shared, [
+      { underlayHtml: "<p>one</p>", figures: [], inkUrl: "data:image/png;base64,WIDE", paper: "plain", inkExtent: { width: 2620, height: INK_A4_HEIGHT } },
+      { underlayHtml: "<p>two</p>", figures: [], paper: "plain" },
+    ]),
+  );
+  assert.equal(each.length, 3, "page 1 on two sheets, page 2 on one");
+  assert.ok(each[0]!.includes("WIDE") && each[1]!.includes("WIDE"), "the wide ink is on both of page 1's sheets");
+  assert.ok(!each[0]!.includes("translate(") && /translate\(-\d+(\.\d+)?px,0px\)/.test(each[1]!), "the second sheet is shifted left");
+  assert.ok(each[2]!.includes("two") && !each[2]!.includes("WIDE"));
 });

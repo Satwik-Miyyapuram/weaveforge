@@ -17,6 +17,10 @@ use crate::text::escape_html;
 /// CSS pixels per millimetre, as the CSS spec fixes it.
 const PX_PER_MM: f64 = 96.0 / 25.4;
 
+/// How far each next sheet starts before the previous one ends, in page units
+/// (10 mm), when the ink runs past the page and prints on more sheets.
+pub const INK_PRINT_OVERLAP: f64 = 100.0;
+
 /// A figure with the address of its picture: a data URL, so it needs no vault.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -104,6 +108,12 @@ pub struct InkPrintDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "specta", specta(optional))]
     pub ink_url: Option<String>,
+    /// How far the ink reaches, in page units, when it runs past the page: the
+    /// raster is this size, and the sheet prints on as many overlapping sheets
+    /// as it needs. `None` is the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    pub ink_extent: Option<InkPrintPageSize>,
     /// The app's stylesheets.
     pub style_sheets: Vec<InkPrintStyleSheet>,
 }
@@ -136,10 +146,20 @@ pub fn ink_print_document(doc: &InkPrintDocument) -> String {
         .iter()
         .map(|figure| figure_element(figure, doc.scale))
         .collect();
+    let extent = doc.ink_extent.map_or(doc.page_size, |e| InkPrintPageSize {
+        width: e.width.max(doc.page_size.width),
+        height: e.height.max(doc.page_size.height),
+    });
     let ink = match doc.ink_url.as_deref().filter(|url| !url.is_empty()) {
-        Some(url) => format!(
+        Some(url) if extent == doc.page_size => format!(
             r#"<img class="ink-print-ink" src="{}" alt="" style="position:absolute;inset:0;width:100%;height:100%">"#,
             escape_html(url)
+        ),
+        Some(url) => format!(
+            r#"<img class="ink-print-ink" src="{}" alt="" style="position:absolute;left:0;top:0;width:{}px;height:{}px">"#,
+            escape_html(url),
+            js_number(extent.width * doc.scale),
+            js_number(extent.height * doc.scale)
         ),
         None => String::new(),
     };
@@ -158,6 +178,30 @@ pub fn ink_print_document(doc: &InkPrintDocument) -> String {
         )
     };
 
+    // The sheet's markup either side of its shift, so the text can never be read as one.
+    let sheet_open = format!(
+        r#"<div class="ink-sheet paper-{}" style="{rule}"#,
+        escape_html(&doc.paper)
+    );
+    let sheet_rest = format!(r#"">{underlay}<div class="ink-figures">{figures}</div>{ink}</div>"#);
+    let pages = sheet_offsets(doc.page_size, extent)
+        .into_iter()
+        .map(|(x, y)| {
+            let shift = if x == 0.0 && y == 0.0 {
+                String::new()
+            } else {
+                format!(
+                    ";transform:scale({}) translate({}px,{}px)",
+                    js_number(fit),
+                    js_number(-x * doc.scale),
+                    js_number(-y * doc.scale)
+                )
+            };
+            format!(r#"<div class="ink-print-page">{sheet_open}{shift}{sheet_rest}</div>"#)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
     format!(
         r#"<!doctype html>
 <html data-mode="light">
@@ -168,19 +212,21 @@ pub fn ink_print_document(doc: &InkPrintDocument) -> String {
 <style>
   @page {{ size: {w_mm}mm {h_mm}mm; margin: 0; }}
   html, body {{ margin: 0; padding: 0; background: #e9e9e9; }}
-  body {{ display: flex; justify-content: center; padding: 24px 0; }}
+  body {{ display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px 0; }}
+  .ink-print-page {{ flex: none; break-after: page; page-break-after: always; }}
+  .ink-print-page:last-child {{ break-after: auto; page-break-after: auto; }}
   .ink-print-page {{ position: relative; width: {w_mm}mm; height: {h_mm}mm; overflow: hidden; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); }}
-  .ink-print-page .ink-sheet {{ position: absolute; left: 0; top: 0; width: {w_px}px; height: {h_px}px; transform: scale({fit}); transform-origin: 0 0; border-radius: 0; box-shadow: none; background-color: #fff; }}
+  .ink-print-page .ink-sheet {{ position: absolute; left: 0; top: 0; width: {w_px}px; height: {h_px}px; transform: scale({fit}); transform-origin: 0 0; overflow: visible; border-radius: 0; box-shadow: none; background-color: #fff; }}
   .ink-print-page .ink-figure {{ box-shadow: none; background: none; }}
   @media print {{
-    html, body {{ width: {w_mm}mm; height: {h_mm}mm; background: #fff; }}
+    html, body {{ width: {w_mm}mm; height: auto; background: #fff; }}
     body {{ display: block; padding: 0; }}
     .ink-print-page {{ box-shadow: none; }}
   }}
 </style>
 </head>
 <body>
-<div class="ink-print-page"><div class="ink-sheet paper-{paper}" style="{rule}">{underlay}<div class="ink-figures">{figures}</div>{ink}</div></div>
+{pages}
 </body>
 </html>"#,
         title = escape_html(&doc.title),
@@ -190,12 +236,29 @@ pub fn ink_print_document(doc: &InkPrintDocument) -> String {
         w_px = js_number(width_px),
         h_px = js_number(height_px),
         fit = js_number(fit),
-        paper = escape_html(&doc.paper),
-        rule = rule,
-        underlay = underlay,
-        figures = figures,
-        ink = ink,
+        pages = pages,
     )
+}
+
+/// Where each printed sheet starts, in page units, row by row: one sheet for a
+/// sheet whose ink stays on the page, and for ink past an edge, more sheets that
+/// each start [`INK_PRINT_OVERLAP`] before the previous one ends.
+fn sheet_offsets(page: InkPrintPageSize, extent: InkPrintPageSize) -> Vec<(f64, f64)> {
+    let starts = |page: f64, extent: f64| {
+        let step = (page - INK_PRINT_OVERLAP).max(1.0);
+        let mut out = vec![0.0];
+        let mut start = 0.0;
+        while start + page < extent {
+            start += step;
+            out.push(start);
+        }
+        out
+    };
+    let columns = starts(page.width, extent.width);
+    starts(page.height, extent.height)
+        .into_iter()
+        .flat_map(|y| columns.iter().map(move |&x| (x, y)))
+        .collect()
 }
 
 /// One stylesheet as markup: a link when it has an address, else its text in a `<style>`.
@@ -336,6 +399,7 @@ mod tests {
                 url: "data:image/png;base64,AAAA".to_owned(),
             }],
             ink_url: Some("data:image/png;base64,BBBB".to_owned()),
+            ink_extent: None,
             style_sheets: vec![
                 InkPrintStyleSheet {
                     href: Some("https://app/_next/static/a.css".to_owned()),
@@ -447,5 +511,78 @@ mod tests {
         let sheet = &html[open..close];
         assert!(sheet.contains(".c::before"), "the sheet was cut short");
         assert!(!sheet[7..].to_ascii_lowercase().contains("</style"));
+    }
+
+    fn tiles(html: &str) -> Vec<&str> {
+        html.split("<div class=\"ink-print-page\">")
+            .skip(1)
+            .collect()
+    }
+
+    #[test]
+    fn ink_inside_the_page_prints_on_one_sheet() {
+        let doc = InkPrintDocument {
+            ink_extent: Some(InkPrintPageSize {
+                width: INK_A4_WIDTH - 1.0,
+                height: INK_A4_HEIGHT,
+            }),
+            ..base()
+        };
+        assert_eq!(tiles(&ink_print_document(&doc)).len(), 1);
+        assert_eq!(tiles(&ink_print_document(&base())).len(), 1);
+    }
+
+    #[test]
+    fn ink_past_the_right_edge_goes_onto_a_second_sheet_that_overlaps_the_first() {
+        let doc = InkPrintDocument {
+            ink_extent: Some(InkPrintPageSize {
+                width: 3000.0,
+                height: INK_A4_HEIGHT,
+            }),
+            ..base()
+        };
+        let html = ink_print_document(&doc);
+        let tiles = tiles(&html);
+        assert_eq!(tiles.len(), 2);
+        assert!(
+            !tiles[0].contains("translate("),
+            "the first sheet is not moved"
+        );
+        // A4 is 2100 wide; the next sheet starts 10 mm before the first one ends.
+        let step_px = (INK_A4_WIDTH - INK_PRINT_OVERLAP) * 0.5;
+        assert!(
+            tiles[1].contains(&format!("translate(-{}px,0px)", js_number(step_px))),
+            "{}",
+            tiles[1]
+        );
+        // The raster is the ink's whole extent, not the page.
+        assert!(
+            tiles[0].contains("width:1500px;height:1485px"),
+            "{}",
+            tiles[0]
+        );
+        assert!(
+            html.contains("break-after: page"),
+            "a page break after each sheet"
+        );
+    }
+
+    #[test]
+    fn ink_past_both_edges_prints_row_by_row() {
+        let doc = InkPrintDocument {
+            ink_extent: Some(InkPrintPageSize {
+                width: 2500.0,
+                height: 3500.0,
+            }),
+            ..base()
+        };
+        let html = ink_print_document(&doc);
+        let tiles = tiles(&html);
+        assert_eq!(tiles.len(), 4);
+        let x = js_number((INK_A4_WIDTH - INK_PRINT_OVERLAP) * 0.5);
+        let y = js_number((INK_A4_HEIGHT - INK_PRINT_OVERLAP) * 0.5);
+        assert!(tiles[1].contains(&format!("translate(-{x}px,0px)")));
+        assert!(tiles[2].contains(&format!("translate(0px,-{y}px)")));
+        assert!(tiles[3].contains(&format!("translate(-{x}px,-{y}px)")));
     }
 }
