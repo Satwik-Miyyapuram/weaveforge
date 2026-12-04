@@ -29,9 +29,6 @@ import { loadFlowingNote, readOnlyInkChunks } from "./ink-flowing-note";
 import { INK_UNDERLAY, pureInkPageText } from "./ink-sheet-underlay";
 
 const ROW = INK_UNDERLAY.fontSize(1) * INK_UNDERLAY.lineHeight;
-/** Blank lines tried before an old page is given up on: more than a sheet of rows. */
-const MAX_PADDING = 200;
-
 function layoutOf(raw: string, rowsOfLine: (line: string) => number): InkNoteLayout {
   const text = pureInkPageText(raw);
   return inkNoteLayout(
@@ -46,32 +43,13 @@ function layoutOf(raw: string, rowsOfLine: (line: string) => number): InkNoteLay
 }
 
 /**
- * The old pages' text as one body, each non-empty page starting sheet k as it
- * did; null when one cannot be placed there.
+ * The old pages' text as one body: the first page's, or null when a later
+ * page has text. Blank lines render no rows on a sheet, so nothing can push
+ * that text down to start its own sheet as it did.
  */
-function flowingBody(textPages: readonly string[], rowsOfLine: (line: string) => number): string | null {
-  let body = textPages[0] ?? "";
-  for (let k = 1; k < textPages.length; k += 1) {
-    const page = textPages[k] ?? "";
-    if (pureInkPageText(page).length === 0) continue;
-    // Leading blank lines are dropped, so text after an empty start has nowhere to go.
-    if (pureInkPageText(body).length === 0) return null;
-    const placed = layoutOf(body, rowsOfLine).blocks;
-    const target = k * INK_A4_HEIGHT + INK_UNDERLAY.padY(1);
-    let next: string | null = null;
-    for (let blanks = 1; blanks <= MAX_PADDING && next === null; blanks += 1) {
-      const candidate = `${body}${"\n".repeat(blanks + 1)}${page}`;
-      const blocks = layoutOf(candidate, rowsOfLine).blocks;
-      const top = blocks[placed.length]?.top;
-      if (top === undefined || top > target + 0.5) return null;
-      // The padding must not push the text already placed.
-      if (placed.some((block, i) => blocks[i]?.top !== block.top)) return null;
-      if (Math.abs(top - target) < 0.5) next = candidate;
-    }
-    if (next === null) return null;
-    body = next;
-  }
-  return body;
+function flowingBody(textPages: readonly string[]): string | null {
+  if (textPages.slice(1).some((page) => pureInkPageText(page).length > 0)) return null;
+  return textPages[0] ?? "";
 }
 
 function blankSheet(meta: InkNoteMeta): InkPage {
@@ -99,7 +77,7 @@ function sameStrokes(before: InkPage, after: InkPage): boolean {
  * Move a paged note to flowing, returning its one text page; null when it
  * stays as it is. It stays paged when a page has a background, a page past
  * the first has figures, a chunk is unreadable or already mixed, an old page
- * cannot start its own sheet, or the read-back moved a stroke (the old bytes
+ * has text, or the read-back moved a stroke (the old bytes
  * are then written back). `backup` gets the old chunks before anything is
  * written; when it throws, nothing is. `commit` saves the one-page body once
  * the strokes check out; when it throws, the old chunks go back too.
@@ -131,7 +109,7 @@ export async function migrateToFlowingNote(
   }
   if (flowing > 0 || (stored.length === 0 && textPages.length <= 1)) return null;
 
-  const body = flowingBody(textPages, rowsOfLine);
+  const body = flowingBody(textPages);
   if (body === null) return null;
   const old: InkPage[] = [];
   for (const page of loaded) {

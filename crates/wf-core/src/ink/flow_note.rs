@@ -80,8 +80,10 @@ pub struct NoteLayout {
 /// Lay out `text` as sheets `sheet_height` tall with a `pad_top` margin above
 /// and below the text. `line_rows` holds the rows each source line wraps to
 /// (one when missing); a row is `row_height` tall. A block runs to the next
-/// block's first line, so the blank lines below it are part of it; blank
-/// lines above the first block are not shown. Stored `ink` deepens the
+/// block's first line, so the blank lines below it are part of it, but they
+/// take no rows: the sheet renders paragraphs without a gap. Blank lines
+/// inside a fence keep theirs; blank lines above the first block are not
+/// shown. Stored `ink` deepens the
 /// blocks it hangs on, which can move them to the next sheet.
 #[must_use]
 pub fn note_layout(
@@ -117,12 +119,19 @@ pub fn note_layout(
     }
     let page_blocks: Vec<PageBlock> = spans
         .iter()
+        .zip(&ranges)
         .zip(&deepest)
-        .map(|(&(start, end), &ink_bottom)| {
+        .map(|((&(start, end), &(_, shown_end)), &ink_bottom)| {
             let mut bottom = 0.0;
             let line_bottoms: Vec<f64> = (start..end)
                 .map(|k| {
-                    bottom += line_rows.get(k).copied().unwrap_or(1.0) * row_height;
+                    // The blank lines after a block render as nothing.
+                    let rows = if k < shown_end {
+                        line_rows.get(k).copied().unwrap_or(1.0)
+                    } else {
+                        0.0
+                    };
+                    bottom += rows * row_height;
                     bottom
                 })
                 .collect();
@@ -254,13 +263,29 @@ mod tests {
     }
 
     #[test]
-    fn blocks_stack_with_their_blank_lines_below() {
+    fn blank_lines_between_blocks_take_no_rows() {
+        // The underlay's paragraphs have no margin: a blank line shows nothing.
         let laid = lay("# T\n\nbody\n", &[1.0; 4], &[]);
         let tops: Vec<f64> = laid.blocks.iter().map(|b| b.top).collect();
-        assert_eq!(tops, vec![120.0, 264.0]);
-        assert_eq!(laid.blocks[0].height, 144.0);
+        assert_eq!(tops, vec![120.0, 192.0]);
+        assert_eq!(laid.blocks[0].height, 72.0);
         assert_eq!(laid.hashes, vec![fingerprint("# T"), fingerprint("body")]);
         assert_eq!(laid.sheets, vec!["# T\n\nbody\n".to_owned()]);
+    }
+
+    #[test]
+    fn paragraphs_typed_above_move_a_block_by_their_shown_rows() {
+        let before = lay("a\n\nb", &[1.0; 3], &[]);
+        let after = lay("x\n\ny\n\na\n\nb", &[1.0; 7], &[]);
+        // Two one-row paragraphs above: two rows, not four source lines.
+        assert_eq!(after.blocks[3].top - before.blocks[1].top, 2.0 * 72.0);
+    }
+
+    #[test]
+    fn blank_lines_inside_a_fence_keep_their_rows() {
+        let laid = lay("```\nx\n\ny\n```\n\nz", &[1.0; 7], &[]);
+        assert_eq!(laid.blocks[0].height, 5.0 * 72.0);
+        assert_eq!(laid.blocks[1].top, 120.0 + 5.0 * 72.0);
     }
 
     #[test]

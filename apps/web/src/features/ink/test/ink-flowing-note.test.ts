@@ -62,21 +62,21 @@ test("a new note lays out flowing: one blank sheet, nothing written", async () =
 
 test("a saved sheet stores as version 2 and its ink follows text added above", async () => {
   const store = new MemoryInkChunkStore();
-  // "b" starts at 120 + 2 rows of 72 = 264; the stroke sits 16 below its top.
-  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
+  // Blank lines take no rows: "b" starts at 120 + 72 = 192; the stroke sits 16 below its top.
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 208]));
   const stored = await decodeInkFlowChunk((await store.read(NOTE, id))!);
   assert.deepEqual(stored.section.strokeBlocks, [1]);
   const loaded = await loadFlowingNote(store, NOTE, meta([id]), ["x\n\na\n\nb"], oneRow);
   assert.ok(loaded);
   assert.equal(loaded.pages[0]!.chunkId, id);
-  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 424]]);
+  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 280]]);
 });
 
 test("ink whose block moved to the next sheet is stored on that sheet's chunk", async () => {
   const store = new MemoryInkChunkStore();
-  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
-  // "a" now fills 36 rows: with its blank row, "b" no longer fits on sheet 0.
-  const rows = (line: string) => (line === "a" ? 36 : 1);
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 208]));
+  // "a" now fills 37 rows: "b" no longer fits on sheet 0.
+  const rows = (line: string) => (line === "a" ? 37 : 1);
   const loaded = await loadFlowingNote(store, NOTE, meta([id]), ["a\n\nb"], rows);
   assert.ok(loaded);
   assert.deepEqual(loaded.layout.sheets, ["a\n", "b"]);
@@ -91,9 +91,9 @@ test("ink whose block moved to the next sheet is stored on that sheet's chunk", 
 
 test("a load through a read-only store shows moved ink and writes nothing", async () => {
   const store = new MemoryInkChunkStore();
-  const id = await storeSheet(store, "a\n\nb", sheet([400, 280]));
+  const id = await storeSheet(store, "a\n\nb", sheet([400, 208]));
   const before = await store.read(NOTE, id);
-  const rows = (line: string) => (line === "a" ? 36 : 1);
+  const rows = (line: string) => (line === "a" ? 37 : 1);
   const loaded = await loadFlowingNote(readOnlyInkChunks(store), NOTE, meta([id]), ["a\n\nb"], rows);
   assert.ok(loaded);
   assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), [[400, 136]]);

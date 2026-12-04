@@ -1,13 +1,13 @@
 /**
  * Moving a paged ink note to a flowing one (plan `ink-flowing-a4.md` §5 step
  * 7): every stroke lands where it was, a failed check puts the note back
- * byte for byte, a second run does nothing, and a page background keeps the
- * note paged.
+ * byte for byte, a second run does nothing, and a page background or text
+ * past page 1 keeps the note paged.
  */
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { INK_A4_HEIGHT, INK_PACK_TOLERANCE, decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
+import { INK_PACK_TOLERANCE, decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
 
 import { MemoryInkChunkStore } from "../application/parts-1";
 import { loadFlowingNote } from "../ui/ink-flowing-note";
@@ -68,11 +68,11 @@ const noCommit = async () => {};
 const near = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= INK_PACK_TOLERANCE);
 
-test("a three-page note flows with every stroke where it was, and no page markers", async () => {
+test("a three-page note with text on page 1 flows with every stroke where it was, and no page markers", async () => {
   const strokes = [[400, 300, 420, 310], [500, 1500], [600, 2000, 610, 2010]];
   const { store, meta } = await pagedNote(strokes.map((points) => sheet(points)));
   const { saved, backup } = recordingBackup();
-  const text = await migrateToFlowingNote(store, NOTE, meta, ["alpha", "beta", "gamma"], oneRow, backup, noCommit);
+  const text = await migrateToFlowingNote(store, NOTE, meta, ["alpha", "", ""], oneRow, backup, noCommit);
   assert.ok(text, "migrated");
   assert.equal(text.length, 1, "one text page");
   assert.ok(!text[0]!.includes("<!-- page"));
@@ -87,12 +87,8 @@ test("a three-page note flows with every stroke where it was, and no page marker
     assert.equal(got.length, 1, `sheet ${k} has its stroke`);
     assert.ok(near(got[0]!, points), `sheet ${k}: ${got[0]} vs ${points}`);
   }
-  // Each old page's text starts its own sheet.
-  assert.deepEqual(loaded.layout.sheets.map((s) => s.trim()), ["alpha", "beta", "gamma"]);
-  assert.deepEqual(
-    loaded.layout.blocks.filter((b) => b.top % INK_A4_HEIGHT === 120).length,
-    3,
-  );
+  assert.equal(text[0]!.trim(), "alpha");
+  assert.deepEqual(loaded.layout.blocks.map((b) => b.top), [120]);
 });
 
 test("a note of ink only flows with its strokes in place", async () => {
@@ -110,7 +106,7 @@ test("a failed check restores every chunk byte for byte and keeps the note paged
   const { store, meta } = await pagedNote([sheet([400, 2950]), sheet([500, 500])]);
   const before = await snapshot(store);
   const { saved, backup } = recordingBackup();
-  const text = await migrateToFlowingNote(store, NOTE, meta, ["a\n\nz", "b"], oneRow, backup, noCommit);
+  const text = await migrateToFlowingNote(store, NOTE, meta, ["a\n\nz", ""], oneRow, backup, noCommit);
   assert.equal(text, null);
   assert.equal(saved.length, 1, "the backup was taken");
   assert.deepEqual(await snapshot(store), before);
@@ -124,14 +120,14 @@ test("a body that cannot be saved puts the chunks back", async () => {
     bodies.push(body);
     throw new Error("disk full");
   };
-  assert.equal(await migrateToFlowingNote(store, NOTE, meta, ["alpha", "beta"], oneRow, recordingBackup().backup, failing), null);
+  assert.equal(await migrateToFlowingNote(store, NOTE, meta, ["alpha", ""], oneRow, recordingBackup().backup, failing), null);
   assert.equal(bodies.length, 1, "the save was tried with the flowing body");
   assert.deepEqual(await snapshot(store), before);
 });
 
 test("a second run does nothing", async () => {
   const { store, meta } = await pagedNote([sheet([400, 300]), sheet([500, 500])]);
-  const text = await migrateToFlowingNote(store, NOTE, meta, ["alpha", "beta"], oneRow, recordingBackup().backup, noCommit);
+  const text = await migrateToFlowingNote(store, NOTE, meta, ["alpha", ""], oneRow, recordingBackup().backup, noCommit);
   assert.ok(text);
   const after = await snapshot(store);
   const { saved, backup } = recordingBackup();
@@ -140,11 +136,13 @@ test("a second run does nothing", async () => {
   assert.deepEqual(await snapshot(store), after);
 });
 
-test("a note with a page background, figures past page 1, or text after an empty page stays paged", async () => {
+test("a note with a page background, figures past page 1, or text past page 1 stays paged", async () => {
   const cases: string[][] = [
     ["![page background](vault:p/scan.png)\nnotes", "b"],
     ["a", "![figure x=10 y=20 w=100 h=80](vault:p/fig.png)"],
     ["", "b"],
+    // Blank lines take no rows, so "b" cannot start sheet 1 again.
+    ["a", "b"],
   ];
   for (const pages of cases) {
     const { store, meta } = await pagedNote([sheet([400, 300]), sheet([500, 500])]);
