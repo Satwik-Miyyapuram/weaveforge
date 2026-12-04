@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { IconButton } from "@/components/button";
 import { EntityCard } from "@/components/entity-card";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { fetchWorkshopPdf, type WorkshopPdfDeps } from "@/features/overleaf/infrastructure/workshop-pdf-client";
@@ -120,16 +121,15 @@ export function OverleafProjectCard({
       className="overleaf-card"
       onActivate={onOpen}
       actions={
-        <button
-          type="button"
-          className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"}
+        <IconButton
+          size="sm"
           aria-pressed={pinned}
-          aria-label={`${pinned ? "Unpin" : "Pin"} ${row.name}`}
-          title={pinned ? "Unpin from the top" : "Pin to the top"}
+          label={`${pinned ? "Unpin" : "Pin"} ${row.name}`}
+          tip={pinned ? "Unpin from the top" : "Pin to the top"}
           onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
         >
-          📌
-        </button>
+          <span className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} aria-hidden>📌</span>
+        </IconButton>
       }
       title={
         <>

@@ -77,11 +77,11 @@
 .overleaf-card { grid-template-columns: 48px minmax(0, 1fr); column-gap: 12px; align-content: start; }
 .overleaf-card > :not(.overleaf-card__page) { grid-column: 2; }
 .overleaf-card__page { grid-column: 1; grid-row: 1 / span 2; align-self: start; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
-.overleaf-pin { padding: 2px 4px; font-size: var(--fs-sm); line-height: 1; background: none; border: 0; border-radius: var(--r-control); cursor: pointer; opacity: 0.35; filter: grayscale(1); }
-.overleaf-pin:hover, .overleaf-pin:focus-visible { opacity: 1; }
+.overleaf-pin { font-size: var(--fs-sm); line-height: 1; opacity: 0.35; filter: grayscale(1); }
+:hover > .overleaf-pin, :focus-visible > .overleaf-pin { opacity: 1; }
 .overleaf-pin.is-pinned { opacity: 1; filter: none; }
 .overleaf-card__page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.overleaf-card__empty { display: grid; place-items: center; height: 100%; padding: 2px; color: var(--muted); font-size: 10px; line-height: 1.1; text-align: center; background: var(--surface-alt); }
+.overleaf-card__empty { display: grid; place-items: center; height: 100%; padding: 2px; color: var(--muted); font-size: var(--fs-micro); line-height: 1.1; text-align: center; background: var(--surface-alt); }
 .overleaf-card__empty.is-loading { animation: overleaf-card-pulse 1.4s ease-in-out infinite; }
 @keyframes overleaf-card-pulse { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .overleaf-card__empty.is-loading { animation: none; } }
