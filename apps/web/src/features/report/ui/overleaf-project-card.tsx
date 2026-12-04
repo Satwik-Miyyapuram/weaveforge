@@ -101,12 +101,16 @@ export function OverleafProjectCard({
   sessionId,
   authHeaders,
   onOpen,
+  pinned,
+  onTogglePin,
 }: {
   row: OverleafProjectRow;
   meta: string;
   sessionId: string | null;
   authHeaders: AuthHeaders;
   onOpen: () => void;
+  pinned: boolean;
+  onTogglePin: () => void;
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const thumb = useOverleafThumb(row.id, sessionId, authHeaders, useSeen(pageRef));
@@ -115,6 +119,18 @@ export function OverleafProjectCard({
       as="li"
       className="overleaf-card"
       onActivate={onOpen}
+      actions={
+        <button
+          type="button"
+          className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"}
+          aria-pressed={pinned}
+          aria-label={`${pinned ? "Unpin" : "Pin"} ${row.name}`}
+          title={pinned ? "Unpin from the top" : "Pin to the top"}
+          onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
+        >
+          📌
+        </button>
+      }
       title={
         <>
           {row.report && <span className="overleaf-star" title="Linked to this WeaveForge project">★ </span>}

@@ -12,12 +12,13 @@ import {
   filterOverleafProjects,
   mergeOverleafProjects,
   pickedOverleafProjects,
+  pinnedOverleafFirst,
   type OverleafProjectRow,
 } from "../lib/parts";
 import { OverleafConnect } from "./overleaf-connect";
 import { OverleafProjectCard } from "./overleaf-project-card";
 import { OverleafProjectDetail } from "./overleaf-project-detail";
-import { browserPicksStore, type ProjectPicksStore } from "./overleaf-project-picks";
+import { browserPicksStore, browserPinsStore, type ProjectPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway, useLinkedReports, type LinkedReportsGateway } from "./use-linked-reports";
 import { browserClient, browserStore, useWorkshopSession, type WorkshopSessionStore } from "./use-workshop-session";
 
@@ -48,6 +49,7 @@ export function OverleafWorkspace({
   projectId,
   gateway = linkedReportsGateway,
   picks = browserPicksStore,
+  pins = browserPinsStore,
   onExport,
   onlyProjectId,
 }: {
@@ -65,6 +67,8 @@ export function OverleafWorkspace({
   gateway?: LinkedReportsGateway;
   /** Remembers which account projects the list shows. */
   picks?: ProjectPicksStore;
+  /** Remembers which projects sit at the top of the list. */
+  pins?: ProjectPicksStore;
   /** Opens the ZIP export, to start a new Overleaf project from this one. */
   onExport: () => void;
   /** Shows just this Overleaf project, as the editor's sidebar opens it: no list, no back. */
@@ -84,10 +88,17 @@ export function OverleafWorkspace({
     setPicked(next);
     picks.set(next ? [...next] : null);
   };
+  const [pinned, setPinned] = useState<Set<string>>(() => new Set(pins.get() ?? []));
+  const togglePin = (id: string) => {
+    const next = new Set(pinned);
+    if (!next.delete(id)) next.add(id);
+    setPinned(next);
+    pins.set([...next]);
+  };
 
   const rows = mergeOverleafProjects(session.projects, linked.reports);
   const visible = pickedOverleafProjects(rows, picked);
-  const shown = filterOverleafProjects(visible, query);
+  const shown = pinnedOverleafFirst(filterOverleafProjects(visible, query), pinned);
   const open = rows.find((row) => row.id === openId) ?? null;
   const signedIn = Boolean(session.sessionId);
   const loading = signedIn && session.projects === null && !session.loadFailed;
@@ -251,6 +262,8 @@ export function OverleafWorkspace({
                   sessionId={session.sessionId}
                   authHeaders={client.authHeaders}
                   onOpen={() => setOpenId(row.id)}
+                  pinned={pinned.has(row.id)}
+                  onTogglePin={() => togglePin(row.id)}
                 />
               ))}
             </ul>

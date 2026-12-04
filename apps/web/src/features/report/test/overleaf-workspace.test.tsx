@@ -83,6 +83,7 @@ type Extra = {
   projectId?: string | null;
   gateway?: LinkedReportsGateway;
   picks?: ProjectPicksStore;
+  pins?: ProjectPicksStore;
   onExport?: () => void;
   onlyProjectId?: string;
 };
@@ -108,6 +109,7 @@ async function mount(h: ReturnType<typeof harness>, extra: Extra = {}): Promise<
       projectId: "wf1",
       gateway: fakeGateway().gateway,
       picks: memoryPicks().picks,
+      pins: memoryPicks().picks,
       onExport: () => {},
       ...extra,
     }));
@@ -407,6 +409,29 @@ test("with every project hidden the list says to choose some", async () => {
   assert.equal(rows(tree).length, 0);
   assert.match(text(tree), /No projects shown/);
   assert.ok(button(tree, "Choose projects"), "Choose projects stays reachable");
+  await act(async () => tree.unmount());
+});
+
+test("pinning a project moves it to the top and is saved; it does not open the project", async () => {
+  const { picks: pins, box } = memoryPicks();
+  const tree = await mount(harness(projectsOk, SESSION), { pins });
+  assert.deepEqual(rows(tree).map((r) => r.split("In your")[0]), ["Abstract", "Thesis"]);
+  const pin = button(tree, "Pin Thesis");
+  assert.equal(pin.props["aria-pressed"], false);
+  await act(async () => pin.props.onClick({ stopPropagation() {} }));
+  assert.deepEqual(rows(tree).map((r) => r.split("In your")[0]), ["Thesis", "Abstract"]);
+  assert.deepEqual(box.ids, ["p2"]);
+  assert.equal(button(tree, "Unpin Thesis").props["aria-pressed"], true);
+  assert.equal(cards(tree).length, 2, "still the list, no project opened");
+  await act(async () => button(tree, "Unpin Thesis").props.onClick({ stopPropagation() {} }));
+  assert.deepEqual(box.ids, []);
+  assert.deepEqual(rows(tree).map((r) => r.split("In your")[0]), ["Abstract", "Thesis"]);
+  await act(async () => tree.unmount());
+});
+
+test("saved pins apply when the tab opens", async () => {
+  const tree = await mount(harness(projectsOk, SESSION), { pins: memoryPicks(["p2"]).picks });
+  assert.deepEqual(rows(tree).map((r) => r.split("In your")[0]), ["Thesis", "Abstract"]);
   await act(async () => tree.unmount());
 });
 

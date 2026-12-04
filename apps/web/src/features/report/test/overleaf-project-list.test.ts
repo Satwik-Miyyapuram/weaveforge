@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { LinkedReport } from "../ui/linked-overleaf-api";
-import { filterOverleafProjects, mergeOverleafProjects } from "../lib/parts";
+import { filterOverleafProjects, mergeOverleafProjects, pinnedOverleafFirst } from "../lib/parts";
 
 const report = (id: string, overleafId: string, title: string): LinkedReport => ({
   id, project_id: "wf1", title, connection_id: "c1", overleaf_project_id: overleafId,
@@ -49,4 +49,13 @@ test("search matches the name or the linked title, ignoring case and spaces", ()
   assert.deepEqual(filterOverleafProjects(rows, "msc").map((r) => r.id), ["t"]);
   assert.deepEqual(filterOverleafProjects(rows, "").map((r) => r.id), ["t", "a"]);
   assert.deepEqual(filterOverleafProjects(rows, "nothing"), []);
+});
+
+test("pinned projects move to the top in list order; the rest keep theirs", () => {
+  const rows = mergeOverleafProjects(
+    [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }, { id: "c", name: "Gamma" }, { id: "t", name: "Thesis" }],
+    [report("r1", "t", "MSc thesis")],
+  );
+  assert.deepEqual(pinnedOverleafFirst(rows, new Set(["c", "a", "gone"])).map((r) => r.id), ["a", "c", "t", "b"]);
+  assert.deepEqual(pinnedOverleafFirst(rows, new Set()).map((r) => r.id), rows.map((r) => r.id));
 });
