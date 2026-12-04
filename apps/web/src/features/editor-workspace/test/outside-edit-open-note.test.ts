@@ -34,3 +34,7 @@ test("a note added or removed outside the app shows in the explorer without a re
 test("each reload forgets the notes marked gone", () => {
   assert.match(screen, /const reload = useCallback\(async \(\) => \{[\s\S]*?show\(next\);\s*forgetGone\(\);/);
 });
+
+test("a reload that finishes after a newer one does not paint its older tree", () => {
+  assert.match(screen, /const data = await loadWorkspace\(hydrated\);\s*\/\/[^\n]*\n\s*if \(load !== loadRef\.current\) return data;/);
+});
