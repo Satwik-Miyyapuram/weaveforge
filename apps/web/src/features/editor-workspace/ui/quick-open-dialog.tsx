@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 
 import { Modal } from "@/components/modal";
 import { NavIcon } from "@/app/nav-icon";
+import { documentIcon } from "./explorer-glyphs";
 import { isCommitEnter as isPickEnter } from "@/lib/parts";
 import {
   groupResults,
-  kindIcon,
   paintedOrder,
   quickOpenResults,
   stepCursor,
@@ -96,7 +96,7 @@ export function QuickOpenDialog({
                         }
                       >
                         <span className="quick-open-kind" aria-hidden="true">
-                          <NavIcon name={kindIcon(result.node.kind)} />
+                          <NavIcon name={documentIcon(result.node.kind, result.node.canvas ?? false)} />
                         </span>
                         <span className="quick-open-title">{titleOf(result.node)}</span>
                         {/* The path is the match target, so the characters

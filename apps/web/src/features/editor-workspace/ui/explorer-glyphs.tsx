@@ -30,6 +30,11 @@ export function DraftIcon({ kind }: { kind: CreateKind }) {
   return name === "folder" ? <FolderIcon /> : <NavIcon name={name} />;
 }
 
+/** The icon a document wears: a canvas is a note kept as `.canvas`, so it wears the canvas icon, not the note's. */
+export function documentIcon(kind: string, canvas: boolean): string {
+  return canvas ? "canvas" : readyCore().kindIcon(kind);
+}
+
 /**
  * The text box a draft or a rename types into. Enter submits, Escape cancels,
  * and leaving it submits what is there — VS Code's rule, so a click elsewhere

@@ -82,6 +82,8 @@ export interface PaneViewProps extends PaneActions {
   crumbsFor?: (tab: TabRef) => readonly Crumb[];
   /** The file suffix after a tab's title; by default its kind's. */
   suffixFor?: (tab: TabRef) => string | null;
+  /** The icon a tab wears; by default its kind's. */
+  iconFor?: (tab: TabRef) => string;
   /** A crumb click: open the document the crumb names. */
   onOpenCrumb?: (crumb: Crumb) => void;
   /** Insert a picture from disk into the focused document (Text only). */
@@ -192,6 +194,7 @@ function PaneLeafView({
   renderDocument,
   crumbsFor,
   suffixFor = (tab) => readyCore().kindSuffix(tab.kind),
+  iconFor = (tab) => readyCore().kindIcon(tab.kind),
   onOpenCrumb,
   onActivate,
   onClose,
@@ -277,7 +280,7 @@ function PaneLeafView({
                   onClick={() => onActivate(leaf.id, index)}
                 >
                   <span className={`pane-tab-icon ${tintClass(tab.kind)}`} aria-hidden="true">
-                    <NavIcon name={readyCore().kindIcon(tab.kind)} />
+                    <NavIcon name={iconFor(tab)} />
                   </span>
                   <span className="pane-tab-label">{labelFor(tab)}</span>
                   {suffix ? <span className="pane-tab-ext">{suffix}</span> : null}
@@ -294,7 +297,7 @@ function PaneLeafView({
         {showing ? (
           <div className="pane-tab-switcher">
             <span className={`pane-tab-icon ${tintClass(showing.kind)}`} aria-hidden="true">
-              <NavIcon name={readyCore().kindIcon(showing.kind)} />
+              <NavIcon name={iconFor(showing)} />
             </span>
             <Select
               className="pane-tab-select"

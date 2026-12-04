@@ -2,6 +2,8 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { dedupeMetrics, documentSuffix, isInAppHref, rendererFor, surfaceBody, tabForHref, type DocumentMetrics } from "../ui/document-host";
+import { readyCore } from "@/lib/rust-core";
+import { documentIcon } from "../ui/explorer-glyphs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
 before(loadTestCore);
@@ -92,4 +94,10 @@ test("a tab's suffix is the file's for a canvas or a legacy .ink.md note, else t
   assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.canvas" }, ".note.md"), ".canvas");
   assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.note.md" }, ".note.md"), ".note.md");
   assert.equal(documentSuffix(undefined, ".paper.md"), ".paper.md");
+});
+
+test("a canvas wears the canvas icon wherever it is listed; other documents their kind's", () => {
+  assert.equal(documentIcon("vault_page", true), "canvas");
+  assert.equal(documentIcon("vault_page", false), readyCore().kindIcon("vault_page"));
+  assert.equal(documentIcon("ink_page", false), readyCore().kindIcon("ink_page"));
 });

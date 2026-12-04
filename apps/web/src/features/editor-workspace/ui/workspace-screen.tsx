@@ -591,7 +591,7 @@ export function WorkspaceScreen() {
     [tree, listsTree, outline],
   );
 
-  const { crumbsFor, suffixFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
+  const { crumbsFor, suffixFor, iconFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
 
   const openNode = useCallback(
     (node: WorkspaceTreeNode, options: { split: boolean }) => {
@@ -744,6 +744,7 @@ export function WorkspaceScreen() {
         onInsertImage={onInsertImage}
         crumbsFor={crumbsFor}
         suffixFor={suffixFor}
+        iconFor={iconFor}
         onOpenCrumb={(crumb) => {
           if (!crumb.key) return;
           const [kind, ...rest] = crumb.key.split(":");
