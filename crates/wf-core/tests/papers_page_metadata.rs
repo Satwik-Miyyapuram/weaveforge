@@ -130,7 +130,12 @@ fn arxiv_id_from_url_handles_versions_pdf_and_old_style_ids_in_linear_time() {
     let started = Instant::now();
     let hostile = format!("arxiv.org/abs/{}?", "arxiv.org/abs/-".repeat(20_000));
     let _ = extract_page_metadata(page, &hostile);
-    assert!(started.elapsed().as_millis() < 500, "parsing took too long");
+    // Linear is a few ms; a debug build under a full parallel test run took
+    // 0.8 s. Quadratic on these 300 KB would take minutes, so 5 s still fails it.
+    assert!(
+        started.elapsed().as_millis() < 5_000,
+        "parsing took too long"
+    );
 }
 
 #[test]
