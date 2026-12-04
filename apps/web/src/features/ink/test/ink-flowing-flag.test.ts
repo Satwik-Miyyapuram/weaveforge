@@ -1,4 +1,4 @@
-// `ink.flowingPages` turns flowing ink notes on; it is off unless set to true.
+// `ink.flowingPages` flows ink notes; it is on unless set to false.
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -6,16 +6,16 @@ import { workspaceSettings } from "@/features/settings/application/workspace-set
 
 import { INK_FLOWING_PAGES_KEY, inkFlowingPages, subscribeInkFlowingPages } from "../application/ink-flowing-flag";
 
-test("flowing pages are off by default and only true turns them on", () => {
+test("flowing pages are on by default and only false turns them off", () => {
   assert.deepEqual(INK_FLOWING_PAGES_KEY, ["ink", "flowingPages"]);
   workspaceSettings.set(INK_FLOWING_PAGES_KEY, undefined);
-  assert.equal(inkFlowingPages(), false);
-  for (const value of ["true", 1, {}]) {
-    workspaceSettings.set(INK_FLOWING_PAGES_KEY, value);
-    assert.equal(inkFlowingPages(), false);
-  }
-  workspaceSettings.set(INK_FLOWING_PAGES_KEY, true);
   assert.equal(inkFlowingPages(), true);
+  for (const value of ["false", 0, null, {}, true]) {
+    workspaceSettings.set(INK_FLOWING_PAGES_KEY, value);
+    assert.equal(inkFlowingPages(), true);
+  }
+  workspaceSettings.set(INK_FLOWING_PAGES_KEY, false);
+  assert.equal(inkFlowingPages(), false);
   workspaceSettings.set(INK_FLOWING_PAGES_KEY, undefined);
 });
 
