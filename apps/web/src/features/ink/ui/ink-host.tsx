@@ -364,7 +364,7 @@ export function InkHost({
 
   /** The page's figures (§use-ink-figures): the text layer's block, mirrored. */
   /** One undo order for strokes and figure edits (§use-ink-page-history). */
-  const pageHistory = useInkPageHistory({ depth: history.undo, pageIndex });
+  const pageHistory = useInkPageHistory({ depth: history.undo, pageIndex: workerPage, figurePage: pageIndex });
   const figureState = useInkFigures({
     textPagesRef,
     pageIndexRef,

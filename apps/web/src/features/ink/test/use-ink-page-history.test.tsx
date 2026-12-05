@@ -41,12 +41,12 @@ const fire = (type: string, event: unknown = {}) => {
 const fig = (x: number): FigureGeometry => ({ path: "a.png", x, y: 0, w: 10, h: 10 });
 
 /** The host's wiring of the three hooks, with a fake worker. */
-function usePage(props: { depth: number; pageIndex: number }, sent: InkWorkerMessage[]) {
+function usePage(props: { depth: number; pageIndex: number; figurePage?: number }, sent: InkWorkerMessage[]) {
   const history = useInkPageHistory(props);
-  const textPagesRef = { current: [""] };
+  const textPagesRef = { current: ["", ""] };
   const figures = useInkFigures({
     textPagesRef,
-    pageIndexRef: { current: 0 },
+    pageIndexRef: { current: props.figurePage ?? 0 },
     scheduleSave: () => {},
     onStep: history.record,
   });
@@ -143,6 +143,37 @@ test("a new page starts with an empty history", async () => {
   await h.unmount();
 });
 
+/** A flowing note: one worker page; figures live on the sheet in view. */
+type FlowProps = { depth: number; pageIndex: number; figurePage: number };
+
+test("scrolling a flowing note to another sheet keeps its strokes' undo and redo", async () => {
+  const sent: InkWorkerMessage[] = [];
+  const h = await renderHook((p: FlowProps) => usePage(p, sent), { depth: 0, pageIndex: 0, figurePage: 0 });
+  await h.rerender({ depth: 2, pageIndex: 0, figurePage: 0 }); // two strokes
+  h.current.edits.onUndo();
+  await h.rerender({ depth: 1, pageIndex: 0, figurePage: 0 });
+  await h.rerender({ depth: 1, pageIndex: 0, figurePage: 1 }); // the next sheet scrolls in
+  assert.equal(h.current.history.canUndo, true);
+  assert.equal(h.current.history.canRedo, true);
+  h.current.edits.onUndo();
+  await h.flush();
+  assert.deepEqual(sent, [{ type: "undo" }, { type: "undo" }]);
+  await h.unmount();
+});
+
+test("a figure step stays with its sheet: another sheet's undo never puts it back there", async () => {
+  const sent: InkWorkerMessage[] = [];
+  const h = await renderHook((p: FlowProps) => usePage(p, sent), { depth: 1, pageIndex: 0, figurePage: 0 });
+  h.current.figures.onFiguresChange([fig(0)]);
+  await h.flush();
+  await h.rerender({ depth: 1, pageIndex: 0, figurePage: 1 });
+  h.current.edits.onUndo(); // the stroke, not sheet 0's figure
+  await h.flush();
+  assert.deepEqual(sent, [{ type: "undo" }]);
+  assert.deepEqual(h.current.figures.figures, [fig(0)]);
+  await h.unmount();
+});
+
 function shortcutDeps(calls: string[]): InkShortcutsDeps {
   return {
     send: () => {},
@@ -180,4 +211,6 @@ test("the bar's undo state comes from the shared log", () => {
   assert.match(host, /canUndo=\{pageHistory\.canUndo\}/);
   assert.match(host, /canRedo=\{pageHistory\.canRedo\}/);
   assert.doesNotMatch(host, /history\.undo > 0/);
+  // A flowing note's worker keeps one page: scrolling sheets must not empty the log.
+  assert.match(host, /useInkPageHistory\(\{ depth: history\.undo, pageIndex: workerPage, figurePage: pageIndex \}\)/);
 });

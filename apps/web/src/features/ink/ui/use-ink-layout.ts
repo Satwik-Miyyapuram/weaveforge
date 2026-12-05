@@ -181,11 +181,16 @@ export function useInkLayout(deps: InkLayoutDeps) {
    * correction, no blank flash, no rebuild.
    */
   const scrollPageIndexRef = useRef<number | null>(null);
+  // A press on the canvas (an eraser sweep, a lasso, a drag) holds the flip
+  // too: a flowing note's sheet origin moves with the flip, and one gesture
+  // must stay in one origin. The flip is checked again once it lifts.
+  const recheckRef = useRef<() => void>(() => {});
+  const pressHeld = useCanvasPress(canvasRef, () => recheckRef.current());
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || pageCount < 2) return;
     const onScroll = () => {
-      if (deps.sessionActive()) return;
+      if (deps.sessionActive() || pressHeld()) return;
       const scrollerBox = scroller.getBoundingClientRect();
       const scrollerCenterY = scrollerBox.top + scrollerBox.height / 2;
       // Only the slots — direct children of the scroller. Static slots carry
@@ -216,8 +221,12 @@ export function useInkLayout(deps: InkLayoutDeps) {
         setPageIndex(bestIndex);
       }
     };
+    recheckRef.current = onScroll;
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    return () => {
+      recheckRef.current = () => {};
+      scroller.removeEventListener("scroll", onScroll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flushSave, pageCount, pageIndex, scrollRef, seamless, setPageIndex]);
 
@@ -347,6 +356,38 @@ export function useInkLayout(deps: InkLayoutDeps) {
   useMeasuredPane(scrollRef, setContainerWidth, setView);
 
   return { ensurePageAt, goToPage, pageSlotAt };
+}
+
+/**
+ * Whether a pointer pressed on `targetRef` is still down. `onRelease` runs a
+ * frame after the last one lifts, so a pen session ending on the same lift
+ * has ended by then.
+ */
+export function useCanvasPress(
+  targetRef: { readonly current: HTMLElement | null },
+  onRelease: () => void,
+): () => boolean {
+  const held = useRef(new Set<number>());
+  const releaseRef = useRef(onRelease);
+  releaseRef.current = onRelease;
+  useEffect(() => {
+    const down = (event: PointerEvent) => {
+      if (targetRef.current?.contains(event.target as Node)) held.current.add(event.pointerId);
+    };
+    const up = (event: PointerEvent) => {
+      if (!held.current.delete(event.pointerId) || held.current.size > 0) return;
+      requestAnimationFrame(() => releaseRef.current());
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, [targetRef]);
+  return useCallback(() => held.current.size > 0, []);
 }
 
 /**
