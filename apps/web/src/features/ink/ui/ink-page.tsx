@@ -90,6 +90,12 @@ export function InkPage({
   const lassoFrame = useRef<number | null>(null);
   /** Where a selection drag began, while one is in progress. */
   const drag = useRef<{ x: number; y: number } | null>(null);
+  /**
+   * The box as of the latest render: a press may flip the live sheet
+   * (`ensurePage`) and re-render before it hit-tests, moving the box.
+   */
+  const boundsRef = useRef(selectionBounds);
+  boundsRef.current = selectionBounds;
   /** The selection's live offset during a drag, in page units, for the overlay. */
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(
     null,
@@ -304,7 +310,7 @@ export function InkPage({
         // Down inside the selected box is a drag; anywhere else starts a new loop.
         hitSelection: () => {
           const at = project(event.clientX, event.clientY);
-          const b = selectionBounds;
+          const b = boundsRef.current;
           return !!(at && b && at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3]);
         },
       });
@@ -363,7 +369,6 @@ export function InkPage({
       penHandlers,
       project,
       publishLasso,
-      selectionBounds,
       tool,
       touchDown,
     ],
