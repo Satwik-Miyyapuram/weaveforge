@@ -149,3 +149,19 @@ test("ink drawn across the seam stays where it was drawn after a reload", async 
   assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 2730, 400, 2970]]);
   assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), [[400, 0, 400, 200]]);
 });
+
+test("one whole stroke across the seam stays on the sheet it started on, past its bottom, after a reload", async () => {
+  const store = new MemoryInkChunkStore();
+  const text = Array.from({ length: 40 }, (_, i) => `l${i}`).join("\n\n");
+  const first = await loadFlowingNote(store, NOTE, meta(), [text], oneRow);
+  assert.ok(first);
+  // The pen went on past sheet 0's bottom (2970) without a lift.
+  const bytes = await flowingSheetChunk(await encodeInkChunk(sheet([400, 2730, 400, 3170])), 0, first.layout);
+  assert.ok(bytes);
+  await store.write(NOTE, first.pages[0]!.chunkId, bytes);
+  const ids = first.pages.map((p) => p.chunkId);
+  const loaded = await loadFlowingNote(store, NOTE, meta(ids), [text], oneRow);
+  assert.ok(loaded);
+  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 2730, 400, 3170]]);
+  assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), []);
+});

@@ -126,4 +126,15 @@ export interface InkPageProps {
   ensurePage?: (clientX: number, clientY: number) => boolean;
   /** Whether a pen stroke is in flight, for the boundary split below. */
   penActive?: () => boolean;
+  /**
+   * A flowing note: one continuous surface, so a stroke is never cut at a
+   * seam and the live page does not change under a pen that is down.
+   */
+  seamless?: boolean;
+  /**
+   * An eraser put down at `at` on a flowing note's sheet: when it touches only
+   * a neighbour's stroke running over the seam, that neighbour becomes the live
+   * page and this answers `true`, so the sweep works on the stroke's own page.
+   */
+  eraseOwner?: (at: { x: number; y: number }) => boolean;
 }

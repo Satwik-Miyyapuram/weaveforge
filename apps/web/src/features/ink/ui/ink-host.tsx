@@ -58,7 +58,7 @@ import { sheetRowsOfLine, useSheetTextPages } from "./ink-text-flow";
 import { useDecodedStrokes } from "./use-decoded-strokes";
 import { InkPageInk } from "./ink-page-ink";
 import { useLiveSheetInk } from "./use-live-sheet-ink";
-import { useInkEditActions } from "./use-ink-edit-actions";
+import { eraserRadius, useInkEditActions } from "./use-ink-edit-actions";
 import { useGhostImages } from "./use-ghost-images";
 import { useInkSheetImages } from "./use-ink-sheet-images";
 import { InkActiveFigureEditor, useFigureDrop, useInkFigures } from "./use-ink-figures";
@@ -77,6 +77,7 @@ import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
 import { usePageExport } from "./use-page-export";
 import { pageGapPx } from "./ink-bar-more";
+import { reachesPastBottom, seamOverflowInto, seamOwnerAt } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
 
@@ -237,6 +238,8 @@ export function InkHost({
       backup: deps.backup,
     });
 
+  // A flowing note is one surface: a stroke crosses a seam whole (ink-seam-overflow.ts).
+  const seamless = flowingSheets !== null;
   /**
    * The rail's static slots draw from the chunks; `chunkVersion` is what
    * tells them a page just written has new ink, since the list is a ref.
@@ -437,6 +440,21 @@ export function InkHost({
     sessionActive: penSessionActive,
   });
 
+  // A flowing note's last sheet always has room below: ink past its bottom gets a sheet to land on.
+  useEffect(() => {
+    if (seamless && reachesPastBottom(strokesMap?.get(pageCount - 1), pageSize.height)) ensurePageCount(pageCount + 1);
+  }, [ensurePageCount, pageCount, pageSize.height, seamless, strokesMap]);
+
+  /** An eraser on a neighbour's stroke over the seam works on that stroke's page (flowing notes). */
+  const eraseOwner = useCallback(
+    (at: { x: number; y: number }): boolean => {
+      if (!seamless) return false;
+      const owner = seamOwnerAt(strokesMap, pageIndex, at, eraserRadius(project) ?? 0, pageSize.height);
+      return owner !== null && flipToPage(owner);
+    },
+    [flipToPage, pageIndex, pageSize.height, project, seamless, strokesMap],
+  );
+
   /** A figure let go of after a move: kept on its page, or moved to the one it was dropped on. */
   const onFigureDrop = useFigureDrop({
     state: figureState,
@@ -494,6 +512,7 @@ export function InkHost({
     pageTexts: flowedTextRef,
     pageCount,
     savedStrokes: strokesMap,
+    seamless,
     root: wrapRef,
     scale,
     paper,
@@ -666,7 +685,9 @@ export function InkHost({
       {/* The rail: continuous multi-page scroll with background active page switching. */}
       <InkRail
         scrollRef={scrollRef}
-        pageGap={pageGapPx(pageGap)}
+        // A flowing note's seams are guides on one surface: sheets abut.
+        pageGap={seamless ? 0 : pageGapPx(pageGap)}
+        seamless={seamless}
         pageIndex={pageIndex}
         pageCount={pageCount}
         pageSize={pageSize}
@@ -717,6 +738,8 @@ export function InkHost({
           onFigureDrop={onFigureDrop}
           ensurePage={ensurePageAt}
           penActive={penSessionActive}
+          seamless={seamless}
+          eraseOwner={eraseOwner}
           below={
             <>
               {/* The page's image, as the rail's static slot draws it: the live
@@ -750,6 +773,15 @@ export function InkHost({
                 palette={palette}
                 hidden={hiddenInk}
               />
+              {/* The neighbours' strokes that run onto this sheet: the live
+                  sheet covers its slot, which would draw them otherwise. */}
+              {seamless ? (
+                <InkPageInk
+                  strokes={seamOverflowInto(strokesMap, pageIndex, pageSize.height)}
+                  pageSize={pageSize}
+                  palette={palette}
+                />
+              ) : null}
             </>
           }
           above={

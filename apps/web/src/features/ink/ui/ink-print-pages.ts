@@ -27,11 +27,14 @@ export interface InkPrintPageLayers {
 /**
  * How far `strokes` reach, in page units, when they run past the page's right
  * or bottom edge (half the nib included); `undefined` when they stay on it. The
- * print gives such a page more sheets rather than cut the ink at the edge.
+ * print gives such a page more sheets rather than cut the ink at the edge. A
+ * `flowing` note's sheets are one surface cut at the seams: ink past a sheet's
+ * bottom prints on the next sheet, so only the right edge counts.
  */
 export function inkExtent(
   strokes: readonly { points: readonly number[]; width: number }[],
   pageSize: InkPrintPageSize,
+  flowing = false,
 ): InkPrintPageSize | undefined {
   let width = pageSize.width;
   let height = pageSize.height;
@@ -42,6 +45,7 @@ export function inkExtent(
       height = Math.max(height, stroke.points[i + 1]! + half);
     }
   }
+  if (flowing) height = pageSize.height;
   return width > pageSize.width || height > pageSize.height ? { width, height } : undefined;
 }
 

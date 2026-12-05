@@ -36,6 +36,7 @@ import { InkBar } from "./ink-bar";
 import { useWikilinkNavigation } from "@/lib/hooks/use-cite-links";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useInkScrollNav } from "./use-ink-scroll-nav";
+import { seamOverflowInto, withSeamOverflow } from "./ink-seam-overflow";
 
 export interface InkReaderProps {
   noteId: string;
@@ -265,7 +266,8 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
         <div
           className="ink-page-scroll"
           ref={scrollRef}
-          style={{ flex: 1, minHeight: 0 }}
+          // A flowing note's sheets are one surface: they meet, and ink runs over the seams.
+          style={{ flex: 1, minHeight: 0, ...(flowingSheets ? { ["--ink-page-gap" as string]: "0px" } : {}) }}
         >
           {Array.from({ length: pageCount }, (_, index) => {
             const pageFigures = pageFiguresList[index];
@@ -283,7 +285,11 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
                 resolveImageSrc={resolveImageSrc}
                 resolveWikilink={resolveWikilink}
                 onWikilinkClick={onWikilinkClick}
-                strokes={strokesMap.get(index)}
+                strokes={
+                  flowingSheets
+                    ? withSeamOverflow(strokesMap.get(index), seamOverflowInto(strokesMap, index, pageSize.height))
+                    : strokesMap.get(index)
+                }
                 palette={palette}
               />
             );

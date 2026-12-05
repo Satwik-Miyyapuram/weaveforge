@@ -75,6 +75,8 @@ export function InkPage({
   selectionActions,
   ensurePage,
   penActive,
+  seamless = false,
+  eraseOwner,
   cursorMode = false,
   loading = false,
 }: InkPageProps) {
@@ -308,7 +310,10 @@ export function InkPage({
         },
       });
       if (route === "erase") {
-        const at = project(event.clientX, event.clientY);
+        let at = project(event.clientX, event.clientY);
+        if (!at) return;
+        // A neighbour's stroke over the seam is erased on its own page.
+        if (eraseOwner?.(at)) at = project(event.clientX, event.clientY);
         if (!at) return;
         lastErase.current = at;
         claimPointer(event);
@@ -354,6 +359,7 @@ export function InkPage({
     [
       cursorMode,
       ensurePage,
+      eraseOwner,
       figureAt,
       figures,
       onErase,
@@ -433,12 +439,14 @@ export function InkPage({
         publishLasso();
         return;
       }
-      // A stroke that leaves the live sheet is cut at its top or bottom edge,
+      // A flowing note is one surface: the stroke goes on past the seam, whole,
+      // and stays on the sheet it started on (ink-seam-overflow.ts).
+      // Otherwise a stroke that leaves the live sheet is cut at its top or bottom edge,
       // and the pen's travel through the gap between pages leaves no mark. The
       // page under the pen becomes the live one, and the stroke starts again
       // where the pen crosses onto it. Sideways the paper is open: the writing
       // margin is part of the sheet.
-      if (route === "draw" && ensurePage && (penActive?.() || edge.current.outside)) {
+      if (route === "draw" && ensurePage && !seamless && (penActive?.() || edge.current.outside)) {
         const box = sheetRef.current ? cachedRect(sheetRef.current) : undefined;
         const area = box ? { left: -Infinity, right: Infinity, top: box.top, bottom: box.bottom } : null;
         const step = edge.current.move({ x: event.clientX, y: event.clientY }, area);
@@ -489,6 +497,7 @@ export function InkPage({
     [
       ensurePage,
       penActive,
+      seamless,
       sheetRef,
       onDragSelection,
       onErase,

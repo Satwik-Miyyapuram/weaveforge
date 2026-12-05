@@ -183,3 +183,13 @@ test("ink past the page's edge prints on a second sheet that starts just before 
   assert.ok(!each[0]!.includes("translate(") && /translate\(-\d+(\.\d+)?px,0px\)/.test(each[1]!), "the second sheet is shifted left");
   assert.ok(each[2]!.includes("two") && !each[2]!.includes("WIDE"));
 });
+
+test("a flowing note's sheets are cut at the seams: ink past a sheet's bottom or top adds no sheet", () => {
+  const pageSize = { width: INK_A4_WIDTH, height: INK_A4_HEIGHT };
+  const stroke = (points: number[], width = 20) => ({ points, width });
+  // The part past the bottom prints on the next sheet (ink-seam-overflow), not on an extra one.
+  assert.equal(inkExtent([stroke([100, 3100])], pageSize, true), undefined);
+  assert.equal(inkExtent([stroke([100, -200])], pageSize, true), undefined);
+  // Past the right edge is still off the canvas: it keeps its extra sheet.
+  assert.deepEqual(inkExtent([stroke([2600, 3100], 40)], pageSize, true), { width: 2620, height: INK_A4_HEIGHT });
+});

@@ -14,6 +14,7 @@ import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
+import { seamOverflowInto, withSeamOverflow } from "./ink-seam-overflow";
 import { reportFailure } from "./report-failure";
 
 /**
@@ -82,6 +83,11 @@ export interface PageExportDeps {
   pageCount: number;
   /** Every page's saved strokes, for the pages the worker is not holding. */
   savedStrokes: ReadonlyMap<number, readonly InkStroke[]>;
+  /**
+   * A flowing note: its sheets are one surface, cut only here. Each sheet
+   * prints its neighbours' ink that runs over its seams (ink-seam-overflow).
+   */
+  seamless?: boolean;
   /**
    * The host's own root. The print reads the sheets' rendered text inside it
    * only: other notes can be mounted beside it (kept-alive tabs, a split).
@@ -242,6 +248,7 @@ export function usePageExport(deps: PageExportDeps) {
     pageTexts,
     pageCount,
     savedStrokes,
+    seamless = false,
     root,
     scale,
     paper,
@@ -304,6 +311,8 @@ export function usePageExport(deps: PageExportDeps) {
       }
     }
     const pages: InkPrintPageLayers[] = [];
+    const currentStrokes = (await requestModel()).strokes;
+    const allStrokes = seamless ? new Map(savedStrokes).set(pageIndex, currentStrokes) : savedStrokes;
     for (let index = 0; index < count; index += 1) {
       const layer = textPages.current[index] ?? "";
       // The figures are in the page's own text layer, not in the flowed prose.
@@ -320,10 +329,12 @@ export function usePageExport(deps: PageExportDeps) {
       // the print document lays its own paper down. Ink past the page's edge
       // is drawn here at its full reach, so the print can give it more sheets.
       const current = index === pageIndex;
-      const strokes = current ? (await requestModel()).strokes : (savedStrokes.get(index) ?? []);
-      const extent = inkExtent(strokes, pageSize);
+      const own = current ? currentStrokes : (savedStrokes.get(index) ?? []);
+      const strokes = seamless ? (withSeamOverflow(own, seamOverflowInto(allStrokes, index, pageSize.height)) ?? own) : own;
+      const extent = inkExtent(strokes, pageSize, seamless);
       let ink: Blob | null;
-      if (current && !extent) {
+      // The worker draws the page's own strokes only.
+      if (current && !extent && strokes === own) {
         ink = await requestExport(PNG_EXPORT_SCALE, true);
       } else {
         const path = typedCore().inkPageBackground(layer);
@@ -381,6 +392,7 @@ export function usePageExport(deps: PageExportDeps) {
     requestModel,
     root,
     savedStrokes,
+    seamless,
     scale,
     textPages,
   ]);

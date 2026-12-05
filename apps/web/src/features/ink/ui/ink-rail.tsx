@@ -29,6 +29,7 @@ import type { InkStroke } from "@weaveforge/core";
 import type { InkPalette } from "../render/parts-1";
 import type { WikilinkResolver } from "@/components/markdown/markdown";
 import { InkPageStatic } from "./ink-page-static";
+import { seamOverflowInto, withSeamOverflow } from "./ink-seam-overflow";
 import { pureInkPageText } from "./ink-sheet-underlay";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { typedCore } from "@/lib/rust-core";
@@ -37,6 +38,11 @@ import { typedCore } from "@/lib/rust-core";
 export interface InkRailProps {
   /** Desk between pages, in CSS pixels; the ⋯ menu sets it. */
   pageGap?: number;
+  /**
+   * A flowing note: one continuous surface, so each sheet also draws the part
+   * of its neighbours' strokes that reaches past their edge onto it.
+   */
+  seamless?: boolean;
   /** The scroller, on the rail's own root: the host watches its scroll. */
   scrollRef: { current: HTMLDivElement | null };
   /** 0-based: the live page. */
@@ -97,6 +103,7 @@ export function InkRail(props: InkRailProps) {
     palette,
     children,
     pageGap = 0,
+    seamless = false,
   } = props;
 
   const total = Math.max(1, pageCount);
@@ -190,7 +197,11 @@ export function InkRail(props: InkRailProps) {
             pureText={pureTextList[index]}
             resolveImageSrc={resolveImageSrc}
             resolveWikilink={resolveWikilink}
-            strokes={strokesMap?.get(index)}
+            strokes={
+              seamless
+                ? withSeamOverflow(strokesMap?.get(index), seamOverflowInto(strokesMap, index, pageSize.height))
+                : strokesMap?.get(index)
+            }
             palette={palette}
             covered={index === pageIndex}
           />
