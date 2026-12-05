@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { hasPendingBodySave } from "@/features/collab";
 import { getInkSaveStatus } from "@/features/ink/application/parts";
+import { desktop } from "@/lib/desktop/desktop-bridge";
 import { closeWouldLoseWork } from "./workspace-screen-support";
 
 /**
@@ -31,7 +32,9 @@ export function useSaveState() {
         inkPending: getInkSaveStatus().pending, inkFailed: getInkSaveStatus().failed,
         bodyPending: hasPendingBodySave(),
       });
-      if (!hold) return;
+      // The shell's WebView shows no leave dialog and freezes waiting on one; its close holds on the writes
+      // instead (`holdCloseWhile`), and the pagehide/beforeunload flushes have started them.
+      if (!hold || desktop()) return;
       event.preventDefault();
       event.returnValue = "";
     };
