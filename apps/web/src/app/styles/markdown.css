@@ -109,7 +109,11 @@
 .report-overleaf-screen:has(.overleaf-detail--ide) { display: flex; flex-direction: column; height: calc(100dvh - var(--titlebar-h)); }
 .report-overleaf-screen:has(.overleaf-detail--ide) .overleaf-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
 .record.overleaf-detail--ide { max-width: none; flex: 1; height: auto; min-height: 0; gap: 0; padding: 0; }
-.overleaf-detail--ide .workshop-ide { flex: 1; min-height: 0; }
+.overleaf-detail--ide .overleaf-detail__body > .workshop-ide { flex: 1; min-height: 0; }
+/* Bar and IDE both wear .ol-ide, which Overleaf's ide.css (loaded after ours) gives
+   height and min-height 100%; three classes outrank its two, or the bar fills the
+   column, the IDE is pushed down and the page scrolls (CodeMirror then skips lines). */
+.overleaf-detail--ide .overleaf-detail__body > .workshop-ide__bar { flex: none; height: auto; min-height: 0; }
 /* Open in Overleaf and the link controls, first in Overleaf's toolbar actions. */
 .workshop-ide__host { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .overleaf-detail__blocked { display: grid; gap: 8px; justify-items: start; padding: 24px; border: 1px dashed var(--line); border-radius: var(--r-control); }

@@ -31,3 +31,21 @@ test("the workspace and the IDE take the rest, with no margin to overflow", () =
   assert.match(ide, /flex: 1;/);
   assert.doesNotMatch(ide, /100dvh/);
 });
+
+// The toolbar bar also wears .ol-ide, and Overleaf's stylesheet gives every
+// .ol-ide height and min-height 100%; in the flex column that made the bar as tall as the
+// body, pushed the IDE below the fold and scrolled the page (missing lines).
+test("the toolbar bar above the IDE keeps its own height", () => {
+  const bar = rule(".overleaf-detail--ide .overleaf-detail__body > .workshop-ide__bar");
+  assert.match(bar, /flex: none;/);
+  assert.match(bar, /height: auto;/);
+  assert.match(bar, /min-height: 0;/);
+});
+
+// ide.css loads after the app's CSS, so its .ol-ide:not(.modal) (two classes)
+// beats any two-class rule of ours; the IDE's own min-height: 0 needs three.
+test("the IDE can shrink below Overleaf's min-height: 100%", () => {
+  const ide = rule(".overleaf-detail--ide .overleaf-detail__body > .workshop-ide");
+  assert.match(ide, /flex: 1;/);
+  assert.match(ide, /min-height: 0;/);
+});
