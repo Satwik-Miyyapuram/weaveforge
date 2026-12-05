@@ -147,7 +147,12 @@ function refreshShell() {
 function refreshWeb() {
   console.log("== web: next export ==");
   // build-web keeps the Next cache in apps/web/.next-desktop, so rebuilds compile only what changed.
-  execFileSync(process.execPath, ["scripts/build-web.mjs"], { cwd: shellCwd, stdio: "inherit" });
+  // WEAVEFORGE_DEV_REFRESH skips Next's typecheck (next.config.mjs); run tsc yourself.
+  execFileSync(process.execPath, ["scripts/build-web.mjs"], {
+    cwd: shellCwd,
+    stdio: "inherit",
+    env: { ...process.env, WEAVEFORGE_DEV_REFRESH: "1" },
+  });
   // Old hashed chunks left in <out>\web are harmless, so nothing is deleted.
   cpSync(webSource, join(out, "web"), { recursive: true, force: true });
 }

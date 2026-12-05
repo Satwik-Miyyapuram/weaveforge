@@ -200,6 +200,10 @@ const nextConfig = {
   transpilePackages: ["@weaveforge/core", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
   experimental: { externalDir: true },
+  // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
+  // runs on its own before a refresh, and this one cost ~48 s of each. Every
+  // other build, CI and release included, still typechecks.
+  typescript: { ignoreBuildErrors: process.env.WEAVEFORGE_DEV_REFRESH === "1" },
   ...(DESKTOP ? exportOnly : servedOnly),
   webpack: (config, { isServer, dev, webpack }) => {
     // @weaveforge/core is consumed as TypeScript source with ESM ".js" import
