@@ -15,7 +15,10 @@ const STEP_MS = 25;
 /** Each says whether its editor still has a write on the way. */
 const probes = new Set<() => boolean>();
 
-type FlushHost = EventTarget & { __wfFlushForClose?: () => Promise<void> };
+type FlushHost = EventTarget & {
+  __wfFlushForClose?: () => Promise<void>;
+  location?: { reload: () => void };
+};
 
 function busy(): boolean {
   for (const probe of probes) {
@@ -51,6 +54,7 @@ export function holdCloseWhile(
   probes.add(isBusy);
   if (win && typeof win.__wfFlushForClose !== "function") {
     win.__wfFlushForClose = () => flushForClose(win);
+    win.addEventListener("keydown", (e) => holdReloadKey(e as KeyboardEvent, win));
   }
   return () => {
     probes.delete(isBusy);
@@ -80,4 +84,25 @@ export function flushWhenHidden(
     doc.removeEventListener("visibilitychange", onChange);
     win?.removeEventListener("blur", flush);
   };
+}
+/**
+ * Leave the page once its writes have landed. A reload or a page change is a
+ * close too: the writes the editors start on `pagehide` die with the page, so
+ * a stroke drawn a moment before was lost. A failed flush never blocks going.
+ */
+export async function leaveAfterFlush(
+  go: () => void,
+  win: FlushHost | undefined = typeof window === "undefined" ? undefined : window,
+): Promise<void> {
+  await Promise.resolve(win?.__wfFlushForClose?.()).catch(() => {});
+  go();
+}
+
+/** F5 and Ctrl/Cmd+R reload only after the flush; the shell's menu Reload does the same. */
+function holdReloadKey(e: KeyboardEvent, win: FlushHost): void {
+  const reloadKey = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+  if (!reloadKey || !win.location) return;
+  e.preventDefault();
+  const location = win.location;
+  void leaveAfterFlush(() => location.reload(), win);
 }

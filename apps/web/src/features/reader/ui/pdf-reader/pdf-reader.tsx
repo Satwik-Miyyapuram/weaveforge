@@ -62,6 +62,7 @@ import { AnnotationSidebar } from "../annotation-sidebar";
 import { SelectionCreateBar, boxAnchor, selectionAnchor, type SelectionAnchor } from "../selection-create-bar";
 import { MarkPopover } from "../mark-popover";
 import { desktop } from "@/lib/desktop/desktop-bridge";
+import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
@@ -2185,7 +2186,7 @@ export function PdfReader({
       </div>
       <ReferencePopoverHost
         refs={refs}
-        onOpenInReader={(id) => { window.location.assign(readyCore().buildLocusLink({ paperId: id })); }}
+        onOpenInReader={(id) => void leaveAfterFlush(() => window.location.assign(readyCore().buildLocusLink({ paperId: id })))}
       />
     </div>
   );

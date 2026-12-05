@@ -13,6 +13,7 @@ import type { AuthUser } from "../domain/parts";
 import { nextAuthStep } from "../domain/parts";
 import { clearSessionCaches } from "@/lib/cache/parts";
 import { desktop } from "@/lib/desktop/desktop-bridge";
+import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { invalidateAllRepoCaches } from "@/lib/cache/parts-1";
 import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 import { setSessionLost } from "@/lib/parts";
@@ -115,7 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return;
           case "otherAccountOnDisk":
             clearSessionCaches();
-            window.location.reload();
+            void leaveAfterFlush(() => window.location.reload());
             return;
           case "signedIn":
             if (step.clearCaches) clearSessionCaches();
