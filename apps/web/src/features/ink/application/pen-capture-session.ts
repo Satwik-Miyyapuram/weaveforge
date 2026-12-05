@@ -39,6 +39,11 @@ export interface PenPointerEvent extends PenGateEvent {
   getCoalescedEvents?: () => PenPointerEvent[];
   /** Predicted events, used **only** when not delegating (D11). */
   getPredictedEvents?: () => PenPointerEvent[];
+  /**
+   * The up cuts the stroke where it crosses a sheet edge, and the next piece
+   * begins on that crossing: the up's point is then the stroke's last sample.
+   */
+  endsOnEdge?: boolean;
 }
 
 /** The tool in force, which a stroke copies when it begins. */
@@ -233,9 +238,17 @@ export class PenCaptureSession {
    * would pull the filtered end onto it and drop the taper to nothing: the end
    * would move as the pen lifts. tldraw likewise completes the stroke on
    * pointer-up without adding a point.
+   *
+   * The one exception is an up that cuts the stroke at a sheet edge: the next
+   * piece begins exactly on the crossing, so this piece must end exactly there.
+   * The filter lags the pen, so it is reset first and the crossing goes in raw.
    */
   pointerUp(event: PenPointerEvent): void {
     if (this.active && event.pointerId === this.pointerId) {
+      if (event.endsOnEdge) {
+        this.deps.stream.resetFilter();
+        this.postBatch([this.rawRow(event, CAPTURE_FLAG_FIRST | CAPTURE_FLAG_DISPATCHED)], event);
+      }
       const header = this.header!;
       this.deps.writer.flush("stroke-end", header);
       this.clear();

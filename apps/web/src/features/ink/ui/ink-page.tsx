@@ -455,7 +455,9 @@ export function InkPage({
           penHandlers.onPointerMove(
             Object.create(atPoint(event, step.at), { edgeSamples: { value: samples } }),
           );
-          penHandlers.onPointerUp(atPoint(event, step.at));
+          penHandlers.onPointerUp(
+            Object.create(atPoint(event, step.at), { endsOnEdge: { value: true } }),
+          );
           ensurePage(event.clientX, event.clientY);
           return;
         }

@@ -360,6 +360,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
         native: event.nativeEvent,
         getCoalescedEvents: samples ? () => samples : native.getCoalescedEvents?.bind(native),
         getPredictedEvents: samples ? () => [] : native.getPredictedEvents?.bind(native),
+        endsOnEdge: (event as { endsOnEdge?: boolean }).endsOnEdge,
       };
     },
     [],

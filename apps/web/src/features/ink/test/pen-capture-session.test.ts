@@ -393,6 +393,28 @@ test("lifting the pen adds no sample, so the stroke ends where it was drawn", ()
   assert.deepEqual(harness.stroke, drawn, "the stroke the worker commits is the one already drawn");
 });
 
+test("a stroke cut at a sheet edge ends exactly on the edge, where the next piece begins", () => {
+  // A flowing note splits a stroke where it crosses into the next sheet; the
+  // next piece starts on the crossing with a fresh filter. The filter lags the
+  // pen, so without a point placed on the crossing the first piece would stop
+  // short of it and leave a gap at the seam.
+  const harness = sessionHarness();
+  harness.session.pointerDown(pointer({ pointerType: "pen", pointerId: 5, t: 0 }));
+  for (let i = 1; i <= 10; i += 1) {
+    harness.session.pointerRawUpdate(
+      pointer({ pointerType: "pen", pointerId: 5, clientX: 100 + i * 3, clientY: 100, pressure: 0.6, t: i * 4 }),
+    );
+    harness.session.flush();
+  }
+  const lagged = harness.stroke.points.at(-2)!;
+  assert.ok(lagged < 1300, "the filter lags the pen, which is the gap this closes");
+  harness.session.pointerUp(
+    pointer({ pointerType: "pen", pointerId: 5, clientX: 131, clientY: 100, pressure: 0.6, t: 44, endsOnEdge: true }),
+  );
+  assert.equal(harness.messages.at(-1)?.type, "stroke-end");
+  assert.deepEqual(harness.stroke.points.slice(-2), [1310, 1000], "the last point is the crossing itself");
+});
+
 test("predicted samples ride the live tail and are never part of the stroke", () => {
   const harness = sessionHarness({ delegating: false });
   harness.session.pointerDown(
