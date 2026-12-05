@@ -23,6 +23,7 @@ import {
 
 import { typedCore } from "@/lib/rust-core";
 
+import { splitSheets } from "../application/ink-flowing-surface";
 import { availableInkChunkCodec, loadInkPages, type InkChunkStore, type InkStoredPage } from "../application/parts-1";
 import { INK_UNDERLAY, pureInkPageText } from "./ink-sheet-underlay";
 
@@ -36,6 +37,11 @@ const ROW = INK_UNDERLAY.fontSize(1) * INK_UNDERLAY.lineHeight;
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+/** Two sheets' chunks hold the same bytes; null is a sheet with no ink. */
+export function sameChunk(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  return a === b || (a !== null && b !== null && sameBytes(a, b));
 }
 
 /**
@@ -108,6 +114,24 @@ export async function flowingSheetChunk(
   const sheets = [...Array.from({ length: index }, () => ({ ...page, strokes: [], lines: [] })), page];
   const chunk = inkChunksFromSheets(sheets, layout.blocks, layout.hashes, INK_A4_HEIGHT)[index]!;
   return encodeInkFlowChunk(chunk.page, chunk.section, codec);
+}
+
+/**
+ * The worker's save of the merged page (every sheet as one surface) cut back
+ * into `count` sheets' version 1 bytes; null for a sheet with no strokes.
+ */
+export async function flowingSheetsFromSave(
+  bytes: Uint8Array | null,
+  count: number,
+  codec: InkChunkCodec | undefined = availableInkChunkCodec(),
+): Promise<(Uint8Array | null)[]> {
+  if (!bytes) return Array.from({ length: count }, () => null);
+  const merged = pageFromChunk(await decodeInkChunk(bytes, codec));
+  return Promise.all(
+    splitSheets(merged, INK_A4_HEIGHT, count).map((sheet) =>
+      sheet.strokes.length > 0 ? encodeInkChunk(sheet, codec) : null,
+    ),
+  );
 }
 
 /** `store` for a view that only shows: a load's rewrites of moved ink are dropped. */

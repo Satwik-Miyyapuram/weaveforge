@@ -123,6 +123,14 @@ export type InkWorkerMessage =
       chunk: Uint8Array | null;
       /** Strokes the sheet's static ink already draws; the canvas skips them. */
       shown?: number;
+      /**
+       * A flowing note's sheets, each one chunk as stored (`null` for an empty
+       * sheet), loaded as one tall page so ink crosses the seams; `chunk` is
+       * then unused.
+       */
+      sheets?: (Uint8Array | null)[];
+      /** The height of one sheet in `sheets`, in page units. */
+      sheetHeight?: number;
     }
   /** Erase along a swept segment, in page units. */
   | {

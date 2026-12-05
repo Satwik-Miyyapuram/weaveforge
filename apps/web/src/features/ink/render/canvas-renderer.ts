@@ -278,7 +278,7 @@ export class CanvasInkRenderer implements InkRenderer {
     // sheets above and below. An export is always the sheet itself.
     context.save();
     context.beginPath();
-    if (this.seamless && wetOnly) context.rect(0, -this.pageHeight, this.pageWidth, 3 * this.pageHeight);
+    if (this.seamless && wetOnly) context.rect(0, -1e7, this.pageWidth, 2e7);
     else context.rect(0, 0, this.pageWidth, this.pageHeight);
     context.clip();
     if (opaque)

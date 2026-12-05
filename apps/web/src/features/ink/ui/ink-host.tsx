@@ -58,7 +58,8 @@ import { sheetRowsOfLine, useSheetTextPages } from "./ink-text-flow";
 import { useDecodedStrokes } from "./use-decoded-strokes";
 import { InkPageInk } from "./ink-page-ink";
 import { useLiveSheetInk } from "./use-live-sheet-ink";
-import { eraserRadius, useInkEditActions } from "./use-ink-edit-actions";
+import { useFlowingSheetInk } from "./use-flowing-sheet-ink";
+import { useInkEditActions } from "./use-ink-edit-actions";
 import { useGhostImages } from "./use-ghost-images";
 import { useInkSheetImages } from "./use-ink-sheet-images";
 import { InkActiveFigureEditor, useFigureDrop, useInkFigures } from "./use-ink-figures";
@@ -77,7 +78,7 @@ import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
 import { usePageExport } from "./use-page-export";
 import { pageGapPx } from "./ink-bar-more";
-import { reachesPastBottom, eraserSheetAt, seamOverflowInto } from "./ink-seam-overflow";
+import { reachesPastBottom, seamOverflowInto } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
 
@@ -221,7 +222,6 @@ export function InkHost({
     canInk,
     flowingSheets,
     reload,
-    pageSaving,
   } = useInkNoteStore({
       noteId,
       onSave,
@@ -242,23 +242,50 @@ export function InkHost({
   // A flowing note is one surface: a stroke crosses a seam whole (ink-seam-overflow.ts).
   const seamless = flowingSheets !== null;
   /**
+   * A flowing note's sheets are one page in the worker (ink-flowing-surface.ts),
+   * sheet i starting `i * height` down it: what goes to the worker is moved
+   * by the live sheet's top, so the page shown never changes what is drawn on.
+   */
+  const workerPage = seamless ? 0 : pageIndex;
+  const sheetOriginY = seamless ? pageIndex * pageSize.height : 0;
+  const sheetOriginRef = useRef(sheetOriginY);
+  sheetOriginRef.current = sheetOriginY;
+  const workerProject = useCallback<typeof project>(
+    (x, y) => {
+      const at = project(x, y);
+      return at && { x: at.x, y: at.y + sheetOriginRef.current };
+    },
+    [project],
+  );
+  /**
    * The rail's static slots draw from the chunks; `chunkVersion` is what
    * tells them a page just written has new ink, since the list is a ref.
    */
-  const strokesMap = useDecodedStrokes({
+  const savedStrokes = useDecodedStrokes({
     pages: pagesRef.current,
     version: chunkVersion,
-    live: sheetInk,
+    live: seamless ? null : sheetInk,
+  });
+  /** A flowing note's sheets cut from the worker's one page (§use-flowing-sheet-ink). */
+  const strokesMap = useFlowingSheetInk({
+    sheetInk: seamless ? sheetInk : null,
+    saved: savedStrokes,
+    count: pageCount,
+    height: pageSize.height,
+    selection,
+    sendRef,
   });
 
   /** The live sheet's ink (§use-live-sheet-ink). */
-  const { strokes: sheetStrokes, hidden: hiddenInk } = useLiveSheetInk({
-    sheetInk,
+  const liveSheet = useLiveSheetInk({
+    sheetInk: seamless ? null : sheetInk,
     pageIndex,
     saved: strokesMap.get(pageIndex),
     selection,
     sendRef,
   });
+  const sheetStrokes = liveSheet.strokes;
+  const hiddenInk = liveSheet.hidden;
 
   /**
    * The pen (§use-ink-pen): capture, haptics, and the one worker door it
@@ -268,9 +295,9 @@ export function InkHost({
   const { pen, penHandlers, nib } = useInkPen({
     canvasRef,
     sheetRef,
-    project,
+    project: workerProject,
     filterScale: () => zoomRef.current,
-    pageIndex,
+    pageIndex: workerPage,
     tool,
     width,
     highlighterWidth,
@@ -329,7 +356,7 @@ export function InkHost({
       send({ type: "replace-page", pageIndex, page }),
     metaRef,
     textPagesRef,
-    pageIndex,
+    pageIndex: workerPage,
     scheduleSave,
   });
   const { recognised, recognising, progress, unavailable, setUnavailable } =
@@ -410,6 +437,8 @@ export function InkHost({
     setFigures,
     setFigureControls,
     takePendingControls: figureState.takePendingControls,
+    seamless,
+    sheetHeight: pageSize.height,
     requestModel,
     recognitionReset: recognition.reset,
     // The recognition hook's own `useCallback`s, stable by contract, so the
@@ -439,6 +468,7 @@ export function InkHost({
     setView,
     setPalette,
     sessionActive: penSessionActive,
+    seamless,
   });
 
   // `backend` so a renderer that came up later is told too.
@@ -448,22 +478,6 @@ export function InkHost({
   useEffect(() => {
     if (seamless && reachesPastBottom(strokesMap?.get(pageCount - 1), pageSize.height)) ensurePageCount(pageCount + 1);
   }, [ensurePageCount, pageCount, pageSize.height, seamless, strokesMap]);
-
-  /**
-   * A flowing note is one surface: an eraser works on the sheet it is over,
-   * or on the sheet that owns the stroke it touches over a seam. It moves only
-   * once the worker holds this sheet and the next sheet's ink is saved, so a
-   * sweep never erases on a stale copy.
-   */
-  const eraseOwner = useCallback(
-    (at: { x: number; y: number }): boolean => {
-      if (!seamless || sheetInk?.pageIndex !== pageIndex) return false;
-      const radius = eraserRadius(project) ?? 0;
-      const target = eraserSheetAt(strokesMap, pageIndex, at, radius, pageSize.height, pageCount);
-      return target !== null && !pageSaving(target) && flipToPage(target);
-    },
-    [flipToPage, pageCount, pageIndex, pageSaving, pageSize.height, project, seamless, sheetInk, strokesMap],
-  );
 
   /** A figure let go of after a move: kept on its page, or moved to the one it was dropped on. */
   const onFigureDrop = useFigureDrop({
@@ -494,7 +508,7 @@ export function InkHost({
     session: pen.session,
     penOnly: pen.penOnly,
     handedness: hand,
-    pageIndex,
+    pageIndex: workerPage,
     cursorMode: cursorMode || !canInk,
   });
 
@@ -561,12 +575,13 @@ export function InkHost({
       requestModel,
       sheetInk,
       pageSize,
+      sheetOriginY,
       wrapRef,
       onError: setUnavailable,
     });
 
   /** Pan, pinch, erase, undo, redo (§use-ink-edit-actions). */
-  const { onPan, onPinch, onErase, onUndo, onRedo } = useInkEditActions({
+  const { onPan, onPinch, onErase: onWorkerErase, onUndo, onRedo } = useInkEditActions({
     send,
     scheduleSave,
     scrollRef,
@@ -575,6 +590,22 @@ export function InkHost({
     takeStep: pageHistory.take,
     restoreFigures: figureState.restoreFigures,
   });
+  // The sheet hands the eraser its own space; the worker's page is the whole note.
+  const onErase = useCallback(
+    (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      const dy = sheetOriginRef.current;
+      onWorkerErase({ x: from.x, y: from.y + dy }, { x: to.x, y: to.y + dy });
+    },
+    [onWorkerErase],
+  );
+  // The worker's box is on its one page; the sheet draws it in its own space.
+  const sheetSelectionBounds = useMemo(
+    () =>
+      selectionBounds && sheetOriginY !== 0
+        ? ([selectionBounds[0], selectionBounds[1] - sheetOriginY, selectionBounds[2], selectionBounds[3] - sheetOriginY] as const)
+        : selectionBounds,
+    [selectionBounds, sheetOriginY],
+  );
 
   /**
    * The keyboard and the wheel (§use-ink-shortcuts): tools, undo, recognise,
@@ -729,7 +760,7 @@ export function InkHost({
           canvasRef={canvasRef}
           onErase={onErase}
           onLasso={onLasso}
-          selectionBounds={selectionBounds}
+          selectionBounds={sheetSelectionBounds}
           selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
           onMoveSelection={onMoveSelection}
           onDragSelection={onDragSelection}
@@ -749,7 +780,6 @@ export function InkHost({
           ensurePage={ensurePageAt}
           penActive={penSessionActive}
           seamless={seamless}
-          eraseOwner={eraseOwner}
           below={
             <>
               {/* The page's image, as the rail's static slot draws it: the live

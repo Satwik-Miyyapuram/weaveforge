@@ -8,13 +8,7 @@ import assert from "node:assert/strict";
 
 import type { InkStroke } from "@weaveforge/core";
 
-import {
-  eraserSheetAt,
-  reachesPastBottom,
-  seamOverflowInto,
-  seamOwnerAt,
-  withSeamOverflow,
-} from "../ui/ink-seam-overflow";
+import { reachesPastBottom, seamOverflowInto, withSeamOverflow } from "../ui/ink-seam-overflow";
 
 const H = 2970;
 
@@ -83,60 +77,8 @@ test("the overflow goes after a sheet's own strokes, so hidden positions still m
   assert.deepEqual(ys([all[1]!]), [[30]]);
 });
 
-test("an eraser on a stroke's overflow finds the sheet the stroke belongs to", () => {
-  const map = new Map([
-    [0, [stroke(400, 2900, 400, 3100)]],
-    [1, [stroke(1000, 500, 1000, 600)]],
-    [2, [stroke(1500, -200, 1500, 100)]],
-  ]);
-  // Sheet 1's top: sheet 0's stroke reaches y 130 there.
-  assert.equal(seamOwnerAt(map, 1, { x: 405, y: 60 }, 10, H), 0);
-  // Sheet 1's bottom: sheet 2's stroke starts 200 above sheet 2.
-  assert.equal(seamOwnerAt(map, 1, { x: 1500, y: 2850 }, 10, H), 2);
-  // The sheet's own stroke, or nothing, is the sheet's own business.
-  assert.equal(seamOwnerAt(map, 1, { x: 1000, y: 550 }, 10, H), null);
-  assert.equal(seamOwnerAt(map, 1, { x: 1800, y: 1500 }, 10, H), null);
-  // Past the reach of the eraser and the nib: no hit.
-  assert.equal(seamOwnerAt(map, 1, { x: 440, y: 60 }, 10, H), null);
-});
-
-test("where a sheet's own stroke and a neighbour's overflow cross, the sheet's own comes first", () => {
-  const map = new Map([
-    [0, [stroke(400, 2900, 400, 3100)]],
-    [1, [stroke(300, 60, 500, 60)]],
-  ]);
-  assert.equal(seamOwnerAt(map, 1, { x: 400, y: 60 }, 10, H), null);
-});
-
 test("a stroke past the last sheet's bottom asks for one more sheet", () => {
   assert.equal(reachesPastBottom([stroke(400, 2900, 400, 3100)], H), true);
   assert.equal(reachesPastBottom([stroke(400, -100, 400, 2970)], H), false, "the top and the edge itself do not");
   assert.equal(reachesPastBottom(undefined, H), false);
-});
-
-test("an eraser swept past a sheet's edge works on the sheet it is now over", () => {
-  const map = new Map([
-    [0, [stroke(400, 2900, 400, 3100)]],
-    [1, [stroke(1000, 100, 1000, 200)]],
-  ]);
-  // Inside the sheet: same answer as seamOwnerAt.
-  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 1500 }, 10, H, 3), null);
-  // Past sheet 0's bottom on empty paper: sheet 1.
-  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 3500 }, 10, H, 3), 1);
-  // Past sheet 0's bottom on sheet 0's own overflow: stays.
-  assert.equal(eraserSheetAt(map, 0, { x: 400, y: 3050 }, 10, H, 3), null);
-  // Past sheet 0's bottom on sheet 1's own stroke: sheet 1.
-  assert.equal(eraserSheetAt(map, 0, { x: 1000, y: H + 150 }, 10, H, 3), 1);
-  // Two sheets down: sheet 2.
-  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 2 * H + 100 }, 10, H, 3), 2);
-  // Above sheet 1's top: sheet 0, unless on sheet 1's own ink there.
-  assert.equal(eraserSheetAt(map, 1, { x: 1800, y: -500 }, 10, H, 3), 0);
-});
-
-test("an eraser past the first or last sheet stays on the sheet it is on", () => {
-  const map = new Map([[2, [stroke(400, 2900, 400, 3100)]]]);
-  assert.equal(eraserSheetAt(map, 2, { x: 1800, y: 3500 }, 10, H, 3), null);
-  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: -500 }, 10, H, 3), null);
-  // Past the last sheet, on its own overflow: still that sheet.
-  assert.equal(eraserSheetAt(map, 2, { x: 400, y: 3050 }, 10, H, 3), null);
 });

@@ -15,6 +15,7 @@ import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-unde
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
 import { seamOverflowInto, withSeamOverflow } from "./ink-seam-overflow";
+import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
 /**
@@ -194,14 +195,19 @@ async function savedPageInk(
   pageSize: { width: number; height: number },
   palette: InkPalette,
   extent: { width: number; height: number } = pageSize,
+  paperFill = false,
 ): Promise<Blob | null> {
   const drawn = readyCore().toRenderStrokes(strokes, palette);
-  if (drawn.length === 0 && !background) return null;
+  if (drawn.length === 0 && !background && !paperFill) return null;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(extent.width * PNG_EXPORT_SCALE);
   canvas.height = Math.round(extent.height * PNG_EXPORT_SCALE);
   const context = canvas.getContext("2d");
   if (!context) return null;
+  if (paperFill) {
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
   if (background) {
     const bitmap = await createImageBitmap(background);
     try {
@@ -263,9 +269,22 @@ export function usePageExport(deps: PageExportDeps) {
    * the compose draws the paper itself, and an opaque raster would cover the
    * figures with its own sheet of white.
    */
+  /**
+   * A flowing note's sheets cut from the worker's one merged page; null for a
+   * paged note, where the worker holds the current page alone.
+   */
+  const flowingSheets = useCallback(async () => {
+    if (!seamless) return null;
+    return splitSheets(await requestModel(), pageSize.height, Math.max(pageCount, 1));
+  }, [pageCount, pageSize.height, requestModel, seamless]);
+
   const composedExport = useCallback(async () => {
     const figures = typedCore().inkPageFigures(textPages.current[pageIndex] ?? "");
-    const ink = await requestExport(PNG_EXPORT_SCALE, figures.length > 0);
+    const sheets = await flowingSheets();
+    // The worker's raster is the whole merged surface; a flowing sheet is drawn from its own strokes.
+    const ink = sheets
+      ? await savedPageInk(sheets[pageIndex]?.strokes ?? [], null, pageSize, palette, pageSize, figures.length === 0)
+      : await requestExport(PNG_EXPORT_SCALE, figures.length > 0);
     if (!ink) return null;
     return composeWithFigures(
       ink,
@@ -274,7 +293,7 @@ export function usePageExport(deps: PageExportDeps) {
       pageSize,
       PNG_EXPORT_SCALE,
     );
-  }, [fetchBlob, pageIndex, pageSize, requestExport, textPages]);
+  }, [fetchBlob, flowingSheets, pageIndex, pageSize, palette, requestExport, textPages]);
 
   const exportPng = useCallback(async () => {
     const png = await composedExport();
@@ -311,8 +330,13 @@ export function usePageExport(deps: PageExportDeps) {
       }
     }
     const pages: InkPrintPageLayers[] = [];
-    const currentStrokes = (await requestModel()).strokes;
-    const allStrokes = seamless ? new Map(savedStrokes).set(pageIndex, currentStrokes) : savedStrokes;
+    const sheets = await flowingSheets();
+    // A flowing note's sheets all come from the worker's merged page; a paged
+    // note's current page from the worker, the rest from their saved strokes.
+    const currentStrokes = sheets ? [] : (await requestModel()).strokes;
+    const allStrokes: ReadonlyMap<number, readonly InkStroke[]> = sheets
+      ? new Map(sheets.map((sheet, index) => [index, sheet.strokes]))
+      : savedStrokes;
     for (let index = 0; index < count; index += 1) {
       const layer = textPages.current[index] ?? "";
       // The figures are in the page's own text layer, not in the flowed prose.
@@ -328,8 +352,8 @@ export function usePageExport(deps: PageExportDeps) {
       // save; every other page's from its saved strokes. Asked transparent:
       // the print document lays its own paper down. Ink past the page's edge
       // is drawn here at its full reach, so the print can give it more sheets.
-      const current = index === pageIndex;
-      const own = current ? currentStrokes : (savedStrokes.get(index) ?? []);
+      const current = !sheets && index === pageIndex;
+      const own = current ? currentStrokes : (allStrokes.get(index) ?? []);
       const strokes = seamless ? (withSeamOverflow(own, seamOverflowInto(allStrokes, index, pageSize.height)) ?? own) : own;
       const extent = inkExtent(strokes, pageSize, seamless);
       let ink: Blob | null;
@@ -381,6 +405,7 @@ export function usePageExport(deps: PageExportDeps) {
     });
   }, [
     fetchBlob,
+    flowingSheets,
     baseName,
     pageCount,
     pageIndex,
@@ -405,7 +430,8 @@ export function usePageExport(deps: PageExportDeps) {
    * being saved and opened again.
    */
   const exportSvg = useCallback(async () => {
-    const page = await requestModel();
+    const sheets = await flowingSheets();
+    const page = sheets?.[pageIndex] ?? (await requestModel());
     const path = typedCore().inkPageBackground(textPages.current[pageIndex] ?? "");
     let backgroundDataUrl: string | null = null;
     if (path) {
@@ -434,7 +460,7 @@ export function usePageExport(deps: PageExportDeps) {
       title: `${baseName} — page ${pageIndex + 1}`,
     });
     downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${fileBase}.svg`);
-  }, [baseName, fetchBlob, fileBase, pageIndex, palette, requestModel, textPages]);
+  }, [baseName, fetchBlob, fileBase, flowingSheets, pageIndex, palette, requestModel, textPages]);
 
   // A failed export or print is shown, never an unhandled rejection (F97-P2-30).
   const onExportPng = useCallback(

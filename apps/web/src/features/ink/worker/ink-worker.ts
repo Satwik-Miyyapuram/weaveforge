@@ -251,6 +251,7 @@ const state = {
   /** Set while a `load-page` is in flight so two loads cannot interleave. */
   loading: false,
   pendingLoad: null,
+  sheetHeight: null as number | null,
   /**
    * Erases that arrived while a page was loading: the page sent them for the
    * page it asked for, so they wait and run on it once it is in place.

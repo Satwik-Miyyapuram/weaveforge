@@ -76,7 +76,6 @@ export function InkPage({
   ensurePage,
   penActive,
   seamless = false,
-  eraseOwner,
   cursorMode = false,
   loading = false,
 }: InkPageProps) {
@@ -310,10 +309,7 @@ export function InkPage({
         },
       });
       if (route === "erase") {
-        let at = project(event.clientX, event.clientY);
-        if (!at) return;
-        // A neighbour's stroke over the seam is erased on its own page.
-        if (eraseOwner?.(at)) at = project(event.clientX, event.clientY);
+        const at = project(event.clientX, event.clientY);
         if (!at) return;
         lastErase.current = at;
         claimPointer(event);
@@ -359,7 +355,6 @@ export function InkPage({
     [
       cursorMode,
       ensurePage,
-      eraseOwner,
       figureAt,
       figures,
       onErase,
@@ -391,14 +386,6 @@ export function InkPage({
         const prev = lastErase.current;
         onErase(prev, at);
         lastErase.current = at;
-        // Past a seam the sweep goes on over the next sheet (flowing notes): the
-        // same segment again, in that sheet's space, so nothing at the seam is missed.
-        if (eraseOwner?.(at)) {
-          const there = project(event.clientX, event.clientY);
-          if (!there) return;
-          onErase({ x: prev.x + there.x - at.x, y: prev.y + there.y - at.y }, there);
-          lastErase.current = there;
-        }
         return;
       }
       const held = figureDrag.current;
@@ -505,7 +492,6 @@ export function InkPage({
     },
     [
       ensurePage,
-      eraseOwner,
       penActive,
       seamless,
       sheetRef,

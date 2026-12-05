@@ -68,6 +68,13 @@ export interface InkPageLifecycleDeps {
     model: InkPage,
     engine: InkNoteMeta["engine"],
   ) => void;
+  /**
+   * A flowing note: the worker holds every sheet as one tall page, loaded
+   * once, so turning to another sheet loads nothing (ink-flowing-surface.ts).
+   */
+  seamless?: boolean;
+  /** One sheet's height in page units, for the merged page. */
+  sheetHeight?: number;
 }
 
 export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
@@ -90,7 +97,11 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     requestModel,
     recognitionReset,
     recognitionOnModelLoaded,
+    seamless = false,
+    sheetHeight = 0,
   } = deps;
+  // The page the worker holds: a flowing note's sheets are all page 0.
+  const workerPage = seamless ? 0 : pageIndex;
 
   /**
    * The page's background (§4.8): the attachment its text layer names on its
@@ -101,7 +112,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
    */
   useEffect(() => {
     if (pageCount === 0) return;
-    const path = typedCore().inkPageBackground(textPagesRef.current[pageIndex] ?? "");
+    const path = typedCore().inkPageBackground(textPagesRef.current[workerPage] ?? "");
     const index = typedCore().inkAttachmentIndex(noteBody(), path);
     setBackgroundPath(path);
     send({ type: "set-background", image: null, index });
@@ -123,7 +134,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
       live = false;
     };
     // `pageCount` is in the list so the effect runs once the sidecar has answered.
-  }, [fetchBlob, noteBody, pageCount, pageIndex, send, setBackgroundPath, textPagesRef]);
+  }, [fetchBlob, noteBody, pageCount, workerPage, send, setBackgroundPath, textPagesRef]);
 
   /**
    * The page's figures, read out of its text layer when the page changes
@@ -147,14 +158,26 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
    * table back so the text column shows what an earlier run left.
    */
   useEffect(() => {
-    const current = pagesRef.current?.[pageIndex];
+    const pages = pagesRef.current ?? [];
+    const current = pages[workerPage];
     if (!current) return;
-    send({
-      type: "load-page",
-      pageIndex,
-      chunk: current.chunk,
-      shown: decodedStrokeCount(current.chunk),
-    });
+    send(
+      seamless
+        ? {
+            type: "load-page",
+            pageIndex: 0,
+            chunk: null,
+            sheets: pages.map((page) => page.chunk),
+            sheetHeight,
+            shown: pages.reduce((sum, page) => sum + decodedStrokeCount(page.chunk), 0),
+          }
+        : {
+            type: "load-page",
+            pageIndex: workerPage,
+            chunk: current.chunk,
+            shown: decodedStrokeCount(current.chunk),
+          },
+    );
     setStrokes(0);
     setSelection([]);
     recognitionReset();
@@ -171,7 +194,9 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     // pending strokes were saved before the note was read again.
   }, [
     loaded,
-    pageIndex,
+    workerPage,
+    seamless,
+    sheetHeight,
     reload,
     pagesRef,
     metaRef,

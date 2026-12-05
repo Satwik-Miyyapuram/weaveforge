@@ -60,6 +60,12 @@ export interface InkLayoutDeps {
   setPalette: (palette: InkPalette) => void;
   /** Whether a stroke is in flight, so a flip never interrupts one. */
   sessionActive: () => boolean;
+  /**
+   * A flowing note: the worker holds every sheet as one page, sheet i
+   * `i * pageSize.height` down it, so a flip moves the camera, not the ink,
+   * and saves nothing.
+   */
+  seamless?: boolean;
 }
 
 export function useInkLayout(deps: InkLayoutDeps) {
@@ -76,6 +82,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
     pageCount,
     flushSave,
     setPageIndex,
+    seamless = false,
     setContainerWidth,
     setView,
     setPalette,
@@ -141,7 +148,8 @@ export function useInkLayout(deps: InkLayoutDeps) {
         transform: {
           scale,
           offsetX: sheetBox.left - canvasBox.left,
-          offsetY: sheetBox.top - canvasBox.top,
+          // Sheets abut on a flowing note, so the live sheet's top is its index down the page.
+          offsetY: sheetBox.top - canvasBox.top - (seamless ? pageIndex * pageSize.height * scale : 0),
           devicePixelRatio: dpr,
         },
       });
@@ -154,7 +162,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
     // layout gets the layout again; `view` and `pageSize` because the canvas
     // was just resized to them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backend, scale, send, view, pageSize, pageIndex, wetDpr]);
+  }, [backend, scale, send, view, pageSize, pageIndex, seamless, wetDpr]);
 
   /**
    * The rail's scroll watcher: scrolling past the live page's own slot
@@ -204,14 +212,14 @@ export function useInkLayout(deps: InkLayoutDeps) {
 
       if (bestIndex !== pageIndex && bestIndex >= 0 && bestIndex < pageCount) {
         scrollPageIndexRef.current = bestIndex;
-        flushSave();
+        if (!seamless) flushSave();
         setPageIndex(bestIndex);
       }
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flushSave, pageCount, pageIndex, scrollRef, setPageIndex]);
+  }, [flushSave, pageCount, pageIndex, scrollRef, seamless, setPageIndex]);
 
   /**
    * When pageIndex changes programmatically (e.g. clicking Next/Prev page in
@@ -299,7 +307,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
       scrollPageIndexRef.current = target;
       // Forced: the half-stroke the split just ended is in the worker's
       // buffer but its commit has not come back yet, so nothing is scheduled.
-      flushSave(true);
+      if (!seamless) flushSave(true);
       flushSync(() => setPageIndex(target));
       // The live sheet and canvas moved to the new slot with no scroll or
       // resize, so their cached rects are the old page's.
@@ -307,7 +315,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
       return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flushSave, pageCount, pageIndex, setPageIndex],
+    [flushSave, pageCount, pageIndex, seamless, setPageIndex],
   );
   const ensurePageAt = useCallback(
     (_clientX: number, clientY: number): boolean => {

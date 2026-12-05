@@ -66,63 +66,6 @@ export function withSeamOverflow(
   return overflow.length === 0 ? own : joined(own ?? EMPTY, overflow);
 }
 
-/** Whether any of `strokes` passes within `radius` (plus half its nib) of `at`. */
-function touches(strokes: readonly InkStroke[], at: { x: number; y: number }, radius: number): boolean {
-  return strokes.some((s) => {
-    const reach = radius + s.width / 2;
-    const p = s.points;
-    for (let i = 0; i + 1 < p.length; i += 2) {
-      const ax = p[i]!;
-      const ay = p[i + 1]!;
-      const bx = p[i + 2] ?? ax;
-      const by = p[i + 3] ?? ay;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const len = dx * dx + dy * dy;
-      const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((at.x - ax) * dx + (at.y - ay) * dy) / len));
-      if (Math.hypot(at.x - (ax + t * dx), at.y - (ay + t * dy)) <= reach) return true;
-    }
-    return false;
-  });
-}
-
-/**
- * The sheet whose stroke an eraser at `at` (sheet `index`'s space) touches when
- * that stroke only runs over `index`'s seam from a neighbour: the eraser then
- * works on that sheet. `null` when it touches `index`'s own ink, or nothing.
- */
-export function seamOwnerAt(
-  strokesMap: ReadonlyMap<number, readonly InkStroke[]> | undefined,
-  index: number,
-  at: { x: number; y: number },
-  radius: number,
-  height: number,
-): number | null {
-  if (!strokesMap || touches(strokesMap.get(index) ?? EMPTY, at, radius)) return null;
-  if (touches(part(strokesMap.get(index - 1), height, true), at, radius)) return index - 1;
-  if (touches(part(strokesMap.get(index + 1), height, false), at, radius)) return index + 1;
-  return null;
-}
-
-/**
- * The sheet an eraser at `at` (sheet `index`'s space, maybe past its edges)
- * should work on, as on one continuous surface: the sheet it is over, or the
- * owner of the overflow it touches there. `null` when that is `index` itself.
- */
-export function eraserSheetAt(
-  strokesMap: ReadonlyMap<number, readonly InkStroke[]> | undefined,
-  index: number,
-  at: { x: number; y: number },
-  radius: number,
-  height: number,
-  pageCount: number,
-): number | null {
-  const over = Math.max(0, Math.min(pageCount - 1, index + Math.floor(at.y / height)));
-  const local = { x: at.x, y: at.y - (over - index) * height };
-  const owner = seamOwnerAt(strokesMap, over, local, radius, height) ?? over;
-  return owner === index ? null : owner;
-}
-
 /** Whether a sheet's strokes run past its bottom: on the last sheet, a sheet must follow. */
 export function reachesPastBottom(strokes: readonly InkStroke[] | undefined, height: number): boolean {
   return part(strokes, height, true).length > 0;
