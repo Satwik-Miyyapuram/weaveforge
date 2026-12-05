@@ -29,7 +29,7 @@ import {
   releasePointer,
   type TouchPoint,
 } from "./ink-page-pointer";
-import { joinPoint } from "./ink-edge-join";
+import { joinPoint, samplesToEdge } from "./ink-edge-join";
 import type { InkPageProps } from "./ink-page-props";
 import { inkSheetRuleStyle } from "./ink-sheet-underlay";
 import { cachedRect } from "./rect-cache";
@@ -443,6 +443,18 @@ export function InkPage({
         const step = edge.current.move({ x: event.clientX, y: event.clientY }, area);
         if (step.kind === "exit") {
           exitAt.current = step.at;
+          // The lift adds no point: the move's samples up to the edge, and the
+          // crossing itself, go first so the stroke ends on the edge.
+          const native = event.nativeEvent as PointerEvent;
+          const samples = samplesToEdge(
+            native.getCoalescedEvents?.() ?? [],
+            box!,
+            step.at,
+            event,
+          );
+          penHandlers.onPointerMove(
+            Object.create(atPoint(event, step.at), { edgeSamples: { value: samples } }),
+          );
           penHandlers.onPointerUp(atPoint(event, step.at));
           ensurePage(event.clientX, event.clientY);
           return;

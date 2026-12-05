@@ -345,6 +345,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
     (event: React.PointerEvent<HTMLCanvasElement>): PenPointerEvent => {
       const native = event.nativeEvent as unknown as PenPointerEvent;
       const touch = event.pointerType === "touch";
+      // A move cut at a sheet edge brings its own samples (§ink-edge-join).
+      const samples = (event as { edgeSamples?: PenPointerEvent[] }).edgeSamples;
       return {
         pointerId: event.pointerId,
         pointerType: event.pointerType,
@@ -356,8 +358,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
         bounds: touch ? callbacksRef.current.bounds?.() : undefined,
         t: event.timeStamp,
         native: event.nativeEvent,
-        getCoalescedEvents: native.getCoalescedEvents?.bind(native),
-        getPredictedEvents: native.getPredictedEvents?.bind(native),
+        getCoalescedEvents: samples ? () => samples : native.getCoalescedEvents?.bind(native),
+        getPredictedEvents: samples ? () => [] : native.getPredictedEvents?.bind(native),
       };
     },
     [],
