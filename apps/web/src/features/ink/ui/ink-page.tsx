@@ -38,6 +38,9 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 import { FingerPan } from "@/lib/finger-pan";
 import { CrtGlassAround } from "@/lib/theme/crt-glass";
 
+/** The selection box's margin around its strokes, in page units: drawn and hit alike. */
+const SELECTION_PAD = 20;
+
 export type { InkPageProps } from "./ink-page-props";
 
 /** A figure's corner, for the resize hit-test. */
@@ -311,7 +314,8 @@ export function InkPage({
         hitSelection: () => {
           const at = project(event.clientX, event.clientY);
           const b = boundsRef.current;
-          return !!(at && b && at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3]);
+          const p = SELECTION_PAD;
+          return !!(at && b && at.x >= b[0] - p && at.x <= b[2] + p && at.y >= b[1] - p && at.y <= b[3] + p);
         },
       });
       if (route === "erase") {
@@ -684,10 +688,10 @@ export function InkPage({
           {box && (
             <rect
               className="ink-selection"
-              x={box[0] + shift.x - 20}
-              y={box[1] + shift.y - 20}
-              width={Math.max(1, box[2] - box[0] + 40)}
-              height={Math.max(1, box[3] - box[1] + 40)}
+              x={box[0] + shift.x - SELECTION_PAD}
+              y={box[1] + shift.y - SELECTION_PAD}
+              width={Math.max(1, box[2] - box[0] + 2 * SELECTION_PAD)}
+              height={Math.max(1, box[3] - box[1] + 2 * SELECTION_PAD)}
               rx={12}
               vectorEffect="non-scaling-stroke"
             />
@@ -698,8 +702,8 @@ export function InkPage({
         <div
           className="ink-selection-chip-anchor"
           style={{
-            left: `${((box[2] + shift.x + 20) * width) / pageSize.width}px`,
-            top: `${((box[1] + shift.y - 20) * height) / pageSize.height}px`,
+            left: `${((box[2] + shift.x + SELECTION_PAD) * width) / pageSize.width}px`,
+            top: `${((box[1] + shift.y - SELECTION_PAD) * height) / pageSize.height}px`,
           }}
         >
           {selectionActions}

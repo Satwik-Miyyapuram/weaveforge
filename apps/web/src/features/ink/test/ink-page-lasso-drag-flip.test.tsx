@@ -86,3 +86,38 @@ test("a press inside the box on the next sheet drags the selection, not a new la
   assert.deepEqual(lassos, []);
   assert.deepEqual(moves, [[30, 0]]);
 });
+
+test("a press inside the drawn box drags it, even for a straight stroke's zero-width bounds", () => {
+  const lassos: number[][] = [];
+  const moves: [number, number][] = [];
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      createElement(InkPage, {
+        pageIndex: 0,
+        pageSize: { width: 1000, height: H },
+        scale: 1,
+        paper: "blank",
+        tool: "lasso",
+        project: (x, y) => ({ x, y }),
+        penHandlers: { onPointerDown() {}, onPointerMove() {}, onPointerUp() {}, onPointerCancel() {} },
+        canvasRef: createRef<HTMLCanvasElement>() as React.RefObject<HTMLCanvasElement>,
+        sheetRef: createRef<HTMLDivElement>() as React.RefObject<HTMLDivElement>,
+        view: { width: 1000, height: H },
+        onErase: () => {},
+        penOnly: true,
+        penSeen: true,
+        // A vertical line: no width at all.
+        selectionBounds: [500, 100, 500, 400],
+        onLasso: (path) => void lassos.push([...path]),
+        onMoveSelection: (dx, dy) => void moves.push([dx, dy]),
+      }),
+    );
+  });
+  const canvas = () => renderer.root.findByType("canvas");
+  act(() => canvas().props.onPointerDown(pointer(490, 200)));
+  act(() => canvas().props.onPointerMove(pointer(560, 200)));
+  act(() => canvas().props.onPointerUp(pointer(560, 200)));
+  assert.deepEqual(lassos, []);
+  assert.deepEqual(moves, [[70, 0]]);
+});
