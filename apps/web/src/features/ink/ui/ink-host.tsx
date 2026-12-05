@@ -77,7 +77,7 @@ import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
 import { usePageExport } from "./use-page-export";
 import { pageGapPx } from "./ink-bar-more";
-import { reachesPastBottom, seamOverflowInto, seamOwnerAt } from "./ink-seam-overflow";
+import { reachesPastBottom, eraserSheetAt, seamOverflowInto } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
 
@@ -221,6 +221,7 @@ export function InkHost({
     canInk,
     flowingSheets,
     reload,
+    pageSaving,
   } = useInkNoteStore({
       noteId,
       onSave,
@@ -448,14 +449,20 @@ export function InkHost({
     if (seamless && reachesPastBottom(strokesMap?.get(pageCount - 1), pageSize.height)) ensurePageCount(pageCount + 1);
   }, [ensurePageCount, pageCount, pageSize.height, seamless, strokesMap]);
 
-  /** An eraser on a neighbour's stroke over the seam works on that stroke's page (flowing notes). */
+  /**
+   * A flowing note is one surface: an eraser works on the sheet it is over,
+   * or on the sheet that owns the stroke it touches over a seam. It moves only
+   * once the worker holds this sheet and the next sheet's ink is saved, so a
+   * sweep never erases on a stale copy.
+   */
   const eraseOwner = useCallback(
     (at: { x: number; y: number }): boolean => {
-      if (!seamless) return false;
-      const owner = seamOwnerAt(strokesMap, pageIndex, at, eraserRadius(project) ?? 0, pageSize.height);
-      return owner !== null && flipToPage(owner);
+      if (!seamless || sheetInk?.pageIndex !== pageIndex) return false;
+      const radius = eraserRadius(project) ?? 0;
+      const target = eraserSheetAt(strokesMap, pageIndex, at, radius, pageSize.height, pageCount);
+      return target !== null && !pageSaving(target) && flipToPage(target);
     },
-    [flipToPage, pageIndex, pageSize.height, project, seamless, strokesMap],
+    [flipToPage, pageCount, pageIndex, pageSaving, pageSize.height, project, seamless, sheetInk, strokesMap],
   );
 
   /** A figure let go of after a move: kept on its page, or moved to the one it was dropped on. */

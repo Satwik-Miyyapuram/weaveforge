@@ -224,6 +224,10 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     }, INK_SAVE_DELAY_MS);
   }, [runPersist]);
 
+  /** Saves in flight per page: until one lands, the page's chunk in `pagesRef` is older than its ink. */
+  const savingRef = useRef(new Map<number, number>());
+  const pageSaving = useCallback((index: number) => (savingRef.current.get(index) ?? 0) > 0, []);
+
   /** Write the current page's chunk, then the body. */
   const persist = useCallback(async () => {
     const settle = takeSaveTicket();
@@ -233,6 +237,8 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
       settle(false);
       return;
     }
+    const saving = savingRef.current;
+    saving.set(pageIndex, (saving.get(pageIndex) ?? 0) + 1);
     const write = (async () => {
       let ok = false;
       try {
@@ -257,6 +263,10 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
       } catch (err) {
         // A failed chunk write is reported; the status bar stays unsaved.
         reportSaveFailure(err);
+      } finally {
+        const left = (saving.get(pageIndex) ?? 1) - 1;
+        if (left > 0) saving.set(pageIndex, left);
+        else saving.delete(pageIndex);
       }
       settle(ok);
     })();
@@ -462,5 +472,6 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     loadError,
     canInk,
     flowingSheets,
+    pageSaving,
   };
 }

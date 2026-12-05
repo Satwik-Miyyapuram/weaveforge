@@ -8,7 +8,13 @@ import assert from "node:assert/strict";
 
 import type { InkStroke } from "@weaveforge/core";
 
-import { reachesPastBottom, seamOverflowInto, seamOwnerAt, withSeamOverflow } from "../ui/ink-seam-overflow";
+import {
+  eraserSheetAt,
+  reachesPastBottom,
+  seamOverflowInto,
+  seamOwnerAt,
+  withSeamOverflow,
+} from "../ui/ink-seam-overflow";
 
 const H = 2970;
 
@@ -106,4 +112,31 @@ test("a stroke past the last sheet's bottom asks for one more sheet", () => {
   assert.equal(reachesPastBottom([stroke(400, 2900, 400, 3100)], H), true);
   assert.equal(reachesPastBottom([stroke(400, -100, 400, 2970)], H), false, "the top and the edge itself do not");
   assert.equal(reachesPastBottom(undefined, H), false);
+});
+
+test("an eraser swept past a sheet's edge works on the sheet it is now over", () => {
+  const map = new Map([
+    [0, [stroke(400, 2900, 400, 3100)]],
+    [1, [stroke(1000, 100, 1000, 200)]],
+  ]);
+  // Inside the sheet: same answer as seamOwnerAt.
+  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 1500 }, 10, H, 3), null);
+  // Past sheet 0's bottom on empty paper: sheet 1.
+  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 3500 }, 10, H, 3), 1);
+  // Past sheet 0's bottom on sheet 0's own overflow: stays.
+  assert.equal(eraserSheetAt(map, 0, { x: 400, y: 3050 }, 10, H, 3), null);
+  // Past sheet 0's bottom on sheet 1's own stroke: sheet 1.
+  assert.equal(eraserSheetAt(map, 0, { x: 1000, y: H + 150 }, 10, H, 3), 1);
+  // Two sheets down: sheet 2.
+  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: 2 * H + 100 }, 10, H, 3), 2);
+  // Above sheet 1's top: sheet 0, unless on sheet 1's own ink there.
+  assert.equal(eraserSheetAt(map, 1, { x: 1800, y: -500 }, 10, H, 3), 0);
+});
+
+test("an eraser past the first or last sheet stays on the sheet it is on", () => {
+  const map = new Map([[2, [stroke(400, 2900, 400, 3100)]]]);
+  assert.equal(eraserSheetAt(map, 2, { x: 1800, y: 3500 }, 10, H, 3), null);
+  assert.equal(eraserSheetAt(map, 0, { x: 1800, y: -500 }, 10, H, 3), null);
+  // Past the last sheet, on its own overflow: still that sheet.
+  assert.equal(eraserSheetAt(map, 2, { x: 400, y: 3050 }, 10, H, 3), null);
 });

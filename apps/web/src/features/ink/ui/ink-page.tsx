@@ -388,8 +388,17 @@ export function InkPage({
         // One segment per move rather than one point: a 240 Hz pen moves several
         // millimetres between events, and a point query per event would leave
         // un-erased gaps along the sweep.
-        onErase(lastErase.current, at);
+        const prev = lastErase.current;
+        onErase(prev, at);
         lastErase.current = at;
+        // Past a seam the sweep goes on over the next sheet (flowing notes): the
+        // same segment again, in that sheet's space, so nothing at the seam is missed.
+        if (eraseOwner?.(at)) {
+          const there = project(event.clientX, event.clientY);
+          if (!there) return;
+          onErase({ x: prev.x + there.x - at.x, y: prev.y + there.y - at.y }, there);
+          lastErase.current = there;
+        }
         return;
       }
       const held = figureDrag.current;
@@ -496,6 +505,7 @@ export function InkPage({
     },
     [
       ensurePage,
+      eraseOwner,
       penActive,
       seamless,
       sheetRef,

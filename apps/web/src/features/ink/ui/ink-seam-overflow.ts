@@ -104,6 +104,25 @@ export function seamOwnerAt(
   return null;
 }
 
+/**
+ * The sheet an eraser at `at` (sheet `index`'s space, maybe past its edges)
+ * should work on, as on one continuous surface: the sheet it is over, or the
+ * owner of the overflow it touches there. `null` when that is `index` itself.
+ */
+export function eraserSheetAt(
+  strokesMap: ReadonlyMap<number, readonly InkStroke[]> | undefined,
+  index: number,
+  at: { x: number; y: number },
+  radius: number,
+  height: number,
+  pageCount: number,
+): number | null {
+  const over = Math.max(0, Math.min(pageCount - 1, index + Math.floor(at.y / height)));
+  const local = { x: at.x, y: at.y - (over - index) * height };
+  const owner = seamOwnerAt(strokesMap, over, local, radius, height) ?? over;
+  return owner === index ? null : owner;
+}
+
 /** Whether a sheet's strokes run past its bottom: on the last sheet, a sheet must follow. */
 export function reachesPastBottom(strokes: readonly InkStroke[] | undefined, height: number): boolean {
   return part(strokes, height, true).length > 0;

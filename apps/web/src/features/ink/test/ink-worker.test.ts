@@ -323,6 +323,30 @@ test("of several loads that wait, only the latest runs (19-06)", async () => {
   assert.equal(last("page-state").strokes, 3);
 });
 
+test("an erase sent while a page loads works on the loaded page, as on one surface", async () => {
+  const bytes = await packed(2);
+  fresh();
+  send({ type: "load-page", pageIndex: 1, chunk: bytes });
+  send({ type: "erase", from: { x: 70, y: 40 }, to: { x: 70, y: 60 }, radius: 5 });
+  await settleAll();
+  assert.equal(last("page-state").pageIndex, 1);
+  assert.equal(last("page-state").strokes, 1);
+  send({ type: "undo" });
+  assert.equal(last("page-state").strokes, 2, "the held erase is one undoable step on the loaded page");
+});
+
+test("erases held through several queued loads land on the last page", async () => {
+  const b = await packed(1);
+  const c = await packed(2);
+  fresh();
+  send({ type: "load-page", pageIndex: 1, chunk: b });
+  send({ type: "load-page", pageIndex: 2, chunk: c });
+  send({ type: "erase", from: { x: 70, y: 40 }, to: { x: 70, y: 60 }, radius: 5 });
+  await settleAll();
+  assert.equal(last("page-state").pageIndex, 2);
+  assert.equal(last("page-state").strokes, 1);
+});
+
 test("the shape tool snaps a rectangle-ish scribble to a rectangle", () => {
   fresh();
   const corners = [
