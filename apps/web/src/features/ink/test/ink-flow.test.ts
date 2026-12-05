@@ -207,12 +207,12 @@ test("sheets store as version 2 chunks and come back where their blocks are now"
 });
 
 test("a note lays out as sheets whose text breaks where its blocks do", () => {
-  const laid = inkNoteLayout("a\n\nb\n\nc", [19, 1, 19, 1, 20], [], 72, INK_A4_HEIGHT, 120, 150);
+  const laid = inkNoteLayout("a\n\nb\n\nc", [19, 1, 19, 1, 20], 72, INK_A4_HEIGHT, 120, 150);
   assert.deepEqual(
     laid.blocks.map((b) => b.top),
     [120, INK_A4_HEIGHT + 120, 2 * INK_A4_HEIGHT + 120],
   );
   assert.deepEqual(laid.hashes, ["a", "b", "c"].map(inkBlockFingerprint));
   assert.deepEqual(laid.sheets, ["a\n", "b\n", "c"]);
-  assert.deepEqual(inkNoteLayout("", [], [], 72, INK_A4_HEIGHT, 120, 150).sheets, [""]);
+  assert.deepEqual(inkNoteLayout("", [], 72, INK_A4_HEIGHT, 120, 150).sheets, [""]);
 });

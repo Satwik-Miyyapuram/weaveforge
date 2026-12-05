@@ -126,7 +126,7 @@ test("each sheet is a full A4 page, 1:1, with a page break between sheets", () =
 
 test("print equals screen: a flowing note prints one sheet per laid-out sheet, broken where the screen breaks", () => {
   // Three blocks each too tall to share a sheet: the layout puts one per sheet.
-  const layout = inkNoteLayout("alpha\n\nbeta\n\ngamma", [19, 1, 19, 1, 20], [], 72, INK_A4_HEIGHT, 120, 150);
+  const layout = inkNoteLayout("alpha\n\nbeta\n\ngamma", [19, 1, 19, 1, 20], 72, INK_A4_HEIGHT, 120, 150);
   assert.deepEqual(layout.sheets, ["alpha\n", "beta\n", "gamma"]);
   const render = (text: string) => `<p>${text.trim()}</p>`;
   const pages: InkPrintPageLayers[] = layout.sheets.map((text, index) => ({

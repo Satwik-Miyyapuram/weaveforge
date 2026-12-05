@@ -215,18 +215,17 @@ export interface InkNoteLayout {
 /**
  * Lay `text` out as sheets `sheetHeight` tall with `padTop` above and below
  * the text; `lineRows` is the rows each source line wraps to, `rowHeight` tall.
- * Stored `ink` deepens its blocks, which can move them to the next sheet.
+ * Ink never moves text: a stroke past its sheet's bottom crosses the seam.
  */
 export function inkNoteLayout(
   text: string,
   lineRows: readonly number[],
-  ink: readonly InkStoredSheet[],
   rowHeight: number,
   sheetHeight: number,
   padTop: number,
   left: number,
 ): InkNoteLayout {
-  return rust().inkNoteLayout(text, Float64Array.from(lineRows), ink, rowHeight, sheetHeight, padTop, left);
+  return rust().inkNoteLayout(text, Float64Array.from(lineRows), rowHeight, sheetHeight, padTop, left);
 }
 
 /** A whole version 2 chunk file, compressed by the same rule as version 1. */

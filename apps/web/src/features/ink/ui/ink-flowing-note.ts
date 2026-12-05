@@ -70,7 +70,6 @@ export async function loadFlowingNote(
   const layout = inkNoteLayout(
     text,
     text.split("\n").map(rowsOfLine),
-    stored,
     ROW,
     INK_A4_HEIGHT,
     INK_UNDERLAY.padY(1),

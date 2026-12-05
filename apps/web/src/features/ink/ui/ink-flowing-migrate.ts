@@ -34,7 +34,6 @@ function layoutOf(raw: string, rowsOfLine: (line: string) => number): InkNoteLay
   return inkNoteLayout(
     text,
     text.split("\n").map(rowsOfLine),
-    [],
     ROW,
     INK_A4_HEIGHT,
     INK_UNDERLAY.padY(1),

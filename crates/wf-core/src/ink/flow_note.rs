@@ -8,7 +8,7 @@
 use super::chunk_flow::FlowSection;
 use super::flow::{Block, PageBlock, PageBreak, fingerprint, paginate};
 use super::flow_blocks::markdown_block_lines;
-use super::flow_layout::{column_blocks, ink_bottoms, merge_sheets, moved, split_column};
+use super::flow_layout::{column_blocks, merge_sheets, moved, split_column};
 use super::flow_page::{anchor_page, place_page, reanchor_section};
 use super::ink_page::InkPage;
 use serde::{Deserialize, Serialize};
@@ -83,13 +83,12 @@ pub struct NoteLayout {
 /// block's first line, so the blank lines below it are part of it, but they
 /// take no rows: the sheet renders paragraphs without a gap. Blank lines
 /// inside a fence keep theirs; blank lines above the first block are not
-/// shown. Stored `ink` deepens the
-/// blocks it hangs on, which can move them to the next sheet.
+/// shown. Ink never moves text: a stroke past its sheet's bottom crosses
+/// the seam, as it was drawn.
 #[must_use]
 pub fn note_layout(
     text: &str,
     line_rows: &[f64],
-    ink: &[StoredSheet],
     row_height: f64,
     sheet_height: f64,
     pad_top: f64,
@@ -109,19 +108,10 @@ pub fn note_layout(
         .enumerate()
         .map(|(i, &(start, _))| (start, ranges.get(i + 1).map_or(lines.len(), |n| n.0)))
         .collect();
-    let mut deepest = vec![0.0_f64; ranges.len()];
-    for chunk in ink {
-        let section = reanchor_section(&chunk.section, &hashes);
-        let bottoms = ink_bottoms(&chunk.page, &section.stroke_blocks, hashes.len());
-        for (deep, bottom) in deepest.iter_mut().zip(bottoms) {
-            *deep = deep.max(bottom);
-        }
-    }
     let page_blocks: Vec<PageBlock> = spans
         .iter()
         .zip(&ranges)
-        .zip(&deepest)
-        .map(|((&(start, end), &(_, shown_end)), &ink_bottom)| {
+        .map(|(&(start, end), &(_, shown_end))| {
             let mut bottom = 0.0;
             let line_bottoms: Vec<f64> = (start..end)
                 .map(|k| {
@@ -137,7 +127,7 @@ pub fn note_layout(
                 .collect();
             PageBlock {
                 height: bottom,
-                ink_bottom,
+                ink_bottom: 0.0,
                 line_bottoms,
             }
         })
@@ -258,14 +248,14 @@ mod tests {
         assert_eq!(sheets_from_chunks(&stored, &[], &[], H, 2), sheets());
     }
 
-    fn lay(text: &str, rows: &[f64], ink: &[StoredSheet]) -> NoteLayout {
-        note_layout(text, rows, ink, 72.0, H, 120.0, 150.0)
+    fn lay(text: &str, rows: &[f64]) -> NoteLayout {
+        note_layout(text, rows, 72.0, H, 120.0, 150.0)
     }
 
     #[test]
     fn blank_lines_between_blocks_take_no_rows() {
         // The underlay's paragraphs have no margin: a blank line shows nothing.
-        let laid = lay("# T\n\nbody\n", &[1.0; 4], &[]);
+        let laid = lay("# T\n\nbody\n", &[1.0; 4]);
         let tops: Vec<f64> = laid.blocks.iter().map(|b| b.top).collect();
         assert_eq!(tops, vec![120.0, 192.0]);
         assert_eq!(laid.blocks[0].height, 72.0);
@@ -275,15 +265,15 @@ mod tests {
 
     #[test]
     fn paragraphs_typed_above_move_a_block_by_their_shown_rows() {
-        let before = lay("a\n\nb", &[1.0; 3], &[]);
-        let after = lay("x\n\ny\n\na\n\nb", &[1.0; 7], &[]);
+        let before = lay("a\n\nb", &[1.0; 3]);
+        let after = lay("x\n\ny\n\na\n\nb", &[1.0; 7]);
         // Two one-row paragraphs above: two rows, not four source lines.
         assert_eq!(after.blocks[3].top - before.blocks[1].top, 2.0 * 72.0);
     }
 
     #[test]
     fn blank_lines_inside_a_fence_keep_their_rows() {
-        let laid = lay("```\nx\n\ny\n```\n\nz", &[1.0; 7], &[]);
+        let laid = lay("```\nx\n\ny\n```\n\nz", &[1.0; 7]);
         assert_eq!(laid.blocks[0].height, 5.0 * 72.0);
         assert_eq!(laid.blocks[1].top, 120.0 + 5.0 * 72.0);
     }
@@ -291,7 +281,7 @@ mod tests {
     #[test]
     fn a_block_that_does_not_fit_starts_the_next_sheet_with_its_text() {
         // Three blocks 1440 tall on a 2730 column: one per sheet.
-        let laid = lay("a\n\nb\n\nc", &[19.0, 1.0, 19.0, 1.0, 20.0], &[]);
+        let laid = lay("a\n\nb\n\nc", &[19.0, 1.0, 19.0, 1.0, 20.0]);
         let tops: Vec<f64> = laid.blocks.iter().map(|b| b.top).collect();
         assert_eq!(tops, vec![120.0, H + 120.0, 2.0 * H + 120.0]);
         assert_eq!(laid.sheets, vec!["a\n", "b\n", "c"]);
@@ -300,32 +290,18 @@ mod tests {
     #[test]
     fn a_block_taller_than_a_sheet_splits_its_lines() {
         let text = vec!["x"; 50].join("\n");
-        let laid = lay(&text, &[1.0; 50], &[]);
+        let laid = lay(&text, &[1.0; 50]);
         assert_eq!(laid.sheets.len(), 2);
         assert_eq!(laid.sheets[0].lines().count(), 37);
         assert_eq!(laid.sheets[1].lines().count(), 13);
     }
 
     #[test]
-    fn deep_ink_takes_its_block_to_the_next_sheet() {
-        let ink = StoredSheet {
-            page: sheet(vec![stroke(vec![0.0, 2700.0])]),
-            section: FlowSection {
-                stroke_blocks: vec![Some(1)],
-                block_hashes: vec![fingerprint("a"), fingerprint("b")],
-            },
-        };
-        let laid = lay("a\n\nb", &[1.0; 3], &[ink]);
-        assert_eq!(laid.blocks[1].top, H + 120.0);
-        assert_eq!(laid.sheets, vec!["a\n", "b"]);
-    }
-
-    #[test]
     fn an_empty_note_has_one_empty_sheet_and_leading_blanks_drop() {
-        let empty = lay("", &[1.0], &[]);
+        let empty = lay("", &[1.0]);
         assert!(empty.blocks.is_empty());
         assert_eq!(empty.sheets, vec![String::new()]);
-        assert_eq!(lay("\n\na", &[1.0; 3], &[]).sheets, vec!["a"]);
+        assert_eq!(lay("\n\na", &[1.0; 3]).sheets, vec!["a"]);
     }
 
     #[test]

@@ -128,3 +128,24 @@ test("text a sheet added is kept after the note's text, never as a page", () => 
   assert.deepEqual(flowingNoteText(texts), ["# T\n\nrecognised"]);
   assert.deepEqual(flowingNoteText([]), [""]);
 });
+
+test("ink drawn across the seam stays where it was drawn after a reload", async () => {
+  const store = new MemoryInkChunkStore();
+  // 40 one-row paragraphs: sheet 0 ends with "l36", whose top is 120 + 36 * 72 = 2712.
+  const text = Array.from({ length: 40 }, (_, i) => `l${i}`).join("\n\n");
+  const first = await loadFlowingNote(store, NOTE, meta(), [text], oneRow);
+  assert.ok(first);
+  // One stroke cut at the seam: down sheet 0's bottom margin, on into sheet 1's top.
+  const pieces = [sheet([400, 2730, 400, 2970]), sheet([400, 0, 400, 200])];
+  for (const [k, page] of pieces.entries()) {
+    const bytes = await flowingSheetChunk(await encodeInkChunk(page), k, first.layout);
+    assert.ok(bytes);
+    await store.write(NOTE, first.pages[k]!.chunkId, bytes);
+  }
+  const ids = first.pages.map((p) => p.chunkId);
+  const loaded = await loadFlowingNote(store, NOTE, meta(ids), [text], oneRow);
+  assert.ok(loaded);
+  assert.deepEqual(loaded.layout.blocks, first.layout.blocks);
+  assert.deepEqual(await strokesOf(loaded.pages[0]!.chunk), [[400, 2730, 400, 2970]]);
+  assert.deepEqual(await strokesOf(loaded.pages[1]!.chunk), [[400, 0, 400, 200]]);
+});

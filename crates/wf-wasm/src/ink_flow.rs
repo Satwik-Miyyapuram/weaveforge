@@ -367,7 +367,7 @@ pub fn ink_chunks_from_sheets_js(
 ///
 /// # Errors
 ///
-/// Fails when `ink` is not stored sheets.
+/// Fails when the layout cannot be converted to a JS value.
 #[wasm_bindgen(
     js_name = inkNoteLayout,
     unchecked_return_type = "{ blocks: B.Block[]; hashes: number[]; sheets: string[] }"
@@ -375,8 +375,6 @@ pub fn ink_chunks_from_sheets_js(
 pub fn ink_note_layout_js(
     text: &str,
     line_rows: &[f64],
-    #[wasm_bindgen(unchecked_param_type = "readonly { page: object; section: B.FlowSection }[]")]
-    ink: JsValue,
     row_height: f64,
     sheet_height: f64,
     pad_top: f64,
@@ -385,7 +383,6 @@ pub fn ink_note_layout_js(
     js(&flow_note::note_layout(
         text,
         line_rows,
-        &from::<Vec<StoredSheet>>(ink)?,
         row_height,
         sheet_height,
         pad_top,

@@ -102,9 +102,12 @@ test("a note of ink only flows with its strokes in place", async () => {
 });
 
 test("a failed check restores every chunk byte for byte and keeps the note paged", async () => {
-  // Ink in the foot margin under "z" makes z too deep to stay on sheet 0.
-  const { store, meta } = await pagedNote([sheet([400, 2950]), sheet([500, 500])]);
+  const { store, meta } = await pagedNote([sheet([400, 2800]), sheet([500, 500])]);
   const before = await snapshot(store);
+  // A disk that drops the last byte of every new chunk: the read-back fails.
+  const kept = new Set([...before.values()]);
+  const write = store.write.bind(store);
+  store.write = (note, id, bytes) => write(note, id, kept.has(bytes) ? bytes : bytes.slice(0, -1));
   const { saved, backup } = recordingBackup();
   const text = await migrateToFlowingNote(store, NOTE, meta, ["a\n\nz", ""], oneRow, backup, noCommit);
   assert.equal(text, null);
