@@ -33,6 +33,7 @@ import { joinPoint, samplesToEdge } from "./ink-edge-join";
 import type { InkPageProps } from "./ink-page-props";
 import { inkSheetRuleStyle } from "./ink-sheet-underlay";
 import { cachedRect } from "./rect-cache";
+import { InkPageBreak } from "./ink-page-static";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { FingerPan } from "@/lib/finger-pan";
 import { CrtGlassAround } from "@/lib/theme/crt-glass";
@@ -651,6 +652,7 @@ export function InkPage({
         className={`ink-sheet paper-${paper}${isDragOver ? " is-drag-over" : ""}`}
         style={{ width: `${width}px`, height: `${height}px`, ...inkSheetRuleStyle(scale) }}
       >
+      <InkPageBreak index={pageIndex} width={width} />
       {below}
       {above}
       {(lassoPath || box) && (
