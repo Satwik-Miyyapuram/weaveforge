@@ -255,6 +255,7 @@ const state = {
   background: null as ImageBitmap | null,
   /** The theme's ink colours, kept so a renderer that comes up later draws in them. */
   palette: null as InkPalette | null,
+  seamless: false,
 };
 
 /** The worker's own scope, typed: `self` in a module worker is not the window. */
@@ -400,6 +401,7 @@ function startRenderer(): void {
   );
   renderer.setBackground(state.background);
   if (state.palette) renderer.setPalette(state.palette);
+  renderer.setSeamless(state.seamless);
   renderer.resize(state.width, state.height, state.dpr);
   renderer.setStrokes(state.buffer.allStrokes());
   renderer.setSelection(state.selection, { x: 0, y: 0 });
@@ -595,6 +597,11 @@ function handleMessage(message: InkWorkerMessage): void {
         break;
       case "move-selection":
         moveSelection(state, message.dx, message.dy, post, ensureLoop);
+        break;
+      case "seamless":
+        state.seamless = message.on;
+        state.renderer?.setSeamless(message.on);
+        state.renderer?.draw();
         break;
       case "palette": {
         state.palette = message.colours;

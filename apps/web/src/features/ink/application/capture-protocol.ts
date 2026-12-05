@@ -161,6 +161,8 @@ export type InkWorkerMessage =
   | { type: "ink-shown"; pageIndex: number; count: number }
   /** The theme's ink colours, read off the document by the host (§6.1). */
   | { type: "palette"; colours: InkPalette }
+  /** A flowing note: its sheets abut and wet ink runs on over the seams. */
+  | { type: "seamless"; on: boolean }
   /**
    * Pack the page into a chunk, exactly as the sidecar stores it.
    *

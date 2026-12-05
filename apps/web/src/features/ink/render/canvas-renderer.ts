@@ -89,6 +89,7 @@ export class CanvasInkRenderer implements InkRenderer {
   private pageHeight = 0;
   private paper = "blank";
   private palette: InkPalette = INK_RENDER_COLOURS;
+  private seamless = false;
   private background: InkBackgroundImage | null = null;
   private width = 0;
   private height = 0;
@@ -129,6 +130,10 @@ export class CanvasInkRenderer implements InkRenderer {
     this.pageWidth = size.width;
     this.pageHeight = size.height;
     this.paper = paper;
+  }
+
+  setSeamless(on: boolean): void {
+    this.seamless = on;
   }
 
   setPalette(palette: InkPalette): void {
@@ -268,10 +273,13 @@ export class CanvasInkRenderer implements InkRenderer {
     // pane, over the neighbouring pages, but a page's ink is its own: the
     // static rendering of the same page (an SVG) stops at the sheet, and ink
     // that showed past it only while the page was live seemed to jump as the
-    // scroll made another page the live one.
+    // scroll made another page the live one. A flowing note is the exception
+    // on screen: its seams are guides, so wet ink runs on over them into the
+    // sheets above and below. An export is always the sheet itself.
     context.save();
     context.beginPath();
-    context.rect(0, 0, this.pageWidth, this.pageHeight);
+    if (this.seamless && wetOnly) context.rect(0, -this.pageHeight, this.pageWidth, 3 * this.pageHeight);
+    else context.rect(0, 0, this.pageWidth, this.pageHeight);
     context.clip();
     if (opaque)
       paintPaper(context, this.paper, this.pageWidth, this.pageHeight);

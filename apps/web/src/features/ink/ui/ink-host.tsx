@@ -440,6 +440,9 @@ export function InkHost({
     sessionActive: penSessionActive,
   });
 
+  // `backend` so a renderer that came up later is told too.
+  useEffect(() => send({ type: "seamless", on: seamless }), [pen.backend, send, seamless]);
+
   // A flowing note's last sheet always has room below: ink past its bottom gets a sheet to land on.
   useEffect(() => {
     if (seamless && reachesPastBottom(strokesMap?.get(pageCount - 1), pageSize.height)) ensurePageCount(pageCount + 1);
