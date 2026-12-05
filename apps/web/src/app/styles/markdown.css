@@ -114,6 +114,7 @@
    height and min-height 100%; three classes outrank its two, or the bar fills the
    column, the IDE is pushed down and the page scrolls (CodeMirror then skips lines). */
 .overleaf-detail--ide .overleaf-detail__body > .workshop-ide__bar { flex: none; height: auto; min-height: 0; }
+.overleaf-detail--ide .workshop-ide > .global-alerts { margin-top: 0; }
 /* Open in Overleaf and the link controls, first in Overleaf's toolbar actions. */
 .workshop-ide__host { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .overleaf-detail__blocked { display: grid; gap: 8px; justify-items: start; padding: 24px; border: 1px dashed var(--line); border-radius: var(--r-control); }

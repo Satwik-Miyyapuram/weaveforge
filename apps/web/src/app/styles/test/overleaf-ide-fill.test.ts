@@ -49,3 +49,10 @@ test("the IDE can shrink below Overleaf's min-height: 100%", () => {
   assert.match(ide, /flex: 1;/);
   assert.match(ide, /min-height: 0;/);
 });
+
+// Overleaf gives its (usually empty) alert strip a 2px top margin; above an
+// IDE of the full height that pushed the IDE 2px past the window and scrolled the page.
+test("the alert strip above the IDE adds no margin", () => {
+  const alerts = rule(".overleaf-detail--ide .workshop-ide > .global-alerts");
+  assert.match(alerts, /margin-top: 0;/);
+});
