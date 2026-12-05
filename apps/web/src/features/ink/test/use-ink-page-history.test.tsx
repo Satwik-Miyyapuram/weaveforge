@@ -193,16 +193,17 @@ function shortcutDeps(calls: string[]): InkShortcutsDeps {
   };
 }
 
-test("Ctrl+Z and Ctrl+Shift+Z use the same undo as the bar", async () => {
+test("Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y use the same undo as the bar", async () => {
   const calls: string[] = [];
   const h = await renderHook(() => useInkShortcuts(shortcutDeps(calls)), undefined);
-  const key = (shiftKey: boolean) => ({
-    key: "z", code: "KeyZ", target: { tagName: "DIV" }, metaKey: false, ctrlKey: true, shiftKey, altKey: false,
+  const key = (shiftKey: boolean, k = "z") => ({
+    key: k, code: `Key${k.toUpperCase()}`, target: { tagName: "DIV" }, metaKey: false, ctrlKey: true, shiftKey, altKey: false,
     preventDefault() {},
   });
   fire("keydown", key(false));
   fire("keydown", key(true));
-  assert.deepEqual(calls, ["undo", "redo"]);
+  fire("keydown", key(false, "y"));
+  assert.deepEqual(calls, ["undo", "redo", "redo"]);
   await h.unmount();
 });
 

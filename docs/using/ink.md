@@ -62,7 +62,7 @@ selection without deleting anything.
 ## Undo and redo
 
 **Undo** and **Redo** sit on the bar. Ctrl+Z steps back one change; add Shift
-(Ctrl+Shift+Z) to step forward again. When the bar is too narrow, both move into
+(Ctrl+Shift+Z), or press Ctrl+Y, to step forward again. When the bar is too narrow, both move into
 **More ink options** as a row called **Undo · Redo**, and the shortcuts still
 work.
 
@@ -124,7 +124,7 @@ On a Mac, Ctrl means ⌘.
 | Keys | What it does |
 | --- | --- |
 | Ctrl+Z | Undo |
-| Ctrl+Shift+Z | Redo |
+| Ctrl+Shift+Z or Ctrl+Y | Redo |
 | Ctrl+Shift+R | Recognise this page |
 | Ctrl+Shift+P | Print or save as PDF |
 | Ctrl+Shift+E | Full-page PNG |
