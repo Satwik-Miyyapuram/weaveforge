@@ -82,7 +82,10 @@ pub fn triage_reported_paths(input: &TriageInput) -> TriageVerdict {
             drafts = true;
             continue;
         }
-        if is_app_owned_path(path) || is_in_ink_strokes_folder(path) {
+        // The watcher also reports the `.weaveforge` folder itself when the app writes in it;
+        // it is a folder, never an edit.
+        let is_settings_folder = path.rsplit('/').next() == Some(".weaveforge");
+        if is_settings_folder || is_app_owned_path(path) || is_in_ink_strokes_folder(path) {
             continue;
         }
         if let (Some(suffix), Some(found)) = (&suffix, subfolder_suffix(path))
@@ -117,6 +120,20 @@ mod tests {
     fn the_apps_own_machinery_is_never_reported() {
         let verdict = triage(&["README.md", ".git/config", "notes/a.note.md"], None);
         assert!(!verdict.drafts);
+        assert_eq!(verdict.candidates, vec!["notes/a.note.md"]);
+    }
+
+    #[test]
+    fn the_apps_settings_folder_itself_is_not_reported() {
+        let verdict = triage(
+            &[
+                ".weaveforge",
+                "Proj/.weaveforge",
+                "Proj/.weaveforge/project.json",
+                "notes/a.note.md",
+            ],
+            None,
+        );
         assert_eq!(verdict.candidates, vec!["notes/a.note.md"]);
     }
 
