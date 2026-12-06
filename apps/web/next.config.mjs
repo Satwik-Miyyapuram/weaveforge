@@ -337,7 +337,7 @@ const nextConfig = {
     // The few files the app changes are copies under `ol-host/overrides/`, at
     // the same path as in the submodule, swapped in once resolved.
     const overridden =
-      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/](features[\\/](ide-react[\\/](components[\\/]toolbar[\\/]toolbar\.tsx|hooks[\\/]use-status-favicon\.ts|context[\\/]ide-react-context\.tsx)|file-tree[\\/]contexts[\\/]file-tree-path\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)|shared[\\/]utils[\\/]url-helper\.ts)$/;
+      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/](features[\\/](ide-react[\\/](components[\\/]toolbar[\\/]toolbar\.tsx|hooks[\\/]use-status-favicon\.ts|context[\\/]ide-react-context\.tsx)|file-tree[\\/]contexts[\\/]file-tree-path\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|pdf-preview[\\/]components[\\/]pdf-viewer-controls-toolbar\.tsx|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)|shared[\\/]utils[\\/]url-helper\.ts)$/;
     config.plugins.push(
       new webpack.NormalModuleReplacementPlugin(overridden, (resource) => {
         const file = resource.createData?.resource;
