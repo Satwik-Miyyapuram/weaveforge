@@ -284,12 +284,18 @@ test.describe("sweep", () => {
           .or(app.getByRole("tab", { name: n, exact: true }))
           .first();
         if (!(await el.isVisible().catch(() => false))) continue;
+        const pressed = await el.getAttribute("aria-pressed", { timeout: 1_000 }).catch(() => null);
         // Covered or detached controls are skipped silently.
         await el.click({ timeout: 3_000 }).catch(() => {});
         await app.waitForTimeout(600);
         found.push(...(await check(app, errors, `click "${n}" on ${route}`)));
         await app.keyboard.press("Escape");
         await app.keyboard.press("Escape");
+        // Toggle back a layout toggle such as Preview, or every run opens one more pane.
+        if (pressed !== null && (await el.getAttribute("aria-pressed", { timeout: 1_000 }).catch(() => pressed)) !== pressed) {
+          await el.click({ timeout: 3_000 }).catch(() => {});
+          await app.waitForTimeout(300);
+        }
         if (!app.url().startsWith(ORIGIN + route)) await goto(app, route);
       }
     }
