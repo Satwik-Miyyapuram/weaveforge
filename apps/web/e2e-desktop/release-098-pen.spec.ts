@@ -342,6 +342,9 @@ test.describe.serial("0.9.8 simulated pen", () => {
       await openProject(app, PAPER.slice(0, PAPER.indexOf("/")));
       await openRoute(app, "/papers");
       const files = await list();
+      // A failed run leaves its stroke in the paper's annotations; restore them so it can't hide the next run's ink.
+      const annotations = PAPER.replace(/\.paper\.md$/, ".annotations.json");
+      const saved = await app.evaluate((p) => (window as any).weaveforge.readVaultFile(p) as Promise<string | null>, annotations);
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
       const fetched = await recordFetches(app);
       try {
@@ -362,6 +365,7 @@ test.describe.serial("0.9.8 simulated pen", () => {
         await page.locator(".pdf-reader-ink-pen canvas").waitFor({ timeout: 10_000 });
         await app.waitForTimeout(1_000);
         await recordPointers(app);
+        scale = await dpr(app);
         // The row also holds the ruled margin beside the page; draw on the page's own canvas.
         const pb = (await page.locator("canvas").first().boundingBox())!;
         const b: Box = { x: Math.round(pb.x + pb.width / 2 - 150), y: Math.round(pb.y + 40), width: 300, height: 60 };
@@ -381,6 +385,7 @@ test.describe.serial("0.9.8 simulated pen", () => {
       } finally {
         await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
         await app.waitForTimeout(1_500);
+        if (saved !== null) await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [annotations, saved] as const);
         for (const added of (await list()).filter((p) => !files.includes(p)))
           await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), added);
       }
