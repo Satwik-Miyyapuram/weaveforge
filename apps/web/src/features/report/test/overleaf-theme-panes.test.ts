@@ -69,3 +69,10 @@ for (const theme of ["light", "default"]) {
     }
   });
 }
+
+// At phone width the outline pane is a few dozen pixels wide; its rows already
+// end in an ellipsis, so the pane must not scroll sideways as well.
+test("the narrow outline pane never scrolls sideways", () => {
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s!.split(",").includes(".ol-ide .outline-body"));
+  assert.ok(rules.some(([, , body]) => /(?:^|;)overflow-x:hidden/.test(body!)));
+});

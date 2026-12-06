@@ -216,3 +216,9 @@
   --navbar-subdued-hover-bg: color-mix(in srgb, var(--text) 8%, var(--surface));
   --redesign-toolbar-home-button-hover-background: color-mix(in srgb, var(--text) 8%, var(--surface));
 }
+
+// At phone width the outline pane is a few dozen pixels wide; its rows end in
+// an ellipsis, so it scrolls only down, never sideways.
+.outline-body {
+  overflow-x: hidden;
+}
