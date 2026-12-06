@@ -1,6 +1,6 @@
 // WeaveForge override (next.config.mjs swaps it in): the project id is read once, on first render. With two editors open, 'ol-project_id' belongs to the one mounted last, so a re-render here took the other editor's project.
 import { createContext, FC, useCallback, useContext, useMemo, useState } from 'react'
-import { Folder } from '../../../../../types/folder'
+import { Folder } from '@ol-types/folder'
 import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import getMeta from '@/utils/meta'
 import {
@@ -10,7 +10,7 @@ import {
   FindResult,
   pathInFolder,
 } from '@/features/file-tree/util/path'
-import { PreviewPath } from '../../../../../types/preview-path'
+import { PreviewPath } from '@ol-types/preview-path'
 
 type FileTreePathContextValue = {
   pathInFolder: (id: string) => string | null

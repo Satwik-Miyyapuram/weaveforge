@@ -11,7 +11,12 @@ const FILES: [string, [string, string][]][] = [
   ["features/ide-react/context/ide-react-context.tsx", []],
   [
     "features/file-tree/contexts/file-tree-path.tsx",
-    [["useContext, useMemo } from 'react'", "useContext, useMemo, useState } from 'react'"]],
+    [
+      ["useContext, useMemo } from 'react'", "useContext, useMemo, useState } from 'react'"],
+      // Relative paths resolve from the override's own folder, so upstream types go by alias.
+      ["'../../../../../types/folder'", "'@ol-types/folder'"],
+      ["'../../../../../types/preview-path'", "'@ol-types/preview-path'"],
+    ],
   ],
 ];
 const READ = "  const projectId = getMeta('ol-project_id')\n";
