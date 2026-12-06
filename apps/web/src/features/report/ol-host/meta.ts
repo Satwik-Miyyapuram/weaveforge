@@ -32,6 +32,7 @@ export type HostMeta = Pick<
   | 'ol-maxDocLength'
   | 'ol-useShareJsHash'
   | 'ol-detachRole'
+  | 'ol-isRestrictedTokenMember'
 >
 
 // Files the editor opens as text; anything else is shown as a binary file.
@@ -116,7 +117,24 @@ export function buildMeta({ projectId, dark = false, settings }: BuildOptions): 
     'ol-maxDocLength': 2 * 1024 * 1024,
     'ol-useShareJsHash': true,
     'ol-detachRole': '',
+    // Set from the join; see isRestrictedMember.
+    'ol-isRestrictedTokenMember': false,
   }
+}
+
+/**
+ * Whether the join is a read-only link member's. Overleaf's page says so in a meta tag; the join
+ * shows it too, since Overleaf then sends only the owner's id. Such members may not read the
+ * project's history, comments or collaborators, so the IDE hides them.
+ */
+export function isRestrictedMember(join: unknown[]): boolean {
+  const first = join[0] as { project?: { owner?: object }; permissionsLevel?: unknown } | null
+  const owner = first?.project?.owner
+  return (
+    first?.permissionsLevel === 'readOnly' &&
+    owner !== undefined &&
+    Object.keys(owner).every((key) => key === '_id')
+  )
 }
 
 /** Puts the values where getMeta() looks first, before any <meta> tag. */

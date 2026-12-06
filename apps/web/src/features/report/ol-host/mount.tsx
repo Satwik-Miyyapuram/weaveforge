@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { installFetchBridge, type Forward } from './fetch-bridge'
 import { createIoBridge, type LiveTransport } from './io-bridge'
-import { buildMeta, installMeta } from './meta'
+import { buildMeta, installMeta, isRestrictedMember } from './meta'
 import { oneAtATime } from './one-at-a-time'
 
 import { createToolbarTarget, ToolbarTargetContext } from './toolbar-target'
@@ -29,7 +29,18 @@ export function mountOverleafIde(container: HTMLElement, options: MountOptions) 
 }
 
 async function mount(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
-  const io = createIoBridge(() => transport)
+  // Set before the IDE hears of the join, so it reads the right value when the project arrives.
+  const joined: LiveTransport = {
+    ...transport,
+    open: async () => {
+      const result = await transport.open()
+      if (result.ok) {
+        window.metaAttributesCache?.set('ol-isRestrictedTokenMember', isRestrictedMember(result.join))
+      }
+      return result
+    },
+  }
+  const io = createIoBridge(() => joined)
   window.io = io
   const uninstallFetch = installFetchBridge(window, projectId, forward)
   // Overleaf's stylesheet, built by `scripts/build-overleaf-assets.mjs`; linked
