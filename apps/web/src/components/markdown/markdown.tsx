@@ -401,10 +401,12 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
       listTag = null;
     }
   };
-  const openList = (tag: "ul" | "ol") => {
+  // `start` keeps a numbered list that a blank or plain line split up counting from its
+  // own numbers: without it every piece restarted at 1.
+  const openList = (tag: "ul" | "ol", start = 1) => {
     if (listTag !== tag) {
       closeList();
-      out.push(`<${tag}>`);
+      out.push(start === 1 ? `<${tag}>` : `<${tag} start="${start}">`);
       listTag = tag;
     }
   };
@@ -486,7 +488,7 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
 
     const h = /^(#{1,6})\s+(\S.*)$/.exec(line);
     const li = /^\s*[-*]\s+(.*)$/.exec(line);
-    const oli = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const oli = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
     if (h) {
       closeList();
       // Each level is its own element: `#` is h1 … `######` is h6. markdown.css sizes them.
@@ -496,8 +498,8 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
       openList("ul");
       out.push(`<li>${inline(li[1]!, options)}</li>`);
     } else if (oli) {
-      openList("ol");
-      out.push(`<li>${inline(oli[1]!, options)}</li>`);
+      openList("ol", Number(oli[1]));
+      out.push(`<li>${inline(oli[2]!, options)}</li>`);
     } else if (line.trim() === "") {
       closeList();
     } else {

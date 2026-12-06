@@ -89,6 +89,16 @@ test("renders numbered lists as an ordered list", () => {
   assert.match(html, /<ul><li>bullet<\/li><\/ul>/);
 });
 
+test("a numbered list split by blank lines or other lines keeps counting from its own numbers", () => {
+  const html = renderProseMarkdown(["1. first", "", "2. second", "note", "3. third"].join("\n"));
+
+  assert.equal(html, '<ol><li>first</li></ol><ol start="2"><li>second</li></ol><p>note</p><ol start="3"><li>third</li></ol>');
+});
+
+test("a numbered list starting at 1 has no start attribute", () => {
+  assert.equal(renderProseMarkdown("1) only"), "<ol><li>only</li></ol>");
+});
+
 test("links a root-relative target in the same tab, and leaves a bare file name as text", () => {
   const html = renderProseMarkdown("See [paste](/docs/paste) and [other](other.md).");
 
