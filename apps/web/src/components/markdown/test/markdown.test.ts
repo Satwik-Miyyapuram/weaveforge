@@ -95,6 +95,38 @@ test("a numbered list split by blank lines or other lines keeps counting from it
   assert.equal(html, '<ol><li>first</li></ol><ol start="2"><li>second</li></ol><p>note</p><ol start="3"><li>third</li></ol>');
 });
 
+test("an indented list item nests inside the item above it", () => {
+  const html = renderProseMarkdown(["1. a", "   - sub", "   - sub2", "2. b"].join("\n"));
+
+  assert.equal(html, "<ol><li>a<ul><li>sub</li><li>sub2</li></ul></li><li>b</li></ol>");
+});
+
+test("a nested list closes back to the outer level and deeper levels nest again", () => {
+  const html = renderProseMarkdown(["- a", "  - b", "    - c", "- d"].join("\n"));
+
+  assert.equal(html, "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>");
+});
+
+test("a tab-indented item nests like four spaces", () => {
+  assert.equal(renderProseMarkdown("- a\n\t- b"), "<ul><li>a<ul><li>b</li></ul></li></ul>");
+});
+
+test("an indented plain line continues the list item above it", () => {
+  const html = renderProseMarkdown(["- first line", "  still first", "- second"].join("\n"));
+
+  assert.equal(html, "<ul><li>first line still first</li><li>second</li></ul>");
+});
+
+test("an unindented plain line still ends the list", () => {
+  assert.equal(renderProseMarkdown(["- a", "after"].join("\n")), "<ul><li>a</li></ul><p>after</p>");
+});
+
+test("the plain render keeps one block per line so text stays under its ink", () => {
+  const html = renderMarkdownPlain(["1. a", "   - sub", "   more"].join("\n"));
+
+  assert.equal(html, "<ol><li>a</li></ol><ul><li>sub</li></ul><p>   more</p>");
+});
+
 test("a numbered list starting at 1 has no start attribute", () => {
   assert.equal(renderProseMarkdown("1) only"), "<ol><li>only</li></ol>");
 });

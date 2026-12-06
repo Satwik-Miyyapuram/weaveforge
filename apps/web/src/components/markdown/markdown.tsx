@@ -41,6 +41,11 @@ export interface MarkdownRenderOptions {
    * renders *as* can be asserted without loading KaTeX or standing up a DOM.
    */
   mathRenderer?: MathRenderer | null;
+  /**
+   * One block per source line: no nested lists, no continuation lines. The ink
+   * page view and print need it, so each line's text stays under its strokes.
+   */
+  lineBlocks?: boolean;
 }
 
 /** Render one `[[inner]]` (inner already stripped of the brackets) to an anchor. */
@@ -391,6 +396,64 @@ function commentEnd(lines: readonly string[], from: number, column: number): { l
   return null;
 }
 
+const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
+
+/** Indent width of a list marker, a tab counting as four spaces. */
+function indentWidth(lead: string): number {
+  return lead.replace(/\t/g, "    ").length;
+}
+
+/**
+ * A list from `lines[from]` on, with deeper-indented items nested in the item
+ * above and indented plain lines joined into it. Ends at a blank line or an
+ * unindented line that is not an item; `end` is the last line it used.
+ */
+function renderList(lines: string[], from: number, options?: MarkdownRenderOptions): { html: string; end: number } {
+  const out: string[] = [];
+  const stack: { tag: "ul" | "ol"; indent: number }[] = [];
+  let text: string | null = null;
+  const flush = () => {
+    if (text !== null) out.push(inline(text, options));
+    text = null;
+  };
+  const open = (tag: "ul" | "ol", indent: number, start: number) => {
+    out.push(tag === "ol" && start !== 1 ? `<ol start="${start}">` : `<${tag}>`);
+    stack.push({ tag, indent });
+  };
+  let index = from;
+  for (; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const item = LIST_ITEM.exec(line);
+    if (!item) {
+      if (line.trim() === "" || !/^\s/.test(line)) break;
+      text = `${text ?? ""} ${line.trim()}`;
+      continue;
+    }
+    const indent = indentWidth(item[1]!);
+    const tag = item[2] === "-" || item[2] === "*" ? "ul" : "ol";
+    const start = tag === "ol" ? Number.parseInt(item[2]!, 10) : 1;
+    flush();
+    while (stack.length > 1 && indent < stack[stack.length - 1]!.indent) {
+      out.push(`</li></${stack.pop()!.tag}>`);
+    }
+    const top = stack[stack.length - 1];
+    if (!top || indent > top.indent) {
+      open(tag, indent, start);
+    } else {
+      out.push("</li>");
+      if (top.tag !== tag) {
+        out.push(`</${stack.pop()!.tag}>`);
+        open(tag, indent, start);
+      }
+    }
+    out.push("<li>");
+    text = item[3]!;
+  }
+  flush();
+  while (stack.length) out.push(`</li></${stack.pop()!.tag}>`);
+  return { html: out.join(""), end: index - 1 };
+}
+
 export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions): string {
   const lines = md.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
@@ -489,7 +552,12 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
     const h = /^(#{1,6})\s+(\S.*)$/.exec(line);
     const li = /^\s*[-*]\s+(.*)$/.exec(line);
     const oli = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
-    if (h) {
+    if (!h && (li || oli) && !options?.lineBlocks) {
+      closeList();
+      const list = renderList(lines, index, options);
+      out.push(list.html);
+      index = list.end;
+    } else if (h) {
       closeList();
       // Each level is its own element: `#` is h1 … `######` is h6. markdown.css sizes them.
       const tag = `h${h[1]!.length}`;
@@ -610,7 +678,7 @@ function fenceMatcher(): RegExp {
 export function renderMarkdownPlain(md: string, options?: MarkdownRenderOptions): string {
   return splitFences(md)
     .map((segment) => {
-      if (segment.kind === "prose") return renderProseMarkdown(segment.text, options);
+      if (segment.kind === "prose") return renderProseMarkdown(segment.text, { ...options, lineBlocks: true });
       const lang = segment.info.trim().split(/\s+/)[0] ?? "";
       const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
       return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;
