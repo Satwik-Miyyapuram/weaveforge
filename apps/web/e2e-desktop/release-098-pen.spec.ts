@@ -348,6 +348,11 @@ test.describe.serial("0.9.8 simulated pen", () => {
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
       const fetched = await recordFetches(app);
       try {
+        // Ink already on the page (from a killed run) hides new black ink in the pixel diff; draw on a clean page.
+        if (saved !== null) {
+          const clean = JSON.stringify((JSON.parse(saved) as { type: string }[]).filter((a) => a.type !== "ink"));
+          await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [annotations, clean] as const);
+        }
         await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
         const page = app.locator(".pdf-reader-page-row").first();
         await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000 });
