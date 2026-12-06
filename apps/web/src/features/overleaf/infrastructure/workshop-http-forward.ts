@@ -17,7 +17,13 @@ const NO_METADATA: [RegExp, string][] = [
   [/^\/project\/[^/?]+\/doc\/[^/?]+\/metadata$/, "{}"],
 ];
 
-const CHANGES_USERS = /^\/project\/[^/?]+\/changes\/users$/;
+/** Without review rights overleaf.com forbids these review lists; the IDE would log that as an error. */
+const NO_REVIEW: [RegExp, string][] = [
+  [/^\/project\/[^/?]+\/changes\/users$/, "[]"],
+  [/^\/project\/[^/?]+\/threads$/, "{}"],
+];
+
+const EDITING_SESSION = /^\/editingSession\/[^/?]+$/;
 
 export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string, projectId: string): Forward {
   return async ({ method, url, headers, body }) => {
@@ -34,8 +40,11 @@ export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string,
     if (!res.ok) return failed(res.status === 401 && res.expired ? 401 : 502, res.message);
     const answer = res.body as { status?: unknown; headers?: unknown; body?: unknown };
     if (typeof answer.status !== "number") return failed(502, "Overleaf sent no answer.");
-    // Without review rights overleaf.com forbids the reviewers list; the IDE would log that as an error.
-    if (answer.status === 403 && CHANGES_USERS.test(url)) return json("[]");
+    const none = answer.status === 403 ? NO_REVIEW.find(([path]) => path.test(url))?.[1] : undefined;
+    if (none) return json(none);
+    // The editing-session heartbeat only feeds Overleaf's analytics, and overleaf.com refuses some
+    // sessions' ("Failed to get User ID."); the IDE would log every refusal as an error.
+    if (answer.status >= 400 && EDITING_SESSION.test(url)) return { status: 204, headers: {}, body: new Uint8Array() };
     return {
       status: answer.status,
       headers: isStringRecord(answer.headers) ? answer.headers : {},

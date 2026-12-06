@@ -97,6 +97,19 @@ test("a 403 on the changes/users list (no review rights) reads as no users, so t
   assert.deepEqual(JSON.parse(text(res.body)), []);
 });
 
+test("a 403 on the comment threads (no review rights) reads as no threads, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: { "content-type": "text/plain" }, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/threads", headers: {}, body: null });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(text(res.body)), {});
+});
+
+test("a refused editing-session heartbeat (analytics only) reads as accepted, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 502, headers: {}, body: btoa('{"message":"Failed to get User ID."}') });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "PUT", url: "/editingSession/P", headers: {}, body: null });
+  assert.equal(res.status, 204);
+});
+
 test("other 403s still reach the IDE as 403", async () => {
   const { deps } = makeDeps(200, { status: 403, headers: {}, body: btoa("Forbidden") });
   const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/changes/users/extra", headers: {}, body: null });
