@@ -612,6 +612,8 @@ pub async fn serve(
             };
             match room.join_doc(doc).await {
                 Ok((lines, version)) => answer(200, &json!({ "lines": lines, "version": version })),
+                // The room closed while this waited: same answer as a closed room.
+                Err(_) if room.is_closed() => gone(),
                 Err(message) => fail(502, &message),
             }
         }
@@ -637,6 +639,7 @@ pub async fn serve(
             };
             match room.emit(name, args).await {
                 Ok(reply) => answer(200, &json!({ "reply": reply })),
+                Err(_) if room.is_closed() => gone(),
                 Err(message) => fail(502, &message),
             }
         }
@@ -1094,6 +1097,49 @@ mod tests {
         )
         .await;
         assert_eq!(doc.status, 410);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_emit_whose_room_closes_while_waiting_answers_gone() {
+        // Overleaf accepts the send, then drops the room before the ack: 410, not 502.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let _ = read_request(&mut sock).await;
+                let _ = sock
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 1\r\nconnection: close\r\n\r\n1",
+                    )
+                    .await;
+            }
+        }));
+        let client = reqwest::Client::new();
+        let rooms = Rooms::default();
+        let mut room = test_room();
+        room.url = format!("http://{addr}/socket.io/1/xhr-polling/s");
+        let room = Arc::new(room);
+        rooms.insert("live".into(), Arc::clone(&room));
+        let opener = Opener {
+            client: &client,
+            base: "http://127.0.0.1:9/",
+            rooms: &rooms,
+        };
+        let closer = Arc::clone(&room);
+        drop(tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            closer.lost();
+        }));
+        let emit = serve(
+            &opener,
+            "emit",
+            &json!({ "liveId": "live", "name": "joinDoc", "args": [DOC] }),
+            None,
+        )
+        .await;
+        assert_eq!(emit.status, 410);
+        assert_eq!(body_of(&emit)["closed"], true);
     }
 
     #[tokio::test]

@@ -6,8 +6,9 @@ import { maxLayers } from "../../../scripts/lib/ui-budget.mjs";
 
 export type Issue = { where: string; kind: string; detail: string };
 
-// Browser noise, not an app bug.
-export const IGNORE = [/ResizeObserver loop/];
+// Browser noise, not an app bug. A 410 from a live Overleaf call means Overleaf
+// closed the room; the IDE reconnects on it (apps/shell/src/overleaf_live.rs serve).
+export const IGNORE = [/ResizeObserver loop/, /status of 410 .*\/api\/overleaf\/workshop\/live\//];
 
 /** Collects console errors and uncaught page errors until `take` drains them. */
 export function watchErrors(page: Page): { take(where: string): Issue[] } {
