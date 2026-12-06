@@ -42,7 +42,7 @@ test("the proposal store's own files in the same folder are not drafts", async (
   // Re-importing them brought rejected or approved suggestions back as pending.
   const fs = new MemoryWorkspaceFs();
   const store = new FileAiProposalStore(fs);
-  for (const status of ["pending", "rejected", "applied"] as const) {
+  for (const status of ["pending", "rejected", "accepted"] as const) {
     await store.save({ id: `p-${status}`, kind: "edit_vault_note", resourceId: "note-1", content: "Tighter", createdAt: "2026-12-06T00:00:00.000Z", status, sourceLinks: [] });
   }
   const before = await remaining(fs);
