@@ -3,7 +3,7 @@ import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { authHeaders } from "@/lib/auth-headers";
 import { formatError } from "@/lib/format-error";
 import {
-  listWorkshopProjects,
+  sharedProjectLister,
   signInToWorkshop,
   signOutOfWorkshop,
   type WorkshopClientDeps,
@@ -17,6 +17,9 @@ export interface WorkshopSessionStore {
 }
 
 const STORAGE_KEY = "weaveforge.overleaf.workshopSession";
+
+/** One projects list per session for the editor sidebar and every open Overleaf tab. */
+export const listProjects = sharedProjectLister();
 
 /** Per-browser convenience: storage can be missing or throw (private window), and then the user signs in again. */
 export const browserStore: WorkshopSessionStore = {
@@ -104,7 +107,7 @@ export function useWorkshopSession({
     let cancelled = false;
     setProjects(null);
     setLoadFailed(false);
-    void listWorkshopProjects(client, sessionId).then((result) => {
+    void listProjects(client, sessionId, attempt > 0).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         setError("");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   listWorkshopProjects,
   post,
+  sharedProjectLister,
   signInToWorkshop,
   signOutOfWorkshop,
   type WorkshopClientDeps,
@@ -199,4 +200,38 @@ test("while the page stays, failures are still messages and successes still arri
   assert.equal(res.ok, false);
   const ok: WorkshopClientDeps = { ...staying, fetch: async () => json({ a: 1 })(), leaving: () => true };
   assert.deepEqual(await post(ok, "/x", {}), { ok: true, body: { a: 1 } });
+});
+
+// --- shared projects list --------------------------------------------------
+
+test("shared lister: the sidebar and an Overleaf tab asking at once make one request", async () => {
+  const { deps, calls } = makeDeps(json({ projects: [{ id: "a1", name: "A" }] }));
+  const list = sharedProjectLister();
+  const [a, b] = await Promise.all([list(deps, SESSION), list(deps, SESSION)]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(a, b);
+});
+
+test("shared lister: a list older than keepMs, another session, or fresh asks again", async () => {
+  const { deps, calls } = makeDeps(json({ projects: [] }));
+  let now = 0;
+  const list = sharedProjectLister(1000, () => now);
+  await list(deps, SESSION);
+  await list(deps, SESSION, true);
+  assert.equal(calls.length, 2, "fresh (Retry) skips the kept list");
+  await list(deps, SEALED);
+  assert.equal(calls.length, 3, "another session id");
+  now = 1500;
+  await list(deps, SEALED);
+  assert.equal(calls.length, 4, "kept list expired");
+});
+
+test("shared lister: a failed list is not kept", async () => {
+  let status = 502;
+  const { deps, calls } = makeDeps(() => json({ error: "down", projects: [] }, status)());
+  const list = sharedProjectLister();
+  assert.equal((await list(deps, SESSION)).ok, false);
+  status = 200;
+  assert.equal((await list(deps, SESSION)).ok, true);
+  assert.equal(calls.length, 2);
 });

@@ -59,6 +59,22 @@ export async function listWorkshopProjects(deps: WorkshopClientDeps, sessionId: 
 }
 
 /**
+ * `listWorkshopProjects`, shared for `keepMs`: the editor sidebar and each Overleaf tab
+ * ask for the same list as they mount. `fresh` (Retry) asks again; a failure is not kept.
+ */
+export function sharedProjectLister(keepMs = 60_000, now: () => number = Date.now) {
+  let kept: { deps: WorkshopClientDeps; sessionId: string; at: number; result: Promise<WorkshopProjectsResult> } | null = null;
+  return (deps: WorkshopClientDeps, sessionId: string, fresh = false): Promise<WorkshopProjectsResult> => {
+    if (!fresh && kept && kept.deps === deps && kept.sessionId === sessionId && now() - kept.at < keepMs) return kept.result;
+    const result = listWorkshopProjects(deps, sessionId);
+    const entry = { deps, sessionId, at: now(), result };
+    kept = entry;
+    void result.then((r) => { if (!r.ok && kept === entry) kept = null; });
+    return result;
+  };
+}
+
+/**
  * Forgets the stored session server-side. Best effort: the caller forgets it locally regardless.
  * A sealed token has no row to delete, and sending it in a query string would put it in access logs.
  */

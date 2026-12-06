@@ -593,3 +593,11 @@ test("opened for one project while signed out, it offers to connect and lists no
   assert.ok(tree.root.findAll((n) => n.props.name === "cookies").length > 0, "the connect step");
   await act(async () => tree.unmount());
 });
+
+test("two Overleaf tabs open at once share one projects list", async () => {
+  const h = harness(projectsOk, SESSION);
+  const a = await mount(h, { onlyProjectId: "p1" });
+  const b = await mount(h, { onlyProjectId: "p2" });
+  assert.equal(h.calls.filter((c) => c.url.endsWith("/projects")).length, 1);
+  await act(async () => { a.unmount(); b.unmount(); });
+});
