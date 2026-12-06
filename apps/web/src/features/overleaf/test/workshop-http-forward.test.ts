@@ -89,3 +89,16 @@ test("other project routes ending in metadata-like names still go to Overleaf", 
   await forward({ method: "GET", url: "/project/P/file/metadata", headers: {}, body: null });
   assert.equal(calls.length, 2);
 });
+
+test("a 403 on the changes/users list (no review rights) reads as no users, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: { "content-type": "text/plain" }, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/changes/users", headers: {}, body: null });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(text(res.body)), []);
+});
+
+test("other 403s still reach the IDE as 403", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: {}, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/changes/users/extra", headers: {}, body: null });
+  assert.equal(res.status, 403);
+});

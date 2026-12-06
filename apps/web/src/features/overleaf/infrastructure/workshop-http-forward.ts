@@ -17,10 +17,12 @@ const NO_METADATA: [RegExp, string][] = [
   [/^\/project\/[^/?]+\/doc\/[^/?]+\/metadata$/, "{}"],
 ];
 
+const CHANGES_USERS = /^\/project\/[^/?]+\/changes\/users$/;
+
 export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string, projectId: string): Forward {
   return async ({ method, url, headers, body }) => {
     const empty = NO_METADATA.find(([path]) => path.test(url))?.[1];
-    if (empty) return { status: 200, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(empty) };
+    if (empty) return json(empty);
     const res = await post(deps, WORKSHOP_HTTP_PATH, {
       sessionId,
       projectId,
@@ -32,12 +34,18 @@ export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string,
     if (!res.ok) return failed(res.status === 401 && res.expired ? 401 : 502, res.message);
     const answer = res.body as { status?: unknown; headers?: unknown; body?: unknown };
     if (typeof answer.status !== "number") return failed(502, "Overleaf sent no answer.");
+    // Without review rights overleaf.com forbids the reviewers list; the IDE would log that as an error.
+    if (answer.status === 403 && CHANGES_USERS.test(url)) return json("[]");
     return {
       status: answer.status,
       headers: isStringRecord(answer.headers) ? answer.headers : {},
       body: typeof answer.body === "string" ? fromBase64(answer.body) : new Uint8Array(),
     };
   };
+}
+
+function json(text: string): ForwardResponse {
+  return { status: 200, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(text) };
 }
 
 function failed(status: number, message: string): ForwardResponse {
