@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -60,6 +60,8 @@ const IDE_REPLY_HEADERS: [&str; 6] = [
 const HTTP_DENIED: &str = "That Overleaf address is not allowed.";
 /// Waits before the two retries of a 5xx, 429 or network failure, as in `BaseAPI.request`.
 const RETRY_DELAYS_MS: [u64; 2] = [1000, 2000];
+/// How long a sign-in (CSRF token and socket cookie) is reused before reading the project page again.
+const IDENTITY_TTL: Duration = Duration::from_secs(600);
 
 /// The keychain entry holding the newest session as `{"id","cookies"}`.
 const SAVED_SESSION: &str = "overleaf-session";
@@ -71,6 +73,8 @@ pub struct WorkshopSessions {
     keychain: Option<crate::secrets::Secrets>,
     /// Open live-edit connections.
     live: crate::overleaf_live::Rooms,
+    /// Recent sign-ins by session cookies, so a burst of changes reads the project page once.
+    signed: Mutex<HashMap<String, (Instant, Identity)>>,
 }
 
 impl WorkshopSessions {
@@ -91,6 +95,7 @@ impl WorkshopSessions {
             map: Mutex::new(map),
             keychain: Some(secrets),
             live: crate::overleaf_live::Rooms::default(),
+            signed: Mutex::default(),
         }
     }
 
@@ -141,8 +146,30 @@ impl WorkshopSessions {
 
     /// Forgets `id`.
     fn remove(&self, id: &str) {
-        if let Ok(mut map) = self.map.lock() {
-            let _ = map.remove(id);
+        let cookies = self.map.lock().ok().and_then(|mut map| map.remove(id));
+        if let Some(cookies) = cookies {
+            self.forget_identity(&cookies);
+        }
+    }
+
+    /// The sign-in kept for `cookies`, if it is younger than `IDENTITY_TTL` at `now`.
+    fn identity(&self, cookies: &str, now: Instant) -> Option<Identity> {
+        let signed = self.signed.lock().ok()?;
+        let (at, who) = signed.get(cookies)?;
+        (now.saturating_duration_since(*at) < IDENTITY_TTL).then(|| who.clone())
+    }
+
+    /// Keeps `who` as the sign-in for `cookies`, made at `at`.
+    fn keep_identity(&self, cookies: &str, who: &Identity, at: Instant) {
+        if let Ok(mut signed) = self.signed.lock() {
+            let _ = signed.insert(cookies.to_owned(), (at, who.clone()));
+        }
+    }
+
+    /// Drops the sign-in kept for `cookies`.
+    fn forget_identity(&self, cookies: &str) {
+        if let Ok(mut signed) = self.signed.lock() {
+            let _ = signed.remove(cookies);
         }
     }
 }
@@ -278,6 +305,7 @@ pub(crate) fn unreached(err: &reqwest::Error) -> String {
 }
 
 /// The session cookies and the CSRF token a signed-in request carries.
+#[derive(Clone)]
 struct Identity {
     cookies: String,
     csrf: String,
@@ -352,6 +380,20 @@ async fn login(client: &reqwest::Client, cookies: &str) -> Result<Identity, Stri
         cookies: with_socket_cookie(cookies, set_cookie),
         csrf: meta.csrf_token,
     })
+}
+
+/// [`login`], reusing a recent sign-in for the same cookies.
+async fn signed_in(
+    client: &reqwest::Client,
+    sessions: &WorkshopSessions,
+    cookies: &str,
+) -> Result<Identity, String> {
+    if let Some(who) = sessions.identity(cookies, Instant::now()) {
+        return Ok(who);
+    }
+    let who = login(client, cookies).await?;
+    sessions.keep_identity(cookies, &who, Instant::now());
+    Ok(who)
 }
 
 /// The user's projects as `{id, name}`.
@@ -619,7 +661,7 @@ async fn live_route(
             .ok()
             .and_then(|id| sessions.get(&id))
     {
-        match login(client, &saved).await {
+        match signed_in(client, sessions, &saved).await {
             Ok(who) => cookies = Some(who.cookies),
             Err(message) => return error(502, &safe_overleaf_error(&message, Some(&saved))),
         }
@@ -705,17 +747,36 @@ async fn http_route(client: &reqwest::Client, sessions: &WorkshopSessions, body:
     }
     if signed {
         request = request.header("cookie", &cookies);
-        // Overleaf checks a CSRF token on every change, so a change signs in for a fresh one.
+        // Overleaf checks a CSRF token on every change; a recent sign-in's token is reused.
         if !matches!(method, "GET" | "HEAD") {
-            match login(client, &cookies).await {
+            match signed_in(client, sessions, &cookies).await {
                 Ok(who) => request = request.header("x-csrf-token", who.csrf),
                 Err(message) => return error(502, &safe_overleaf_error(&message, Some(&cookies))),
             }
         }
     }
-    match with_body(request, method, payload).send().await {
-        Ok(response) => ide_reply(response).await,
-        Err(e) => error(502, &unreached(&e)),
+    match send_ide(with_body(request, method, payload), method).await {
+        Ok(response) => {
+            // A refused change may mean the kept token went stale: the next change signs in again.
+            if signed && response.status() == reqwest::StatusCode::FORBIDDEN {
+                sessions.forget_identity(&cookies);
+            }
+            ide_reply(response).await
+        }
+        Err(message) => error(502, &message),
+    }
+}
+
+/// Sends an IDE request. Reads (GET, HEAD) retry like [`send`]; changes go once, so none is
+/// applied twice.
+async fn send_ide(
+    request: reqwest::RequestBuilder,
+    method: &str,
+) -> Result<reqwest::Response, String> {
+    if matches!(method, "GET" | "HEAD") {
+        send(request).await
+    } else {
+        request.send().await.map_err(|e| unreached(&e))
     }
 }
 
@@ -1105,6 +1166,89 @@ mod tests {
             .expect("the request head arrives");
         send.abort();
         String::from_utf8_lossy(&head).to_ascii_lowercase()
+    }
+
+    /// Serves `url`: the first connection is closed with no reply, the next ones get 200.
+    /// Returns the url and the count of connections taken.
+    async fn flaky_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        let taken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = taken.clone();
+        let _server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                    drop(socket);
+                    continue;
+                }
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
+                    )
+                    .await;
+            }
+        });
+        (url, taken)
+    }
+
+    #[tokio::test]
+    async fn ide_reads_retry_a_dropped_connection_and_changes_do_not() {
+        use std::sync::atomic::Ordering;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let (url, taken) = flaky_server().await;
+        let reply = send_ide(client.get(&url), "GET")
+            .await
+            .expect("the read is retried");
+        assert_eq!(reply.status(), 200);
+        assert_eq!(taken.load(Ordering::SeqCst), 2);
+
+        let (url, taken) = flaky_server().await;
+        let sent = send_ide(client.post(&url).body("x"), "POST").await;
+        assert_eq!(sent.err().as_deref(), Some(OVERLEAF_UNREACHABLE));
+        assert_eq!(taken.load(Ordering::SeqCst), 1, "a change is sent once");
+    }
+
+    #[test]
+    fn a_sign_in_is_reused_until_it_ages_or_the_session_ends() {
+        let sessions = WorkshopSessions::default();
+        let who = Identity {
+            cookies: "a=1; gclb=2".to_owned(),
+            csrf: "token".to_owned(),
+        };
+        let now = Instant::now();
+        assert!(sessions.identity("a=1", now).is_none());
+        sessions.keep_identity("a=1", &who, now);
+        let kept = sessions
+            .identity("a=1", now + Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(
+            (kept.cookies.as_str(), kept.csrf.as_str()),
+            ("a=1; gclb=2", "token")
+        );
+        assert!(sessions.identity("b=1", now).is_none(), "kept per cookies");
+        assert!(
+            sessions.identity("a=1", now + IDENTITY_TTL).is_none(),
+            "aged out"
+        );
+
+        sessions.forget_identity("a=1");
+        assert!(
+            sessions.identity("a=1", now).is_none(),
+            "a refused change forgets it"
+        );
+
+        let id = sessions.insert("a=1".to_owned()).unwrap();
+        sessions.keep_identity("a=1", &who, now);
+        sessions.remove(&id);
+        assert!(
+            sessions.identity("a=1", now).is_none(),
+            "sign-out forgets it"
+        );
     }
 
     #[tokio::test]
