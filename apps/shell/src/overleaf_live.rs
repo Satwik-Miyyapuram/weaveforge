@@ -591,12 +591,19 @@ pub async fn serve(
         };
         return open(opener, &cookies, project).await;
     }
-    let Some(room) = text_field(body, "liveId").and_then(|id| opener.rooms.get(id)) else {
-        return answer(
+    let gone = || {
+        answer(
             410,
             &json!({ "error": "The live connection closed.", "closed": true }),
-        );
+        )
     };
+    let Some(room) = text_field(body, "liveId").and_then(|id| opener.rooms.get(id)) else {
+        return gone();
+    };
+    // Overleaf dropped the room: the page reconnects on 410. Events and close still answer.
+    if room.is_closed() && !matches!(action, "events" | "close") {
+        return gone();
+    }
     let doc = text_field(body, "docId").filter(|d| is_overleaf_id(d));
     match action {
         "doc" => {
@@ -1055,6 +1062,38 @@ mod tests {
         let room = test_room();
         assert!(room.emit("joinDoc", &[]).await.is_err());
         assert!(room.acks.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_emit_on_a_closed_room_answers_gone() {
+        // Overleaf dropped the room but the page still names it: 410, so the page reconnects quietly.
+        let client = reqwest::Client::new();
+        let rooms = Rooms::default();
+        let room = test_room();
+        room.closed.store(true, Ordering::SeqCst);
+        rooms.insert("shut".into(), Arc::new(room));
+        let opener = Opener {
+            client: &client,
+            base: "http://127.0.0.1:9/",
+            rooms: &rooms,
+        };
+        let emit = serve(
+            &opener,
+            "emit",
+            &json!({ "liveId": "shut", "name": "joinDoc", "args": [DOC] }),
+            None,
+        )
+        .await;
+        assert_eq!(emit.status, 410);
+        assert_eq!(body_of(&emit)["closed"], true);
+        let doc = serve(
+            &opener,
+            "doc",
+            &json!({ "liveId": "shut", "docId": DOC }),
+            None,
+        )
+        .await;
+        assert_eq!(doc.status, 410);
     }
 
     #[tokio::test]

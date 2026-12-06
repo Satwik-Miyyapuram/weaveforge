@@ -134,8 +134,11 @@ function createSocket(transport: LiveTransport, ended: () => boolean) {
       }
       const liveId = inner.sessionid
       if (!inner.connected || !liveId) return cb?.({ message: 'Not connected to Overleaf.' })
+      const gen = generation
       void transport.emit(liveId, name, rest).then((result) => {
         if (result.ok) cb?.(...result.reply)
+        // Like socket.io, a dropped link loses its pending acks; the IDE reconnects on disconnect.
+        else if (result.closed) drop(gen)
         else cb?.({ message: result.message })
       })
     },

@@ -156,6 +156,25 @@ test("a refused emit gives the callback an error", async () => {
   assert.deepEqual(err, { message: "Overleaf did not answer in time." });
 });
 
+test("an emit on a closed live link disconnects instead of reporting an error", async () => {
+  // socket.io drops pending acks on disconnect; the IDE reconnects rather than logging an error.
+  const { transport } = fakeTransport({
+    emit: async () => ({ ok: false, closed: true, message: "The live connection closed." }),
+  });
+  const { socket } = connect(transport);
+  let disconnects = 0;
+  socket.on("disconnect", () => disconnects++);
+  socket.socket.connect();
+  await tick();
+  let answered = false;
+  socket.emit("joinDoc", "d1", {}, () => (answered = true));
+  await tick();
+  await tick();
+  assert.equal(disconnects, 1);
+  assert.equal(socket.socket.connected, false);
+  assert.equal(answered, false);
+});
+
 test("pings and debug lookups are answered here, not sent", async () => {
   const { transport, calls } = fakeTransport();
   const { socket } = connect(transport);
