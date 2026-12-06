@@ -106,6 +106,16 @@ const FLOWS: Flow[] = [
     },
   },
   {
+    route: "/report",
+    deleteLabel: "Delete section",
+    open: "New section",
+    fill: async (page, name) => {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Section title", { exact: true }).fill(name);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    },
+  },
+  {
     route: "/lists",
     deleteLabel: "Delete list",
     open: "New list",
