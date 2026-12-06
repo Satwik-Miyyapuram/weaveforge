@@ -34,6 +34,19 @@ function findFileWith(page: Page, marker: string): Promise<string | null> {
   }, marker);
 }
 
+/** Returns the paper files in the project's papers/ folder that link the given file stem. */
+function papersLinking(page: Page, project: string, stem: string): Promise<string[]> {
+  return page.evaluate(async ([dir, stem]) => {
+    const wf = (window as any).weaveforge;
+    const hits: string[] = [];
+    for (const e of (await wf.listVaultFiles(dir)) as { path: string; kind: string }[]) {
+      if (!e.path.endsWith(".paper.md")) continue;
+      if ((((await wf.readVaultFile(e.path)) as string | null) ?? "").includes(`[[${stem}`)) hits.push(e.path);
+    }
+    return hits;
+  }, [`${project}/papers`, stem]);
+}
+
 /** The open card menu; the app menubar also has an "Edit" item. */
 function cardMenu(page: Page) {
   return page.getByRole("dialog", { name: /^More actions for / });
@@ -101,6 +114,7 @@ test.describe("create flows", () => {
       await app.reload();
       await expect(app.getByText(name).first(), "item still listed after reload").toBeVisible({ timeout: 30_000 });
 
+      let listLink: { project: string; stem: string } | null = null;
       try {
         if (flow.route === "/plan") {
           // Edit from the card menu (features/plan/ui/milestone-card.tsx) saves to the same file.
@@ -111,6 +125,35 @@ test.describe("create flows", () => {
           await expect.poll(() => findFileWith(app, `${name} edited`), { timeout: 15_000, message: "edit on disk" }).not.toBeNull();
           await app.reload();
           await expect(app.getByText(`${name} edited`).first(), "edit survives reload").toBeVisible({ timeout: 30_000 });
+        }
+        if (flow.route === "/lists") {
+          // "+ Add a paper or note" (features/reading-lists/ui/list-node.tsx) adds a paper to the list.
+          const node = () => app.locator("li.list-node").filter({ hasText: name }).first();
+          await node().getByRole("button", { name: "+ Add a paper or note" }).click();
+          await node().getByRole("combobox").click();
+          const option = app.getByRole("listbox").getByRole("option").filter({ hasNotText: "Choose a paper or note" }).first();
+          const title = ((await option.textContent()) ?? "").trim();
+          await option.click();
+          await node().getByRole("button", { name: "Add", exact: true }).click();
+          await expect(node().getByText(title, { exact: true }), "paper listed").toBeVisible({ timeout: 15_000 });
+          // Membership is stored on the paper (lists: ["[[<list>.list]]"], backend/providers/files/file-reading-list-repo.ts).
+          const path = (await findFileWith(app, name)) as string;
+          listLink = { project: path.split("/")[0], stem: path.split("/").pop()!.replace(/\.md$/, "") };
+          await expect.poll(() => papersLinking(app, listLink!.project, listLink!.stem), { timeout: 15_000, message: "paper links the list" }).toHaveLength(1);
+          await app.reload();
+          await expect(node().getByText(title, { exact: true }), "paper still listed after reload").toBeVisible({ timeout: 30_000 });
+        }
+        if (flow.route === "/experiments") {
+          // The card's "Run status" pill (features/experiments/ui/experiment-card.tsx) writes the file.
+          const status = () => app.locator(".exp-item").filter({ hasText: name }).getByLabel("Run status");
+          await status().click();
+          await app.getByRole("option", { name: "Running", exact: true }).click();
+          const path = (await findFileWith(app, name)) as string;
+          await expect
+            .poll(() => app.evaluate((p) => (window as any).weaveforge.readVaultFile(p), path), { timeout: 15_000, message: "status on disk" })
+            .toMatch(/running/);
+          await app.reload();
+          await expect(status(), "status survives reload").toHaveAttribute("data-status", "running", { timeout: 30_000 });
         }
 
         // Delete through the card's menu (components/entity-card-menu.tsx); the delete
@@ -123,10 +166,20 @@ test.describe("create flows", () => {
         await app.reload();
         await app.waitForTimeout(3_000);
         await expect(app.getByText(name), "deleted item stays gone after reload").toHaveCount(0);
+        // Deleting a list must not leave its link on the paper.
+        if (listLink) expect(await papersLinking(app, listLink.project, listLink.stem), "paper still links the deleted list").toEqual([]);
       } finally {
         // A failed delete still must not leave the item in the Dev workspace.
         const left = await findFileWith(app, name);
         if (left) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), left);
+        // Nor a link to the list on the paper it was given.
+        for (const paper of listLink ? await papersLinking(app, listLink.project, listLink.stem) : []) {
+          await app.evaluate(async ([p, link]) => {
+            const wf = (window as any).weaveforge;
+            const text = (await wf.readVaultFile(p)) as string;
+            await wf.writeVaultFile(p, text.replace(`lists: [${link}]\n`, "").replace(`, ${link}`, "").replace(`${link}, `, ""));
+          }, [paper, `"[[${listLink!.stem}]]"`]);
+        }
       }
     });
   }
