@@ -1,5 +1,5 @@
 /** 0.9.8: PDFium paints the reader as pdf.js does (zoom, scroll, text layer) without falling back. */
-import { expect, openInProject, openRoute, test } from "./dev-app";
+import { expect, openInProject, openRoute, recordFetches, test } from "./dev-app";
 import type { Page } from "@playwright/test";
 
 const PAPER = "ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md";
@@ -40,14 +40,14 @@ test.describe("0.9.8 PDFium reader", () => {
       app.on("console", (m) => { if (m.text().includes("[pdfium]")) warnings.push(m.text()); });
       await openInProject(app, "/papers");
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
+      const fetched = await recordFetches(app);
       try {
         await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
         const rows = app.locator(".pdf-reader-page-row");
         await expect(rows.first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
         await expect.poll(async () => (await look(app, 0))?.ink ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.005);
         if (engine === "pdfium") {
-          const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
-          expect(wasm, "PDFium never loaded").toBe(true);
+          expect(await fetched("/pdfium.wasm"), "PDFium never loaded").toBe(true);
         }
         // Some ink shows before the page has finished painting (a cold start paints in passes): wait until it holds still.
         let prev = "";
@@ -96,10 +96,11 @@ test.describe("0.9.8 PDFium reader", () => {
   test("with no wf:pdfEngine set, desktop paints with PDFium", async ({ app }) => {
     await openInProject(app, "/papers");
     await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
+    const fetched = await recordFetches(app);
     await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
     await expect(app.locator(".pdf-reader-page-row").first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
     await expect
-      .poll(() => app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm"))), { timeout: 20_000 })
+      .poll(() => fetched("/pdfium.wasm"), { timeout: 20_000 })
       .toBe(true);
   });
 

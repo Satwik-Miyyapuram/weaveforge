@@ -120,6 +120,16 @@ export async function openRoute(page: Page, route: string): Promise<void> {
 }
 
 /**
+ * Whether the page fetched a file whose URL ends in `suffix`. Raises the resource-timing buffer first: the
+ * default 250 entries fill with IPC calls (Tauri IPC runs over fetch), and later fetches are not recorded.
+ * Call before the navigation that fetches the file.
+ */
+export async function recordFetches(page: Page): Promise<(suffix: string) => Promise<boolean>> {
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(100_000));
+  return (suffix) => page.evaluate((x) => performance.getEntriesByType("resource").some((r) => r.name.endsWith(x)), suffix);
+}
+
+/**
  * Expands the nav rail: the rail hides the project switcher in CSS (app/tabbar.tsx nav-account-row), and the
  * sweep's safe-control clicks can leave it collapsed, a preference that outlives the run.
  */

@@ -11,7 +11,7 @@
  * to the lasso (crates/wf-core/src/ink/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
  */
 import type { CDPSession, Locator, Page } from "@playwright/test";
-import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, test } from "./dev-app";
+import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, recordFetches, test } from "./dev-app";
 
 type Box = { x: number; y: number; width: number; height: number };
 type Pen = { force?: number; tiltX?: number; buttons?: number };
@@ -343,14 +343,14 @@ test.describe.serial("0.9.8 simulated pen", () => {
       await openRoute(app, "/papers");
       const files = await list();
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
+      const fetched = await recordFetches(app);
       try {
         await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
         const page = app.locator(".pdf-reader-page-row").first();
         await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000 });
         await app.waitForTimeout(2_000);
         if (engine === "pdfium") {
-          const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
-          expect(wasm, "PDFium never loaded").toBe(true);
+          expect(await fetched("/pdfium.wasm"), "PDFium never loaded").toBe(true);
         }
         // The reader reopens where the paper was last read, and the pen mounts only on pages on screen.
         const pageNumber = app.getByRole("spinbutton", { name: "Page number" }).first();
