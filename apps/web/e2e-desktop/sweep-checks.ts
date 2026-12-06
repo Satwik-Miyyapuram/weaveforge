@@ -314,8 +314,9 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
         .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))
         .filter((c) => c.r);
       const seen = new Set<string>();
-      for (const { name } of controls) {
-        if (!name || name.length > 40) continue;
+      for (const { el, name } of controls) {
+        // Online-user avatars show an initial per connection, so two people (or two panes) can share one.
+        if (!name || name.length > 40 || el.closest(".online-users-row")) continue;
         if (seen.has(name)) {
           out.push({ kind: "toolbar-duplicate", detail: `${sel(bar)} "${name}"` });
           break;
