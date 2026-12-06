@@ -263,6 +263,19 @@ test("added and filled-in pages each get a text page and the note's paper (21-11
   assert.equal(new Set(pagesRef.current!.map((p) => p.chunkId)).size, 4);
 });
 
+test("a note with more text pages than ink pages gets ink pages to match, not one more text page each time", async () => {
+  // The text flow asks for as many pages as there is text; a text page per added page kept
+  // the text one ahead, and the note grew blank pages without end.
+  const chunks = new RecordingStore();
+  const { handle, pagesRef, textPagesRef } = mount(chunks, [typedCore().newInkChunkId()]);
+  await settle();
+  textPagesRef.current = ["Page one text.", "Page two text."];
+  act(() => handle().ensurePageCount(textPagesRef.current.length));
+  await settle();
+  assert.equal(pagesRef.current!.length, 2);
+  assert.deepEqual(textPagesRef.current, ["Page one text.", "Page two text."]);
+});
+
 test("a body save that fails is logged and resolves, so a loop of them goes on (21-24)", async () => {
   const chunks = new RecordingStore();
   let logs: Log[] = [];

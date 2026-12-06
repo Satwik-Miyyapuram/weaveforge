@@ -412,7 +412,9 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     (pages: InkStoredPage[]) => {
       pages.push({ chunkId: typedCore().newInkChunkId(), chunk: null, paper: metaRef.current.paper });
       // A flowing note keeps its text on one page: a text page here would write a page marker.
-      if (!layoutRef.current) textPagesRef.current.push("");
+      // Text already ahead of the ink (more page markers than ink pages) gets none either:
+      // the text flow asks for a page per text page, so one more each time never catches up.
+      if (!layoutRef.current && textPagesRef.current.length < pages.length) textPagesRef.current.push("");
     },
     [metaRef, textPagesRef],
   );
