@@ -34,11 +34,17 @@ function findFileWith(page: Page, marker: string): Promise<string | null> {
   }, marker);
 }
 
-type Flow = { route: string; open: string; fill: (page: Page, name: string) => Promise<void> };
+/** The open card menu; the app menubar also has an "Edit" item. */
+function cardMenu(page: Page) {
+  return page.getByRole("dialog", { name: /^More actions for / });
+}
+
+type Flow = { route: string; open: string; deleteLabel: string; fill: (page: Page, name: string) => Promise<void> };
 
 const FLOWS: Flow[] = [
   {
     route: "/log",
+    deleteLabel: "Delete log entry",
     open: "New entry",
     fill: async (page, name) => {
       const dialog = page.getByRole("dialog");
@@ -50,6 +56,7 @@ const FLOWS: Flow[] = [
   },
   {
     route: "/plan",
+    deleteLabel: "Delete milestone",
     open: "New milestone",
     fill: async (page, name) => {
       const dialog = page.getByRole("dialog");
@@ -59,6 +66,7 @@ const FLOWS: Flow[] = [
   },
   {
     route: "/experiments",
+    deleteLabel: "Delete experiment",
     open: "New experiment",
     fill: async (page, name) => {
       const dialog = page.getByRole("dialog");
@@ -68,6 +76,7 @@ const FLOWS: Flow[] = [
   },
   {
     route: "/lists",
+    deleteLabel: "Delete list",
     open: "New list",
     fill: async (page, name) => {
       const dialog = page.getByRole("dialog");
@@ -79,7 +88,7 @@ const FLOWS: Flow[] = [
 
 test.describe("create flows", () => {
   for (const flow of FLOWS) {
-    test(`${flow.route}: a new item is written to disk and survives reload`, async ({ app }) => {
+    test(`${flow.route}: a new item is written, survives reload, and deletes for good`, async ({ app }) => {
       const name = `e2e-create-${flow.route.slice(1)}-${Date.now()}`;
       await openInProject(app, flow.route);
       await app.getByRole("button", { name: flow.open, exact: true }).first().click();
@@ -88,14 +97,37 @@ test.describe("create flows", () => {
       await expect(app.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
       await expect(app.getByText(name).first(), "new item is listed").toBeVisible({ timeout: 15_000 });
       await expect.poll(() => findFileWith(app, name), { timeout: 15_000, message: "file on disk" }).not.toBeNull();
-      const path = (await findFileWith(app, name)) as string;
 
       await app.reload();
       await expect(app.getByText(name).first(), "item still listed after reload").toBeVisible({ timeout: 30_000 });
 
-      // Trash the file so runs do not pile items into the Dev workspace.
-      await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path);
-      await expect.poll(() => findFileWith(app, name), { timeout: 10_000 }).toBeNull();
+      try {
+        if (flow.route === "/plan") {
+          // Edit from the card menu (features/plan/ui/milestone-card.tsx) saves to the same file.
+          await app.getByRole("button", { name: new RegExp(`More actions for .*${name}`) }).first().click();
+          await cardMenu(app).getByRole("menuitem", { name: "Edit", exact: true }).click();
+          await app.getByLabel("Milestone", { exact: true }).fill(`${name} edited`);
+          await app.getByRole("button", { name: "Save", exact: true }).click();
+          await expect.poll(() => findFileWith(app, `${name} edited`), { timeout: 15_000, message: "edit on disk" }).not.toBeNull();
+          await app.reload();
+          await expect(app.getByText(`${name} edited`).first(), "edit survives reload").toBeVisible({ timeout: 30_000 });
+        }
+
+        // Delete through the card's menu (components/entity-card-menu.tsx); the delete
+        // commits when its undo toast closes (lib/toast/index.ts removeLater).
+        await app.getByRole("button", { name: new RegExp(`More actions for .*${name}`) }).first().click();
+        await cardMenu(app).getByRole("menuitem", { name: flow.deleteLabel, exact: true }).click();
+        // The log toast says only "Log entry deleted", so take the newest undo toast.
+        await app.locator(".toast").filter({ has: app.getByRole("button", { name: "Undo" }) }).last().getByRole("button", { name: "Dismiss" }).click();
+        await expect.poll(() => findFileWith(app, name), { timeout: 15_000, message: "file removed" }).toBeNull();
+        await app.reload();
+        await app.waitForTimeout(3_000);
+        await expect(app.getByText(name), "deleted item stays gone after reload").toHaveCount(0);
+      } finally {
+        // A failed delete still must not leave the item in the Dev workspace.
+        const left = await findFileWith(app, name);
+        if (left) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), left);
+      }
     });
   }
 });
