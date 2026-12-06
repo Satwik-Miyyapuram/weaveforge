@@ -47,7 +47,7 @@ test("the app's own files and other hosts are not Overleaf's", () => {
 test("an Overleaf request is forwarded with its method, path, headers and body", async () => {
   const { win, own } = fakeWindow();
   const seen: ForwardRequest[] = [];
-  installFetchBridge(win, async (req) => {
+  installFetchBridge(win, "abc", async (req) => {
     seen.push(req);
     return { status: 200, headers: { "content-type": "application/json" }, body: new TextEncoder().encode('{"ok":1}') };
   });
@@ -70,7 +70,7 @@ test("an Overleaf request is forwarded with its method, path, headers and body",
 test("a PDF on Overleaf's host is forwarded by its full address, with no body", async () => {
   const { win } = fakeWindow();
   const seen: ForwardRequest[] = [];
-  installFetchBridge(win, async (req) => {
+  installFetchBridge(win, "abc", async (req) => {
     seen.push(req);
     return { status: 200, headers: {}, body: new Uint8Array([37, 80]) };
   });
@@ -85,7 +85,7 @@ test("a PDF on Overleaf's host is forwarded by its full address, with no body", 
 
 test("everything else goes to the window's own fetch", async () => {
   const { win, own } = fakeWindow();
-  installFetchBridge(win, async () => assert.fail("forwarded"));
+  installFetchBridge(win, "abc", async () => assert.fail("forwarded"));
   const res = await win.fetch("/_next/static/a.js");
   assert.equal(await res.text(), "own");
   assert.deepEqual(own, ["/_next/static/a.js"]);
@@ -93,7 +93,7 @@ test("everything else goes to the window's own fetch", async () => {
 
 test("a body-less status such as 204 still makes a response", async () => {
   const { win } = fakeWindow();
-  installFetchBridge(win, async () => ({ status: 204, headers: {}, body: new Uint8Array() }));
+  installFetchBridge(win, "abc", async () => ({ status: 204, headers: {}, body: new Uint8Array() }));
   const res = await win.fetch("/project/abc/flush", { method: "POST" });
   assert.equal(res.status, 204);
 });
@@ -101,8 +101,42 @@ test("a body-less status such as 204 still makes a response", async () => {
 test("uninstalling restores the window's own fetch", async () => {
   const { win } = fakeWindow();
   const original = win.fetch;
-  const uninstall = installFetchBridge(win, async () => assert.fail("forwarded"));
+  const uninstall = installFetchBridge(win, "abc", async () => assert.fail("forwarded"));
   assert.notEqual(win.fetch, original);
   uninstall();
+  assert.equal(win.fetch, original);
+});
+
+function answer(text: string) {
+  return async () => ({ status: 200, headers: {}, body: new TextEncoder().encode(text) });
+}
+
+test("with two IDEs open, each project's requests reach its own forward", async () => {
+  const { win } = fakeWindow();
+  installFetchBridge(win, "a", answer("A"));
+  installFetchBridge(win, "b", answer("B"));
+  assert.equal(await (await win.fetch("/project/a/threads")).text(), "A");
+  assert.equal(await (await win.fetch("/project/b/threads")).text(), "B");
+  assert.equal(await (await win.fetch("/editingSession/a", { method: "PUT" })).text(), "A");
+  assert.equal(await (await win.fetch("/notifications/preferences/project/a")).text(), "A");
+  assert.equal(await (await win.fetch("https://compiles.overleafusercontent.com/project/a/output.pdf")).text(), "A");
+});
+
+test("a request naming no project goes to the IDE mounted last", async () => {
+  const { win } = fakeWindow();
+  installFetchBridge(win, "a", answer("A"));
+  installFetchBridge(win, "b", answer("B"));
+  assert.equal(await (await win.fetch("/user/settings")).text(), "B");
+});
+
+test("closing one IDE leaves the other's requests working, and the last restores fetch", async () => {
+  const { win } = fakeWindow();
+  const original = win.fetch;
+  const closeA = installFetchBridge(win, "a", answer("A"));
+  const closeB = installFetchBridge(win, "b", answer("B"));
+  closeA();
+  assert.equal(await (await win.fetch("/project/b/threads")).text(), "B");
+  assert.equal(await (await win.fetch("/user/settings")).text(), "B");
+  closeB();
   assert.equal(win.fetch, original);
 });

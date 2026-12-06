@@ -19,7 +19,7 @@ export type MountOptions = {
 export async function mountOverleafIde(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
   const io = createIoBridge(() => transport)
   window.io = io
-  const uninstallFetch = installFetchBridge(window, forward)
+  const uninstallFetch = installFetchBridge(window, projectId, forward)
   // Overleaf's stylesheet, built by `scripts/build-overleaf-assets.mjs`; linked
   // only while the IDE is up so Bootstrap never styles the rest of the app.
   const style = document.createElement('link')
