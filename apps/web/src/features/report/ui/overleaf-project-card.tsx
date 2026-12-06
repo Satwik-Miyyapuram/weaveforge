@@ -114,7 +114,10 @@ export function OverleafProjectCard({
   onTogglePin: () => void;
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
-  const thumb = useOverleafThumb(row.id, sessionId, authHeaders, useSeen(pageRef));
+  const seen = useSeen(pageRef);
+  const thumb = useOverleafThumb(row.id, sessionId, authHeaders, seen);
+  // Pulses only once asked for: an unseen card waits still, so a long list does not animate off screen.
+  const pulsing = thumb.kind === "loading" && seen;
   return (
     <EntityCard
       as="li"
@@ -144,7 +147,7 @@ export function OverleafProjectCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={thumb.url} alt="" />
         ) : (
-          <span className={thumb.kind === "loading" ? "overleaf-card__empty is-loading" : "overleaf-card__empty"}>
+          <span className={pulsing ? "overleaf-card__empty is-loading" : "overleaf-card__empty"}>
             {thumb.kind === "loading" ? "" : "No PDF yet"}
           </span>
         )}
