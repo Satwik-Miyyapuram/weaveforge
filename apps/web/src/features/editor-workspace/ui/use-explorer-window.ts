@@ -61,15 +61,20 @@ function sameViews(a: Record<string, ExplorerViewport> | null, b: Record<string,
 export function useExplorerWindow(listRef: React.RefObject<HTMLElement | null>) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [views, setViews] = useState<Record<string, ExplorerViewport> | null>(null);
+  const measured = useRef<Record<string, ExplorerViewport> | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
   // Re-measured after every render (a filter, a fold or new files move the
-  // rows), and on scroll and resize; it sets state only when the view changed.
+  // rows), and on scroll and resize. It sets state only when the view changed:
+  // even an updater that returns the same view queues a render, and one queued
+  // from every layout effect runs into React's nested-update limit (#185).
   const measure = useCallback(() => {
     const body = bodyRef.current;
     if (!body) return;
     const next = measureViews(body);
-    setViews((current) => (sameViews(current, next) ? current : next));
+    if (sameViews(measured.current, next)) return;
+    measured.current = next;
+    setViews(next);
   }, []);
 
   useLayoutEffect(() => {
