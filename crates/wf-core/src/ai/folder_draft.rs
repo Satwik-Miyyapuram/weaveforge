@@ -55,6 +55,10 @@ pub fn parse_folder_draft(raw: &str) -> Option<FolderDraft> {
     }
     let value: Value = serde_json::from_str(raw).ok()?;
     let obj = value.as_object()?;
+    // A `status` marks the proposal store's own file in the same folder, not a draft.
+    if obj.contains_key("status") {
+        return None;
+    }
     let kind: AiProposalKind = serde_json::from_value(obj.get("kind")?.clone()).ok()?;
     let resource_id = optional_string(obj.get("resourceId"))?;
     if utf16_len(&resource_id) > MAX_ID_CHARS {
@@ -147,6 +151,22 @@ mod tests {
         assert_eq!(draft.content, "body");
         assert_eq!(draft.tool, "t");
         assert_eq!(draft.project_id, None);
+    }
+
+    #[test]
+    fn a_stored_proposal_is_not_a_draft() {
+        // The proposal store keeps its own files in the same folder; re-importing one
+        // would bring a rejected or approved suggestion back as pending.
+        for status in ["pending", "rejected", "applied"] {
+            let mut stored = valid();
+            let map = stored.as_object_mut().unwrap();
+            let _ = map.insert("id".to_owned(), json!("p1"));
+            let _ = map.insert("status".to_owned(), json!(status));
+            assert!(
+                parse_folder_draft(&stored.to_string()).is_none(),
+                "{status}"
+            );
+        }
     }
 
     #[test]

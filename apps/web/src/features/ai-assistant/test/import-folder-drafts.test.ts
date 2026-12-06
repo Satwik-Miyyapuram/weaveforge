@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { FOLDER_DRAFTS_DIR, type FolderDraft } from "@weaveforge/core";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 
+import { FileAiProposalStore } from "@/backend/providers/files/file-ai-proposal-store";
+
 import { importFolderDrafts, importFolderDraftsOnce } from "../application/parts";
 
 const draft = { kind: "edit_vault_note", tool: "suggest_note_edit", resourceId: "note-1", content: "Tighter", payload: { body: "New" } };
@@ -34,6 +36,18 @@ test("files that are not drafts are left in place and nothing is queued", async 
   assert.equal(await importFolderDrafts(fs, async (d) => queued.push(d)), 0);
   assert.equal(queued.length, 0);
   assert.equal((await remaining(fs)).length, 2);
+});
+
+test("the proposal store's own files in the same folder are not drafts", async () => {
+  // Re-importing them brought rejected or approved suggestions back as pending.
+  const fs = new MemoryWorkspaceFs();
+  const store = new FileAiProposalStore(fs);
+  for (const status of ["pending", "rejected", "applied"] as const) {
+    await store.save({ id: `p-${status}`, kind: "edit_vault_note", resourceId: "note-1", content: "Tighter", createdAt: "2026-12-06T00:00:00.000Z", status, sourceLinks: [] });
+  }
+  const before = await remaining(fs);
+  assert.equal(await importFolderDrafts(fs, async () => assert.fail("queued a stored proposal")), 0);
+  assert.deepEqual(await remaining(fs), before);
 });
 
 test("a missing drafts folder imports nothing", async () => {
