@@ -14,7 +14,7 @@ import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
-import { seamOverflowInto, withSeamOverflow } from "./ink-seam-overflow";
+import { seamOverflowInto, sheetStrokesWithOverflow, withSeamOverflow } from "./ink-seam-overflow";
 import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
@@ -283,7 +283,7 @@ export function usePageExport(deps: PageExportDeps) {
     const sheets = await flowingSheets();
     // The worker's raster is the whole merged surface; a flowing sheet is drawn from its own strokes.
     const ink = sheets
-      ? await savedPageInk(sheets[pageIndex]?.strokes ?? [], null, pageSize, palette, pageSize, figures.length === 0)
+      ? await savedPageInk(sheetStrokesWithOverflow(sheets, pageIndex, pageSize.height), null, pageSize, palette, pageSize, figures.length === 0)
       : await requestExport(PNG_EXPORT_SCALE, figures.length > 0);
     if (!ink) return null;
     return composeWithFigures(
@@ -431,7 +431,11 @@ export function usePageExport(deps: PageExportDeps) {
    */
   const exportSvg = useCallback(async () => {
     const sheets = await flowingSheets();
-    const page = sheets?.[pageIndex] ?? (await requestModel());
+    const sheet = sheets?.[pageIndex];
+    // A flowing sheet carries what crosses its seams, as the print draws it.
+    const page = sheet && sheets
+      ? { ...sheet, strokes: [...sheetStrokesWithOverflow(sheets, pageIndex, pageSize.height)] }
+      : await requestModel();
     const path = typedCore().inkPageBackground(textPages.current[pageIndex] ?? "");
     let backgroundDataUrl: string | null = null;
     if (path) {
@@ -460,7 +464,7 @@ export function usePageExport(deps: PageExportDeps) {
       title: `${baseName} — page ${pageIndex + 1}`,
     });
     downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${fileBase}.svg`);
-  }, [baseName, fetchBlob, fileBase, flowingSheets, pageIndex, palette, requestModel, textPages]);
+  }, [baseName, fetchBlob, fileBase, flowingSheets, pageIndex, pageSize.height, palette, requestModel, textPages]);
 
   // A failed export or print is shown, never an unhandled rejection (F97-P2-30).
   const onExportPng = useCallback(

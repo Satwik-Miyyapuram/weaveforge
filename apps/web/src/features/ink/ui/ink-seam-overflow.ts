@@ -66,6 +66,16 @@ export function withSeamOverflow(
   return overflow.length === 0 ? own : joined(own ?? EMPTY, overflow);
 }
 
+/** Sheet `index` of a flowing note with what comes over its seams, as print and export draw it. */
+export function sheetStrokesWithOverflow(
+  sheets: readonly { strokes: readonly InkStroke[] }[],
+  index: number,
+  height: number,
+): readonly InkStroke[] {
+  const map = new Map(sheets.map((sheet, i) => [i, sheet.strokes] as const));
+  return withSeamOverflow(sheets[index]?.strokes, seamOverflowInto(map, index, height)) ?? EMPTY;
+}
+
 /** Whether a sheet's strokes run past its bottom: on the last sheet, a sheet must follow. */
 export function reachesPastBottom(strokes: readonly InkStroke[] | undefined, height: number): boolean {
   return part(strokes, height, true).length > 0;

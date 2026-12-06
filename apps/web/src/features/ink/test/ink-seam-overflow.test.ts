@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 import type { InkStroke } from "@weaveforge/core";
 
-import { reachesPastBottom, seamOverflowInto, withSeamOverflow } from "../ui/ink-seam-overflow";
+import { reachesPastBottom, seamOverflowInto, sheetStrokesWithOverflow, withSeamOverflow } from "../ui/ink-seam-overflow";
 
 const H = 2970;
 
@@ -81,4 +81,14 @@ test("a stroke past the last sheet's bottom asks for one more sheet", () => {
   assert.equal(reachesPastBottom([stroke(400, 2900, 400, 3100)], H), true);
   assert.equal(reachesPastBottom([stroke(400, -100, 400, 2970)], H), false, "the top and the edge itself do not");
   assert.equal(reachesPastBottom(undefined, H), false);
+});
+
+test("an exported sheet carries what crosses its seams, as the print does", () => {
+  const own = [stroke(1, 1)];
+  const sheets = [{ strokes: [stroke(400, 3000)] }, { strokes: own }, { strokes: [stroke(500, -10)] }];
+  const all = sheetStrokesWithOverflow(sheets, 1, H);
+  assert.equal(all[0], own[0]);
+  assert.deepEqual(ys(all), [[1], [30], [2960]]);
+  assert.equal(sheetStrokesWithOverflow([{ strokes: own }], 0, H), own);
+  assert.deepEqual(sheetStrokesWithOverflow(sheets, 5, H), []);
 });
