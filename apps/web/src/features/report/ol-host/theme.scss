@@ -222,3 +222,13 @@
 .outline-body {
   overflow-x: hidden;
 }
+
+// Overleaf promotes every PDF text and annotation layer to its own compositor
+// layer, a Safari workaround. The app runs on Chromium, where those layers
+// only cost tile memory and push the editor beside them into more layers.
+.pdf-viewer .pdfjs-viewer {
+  .textLayer,
+  .annotationLayer {
+    will-change: auto;
+  }
+}
