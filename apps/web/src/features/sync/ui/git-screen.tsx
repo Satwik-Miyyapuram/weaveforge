@@ -107,7 +107,7 @@ export function GitScreen() {
         branch,
         repoUrl: repoWebUrl(integration),
       });
-      setError(`Tracked branch “${branch}” as an experiment.`);
+      setNotice(`Tracked branch “${branch}” as an experiment.`);
     } catch (err) {
       setError(formatError(err));
     } finally {

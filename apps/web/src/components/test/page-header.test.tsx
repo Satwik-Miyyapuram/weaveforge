@@ -74,6 +74,12 @@ test("Git with no repository offers one way to settings (DA-56)", () => {
   assert.match(git, /\{integration && \(\s*<Button href="\/settings">/);
 });
 
+test("Git reports a tracked branch as a notice, not an error", () => {
+  const git = src("features/sync/ui/git-screen.tsx");
+  assert.match(git, /setNotice\(`Tracked branch/);
+  assert.doesNotMatch(git, /setError\(`Tracked/);
+});
+
 test("every settings panel opens on the same header (DA-53)", () => {
   const dir = fileURLToPath(new URL("../../features/settings/ui", import.meta.url));
   for (const f of filesUnder(dir)) {
