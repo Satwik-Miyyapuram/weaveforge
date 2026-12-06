@@ -33,7 +33,7 @@ import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { CLOSED_TABS_KEPT, keepHydratedBodies, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { documentWriters } from "./document-writers";
@@ -153,6 +153,9 @@ export function WorkspaceScreen() {
   // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
   // goes out until the files have loaded.
   const liveRef = useRef(false);
+  // The documents on screen, for a reload to keep the open notes' bodies.
+  const documentsNow = useRef(documents);
+  documentsNow.current = documents;
   const show = useCallback((next: WorkspaceData) => {
     setDocuments(next.documents);
     setCompletions(next.completions);
@@ -166,8 +169,12 @@ export function WorkspaceScreen() {
     // Outside changes start reloads back to back; an older one landing last would hide the newest files.
     if (load !== loadRef.current) return data;
     const put = (next: WorkspaceData) => {
-      show(next);
+      // A note open in full stays open in full (its editor keeps its undo history); its body is read again.
+      const kept = keepHydratedBodies(documentsNow.current, next.documents, hasLazyBody);
+      documentsNow.current = kept.documents;
+      show({ ...next, documents: kept.documents });
       forgetGone();
+      for (const tab of kept.refetch) hydrate(tab);
       liveRef.current = true;
       // Kept for the next open, written once the screen is idle.
       const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
@@ -189,7 +196,7 @@ export function WorkspaceScreen() {
       },
     );
     return data;
-  }, [hydrated, show, projectId, forgetGone]);
+  }, [hydrated, show, projectId, forgetGone, hydrate]);
 
   useEffect(() => {
     let cancelled = false;

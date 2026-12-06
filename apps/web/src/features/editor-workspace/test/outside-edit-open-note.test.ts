@@ -32,7 +32,7 @@ test("a note added or removed outside the app shows in the explorer without a re
 });
 
 test("each reload forgets the notes marked gone", () => {
-  assert.match(screen, /const reload = useCallback\(async \(\) => \{[\s\S]*?show\(next\);\s*forgetGone\(\);/);
+  assert.match(screen, /const reload = useCallback\(async \(\) => \{[\s\S]*?show\([^;]*\);\s*forgetGone\(\);/);
 });
 
 test("a reload that finishes after a newer one does not paint its older tree", () => {

@@ -16,6 +16,29 @@ export function keepOpen<T>(byKey: Record<string, T>, open: ReadonlySet<string>)
   return Object.fromEntries(keys.filter((key) => open.has(key)).map((key) => [key, byKey[key]!]));
 }
 
+/**
+ * `next` with each lazy document that was open in full before the reload, but came back as a summary,
+ * kept at its open body, plus the list to fetch again. A listing read before a save landed has a preview
+ * the saved body no longer starts with; showing the loader then would remount the open editor and drop
+ * its undo history. The fetch brings in whatever the file holds now.
+ */
+export function keepHydratedBodies(
+  previous: readonly Document[] | null,
+  next: Document[],
+  lazy: (kind: string) => boolean,
+): { documents: Document[]; refetch: { kind: string; id: string }[] } {
+  const refetch: { kind: string; id: string }[] = [];
+  if (!previous) return { documents: next, refetch };
+  const open = new Map(previous.filter((d) => d.hydrated).map((d) => [`${d.kind}:${d.id}`, d]));
+  const documents = next.map((doc) => {
+    const kept = !doc.hydrated && lazy(doc.kind) ? open.get(`${doc.kind}:${doc.id}`) : undefined;
+    if (!kept) return doc;
+    refetch.push({ kind: doc.kind, id: doc.id });
+    return { ...doc, body: kept.body, hydrated: true };
+  });
+  return { documents, refetch };
+}
+
 export function store(): Storage | undefined {
   return typeof localStorage === "undefined" ? undefined : localStorage;
 }
