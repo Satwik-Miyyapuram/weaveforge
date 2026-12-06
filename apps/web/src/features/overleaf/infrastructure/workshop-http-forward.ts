@@ -8,8 +8,19 @@ import { post, type WorkshopClientDeps } from "./workshop-session-client";
 
 export const WORKSHOP_HTTP_PATH = "/api/overleaf/workshop/http";
 
+/**
+ * overleaf.com no longer serves the IDE's metadata routes (404 even signed out), so they are
+ * answered here, empty: no wasted round trip and no error in the console.
+ */
+const NO_METADATA: [RegExp, string][] = [
+  [/^\/project\/[^/?]+\/metadata$/, '{"projectMeta":{}}'],
+  [/^\/project\/[^/?]+\/doc\/[^/?]+\/metadata$/, "{}"],
+];
+
 export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string, projectId: string): Forward {
   return async ({ method, url, headers, body }) => {
+    const empty = NO_METADATA.find(([path]) => path.test(url))?.[1];
+    if (empty) return { status: 200, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(empty) };
     const res = await post(deps, WORKSHOP_HTTP_PATH, {
       sessionId,
       projectId,

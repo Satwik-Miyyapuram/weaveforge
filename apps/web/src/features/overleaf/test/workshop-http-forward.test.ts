@@ -69,3 +69,23 @@ test("an expired session reads as Overleaf's 401", async () => {
   const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P", headers: {}, body: null });
   assert.equal(res.status, 401);
 });
+
+test("overleaf.com has no metadata routes: they are answered here, empty, without a request", async () => {
+  const { deps, calls } = makeDeps(200, { status: 404, headers: {}, body: "" });
+  const forward = workshopHttpForward(deps, "S", "P");
+  const project = await forward({ method: "GET", url: "/project/P/metadata", headers: {}, body: null });
+  const doc = await forward({ method: "POST", url: "/project/P/doc/D/metadata", headers: {}, body: bytes('{"broadcast":false}') });
+  assert.equal(calls.length, 0);
+  assert.equal(project.status, 200);
+  assert.deepEqual(JSON.parse(text(project.body)), { projectMeta: {} });
+  assert.equal(doc.status, 200);
+  assert.deepEqual(JSON.parse(text(doc.body)), {});
+});
+
+test("other project routes ending in metadata-like names still go to Overleaf", async () => {
+  const { deps, calls } = makeDeps(200, { status: 200, headers: {}, body: "" });
+  const forward = workshopHttpForward(deps, "S", "P");
+  await forward({ method: "GET", url: "/project/P/metadata/extra", headers: {}, body: null });
+  await forward({ method: "GET", url: "/project/P/file/metadata", headers: {}, body: null });
+  assert.equal(calls.length, 2);
+});

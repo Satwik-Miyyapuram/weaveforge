@@ -2,6 +2,7 @@ import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import {
   listWorkshopProjects,
+  post,
   signInToWorkshop,
   signOutOfWorkshop,
   type WorkshopClientDeps,
@@ -170,4 +171,32 @@ test("sign-out sends nothing for a sealed token: it has no row, and a query stri
 test("sign-out swallows failures: the local session is forgotten either way", async () => {
   const { deps } = makeDeps(() => { throw new Error("offline"); });
   await assert.doesNotReject(signOutOfWorkshop(deps, SESSION));
+});
+
+// --- leaving the page ----------------------------------------------------
+
+const settlesWithin = (p: Promise<unknown>, ms = 50) =>
+  Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+
+test("a request the page abandoned while leaving never settles, so nothing is logged on the way out", async () => {
+  const thrown: WorkshopClientDeps = {
+    fetch: async () => { throw new TypeError("Failed to fetch"); },
+    authHeaders: async (extra) => extra ?? {},
+    leaving: () => true,
+  };
+  assert.equal(await settlesWithin(post(thrown, "/x", {})), false);
+  const gateway: WorkshopClientDeps = { ...thrown, fetch: async () => json({ error: "Bad Gateway" }, 502)() };
+  assert.equal(await settlesWithin(post(gateway, "/x", {})), false);
+});
+
+test("while the page stays, failures are still messages and successes still arrive while leaving", async () => {
+  const staying: WorkshopClientDeps = {
+    fetch: async () => { throw new TypeError("Failed to fetch"); },
+    authHeaders: async (extra) => extra ?? {},
+    leaving: () => false,
+  };
+  const res = await post(staying, "/x", {});
+  assert.equal(res.ok, false);
+  const ok: WorkshopClientDeps = { ...staying, fetch: async () => json({ a: 1 })(), leaving: () => true };
+  assert.deepEqual(await post(ok, "/x", {}), { ok: true, body: { a: 1 } });
 });

@@ -16,6 +16,8 @@ export interface WorkshopClientDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   /** The app's bearer header for its own API routes (`@/lib/auth-headers`). Throws when signed out. */
   authHeaders: (extra?: HeadersInit) => Promise<HeadersInit>;
+  /** True once the page is unloading: the browser aborts requests then, and there is nobody left to tell. */
+  leaving?: () => boolean;
 }
 
 export interface WorkshopProject {
@@ -74,8 +76,12 @@ export async function signOutOfWorkshop(deps: WorkshopClientDeps, sessionId: str
 
 export type Posted = { ok: true; body: unknown } | { ok: false; status: number; expired: boolean; message: string };
 
-/** POSTs JSON to one of the app's Workshop routes; every failure is a message. */
+/**
+ * POSTs JSON to one of the app's Workshop routes; every failure is a message. A failure while
+ * the page is leaving never settles: the IDE would log it to the console of a page that is going away.
+ */
 export async function post(deps: WorkshopClientDeps, path: string, payload: unknown): Promise<Posted> {
+  const abandoned = () => new Promise<never>(() => {});
   let res: Response;
   try {
     res = await deps.fetch(path, {
@@ -84,10 +90,12 @@ export async function post(deps: WorkshopClientDeps, path: string, payload: unkn
       body: JSON.stringify(payload),
     });
   } catch (err) {
+    if (deps.leaving?.()) return abandoned();
     return { ok: false, status: 0, expired: false, message: `Could not reach Overleaf: ${err instanceof Error ? err.message : String(err)}` };
   }
   const body = (await res.json().catch(() => null)) as { error?: unknown; expired?: unknown } | null;
   if (!res.ok) {
+    if (deps.leaving?.()) return abandoned();
     const error = typeof body?.error === "string" && body.error.trim() ? body.error : null;
     return {
       ok: false,

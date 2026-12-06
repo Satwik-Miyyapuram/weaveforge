@@ -37,7 +37,18 @@ async function workshopHeaders(extra?: HeadersInit): Promise<HeadersInit> {
   return authHeaders(extra);
 }
 
-export const browserClient: WorkshopClientDeps = { fetch: (url, init) => fetch(url, init), authHeaders: workshopHeaders };
+/** Set from `pagehide` until a back/forward-cache restore: requests failing then are the unload's doing. */
+let pageLeaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", (e) => { pageLeaving = !e.persisted; });
+  window.addEventListener("pageshow", () => { pageLeaving = false; });
+}
+
+export const browserClient: WorkshopClientDeps = {
+  fetch: (url, init) => fetch(url, init),
+  authHeaders: workshopHeaders,
+  leaving: () => pageLeaving,
+};
 
 /**
  * Sign-in needs /api/overleaf/workshop routes. The relay server serves them for
