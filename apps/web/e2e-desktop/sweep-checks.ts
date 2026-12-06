@@ -16,10 +16,19 @@ export function watchErrors(page: Page): { take(where: string): Issue[] } {
     pending.push({ kind, detail: detail.slice(0, 300) });
   };
   // A failed fetch logs only "Failed to load resource"; the URL says which one.
+  // A FetchError from the Overleaf IDE keeps its URL in a property; it is added once read.
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const url = m.location().url;
-    push("console-error", url && m.text().startsWith("Failed to load resource") ? `${m.text()} ${url}` : m.text());
+    if (url && m.text().startsWith("Failed to load resource")) return push("console-error", `${m.text()} ${url}`);
+    push("console-error", m.text());
+    const entry = pending[pending.length - 1];
+    for (const arg of m.args()) {
+      arg
+        .evaluate((e: any) => (typeof e?.url === "string" ? e.url.split("?")[0] : ""))
+        .then((at) => at && (entry.detail = `${entry.detail} ${at}`.slice(0, 300)))
+        .catch(() => {});
+    }
   });
   page.on("pageerror", (e) => push("page-error", e.message));
   return {

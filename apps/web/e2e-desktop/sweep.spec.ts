@@ -124,7 +124,8 @@ test.describe("sweep", () => {
         }
       }
     } finally {
-      for (const id of opened) await app.locator(`nav[aria-label="Primary"] [aria-controls="${id}"]`).click().catch(() => {});
+      // Bounded: with no action timeout, a toggle that never turns clickable held the test until its 10 minutes ran out.
+      for (const id of opened) await app.locator(`nav[aria-label="Primary"] [aria-controls="${id}"]`).click({ timeout: 5_000 }).catch(() => {});
       await app.goto(start, { waitUntil: "load" });
     }
     expect(found, formatIssues(found)).toEqual([]);
