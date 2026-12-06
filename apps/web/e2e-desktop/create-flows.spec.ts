@@ -10,9 +10,9 @@ import { expect, openInProject, test } from "./dev-app";
 // Every form submits with "Create"; the log form shows "Create new entry" instead when today has an entry,
 // which the test uses so it never appends to an existing entry.
 
-/** Returns the vault path of the first text file (outside papers/) whose content holds the marker. */
-function findFileWith(page: Page, marker: string): Promise<string | null> {
-  return page.evaluate(async (marker) => {
+/** Returns the vault path of the first text file whose content holds the marker; papers/ is skipped unless asked for. */
+function findFileWith(page: Page, marker: string, papers = false): Promise<string | null> {
+  return page.evaluate(async ([marker, papers]) => {
     const wf = (window as any).weaveforge;
     let level = [""];
     for (let depth = 0; depth < 6 && level.length; depth++) {
@@ -20,7 +20,7 @@ function findFileWith(page: Page, marker: string): Promise<string | null> {
       for (const dir of level) {
         for (const e of (await wf.listVaultFiles(dir)) as { path: string; kind: string }[]) {
           const last = e.path.split("/").pop() ?? "";
-          if (last.startsWith(".") || last === "papers") continue;
+          if (last.startsWith(".") || (last === "papers" && !papers)) continue;
           if (e.kind === "dir") next.push(e.path);
           else if (/\.(md|json|base)$/.test(last)) {
             const text = ((await wf.readVaultFile(e.path)) as string | null) ?? "";
@@ -31,7 +31,7 @@ function findFileWith(page: Page, marker: string): Promise<string | null> {
       level = next;
     }
     return null;
-  }, marker);
+  }, [marker, papers] as const);
 }
 
 /** Returns the paper files in the project's papers/ folder that link the given file stem. */
@@ -52,7 +52,14 @@ function cardMenu(page: Page) {
   return page.getByRole("dialog", { name: /^More actions for / });
 }
 
-type Flow = { route: string; open: string; deleteLabel: string; fill: (page: Page, name: string) => Promise<void> };
+type Flow = {
+  route: string;
+  open: string;
+  deleteLabel: string;
+  /** The item's file sits in papers/, which findFileWith skips by default. */
+  papers?: boolean;
+  fill: (page: Page, name: string) => Promise<void>;
+};
 
 const FLOWS: Flow[] = [
   {
@@ -88,6 +95,17 @@ const FLOWS: Flow[] = [
     },
   },
   {
+    route: "/papers",
+    deleteLabel: "Delete paper",
+    open: "Add paper",
+    papers: true,
+    fill: async (page, name) => {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Title", { exact: true }).fill(name);
+      await dialog.getByRole("button", { name: "Add paper", exact: true }).click();
+    },
+  },
+  {
     route: "/lists",
     deleteLabel: "Delete list",
     open: "New list",
@@ -107,15 +125,16 @@ test.describe("create flows", () => {
       await app.getByRole("button", { name: flow.open, exact: true }).first().click();
       await flow.fill(app, name);
 
-      await expect(app.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
-      await expect(app.getByText(name).first(), "new item is listed").toBeVisible({ timeout: 15_000 });
-      await expect.poll(() => findFileWith(app, name), { timeout: 15_000, message: "file on disk" }).not.toBeNull();
-
-      await app.reload();
-      await expect(app.getByText(name).first(), "item still listed after reload").toBeVisible({ timeout: 30_000 });
-
       let listLink: { project: string; stem: string } | null = null;
+      let restoreList = false;
       try {
+        await expect(app.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
+        await expect(app.getByText(name).first(), "new item is listed").toBeVisible({ timeout: 15_000 });
+        await expect.poll(() => findFileWith(app, name, flow.papers), { timeout: 15_000, message: "file on disk" }).not.toBeNull();
+
+        await app.reload();
+        await expect(app.getByText(name).first(), "item still listed after reload").toBeVisible({ timeout: 30_000 });
+
         if (flow.route === "/plan") {
           // Edit from the card menu (features/plan/ui/milestone-card.tsx) saves to the same file.
           await app.getByRole("button", { name: new RegExp(`More actions for .*${name}`) }).first().click();
@@ -156,21 +175,31 @@ test.describe("create flows", () => {
           await expect(status(), "status survives reload").toHaveAttribute("data-status", "running", { timeout: 30_000 });
         }
 
+        if (flow.route === "/papers") {
+          // List rows have no delete (features/papers/ui/papers-table.tsx); the cards' menu does.
+          const layout = app.getByRole("tablist", { name: "Papers layout" });
+          const list = layout.getByRole("tab", { name: "List" });
+          restoreList = (await list.getAttribute("aria-selected")) === "true";
+          await layout.getByRole("tab", { name: "Cards" }).click();
+        }
+
         // Delete through the card's menu (components/entity-card-menu.tsx); the delete
         // commits when its undo toast closes (lib/toast/index.ts removeLater).
         await app.getByRole("button", { name: new RegExp(`More actions for .*${name}`) }).first().click();
         await cardMenu(app).getByRole("menuitem", { name: flow.deleteLabel, exact: true }).click();
         // The log toast says only "Log entry deleted", so take the newest undo toast.
         await app.locator(".toast").filter({ has: app.getByRole("button", { name: "Undo" }) }).last().getByRole("button", { name: "Dismiss" }).click();
-        await expect.poll(() => findFileWith(app, name), { timeout: 15_000, message: "file removed" }).toBeNull();
+        await expect.poll(() => findFileWith(app, name, flow.papers), { timeout: 15_000, message: "file removed" }).toBeNull();
         await app.reload();
         await app.waitForTimeout(3_000);
         await expect(app.getByText(name), "deleted item stays gone after reload").toHaveCount(0);
         // Deleting a list must not leave its link on the paper.
         if (listLink) expect(await papersLinking(app, listLink.project, listLink.stem), "paper still links the deleted list").toEqual([]);
       } finally {
+        // Put the papers layout back the way the Dev user left it.
+        if (restoreList) await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "List" }).click();
         // A failed delete still must not leave the item in the Dev workspace.
-        const left = await findFileWith(app, name);
+        const left = await findFileWith(app, name, flow.papers);
         if (left) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), left);
         // Nor a link to the list on the paper it was given.
         for (const paper of listLink ? await papersLinking(app, listLink.project, listLink.stem) : []) {
