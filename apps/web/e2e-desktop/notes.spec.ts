@@ -70,8 +70,9 @@ test.describe("notes", () => {
     // Focus stays in the editor and the text matches exactly.
     const focusedInEditor = await app.evaluate(() => document.activeElement?.closest(".cm-content") !== null);
     expect(focusedInEditor).toBe(true);
+    // Only the focused editor: other panes may show other notes.
     const text = await app.evaluate(() =>
-      [...document.querySelectorAll(".pane-document:not([hidden]) .cm-line")].map((l) => l.textContent ?? "").join("\n"),
+      [...(document.activeElement?.closest(".cm-content")?.querySelectorAll(".cm-line") ?? [])].map((l) => l.textContent ?? "").join("\n"),
     );
     expect(text).toBe(expected);
 

@@ -30,8 +30,9 @@ const TAB_MS = Number(process.env.WF_SWEEP_TAB_MS ?? 300);
 const SETTLE_MS = 2_500;
 // How long an opened item sits untouched while the sweep watches its workspace for writes.
 const IDLE_MS = Number(process.env.WF_SWEEP_IDLE_MS ?? 3_000);
-// Names of controls the sweep never presses: anything that writes, sends, closes or leaves.
-const DENY = /delete|remove|discard|reset|clear|sign ?out|log ?out|push|pull|publish|send|share|revoke|install|update|restart|quit|exit|close|minimi|maximi|merge|commit|sync|import|export|upload|download|rename|move|archive|trash|\bnew\b|create|add|duplicate|copy|paste|cut|undo|redo|save|print|folder|connect|link|accept|decline|submit|apply|confirm|erase|sign ?in|log ?in|restore|revert|drop|leave|invite|join|approve|reject|\brun\b|start|stop|generate|reload|refresh|retry|fetch|\bpin\b|unpin|\btag\b|\bstar|favou?rite|\bmark\b|split|collapse menu|expand menu/i;
+// Names of controls the sweep never presses: anything that writes, sends, closes or leaves
+// ("Library → .bib" writes a file into the Overleaf project).
+const DENY = /delete|remove|discard|reset|clear|sign ?out|log ?out|push|pull|publish|send|share|revoke|install|update|restart|quit|exit|close|minimi|maximi|merge|commit|sync|import|export|upload|download|rename|move|archive|trash|\bnew\b|create|add|duplicate|copy|paste|cut|undo|redo|save|print|folder|connect|link|accept|decline|submit|apply|confirm|erase|sign ?in|log ?in|restore|revert|drop|leave|invite|join|approve|reject|\brun\b|start|stop|generate|reload|refresh|retry|fetch|\bpin\b|unpin|\btag\b|\bstar|favou?rite|\bmark\b|split|collapse menu|expand menu|\.bib\b/i;
 
 const ALL: Issue[] = [];
 
