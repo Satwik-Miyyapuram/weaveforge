@@ -386,9 +386,14 @@ export class WorkspaceSettingsFile {
         const gen = this.generation;
         const text = renderSettings(this.doc);
         if (this.lastText === null) await fs.mkdirp(".weaveforge");
-        const ok = fs.writeTextIf
-          ? await fs.writeTextIf(SETTINGS_PATH, text, this.lastText)
-          : await this.checkedFallback(fs, text);
+        // A set made before load can hold the value already on disk; rewriting it would only
+        // wake the folder watcher.
+        const unchanged = text === this.lastText && (await this.readDisk(fs)) === text;
+        const ok =
+          unchanged ||
+          (fs.writeTextIf
+            ? await fs.writeTextIf(SETTINGS_PATH, text, this.lastText)
+            : await this.checkedFallback(fs, text));
         if (ok) {
           this.boundFs = fs;
           this.lastText = text;
