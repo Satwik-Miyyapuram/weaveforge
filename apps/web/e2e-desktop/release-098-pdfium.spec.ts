@@ -42,7 +42,8 @@ test.describe("0.9.8 PDFium reader", () => {
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
       const fetched = await recordFetches(app);
       try {
-        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+        // page=1: else the reader reopens where the last run left it, the last page, and page 1 never paints.
+        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
         const rows = app.locator(".pdf-reader-page-row");
         await expect(rows.first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
         await expect.poll(async () => (await look(app, 0))?.ink ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.005);
