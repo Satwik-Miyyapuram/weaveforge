@@ -26,6 +26,8 @@ const PER_KIND = Number(process.env.WF_SWEEP_PER_KIND ?? 3);
 const MAX_CLICKS = Number(process.env.WF_SWEEP_MAX_CLICKS ?? 80);
 const LONG_MS = Number(process.env.WF_SWEEP_LONG_MS ?? 500);
 const SLOW_MS = Number(process.env.WF_SWEEP_SLOW_MS ?? 1_000);
+// Overleaf items wait on overleaf.com, not the disk.
+const REMOTE_SLOW_MS = Number(process.env.WF_SWEEP_REMOTE_SLOW_MS ?? 5_000);
 const TAB_MS = Number(process.env.WF_SWEEP_TAB_MS ?? 300);
 const SETTLE_MS = 2_500;
 // How long an opened item sits untouched while the sweep watches its workspace for writes.
@@ -192,7 +194,7 @@ test.describe("sweep", () => {
           await row.click({ timeout: 5_000 });
           const ms = await waitReady(app, t0);
           console.log(`item ${key}: ready ${ms} ms`);
-          const slow = slowOpen("item " + key, ms, SLOW_MS);
+          const slow = slowOpen("item " + key, ms, key.startsWith("overleaf:") ? REMOTE_SLOW_MS : SLOW_MS);
           ALL.push(...slow);
           found.push(...slow);
         } catch (err) {
