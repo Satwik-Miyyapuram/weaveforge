@@ -1,4 +1,6 @@
 /** What the sweep counts as wrong on a page: errors, error text, stray scrollbars, broken images, long tasks, slow opens, too many layers. */
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { maxLayers } from "../../../scripts/lib/ui-budget.mjs";
 
@@ -129,6 +131,27 @@ export async function waitReady(page: Page, since: number, capMs = 20_000): Prom
     if (now - since >= capMs) return now - since;
     await page.waitForTimeout(50);
   }
+}
+
+/** The modified time of every file under `root`, by path; dot folders (app state, git) are skipped. */
+export function fileTimes(root: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".")) continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) out.set(p, statSync(p).mtimeMs);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** An idle-write issue for each file written between two `fileTimes`: an item left alone must not rewrite its file. */
+export function idleWrites(where: string, before: Map<string, number>, after: Map<string, number>): Issue[] {
+  const changed = [...after].filter(([p, t]) => before.get(p) !== t).map(([p]) => p);
+  return changed.length ? [{ where, kind: "idle-write", detail: `written while idle: ${changed.slice(0, 5).join(", ")}` }] : [];
 }
 
 /** A slow-open issue when opening `where` took longer than `overMs`. */
