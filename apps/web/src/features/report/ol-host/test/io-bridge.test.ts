@@ -268,3 +268,29 @@ test("an open that rejects fires connect_failed, and connect can be tried again 
   assert.equal(socket.socket.connected, true);
   assert.equal(socket.socket.sessionid, "L2");
 });
+test("after closeAll a socket never reconnects, so a closed editor cannot kick the open one off the project", async () => {
+  const { transport, calls } = fakeTransport();
+  const io = createIoBridge(() => transport);
+  const socket = io.connect("https://x");
+  // Overleaf's connection manager reconnects when it hears disconnect.
+  socket.on("disconnect", () => socket.socket.connect());
+  await tick();
+  io.closeAll();
+  await tick();
+  socket.socket.connect();
+  await tick();
+  assert.equal(calls.filter((c) => c[0] === "open").length, 1);
+});
+
+test("an open that lands after closeAll closes its live link", async () => {
+  let land: (v: { ok: true; liveId: string; join: unknown[] }) => void = () => {};
+  const { transport, calls } = fakeTransport({
+    open: () => new Promise((r) => (land = r)),
+  });
+  const io = createIoBridge(() => transport);
+  io.connect("https://x");
+  io.closeAll();
+  land({ ok: true, liveId: "L9", join: [JOIN] });
+  await tick();
+  assert.deepEqual(calls.filter((c) => c[0] === "close"), [["close", "L9"]]);
+});

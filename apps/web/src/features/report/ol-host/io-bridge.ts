@@ -29,7 +29,7 @@ const LOCAL: Record<string, (cb?: Listener) => void> = {
 
 const RETRY_MS = 1000
 
-function createSocket(transport: LiveTransport) {
+function createSocket(transport: LiveTransport, ended: () => boolean) {
   const listeners = new Map<string, Listener[]>()
   // Bumped on every connect and disconnect, so a reply from an old link is dropped.
   let generation = 0
@@ -76,7 +76,8 @@ function createSocket(transport: LiveTransport) {
     transport: undefined as unknown,
     heartbeatTimeoutTimer: undefined as unknown,
     connect() {
-      if (inner.connected || inner.connecting) return
+      // A closed editor's IDE still reconnects on disconnect; it must not take the project back.
+      if (inner.connected || inner.connecting || ended()) return
       const gen = ++generation
       inner.connecting = true
       // A rejected open is a failed connect, not a socket stuck connecting.
@@ -85,7 +86,11 @@ function createSocket(transport: LiveTransport) {
         message: err instanceof Error ? err.message : String(err),
       }))
       void opened.then((result) => {
-        if (gen !== generation) return
+        if (gen !== generation) {
+          // Nobody polls a link that lands after a disconnect; close it.
+          if (result.ok) void transport.close(result.liveId)
+          return
+        }
         inner.connecting = false
         if (!result.ok) return fire('connect_failed', new Error(result.message))
         inner.connected = true
@@ -140,17 +145,19 @@ function createSocket(transport: LiveTransport) {
 /** Builds the `io` global for Overleaf's socket shim (it reads `version` "0.x"). */
 export function createIoBridge(getTransport: () => LiveTransport) {
   const sockets: ReturnType<typeof createSocket>[] = []
+  let ended = false
   return {
     version: '0.9.17',
     Transport: { websocket: class {}, 'xhr-polling': class {} },
     connect(_url: string, options: Record<string, unknown> = {}) {
-      const socket = createSocket(getTransport())
+      const socket = createSocket(getTransport(), () => ended)
       sockets.push(socket)
       if (options['auto connect'] !== false) socket.connect()
       return socket
     },
     /** Closes every link opened here; the IDE never does when it unmounts. */
     closeAll() {
+      ended = true
       for (const socket of sockets.splice(0)) socket.disconnect()
     },
   }
