@@ -15,7 +15,10 @@ export type MountOptions = {
   forward: Forward
 }
 
-export function mountOverleafIde(container: HTMLElement, options: MountOptions): Promise<() => void>
+export type OverleafIde = {
+  /** Puts this IDE's top bar into `el` (the host's toolbar row); null hides it. */
+  setToolbarTarget(el: HTMLElement | null): void
+  stop(): void
+}
 
-/** Puts the IDE's top bar into `el` (the host's toolbar row); null puts it back. */
-export function setToolbarTarget(el: HTMLElement | null): void
+export function mountOverleafIde(container: HTMLElement, options: MountOptions): Promise<OverleafIde>

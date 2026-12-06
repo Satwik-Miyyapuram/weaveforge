@@ -153,8 +153,8 @@ const ToolbarBar = () => {
   )
 }
 
-// WeaveForge: the bar renders into the host's toolbar row when it gives one.
+// WeaveForge: the bar renders into the host's toolbar row, and only while the host gives one.
 export const Toolbar = () => {
   const target = useToolbarTarget()
-  return target ? createPortal(<ToolbarBar />, target) : <ToolbarBar />
+  return target ? createPortal(<ToolbarBar />, target) : null
 }

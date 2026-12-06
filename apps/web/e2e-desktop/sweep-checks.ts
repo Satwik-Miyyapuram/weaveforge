@@ -293,6 +293,40 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       if (!overlay && !strips) out.push({ kind: "crt-no-scanlines", detail: `${document.querySelectorAll(".ink-canvas").length} ink canvases` });
     }
 
+    // Each toolbar shows a control once, and no two of its controls sit on top of each other. This caught two
+    // open Overleaf editors putting both their top bars into the one workspace toolbar row.
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" ? r : null;
+    };
+    for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+      if (!visible(bar)) continue;
+      const controls = [...bar.querySelectorAll("button, a[href], [role='button']")]
+        .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))
+        .filter((c) => c.r);
+      const seen = new Set<string>();
+      for (const { name } of controls) {
+        if (!name || name.length > 40) continue;
+        if (seen.has(name)) {
+          out.push({ kind: "toolbar-duplicate", detail: `${sel(bar)} "${name}"` });
+          break;
+        }
+        seen.add(name);
+      }
+      outer: for (let i = 0; i < controls.length; i++) {
+        for (let j = i + 1; j < controls.length; j++) {
+          const a = controls[i]!.r!, b = controls[j]!.r!;
+          if (controls[i]!.el.contains(controls[j]!.el) || controls[j]!.el.contains(controls[i]!.el)) continue;
+          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (w > 0 && h > 0 && w * h > 0.5 * Math.min(a.width * a.height, b.width * b.height)) {
+            out.push({ kind: "toolbar-overlap", detail: `${sel(bar)} "${controls[i]!.name}" / "${controls[j]!.name}"` });
+            break outer;
+          }
+        }
+      }
+    }
+
     const m = document.body.innerText.match(/^.*(Could not load|Something went wrong|Application error|Unhandled Runtime Error|Failed to load).*$/m);
     if (m) out.push({ kind: "error-text", detail: m[0].slice(0, 160) });
 

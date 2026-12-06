@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { Forward } from "@overleaf-ide";
+import type { Forward, OverleafIde } from "@overleaf-ide";
 import { createPortal } from "react-dom";
 import { FormError } from "@/components/form-error";
 import { ToolbarSlot } from "@/components/toolbar-slot";
@@ -76,15 +76,9 @@ export function WorkshopLiveEditor({ client, sessionId, projectId, toolbar, onHo
     };
   }, [bar]);
 
-  useEffect(() => {
-    if (!bar) return;
-    let live = true;
-    void import("@overleaf-ide").then(({ setToolbarTarget }) => live && setToolbarTarget(bar));
-    return () => {
-      live = false;
-      void import("@overleaf-ide").then(({ setToolbarTarget }) => setToolbarTarget(null));
-    };
-  }, [bar]);
+  // This editor's bar goes into its own row only, so two open editors never share one.
+  const [ide, setIde] = useState<OverleafIde | null>(null);
+  useEffect(() => ide?.setToolbarTarget(bar), [ide, bar]);
 
   useEffect(() => {
     const container = ref.current;
@@ -106,15 +100,17 @@ export function WorkshopLiveEditor({ client, sessionId, projectId, toolbar, onHo
     };
     import("@overleaf-ide")
       .then(({ mountOverleafIde }) => mountOverleafIde(container, { projectId, transport, forward }))
-      .then((stop) => {
-        if (cancelled) stop();
-        else unmount = stop;
+      .then((handle) => {
+        if (cancelled) return handle.stop();
+        unmount = handle.stop;
+        setIde(handle);
       })
       .catch(() => {
         if (!cancelled) setError("The editor could not load. Reload the page to try again.");
       });
     return () => {
       cancelled = true;
+      setIde(null);
       unmount?.();
     };
   }, [client, sessionId, projectId]);

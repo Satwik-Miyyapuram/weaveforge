@@ -7,7 +7,7 @@ import { installFetchBridge, type Forward } from './fetch-bridge'
 import { createIoBridge, type LiveTransport } from './io-bridge'
 import { buildMeta, installMeta } from './meta'
 
-export { setToolbarTarget } from './toolbar-target'
+import { createToolbarTarget, ToolbarTargetContext } from './toolbar-target'
 
 export type MountOptions = {
   projectId: string
@@ -15,7 +15,7 @@ export type MountOptions = {
   forward: Forward
 }
 
-/** Returns a function that unmounts the IDE. */
+/** Returns the IDE's handle: where its top bar goes, and how to unmount it. */
 export async function mountOverleafIde(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
   const io = createIoBridge(() => transport)
   window.io = io
@@ -43,9 +43,14 @@ export async function mountOverleafIde(container: HTMLElement, { projectId, tran
 
   // Loaded only now: the socket shim reads window.io when its module runs.
   const { default: IdeRoot } = await import('@/features/ide-react/components/ide-root')
+  const toolbar = createToolbarTarget()
   const root = createRoot(container)
-  root.render(<IdeRoot />)
-  return () => {
+  root.render(
+    <ToolbarTargetContext.Provider value={toolbar}>
+      <IdeRoot />
+    </ToolbarTargetContext.Provider>,
+  )
+  const stop = () => {
     root.unmount()
     // Else each closed editor stays joined and Overleaf lists you once more.
     io.closeAll()
@@ -56,6 +61,7 @@ export async function mountOverleafIde(container: HTMLElement, { projectId, tran
     delete document.body.dataset.theme
     uninstallFetch()
   }
+  return { setToolbarTarget: toolbar.set, stop }
 }
 
 const OVERLAY = /^(modal|modal-backdrop|tooltip|popover|dropdown-menu|context-menu)$/
