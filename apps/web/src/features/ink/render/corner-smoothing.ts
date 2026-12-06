@@ -12,18 +12,20 @@
  * with a low streamline, which reaches into corners, while a shaky circle still
  * draws round. `pinned` marks more points that stay put: the corners a sparse
  * stroke had before it was filled in (hermite-densify.ts), which a span of
- * CORNER_SPAN filled points is too short to see.
+ * CORNER_SPAN filled points is too short to see. `detail` (zoomDetail) divides both
+ * spans, so a zoomed-in hand's small letters are not smoothed away.
  */
 
 export const CORNER_DEGREES = 50;
 const CORNER_SPAN = 10;
-/** 1.5 mm: a handwritten loop 2.4 mm across keeps its size within a tenth of a millimetre. */
-const SMOOTHING_SPAN = 15;
+/** 1 mm: a handwritten loop 2.4 mm across keeps its size within a tenth of a millimetre. */
+const SMOOTHING_SPAN = 10;
 
-export function smoothKeepingCorners(points: number[][], pinned?: readonly boolean[]): number[][] {
+export function smoothKeepingCorners(points: number[][], pinned?: readonly boolean[], detail = 1): number[][] {
   const n = points.length;
   if (n < 3) return points;
-  const fixed = cornerMask(points);
+  const span = SMOOTHING_SPAN / detail;
+  const fixed = cornerMask(points, CORNER_SPAN / detail);
   pinned?.forEach((pin, i) => {
     if (pin) fixed[i] = true;
   });
@@ -39,7 +41,7 @@ export function smoothKeepingCorners(points: number[][], pinned?: readonly boole
     let sw = 1;
     for (const step of [-1, 1]) {
       for (let j = i + step; j >= 0 && j < n; j += step) {
-        const w = 1 - Math.abs(along[j]! - along[i]!) / SMOOTHING_SPAN;
+        const w = 1 - Math.abs(along[j]! - along[i]!) / span;
         if (w <= 0) break;
         sx += w * points[j]![0]!;
         sy += w * points[j]![1]!;
@@ -64,17 +66,17 @@ export function turnDegrees(p: readonly number[], q: readonly number[], r: reado
 }
 
 /** True at each point where the drawn path turns sharply. */
-function cornerMask(points: number[][]): boolean[] {
+function cornerMask(points: number[][], cornerSpan: number): boolean[] {
   const n = points.length;
   const mask = new Array<boolean>(n).fill(false);
   const apart = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
   for (let i = 1; i < n - 1; i++) {
     const q = points[i]!;
     let back = i - 1;
-    while (back > 0 && apart(points[back]!, q) < CORNER_SPAN) back--;
+    while (back > 0 && apart(points[back]!, q) < cornerSpan) back--;
     let ahead = i + 1;
-    while (ahead < n - 1 && apart(points[ahead]!, q) < CORNER_SPAN) ahead++;
-    if (apart(points[back]!, q) < CORNER_SPAN || apart(points[ahead]!, q) < CORNER_SPAN) continue;
+    while (ahead < n - 1 && apart(points[ahead]!, q) < cornerSpan) ahead++;
+    if (apart(points[back]!, q) < CORNER_SPAN || apart(points[ahead]!, q) < cornerSpan) continue;
     if (turnDegrees(points[back]!, q, points[ahead]!) > CORNER_DEGREES) mask[i] = true;
   }
   return mask;

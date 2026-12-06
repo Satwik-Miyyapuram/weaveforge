@@ -9,6 +9,10 @@ import {
   getFreeDrawSvgPath,
   inkFreedrawPath,
   isSimulatedPressure,
+  DEFAULT_FREEDRAW_SHAPE,
+  freedrawShapeKey,
+  zoomDetail,
+  zoomedShape,
   type FreedrawElement,
 } from "../render/excalidraw-freedraw";
 
@@ -358,4 +362,53 @@ test("smoothing keeps a small handwritten loop its size", () => {
   const bottom = -Math.min(...nums.filter((_, i) => i % 2 === 1));
   // Unsmoothed, the outline's bottom is r plus half the line, about 15.3.
   assert.ok(bottom > 14, `loop bottom ${bottom}`);
+});
+
+test("view detail is 1 up to true size, then rises in steps of root two, capped at 8", () => {
+  const trueSize = 96 / 254;
+  assert.equal(zoomDetail(0), 1);
+  assert.equal(zoomDetail(Number.NaN), 1);
+  assert.equal(zoomDetail(trueSize * 0.5), 1);
+  assert.equal(zoomDetail(trueSize), 1);
+  assert.equal(zoomDetail(trueSize * 1.3), 1);
+  assert.equal(zoomDetail(trueSize * 1.5), Math.SQRT2);
+  assert.equal(zoomDetail(trueSize * 2), 2);
+  assert.equal(zoomDetail(trueSize * 2.7), 2);
+  assert.equal(zoomDetail(trueSize * 100), 8);
+});
+
+test("a zoomed shape is reused per detail step and keyed apart from the base", () => {
+  const trueSize = 96 / 254;
+  assert.equal(zoomedShape(undefined, trueSize), undefined);
+  assert.equal(zoomedShape(DEFAULT_FREEDRAW_SHAPE, trueSize), DEFAULT_FREEDRAW_SHAPE);
+  const two = zoomedShape(undefined, trueSize * 2)!;
+  assert.equal(two.detail, 2);
+  assert.equal(zoomedShape(undefined, trueSize * 2.5), two);
+  assert.notEqual(freedrawShapeKey(two), freedrawShapeKey(DEFAULT_FREEDRAW_SHAPE));
+});
+
+/** How far a 4 mm loop, written slowly, shrinks after smoothing at a view detail: mean radius lost, in units. */
+function smallLoopShrink(detail: number): number {
+  const r = 20;
+  const n = Math.round((2 * Math.PI * r) / 0.5) * 2;
+  const pts: number[][] = [];
+  for (let i = 0; i <= n; i++) pts.push([r * Math.sin((i / n) * 4 * Math.PI), r * Math.cos((i / n) * 4 * Math.PI)]);
+  const out = smoothKeepingCorners(pts, undefined, detail);
+  const inner = out.slice(n / 4, (3 * n) / 4);
+  return r - inner.reduce((a, [x, y]) => a + Math.hypot(x!, y!), 0) / inner.length;
+}
+
+test("zoomed in, the smoothing span shrinks, so a tiny loop keeps its size", () => {
+  const flat = smallLoopShrink(1);
+  const zoomed = smallLoopShrink(4);
+  assert.ok(flat > 0 && flat < 0.5, `true size shrink ${flat}`);
+  assert.ok(zoomed < flat / 4, `zoomed shrink ${zoomed} vs true size ${flat}`);
+});
+
+test("zoomed in, samples a unit or two apart are kept, not merged", () => {
+  // A small hook of samples 1.5 units apart: at true size they merge, at 4x they draw.
+  const pts = [[0, 0], [10, 0], [11.5, 0], [11.5, 1.5], [10, 1.5], [0, 1.5]];
+  const path = (detail: number) => inkFreedrawPath(pts, pts.map(() => 0.5), 1, true, true, { ...DEFAULT_FREEDRAW_SHAPE, detail });
+  assert.notEqual(path(4), path(1));
+  assert.equal(path(1), inkFreedrawPath(pts, pts.map(() => 0.5), 1, true, true));
 });

@@ -812,6 +812,7 @@ export function InkHost({
                 pageSize={pageSize}
                 palette={palette}
                 hidden={hiddenInk}
+                scale={scale}
               />
               {/* The neighbours' strokes that run onto this sheet: the live
                   sheet covers its slot, which would draw them otherwise. */}
@@ -820,6 +821,7 @@ export function InkHost({
                   strokes={seamOverflowInto(strokesMap, pageIndex, pageSize.height)}
                   pageSize={pageSize}
                   palette={palette}
+                  scale={scale}
                 />
               ) : null}
             </>

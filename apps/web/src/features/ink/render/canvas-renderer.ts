@@ -26,7 +26,7 @@ import {
 } from "./parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { FreehandOutlineCache, freedrawCurves } from "./freehand-stroke";
-import { freedrawPath, type FreedrawShape } from "./excalidraw-freedraw";
+import { freedrawPath, zoomedShape, type FreedrawShape } from "./excalidraw-freedraw";
 
 /** The 2D context, whichever canvas it came from. */
 export type Context2dLike =
@@ -290,7 +290,8 @@ export class CanvasInkRenderer implements InkRenderer {
     }
 
     this.drawn = 0;
-    const shape = this.shape();
+    // Finer smoothing zoomed in, where a hand writes smaller on the page.
+    const shape = zoomedShape(this.shape(), transform.scale);
     // A settled stroke's freehand outline comes from the cache, keyed by its
     // index; the live stroke changes every frame, so it is built afresh.
     const paintSettled = (

@@ -137,6 +137,11 @@ export interface FreedrawShape {
   taperEnd: number;
   pressureGamma: number;
   minWidth: number;
+  /**
+   * How much finer than true size the view shows the page (zoomDetail); the
+   * merge, smoothing and corner spans are divided by it. Absent, 1.
+   */
+  detail?: number;
 }
 
 export const DEFAULT_FREEDRAW_SHAPE: Readonly<FreedrawShape> = Object.freeze({
@@ -153,8 +158,44 @@ export const DEFAULT_FREEDRAW_SHAPE: Readonly<FreedrawShape> = Object.freeze({
 export function freedrawShapeKey(shape: FreedrawShape = DEFAULT_FREEDRAW_SHAPE): string {
   return [
     shape.thinning, shape.smoothing, shape.streamline, shape.taperStart,
-    shape.taperEnd, shape.pressureGamma, shape.minWidth,
+    shape.taperEnd, shape.pressureGamma, shape.minWidth, shape.detail ?? 1,
   ].join(",");
+}
+
+/** CSS px per unit when a unit (0.1 mm) is drawn its true size. */
+const TRUE_SIZE_SCALE = 96 / 254;
+
+/**
+ * How much finer than true size a view at `viewScale` (CSS px per unit) shows
+ * the page: 1 up to true size, then in steps of root two, so a zoom drag
+ * rebuilds the outlines a few times rather than every frame; at most 8.
+ * Zoomed in, a hand writes smaller on the page, and spans fixed in page units
+ * would smooth its letters away.
+ */
+export function zoomDetail(viewScale: number): number {
+  const x = viewScale / TRUE_SIZE_SCALE;
+  if (!(x > 1)) return 1;
+  return Math.min(8, 2 ** (Math.floor(2 * Math.log2(x) + 1e-9) / 2));
+}
+
+const zoomedShapes = new WeakMap<FreedrawShape, Map<number, FreedrawShape>>();
+
+/** `shape` with the view's detail, the same object per detail step so caches keyed by identity hold. */
+export function zoomedShape(shape: FreedrawShape | undefined, viewScale: number): FreedrawShape | undefined {
+  const detail = zoomDetail(viewScale);
+  if (detail === 1) return shape;
+  const base = shape ?? DEFAULT_FREEDRAW_SHAPE;
+  let byDetail = zoomedShapes.get(base);
+  if (!byDetail) {
+    byDetail = new Map();
+    zoomedShapes.set(base, byDetail);
+  }
+  let zoomed = byDetail.get(detail);
+  if (!zoomed) {
+    zoomed = { ...base, detail };
+    byDetail.set(detail, zoomed);
+  }
+  return zoomed;
 }
 
 /**
@@ -165,6 +206,7 @@ export function freedrawShapeKey(shape: FreedrawShape = DEFAULT_FREEDRAW_SHAPE):
  * streamline draws sharp corners without following every shake of the hand.
  * Samples a step or two apart are first merged into one (mergeClose): the curve
  * through such a pair turns in the gap between them and draws a kink.
+ * `shape.detail` shrinks the merge, smoothing and corner spans for a zoomed-in view.
  */
 export function inkFreedrawPath(
   points: number[][],
@@ -190,11 +232,12 @@ export function inkFreedrawPath(
       ? pressures
       : pressures.map((p) => Math.max(shape.minWidth, p) ** shape.pressureGamma);
   const twins = dropTwins(points, reshaped);
-  const kept = mergeClose(twins.points, twins.pressures);
+  const detail = shape.detail ?? 1;
+  const kept = mergeClose(twins.points, twins.pressures, MERGE_SPAN / detail);
   if (!simulatePressure) kept.pressures = smoothPressures(kept.points, kept.pressures);
   const dense = densifyHermite(kept.points, kept.pressures);
   return getFreeDrawSvgPath(
-    { points: smoothKeepingCorners(dense.points, dense.corners), pressures: dense.pressures, strokeWidth: 0, simulatePressure, lastCommittedPoint: last ? [0, 0] : null },
+    { points: smoothKeepingCorners(dense.points, dense.corners, detail), pressures: dense.pressures, strokeWidth: 0, simulatePressure, lastCommittedPoint: last ? [0, 0] : null },
     options,
   );
 }
@@ -247,16 +290,15 @@ function dropTwins(points: number[][], pressures: number[]): { points: number[][
  * samples are all this close, get no curve fill, and are left as they are, so
  * their corners stay put.
  */
-const MERGE_SPAN = 3;
-
-const apart = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) >= MERGE_SPAN;
+const MERGE_SPAN = 2;
 
 /**
- * The stroke with each lone run of samples within MERGE_SPAN, that does not turn
+ * The stroke with each lone run of samples within `span`, that does not turn
  * a corner, drawn as one point at their mean, with the run's last pressure. The stroke still starts and ends
  * where the pen did.
  */
-function mergeClose(points: number[][], pressures: number[]): { points: number[][]; pressures: number[] } {
+function mergeClose(points: number[][], pressures: number[], span: number): { points: number[][]; pressures: number[] } {
+  const apart = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) >= span;
   const merged: number[][] = [];
   const kept: number[] = [];
   for (let i = 0; i < points.length; ) {

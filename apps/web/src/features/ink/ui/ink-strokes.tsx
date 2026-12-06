@@ -23,7 +23,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
 import { freehandPathFromFlat } from "../render/freehand-stroke";
-import { freedrawShapeKey, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/excalidraw-freedraw";
 import { useInkTuning } from "../application/ink-tuning";
 
 const settledPaths = new WeakMap<
@@ -113,6 +113,11 @@ export interface InkStrokesProps {
   selectedIds?: readonly string[];
   /** How far the halo reaches either side of the nib, in the caller's units. */
   haloGrow?: number;
+  /**
+   * CSS px per stroke unit, when the units are page units (0.1 mm): zoomed in,
+   * the outline is smoothed more finely, as the wet ink is.
+   */
+  viewScale?: number;
 }
 
 export function InkStrokes({
@@ -123,14 +128,16 @@ export function InkStrokes({
   highlighterClassName,
   selectedIds,
   haloGrow = 0,
+  viewScale,
 }: InkStrokesProps) {
   // The tuning's stroke-shape knobs (dev panel); the server snapshot is the defaults.
   const tuning = useInkTuning();
+  const shape = viewScale === undefined ? tuning : zoomedShape(tuning, viewScale);
   if (strokes.length === 0) return null;
   const selected = new Set(selectedIds ?? []);
 
   const draw = (stroke: InkRenderStroke, key: string) => {
-    const d = settledStrokePath(stroke.points, stroke.width, stroke.pressures, tuning);
+    const d = settledStrokePath(stroke.points, stroke.width, stroke.pressures, shape);
     if (!d) return null;
     const styled = stroke.highlighter && Boolean(highlighterClassName);
     const held = stroke.id != null && selected.has(stroke.id) && haloGrow > 0;
@@ -152,7 +159,7 @@ export function InkStrokes({
       <g key={key}>
         <path
           className="ink-stroke-halo ink-stroke-halo--fill"
-          d={settledStrokePath(stroke.points, stroke.width + haloGrow * 2, stroke.pressures, tuning) ?? undefined}
+          d={settledStrokePath(stroke.points, stroke.width + haloGrow * 2, stroke.pressures, shape) ?? undefined}
         />
         {path}
       </g>

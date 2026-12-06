@@ -6,7 +6,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { InkStroke } from "@weaveforge/core";
 import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
-import { freedrawShapeKey, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/excalidraw-freedraw";
 import { readInkTuning } from "../application/ink-tuning";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { readyCore } from "@/lib/rust-core";
@@ -210,7 +210,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
     const width = Math.round(pageSize.width * scale * dpr);
     const height = Math.round(pageSize.height * scale * dpr);
     // Read at each paint, not per render, so a tuning change shows from the next paint.
-    paintInkCanvas(canvas, drawn, width, height, scale * dpr, modeRef.current, readInkTuning());
+    paintInkCanvas(canvas, drawn, width, height, scale * dpr, modeRef.current, zoomedShape(readInkTuning(), scale));
   }, [drawn, pageSize.width, pageSize.height, scale]);
 
   if (drawn.length === 0) return null;

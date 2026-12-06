@@ -28,6 +28,8 @@ export interface InkPageInkProps {
    * where the drag has it.
    */
   hidden?: ReadonlySet<number>;
+  /** CSS px per page unit, so the outlines match the wet ink's at this zoom. */
+  scale?: number;
 }
 
 const FILL: React.CSSProperties = {
@@ -45,6 +47,7 @@ export function InkPageInk({
   pageSize,
   palette = INK_RENDER_COLOURS,
   hidden,
+  scale,
 }: InkPageInkProps) {
   const drawn = useMemo(() => readyCore().toRenderStrokes(strokes, palette, hidden), [strokes, palette, hidden]);
 
@@ -55,6 +58,7 @@ export function InkPageInk({
       viewBox={`0 0 ${pageSize.width} ${pageSize.height}`}
       style={FILL}
       strokes={drawn}
+      viewScale={scale}
     />
   );
 }
