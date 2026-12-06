@@ -2,10 +2,12 @@
 // host owns. Before any IDE module loads, the host installs what Overleaf's
 // server page would have provided: the socket.io global and the meta values.
 
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { installFetchBridge, type Forward } from './fetch-bridge'
 import { createIoBridge, type LiveTransport } from './io-bridge'
 import { buildMeta, installMeta } from './meta'
+import { oneAtATime } from './one-at-a-time'
 
 import { createToolbarTarget, ToolbarTargetContext } from './toolbar-target'
 
@@ -15,8 +17,18 @@ export type MountOptions = {
   forward: Forward
 }
 
+// window.io and the project id meta are globals the IDE reads while it first
+// renders. Two editors opening at once (a restored session) would each install
+// theirs across the awaits below, and the first could join the second's
+// project; so mounts run one at a time and render synchronously.
+const serial = oneAtATime()
+
 /** Returns the IDE's handle: where its top bar goes, and how to unmount it. */
-export async function mountOverleafIde(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
+export function mountOverleafIde(container: HTMLElement, options: MountOptions) {
+  return serial(() => mount(container, options))
+}
+
+async function mount(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
   const io = createIoBridge(() => transport)
   window.io = io
   const uninstallFetch = installFetchBridge(window, projectId, forward)
@@ -45,10 +57,12 @@ export async function mountOverleafIde(container: HTMLElement, { projectId, tran
   const { default: IdeRoot } = await import('@/features/ide-react/components/ide-root')
   const toolbar = createToolbarTarget()
   const root = createRoot(container)
-  root.render(
-    <ToolbarTargetContext.Provider value={toolbar}>
-      <IdeRoot />
-    </ToolbarTargetContext.Provider>,
+  flushSync(() =>
+    root.render(
+      <ToolbarTargetContext.Provider value={toolbar}>
+        <IdeRoot />
+      </ToolbarTargetContext.Provider>,
+    ),
   )
   const stop = () => {
     root.unmount()
