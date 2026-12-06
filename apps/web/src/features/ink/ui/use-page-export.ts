@@ -14,7 +14,7 @@ import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
-import { seamOverflowInto, sheetStrokesWithOverflow, withSeamOverflow } from "./ink-seam-overflow";
+import { sheetStrokesWithOverflow } from "./ink-seam-overflow";
 import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
@@ -334,9 +334,6 @@ export function usePageExport(deps: PageExportDeps) {
     // A flowing note's sheets all come from the worker's merged page; a paged
     // note's current page from the worker, the rest from their saved strokes.
     const currentStrokes = sheets ? [] : (await requestModel()).strokes;
-    const allStrokes: ReadonlyMap<number, readonly InkStroke[]> = sheets
-      ? new Map(sheets.map((sheet, index) => [index, sheet.strokes]))
-      : savedStrokes;
     for (let index = 0; index < count; index += 1) {
       const layer = textPages.current[index] ?? "";
       // The figures are in the page's own text layer, not in the flowed prose.
@@ -353,8 +350,8 @@ export function usePageExport(deps: PageExportDeps) {
       // the print document lays its own paper down. Ink past the page's edge
       // is drawn here at its full reach, so the print can give it more sheets.
       const current = !sheets && index === pageIndex;
-      const own = current ? currentStrokes : (allStrokes.get(index) ?? []);
-      const strokes = seamless ? (withSeamOverflow(own, seamOverflowInto(allStrokes, index, pageSize.height)) ?? own) : own;
+      const own = current ? currentStrokes : (savedStrokes.get(index) ?? []);
+      const strokes = sheets ? sheetStrokesWithOverflow(sheets, index, pageSize.height) : own;
       const extent = inkExtent(strokes, pageSize, seamless);
       let ink: Blob | null;
       // The worker draws the page's own strokes only.
