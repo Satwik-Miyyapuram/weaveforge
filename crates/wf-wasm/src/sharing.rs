@@ -31,6 +31,25 @@ pub fn comments_available_for_js(resource_id: &str) -> bool {
     sharing::comments_available_for(resource_id)
 }
 
+/// [`files_mode_can_share`](sharing::files_mode_can_share).
+///
+/// # Errors
+///
+/// Fails if `resource_type` is not a shareable type.
+#[wasm_bindgen(js_name = filesModeCanShare)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes strings by value"
+)]
+pub fn files_mode_can_share_js(
+    #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] resource_type: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null | undefined")]
+    resource_id: Option<String>,
+) -> JsResult<bool> {
+    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    Ok(sharing::files_mode_can_share(resource_type, resource_id.as_deref()))
+}
+
 /// [`share_supports_edit_access`](sharing::share_supports_edit_access).
 ///
 /// # Errors

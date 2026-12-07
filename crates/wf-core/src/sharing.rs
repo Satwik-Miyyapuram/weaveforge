@@ -190,6 +190,13 @@ pub fn comments_available_for(resource_id: &str) -> bool {
     crate::mcp::is_uuid(resource_id)
 }
 
+/// Whether an item can be shared from a files-mode workspace: one note over the relay, or one
+/// paper through its server key. Other types, and blanket grants, have no files-mode share yet.
+#[must_use]
+pub fn files_mode_can_share(resource_type: ShareableType, resource_id: Option<&str>) -> bool {
+    resource_id.is_some() && matches!(resource_type, ShareableType::VaultPage | ShareableType::Paper)
+}
+
 /// Whether a grant on `resource_id` can be edited collaboratively (TS `shareSupportsEditAccess`).
 #[must_use]
 pub fn share_supports_edit_access(resource_type: ShareableType, resource_id: Option<&str>) -> bool {
@@ -939,6 +946,16 @@ mod shared_reads_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_mode_shares_notes_and_papers() {
+        let id = Some("Project/notes/Idea.md");
+        assert!(files_mode_can_share(ShareableType::VaultPage, id));
+        assert!(files_mode_can_share(ShareableType::Paper, id));
+        assert!(!files_mode_can_share(ShareableType::Experiment, id));
+        assert!(!files_mode_can_share(ShareableType::Milestone, id));
+        assert!(!files_mode_can_share(ShareableType::VaultPage, None));
+    }
 
     #[test]
     fn comments_need_a_server_id() {
