@@ -54,8 +54,15 @@ async function readByIds<T>(
   ids: string[],
 ): Promise<(T | null)[]> {
   if (ids.length === 0) return [];
-  if (repo.listByIds) return repo.listByIds(ids);
-  return Promise.all(ids.map((id) => repo.getById(id)));
+  try {
+    if (repo.listByIds) return await repo.listByIds(ids);
+    return await Promise.all(ids.map((id) => repo.getById(id)));
+  } catch (error) {
+    // Details are extras: one that can't be read (files mode with no project open)
+    // leaves the item listed without it rather than failing the whole screen.
+    logToApp({ level: "warn", source: "shared-with-me", message: `shared details not read: ${String(error)}` });
+    return [];
+  }
 }
 
 export async function loadSharedItemDetails(

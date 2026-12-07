@@ -197,3 +197,29 @@ test("every org source failing still shows the relay notes, with every type unav
   assert.deepEqual(ids(data.items), ["vault_page:relay-key"]);
   assert.equal(data.unavailable.length, 6);
 });
+
+test("details that can't be read (no project open in files mode) leave the items listed without them", async () => {
+  const noProject = {
+    getById: async () => {
+      throw new Error("Open a project to write it.");
+    },
+    listByIds: async () => {
+      throw new Error("Open a project to write it.");
+    },
+  } as never;
+  const data = await new LoadSharedWithMeScreenUseCase({
+    sharing: { listSharedWithMe: async () => SHARES } as never,
+    members: { listDirectory: async () => [] } as never,
+    sharedReader: reader({}),
+    papers: noProject,
+    experiments: noProject,
+    vaultPages: noProject,
+    readingLists: noProject,
+    receivedRelayNotes: async () => [
+      { ...share("vault_page", "relay-key"), id: "relay:g1:relay-key" },
+    ],
+    readSharedExperiment: async () => null,
+  }).execute();
+  assert.deepEqual(ids(data.items), ["paper:p1", "vault_page:n1", "vault_page:relay-key"]);
+  assert.equal(data.items.find((i) => i.id === "p1")?.paper, undefined);
+});
