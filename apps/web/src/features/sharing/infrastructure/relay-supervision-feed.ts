@@ -19,7 +19,7 @@ interface FeedState {
 export class RelaySupervisionFeed implements ISupervisionRepository {
   constructor(
     private readonly deps: {
-      client: Pick<RelayShareClient, "share" | "putFeed" | "readFeed" | "listGrants" | "grant">;
+      client: Pick<RelayShareClient, "share" | "putFeed" | "readFeed" | "listGrants" | "grant" | "revoke">;
       fallback: ISupervisionRepository;
     },
   ) {}
@@ -29,7 +29,12 @@ export class RelaySupervisionFeed implements ISupervisionRepository {
     await this.deps.client.share({ key, kind: "feed", state: new Uint8Array() });
     const state: FeedState = { milestones: input.milestones, logs: input.logs, updatedAt: new Date().toISOString() };
     await this.deps.client.putFeed(key, state);
-    const granted = new Set((await this.deps.client.listGrants(key)).map((g) => g.grantee_user));
+    const grants = await this.deps.client.listGrants(key);
+    // Someone no longer above the member (a changed supervisor) stops reading the feed.
+    for (const g of grants) {
+      if (g.grantee_user && !input.supervisorIds.includes(g.grantee_user)) await this.deps.client.revoke(g.id);
+    }
+    const granted = new Set(grants.map((g) => g.grantee_user));
     for (const user of input.supervisorIds) {
       if (!granted.has(user)) await this.deps.client.grant({ key, user, permission: "view" });
     }

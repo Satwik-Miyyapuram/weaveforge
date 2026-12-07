@@ -44,8 +44,8 @@ test("the base is kept once per share key, under the local folder", async () => 
   const fs = new MemoryWorkspaceFs();
   const bases = new ShareBases(fs);
   assert.equal(await bases.read("k1"), null);
-  await bases.keepFirst("k1", "first");
-  await bases.keepFirst("k1", "second");
+  assert.equal(await bases.keepFirst("k1", "first"), true);
+  assert.equal(await bases.keepFirst("k1", "second"), false, "a second share keeps the first base");
   assert.equal(await bases.read("k1"), "first");
   assert.equal(await fs.readText(".weaveforge/local/share-base/k1.md"), "first");
   await bases.write("k1", "moved on");

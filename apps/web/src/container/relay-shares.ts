@@ -50,8 +50,8 @@ export function relayShares(
   const seed = (bodies: NoteBodies) => async (id: string, key: string) => {
     const body = (await bodies.getById(id))?.body ?? "";
     // The merge base for "Bring changes in" (0.9.12).
-    await bases.keepFirst(key, body);
-    await history.keep(key, "shared", body);
+    // Only the first share starts the copy; a later grant must not log a start version.
+    if (await bases.keepFirst(key, body)) await history.keep(key, "shared", body);
     return seedUpdate(body);
   };
   const relay = new RelayShareRepository({

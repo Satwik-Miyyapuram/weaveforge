@@ -40,9 +40,11 @@ export class ShareBases {
     await this.fs.writeFile(path(key), text);
   }
 
-  /** Sharing again keeps the relay's copy, so its base stays too. */
-  async keepFirst(key: string, text: string): Promise<void> {
-    if ((await this.read(key)) === null) await this.write(key, text);
+  /** Sharing again keeps the relay's copy, so its base stays too. True when it wrote. */
+  async keepFirst(key: string, text: string): Promise<boolean> {
+    if ((await this.read(key)) !== null) return false;
+    await this.write(key, text);
+    return true;
   }
 
   async drop(key: string): Promise<void> {

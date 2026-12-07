@@ -11,7 +11,7 @@ import { RelaySupervisionFeed, supervisionFeedKey } from "../infrastructure/rela
 const M = { id: "m1", title: "Plan", status: "todo", dependencies: [], compute: [], createdAt: "2026-12-01" } as unknown as Milestone;
 const L = { id: "l1", entryDate: "2026-12-02", kind: "note", body: "did", links: [], createdAt: "2026-12-02" } as unknown as LogEntry;
 
-function fakes(feeds: Record<string, unknown> = {}, grants: { target_id: string; grantee_user: string | null }[] = []) {
+function fakes(feeds: Record<string, unknown> = {}, grants: { id?: string; target_id: string; grantee_user: string | null }[] = []) {
   const calls: string[] = [];
   const client = {
     async share(input: { key: string; kind: string; state: Uint8Array }) {
@@ -36,6 +36,9 @@ function fakes(feeds: Record<string, unknown> = {}, grants: { target_id: string;
     async grant(input: { key: string; user: string; permission: string }) {
       calls.push(`grant ${input.key} ${input.user} ${input.permission}`);
       return {} as never;
+    },
+    async revoke(grantId: string) {
+      calls.push(`revoke ${grantId}`);
     },
   };
   const fallback: ISupervisionRepository = {
@@ -92,4 +95,14 @@ test("any other relay error is not hidden", async () => {
     throw new RelayHttpError(500, "boom");
   };
   await assert.rejects(feed.listLogs("u1"), /boom/);
+});
+
+test("publish revokes a supervisor who is no longer above the member, but keeps links", async () => {
+  const { calls, feed } = fakes({}, [
+    { id: "g1", target_id: "sup-u1", grantee_user: "old-boss" },
+    { id: "g2", target_id: "sup-u1", grantee_user: "boss1" },
+    { id: "g3", target_id: "sup-u1", grantee_user: null },
+  ]);
+  await feed.publish({ memberId: "u1", supervisorIds: ["boss1"], milestones: [], logs: [] });
+  assert.deepEqual(calls, ["share sup-u1 feed 0", "put sup-u1", "grants sup-u1", "revoke g1"]);
 });
