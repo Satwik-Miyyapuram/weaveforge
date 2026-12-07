@@ -232,7 +232,7 @@ export function getDataClient() {
   // The legacy call sites reach for the client directly rather than through
   // the container, so this is where a copy working on this computer has to be
   // answered too — otherwise those few screens alone would go to the network.
-  if (isLocalMode()) throw new Error("This is not available in 0.9.8 files mode: the no-account copy has no database.");
+  if (isLocalMode()) throw new Error("This is not available in files mode: the no-account copy has no database.");
 
   const config = readBackendConfig();
   const url = config.supabaseUrl;

@@ -3,11 +3,11 @@
 import { Modal, ModalActions } from "@/components/modal";
 import { Button } from "@/components/button";
 
-/** What the share dialog says on a files workspace in 0.9.7: sharing comes back in 0.9.8 as live collaboration. */
+/** What the share dialog says on a files workspace: sharing is not back yet; it returns as live collaboration. */
 export function SharingLaterBody({ onClose }: { onClose: () => void }) {
   return (
     <>
-      <p>Sharing returns in 0.9.8, as live collaboration on your files. Your notes stay in your workspace folder.</p>
+      <p>Sharing is not available yet on files. It is coming back as live collaboration on your files. Your notes stay in your workspace folder.</p>
       <ModalActions>
         <Button onClick={onClose}>Close</Button>
       </ModalActions>

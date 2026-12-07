@@ -7,14 +7,15 @@ import { SharingLaterBody } from "../ui/sharing-later-notice";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-test("SharingLaterBody: files mode says sharing returns in 0.9.8 and closes", () => {
+test("SharingLaterBody: files mode says sharing is coming back, names no past version, and closes", () => {
   let closed = 0;
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
     renderer = create(createElement(SharingLaterBody, { onClose: () => closed++ }));
   });
   const text = JSON.stringify(renderer!.toJSON());
-  assert.match(text, /0\.9\.8/);
+  assert.doesNotMatch(text, /\d+\.\d+\.\d+/, "no version: a past version number reads as a broken promise");
+  assert.match(text, /not available yet/);
   assert.match(text, /live collaboration/);
   const close = renderer!.root.findAll((n) => n.type === "button" && JSON.stringify(n.props.children ?? "").includes("Close"));
   assert.ok(close.length > 0, "a Close button");
