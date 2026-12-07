@@ -31,12 +31,14 @@ tracks at once.
 
 ### iOS
 
-## [1.0.0] - TBD
-
-WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your workspace folder as plain files.
+## [0.9.11] - TBD
 
 ### Desktop
-- **Changed:** Stable release. Everything in 0.9.10 is included.
+- **Fixed:** In the CRT theme the print preview shows the scanlines across the whole window, with no gap over the page.
+- **Fixed:** The print preview of a note with ink scrolls smoothly. The ink prints at about 317 dpi instead of 508.
+- **Fixed:** Overleaf's formatting toolbar follows the app's theme instead of staying white.
+- **Fixed:** Overleaf's Download PDF button saves the PDF.
+- **Changed:** Connect GitHub lets you name the repository. Left empty, it reuses the repository you already sync to, or one named `<your GitHub name>-weaveforge`, which it makes if it does not exist.
 - **Fixed:** Small cursive no longer kinks on pens that send each sample twice.
 - **Fixed:** Opening or switching notes no longer flashes the page at full size before it fits the pane.
 - **Fixed:** Quitting from the menu or the Dock, and Windows shutting down, restarting or signing out, save your last edit first. Edits are also written when the window loses focus.
@@ -54,7 +56,7 @@ WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your
 ### Server
 - **Fixed:** Deleting your account also removes your access tokens, share links, shared documents and grants, and your profile on the server.
 - **Added:** Self-hosted relays can set `BLOB_VIEW_ORIGIN` to fix the base URL of signed file links.
-- **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
+- **Not yet:** The server's personal-table removal is held and is not applied in 0.9.11. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
 
 ## [0.9.10] - 2026-12-02
 
