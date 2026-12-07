@@ -11,7 +11,7 @@ use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use super::js_math;
 use super::recognise::{INK_UNSURE_CONFIDENCE, map_ink_confidence};
-use crate::search::js_text::is_js_whitespace;
+use crate::js_text::is_js_whitespace;
 
 /// The most an engine's line may score; `1` marks a line a person corrected.
 pub const INK_ENGINE_MAX_CONFIDENCE: f64 = 0.95;

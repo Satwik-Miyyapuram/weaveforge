@@ -202,9 +202,9 @@ pub fn page_from_chunk_body(body: &[u8]) -> Result<InkPage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::chunk::encode_ink_chunk_body;
-    use crate::ink::ink_page::blank_ink_page;
-    use crate::sync::ink_note::InkPaper;
+    use crate::chunk::encode_ink_chunk_body;
+    use crate::ink_page::blank_ink_page;
+    use crate::paper::InkPaper;
 
     #[test]
     fn a_page_round_trips_through_its_body() {

@@ -13,7 +13,7 @@ use super::ink_page::{InkPage, InkStroke, clamp_ink_page_size};
 use super::js_math::{max, min, round};
 use super::pressure_byte;
 use super::width::{INK_PEN_WIDTH, clamp_ink_note_width};
-use crate::sync::ink_note::InkPaper;
+use crate::paper::InkPaper;
 
 /// Four bytes at the head of every chunk, so a foreign file is refused at once.
 pub const INK_CHUNK_MAGIC: &[u8; 4] = b"WFIK";
@@ -635,9 +635,7 @@ pub fn encode_ink_chunk_body(page: &InkPage) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::ink_page::{
-        InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page,
-    };
+    use crate::ink_page::{InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page};
 
     fn stroke(points: Vec<f64>) -> InkStroke {
         let pressures = vec![128.0; points.len() / 2];
@@ -675,12 +673,12 @@ mod tests {
         let mut long = page();
         long.lines[0].text = format!("{}é", "a".repeat(0xffff - 1));
         let body = encode_ink_chunk_body(&long).unwrap();
-        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&body).unwrap();
         assert_eq!(back.lines[0].text, "a".repeat(0xffff - 1));
         // A text that fits exactly is kept whole.
         long.lines[0].text = format!("{}é", "a".repeat(0xffff - 2));
         let body = encode_ink_chunk_body(&long).unwrap();
-        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&body).unwrap();
         assert_eq!(back.lines[0].text, long.lines[0].text);
     }
 
@@ -756,7 +754,7 @@ mod tests {
 
     #[test]
     fn a_version_1_body_still_reads_in_whole_units() {
-        let back = crate::ink::chunk_read::page_from_chunk_body(&VERSION_1_BODY).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&VERSION_1_BODY).unwrap();
         assert_eq!(
             back.strokes[0].points,
             vec![100.0, 200.0, 103.0, 201.0, 107.0, 203.0]
@@ -769,7 +767,7 @@ mod tests {
         page.strokes = vec![stroke(vec![10.25, 20.5, 10.75, 21.0, 11.1, 21.3])];
         let body = encode_ink_chunk_body(&page).unwrap();
         assert_eq!(body[22], INK_COORD_SHIFT_QUARTER);
-        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&body).unwrap();
         assert_eq!(
             back.strokes[0].points,
             vec![10.25, 20.5, 10.75, 21.0, 11.0, 21.25]
@@ -783,14 +781,14 @@ mod tests {
         page.strokes = vec![stroke(vec![10.25, 20.5]), stroke(vec![9000.4, 5.0])];
         let body = encode_ink_chunk_body(&page).unwrap();
         assert_eq!(body[22], 0);
-        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&body).unwrap();
         assert_eq!(back.strokes[0].points, vec![10.0, 21.0]);
         assert_eq!(back.strokes[1].points, vec![9000.0, 5.0]);
         // Two points in range whose step is not.
         page.strokes = vec![stroke(vec![-5000.0, 0.0, 5000.0, 0.0])];
         let body = encode_ink_chunk_body(&page).unwrap();
         assert_eq!(body[22], 0);
-        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        let back = crate::chunk_read::page_from_chunk_body(&body).unwrap();
         assert_eq!(back.strokes[0].points, vec![-5000.0, 0.0, 5000.0, 0.0]);
     }
 

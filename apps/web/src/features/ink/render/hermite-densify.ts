@@ -1,6 +1,6 @@
 /**
  * Fills each long span of a stroke with points on the cubic Hermite curve the
- * stroke was stored against (crates/wf-core/src/ink/curve.rs, mirrored here so
+ * stroke was stored against (crates/wf-ink/src/curve.rs, mirrored here so
  * the renderer needs no wasm call per point).
  *
  * Strokes saved before 0.9.5 were packed (stroke_packer.rs): only the samples

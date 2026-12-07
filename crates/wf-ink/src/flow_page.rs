@@ -101,10 +101,8 @@ pub fn reanchor_section(section: &FlowSection, hashes: &[u32]) -> FlowSection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::ink_page::{
-        InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page,
-    };
-    use crate::sync::ink_note::InkPaper;
+    use crate::ink_page::{InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page};
+    use crate::paper::InkPaper;
 
     fn stroke(points: Vec<f64>) -> InkStroke {
         InkStroke {

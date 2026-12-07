@@ -107,7 +107,7 @@ mod tests {
         HitBox, REAL_SIZE_SCALE, TextLine, double_click_figure, figure_under, fit_scale,
         selected_text,
     };
-    use crate::ink::clip_to_area::Point;
+    use crate::clip_to_area::Point;
 
     fn at(x: f64, y: f64) -> Point {
         Point { x, y }

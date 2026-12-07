@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::js_math;
-use crate::search::js_text::is_js_whitespace;
+use crate::js_text::is_js_whitespace;
 
 /// Below this a recognised line is flagged for a look rather than trusted.
 pub const INK_UNSURE_CONFIDENCE: f64 = 0.75;
