@@ -691,10 +691,7 @@ mod tests {
         };
         let packed = pack_ink_stroke(&raw, &[], options).points;
         assert!(packed.len() / 2 <= 200, "{} points", packed.len() / 2);
-        let end: Vec<f64> = raw[raw.len() - 2..]
-            .iter()
-            .map(|&v| quarter(v))
-            .collect();
+        let end: Vec<f64> = raw[raw.len() - 2..].iter().map(|&v| quarter(v)).collect();
         let n = packed.len();
         assert_eq!(&packed[n - 2..], &end[..], "and the true end is kept");
     }
