@@ -576,6 +576,13 @@ pub fn experiment_href(id: &str, is_offline_build: bool) -> String {
     }
 }
 
+/// The short id the experiment page shows as "Run <id>": the head of a server id. A files-mode
+/// id is a workspace path, and its first characters say nothing, so it has none.
+#[must_use]
+pub fn experiment_short_id(id: &str) -> Option<String> {
+    crate::mcp::is_uuid(id).then(|| id.chars().take(6).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,6 +781,21 @@ mod href_tests {
             experiment_href("P/experiments/a b.experiment.md", false),
             "/experiments/P%2Fexperiments%2Fa%20b.experiment.md"
         );
+    }
+
+    #[test]
+    fn short_id_is_the_head_of_a_server_id() {
+        assert_eq!(
+            experiment_short_id("3f2b9c1e-0000-4000-8000-000000000001").as_deref(),
+            Some("3f2b9c")
+        );
+    }
+
+    #[test]
+    fn a_file_path_id_has_no_short_id() {
+        // "Run MT Che" was the cut path; the title already names a file-backed run.
+        assert_eq!(experiment_short_id("MT Checkin/experiments/MT Exp.experiment.md"), None);
+        assert_eq!(experiment_short_id(""), None);
     }
 
     #[test]

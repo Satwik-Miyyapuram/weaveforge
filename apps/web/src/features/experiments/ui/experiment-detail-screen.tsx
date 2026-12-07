@@ -195,13 +195,15 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
     exp.startedAt ? { at: recordDate(exp.startedAt), what: "Run started" } : null,
     { at: recordDate(exp.createdAt), what: "Created" },
   ].filter((e): e is { at: string; what: string } => e !== null && e.at !== "");
+  // A files-mode id is a workspace path; only a server id has a short "Run" id.
+  const shortId = readyCore().experimentShortId(exp.id);
 
   return (
     <section className="screen exp-detail screen--wide">
       <article className="record">
         <nav className="record-bar" aria-label="Experiment">
           <BackButton label="Experiments" onClick={goBackToList} />
-          <span className="record-mono record-bar-id">Run {exp.id.slice(0, 6)}</span>
+          {shortId && <span className="record-mono record-bar-id">Run {shortId}</span>}
           <StatusSelect
             value={exp.status}
             statuses={EXPERIMENT_STATUSES}
