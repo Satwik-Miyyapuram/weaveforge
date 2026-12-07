@@ -63,10 +63,10 @@ pub fn read_poll(body: &[u8]) -> PollStep {
     }
 }
 
-/// `weaveforge-<slug>`: the project slug, else the folder name, else `workspace`, made safe for
-/// GitHub (lowercase ASCII letters, digits, `-`, `_`, `.`; at most 100 characters).
+/// The repo to sync to: the name the user typed, else `<login>-weaveforge`, made safe for GitHub
+/// (lowercase ASCII letters, digits, `-`, `_`, `.`; at most 100 characters).
 #[must_use]
-pub fn repo_name(slug: Option<&str>, folder: Option<&str>) -> String {
+pub fn repo_name(chosen: Option<&str>, login: &str) -> String {
     let clean = |s: &str| {
         let mut out = String::new();
         for c in s.trim().chars().flat_map(char::to_lowercase) {
@@ -81,13 +81,13 @@ pub fn repo_name(slug: Option<&str>, folder: Option<&str>) -> String {
         }
         out.trim_matches(|c| c == '-' || c == '.').to_owned()
     };
-    let base = [slug, folder]
-        .into_iter()
-        .flatten()
-        .map(clean)
-        .find(|s| !s.is_empty())
-        .unwrap_or_else(|| "workspace".to_owned());
-    let mut name = format!("weaveforge-{base}");
+    let mut name = match chosen.map(clean).filter(|s| !s.is_empty()) {
+        Some(typed) => typed,
+        None => match clean(login) {
+            l if l.is_empty() => "weaveforge-workspace".to_owned(),
+            l => format!("{l}-weaveforge"),
+        },
+    };
     name.truncate(MAX_REPO_NAME);
     name.trim_end_matches(['-', '.']).to_owned()
 }
@@ -161,6 +161,8 @@ mod tests {
             Some("weaveforge-thesis")
         );
         assert_eq!(existing_repo_name(url, "mallory"), None);
-        assert_eq!(repo_name(None, Some("My Thesis")), "weaveforge-my-thesis");
+        assert_eq!(repo_name(Some("My Thesis"), "octo"), "my-thesis");
+        assert_eq!(repo_name(None, "Octo-Cat"), "octo-cat-weaveforge");
+        assert_eq!(repo_name(Some("  "), "octo"), "octo-weaveforge");
     }
 }

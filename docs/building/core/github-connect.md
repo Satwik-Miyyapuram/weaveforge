@@ -16,9 +16,10 @@ One-click GitHub sync for the workspace folder:
 2. `github_connect_finish(name)` polls `POST /login/oauth/access_token` until the user answers.
    It waits `interval` seconds between polls, adds 5 seconds on `slow_down`, and stops on
    `access_denied`, `expired_token` or the code's `expires_in` deadline.
-3. With the token it reads `GET /user`, then `POST /user/repos` for a private
-   `weaveforge-<slug>` repo. When `vault-git-remote` is already `https://github.com/<login>/<name>`,
-   `existing_repo_name` keeps that `<name>`, so a reconnect syncs to the same repo. On 422 (name taken) it reuses the repo only when the user owns it
+3. With the token it reads `GET /user`, then `POST /user/repos` for a private repo named by
+   `name` (what the user typed in the panel). Without a name, when `vault-git-remote` is already
+   `https://github.com/<login>/<name>`, `existing_repo_name` keeps that `<name>`, so a reconnect
+   syncs to the same repo; else the repo is `<login>-weaveforge`. On 422 (name taken) it reuses the repo only when the user owns it
    and it is private; otherwise it returns an error saying why.
 4. It stores the token in the keychain secret `git-sync-token` (the one the manual token path
    uses), sets the prefs `vault-git` (on) and `vault-git-remote` (the clone URL), and clears
@@ -31,10 +32,12 @@ One-click GitHub sync for the workspace folder:
 
 ## Repo name
 
-`repo_name(slug, folder)` lowercases, maps every character other than ASCII letters, digits,
-`_` and `.` to `-`, collapses runs of `-` and trims `-`/`.` at the ends. The slug is tried first, then the folder name. The result is
-`weaveforge-<base>`, cut to 100 characters with no trailing `-` or `.`. An empty base becomes
-`workspace`, so the name is never just the prefix.
+`repo_name(chosen, login)` lowercases, maps every character other than ASCII letters, digits,
+`_` and `.` to `-`, collapses runs of `-` and trims `-`/`.` at the ends. A typed name that is
+left non-empty is the repo name; otherwise it is `<login>-weaveforge`, or `weaveforge-workspace`
+when the login leaves nothing. The result is cut to 100 characters with no trailing `-` or `.`.
+The web app calls the same function through `githubRepoName` in `@weaveforge/wasm`; without a
+typed name it first reuses the newest repo named `weaveforge-*` or `*-weaveforge`.
 
 ## Reconnect
 
@@ -64,8 +67,8 @@ A revoked or invalid token must not fail silently.
 - Repo: 201 created; 422 reuses the user's private repo; 422 refuses a public repo and someone
   else's repo.
 - Request shape: client id and scope sent, token sent to `/user`, form encoding, repo slug.
-- Repo name: always valid for GitHub (charset, 100 characters, no trailing `-`/`.`), falls back
-  to `weaveforge-workspace`.
+- Repo name: the typed name made safe, else `<login>-weaveforge`; always valid for GitHub
+  (charset, 100 characters, no trailing `-`/`.`), falls back to `weaveforge-workspace`.
 - Reconnect: auth failures told apart from others, only `github.com` remotes flag, the same repo
   is kept; `apps/shell/tests/vault_sync.rs` checks `note_auth` sets and clears the flag.
 - Web: `apps/web/src/features/settings/test/github-connect.test.tsx` (panel, Advanced, onboarding

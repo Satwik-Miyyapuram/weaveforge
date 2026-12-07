@@ -49,14 +49,16 @@ const REPO = (name: string, pushed: string) => ({
 
 type Reply = { status: number; body: unknown };
 
-/** Deps whose fetch answers from `routes` (keyed "METHOD path") and records every call. */
+/** Deps whose fetch answers from `routes` (keyed "METHOD path") and records every call and JSON body. */
 function deps(routes: Record<string, Reply | (() => Reply)>, poll: () => unknown = () => ({ kind: "token", token: "gho_x" })) {
   const calls: string[] = [];
   const opened: string[] = [];
+  const sent: Record<string, unknown> = {};
   const fetcher = (async (url: string, init?: RequestInit) => {
     const path = url.replace("https://api.github.com", "").replace("relay:", "");
     const key = `${init?.method ?? "GET"} ${path}`;
     calls.push(key);
+    if (typeof init?.body === "string") sent[key] = JSON.parse(init.body);
     const route = routes[key];
     const hit = typeof route === "function" ? route() : route;
     if (!hit) return new Response("{}", { status: 404 });
@@ -69,7 +71,7 @@ function deps(routes: Record<string, Reply | (() => Reply)>, poll: () => unknown
     sleep: (_ms, signal) => (signal.aborted ? Promise.reject(new Error("aborted")) : Promise.resolve()),
     open: (url) => void opened.push(url),
   };
-  return { d, calls, opened };
+  return { d, calls, opened, sent };
 }
 
 const CODE = {
@@ -111,18 +113,45 @@ test("finish reuses the newest private weaveforge-* repo and remembers it, not t
   assert.equal(webGithubToken(), "gho_x");
 });
 
-test("finish makes weaveforge-workspace when the account has no WeaveForge repo", async () => {
-  const { d, calls } = deps({
+test("finish makes <login>-weaveforge when the account has no WeaveForge repo", async () => {
+  const { d, calls, sent } = deps({
     "POST /api/github/device/code": CODE,
     "GET /user": USER,
     [LIST]: { status: 200, body: [REPO("dotfiles", "2026-12-02")] },
-    "POST /user/repos": { status: 201, body: REPO("weaveforge-workspace", "2026-12-03") },
+    "POST /user/repos": { status: 201, body: REPO("octo-weaveforge", "2026-12-03") },
   });
   await startWebGithubConnect(d);
   const done = await finishWebGithubConnect(d);
-  assert.equal(done.repo, "octo/weaveforge-workspace");
+  assert.equal(done.repo, "octo/octo-weaveforge");
   assert.equal(done.created, true);
+  assert.equal((sent["POST /user/repos"] as { name: string }).name, "octo-weaveforge");
   assert.ok(calls.includes("POST /user/repos"));
+});
+
+test("finish reuses an existing <login>-weaveforge repo", async () => {
+  const { d, calls } = deps({
+    "POST /api/github/device/code": CODE,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("dotfiles", "2026-12-02"), REPO("octo-weaveforge", "2026-12-01")] },
+  });
+  await startWebGithubConnect(d);
+  const done = await finishWebGithubConnect(d);
+  assert.equal(done.repo, "octo/octo-weaveforge");
+  assert.ok(!calls.includes("POST /user/repos"));
+});
+
+test("a typed name wins over a found repo and is made safe", async () => {
+  const { d, calls, sent } = deps({
+    "POST /api/github/device/code": CODE,
+    "GET /user": USER,
+    [LIST]: { status: 200, body: [REPO("weaveforge-thesis", "2026-12-01")] },
+    "POST /user/repos": { status: 201, body: REPO("my-notes", "2026-12-03") },
+  });
+  await startWebGithubConnect(d);
+  const done = await finishWebGithubConnect(d, "  My Notes! ");
+  assert.equal((sent["POST /user/repos"] as { name: string }).name, "my-notes");
+  assert.equal(done.repo, "octo/my-notes");
+  assert.ok(!calls.includes(LIST), "a typed name does not look for another repo");
 });
 
 test("finish without a start rejects", async () => {

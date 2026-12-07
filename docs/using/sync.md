@@ -21,7 +21,7 @@ Your notes, papers, plans and logbook are files in the workspace folder you chos
 
 Sync goes through **your own private GitHub repository**, one per workspace folder. In 0.9.8, GitHub sync works in the desktop app only; the web app does not sync a workspace with GitHub.
 
-1. Connect GitHub from the desktop app. It signs you in with GitHub's device flow, asks only for the `repo` scope, and creates a private repository named `weaveforge-<name>`. If a private repository with that name already exists under your account, the app uses it. It refuses a public repository, and one owned by someone else.
+1. Connect GitHub from the desktop app. It signs you in with GitHub's device flow, asks only for the `repo` scope, and creates a private repository. Type a name for it in the panel, or leave the field empty for `<your GitHub name>-weaveforge`; a reconnect with the field empty keeps the repository you already sync to. To rename it later, rename it on GitHub, or connect again with a new name. If a private repository with that name already exists under your account, the app uses it. It refuses a public repository, and one owned by someone else.
 2. The app uploads the workspace and shows **Uploading your workspace…**, then the status dot reads **Synced <time>**.
 3. The **Git remote** section of workspace settings shows **Backs up to** with the repository.
 

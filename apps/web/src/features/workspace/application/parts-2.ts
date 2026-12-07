@@ -245,13 +245,14 @@ export function startGithubConnect(): Promise<DesktopGithubCode> {
 
 /**
  * Wait for the code to be entered, then let the shell make the private repo
- * (or, on a reconnect, keep the one already set) and set it as the remote;
+ * `name` (without one: on a reconnect keep the repo already set, else
+ * `<login>-weaveforge`) and set it as the remote;
  * connect it so git knows the remote too. `uploadWorkspace` pushes next.
  */
 export async function finishGithubConnect(name: string | null): Promise<DesktopGithubConnected> {
   const bridge = githubShell();
   if (!bridge) {
-    if (inBrowser()) return finishWebGithubConnect();
+    if (inBrowser()) return finishWebGithubConnect(undefined, name);
     throw new Error(NO_SHELL);
   }
   const connected = await bridge.githubConnectFinish(name);

@@ -39,11 +39,11 @@ pub fn read_github_poll(body: &str) -> Result<JsValue, serde_wasm_bindgen::Error
     poll.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
 
-/// [`repo_name`] (TS `githubRepoName`): `weaveforge-<slug>`.
+/// [`repo_name`] (TS `githubRepoName`): the typed name, else `<login>-weaveforge`.
 #[wasm_bindgen(js_name = githubRepoName)]
 #[must_use]
-pub fn github_repo_name(slug: Option<String>, folder: Option<String>) -> String {
-    repo_name(slug.as_deref(), folder.as_deref())
+pub fn github_repo_name(chosen: Option<String>, login: String) -> String {
+    repo_name(chosen.as_deref(), &login)
 }
 
 /// [`existing_repo_name`] (TS `existingGithubRepoName`).
