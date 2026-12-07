@@ -17,6 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Letter/number classes in stroke text decoding, as the JS \p{L}/\p{N}.
 unicode-properties.workspace = true
+# fdlibm sin/cos/acos/pow, so ink outlines match V8's Math to the bit.
+libm.workspace = true
 # Only wf-bindings needs the TypeScript types (through wf-core's `specta` feature).
 specta = { workspace = true, optional = true }
 
