@@ -76,7 +76,8 @@ pub fn merge_text(base: &str, mine: &str, theirs: &str) -> TextMerge {
         return TextMerge::Clean(theirs.to_owned());
     }
     // With no conflict block there is nothing to pick, so it resolves.
-    resolve_blocks(&merge_blocks(base, mine, theirs), &[]).map_or(TextMerge::Conflict, TextMerge::Clean)
+    resolve_blocks(&merge_blocks(base, mine, theirs), &[])
+        .map_or(TextMerge::Conflict, TextMerge::Clean)
 }
 
 /// One stretch of a three-way merge: lines both copies agree on, or a place
@@ -119,7 +120,9 @@ fn push_same(out: &mut Vec<MergeBlock>, run: &[String]) {
     if let Some(MergeBlock::Same { lines }) = out.last_mut() {
         lines.extend_from_slice(run);
     } else {
-        out.push(MergeBlock::Same { lines: run.to_vec() });
+        out.push(MergeBlock::Same {
+            lines: run.to_vec(),
+        });
     }
 }
 
@@ -165,7 +168,10 @@ pub fn merge_blocks(base: &str, mine: &str, theirs: &str) -> Vec<MergeBlock> {
             append_both(&mut both, mine_run, theirs_run);
             push_same(&mut out, &both);
         } else {
-            out.push(MergeBlock::Conflict { mine: mine_run.to_vec(), theirs: theirs_run.to_vec() });
+            out.push(MergeBlock::Conflict {
+                mine: mine_run.to_vec(),
+                theirs: theirs_run.to_vec(),
+            });
         }
         let Some(line) = b.get(bk) else { break };
         push_same(&mut out, std::slice::from_ref(line));
@@ -344,9 +350,16 @@ mod tests {
         assert_eq!(
             merge_blocks("a\nb\nc", "a\nB1\nc", "a\nB2\nc"),
             vec![
-                MergeBlock::Same { lines: lines(&["a"]) },
-                MergeBlock::Conflict { mine: lines(&["B1"]), theirs: lines(&["B2"]) },
-                MergeBlock::Same { lines: lines(&["c"]) },
+                MergeBlock::Same {
+                    lines: lines(&["a"])
+                },
+                MergeBlock::Conflict {
+                    mine: lines(&["B1"]),
+                    theirs: lines(&["B2"])
+                },
+                MergeBlock::Same {
+                    lines: lines(&["c"])
+                },
             ]
         );
     }
@@ -355,7 +368,9 @@ mod tests {
     fn a_clean_merge_is_one_same_block() {
         assert_eq!(
             merge_blocks("a\nb\nc", "A\nb\nc", "a\nb\nC"),
-            vec![MergeBlock::Same { lines: lines(&["A", "b", "C"]) }]
+            vec![MergeBlock::Same {
+                lines: lines(&["A", "b", "C"])
+            }]
         );
     }
 
@@ -372,11 +387,17 @@ mod tests {
         ];
         for (base, mine, theirs) in cases {
             let blocks = merge_blocks(base, mine, theirs);
-            let conflicted = blocks.iter().any(|b| matches!(b, MergeBlock::Conflict { .. }));
+            let conflicted = blocks
+                .iter()
+                .any(|b| matches!(b, MergeBlock::Conflict { .. }));
             match merge_text(base, mine, theirs) {
                 TextMerge::Clean(text) => {
                     assert!(!conflicted, "{base:?} {mine:?} {theirs:?}");
-                    assert_eq!(resolve_blocks(&blocks, &[]), Some(text), "{base:?} {mine:?} {theirs:?}");
+                    assert_eq!(
+                        resolve_blocks(&blocks, &[]),
+                        Some(text),
+                        "{base:?} {mine:?} {theirs:?}"
+                    );
                 }
                 TextMerge::Conflict => assert!(conflicted, "{base:?} {mine:?} {theirs:?}"),
             }
@@ -415,7 +436,10 @@ mod tests {
     fn resolving_needs_one_pick_per_conflict() {
         let blocks = merge_blocks("a\nb", "a\nX", "a\nY");
         assert_eq!(resolve_blocks(&blocks, &[]), None);
-        assert_eq!(resolve_blocks(&blocks, &[MergePick::Mine, MergePick::Mine]), None);
+        assert_eq!(
+            resolve_blocks(&blocks, &[MergePick::Mine, MergePick::Mine]),
+            None
+        );
     }
 
     #[test]
