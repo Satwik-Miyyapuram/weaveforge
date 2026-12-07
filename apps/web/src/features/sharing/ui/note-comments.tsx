@@ -56,6 +56,10 @@ type NoteCommentsProps = {
  * composer, no reply box and that note's threads only (P2-245).
  */
 export function NoteComments(props: NoteCommentsProps) {
+  // A files-mode item's id is a workspace path; comments live on the server by uuid.
+  if (!readyCore().commentsAvailableFor(props.resourceId)) {
+    return <p className="muted comments-empty">Comments are not available yet on files. They come back with live collaboration.</p>;
+  }
   return <NoteCommentsBody key={`${props.resourceType}:${props.resourceId}`} {...props} />;
 }
 

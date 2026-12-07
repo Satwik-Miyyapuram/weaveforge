@@ -30,6 +30,8 @@ to Can edit.
 
 Comments are left on a paper, a passage, or a page. A reply belongs to its
 thread, and a comment needs text before it can be posted.
+On an item kept as a file in your workspace, the comment box says comments are
+not available yet; they come back with live collaboration.
 
 ### See what others shared with you
 
