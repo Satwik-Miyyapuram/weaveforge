@@ -54,6 +54,15 @@ function documentStyleSheets(
  */
 export const PNG_EXPORT_SCALE = 2;
 
+/**
+ * Pixels per 0.1 mm unit in the print's ink raster: 1.25 is about 317 dpi on
+ * A4, above what a printer resolves. The PNG export keeps 2, but a 508 dpi
+ * page decodes to about 100 MB, and the print dialog's preview redraws it on
+ * every scroll; this is under 40 MB. The print document sizes the image by
+ * its page, so only the pixel count changes.
+ */
+export const PRINT_INK_SCALE = 1.25;
+
 /** What the three exports need from the editor; the host owns all of it. */
 export interface PageExportDeps {
   /**
@@ -196,12 +205,13 @@ async function savedPageInk(
   palette: InkPalette,
   extent: { width: number; height: number } = pageSize,
   paperFill = false,
+  scale = PNG_EXPORT_SCALE,
 ): Promise<Blob | null> {
   const drawn = readyCore().toRenderStrokes(strokes, palette);
   if (drawn.length === 0 && !background && !paperFill) return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(extent.width * PNG_EXPORT_SCALE);
-  canvas.height = Math.round(extent.height * PNG_EXPORT_SCALE);
+  canvas.width = Math.round(extent.width * scale);
+  canvas.height = Math.round(extent.height * scale);
   const context = canvas.getContext("2d");
   if (!context) return null;
   if (paperFill) {
@@ -211,13 +221,13 @@ async function savedPageInk(
   if (background) {
     const bitmap = await createImageBitmap(background);
     try {
-      context.drawImage(bitmap, 0, 0, pageSize.width * PNG_EXPORT_SCALE, pageSize.height * PNG_EXPORT_SCALE);
+      context.drawImage(bitmap, 0, 0, pageSize.width * scale, pageSize.height * scale);
     } finally {
       bitmap.close();
     }
   }
   if (drawn.length > 0) {
-    drawInkStrokes(context, drawn, PNG_EXPORT_SCALE, readInkTuning());
+    drawInkStrokes(context, drawn, scale, readInkTuning());
   }
   return new Promise<Blob | null>((resolve) =>
     canvas.toBlob((blob) => {
@@ -356,7 +366,7 @@ export function usePageExport(deps: PageExportDeps) {
       let ink: Blob | null;
       // The worker draws the page's own strokes only.
       if (current && !extent && strokes === own) {
-        ink = await requestExport(PNG_EXPORT_SCALE, true);
+        ink = await requestExport(PRINT_INK_SCALE, true);
       } else {
         const path = typedCore().inkPageBackground(layer);
         let background: Blob | null = null;
@@ -367,7 +377,7 @@ export function usePageExport(deps: PageExportDeps) {
             // A missing attachment is a page without its background.
           }
         }
-        ink = await savedPageInk(strokes, background, pageSize, palette, extent);
+        ink = await savedPageInk(strokes, background, pageSize, palette, extent, false, PRINT_INK_SCALE);
       }
       pages.push({
         underlayHtml: pageUnderlayHtml(host, index, texts[index] ?? "", renderMarkdownPlain),
