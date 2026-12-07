@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testArgs } from "../../../apps/web/scripts/lib/test-args.mjs";
+import { integrationArgs, testArgs } from "../../../apps/web/scripts/lib/test-args.mjs";
 
 const dirs = new Set(["src/features/ink", "src/features/ink/test"]);
 const isDir = (p) => dirs.has(p);
@@ -62,4 +62,14 @@ test("concurrency comes from WF_TEST_CONCURRENCY or an explicit flag", () => {
   assert.equal(run([], { WF_TEST_CONCURRENCY: "2" })[0], "--test-concurrency=2");
   const own = run(["--test-concurrency=8", "src/a.test.ts"]);
   assert.deepEqual(own, ["--test-concurrency=8", "src/a.test.ts"]);
+});
+
+// Twelve PGlite files at once crashed V8 ("Fatal process out of memory: Zone")
+// on a machine already running Dev; alone each passes.
+test("integration files also run one at a time by default", () => {
+  assert.deepEqual(integrationArgs(["src/a.integration.ts"], {}), [
+    "--test-concurrency=1",
+    "src/a.integration.ts",
+  ]);
+  assert.equal(integrationArgs([], { WF_TEST_CONCURRENCY: "3" })[0], "--test-concurrency=3");
 });
