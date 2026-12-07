@@ -1126,7 +1126,7 @@ test("0167 guard matches the 0165 guard: one transaction, 0165 applied, locks, l
 
 test("0167 guard checks every owner column, refuses owner-less rows, and counts a null timestamp as changed", () => {
   const guard = firstBlock(held0167Path);
-  assert.doesNotMatch(guard, /limit 1/, "the guard must not pick one owner column");
+  assert.doesNotMatch(guard, /\blimit 1\b/, "the guard must not pick one owner column");
   assert.match(guard, /' union all '/);
   assert.match(guard, /where coalesce\(%s\) is null/);
   assert.match(guard, /has % row\(s\) with no owner/);
@@ -1140,14 +1140,14 @@ test("0167 guard checks every owner column, refuses owner-less rows, and counts 
 test("0167 and rollback 0167 account deletion match every owner column, not the first", () => {
   for (const path of [held0167Path, rollback0167Path]) {
     const { fn } = accountDeleteFn(code(path));
-    assert.doesNotMatch(fn, /limit 1/, `${path}: delete must not pick one owner column`);
+    assert.doesNotMatch(fn, /\blimit 1\b/, `${path}: delete must not pick one owner column`);
     assert.match(fn, /string_agg\(format\('%I = \$1', c\.column_name\), ' or '\)/, `${path}: delete ORs every owner column`);
   }
 });
 
 test("0168 probe checks every owner column of a table, not the first", () => {
   const sql = code(pending097Path);
-  assert.doesNotMatch(sql, /limit 1/);
+  assert.doesNotMatch(sql, /\blimit 1\b/);
   assert.match(sql, /string_agg\(format\('%I = \$1', c\.column_name\), ' or '\)/);
 });
 

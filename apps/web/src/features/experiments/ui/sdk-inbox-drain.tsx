@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import { useAuth } from "@/features/auth/ui/auth-provider";
+import { useAuth } from "@/features/auth";
 import { authHeaders } from "@/lib/auth-headers";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { logToApp } from "@/lib/error-report/app-log";
