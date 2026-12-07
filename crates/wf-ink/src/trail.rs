@@ -30,7 +30,7 @@ pub fn trail_alpha(tool: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{trail_alpha, trail_diameter_px};
-    use crate::ink::ink_page::INK_A4_WIDTH;
+    use crate::ink_page::INK_A4_WIDTH;
 
     #[test]
     fn only_a_highlighter_trail_is_translucent() {

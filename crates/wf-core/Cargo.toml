@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The ink engine; wf-core keeps the note, print and clipboard glue around it.
+wf-ink.workspace = true
 serde.workspace = true
 # Row values for the three-way merge (phase 3): rows are JSON maps.
 serde_json.workspace = true
@@ -35,7 +37,7 @@ typed-path.workspace = true
 
 [features]
 # Derives specta::Type on the IPC types, for wf-bindings.
-specta = ["dep:specta", "dep:specta-typescript"]
+specta = ["dep:specta", "dep:specta-typescript", "wf-ink/specta"]
 
 [dev-dependencies]
 proptest.workspace = true

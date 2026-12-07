@@ -8,7 +8,7 @@
  *
  * Selectors: Ink mode and `Pen (P)` as in ink.spec.ts; the PDF page `.pdf-reader-page-row` and its ink sheet
  * `.pdf-reader-ink-pen` (features/reader/ui/pdf-reader/pdf-reader.tsx:1839, pdf-ink-pen.tsx:194); the barrel routes
- * to the lasso (crates/wf-core/src/ink/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
+ * to the lasso (crates/wf-ink/src/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
  */
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, recordFetches, test } from "./dev-app";

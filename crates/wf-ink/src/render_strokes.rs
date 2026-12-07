@@ -65,7 +65,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{InkRenderSource, to_render_strokes};
-    use crate::ink::ink_svg::InkSvgPalette;
+    use crate::ink_svg::InkSvgPalette;
 
     fn stroke(colour: &str, tool: &str, width: f64) -> InkRenderSource {
         InkRenderSource {

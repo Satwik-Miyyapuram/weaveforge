@@ -14,7 +14,7 @@ An ink note pairs with its strokes by file name, never by note id. `notes/foo.in
 
 ## What lives in Rust
 
-The module is `wf_core::ink`. Its `mod.rs` says it is "ink geometry: smoothing, curves, nib widths, zoom and the live stroke packer", a port of `packages/core/src/ink`.
+The engine is its own crate, `wf-ink`: smoothing, curves, nib widths, zoom, the live stroke packer, the stored chunk format and page layout, a port of `packages/core/src/ink` with no I/O. `wf_core::ink` re-exports it and adds the parts that need the rest of `wf-core`: note files, paths, figures, palette and print.
 
 Each file below owns one part:
 
@@ -138,4 +138,4 @@ Rules:
 - `stroke_history`: a `record` clears the redo stack. `undo` and `redo` return an action for the page, or none when there is nothing to take.
 - `worker_route`: `samples` and `stroke-end` run only for the live stroke with the same id. `replace-page` and `ink-shown` run only for the page on show. Pass-through types run unguarded; anything else, including `samples-returned`, is ignored. `pen_pressure_byte` is `round(p * 255)` clamped to 0 to 255, with `NaN` kept.
 
-Source: `crates/wf-core/src/ink/`
+Source: `crates/wf-ink/src/` (engine) and `crates/wf-core/src/ink/` (workspace glue)

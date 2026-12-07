@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::search::js_text::is_js_whitespace;
+use crate::js_text::is_js_whitespace;
 
 /// Which pages an answer names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

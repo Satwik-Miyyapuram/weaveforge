@@ -8,14 +8,14 @@ use serde_json::{Map, Value};
 use crate::search::js_text::is_js_whitespace;
 use crate::sync::frontmatter::{frontmatter_list, frontmatter_string, value_text};
 
+/// The paper, page cap and chunk id shape live with the ink engine.
+pub use wf_ink::paper::{INK_NOTE_MAX_PAGES, InkPaper, is_ink_chunk_id};
+
 /// The `weaveforge-type` an ink note carries.
 pub const INK_NOTE_TYPE: &str = "ink_page";
 
 /// The first line of an ink note's stored body.
 pub const INK_BODY_HEADER: &str = "<!-- weaveforge-ink";
-
-/// Pages per note, unchanged (§4.7).
-pub const INK_NOTE_MAX_PAGES: u32 = 50;
 
 /// Flat frontmatter keys the ink metadata is written under.
 pub mod ink_keys {
@@ -31,50 +31,6 @@ pub mod ink_keys {
     pub const ENGINE: &str = "ink-engine";
     /// Writing hand.
     pub const HAND: &str = "ink-hand";
-}
-
-/// Page backgrounds, in the binary enum's order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "lowercase")]
-pub enum InkPaper {
-    /// Plain page.
-    Blank,
-    /// Dot grid.
-    Dotted,
-    /// Ruled lines.
-    Ruled,
-    /// Square grid.
-    Grid,
-    /// Wide ruled.
-    Wide,
-}
-
-impl InkPaper {
-    /// The stored name of this paper.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Blank => "blank",
-            Self::Dotted => "dotted",
-            Self::Ruled => "ruled",
-            Self::Grid => "grid",
-            Self::Wide => "wide",
-        }
-    }
-
-    /// The paper with this stored name; exact and case-sensitive.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "blank" => Some(Self::Blank),
-            "dotted" => Some(Self::Dotted),
-            "ruled" => Some(Self::Ruled),
-            "grid" => Some(Self::Grid),
-            "wide" => Some(Self::Wide),
-            _ => None,
-        }
-    }
 }
 
 /// Which hand the writer uses.
@@ -145,19 +101,6 @@ pub fn default_ink_note_meta() -> InkNoteMeta {
         engine: None,
         hand: InkHand::Right,
     }
-}
-
-/// Whether `text` is shaped like a chunk id: 26 uppercase Crockford characters.
-#[must_use]
-pub fn is_ink_chunk_id(text: &str) -> bool {
-    text.len() == 26 && text.bytes().all(is_crockford_upper)
-}
-
-fn is_crockford_upper(byte: u8) -> bool {
-    matches!(
-        byte,
-        b'0'..=b'9' | b'A'..=b'H' | b'J' | b'K' | b'M' | b'N' | b'P'..=b'T' | b'V'..=b'Z'
-    )
 }
 
 /// Whether a frontmatter block is an ink note's, by the type it declares.
@@ -504,6 +447,7 @@ fn trim_blank_edges<'a>(lines: &[&'a str]) -> Vec<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::{default_ink_note_meta, readable_text, split_ink_text_layer, write_ink_note_body};
+    use crate::ink::ink_page::join_ink_text_layer;
 
     #[test]
     fn split_makes_each_marker_a_page_break() {
@@ -553,5 +497,26 @@ last";
         let meta = default_ink_note_meta();
         let body = write_ink_note_body(&meta, "one\n\n<!-- page 2 -->\ntwo\n<!-- page 3 -->\n");
         assert_eq!(readable_text(&body), "one\n\ntwo");
+    }
+
+    #[test]
+    fn text_layer_splits_and_rejoins_unchanged() {
+        let pages = vec![
+            "Drop the β sweep for §3.2, see [[Graph-prior module]].".to_owned(),
+            "![](vault:papers/kipf-2016/page-3.png)\nCompare against [[VGAE]] table 2.".to_owned(),
+        ];
+        let joined = join_ink_text_layer(&pages);
+        assert_eq!(split_ink_text_layer(&joined).len(), 2);
+        assert_eq!(split_ink_text_layer(&joined), pages);
+    }
+
+    #[test]
+    fn a_text_layer_with_no_text_is_one_empty_page() {
+        assert_eq!(join_ink_text_layer(&[String::new()]), "\n");
+        assert_eq!(
+            split_ink_text_layer(&join_ink_text_layer(&[String::new(), String::new()])),
+            vec![String::new(), String::new()]
+        );
+        assert_eq!(join_ink_text_layer(&[]), "");
     }
 }

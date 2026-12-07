@@ -1,0 +1,25 @@
+[package]
+name = "wf-ink"
+description = "WeaveForge ink engine: strokes, pages, flow and recognition requests. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+# Chunk bodies are JSON.
+serde_json.workspace = true
+# Letter/number classes in stroke text decoding, as the JS \p{L}/\p{N}.
+unicode-properties.workspace = true
+# Only wf-bindings needs the TypeScript types (through wf-core's `specta` feature).
+specta = { workspace = true, optional = true }
+
+[features]
+# Derives specta::Type on the IPC types, for wf-bindings.
+specta = ["dep:specta"]

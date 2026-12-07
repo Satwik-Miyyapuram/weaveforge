@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 
-use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::js_text::{is_js_whitespace, utf16_len};
 
 /// One rewrite: the words as the engine wrote them, and the entry they became.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

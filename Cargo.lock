@@ -6441,6 +6441,17 @@ dependencies = [
  "unicode-normalization",
  "unicode-properties",
  "url",
+ "wf-ink",
+]
+
+[[package]]
+name = "wf-ink"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "specta",
+ "unicode-properties",
 ]
 
 [[package]]

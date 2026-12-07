@@ -151,10 +151,10 @@ pub fn check_ink_flow_chunk_body(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::chunk::{ink_chunk_header_bytes, read_ink_chunk_header};
-    use crate::ink::chunk_read::page_from_chunk_body;
-    use crate::ink::ink_page::{InkColour, InkShape, InkStroke, InkTool, blank_ink_page};
-    use crate::sync::ink_note::InkPaper;
+    use crate::chunk::{ink_chunk_header_bytes, read_ink_chunk_header};
+    use crate::chunk_read::page_from_chunk_body;
+    use crate::ink_page::{InkColour, InkShape, InkStroke, InkTool, blank_ink_page};
+    use crate::paper::InkPaper;
 
     fn stroke(points: Vec<f64>) -> InkStroke {
         let pressures = vec![128.0; points.len() / 2];

@@ -75,7 +75,8 @@ fn sheet_of(points: &[f64], sheet_height: f64) -> usize {
 }
 
 /// `page` with every point and line moved down by `dy`.
-pub(super) fn moved(mut page: InkPage, dy: f64) -> InkPage {
+#[must_use]
+pub fn moved(mut page: InkPage, dy: f64) -> InkPage {
     for stroke in &mut page.strokes {
         for [_, y] in stroke.points.as_chunks_mut::<2>().0 {
             *y += dy;
@@ -96,7 +97,7 @@ pub fn merge_sheets(sheets: &[InkPage], sheet_height: f64) -> InkPage {
     let mut column = sheets
         .first()
         .cloned()
-        .unwrap_or_else(|| super::ink_page::blank_ink_page(crate::sync::ink_note::InkPaper::Blank));
+        .unwrap_or_else(|| super::ink_page::blank_ink_page(crate::paper::InkPaper::Blank));
     column.strokes.clear();
     column.lines.clear();
     for (k, sheet) in sheets.iter().enumerate() {
@@ -165,11 +166,9 @@ pub fn split_column(column: &InkPage, sheet_height: f64, count: usize) -> Vec<In
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ink::flow::paginate;
-    use crate::ink::ink_page::{
-        InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page,
-    };
-    use crate::sync::ink_note::InkPaper;
+    use crate::flow::paginate;
+    use crate::ink_page::{InkColour, InkLineRecord, InkShape, InkStroke, InkTool, blank_ink_page};
+    use crate::paper::InkPaper;
 
     const H: f64 = 2970.0;
 

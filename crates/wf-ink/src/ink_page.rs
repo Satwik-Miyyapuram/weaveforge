@@ -1,14 +1,14 @@
 //! Ink page model and text-layer helpers. Ports the page, stroke and text-layer
 //! functions of `packages/core/src/ink/parts-2.ts`; the frontmatter, body header and
-//! frontmatter-level helpers live in `crate::sync::ink_note`.
+//! frontmatter-level helpers live in `wf_core::sync::ink_note`.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ink::width::{INK_PEN_WIDTH, clamp_ink_note_width};
-use crate::search::js_text::is_js_whitespace;
-use crate::sync::ink_note::{INK_NOTE_MAX_PAGES, InkPaper, is_ink_chunk_id};
+use crate::js_text::is_js_whitespace;
+use crate::paper::{INK_NOTE_MAX_PAGES, InkPaper, is_ink_chunk_id};
+use crate::width::{INK_PEN_WIDTH, clamp_ink_note_width};
 
 /// A4 width in 0.1 mm.
 pub const INK_A4_WIDTH: f64 = 2100.0;
@@ -440,10 +440,9 @@ mod tests {
         INK_A4_HEIGHT, INK_A4_WIDTH, INK_PAGE_STROKE_BUDGET, INK_PEN_WIDTH, InkColour, InkPage,
         InkPaper, InkShape, InkStrokeInput, InkTool, blank_ink_page, clamp_ink_page_size,
         compose_ink_page_order, ink_attachment_index, ink_page_background, ink_page_marker,
-        ink_page_over_budget, join_ink_text_layer, make_ink_stroke, resolve_ink_page_order,
-        with_ink_page_background,
+        ink_page_over_budget, make_ink_stroke, resolve_ink_page_order, with_ink_page_background,
     };
-    use crate::sync::ink_note::{INK_NOTE_MAX_PAGES, split_ink_text_layer};
+    use crate::paper::INK_NOTE_MAX_PAGES;
 
     const CHUNK_A: &str = "01JABCDEFGHJKMNPQRSTVWXYZ0";
     const CHUNK_B: &str = "01JABCDEFGHJKMNPQRSTVWXYZ1";
@@ -479,27 +478,6 @@ mod tests {
     #[test]
     fn marker_numbers_the_page() {
         assert_eq!(ink_page_marker(2.0), "<!-- page 2 -->");
-    }
-
-    #[test]
-    fn text_layer_splits_and_rejoins_unchanged() {
-        let pages = vec![
-            "Drop the β sweep for §3.2, see [[Graph-prior module]].".to_owned(),
-            "![](vault:papers/kipf-2016/page-3.png)\nCompare against [[VGAE]] table 2.".to_owned(),
-        ];
-        let joined = join_ink_text_layer(&pages);
-        assert_eq!(split_ink_text_layer(&joined).len(), 2);
-        assert_eq!(split_ink_text_layer(&joined), pages);
-    }
-
-    #[test]
-    fn a_text_layer_with_no_text_is_one_empty_page() {
-        assert_eq!(join_ink_text_layer(&[String::new()]), "\n");
-        assert_eq!(
-            split_ink_text_layer(&join_ink_text_layer(&[String::new(), String::new()])),
-            vec![String::new(), String::new()]
-        );
-        assert_eq!(join_ink_text_layer(&[]), "");
     }
 
     #[test]
