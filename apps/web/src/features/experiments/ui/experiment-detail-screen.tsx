@@ -35,12 +35,13 @@ import { Artifacts, MetricCurves, usePaperTitle } from "./experiment-panels";
 import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
 import { Button, IconLink } from "@/components/button";
+import { experimentIdFromRoute } from "./route-id";
 
 
 export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   const router = useRouter();
   const params = useParams();
-  const id = idProp ?? (typeof params.id === "string" ? params.id : "");
+  const id = experimentIdFromRoute(idProp ?? (typeof params.id === "string" ? params.id : ""));
   const [exp, setExp] = useState<Experiment | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Kept apart from `error`, which means "this experiment could not be loaded"

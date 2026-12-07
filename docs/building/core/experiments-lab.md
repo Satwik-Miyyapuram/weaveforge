@@ -18,7 +18,7 @@ Rules:
 - `experiment_rows`: missing config and metrics read as empty objects, missing artifacts as an empty list. Unset optionals are written as `null`.
 - `experiment_status`: `finishedAt` is set exactly when the status is terminal. The first start is kept on restart. Running runs silent for 2 minutes (`STALE_RUNNING_MS`) count as dead.
 - `experiment_status`: `short_sha` trims, then keeps the first seven UTF-16 units. `format_metric_cell` shows numbers through `format_metric_value`, other values as compact JSON, and `—` when JSON has no form.
-- `experiment_status`: `experiment_href` on the offline build opens `?experiment=<id>` on the list, since a static export cannot have a page per run.
+- `experiment_status`: `experiment_href` on the offline build opens `?experiment=<id>` on the list, since a static export cannot have a page per run. Both builds percent-encode the id, because a files-mode id is a workspace path whose "/" must stay in one route segment; the detail page decodes it again (`experimentIdFromRoute`).
 - `lab_snapshot`: keeps only the fields a supervisor reads. `validate_snapshot_title` trims the title and rejects blank ones.
 - `lab_snapshot_rows`: a row with no content gets empty milestones and logs.
 - `metric_rows`: the wall time arrives as an ISO 8601 string. The caller normalises a `Date` first.

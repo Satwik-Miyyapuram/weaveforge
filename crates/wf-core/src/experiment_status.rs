@@ -564,13 +564,13 @@ pub const EXPERIMENTS_HREF: &str = "/experiments/";
 /// The served app has a page per experiment. The desktop bundle cannot: a static export needs
 /// every path at build time, so there the experiment opens *on* the list as `?experiment=<id>`.
 /// `is_offline_build` is the caller's `isOfflineBuild()`, passed in so this stays pure.
+/// The id is encoded either way: a files-mode id is a workspace path, and its "/" must stay
+/// inside the one `[id]` segment (the page decodes it again).
 #[must_use]
 pub fn experiment_href(id: &str, is_offline_build: bool) -> String {
+    let id = crate::overleaf_workshop::encode_uri_component(id);
     if is_offline_build {
-        format!(
-            "{EXPERIMENTS_HREF}?experiment={}",
-            crate::overleaf_workshop::encode_uri_component(id)
-        )
+        format!("{EXPERIMENTS_HREF}?experiment={id}")
     } else {
         format!("{EXPERIMENTS_HREF}{id}")
     }
@@ -765,6 +765,15 @@ mod href_tests {
     #[test]
     fn served_build_opens_the_experiment_page() {
         assert_eq!(experiment_href("exp-1", false), "/experiments/exp-1");
+    }
+
+    #[test]
+    fn served_build_keeps_a_file_path_id_in_one_segment() {
+        // Files mode ids are workspace paths; a raw "/" would miss the [id] route.
+        assert_eq!(
+            experiment_href("P/experiments/a b.experiment.md", false),
+            "/experiments/P%2Fexperiments%2Fa%20b.experiment.md"
+        );
     }
 
     #[test]
