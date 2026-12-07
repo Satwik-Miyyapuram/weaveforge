@@ -26,15 +26,21 @@ import type {
 } from "../application/capture-protocol";
 import {
   InkPageBuffer,
-  boundsOf,
   boundsUnion,
   fromGeometry,
   type InkBounds,
 } from "../application/parts-3";
-import { ERASER_RADIUS, InkStrokeIndex } from "../application/stroke-index";
 import { mergeSheets } from "../application/ink-flowing-surface";
 import type { InkRenderer } from "../render/parts-1";
 import { readyCore } from "@/lib/rust-core";
+import type { InkStrokeIndex } from "@weaveforge/wasm";
+
+/**
+ * The eraser's fallback radius, in 0.1 mm: 3 mm either side of the nib. The page
+ * sends its own, `ERASER_SCREEN_RADIUS` at the current zoom. The reader's
+ * `ERASER_RADIUS` is in PDF units and cannot be reused (§6.3).
+ */
+export const ERASER_RADIUS = 30;
 
 /** One undoable step. `indices` are buffer indices; a move also carries its delta. */
 export type HistoryStep =
@@ -161,6 +167,24 @@ export async function loadPage(
   }
 }
 
+/**
+ * Build the stroke index (Rust `stroke_index`) from the buffer's live strokes. The
+ * only place it allocates: after a page load, and at the first query after an
+ * erase, restore or move dropped it — never per pointermove (§6.2.4).
+ */
+export function rebuildIndex(index: InkStrokeIndex, buffer: InkPageBuffer): void {
+  const { ids, boxes } = buffer.strokeIndexEntries();
+  index.rebuild(ids, boxes);
+}
+
+/** The page's stroke index, built first if there is none yet. */
+export function readyIndex(state: Pick<InkPageState, "buffer" | "index">): InkStrokeIndex {
+  const index = state.index ?? new (readyCore().InkStrokeIndex)();
+  state.index = index;
+  if (!index.ready) rebuildIndex(index, state.buffer);
+  return index;
+}
+
 /** Put a page model in place of the current one: buffer, index, renderer, history. */
 export function installPage(
   state: InkPageState,
@@ -171,8 +195,9 @@ export function installPage(
   state.buffer = new InkPageBuffer(model);
   // One rebuild per page load, which is where a packed tree belongs: not during a
   // gesture, and not per stroke (§6.2.4).
-  state.index = new InkStrokeIndex(state.buffer);
-  state.index.rebuild();
+  state.index?.free();
+  state.index = new (readyCore().InkStrokeIndex)();
+  rebuildIndex(state.index, state.buffer);
   state.history = [];
   state.redone = [];
   state.selection = [];
@@ -276,11 +301,10 @@ export function translateIndices(
   for (const index of indices) {
     const geometry = state.buffer.stroke(index);
     if (!geometry) continue;
-    for (let i = 0; i < geometry.x.length; i += 1) {
-      geometry.x[i] = geometry.x[i]! + dx;
-      geometry.y[i] = geometry.y[i]! + dy;
-    }
-    geometry.bounds = boundsOf(geometry.x, geometry.y);
+    // Rust: `page_buffer::translate` writes the shifted points back into the arrays.
+    geometry.bounds = Array.from(
+      readyCore().inkTranslateStroke(geometry.x, geometry.y, dx, dy),
+    ) as InkBounds;
     state.renderer?.removeStroke(index);
     state.renderer?.appendStroke(geometry, index);
   }
@@ -304,12 +328,10 @@ export function lasso(
   const core = readyCore();
   const loop = Float64Array.from(polygon);
   const box = Array.from(core.inkPolygonBounds(loop)) as InkBounds;
-  const index = state.index ?? new InkStrokeIndex(state.buffer);
-  state.index = index;
-  index.ensure();
+  const index = readyIndex(state);
   const chosen: number[] = [];
   let bounds: InkBounds | null = null;
-  for (const candidate of index.nearBox(box)) {
+  for (const candidate of index.nearBox(Float64Array.from(box), 0, state.buffer.aliveFlags())) {
     const geometry = state.buffer.stroke(candidate);
     if (!geometry || geometry.x.length === 0) continue;
     // Rust: `hit_test::lasso_keeps` (at least half the points inside the loop).
@@ -331,10 +353,14 @@ export function erase(
   post: (event: InkWorkerEvent) => void,
   radius = ERASER_RADIUS,
 ): void {
-  const index = state.index ?? new InkStrokeIndex(state.buffer);
-  state.index = index;
-  index.ensure();
-  const candidates = index.nearSegment(from.x, from.y, to.x, to.y, radius);
+  const candidates = readyIndex(state).nearSegment(
+    from.x,
+    from.y,
+    to.x,
+    to.y,
+    radius,
+    state.buffer.aliveFlags(),
+  );
   const removed: number[] = [];
   for (const candidate of candidates) {
     const geometry = state.buffer.stroke(candidate);

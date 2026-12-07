@@ -44,6 +44,20 @@ pub fn bounds_of(xs: &[f32], ys: &[f32]) -> Bounds {
     [min_x, min_y, max_x, max_y]
 }
 
+/// Shifts a stroke's points by `(dx, dy)` in place and returns its new box, for a
+/// moved selection. Each sum is taken in f64 and stored as f32, as a write into a
+/// `Float32Array` does.
+#[allow(clippy::cast_possible_truncation)] // f32 storage is the stroke's own precision
+pub fn translate(xs: &mut [f32], ys: &mut [f32], dx: f64, dy: f64) -> Bounds {
+    for x in xs.iter_mut() {
+        *x = (f64::from(*x) + dx) as f32;
+    }
+    for y in ys.iter_mut() {
+        *y = (f64::from(*y) + dy) as f32;
+    }
+    bounds_of(xs, ys)
+}
+
 /// Whether two boxes overlap at all, touching included. `slack` grows both.
 #[must_use]
 pub fn bounds_intersect(a: Bounds, b: Bounds, slack: f64) -> bool {
@@ -140,6 +154,22 @@ mod tests {
         assert!(bounds_contain(bounds, 10.0, 5.0, 0.0));
         assert!(!bounds_contain(bounds, 9.0, 5.0, 0.0));
         assert!(bounds_contain(bounds, 9.0, 5.0, 1.0));
+    }
+
+    #[test]
+    fn translate_moves_every_point_and_the_box() {
+        let mut xs = [3.0_f32, -2.0, 7.0];
+        let mut ys = [1.0_f32, 9.0, -4.0];
+        let bounds = translate(&mut xs, &mut ys, 10.0, -0.5);
+        assert_eq!(xs, [13.0, 8.0, 17.0]);
+        assert_eq!(ys, [0.5, 8.5, -4.5]);
+        assert_eq!(bounds, [8.0, -4.5, 17.0, 8.5]);
+        // The sum rounds to f32 as a Float32Array store does.
+        let mut xs = [0.1_f32];
+        let mut ys = [0.0_f32];
+        let _ = translate(&mut xs, &mut ys, 0.2, 0.0);
+        assert_eq!(xs, [(f64::from(0.1_f32) + 0.2) as f32]);
+        assert_eq!(translate(&mut [], &mut [], 1.0, 1.0), EMPTY_BOUNDS);
     }
 
     #[test]

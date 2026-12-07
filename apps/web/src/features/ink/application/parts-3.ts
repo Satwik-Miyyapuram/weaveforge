@@ -259,6 +259,24 @@ export class InkPageBuffer {
     return index >= 0 && index < this.alive.length && this.alive[index] === 1;
   }
 
+  /** One flag per stroke, 1 = alive, for the stroke index's queries. A view, not a copy. */
+  aliveFlags(): Uint8Array {
+    return this.alive.subarray(0, this.strokes.length);
+  }
+
+  /** The live strokes with points, and their bounds four numbers each: what the stroke index is built from. */
+  strokeIndexEntries(): { ids: Uint32Array; boxes: Float64Array } {
+    const ids: number[] = [];
+    const boxes: number[] = [];
+    for (let i = 0; i < this.strokes.length; i += 1) {
+      const stroke = this.strokes[i]!;
+      if (!this.alive[i] || stroke.x.length === 0) continue;
+      ids.push(i);
+      boxes.push(...stroke.bounds);
+    }
+    return { ids: Uint32Array.from(ids), boxes: Float64Array.from(boxes) };
+  }
+
   /**
    * Drop dead strokes and renumber.
    *
