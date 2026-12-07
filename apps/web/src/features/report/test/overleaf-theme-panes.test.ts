@@ -70,6 +70,22 @@ for (const theme of ["light", "default"]) {
   });
 }
 
+// The editor toolbar sits inside `.ide-redesign-main`, where Overleaf's light
+// theme sets the toolbar colours again; the last such rule must be ours.
+for (const theme of ["light", "default"]) {
+  test(`in Overleaf's ${theme} theme the editor toolbar inside the redesign keeps the app's tokens`, () => {
+    const selector = `body[data-theme=${theme}] .ol-ide .ide-redesign-main`;
+    for (const name of ["--editor-toolbar-bg", "--toolbar-alt-bg-color", "--toolbar-filetree-bg-color", "--toolbar-btn-hover-bg-color", "--toolbar-btn-hover-color"]) {
+      let value: string | undefined;
+      for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!selectors!.split(",").includes(selector)) continue;
+        value = new RegExp(`(?:^|;)${name}:\\s*([^;]+)`).exec(body!)?.[1] ?? value;
+      }
+      if (value !== undefined) assert.doesNotMatch(value, /--white|--neutral-|#|\brgba?\(/, `${name}: ${value}`);
+    }
+  });
+}
+
 // At phone width the outline pane is a few dozen pixels wide; its rows already
 // end in an ellipsis, so the pane must not scroll sideways as well.
 test("the narrow outline pane never scrolls sideways", () => {

@@ -215,6 +215,16 @@
   --toolbar-btn-hover-bg-color: color-mix(in srgb, var(--text) 8%, var(--surface));
   --navbar-subdued-hover-bg: color-mix(in srgb, var(--text) 8%, var(--surface));
   --redesign-toolbar-home-button-hover-background: color-mix(in srgb, var(--text) 8%, var(--surface));
+
+  // The editor toolbar sits inside `.ide-redesign-main`, where Overleaf sets
+  // its colours again (white, with a dark hover).
+  .ide-redesign-main {
+    --toolbar-alt-bg-color: var(--surface);
+    --toolbar-filetree-bg-color: var(--surface);
+    --editor-toolbar-bg: var(--surface);
+    --toolbar-btn-hover-bg-color: color-mix(in srgb, var(--text) 8%, var(--surface));
+    --toolbar-btn-hover-color: var(--text);
+  }
 }
 
 // At phone width the outline pane is a few dozen pixels wide; its rows end in
