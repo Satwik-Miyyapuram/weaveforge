@@ -92,8 +92,8 @@ import type { InkLineRecord, InkPage, InkPaper, InkStroke } from "./parts-2.js";
 /** Four bytes at the head of every chunk, so a foreign file is refused at once. */
 export const INK_CHUNK_MAGIC = "WFIK";
 
-/** Bumped when the layout changes; a version this code does not know is refused. */
-export const INK_CHUNK_VERSION = 1;
+/** Bumped when the layout changes; a version this code does not know is refused. Version 3 may hold quarter units. */
+export const INK_CHUNK_VERSION = 3;
 
 /** Bit 0 of `flags`: the body is compressed and must be inflated first. */
 export const INK_CHUNK_FLAG_COMPRESSED = 0x1;

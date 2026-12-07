@@ -102,7 +102,7 @@ struct Worst {
 fn clamp_coord(v: f64) -> f64 {
     js_math::max(
         -INK_COORD_LIMIT,
-        js_math::min(INK_COORD_LIMIT, js_math::round(v)),
+        js_math::min(INK_COORD_LIMIT, js_math::round(v * 4.0) / 4.0),
     )
 }
 
@@ -416,11 +416,16 @@ mod tests {
         best
     }
 
+    /// A sample as the packer stores it: to the nearest quarter unit.
+    fn quarter(v: f64) -> f64 {
+        js_math::round(v * 4.0) / 4.0
+    }
+
     /// How far the curve drawn through `packed` strays from the pen's samples: each
     /// rounded sample, against the span it fell in. Packed points are a subset of
     /// the rounded samples in order, which is what lets a sample find its span.
     fn worst_sample_distance(raw: &[f64], packed: &[f64]) -> f64 {
-        let rounded: Vec<f64> = raw.iter().map(|&v| js_math::round(v)).collect();
+        let rounded: Vec<f64> = raw.iter().map(|&v| quarter(v)).collect();
         let (xs, ys) = split_xy(packed);
         let n = xs.len();
         let mut worst = 0.0;
@@ -642,7 +647,7 @@ mod tests {
         assert_eq!(
             packer.packed(),
             PackedInkStroke {
-                points: vec![10.0, 21.0],
+                points: vec![10.5, 20.5],
                 pressures: vec![255.0],
             }
         );
@@ -688,7 +693,7 @@ mod tests {
         assert!(packed.len() / 2 <= 200, "{} points", packed.len() / 2);
         let end: Vec<f64> = raw[raw.len() - 2..]
             .iter()
-            .map(|&v| js_math::round(v))
+            .map(|&v| quarter(v))
             .collect();
         let n = packed.len();
         assert_eq!(&packed[n - 2..], &end[..], "and the true end is kept");
@@ -697,7 +702,7 @@ mod tests {
     #[test]
     fn packed_points_are_always_samples_of_the_stroke_in_order() {
         let raw = box_points(50.0, 30.0, step_at(150.0), 1.0);
-        let rounded: Vec<f64> = raw.iter().map(|&v| js_math::round(v)).collect();
+        let rounded: Vec<f64> = raw.iter().map(|&v| quarter(v)).collect();
         let packed = pack(&raw).points;
         let mut j = 0;
         for i in 0..packed.len() / 2 {

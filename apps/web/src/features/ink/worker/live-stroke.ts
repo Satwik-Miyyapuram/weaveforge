@@ -234,16 +234,21 @@ export function finishSamples(stroke: LiveStroke): void {
   stroke.changed = true;
 }
 
+/** A coordinate to the nearest quarter unit, the precision ink is stored at. */
+function toQuarter(v: number): number {
+  return Math.round(v * 4) / 4;
+}
+
 function keepSample(stroke: LiveStroke, at: number, sx: number, sy: number, pressure: number): void {
-  // Stored at whole units, so the wet stroke matches the saved one exactly.
-  stroke.points[at * 2] = Math.round(sx);
-  stroke.points[at * 2 + 1] = Math.round(sy);
+  // Stored at quarter units, as the packer rounds, so the wet stroke matches the saved one exactly.
+  stroke.points[at * 2] = toQuarter(sx);
+  stroke.points[at * 2 + 1] = toQuarter(sy);
   stroke.pressures[at] = readyCore().inkPenPressureByte(pressure);
 }
 
 /**
  * Replace the predicted tail: truncate to the last real sample, then append.
- * The tail is rounded to whole units, as `appendSamples` rounds the real samples.
+ * The tail is rounded to quarter units, as `appendSamples` rounds the real samples.
  */
 export function replacePredictedTail(
   stroke: LiveStroke,
@@ -256,7 +261,7 @@ export function replacePredictedTail(
     input?.preview(px, py);
     const x = input ? input.x : px;
     const y = input ? input.y : py;
-    stroke.points.push(Math.round(x), Math.round(y));
+    stroke.points.push(toQuarter(x), toQuarter(y));
     stroke.pressures.push(readyCore().inkPenPressureByte(pressure));
   });
   stroke.changed = true;

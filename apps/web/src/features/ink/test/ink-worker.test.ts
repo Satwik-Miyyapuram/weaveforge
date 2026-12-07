@@ -488,7 +488,7 @@ test("transferred sample buffers still come back once the loop idled (19-05)", a
 
 test("the live stroke's real part is the stroke that will be saved, whatever the predicted tail", () => {
   // A small wavy stroke, sampled densely. Freehand saves every sample,
-  // rounded to whole units, so the real part is all of them.
+  // rounded to quarter units, so the real part is all of them.
   const points: number[] = [];
   const pressures: number[] = [];
   for (let i = 0; i <= 120; i += 1) {
@@ -496,7 +496,7 @@ test("the live stroke's real part is the stroke that will be saved, whatever the
     points.push(100 + t * 400 + 7 * Math.cos(t * 40), 300 + 9 * Math.sin(t * 40));
     pressures.push(128);
   }
-  const saved = { points: points.map((v) => Math.round(v)) };
+  const saved = { points: points.map((v) => Math.round(v * 4) / 4) };
   // Two predicted samples that overshoot sideways, as a guess about a hand can.
   const stroke = newLiveStroke(header());
   appendSamples(stroke, batch(points, pressures.map((p) => p / 255)));
@@ -583,15 +583,15 @@ test("freehand draws every real sample live: no simplification while the pen is 
   appendSamples(stroke, batch(points, pressures.map((p) => p / 255)));
   const live = liveForRenderer(stroke);
   assert.equal(live.realCount, 241, "all 241 digitiser samples are drawn");
-  // Freehand rounds each real sample to the stored whole unit at capture, so the
+  // Freehand rounds each real sample to the stored quarter unit at capture, so the
   // wet stroke is the stroke that is saved.
   assert.deepEqual(
     Array.from(live.x.subarray(0, 241)),
-    points.filter((_, i) => i % 2 === 0).map((v) => Math.round(v)),
+    points.filter((_, i) => i % 2 === 0).map((v) => Math.round(v * 4) / 4),
   );
   assert.deepEqual(
     Array.from(live.y.subarray(0, 241)),
-    points.filter((_, i) => i % 2 === 1).map((v) => Math.round(v)),
+    points.filter((_, i) => i % 2 === 1).map((v) => Math.round(v * 4) / 4),
   );
 });
 
@@ -604,7 +604,7 @@ test("freehand saves every real sample on lift", () => {
   assert.equal(last("stroke-committed").points.length / 2, 241, "freehand saves all 241 samples");
 });
 
-test("a saved freehand stroke reloads with every sample, at the stored whole-unit precision", async () => {
+test("a saved freehand stroke reloads with every sample, at the stored quarter-unit precision", async () => {
   const { points, pressures } = denseWave();
   const b = batch(points, pressures.map((p) => p / 255));
   fresh();
@@ -621,8 +621,8 @@ test("a saved freehand stroke reloads with every sample, at the stored whole-uni
   assert.equal(reloaded.length, committed.length, "no sample is lost on save");
   assert.deepEqual(
     Array.from(reloaded),
-    Array.from(committed, (v) => Math.round(v)),
-    "the file keeps each coordinate rounded to whole units, nothing else changes",
+    Array.from(committed, (v) => Math.round(v * 4) / 4),
+    "the file keeps each coordinate rounded to quarter units, nothing else changes",
   );
 });
 
@@ -633,8 +633,8 @@ test("freehand rounds the predicted tail like the real samples", () => {
   appendSamples(freehand, real);
   replacePredictedTail(freehand, tail);
   const wet = liveForRenderer(freehand);
-  assert.deepEqual(Array.from(wet.x.subarray(wet.realCount)), [51, 71]);
-  assert.deepEqual(Array.from(wet.y.subarray(wet.realCount)), [60, 80]);
+  assert.deepEqual(Array.from(wet.x.subarray(wet.realCount)), [50.5, 70.5]);
+  assert.deepEqual(Array.from(wet.y.subarray(wet.realCount)), [60.5, 80.25]);
 });
 
 test("a freehand stroke past the point cap splits; it never turns into a packed stroke", (t) => {

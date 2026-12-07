@@ -290,12 +290,14 @@ test("every field survives the round trip, names and all", () => {
 test("points are stored as deltas and read back as absolute positions", () => {
   const page = smallPage();
   const view = decodeInkChunkBody(encodeInkChunkBody(page));
-  // x0, y0, p0 then dx, dy, p — the container's own layout, not a guess.
-  assert.equal(view.points[0], 10);
-  assert.equal(view.points[1], 20);
+  // x0, y0, p0 then dx, dy, p — the container's own layout, not a guess,
+  // in quarter units (byte 22 holds the shift).
+  assert.equal(view.body[22], 2);
+  assert.equal(view.points[0], 40, "4 × 10");
+  assert.equal(view.points[1], 80, "4 × 20");
   assert.equal(view.points[2], 0);
-  assert.equal(view.points[3], 30, "40 − 10");
-  assert.equal(view.points[4], 5, "25 − 20");
+  assert.equal(view.points[3], 120, "4 × (40 − 10)");
+  assert.equal(view.points[4], 20, "4 × (25 − 20)");
   assert.equal(view.points[5], 128);
 
   assert.deepEqual(Array.from(rust().absolutePointTriples(view.body)), [

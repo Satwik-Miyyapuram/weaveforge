@@ -1,7 +1,7 @@
-//! The flowing-note chunk (version 2): a version 1 body with a flow section
-//! appended, holding each stroke's block and the note's block fingerprints
-//! (`flow.rs`). A version 1 build refuses it by version, so it never misreads
-//! one or saves over it. Paged notes keep writing version 1.
+//! The flowing-note chunk (version 4, or 2 from whole-unit builds): a paged
+//! body with a flow section appended, holding each stroke's block and the
+//! note's block fingerprints (`flow.rs`). A paged reader refuses it by version,
+//! so it never misreads one or saves over it. Paged notes write version 3.
 //!
 //! Section, after the version 1 body padded to 4 bytes, all little-endian:
 //! `block_count: u32`, `stroke_block: u32 × stroke_count` (`u32::MAX` is the
@@ -15,7 +15,9 @@ use super::ink_page::InkPage;
 use serde::{Deserialize, Serialize};
 
 /// The flowing-note chunk version.
-pub const INK_FLOW_CHUNK_VERSION: u16 = 2;
+pub const INK_FLOW_CHUNK_VERSION: u16 = 4;
+/// Flow versions this build reads: 2 holds whole units, 4 may hold quarter units.
+const INK_FLOW_CHUNK_VERSIONS: &[u16] = &[2, INK_FLOW_CHUNK_VERSION];
 /// `stroke_block` for a stroke anchored to the note's start.
 const NOTE_START: u32 = u32::MAX;
 
@@ -36,13 +38,13 @@ pub fn ink_flow_chunk_header_bytes(body_size: u32, payload_size: u32, compressed
     chunk_header_bytes(INK_FLOW_CHUNK_VERSION, body_size, payload_size, compressed)
 }
 
-/// Read a version 2 header. A version 1 chunk is refused: it belongs to a paged note.
+/// Read a flow header (version 2 or 4). A paged chunk is refused: it belongs to a paged note.
 ///
 /// # Errors
 ///
-/// As `read_ink_chunk_header`, with version 2 in place of 1.
+/// As `read_ink_chunk_header`, with the flow versions in place of the paged ones.
 pub fn read_ink_flow_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
-    read_chunk_header(bytes, INK_FLOW_CHUNK_VERSION)
+    read_chunk_header(bytes, INK_FLOW_CHUNK_VERSIONS)
 }
 
 /// Pack a page and its flow section into an uncompressed version 2 body.
@@ -221,12 +223,12 @@ mod tests {
     }
 
     #[test]
-    fn a_version_1_reader_refuses_version_2() {
+    fn a_paged_reader_refuses_a_flow_chunk() {
         let mut chunk = ink_flow_chunk_header_bytes(4, 4, false);
         chunk.extend_from_slice(&[0; 4]);
         assert_eq!(
             read_ink_chunk_header(&chunk).unwrap_err(),
-            "ink: chunk version 2, this build reads 1"
+            "ink: chunk version 4, this build reads 1 or 3"
         );
         let body = encode_ink_flow_chunk_body(&page(), &section()).unwrap();
         assert!(check_ink_chunk_body(&body).is_err());
@@ -236,11 +238,14 @@ mod tests {
     fn a_version_1_chunk_still_reads_and_is_not_taken_for_flowing() {
         let mut chunk = ink_chunk_header_bytes(4, 4, false);
         chunk.extend_from_slice(&[0; 4]);
-        assert_eq!(read_ink_chunk_header(&chunk).unwrap().version, 1);
-        assert_eq!(
-            read_ink_flow_chunk_header(&chunk).unwrap_err(),
-            "ink: chunk version 1, this build reads 2"
-        );
+        assert_eq!(read_ink_chunk_header(&chunk).unwrap().version, 3);
+        for paged in [1, 3] {
+            chunk[4] = paged;
+            assert_eq!(
+                read_ink_flow_chunk_header(&chunk).unwrap_err(),
+                format!("ink: chunk version {paged}, this build reads 2 or 4")
+            );
+        }
         let v1 = encode_ink_chunk_body(&page()).unwrap();
         assert!(check_ink_flow_chunk_body(&v1).is_err());
     }
@@ -250,9 +255,12 @@ mod tests {
         let mut chunk = ink_flow_chunk_header_bytes(10, 4, true);
         chunk.extend_from_slice(&[1, 2, 3, 4]);
         let header = read_ink_flow_chunk_header(&chunk).unwrap();
-        assert_eq!(header.version, INK_FLOW_CHUNK_VERSION);
+        assert_eq!(header.version, 4);
         assert_eq!((header.body_size, header.payload_size), (10, 4));
         assert!(header.compressed);
+        // A flowing note a whole-unit build wrote still reads.
+        chunk[4] = 2;
+        assert_eq!(read_ink_flow_chunk_header(&chunk).unwrap().version, 2);
     }
 
     #[test]

@@ -93,6 +93,24 @@ test("a version 2 body keeps the strokes and their blocks; version 1 does not re
   assert.throws(() => decodeInkChunkBody(body));
 });
 
+test("a flow chunk keeps quarter-unit points through the file", async () => {
+  const page: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [
+      { points: [10.25, 20.5, 15.75, 18.25], pressures: [128, 128], width: 20, tool: "pen", colour: "blue", t0: 7, shape: "none", lineIndex: 0 },
+    ],
+    lines: [],
+  };
+  const section = { strokeBlocks: [1], blockHashes: [11, 22] };
+  // Byte 22 of the body holds the coordinate shift: 2 = quarter units.
+  assert.equal(encodeInkFlowChunkBody(page, section)[22], 2);
+  const back = await decodeInkFlowChunk(await encodeInkFlowChunk(page, section));
+  assert.deepEqual(back.page.strokes[0]!.points, [10.25, 20.5, 15.75, 18.25]);
+});
+
 test("a page anchored to its blocks follows text inserted above, and round-trips", () => {
   const page: InkPage = {
     width: 2100,

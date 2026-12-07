@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 
-use super::ink_page::{InkPage, clamp_ink_page_size};
+use super::ink_page::{InkPage, InkStroke, clamp_ink_page_size};
 use super::js_math::{max, min, round};
 use super::pressure_byte;
 use super::width::{INK_PEN_WIDTH, clamp_ink_note_width};
@@ -18,7 +18,14 @@ use crate::sync::ink_note::InkPaper;
 /// Four bytes at the head of every chunk, so a foreign file is refused at once.
 pub const INK_CHUNK_MAGIC: &[u8; 4] = b"WFIK";
 /// Bumped when the layout changes; a version this code does not know is refused.
-pub const INK_CHUNK_VERSION: u16 = 1;
+/// Version 3 added the coordinate shift (body byte 22); version 1 bodies hold
+/// whole units and still read.
+pub const INK_CHUNK_VERSION: u16 = 3;
+/// Paged versions this build reads.
+const INK_CHUNK_VERSIONS: &[u16] = &[1, INK_CHUNK_VERSION];
+/// Body byte 22 when points are stored in quarter units, so a slow sloped line
+/// does not staircase at high zoom. 0 means whole units.
+pub const INK_COORD_SHIFT_QUARTER: u8 = 2;
 /// Bit 0 of `flags`: the body is compressed and must be inflated first.
 pub const INK_CHUNK_FLAG_COMPRESSED: u16 = 0x1;
 /// The chunk header's length.
@@ -223,11 +230,14 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 /// Fails on a short buffer, a foreign magic, an unknown version or flag, or a
 /// payload size that does not match the bytes.
 pub fn read_ink_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
-    read_chunk_header(bytes, INK_CHUNK_VERSION)
+    read_chunk_header(bytes, INK_CHUNK_VERSIONS)
 }
 
-/// [`read_ink_chunk_header`] for a chunk of `expected` version.
-pub(super) fn read_chunk_header(bytes: &[u8], expected: u16) -> Result<InkChunkHeader, String> {
+/// [`read_ink_chunk_header`] for a chunk of one of the `accepted` versions.
+pub(super) fn read_chunk_header(
+    bytes: &[u8],
+    accepted: &[u16],
+) -> Result<InkChunkHeader, String> {
     if bytes.len() < INK_CHUNK_HEADER_BYTES {
         return Err(format!(
             "ink: chunk is {} bytes, shorter than its header",
@@ -240,9 +250,11 @@ pub(super) fn read_chunk_header(bytes: &[u8], expected: u16) -> Result<InkChunkH
         return Err(format!("ink: not an ink chunk (magic {quoted})"));
     }
     let version = u16_at(bytes, 4);
-    if version != expected {
+    if !accepted.contains(&version) {
+        let reads: Vec<String> = accepted.iter().map(u16::to_string).collect();
         return Err(format!(
-            "ink: chunk version {version}, this build reads {expected}"
+            "ink: chunk version {version}, this build reads {}",
+            reads.join(" or ")
         ));
     }
     let flags = u16_at(bytes, 6);
@@ -305,6 +317,9 @@ pub(super) fn chunk_header_bytes(
 pub fn check_ink_chunk_body(body: &[u8]) -> Result<InkChunkBodyInfo, String> {
     if body.len() < 24 {
         return Err("ink: chunk body is shorter than its header".to_owned());
+    }
+    if body[22] != 0 && body[22] != INK_COORD_SHIFT_QUARTER {
+        return Err(format!("ink: unknown coordinate scale {}", body[22]));
     }
     let point_count = u32_at(body, 0);
     let stroke_count = u32_at(body, 4);
@@ -388,6 +403,23 @@ fn clamp_i16(value: f64) -> i16 {
     } else {
         0
     }
+}
+
+/// True when every point, and every step between points, fits `Int16` in
+/// quarter units.
+fn quarter_units_fit(strokes: &[InkStroke], point_counts: &[usize]) -> bool {
+    let fits = |v: f64| (-32_768.0..=32_767.0).contains(&v);
+    let quarter = |v: f64| if v.is_finite() { round(v * 4.0) } else { 0.0 };
+    strokes.iter().zip(point_counts).all(|(stroke, &count)| {
+        let mut previous = (0.0, 0.0);
+        (0..count).all(|point| {
+            let x = quarter(stroke.points.get(point * 2).copied().unwrap_or(0.0));
+            let y = quarter(stroke.points.get(point * 2 + 1).copied().unwrap_or(0.0));
+            let steps = point == 0 || (fits(x - previous.0) && fits(y - previous.1));
+            previous = (x, y);
+            fits(x) && fits(y) && steps
+        })
+    })
 }
 
 /// A count as `Uint16`, rounded the JS way; non-finite is 0.
@@ -504,6 +536,13 @@ pub fn encode_ink_chunk_body(page: &InkPage) -> Result<Vec<u8>, String> {
             clamp_unsigned(page.background, 255.0) as u8,
         ],
     );
+    // Quarter units unless some point or step would not fit; then whole units.
+    let (shift, scale) = if quarter_units_fit(strokes, &point_counts) {
+        (INK_COORD_SHIFT_QUARTER, 4.0)
+    } else {
+        (0, 1.0)
+    };
+    put(22, &[shift]);
 
     let mut offset: u32 = 0;
     let mut cursor = layout.points;
@@ -532,8 +571,8 @@ pub fn encode_ink_chunk_body(page: &InkPage) -> Result<Vec<u8>, String> {
 
         let (mut previous_x, mut previous_y) = (0_i16, 0_i16);
         for point in 0..count {
-            let x = clamp_i16(stroke.points.get(point * 2).copied().unwrap_or(0.0));
-            let y = clamp_i16(stroke.points.get(point * 2 + 1).copied().unwrap_or(0.0));
+            let x = clamp_i16(stroke.points.get(point * 2).copied().unwrap_or(0.0) * scale);
+            let y = clamp_i16(stroke.points.get(point * 2 + 1).copied().unwrap_or(0.0) * scale);
             // Every stroke's first point is absolute; a delta wraps as an Int16 store does.
             let (dx, dy) = if point == 0 {
                 (x, y)
@@ -702,11 +741,89 @@ mod tests {
         };
         assert_eq!(
             [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)],
-            [10, 20, 128, 5, -2, 128, -5, 7]
+            [40, 80, 128, 20, -8, 128, -20, 28]
         );
+        assert_eq!(body[22], INK_COORD_SHIFT_QUARTER);
         assert_eq!(body[l.stroke_tool as usize], 1);
         assert_eq!(body[l.line_confidence as usize], 255);
         assert_eq!(&body[l.texts as usize..], "héllo".as_bytes());
+    }
+
+    /// A body a version 1 build wrote, in whole units: one pen stroke through
+    /// (100, 200), (103, 201), (107, 203) on a blank A4 page.
+    const VERSION_1_BODY: [u8; 60] = [
+        3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52, 8, 154, 11, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+        0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 200, 0, 128, 0, 3, 0, 1, 0, 128, 0, 4, 0, 2, 0,
+        128, 0, 0, 0,
+    ];
+
+    #[test]
+    fn a_version_1_body_still_reads_in_whole_units() {
+        let back = crate::ink::chunk_read::page_from_chunk_body(&VERSION_1_BODY).unwrap();
+        assert_eq!(
+            back.strokes[0].points,
+            vec![100.0, 200.0, 103.0, 201.0, 107.0, 203.0]
+        );
+    }
+
+    #[test]
+    fn points_are_kept_to_a_quarter_unit() {
+        let mut page = blank_ink_page(InkPaper::Blank);
+        page.strokes = vec![stroke(vec![10.25, 20.5, 10.75, 21.0, 11.1, 21.3])];
+        let body = encode_ink_chunk_body(&page).unwrap();
+        assert_eq!(body[22], INK_COORD_SHIFT_QUARTER);
+        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        assert_eq!(
+            back.strokes[0].points,
+            vec![10.25, 20.5, 10.75, 21.0, 11.0, 21.25]
+        );
+    }
+
+    #[test]
+    fn a_page_quarter_units_cannot_hold_falls_back_to_whole_units() {
+        // A point past the quarter-unit range.
+        let mut page = blank_ink_page(InkPaper::Blank);
+        page.strokes = vec![stroke(vec![10.25, 20.5]), stroke(vec![9000.4, 5.0])];
+        let body = encode_ink_chunk_body(&page).unwrap();
+        assert_eq!(body[22], 0);
+        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        assert_eq!(back.strokes[0].points, vec![10.0, 21.0]);
+        assert_eq!(back.strokes[1].points, vec![9000.0, 5.0]);
+        // Two points in range whose step is not.
+        page.strokes = vec![stroke(vec![-5000.0, 0.0, 5000.0, 0.0])];
+        let body = encode_ink_chunk_body(&page).unwrap();
+        assert_eq!(body[22], 0);
+        let back = crate::ink::chunk_read::page_from_chunk_body(&body).unwrap();
+        assert_eq!(back.strokes[0].points, vec![-5000.0, 0.0, 5000.0, 0.0]);
+    }
+
+    #[test]
+    fn a_body_with_an_unknown_coordinate_scale_is_refused() {
+        let mut body = encode_ink_chunk_body(&page()).unwrap();
+        for shift in [1, 3, 255] {
+            body[22] = shift;
+            assert!(
+                check_ink_chunk_body(&body)
+                    .unwrap_err()
+                    .contains("coordinate scale")
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_chunk_is_version_3_and_version_1_still_reads() {
+        let mut chunk = ink_chunk_header_bytes(4, 4, false);
+        chunk.extend_from_slice(&[0; 4]);
+        assert_eq!(read_ink_chunk_header(&chunk).unwrap().version, 3);
+        chunk[4] = 1;
+        assert_eq!(read_ink_chunk_header(&chunk).unwrap().version, 1);
+        for flow in [2, 4] {
+            chunk[4] = flow;
+            assert_eq!(
+                read_ink_chunk_header(&chunk).unwrap_err(),
+                format!("ink: chunk version {flow}, this build reads 1 or 3")
+            );
+        }
     }
 
     #[test]
@@ -806,9 +923,9 @@ mod tests {
                 y.wrapping_add(field(i, 2))
             };
             assert_eq!(
-                (f64::from(x), f64::from(y)),
+                (f64::from(x) / 4.0, f64::from(y) / 4.0),
                 (points[2 * i], points[2 * i + 1]),
-                "sample {i} decodes to its stored whole unit"
+                "sample {i} decodes to its stored quarter unit"
             );
         }
     }
