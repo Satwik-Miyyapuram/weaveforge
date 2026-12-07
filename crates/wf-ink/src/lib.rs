@@ -25,6 +25,7 @@ pub mod eraser_sweep;
 pub mod flow;
 pub mod flow_layout;
 pub mod flow_page;
+pub mod freedraw;
 pub mod hit_test;
 pub mod ink_engine;
 pub mod ink_page;

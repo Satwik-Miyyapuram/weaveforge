@@ -4,8 +4,10 @@ import { test } from "node:test";
 import { freedrawCurves, freehandPathFromFlat } from "../render/freehand-stroke";
 import { INK_PEN_WIDTHS } from "@weaveforge/core";
 
-import { freedrawPath } from "../render/excalidraw-freedraw";
+import { readyCore, type RustCore } from "@/lib/rust-core";
 import { canvasStrokePath } from "../../canvas/ui/canvas-ink";
+
+const freedrawPath = (...a: Parameters<RustCore["freedrawPath"]>) => readyCore().freedrawPath(...a);
 
 const WIDTH = 4;
 

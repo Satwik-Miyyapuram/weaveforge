@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import { decodeStroke, type InkPoint, type InkStroke } from "../application/freeform-ink";
-import { inkFreedrawPath, isSimulatedPressure } from "../../ink/render/excalidraw-freedraw";
+import { readyCore } from "@/lib/rust-core";
 import { resolveInkColour, type ThemeInk } from "../../ink/render/resolve-ink-colour";
 
 /** A freehand outline is a filled shape, not a stroked line. Inline, so it beats the class's `fill: none`. */
@@ -12,7 +12,7 @@ function outlineStyle(colour: string): { fill: string; stroke: string } {
 
 /**
  * The stroke's drawn path: Excalidraw's freedraw path with our OneNote-matched
- * options (INK_FREEDRAW in ink/render/excalidraw-freedraw), so a sparse or jittered
+ * options (`inkFreedrawPath` in crates/wf-ink/src/freedraw.rs), so a sparse or jittered
  * stroke reads as a curve. The stored points are not changed.
  */
 export function canvasStrokePath(points: readonly InkPoint[], width: number, tool: string): string {
@@ -26,11 +26,12 @@ export function canvasStrokePath(points: readonly InkPoint[], width: number, too
   // Mouse input reports pressure 0.5 (stored as about 128) at every point; a real
   // pen uses its pressure, even when one sample happens to be at the midpoint.
   const pressures = points.map((p) => p.pressure);
-  return inkFreedrawPath(
+  const core = readyCore();
+  return core.inkFreedrawPath(
     points.map((p) => [p.x, p.y]),
     pressures,
     width,
-    isSimulatedPressure(pressures),
+    core.isSimulatedPressure(pressures),
     // Wet and settled take the same path, so the stroke does not change on release.
     true,
   );

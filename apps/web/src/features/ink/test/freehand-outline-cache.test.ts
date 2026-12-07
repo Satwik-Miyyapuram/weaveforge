@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { freedrawPath } from "../render/excalidraw-freedraw";
+import { readyCore, type RustCore } from "@/lib/rust-core";
 import { FreehandOutlineCache, freedrawCurves } from "../render/freehand-stroke";
+
+const freedrawPath = (...a: Parameters<RustCore["freedrawPath"]>) => readyCore().freedrawPath(...a);
 
 const X = Float32Array.from([0, 40, 90, 150, 220]);
 const Y = Float32Array.from([0, 20, 10, 40, 30]);

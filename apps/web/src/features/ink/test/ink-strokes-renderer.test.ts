@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { paintFreehandStroke, type Context2dLike } from "../render/canvas-renderer";
-import { readyCore } from "@/lib/rust-core";
+import { readyCore, type RustCore } from "@/lib/rust-core";
 import { settledStrokePath } from "../ui/ink-strokes";
-import { freedrawPath } from "../render/excalidraw-freedraw";
+
+const freedrawPath = (...a: Parameters<RustCore["freedrawPath"]>) => readyCore().freedrawPath(...a);
 
 const POINTS = [0, 0, 50, 0, 100, 20];
 const WIDTH = 10;

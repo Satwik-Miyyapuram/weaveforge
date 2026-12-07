@@ -7,7 +7,7 @@ import { InkPageBuffer } from "../application/parts-3";
 import { DEFAULT_INK_TUNING, parseInkTuning } from "../application/ink-tuning";
 import * as canvasRendererModule from "../render/canvas-renderer";
 import { CanvasInkRenderer, type Canvas2dLike, type Context2dLike } from "../render/canvas-renderer";
-import { DEFAULT_FREEDRAW_SHAPE, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { DEFAULT_FREEDRAW_SHAPE, type FreedrawShape } from "../render/freedraw-shape";
 import * as freehandModule from "../render/freehand-stroke";
 import { newLiveStroke, type LiveStroke } from "../worker/live-stroke";
 import { typedCore } from "@/lib/rust-core";

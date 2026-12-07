@@ -18,7 +18,7 @@ import { inkChunkCodec } from "../application/parts-1";
 import { boundsUnion, type InkBounds, InkPageBuffer } from "../application/parts-3";
 import { InkStrokeIndex } from "../application/stroke-index";
 import { CanvasInkRenderer } from "../render/canvas-renderer";
-import { freedrawShapeKey, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, type FreedrawShape } from "../render/freedraw-shape";
 import type { InkPalette, InkRenderer } from "../render/parts-1";
 import { inkClock } from "../application/ink-latency";
 import {

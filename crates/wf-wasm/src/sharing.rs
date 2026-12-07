@@ -47,7 +47,10 @@ pub fn files_mode_can_share_js(
     resource_id: Option<String>,
 ) -> JsResult<bool> {
     let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
-    Ok(sharing::files_mode_can_share(resource_type, resource_id.as_deref()))
+    Ok(sharing::files_mode_can_share(
+        resource_type,
+        resource_id.as_deref(),
+    ))
 }
 
 /// [`files_mode_shares_snapshot`](sharing::files_mode_shares_snapshot).
