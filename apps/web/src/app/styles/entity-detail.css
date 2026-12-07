@@ -415,3 +415,15 @@ a.related-paper-url:hover { text-decoration: underline; }
   .log-publish { display: none; }
   .log-kinds { display: none; }
 }
+/* 0.9.12 files sharing: "Bring changes in" above a shared note, and the per-block merge view. */
+.collab-bring-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2, 8px); margin: 0 0 var(--sp-2, 8px); font-size: var(--fs-sm); }
+.collab-bring-in p { margin: 0; }
+.collab-versions { flex-basis: 100%; display: grid; gap: var(--sp-1, 4px); margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow-y: auto; }
+.collab-version { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2, 8px); }
+.merge-view { display: grid; gap: var(--sp-3, 12px); }
+.merge-view pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.merge-same { color: var(--muted, var(--ink)); }
+.merge-conflict { display: grid; gap: var(--sp-2, 8px); padding: var(--sp-2, 8px); border: 1px solid var(--line, currentColor); border-radius: var(--r-sm); }
+.merge-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2, 8px); }
+.merge-side-label { margin: 0; font-size: var(--fs-micro); font-weight: 600; }
+@media (max-width: 599px) { .merge-sides { grid-template-columns: 1fr; } }

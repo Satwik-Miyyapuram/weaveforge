@@ -12,7 +12,8 @@ import { RelayYjsProvider, type RelayEvent, type RelaySocket } from "./relay-yjs
 
 export type NoteViewState =
   | { status: "loading" }
-  | { status: "live"; text: string }
+  /** `canEdit`: the grant may edit (the relay's greeting); this view still sends nothing. */
+  | { status: "live"; text: string; canEdit: boolean }
   | { status: "denied"; reason: string }
   | { status: "offline" };
 
@@ -58,8 +59,9 @@ export function openRelayNoteView(opts: {
   // The provider does not sync again after a reconnect, so `synced` outlives `connected`.
   let connected = false;
   let synced = false;
+  let canEdit = false;
   const publish = () => {
-    if (connected && synced) opts.onState({ status: "live", text: body.toString() });
+    if (connected && synced) opts.onState({ status: "live", text: body.toString(), canEdit });
   };
   const notLive = () => {
     connected = false;
@@ -75,6 +77,7 @@ export function openRelayNoteView(opts: {
     onEvent: (event: RelayEvent) => {
       if (event.type === "hello") {
         connected = true;
+        canEdit = !event.readOnly;
         publish();
       } else if (event.type === "denied") {
         connected = false;

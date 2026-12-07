@@ -2,6 +2,7 @@ import { flushWhenHidden, holdCloseWhile } from "@/lib/desktop/close-flush";
 import { readyCore } from "@/lib/rust-core";
 import type { ICrdtUpdateStore } from "@weaveforge/core";
 import type { Peer } from "../domain/presence";
+import type { NoteBringIn } from "./bring-in";
 
 // --- body-saver ---
 /**
@@ -225,6 +226,8 @@ export interface CollabRelay {
   token: () => Promise<string | null>;
   /** The note's share key, or null when it is not shared (then nothing goes live). */
   shareKey: () => Promise<string | null>;
+  /** The owner's "Bring changes in": merges the shared copy into the note file (0.9.12). */
+  bringIn?: NoteBringIn;
 }
 
 export interface CollabSnapshotHelpers {

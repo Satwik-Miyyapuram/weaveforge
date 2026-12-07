@@ -142,7 +142,9 @@ function collabRelay(backend: WiredBackend) {
   const origin = collabRelayOrigin();
   const keys = backend.noteShareKeys;
   if (!origin || !keys) return undefined;
-  return { origin, token: () => backend.auth.getAccessToken(), keys };
+  const paperKeys = backend.paperShareKeys;
+  const papers = paperKeys ? { keys: paperKeys, bringIn: backend.paperBringIn } : undefined;
+  return { origin, token: () => backend.auth.getAccessToken(), keys, bringIn: backend.noteBringIn, papers };
 }
 
 /** The page's input-idle watch is started once and lives as long as the page. */

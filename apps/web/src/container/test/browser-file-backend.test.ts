@@ -191,3 +191,22 @@ test("a repository built inside the wiring cannot write a personal table to the 
     backend.dispose();
   }
 });
+
+test("web and Android share notes over the relay only when the build names one, as on desktop", async () => {
+  const { RelayShareRepository } = await import("@/features/sharing/infrastructure/relay-share-repository");
+  const saved = process.env.NEXT_PUBLIC_RELAY_URL;
+  try {
+    delete process.env.NEXT_PUBLIC_RELAY_URL;
+    const plain = (await wireBrowserFiles(new MemoryWorkspaceFs()))(config, { projectId: null }, () => null);
+    assert.ok(!(plain.shareRepository instanceof RelayShareRepository), "no relay: org-server shares");
+    assert.equal(plain.noteShareKeys, undefined);
+    process.env.NEXT_PUBLIC_RELAY_URL = "https://relay.test/";
+    const relayed = (await wireBrowserFiles(new MemoryWorkspaceFs()))(config, { projectId: null }, () => null);
+    assert.ok(relayed.shareRepository instanceof RelayShareRepository, "relay named: note shares go there");
+    assert.ok(relayed.noteShareKeys, "the collab facade finds a note's share key");
+    assert.equal(typeof relayed.receivedRelayNotes, "function", "shared-with-me lists relay notes");
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_RELAY_URL;
+    else process.env.NEXT_PUBLIC_RELAY_URL = saved;
+  }
+});

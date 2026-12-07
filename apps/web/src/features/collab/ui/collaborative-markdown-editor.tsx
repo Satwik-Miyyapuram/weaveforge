@@ -18,6 +18,7 @@ import {
   markSaved,
   reconcileWithBody,
   savedDigests,
+  seedIfEmpty,
   takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document.js";
@@ -27,6 +28,7 @@ import type { Peer } from "../domain/presence.js";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { PresenceAvatars } from "./presence-avatars";
 import { hideUntilSeeded } from "./seed-gate";
+import { BringInBar } from "./bring-in-bar";
 
 const SAVE_MS = 1500;
 
@@ -97,6 +99,9 @@ export function CollaborativeMarkdownEditor({
   onViewCreatedRef.current = onViewCreated;
   const awarenessRef = useRef<Awareness | null>(null);
   const docRef = useRef<Y.Doc | null>(null);
+  // True while the editor shows a note's shared copy (see `sharedCopy` below).
+  const sharedCopyRef = useRef(false);
+  const [sharedCopy, setSharedCopy] = useState(false);
   const [peers, setPeers] = useState<readonly Peer[]>([]);
   const [transportError, setTransportError] = useState<string | null>(null);
   // Set when the relay replaced a shared note's document: the editor restarts on a
@@ -194,7 +199,23 @@ export function CollaborativeMarkdownEditor({
     // copy). The row's body is the truth: an empty document takes it, and a log
     // it cannot show to be newer is rebuilt to it, so a stale log never
     // overwrites a newer body.
+    // A shared note is a separate copy on the relay: the file seeds it only when the relay has
+    // nothing yet, and nothing is written back to the file. "Bring changes in" or unsharing
+    // merges the two (three-way, in the Rust core).
+    sharedCopyRef.current = false;
+    setSharedCopy(false);
     const seed = () => {
+      if (transport?.live()) {
+        sharedCopyRef.current = true;
+        setSharedCopy(true);
+        seedIfEmpty(doc, restart?.body ?? initialBody);
+        saver.seeded(restart?.body ?? initialBody);
+        // A version of the copy as others left it, for the history list.
+        session.relay?.bringIn?.keep("opened", yText.toString()).catch((e) => console.warn(`[collab] keep version: ${e}`));
+        reveal();
+        host.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
       const { saved, dirty } = reconcileWithBody(doc, restart?.body ?? initialBody, (text) => readyCore().digestText(text));
       saver.seeded(saved);
       if (dirty) saver.schedule(yText.toString());
@@ -272,10 +293,13 @@ export function CollaborativeMarkdownEditor({
 
     // Only this editor's own edits are saved: a peer's text, or the stored
     // body applied after a merge, is already the peer's or the store's to save.
-    // Over the relay the file lives only here, so a peer's text is saved too
-    // (the owner's write-back, until the lease lands).
+    // The shared copy is never saved to the file, whoever typed it.
     const onYText = (event: Y.YTextEvent) => {
-      if (event.transaction.local || transport?.live()) saver.schedule(yText.toString());
+      if (sharedCopyRef.current) {
+        host.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      if (event.transaction.local) saver.schedule(yText.toString());
       else saver.refresh(yText.toString());
       host.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -326,7 +350,7 @@ export function CollaborativeMarkdownEditor({
     if (seenBody.current === initialBody) return;
     seenBody.current = initialBody;
     const doc = docRef.current;
-    if (!doc || !saver.canTakeStored()) return;
+    if (!doc || sharedCopyRef.current || !saver.canTakeStored()) return;
     if (takeStoredBody(doc, initialBody, (text) => readyCore().digestText(text))) saver.seeded(initialBody);
   }, [initialBody, saver]);
 
@@ -341,6 +365,24 @@ export function CollaborativeMarkdownEditor({
         <p className="muted collab-offline" role="status">
           Live sync is offline right now. Your edits are still saved.
         </p>
+      ) : null}
+      {sharedCopy && session.relay?.bringIn ? (
+        <BringInBar
+          bringIn={session.relay.bringIn}
+          sharedText={() => docRef.current?.getText("body").toString() ?? ""}
+          replaceShared={(text) => {
+            const doc = docRef.current;
+            if (!doc) return;
+            const body = doc.getText("body");
+            // One ordinary edit, so everyone in the note sees the old version come back.
+            doc.transact(() => {
+              body.delete(0, body.length);
+              body.insert(0, text);
+            });
+          }}
+          // Unshared: restart on the file's body, now with no relay copy to join.
+          onStopped={(body) => setRejoin({ key: `${resourceType}:${resourceId}`, epoch: 0, body })}
+        />
       ) : null}
       <div ref={hostRef} className={editorClassName} />
     </div>

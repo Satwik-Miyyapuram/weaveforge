@@ -14,11 +14,12 @@ import {
   type RelayGrant,
 } from "../infrastructure/relay-share-client";
 
-function fakes(received: RelayGrant[] | Error = [], org: Share[] = []) {
+function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { papers?: boolean } = {}) {
   const calls: string[] = [];
   const receivedCalls: string[] = [];
   const grants: RelayGrant[] = [];
   const keys = new Map<string, string>();
+  const seeds: string[] = [];
   const client = {
     async listReceived() {
       receivedCalls.push("listReceived");
@@ -64,7 +65,27 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = []) {
       return org;
     },
   };
+  const paperKeys = new Map<string, string>();
+  const papers = {
+    keys: {
+      async find(id: string) {
+        return paperKeys.get(id) ?? null;
+      },
+      async ensure(id: string) {
+        if (!paperKeys.has(id)) paperKeys.set(id, `pkey-${id}`);
+        return paperKeys.get(id)!;
+      },
+      async clear(id: string) {
+        paperKeys.delete(id);
+      },
+    },
+    seed: async (paperId: string, key: string) => {
+      seeds.push(`paper ${paperId}@${key}`);
+      return new Uint8Array([9]);
+    },
+  };
   const repo = new RelayShareRepository({
+    papers: opts.papers ? papers : undefined,
     client,
     keys: {
       async find(id) {
@@ -79,10 +100,13 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = []) {
         keys.delete(id);
       },
     },
-    seed: async () => new Uint8Array([1, 2, 3]),
+    seed: async (noteId: string, key: string) => {
+      seeds.push(`${noteId}@${key}`);
+      return new Uint8Array([1, 2, 3]);
+    },
     fallback,
   });
-  return { repo, calls, keys, fallbackCalls, receivedCalls };
+  return { repo, calls, keys, paperKeys, seeds, fallbackCalls, receivedCalls };
 }
 
 test("sharing a note puts it on the relay under its share key, then grants the member", async () => {
@@ -93,6 +117,12 @@ test("sharing a note puts it on the relay under its share key, then grants the m
   assert.equal(share.recipientId, "u-2");
   assert.equal(share.access, "edit");
   assert.equal(share.resourceId, "n1");
+});
+
+test("the shared copy is seeded under the note's share key, so the merge base is kept per key", async () => {
+  const { repo, seeds } = fakes();
+  await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "Thesis/Idea.md", access: "edit" });
+  assert.deepEqual(seeds, ["Thesis/Idea.md@key-Thesis/Idea.md"]);
 });
 
 test("a note's grants are listed from the relay; an unshared note lists none without a call", async () => {
@@ -220,4 +250,43 @@ test("a 401 or 500 from the relay is an error, not an empty list", async () => {
     const { repo } = fakes(new RelayHttpError(status, `failed (${status})`));
     await assert.rejects(repo.listReceivedRelayNotes(), (error) => error instanceof RelayHttpError && error.status === status);
   }
+});
+
+// 0.9.12: in files mode a paper's summary is shared like a note, as a copy on the relay.
+test("with papers on the relay, sharing a paper seeds its summary under the paper's own key", async () => {
+  const { repo, calls, paperKeys, seeds, fallbackCalls } = fakes([], [], { papers: true });
+  const share = await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "p1", access: "comment" });
+  assert.equal(paperKeys.get("p1"), "pkey-p1");
+  assert.deepEqual(seeds, ["paper p1@pkey-p1"]);
+  assert.deepEqual(calls, ["share pkey-p1 note 1", "grant pkey-p1 u-2 comment"]);
+  assert.deepEqual(fallbackCalls, []);
+  assert.equal(share.resourceType, "paper");
+  assert.equal(share.resourceId, "p1");
+});
+
+test("a paper's grants list from the relay and revoke there; an unshared paper lists none", async () => {
+  const { repo, calls, fallbackCalls } = fakes([], [], { papers: true });
+  assert.deepEqual(await repo.listForResource("paper", "p1"), []);
+  await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "p1" });
+  const [s] = await repo.listForResource("paper", "p1");
+  assert.equal(s!.resourceType, "paper");
+  assert.equal(s!.id, "relay:g1:p1");
+  await repo.revoke(s!.id);
+  assert.equal(calls.at(-1), "revoke g1");
+  assert.deepEqual(fallbackCalls, []);
+});
+
+test("a paper and a note with the same id keep separate keys", async () => {
+  const { repo, keys, paperKeys } = fakes([], [], { papers: true });
+  await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "x" });
+  assert.equal(keys.has("x"), false);
+  assert.equal(paperKeys.get("x"), "pkey-x");
+});
+
+test("with papers on the relay, the blanket paper grant still goes to the org server", async () => {
+  const { repo, calls, fallbackCalls } = fakes([], [], { papers: true });
+  await repo.grant({ recipientId: "u", resourceType: "paper", resourceId: null });
+  await repo.listForResource("paper", null);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(fallbackCalls, ["grant paper", "list paper"]);
 });

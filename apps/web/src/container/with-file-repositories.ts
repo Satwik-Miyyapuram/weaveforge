@@ -3,6 +3,7 @@ import type { FileRepositories } from "@/backend/providers/files/wire-file-backe
 import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 
 /** 0.9.8: a wired backend with its personal repositories from files. The integrations store exists only here; the server wiring has none. */import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import type { NoteBringIn } from "@/features/collab/application/bring-in";
 
 export type PersonalBackend = WiredPostgrestBackend &
   Pick<FileRepositories, "integrationsStore"> & {
@@ -10,6 +11,12 @@ export type PersonalBackend = WiredPostgrestBackend &
     noteShareKeys?: NoteShareKeys;
     /** Present when the build names a relay: the notes others shared with me over it (not org rows). */
     receivedRelayNotes?: () => Promise<Share[] | null>;
+    /** Present when the build names a relay: merges a shared note's relay copy into its file (0.9.12). */
+    noteBringIn?: (noteId: string) => NoteBringIn;
+    /** Present when the build names a relay: where each paper keeps its summary's share key (0.9.12). */
+    paperShareKeys?: NoteShareKeys;
+    /** Present when the build names a relay: merges a shared paper summary's relay copy into its file (0.9.12). */
+    paperBringIn?: (paperId: string) => NoteBringIn;
   };
 
 /**

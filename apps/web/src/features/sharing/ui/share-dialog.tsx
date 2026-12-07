@@ -23,9 +23,14 @@ import { SharingLaterNotice } from "./sharing-later-notice";
  * is no key exchange (client E2EE was dropped).
  */
 export function ShareDialog(props: ShareDialogProps) {
-  // 0.9.7 files workspaces keep no share rows: sharing returns in 0.9.8 as live collaboration.
-  if (getContainer().workspace.filesMode) return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
-  return <ManageShareDialog {...props} />;
+  // Files workspaces share one note or paper at a time (over the relay); the rest is not built yet.
+  if (getContainer().workspace.filesMode) {
+    if (!readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
+      return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
+    }
+    return <ManageShareDialog {...props} links={false} />;
+  }
+  return <ManageShareDialog {...props} links />;
 }
 
 type ShareDialogProps = {
@@ -36,7 +41,7 @@ type ShareDialogProps = {
   onClose: () => void;
 };
 
-function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose }: ShareDialogProps) {
+function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose, links }: ShareDialogProps & { links: boolean }) {
   const { profile } = useProfile();
   const activeProjectId = projectId ?? getContainer().projects.context.projectId;
   const [members, setMembers] = useState<Member[]>([]);
@@ -189,7 +194,7 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
         </p>
       </div>
 
-      {resourceId && <ShareLinkPanel resourceType={resourceType} resourceId={resourceId} />}
+      {links && resourceId && <ShareLinkPanel resourceType={resourceType} resourceId={resourceId} />}
     </Modal>
   );
 }

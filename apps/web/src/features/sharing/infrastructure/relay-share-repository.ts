@@ -1,7 +1,8 @@
 /**
  * 0.9.8 sharing for file-mode notes: a note is shared by putting its Yjs state on
- * the relay under the note's share key and granting the member there. Other types,
- * and the blanket "every note" grant, stay on the org-server repository.
+ * the relay under the note's share key and granting the member there. With `papers`
+ * (0.9.12), a paper's summary is shared the same way under the paper's own key.
+ * Other types, and the blanket grants, stay on the org-server repository.
  */
 import type { IShareRepository, NewShareInput, Share, ShareableType } from "@weaveforge/core";
 import { RELAY_SHARE_PREFIX as RELAY } from "../domain/relay-share";
@@ -22,25 +23,31 @@ export interface NoteShareKeys {
   clear(noteId: string): Promise<void>;
 }
 
+/** One type whose items are shared as a text copy on the relay. */
+export interface RelayDocs {
+  keys: NoteShareKeys;
+  /** The item's current text as a Yjs update, for the shared copy under `key`. */
+  seed: (id: string, key: string) => Promise<Uint8Array>;
+}
+
 export class RelayShareRepository implements IShareRepository {
   constructor(
-    private readonly deps: {
+    private readonly deps: RelayDocs & {
       client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke">;
-      keys: NoteShareKeys;
-      /** The note's current body as a Yjs update. */
-      seed: (noteId: string) => Promise<Uint8Array>;
       fallback: IShareRepository;
+      papers?: RelayDocs;
     },
   ) {}
 
   async grant(input: NewShareInput): Promise<Share> {
-    if (!isNote(input.resourceType, input.resourceId)) return this.deps.fallback.grant(input);
-    const noteId = input.resourceId!;
-    const key = await this.deps.keys.ensure(noteId);
+    const docs = this.docs(input.resourceType, input.resourceId);
+    if (!docs) return this.deps.fallback.grant(input);
+    const id = input.resourceId!;
+    const key = await docs.keys.ensure(id);
     // Sharing again keeps the relay's copy, so this is safe on every grant.
-    await this.deps.client.share({ key, kind: "note", state: await this.deps.seed(noteId) });
+    await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
     const grant = await this.deps.client.grant({ key, user: input.recipientId, permission: input.access ?? "view" });
-    return toShare(grant, noteId);
+    return toShare(grant, input.resourceType, id);
   }
 
   async revoke(id: string): Promise<void> {
@@ -54,10 +61,11 @@ export class RelayShareRepository implements IShareRepository {
   }
 
   async listForResource(resourceType: ShareableType, resourceId: string | null): Promise<Share[]> {
-    if (!isNote(resourceType, resourceId)) return this.deps.fallback.listForResource(resourceType, resourceId);
-    const key = await this.deps.keys.find(resourceId!);
+    const docs = this.docs(resourceType, resourceId);
+    if (!docs) return this.deps.fallback.listForResource(resourceType, resourceId);
+    const key = await docs.keys.find(resourceId!);
     if (!key) return [];
-    return (await this.deps.client.listGrants(key)).map((g) => toShare(g, resourceId!));
+    return (await this.deps.client.listGrants(key)).map((g) => toShare(g, resourceType, resourceId!));
   }
 
   /**
@@ -94,19 +102,22 @@ export class RelayShareRepository implements IShareRepository {
     }
     return shares;
   }
+
+  /** The relay side for one item of `type`; null for a blanket grant or a type kept on the org server. */
+  private docs(type: ShareableType, id: string | null): RelayDocs | null {
+    if (id === null) return null;
+    if (type === "vault_page") return this.deps;
+    return type === "paper" ? (this.deps.papers ?? null) : null;
+  }
 }
 
-function isNote(type: ShareableType, id: string | null): boolean {
-  return type === "vault_page" && id !== null;
-}
-
-function toShare(grant: RelayGrant, noteId: string): Share {
+function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
   return {
-    id: `${RELAY}${grant.id}:${noteId}`,
+    id: `${RELAY}${grant.id}:${id}`,
     ownerId: "",
     recipientId: grant.grantee_user,
-    resourceType: "vault_page",
-    resourceId: noteId,
+    resourceType: type,
+    resourceId: id,
     access: grant.permission,
     createdAt: "",
   };

@@ -45,7 +45,7 @@ test("opens the server's note and shows its text, sending only the sync handshak
   const v = viewer(hub, states);
   await tick();
   await tick();
-  assert.deepEqual(last(states), { status: "live", text: "# Plan\nhello" });
+  assert.deepEqual(last(states), { status: "live", text: "# Plan\nhello", canEdit: true });
   // Only the step-1 handshake leaves a viewer; no sync step 2 or update frame.
   for (const frame of v.sent) {
     assert.ok(frame instanceof Uint8Array, "handshake is binary");
@@ -72,7 +72,7 @@ test("the server's later edits reach the view; the server's text is never replac
   encoding.writeVarUint(frame, 2);
   encoding.writeVarUint8Array(frame, Y.encodeStateAsUpdate(other, Y.encodeStateVector(hub.doc)));
   hub.opened[0]!.deliver(encoding.toUint8Array(frame));
-  assert.deepEqual(last(states), { status: "live", text: "one two" });
+  assert.deepEqual(last(states), { status: "live", text: "one two", canEdit: true });
   v.close();
 });
 
@@ -134,7 +134,7 @@ test("a rejoin or closing frame shows offline, never a stale live note", async (
   const v = viewer(hub, states);
   await tick();
   await tick();
-  assert.deepEqual(last(states), { status: "live", text: "kept" });
+  assert.deepEqual(last(states), { status: "live", text: "kept", canEdit: true });
   hub.opened[0]!.deliver(JSON.stringify({ type: "rejoin", epoch: 2 }));
   assert.deepEqual(last(states), { status: "offline" });
   v.close();
@@ -181,8 +181,25 @@ test("a dropped connection shows offline, then live again once the relay greets"
   hub.opened[0]!.drop();
   assert.deepEqual(last(states), { status: "offline" });
   await new Promise((r) => setTimeout(r, 30));
-  assert.deepEqual(last(states), { status: "live", text: "kept" });
+  assert.deepEqual(last(states), { status: "live", text: "kept", canEdit: true });
   v.close();
+});
+
+test("the relay's greeting says whether the grant may edit; the view still sends only the handshake", async () => {
+  const hub = new FakeHub();
+  hub.doc.getText("body").insert(0, "text");
+  hub.readOnlyTokens.add("tok-ro");
+  const viewing: NoteViewState[] = [];
+  const v = viewer(hub, viewing, "tok-ro");
+  const editing: NoteViewState[] = [];
+  const e = viewer(hub, editing, "tok-ed");
+  await tick();
+  await tick();
+  assert.deepEqual(last(viewing), { status: "live", text: "text", canEdit: false });
+  assert.deepEqual(last(editing), { status: "live", text: "text", canEdit: true });
+  for (const frame of e.sent) assert.equal((frame as Uint8Array)[1], 0, "sync step 1 only");
+  v.close();
+  e.close();
 });
 
 test("the note's title is its first heading", () => {

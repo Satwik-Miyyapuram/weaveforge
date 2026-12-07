@@ -1,0 +1,66 @@
+import type { IShareRepository, IWorkspaceFs, Share } from "@weaveforge/core";
+import type { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
+import { collabRelayOrigin } from "@/lib/parts";
+import { FileNoteShareKeys } from "@/backend/providers/files/note-share-keys";
+import { FilePaperShareKeys } from "@/backend/providers/files/paper-share-keys";
+import { RelayShareClient } from "@/features/sharing/infrastructure/relay-share-client";
+import { RelayShareRepository, type NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import { PaperShareKeyRepository, type PaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
+import { seedUpdate } from "@/features/collab/domain/seed-document";
+import { ShareBases, noteBringIn, type NoteBodies, type NoteBringIn } from "@/features/collab/application/bring-in";
+import { ShareHistory } from "@/features/collab/application/share-history";
+import type { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
+import type { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
+import { paperSummaryBodies } from "@/features/papers/infrastructure/paper-summary-bodies";
+
+/**
+ * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
+ * summary, as a note-kind copy under the paper's own key. Other shares stay on the
+ * org server. Desktop, web and Android.
+ */
+export function relayShares(
+  postgrest: ReturnType<typeof wirePostgrestBackend>,
+  fs: IWorkspaceFs,
+  notes: FileNoteRepository,
+  papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
+): {
+  shareRepository: IShareRepository;
+  noteShareKeys?: NoteShareKeys;
+  receivedRelayNotes?: () => Promise<Share[] | null>;
+  noteBringIn?: (noteId: string) => NoteBringIn;
+  paperShareKeys?: NoteShareKeys;
+  paperBringIn?: (paperId: string) => NoteBringIn;
+} {
+  // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
+  const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
+  const relayOrigin = collabRelayOrigin();
+  if (!relayOrigin) return { shareRepository: orgShares };
+  const keys = new FileNoteShareKeys(fs, notes);
+  const bases = new ShareBases(fs);
+  const history = new ShareHistory(fs);
+  const client = new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() });
+  const paperKeys = new FilePaperShareKeys(fs, papers);
+  const summaries = paperSummaryBodies(papers);
+  const seed = (bodies: NoteBodies) => async (id: string, key: string) => {
+    const body = (await bodies.getById(id))?.body ?? "";
+    // The merge base for "Bring changes in" (0.9.12).
+    await bases.keepFirst(key, body);
+    await history.keep(key, "shared", body);
+    return seedUpdate(body);
+  };
+  const relay = new RelayShareRepository({
+    client,
+    keys,
+    seed: seed(notes),
+    papers: { keys: paperKeys, seed: seed(summaries) },
+    fallback: orgShares,
+  });
+  return {
+    shareRepository: relay,
+    noteShareKeys: keys,
+    receivedRelayNotes: () => relay.listReceivedRelayNotes(),
+    noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),
+    paperShareKeys: paperKeys,
+    paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, bases, history, relay: client }, paperId),
+  };
+}
