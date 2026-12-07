@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { MergeBlock } from "@weaveforge/wasm";
 
 import { Button } from "@/components/button";
+import { recordDate } from "@/components/record";
 import type { NoteBringIn } from "../application/bring-in";
 import type { ShareVersion, VersionReason } from "../application/share-history";
 import { MergeView } from "./merge-view";
@@ -152,8 +153,9 @@ const REASONS: Record<VersionReason, string> = {
   restore: "Before putting a version back",
 };
 
+/** The shared date (D-01) plus the time, since versions from one day differ by it. */
 function when(at: Date): string {
-  return at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return `${recordDate(at.toISOString())}, ${at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 function failed(e: unknown): string {
