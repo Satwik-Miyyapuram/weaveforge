@@ -62,3 +62,11 @@ test("each kind keeps its own body and foot buttons (33-21)", () => {
   assert.match(render(ITEMS.experiment!), /<p class="muted">It works<\/p>.*<em>acc<\/em>/);
   assert.match(render(ITEMS.milestone!), /<em>status<\/em> open/);
 });
+
+test("a relay experiment snapshot (0.9.12) reads on its card: no link, no copy to library", () => {
+  const html = render({ ...ITEMS.experiment!, id: "exp-a", relayKey: "exp-a" } as SharedItemDetail);
+  assert.match(html, /<p class="muted">It works<\/p>.*<em>acc<\/em>/);
+  assert.doesNotMatch(html, /<a /);
+  assert.doesNotMatch(html, /aria-label="Open"/);
+  assert.doesNotMatch(html, /library/i);
+});

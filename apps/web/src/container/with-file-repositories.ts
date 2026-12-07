@@ -1,4 +1,4 @@
-import type { Share } from "@weaveforge/core";
+import type { Experiment, Share } from "@weaveforge/core";
 import type { FileRepositories } from "@/backend/providers/files/wire-file-backend";
 import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 
@@ -17,6 +17,8 @@ export type PersonalBackend = WiredPostgrestBackend &
     noteShareKeys?: NoteShareKeys;
     /** Present when the build names a relay: the notes others shared with me over it (not org rows). */
     receivedRelayNotes?: () => Promise<Share[] | null>;
+    /** Present when the build names a relay: an experiment snapshot shared with me, by its key (0.9.12). */
+    readSharedExperiment?: (key: string) => Promise<Experiment | null>;
     /** Present when the build names a relay: merges a shared note's relay copy into its file (0.9.12). */
     noteBringIn?: (noteId: string) => NoteBringIn;
     /** Present when the build names a relay: where each paper keeps its summary's share key (0.9.12). */

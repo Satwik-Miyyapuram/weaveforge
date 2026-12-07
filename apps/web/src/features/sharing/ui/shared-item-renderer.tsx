@@ -65,7 +65,8 @@ export function SharedItemRenderer({
     const exp = item.experiment;
     const metrics = Object.entries(exp.metrics ?? {});
     return (
-      <SharedCard item={item} href={href} title={exp.name} ownerName={ownerName} canComment={canComment}>
+      // A relay experiment is a snapshot read on this card: there is no page of it to open.
+      <SharedCard item={item} href={item.relayKey ? null : href} title={exp.name} ownerName={ownerName} canComment={canComment}>
         {exp.hypothesis && <p className="muted">{exp.hypothesis}</p>}
         {metrics.length > 0 && (
           <div className="metric-chips">
@@ -129,7 +130,8 @@ function SharedCard({
   children,
 }: {
   item: SharedItemDetail;
-  href: string;
+  /** null: the card is all there is (a relay snapshot), so nothing opens and nothing is copied. */
+  href: string | null;
   title: string;
   ownerName: string;
   canComment: boolean;
@@ -137,23 +139,34 @@ function SharedCard({
   footEnd?: ReactNode;
   children?: ReactNode;
 }) {
+  const body = (
+    <>
+      <ShareTags kind={item.kind} canComment={canComment} />
+      <div className="card-head">
+        <h3 className="card-title">{title}</h3>
+        <SharedBy ownerName={ownerName} />
+      </div>
+      {children}
+    </>
+  );
   return (
     <li className="card exp-item shared-item">
-      <Link href={href} className="shared-item-link">
-        <ShareTags kind={item.kind} canComment={canComment} />
-        <div className="card-head">
-          <h3 className="card-title">{title}</h3>
-          <SharedBy ownerName={ownerName} />
-        </div>
-        {children}
-      </Link>
+      {href === null ? (
+        <div className="shared-item-link">{body}</div>
+      ) : (
+        <Link href={href} className="shared-item-link">
+          {body}
+        </Link>
+      )}
       <div className="card-foot shared-item-foot">
         {footStart}
-        <AddToLibraryButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />
+        {href !== null && <AddToLibraryButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />}
         {footEnd}
-        <IconLink href={href} label="Open">
-          <OpenIcon />
-        </IconLink>
+        {href !== null && (
+          <IconLink href={href} label="Open">
+            <OpenIcon />
+          </IconLink>
+        )}
       </div>
     </li>
   );

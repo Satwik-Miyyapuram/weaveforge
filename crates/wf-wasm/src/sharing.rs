@@ -50,6 +50,23 @@ pub fn files_mode_can_share_js(
     Ok(sharing::files_mode_can_share(resource_type, resource_id.as_deref()))
 }
 
+/// [`files_mode_shares_snapshot`](sharing::files_mode_shares_snapshot).
+///
+/// # Errors
+///
+/// Fails if `resource_type` is not a shareable type.
+#[wasm_bindgen(js_name = filesModeSharesSnapshot)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes strings by value"
+)]
+pub fn files_mode_shares_snapshot_js(
+    #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] resource_type: JsValue,
+) -> JsResult<bool> {
+    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    Ok(sharing::files_mode_shares_snapshot(resource_type))
+}
+
 /// [`share_supports_edit_access`](sharing::share_supports_edit_access).
 ///
 /// # Errors

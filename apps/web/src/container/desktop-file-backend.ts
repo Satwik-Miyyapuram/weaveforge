@@ -44,7 +44,7 @@ export function wireDesktopFileBackend(
       () => postgrest.session.getCurrentUserId(),
     );
     const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice }, inkRun: (fn) => folderLock.run(fn) });
-    const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository);
+    const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository);
     // Settings writes must reach the folder: the use case is rebuilt over the file repository.
     // The container's database client (db) stays live for org and sharing tables only. 0.9.8:
     // guardOrgDb refuses every table and rpc outside the org allowlist, read or write, before any

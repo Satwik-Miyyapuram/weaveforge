@@ -135,6 +135,8 @@ export class LoadSharedWithMeScreenUseCase {
       readingLists: IReadingListRepository;
       /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
       receivedRelayNotes: () => Promise<Share[] | null>;
+      /** A received experiment snapshot (0.9.12); null when it can't be read. */
+      readSharedExperiment: (key: string) => Promise<Experiment | null>;
     },
   ) {}
 
@@ -149,16 +151,21 @@ export class LoadSharedWithMeScreenUseCase {
       return { items: [], members: [], unavailable: [], relayReached };
     }
     const members = await this.deps.members.listDirectory();
-    const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
-      id: s.resourceId ?? "",
-      kind: "vault_page",
-      // Titles are kept per browser, so the screen names the note; this layer has only the key.
-      title: "",
-      status: "",
-      ownerId: s.ownerId,
-      canComment: false,
-      relayKey: s.resourceId ?? "",
-    }));
+    const relayRead = await Promise.all(
+      relayShares.map(async (s): Promise<SharedItemDetail | null> => {
+        const key = s.resourceId ?? "";
+        if (s.resourceType === "experiment") {
+          // A read-only snapshot: its content comes with it; one that can't be read is left out.
+          const experiment = await this.deps.readSharedExperiment(key);
+          if (!experiment) return null;
+          const { name: title, status } = experiment;
+          return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment };
+        }
+        // Titles are kept per browser, so the screen names the note; this layer has only the key.
+        return { id: key, kind: "vault_page", title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key };
+      }),
+    );
+    const relayItems = relayRead.filter((item): item is SharedItemDetail => item !== null);
 
     // One read per type, settled apart, so one failing type does not hide the others.
     const types = readyCore().shareableTypes();

@@ -11,6 +11,8 @@ covers:
   - crates/wf-core/src/sync/text_merge.rs
   - apps/web/src/backend/providers/files/paper-share-keys.ts
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
+  - apps/web/src/backend/providers/files/experiment-share-keys.ts
+  - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
 checked: 2026-12-07
 ---
 # Sharing
@@ -165,6 +167,26 @@ summary. The paper's share key is kept on your device in
 A paper can be shared for viewing or commenting only. Tags and the other
 fields of the paper are not shared. The person you share with sees it on
 `/shared` like a shared note.
+
+### Sharing an experiment from your workspace folder (0.9.12)
+
+An experiment in your workspace is shared as a read-only snapshot: its
+hypothesis, status and metrics as they are when you save. The snapshot goes to
+the relay, and the app puts it there again each time you save the experiment,
+change its status, or record metrics, so the person you share with always sees
+the latest saved version. An experiment can be shared for viewing only; it
+takes no comments and has no view link.
+
+The person you share with sees it on `/shared` as a card without an **Open**
+button: the card itself shows the snapshot. If the relay can't be reached, the
+card is left out until it can.
+
+The experiment's share key is kept on your device in
+`.weaveforge/local/experiment-share-keys.json`, so the experiment file is not
+changed.
+
+Supervision updates also travel over the relay, but they are not listed on
+`/shared`.
 
 ### View links for a note or paper (0.9.12)
 

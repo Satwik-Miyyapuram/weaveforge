@@ -36,6 +36,7 @@ function useCase(
   shares: Share[],
   read: (kind: ShareableType, ids: string[]) => SharedItem[],
   received: Share[] | null = [],
+  feeds: Record<string, unknown> = {},
 ) {
   const sharedReader: ISharedReader = {
     async read(kind, ids) {
@@ -51,6 +52,7 @@ function useCase(
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => received,
+    readSharedExperiment: async (key) => (feeds[key] ?? null) as never,
   });
 }
 
@@ -104,4 +106,23 @@ test("a relay that did not answer (null) reports relayReached false; an answer w
   assert.equal(answeredEmpty.relayReached, true);
   const answeredWithNote = await useCase([], () => [], [relay("key-a")]).execute();
   assert.equal(answeredWithNote.relayReached, true);
+});
+
+test("a received experiment snapshot lists read-only with its feed's content; a feed that can't be read is left out", async () => {
+  const exp = { id: "e1", name: "Run 1", status: "done", config: {}, metrics: { acc: 0.9 }, artifacts: [], createdAt: "t" };
+  const shared = (key: string): Share => ({ ...relay(key), resourceType: "experiment", access: "view" });
+  const data = await useCase([], () => [], [shared("exp-a"), shared("exp-gone"), relay("key-n")], { "exp-a": exp }).execute();
+  assert.deepEqual(data.items, [
+    {
+      id: "exp-a",
+      kind: "experiment",
+      title: "Run 1",
+      status: "done",
+      ownerId: "owner",
+      canComment: false,
+      relayKey: "exp-a",
+      experiment: exp,
+    },
+    { id: "key-n", kind: "vault_page", title: "", status: "", ownerId: "owner", canComment: false, relayKey: "key-n" },
+  ]);
 });

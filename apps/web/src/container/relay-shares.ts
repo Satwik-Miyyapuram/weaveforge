@@ -14,18 +14,23 @@ import type { FilePaperRepository } from "@/features/papers/infrastructure/file-
 import type { RelayLinks } from "./facades/sharing";
 import { paperSummaryBodies } from "@/features/papers/infrastructure/paper-summary-bodies";
 import { RelaySupervisionFeed } from "@/features/sharing/infrastructure/relay-supervision-feed";
-import type { ISupervisionRepository } from "@weaveforge/core";
+import type { Experiment, IExperimentManager, IExperimentRepository, ISupervisionRepository } from "@weaveforge/core";
+import { FileExperimentShareKeys } from "@/backend/providers/files/experiment-share-keys";
+import { republishExperiments } from "@/features/sharing/infrastructure/republish-experiments";
+import { logToApp } from "@/lib/error-report/app-log";
 
 /**
  * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
  * summary, as a note-kind copy under the paper's own key. Other shares stay on the
- * org server. Desktop, web and Android.
+ * org server. Desktop, web and Android. An experiment shares as a read-only snapshot
+ * (a feed under its own `exp-` key), put again after each save.
  */
 export function relayShares(
   postgrest: ReturnType<typeof wirePostgrestBackend>,
   fs: IWorkspaceFs,
   notes: FileNoteRepository,
   papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
+  experiments: IExperimentRepository & IExperimentManager,
 ): {
   shareRepository: IShareRepository;
   relayLinks?: RelayLinks;
@@ -36,6 +41,8 @@ export function relayShares(
   paperBringIn?: (paperId: string) => NoteBringIn;
   supervisionRepository?: ISupervisionRepository;
   supervisionFeed?: RelaySupervisionFeed;
+  experimentRepository?: IExperimentRepository & IExperimentManager;
+  readSharedExperiment?: (key: string) => Promise<Experiment | null>;
 } {
   // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
@@ -59,6 +66,7 @@ export function relayShares(
     keys,
     seed: seed(notes),
     papers: { keys: paperKeys, seed: seed(summaries) },
+    experiments: { keys: new FileExperimentShareKeys(fs), snapshot: (id) => experiments.getById(id) },
     fallback: orgShares,
   });
   // 0.9.12: supervisors read a student's plan and logbook from the student's relay feed.
@@ -72,6 +80,12 @@ export function relayShares(
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
     noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),
     paperShareKeys: paperKeys,
+    experimentRepository: republishExperiments(
+      experiments,
+      (id) => relay.republishExperiment(id),
+      (error) => logToApp({ level: "warn", source: "share-experiment", message: `snapshot not republished: ${String(error)}` }),
+    ),
+    readSharedExperiment: (key) => relay.readSharedExperiment(key),
     paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, bases, history, relay: client }, paperId),
   };
 }

@@ -59,7 +59,7 @@ export async function wireBrowserFiles(fs: IWorkspaceFs): Promise<BrowserFileWir
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
       // Notes share over the relay as on desktop, so a web or Android user can share and open shared notes.
-      ...relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository),
+      ...relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository),
     };
   };
   return Object.assign(build, { close: async () => {} });

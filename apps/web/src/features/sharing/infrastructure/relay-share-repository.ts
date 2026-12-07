@@ -2,9 +2,11 @@
  * 0.9.8 sharing for file-mode notes: a note is shared by putting its Yjs state on
  * the relay under the note's share key and granting the member there. With `papers`
  * (0.9.12), a paper's summary is shared the same way under the paper's own key.
- * Other types, and the blanket grants, stay on the org-server repository.
+ * With `experiments` (0.9.12), an experiment is shared as a read-only JSON snapshot
+ * (a feed) under its own key, put again on each save. Other types, and the blanket
+ * grants, stay on the org-server repository.
  */
-import type { IShareRepository, NewShareInput, Share, ShareLink, ShareableType } from "@weaveforge/core";
+import type { Experiment, IShareRepository, NewShareInput, Share, ShareLink, ShareableType } from "@weaveforge/core";
 import { RELAY_SHARE_PREFIX as RELAY, relayNoteHref } from "../domain/relay-share";
 import {
   RelayHttpError,
@@ -30,16 +32,41 @@ export interface RelayDocs {
   seed: (id: string, key: string) => Promise<Uint8Array>;
 }
 
+/** One type whose items are shared as a read-only snapshot (a relay feed). */
+export interface RelayFeeds {
+  keys: NoteShareKeys;
+  /** What the recipients read: the item as it is now. */
+  snapshot: (id: string) => Promise<unknown>;
+}
+
+/** A supervision feed's key; those are read on the supervision pages, never listed on /shared. */
+const SUPERVISION_KEY = "sup-";
+/** An experiment snapshot's key. */
+export const EXPERIMENT_KEY = "exp-";
+
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: RelayDocs & {
-      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke" | "createLink" | "redeemLink">;
+      client: Pick<
+        RelayShareClient,
+        "share" | "grant" | "listGrants" | "listReceived" | "revoke" | "createLink" | "redeemLink" | "putFeed" | "readFeed"
+      >;
       fallback: IShareRepository;
       papers?: RelayDocs;
+      experiments?: RelayFeeds;
     },
   ) {}
 
   async grant(input: NewShareInput): Promise<Share> {
+    if (input.resourceType === "experiment" && input.resourceId !== null && this.deps.experiments) {
+      const id = input.resourceId!;
+      const key = await this.deps.experiments.keys.ensure(id);
+      await this.deps.client.share({ key, kind: "feed", state: new Uint8Array() });
+      await this.deps.client.putFeed(key, await this.deps.experiments.snapshot(id));
+      // A snapshot takes no comments and no edits: view is all it grants.
+      const grant = await this.deps.client.grant({ key, user: input.recipientId, permission: "view" });
+      return toShare(grant, input.resourceType, id);
+    }
     const docs = this.docs(input.resourceType, input.resourceId);
     if (!docs) return this.deps.fallback.grant(input);
     const id = input.resourceId!;
@@ -61,14 +88,34 @@ export class RelayShareRepository implements IShareRepository {
   }
 
   async listForResource(resourceType: ShareableType, resourceId: string | null): Promise<Share[]> {
-    const docs = this.docs(resourceType, resourceId);
-    if (!docs) return this.deps.fallback.listForResource(resourceType, resourceId);
-    const key = await docs.keys.find(resourceId!);
+    const keys = this.docs(resourceType, resourceId)?.keys ?? this.feedKeys(resourceType, resourceId);
+    if (!keys) return this.deps.fallback.listForResource(resourceType, resourceId);
+    const key = await keys.find(resourceId!);
     if (!key) return [];
     // A link grant names nobody; the link panel lists those.
     return (await this.deps.client.listGrants(key))
       .filter((g) => g.grantee_user !== null)
       .map((g) => toShare(g, resourceType, resourceId!));
+  }
+
+  /** Puts a shared experiment's snapshot again after a save. An unshared one is left alone. */
+  async republishExperiment(id: string): Promise<void> {
+    const feeds = this.deps.experiments;
+    const key = feeds ? await feeds.keys.find(id) : null;
+    if (!feeds || !key) return;
+    await this.deps.client.putFeed(key, await feeds.snapshot(id));
+  }
+
+  /** An experiment snapshot shared with me; null when there is none to read (no feed, no access, no relay). */
+  async readSharedExperiment(key: string): Promise<Experiment | null> {
+    try {
+      const { state } = await this.deps.client.readFeed(key);
+      return (state ?? null) as Experiment | null;
+    } catch (error) {
+      if (error instanceof RelayUnreachableError) return null;
+      if (error instanceof RelayHttpError && (error.status === 403 || error.status === 404)) return null;
+      throw error;
+    }
   }
 
   /** Whether links for this item live on the relay (0.9.12) rather than the org server. */
@@ -139,10 +186,15 @@ export class RelayShareRepository implements IShareRepository {
     for (const grant of grants) {
       // Project-scope grants name a project, not a note; only note shares list here.
       if (grant.scope === "project" || seen.has(grant.target_id)) continue;
+      if (grant.target_id.startsWith(SUPERVISION_KEY)) continue;
       seen.add(grant.target_id);
       shares.push(toReceivedShare(grant));
     }
     return shares;
+  }
+
+  private feedKeys(type: ShareableType, id: string | null): NoteShareKeys | null {
+    return type === "experiment" && id !== null ? (this.deps.experiments?.keys ?? null) : null;
   }
 
   /** The relay side for one item of `type`; null for a blanket grant or a type kept on the org server. */
@@ -170,7 +222,7 @@ function toReceivedShare(grant: RelayGrant): Share {
     id: `${RELAY}${grant.id}`,
     ownerId: grant.owner ?? "",
     recipientId: grant.grantee_user ?? "",
-    resourceType: "vault_page",
+    resourceType: grant.target_id.startsWith(EXPERIMENT_KEY) ? "experiment" : "vault_page",
     // The item id on a relay grant is the note's share key, not its path.
     resourceId: grant.target_id,
     access: grant.permission,

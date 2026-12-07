@@ -501,6 +501,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     vaultPages: vaultPageRepository,
     readingLists: readingListRepository,
     receivedRelayNotes: backend.receivedRelayNotes ?? (async () => null),
+    readSharedExperiment: backend.readSharedExperiment ?? (async () => null),
   });
 
   // Repositories, not facades: the screen facades return card projections that

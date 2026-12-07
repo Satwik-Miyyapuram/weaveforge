@@ -23,14 +23,16 @@ import { SharingLaterNotice } from "./sharing-later-notice";
  * is no key exchange (client E2EE was dropped).
  */
 export function ShareDialog(props: ShareDialogProps) {
-  // Files workspaces share one note or paper at a time (over the relay); the rest is not built yet.
+  // Files workspaces share one note, paper or experiment at a time (over the relay); the rest is not built yet.
   if (getContainer().workspace.filesMode) {
     if (!readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
       return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
     }
-    return <ManageShareDialog {...props} links={false} />;
+    // An experiment goes as a read-only snapshot: view only, and no link.
+    const snapshot = readyCore().filesModeSharesSnapshot(props.resourceType);
+    return <ManageShareDialog {...props} links={!snapshot} viewOnly={snapshot} />;
   }
-  return <ManageShareDialog {...props} links />;
+  return <ManageShareDialog {...props} links viewOnly={false} />;
 }
 
 type ShareDialogProps = {
@@ -41,13 +43,21 @@ type ShareDialogProps = {
   onClose: () => void;
 };
 
-function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose, links }: ShareDialogProps & { links: boolean }) {
+function ManageShareDialog({
+  resourceType,
+  resourceId,
+  projectId,
+  title,
+  onClose,
+  links,
+  viewOnly,
+}: ShareDialogProps & { links: boolean; viewOnly: boolean }) {
   const { profile } = useProfile();
   const activeProjectId = projectId ?? getContainer().projects.context.projectId;
   const [members, setMembers] = useState<Member[]>([]);
   const [shares, setShares] = useState<Share[]>([]);
   const [toAdd, setToAdd] = useState<string[]>([]);
-  const [access, setAccess] = useState<ShareAccess>("comment");
+  const [access, setAccess] = useState<ShareAccess>(viewOnly ? "view" : "comment");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,7 +142,9 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
   }
 
   // One order everywhere: view, comment, edit (D-16); edit only where it applies.
-  const accessOptions = readyCore().enumOptions("shareAccess").filter((o) => supportsEdit || o.value !== "edit");
+  const accessOptions = readyCore()
+    .enumOptions("shareAccess")
+    .filter((o) => (viewOnly ? o.value === "view" : supportsEdit || o.value !== "edit"));
   return (
     <Modal title={title} onClose={onClose}>
       {error && <FormError>{error}</FormError>}

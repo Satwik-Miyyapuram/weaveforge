@@ -14,13 +14,24 @@ import {
   type RelayGrant,
 } from "../infrastructure/relay-share-client";
 
-function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { papers?: boolean } = {}) {
+function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { papers?: boolean; experiments?: boolean } = {}) {
   const calls: string[] = [];
   const receivedCalls: string[] = [];
   const grants: RelayGrant[] = [];
   const keys = new Map<string, string>();
   const seeds: string[] = [];
+  const feeds = new Map<string, unknown>();
+  let feedError: Error | null = null;
   const client = {
+    async putFeed(key: string, state: unknown) {
+      calls.push(`feed ${key} ${JSON.stringify(state)}`);
+      feeds.set(key, state);
+    },
+    async readFeed(key: string) {
+      if (feedError) throw feedError;
+      if (!feeds.has(key)) throw new RelayHttpError(404, "No such document.");
+      return { state: feeds.get(key), epoch: 1 };
+    },
     async listReceived() {
       receivedCalls.push("listReceived");
       if (received instanceof Error) throw received;
@@ -96,8 +107,25 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
       return new Uint8Array([9]);
     },
   };
+  const expKeys = new Map<string, string>();
+  const experiments = {
+    keys: {
+      async find(id: string) {
+        return expKeys.get(id) ?? null;
+      },
+      async ensure(id: string) {
+        if (!expKeys.has(id)) expKeys.set(id, `exp-${id}`);
+        return expKeys.get(id)!;
+      },
+      async clear(id: string) {
+        expKeys.delete(id);
+      },
+    },
+    snapshot: async (id: string) => ({ id, name: `Run ${id}` }),
+  };
   const repo = new RelayShareRepository({
     papers: opts.papers ? papers : undefined,
+    experiments: opts.experiments ? experiments : undefined,
     client,
     keys: {
       async find(id) {
@@ -118,7 +146,10 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
     },
     fallback,
   });
-  return { repo, calls, keys, paperKeys, seeds, fallbackCalls, receivedCalls };
+  const failFeeds = (error: Error) => {
+    feedError = error;
+  };
+  return { repo, calls, keys, paperKeys, expKeys, feeds, failFeeds, seeds, fallbackCalls, receivedCalls };
 }
 
 test("sharing a note puts it on the relay under its share key, then grants the member", async () => {
@@ -350,4 +381,72 @@ test("redeeming opens the shared copy's address; a dead link throws the relay's 
     href: "/shared?relay=key-n1",
   });
   await assert.rejects(repo.redeemLink("wl_nope"), /not valid any more/);
+});
+
+test("sharing an experiment puts a read-only snapshot feed on the relay, granted view only (0.9.12)", async () => {
+  const { repo, calls, expKeys, fallbackCalls } = fakes([], [], { experiments: true });
+  const share = await repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1", access: "comment" });
+  assert.equal(expKeys.get("e1"), "exp-e1");
+  assert.deepEqual(calls, ["share exp-e1 feed 0", 'feed exp-e1 {"id":"e1","name":"Run e1"}', "grant exp-e1 u-2 view"]);
+  assert.equal(share.access, "view");
+  assert.equal(share.resourceType, "experiment");
+  assert.deepEqual(fallbackCalls, []);
+});
+
+test("an experiment's grants list and revoke on the relay; links stay off for it", async () => {
+  const { repo, calls } = fakes([], [], { experiments: true });
+  assert.deepEqual(await repo.listForResource("experiment", "e1"), []);
+  await repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1" });
+  const listed = await repo.listForResource("experiment", "e1");
+  assert.deepEqual(listed.map((s) => s.id), ["relay:g1:e1"]);
+  await repo.revoke(listed[0]!.id);
+  assert.equal(calls.at(-1), "revoke g1");
+  assert.equal(repo.takesLinks("experiment", "e1"), false);
+});
+
+test("without experiments on the relay, and for the blanket grant, experiments stay on the org server", async () => {
+  const off = fakes();
+  await off.repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1" });
+  assert.deepEqual(off.fallbackCalls, ["grant experiment"]);
+  const on = fakes([], [], { experiments: true });
+  await on.repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: null });
+  assert.deepEqual(on.fallbackCalls, ["grant experiment"]);
+  assert.deepEqual(on.calls, []);
+});
+
+test("saving a shared experiment republishes its snapshot; an unshared one makes no call", async () => {
+  const { repo, calls } = fakes([], [], { experiments: true });
+  await repo.republishExperiment("e1");
+  assert.deepEqual(calls, []);
+  await repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1" });
+  calls.length = 0;
+  await repo.republishExperiment("e1");
+  assert.deepEqual(calls, ['feed exp-e1 {"id":"e1","name":"Run e1"}']);
+});
+
+test("received experiment feeds list as experiments; supervision feeds are not listed", async () => {
+  const { repo } = fakes([
+    received({ id: "r1", target_id: "exp-e1", permission: "view" }),
+    received({ id: "r2", target_id: "sup-u9", permission: "view" }),
+    received({ id: "r3", target_id: "key-a" }),
+  ]);
+  const shares = await repo.listReceivedRelayNotes();
+  assert.ok(shares);
+  assert.deepEqual(shares.map((s) => [s.id, s.resourceType, s.resourceId]), [
+    ["relay:r1", "experiment", "exp-e1"],
+    ["relay:r3", "vault_page", "key-a"],
+  ]);
+});
+
+test("a received experiment reads from its feed; no access, no feed or no relay read as null", async () => {
+  const { repo, feeds, failFeeds } = fakes();
+  feeds.set("exp-e1", { id: "e1", name: "Run e1" });
+  assert.deepEqual(await repo.readSharedExperiment("exp-e1"), { id: "e1", name: "Run e1" });
+  assert.equal(await repo.readSharedExperiment("exp-missing"), null);
+  failFeeds(new RelayHttpError(403, "No access to this document."));
+  assert.equal(await repo.readSharedExperiment("exp-e1"), null);
+  failFeeds(new RelayUnreachableError(new TypeError("fetch failed")));
+  assert.equal(await repo.readSharedExperiment("exp-e1"), null);
+  failFeeds(new RelayHttpError(500, "boom"));
+  await assert.rejects(repo.readSharedExperiment("exp-e1"));
 });

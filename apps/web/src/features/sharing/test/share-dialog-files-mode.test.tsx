@@ -1,7 +1,7 @@
 /**
- * 0.9.12: in a files workspace a note or a paper opens the real share dialog (the note grant goes
- * over the relay), while items with no files-mode share yet keep the "not available yet" notice.
- * Share links come back over the relay later, so the files-mode dialog shows no link panel.
+ * 0.9.12: in a files workspace a note, a paper or an experiment opens the real share dialog (the
+ * grant goes over the relay), while items with no files-mode share yet keep the "not available
+ * yet" notice. Notes and papers get relay view links; an experiment is a view-only snapshot.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -69,11 +69,17 @@ async function open(filesMode: boolean, resourceType: ShareableType, resourceId:
   return { r, lists: () => lists };
 }
 
-test("files mode: a note opens the share dialog with the people picker and no link panel", async () => {
+/** The access levels the dialog offers. */
+function accessValues(r: ReactTestRenderer): string[] {
+  const picker = r.root.find((n) => n.props.id === "share-permission" && n.props.children !== undefined);
+  return ([] as { props: { value: string } }[]).concat(picker.props.children).map((o) => o.props.value);
+}
+
+test("files mode: a note opens the share dialog with the people picker and the link panel", async () => {
   const { r, lists } = await open(true, "vault_page", "Thesis/notes/Idea.md");
   assert.equal(r.root.findAllByType(MemberPicker).length, 1, "people can be picked");
   assert.equal(r.root.findAllByType(SharingLaterBody).length, 0, "no 'not available' notice");
-  assert.equal(r.root.findAllByType(ShareLinkPanel).length, 0, "share links wait for the relay");
+  assert.equal(r.root.findAllByType(ShareLinkPanel).length, 1, "view links go over the relay");
   assert.ok(lists() > 0, "current shares are listed");
   await act(async () => { r.unmount(); });
 });
@@ -81,12 +87,22 @@ test("files mode: a note opens the share dialog with the people picker and no li
 test("files mode: a paper opens the share dialog", async () => {
   const { r } = await open(true, "paper", "Thesis/papers/vaswani-2017");
   assert.equal(r.root.findAllByType(MemberPicker).length, 1);
-  assert.equal(r.root.findAllByType(ShareLinkPanel).length, 0);
+  assert.equal(r.root.findAllByType(ShareLinkPanel).length, 1);
   await act(async () => { r.unmount(); });
 });
 
-test("files mode: an experiment and a blanket share keep the notice and load no shares", async () => {
-  for (const [type, id] of [["experiment", "Thesis/experiments/run-1"], ["vault_page", null]] as const) {
+test("files mode: an experiment opens the dialog view-only, with no link panel", async () => {
+  const { r, lists } = await open(true, "experiment", "Thesis/experiments/run-1");
+  assert.equal(r.root.findAllByType(MemberPicker).length, 1);
+  assert.equal(r.root.findAllByType(SharingLaterBody).length, 0);
+  assert.equal(r.root.findAllByType(ShareLinkPanel).length, 0, "a snapshot has no link");
+  assert.deepEqual(accessValues(r), ["view"], "a snapshot is view only");
+  assert.ok(lists() > 0);
+  await act(async () => { r.unmount(); });
+});
+
+test("files mode: a milestone and a blanket share keep the notice and load no shares", async () => {
+  for (const [type, id] of [["milestone", "Thesis/plan/m1"], ["vault_page", null]] as const) {
     const { r, lists } = await open(true, type, id);
     assert.equal(r.root.findAllByType(SharingLaterBody).length, 1, `${type} ${id}: notice`);
     assert.equal(r.root.findAllByType(MemberPicker).length, 0);
@@ -98,5 +114,6 @@ test("files mode: an experiment and a blanket share keep the notice and load no 
 test("control: outside files mode the dialog keeps its link panel", async () => {
   const { r } = await open(false, "vault_page", "n1");
   assert.equal(r.root.findAllByType(ShareLinkPanel).length, 1);
+  assert.ok(accessValues(r).includes("comment"));
   await act(async () => { r.unmount(); });
 });

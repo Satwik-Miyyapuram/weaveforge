@@ -57,6 +57,7 @@ function useCase(sharedReader: ISharedReader) {
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [],
+    readSharedExperiment: async () => null,
   });
 }
 
@@ -110,6 +111,7 @@ test("a missing table outside the held-drop set (e.g. stale schema cache) is una
       vaultPages: noRows,
       readingLists: noRows,
       receivedRelayNotes: async () => [],
+      readSharedExperiment: async () => null,
     }).execute();
     assert.deepEqual(ids(data.items), ["vault_page:n1"]);
     assert.deepEqual(data.unavailable, ["experiment"]);
@@ -170,6 +172,7 @@ test("no shares (signed out or nothing shared): no directory or item reads, empt
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [],
+    readSharedExperiment: async () => null,
   }).execute();
   assert.deepEqual(data, { items: [], members: [], unavailable: [], relayReached: true });
   assert.deepEqual(calls, []);
@@ -189,6 +192,7 @@ test("every org source failing still shows the relay notes, with every type unav
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [{ ...share("vault_page", "relay-key"), id: "r1" }],
+    readSharedExperiment: async () => null,
   }).execute();
   assert.deepEqual(ids(data.items), ["vault_page:relay-key"]);
   assert.equal(data.unavailable.length, 6);
