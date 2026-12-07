@@ -83,3 +83,10 @@ test("with every canvas hidden, the first one draws the whole window", () => {
 test("with no canvas, nobody draws", () => {
   assert.equal(glassOwner([]), null);
 });
+
+test("a canvas under a modal is no hole, so the glass runs over the modal unbroken", () => {
+  const note = { left: 240, top: 80, width: 900, height: 600 };
+  assert.deepEqual(glassOwner([note], [true]), { owner: 0, holes: [] });
+  const other = { left: 0, top: 0, width: 100, height: 100 };
+  assert.deepEqual(glassOwner([note, other], [true, false]), { owner: 1, holes: [other] });
+});

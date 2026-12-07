@@ -10,7 +10,9 @@
  * visible canvas; each canvas gets the lines underneath it
  * (`.ink-canvas-dock::before`). Note tabs kept alive in the background keep
  * their canvas mounted at 0x0; those are not holes. With every canvas hidden,
- * the first one draws the whole window. The strips are styled only under the
+ * the first one draws the whole window. A canvas under an open modal that
+ * does not hold it (the print preview) is covered, so it is no hole either:
+ * its own lines sit under the modal. The strips are styled only under the
  * CRT theme with scanlines on, so elsewhere they are inert.
  */
 
@@ -57,22 +59,37 @@ export function stripsAround(holes: Rect[], viewWidth: number, viewHeight: numbe
 
 const visible = (rect: Rect) => rect.width > 0 && rect.height > 0;
 
-/** Which canvas draws the glass (the first visible one, else the first), and the holes it cuts. */
-export function glassOwner(canvases: Rect[]): { owner: number; holes: Rect[] } | null {
+/**
+ * Which canvas draws the glass (the first visible one, else the first), and
+ * the holes it cuts. A covered canvas counts as hidden.
+ */
+export function glassOwner(canvases: Rect[], covered: boolean[] = []): { owner: number; holes: Rect[] } | null {
   if (canvases.length === 0) return null;
-  const first = canvases.findIndex(visible);
-  return { owner: Math.max(first, 0), holes: canvases.filter(visible) };
+  const open = canvases.map((rect, i) => visible(rect) && !covered[i]);
+  const first = open.indexOf(true);
+  return { owner: Math.max(first, 0), holes: canvases.filter((_, i) => open[i]) };
+}
+
+/** Under an open modal that does not hold it. */
+function covered(element: HTMLElement) {
+  const modals = document.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog[open]');
+  return [...modals].some((modal) => !modal.contains(element) && modal.getClientRects().length > 0);
 }
 
 // One measurement for all mounted canvases, so exactly one of them draws.
 const mounted = new Map<HTMLElement, (strips: Rect[]) => void>();
 let frame = 0;
 let observer: ResizeObserver | null = null;
+// Modals portal into the body, so opening one adds a child there.
+let modals: MutationObserver | null = null;
 
 function measureAll() {
   frame = 0;
   const elements = [...mounted.keys()];
-  const plan = glassOwner(elements.map((element) => element.getBoundingClientRect()));
+  const plan = glassOwner(
+    elements.map((element) => element.getBoundingClientRect()),
+    elements.map(covered),
+  );
   elements.forEach((element, index) => {
     const strips = plan && index === plan.owner ? stripsAround(plan.holes, window.innerWidth, window.innerHeight) : [];
     mounted.get(element)!(strips);
@@ -87,6 +104,8 @@ function mount(element: HTMLElement, setStrips: (strips: Rect[]) => void) {
   if (mounted.size === 0) {
     observer = new ResizeObserver(schedule);
     observer.observe(document.body);
+    modals = new MutationObserver(schedule);
+    modals.observe(document.body, { childList: true });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
   }
@@ -106,6 +125,8 @@ function unmount(element: HTMLElement) {
   frame = 0;
   observer?.disconnect();
   observer = null;
+  modals?.disconnect();
+  modals = null;
   window.removeEventListener("resize", schedule);
   window.removeEventListener("scroll", schedule, { capture: true });
 }
