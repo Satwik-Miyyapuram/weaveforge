@@ -752,8 +752,6 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       pinShared: pinSharedResource,
       duplicateSharedPaper,
       libraryPins: backend.libraryPinRepository,
-      papers: paperRepository,
-      experiments: experimentRepository,
       loadSharedWithMe: loadSharedWithMeScreen,
     }),
     projects: new ProjectsFacade({

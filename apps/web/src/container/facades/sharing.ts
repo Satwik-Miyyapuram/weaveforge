@@ -2,10 +2,8 @@ import type {
   CreateShareLinkUseCase,
   DuplicateSharedPaperUseCase,
   ICurrentUserProvider,
-  IExperimentRepository,
   ILibraryPinRepository,
   IMemberRepository,
-  IPaperRepository,
   LibraryPin,
   ManageCommentsUseCase,
   ManageShareLinksUseCase,
@@ -34,6 +32,12 @@ function requireLinks<T>(useCase: T | null): T {
   return useCase;
 }
 
+/** The relay, when it keeps this item's links; null sends the item to the org server. */
+function relayLinksFor(relay: RelayLinks | null | undefined, resourceType?: ShareableType, resourceId?: string): RelayLinks | null {
+  if (!relay || !resourceType || !resourceId) return null;
+  return relay.takesLinks(resourceType, resourceId) ? relay : null;
+}
+
 export class SharingFacade {
   constructor(
     private readonly deps: {
@@ -51,22 +55,14 @@ export class SharingFacade {
       pinShared: PinSharedResourceUseCase;
       duplicateSharedPaper: DuplicateSharedPaperUseCase;
       libraryPins: ILibraryPinRepository;
-      papers: IPaperRepository;
-      experiments: IExperimentRepository;
       loadSharedWithMe: Pick<LoadSharedWithMeScreenUseCase, "execute">;
     },
   ) {}
 
   /** Whether this item (or, with no item, any item) can get a view link. */
   shareLinksEnabled(resourceType?: ShareableType, resourceId?: string) {
-    if (this.relayLinksFor(resourceType, resourceId)) return true;
+    if (relayLinksFor(this.deps.relayLinks, resourceType, resourceId)) return true;
     return this.deps.createShareLink != null;
-  }
-
-  private relayLinksFor(resourceType?: ShareableType, resourceId?: string): RelayLinks | null {
-    const relay = this.deps.relayLinks ?? null;
-    if (!relay || !resourceType || !resourceId) return null;
-    return relay.takesLinks(resourceType, resourceId) ? relay : null;
   }
 
   async createShareLink(input: {
@@ -74,7 +70,7 @@ export class SharingFacade {
     resourceId: string;
     expiresAt?: string | null;
   }) {
-    const relay = this.relayLinksFor(input.resourceType, input.resourceId);
+    const relay = relayLinksFor(this.deps.relayLinks, input.resourceType, input.resourceId);
     if (relay) {
       const expiresAt = input.expiresAt !== undefined ? input.expiresAt : readyCore().defaultShareLinkExpiresAt(Date.now());
       return relay.createLink(input.resourceType, input.resourceId, expiresAt);
@@ -91,7 +87,7 @@ export class SharingFacade {
   }
 
   async listShareLinks(resourceType: ShareableType, resourceId: string) {
-    const relay = this.relayLinksFor(resourceType, resourceId);
+    const relay = relayLinksFor(this.deps.relayLinks, resourceType, resourceId);
     if (relay) return relay.listLinks(resourceType, resourceId);
     if (!this.deps.manageShareLinks) return [];
     return this.deps.manageShareLinks.listForResource(resourceType, resourceId);

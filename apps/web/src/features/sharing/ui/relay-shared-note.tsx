@@ -16,7 +16,7 @@ import { NoteComments, commentStoreOf, type CommentStore } from "./note-comments
 import { rememberNoteTitle } from "@/features/sharing/infrastructure/relay-note-title";
 import { saveSharedCopy } from "@/features/sharing/application/save-shared-copy";
 import { Button } from "@/components/button";
-import { CollaborativeMarkdownEditor } from "@/features/collab/ui/collaborative-markdown-editor";
+import { CollaborativeMarkdownEditor } from "@/features/collab";
 import { noFileSave, recipientSession } from "@/features/collab/application/recipient-session";
 
 /**
