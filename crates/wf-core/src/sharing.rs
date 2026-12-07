@@ -959,8 +959,12 @@ mod tests {
 
     #[test]
     fn comments_need_a_server_id() {
-        assert!(comments_available_for("123e4567-e89b-12d3-a456-426614174000"));
-        assert!(!comments_available_for("MT Checkin/experiments/MT Exp.experiment.md"));
+        assert!(comments_available_for(
+            "123e4567-e89b-12d3-a456-426614174000"
+        ));
+        assert!(!comments_available_for(
+            "MT Checkin/experiments/MT Exp.experiment.md"
+        ));
         assert!(!comments_available_for(""));
     }
 

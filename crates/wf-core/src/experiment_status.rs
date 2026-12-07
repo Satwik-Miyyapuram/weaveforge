@@ -794,7 +794,10 @@ mod href_tests {
     #[test]
     fn a_file_path_id_has_no_short_id() {
         // "Run MT Che" was the cut path; the title already names a file-backed run.
-        assert_eq!(experiment_short_id("MT Checkin/experiments/MT Exp.experiment.md"), None);
+        assert_eq!(
+            experiment_short_id("MT Checkin/experiments/MT Exp.experiment.md"),
+            None
+        );
         assert_eq!(experiment_short_id(""), None);
     }
 

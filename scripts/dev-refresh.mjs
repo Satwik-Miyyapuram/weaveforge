@@ -175,7 +175,7 @@ async function reloadDev() {
   let ws;
   try {
     const list = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json());
-    const page = list.find((p) => p.type === "page" && p.url.startsWith("https://app.localhost"));
+    const page = list.find((p) => p.type === "page" && /^https:\/\/app\.localhost(:\d+)?\//.test(p.url));
     if (!page) {
       console.log(manual);
       return;

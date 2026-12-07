@@ -31,7 +31,7 @@ tracks at once.
 
 ### iOS
 
-## [0.9.11] - TBD
+## [0.9.11] - 2026-12-07
 
 ### Desktop
 - **Fixed:** In the CRT theme the print preview shows the scanlines across the whole window, with no gap over the page.
@@ -52,6 +52,8 @@ tracks at once.
 - **Fixed:** When the keychain cannot be read, syncing with a remote stops with the keychain's error instead of running without your token.
 - **Fixed:** Files changed outside the app are picked up after a burst of changes too large for the folder watcher.
 - **Fixed:** If Connect cannot write the client file and cannot take back the new token, it tells you to revoke the token in Access tokens.
+- **Fixed:** An experiment in a files workspace opens instead of showing "not found", and its header no longer shows a cut-off path as its run id.
+- **Changed:** Comment boxes on file-backed items say comments are not available yet, instead of showing a server error. Comments on shared items are unchanged.
 
 ### Server
 - **Fixed:** Deleting your account also removes your access tokens, share links, shared documents and grants, and your profile on the server.

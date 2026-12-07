@@ -234,10 +234,7 @@ pub fn read_ink_chunk_header(bytes: &[u8]) -> Result<InkChunkHeader, String> {
 }
 
 /// [`read_ink_chunk_header`] for a chunk of one of the `accepted` versions.
-pub(super) fn read_chunk_header(
-    bytes: &[u8],
-    accepted: &[u16],
-) -> Result<InkChunkHeader, String> {
+pub(super) fn read_chunk_header(bytes: &[u8], accepted: &[u16]) -> Result<InkChunkHeader, String> {
     if bytes.len() < INK_CHUNK_HEADER_BYTES {
         return Err(format!(
             "ink: chunk is {} bytes, shorter than its header",
