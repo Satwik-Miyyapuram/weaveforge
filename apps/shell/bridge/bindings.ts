@@ -257,7 +257,7 @@ export const commands = {
 	githubConnectStart: () => typedError<GithubConnectStart, ShellError_Serialize>(__TAURI_INVOKE("github_connect_start")),
 	/**
 	 *  Waits for approval, then stores the token, makes or reuses the repo and sets it as the folder's remote.
-	 *  `name` is the project slug; the repo is `weaveforge-<name>`.
+	 *  `name` is the repo the user typed; without one a reconnect keeps its repo, else `<login>-weaveforge`.
 	 * 
 	 *  # Errors
 	 *  `NOT_STARTED`, `DENIED`, `EXPIRED`, `CANCELLED`, or why GitHub or the keychain refused.
