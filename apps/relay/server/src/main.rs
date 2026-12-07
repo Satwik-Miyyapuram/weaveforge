@@ -13,7 +13,7 @@ use wf_relay_server::collab::store::PgStore;
 use wf_relay_server::collab::{CollabConfig, CollabState, SystemClock, hub};
 use wf_relay_server::config::Config;
 use wf_relay_server::limiter::{PAGE_FETCH_LIMIT, PASTE_FETCH_LIMIT, RateLimiter};
-use wf_relay_server::routes::{AppState, app};
+use wf_relay_server::routes::{AppState, app_with};
 use wf_relay_server::seal_legacy::seal_legacy_credentials;
 use wf_relay_server::settings::SettingsConfig;
 use wf_relay_server::storage::StorageConfig;
@@ -100,7 +100,7 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let served = axum::serve(
         listener,
-        app(state).merge(wf_relay_server::collab::routes::router(collab.clone())),
+        app_with(state, wf_relay_server::collab::routes::router(collab.clone())),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await;
