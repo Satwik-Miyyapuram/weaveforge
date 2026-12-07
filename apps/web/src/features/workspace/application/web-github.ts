@@ -6,7 +6,6 @@
  * the relay runs the GitHub App, its refresh token, sealed by the relay, is
  * kept too, and a reload or an expired token swaps it for a new token.
  */
-import { githubRepoName } from "@weaveforge/wasm";
 import type { DesktopGithubCode, DesktopGithubConnected } from "@/lib/desktop/desktop-bridge";
 import { relayUrl } from "@/lib/parts";
 import { loadCore } from "@/lib/rust-core";
@@ -93,6 +92,7 @@ export async function finishWebGithubConnect(
   const { token: got, sealedRefresh: seal, installUrl } = await waitForGithubToken(mine.code, d, mine.abort.signal);
   const login = await githubLogin(d.fetch, got);
   if (installUrl) await waitForInstall(d, got, login, installUrl, mine.abort.signal);
+  const { githubRepoName } = await loadCore();
   const typed = name?.trim() ? githubRepoName(name, login) : null;
   const repo =
     (typed ? null : await newestWorkspaceRepo(d.fetch, got)) ??
