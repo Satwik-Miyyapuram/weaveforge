@@ -33,7 +33,11 @@ Object.assign(globalThis, {
   window: { innerWidth: 0 },
 });
 
-before(async () => { await loadTestCore(); });
+// Files-mode shares go over the relay; a build without one is tested on its own below.
+before(async () => {
+  process.env.NEXT_PUBLIC_RELAY_URL = "https://relay.test";
+  await loadTestCore();
+});
 after(() => setContainerForTests(null));
 
 /** Every path resolves to an empty list unless `over` names it. */
@@ -108,6 +112,19 @@ test("files mode: a milestone and a blanket share keep the notice and load no sh
     assert.equal(r.root.findAllByType(MemberPicker).length, 0);
     assert.equal(lists(), 0, "no share call for an item that cannot be shared");
     await act(async () => { r.unmount(); });
+  }
+});
+
+test("files mode with no relay set: a note shows the notice and sends no share call", async () => {
+  delete process.env.NEXT_PUBLIC_RELAY_URL;
+  try {
+    const { r, lists } = await open(true, "vault_page", "Thesis/notes/Idea.md");
+    assert.equal(r.root.findAllByType(SharingLaterBody).length, 1, "notice, not a server error on a file path");
+    assert.equal(r.root.findAllByType(MemberPicker).length, 0);
+    assert.equal(lists(), 0);
+    await act(async () => { r.unmount(); });
+  } finally {
+    process.env.NEXT_PUBLIC_RELAY_URL = "https://relay.test";
   }
 });
 

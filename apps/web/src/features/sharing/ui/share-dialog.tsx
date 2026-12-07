@@ -10,6 +10,7 @@ import { Select } from "@/components/select";
 import { MemberPicker } from "./member-picker";
 import { ShareLinkPanel } from "./share-link-panel";
 import { formatError } from "@/lib/format-error";
+import { collabRelayOrigin } from "@/lib/parts";
 import { runShareAction } from "./share-action";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
@@ -25,7 +26,8 @@ import { SharingLaterNotice } from "./sharing-later-notice";
 export function ShareDialog(props: ShareDialogProps) {
   // Files workspaces share one note, paper or experiment at a time (over the relay); the rest is not built yet.
   if (getContainer().workspace.filesMode) {
-    if (!readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
+    // Files-mode shares go over the relay; without one a file path would reach the org share table.
+    if (!collabRelayOrigin() || !readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
       return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
     }
     // An experiment goes as a read-only snapshot: view only, and no link.
