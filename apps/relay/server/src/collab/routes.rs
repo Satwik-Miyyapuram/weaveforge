@@ -23,8 +23,8 @@ use yrs::updates::decoder::Decode;
 
 use crate::auth::{bearer_token, require_session};
 use crate::collab::hub::{self, Event, Room};
-use crate::collab::protocol::event_json;
 use crate::collab::links::{link_hash, new_link_token};
+use crate::collab::protocol::event_json;
 use crate::collab::store::{DocRow, DocStatus, NewGrant, NewLinkGrant};
 use crate::collab::update_log::is_safe_item_id;
 use crate::collab::ws::ws_handler;
@@ -75,7 +75,10 @@ pub fn router(state: Arc<CollabState>) -> Router {
     Router::new()
         .route("/collab/ws/{item_id}", get(ws_handler))
         .route("/shared-docs/{item_id}", post(seed).delete(unshare))
-        .route("/shared-docs/{item_id}/state", post(restore))
+        .route(
+            "/shared-docs/{item_id}/state",
+            post(restore).get(read_state),
+        )
         .route("/grants", post(create_grant).get(list_grants))
         .route("/grants/received", get(list_received_grants))
         .route("/grants/link", post(create_link))
@@ -319,6 +322,46 @@ async fn restore(
         .await
         .map_err(|error| storage_failed("restore", &error))?;
     Ok(Json(json!({ "epoch": epoch })).into_response())
+}
+
+/// `GET /shared-docs/{item_id}/state`: a feed's JSON state, for its owner and grantees.
+/// Live (Yjs) documents are read over the socket instead (409).
+async fn read_state(
+    State(state): State<Arc<CollabState>>,
+    Path(item_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    let user = signed_in(&state, &headers).await?;
+    let row = state
+        .store
+        .load(&item_id)
+        .await
+        .map_err(|error| storage_failed("load", &error))?
+        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "No such document."))?;
+    let access = state
+        .store
+        .access(&item_id, &user)
+        .await
+        .map_err(|error| storage_failed("access", &error))?;
+    if access.is_none() {
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            "No access to this document.",
+        ));
+    }
+    if row.kind != "feed" {
+        return Err(json_error(
+            StatusCode::CONFLICT,
+            "Only a feed is read here; open the document live instead.",
+        ));
+    }
+    let value: Value = if row.state.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&row.state)
+            .map_err(|error| storage_failed("feed json", &error.to_string()))?
+    };
+    Ok(Json(json!({ "state": value, "epoch": row.epoch })).into_response())
 }
 
 /// Checks a grant body and returns its permission (owner is never granted).

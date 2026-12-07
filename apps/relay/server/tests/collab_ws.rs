@@ -28,11 +28,11 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use wf_core::sync::instant::format_instant;
 use wf_relay_server::collab::hub::{self, Hub};
+use wf_relay_server::collab::links::link_hash;
 use wf_relay_server::collab::protocol::{sync_step1, update_frame};
 use wf_relay_server::collab::store::{
     DocRow, DocStatus, GrantRow, MemoryStore, NewGrant, NewLinkGrant, SharedDocStore,
 };
-use wf_relay_server::collab::links::link_hash;
 use wf_relay_server::collab::update_log::log_path;
 use wf_relay_server::collab::{
     Authenticator, BoxFut, Clock, CollabConfig, CollabState, Permission, quota, routes, ws,
@@ -699,7 +699,10 @@ async fn a_commenter_may_add_comments_but_not_change_the_text() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let txn = doc.transact();
-    assert_eq!(txn.get_text("t").map(|t| t.get_string(&txn)).as_deref(), Some("note"));
+    assert_eq!(
+        txn.get_text("t").map(|t| t.get_string(&txn)).as_deref(),
+        Some("note")
+    );
     assert_eq!(txn.get_array("comments").map(|c| c.len(&txn)), Some(1));
 }
 
@@ -1249,6 +1252,49 @@ async fn restore_feed_stores_json_state() {
         row.state,
         serde_json::to_vec(&json!({"n": 1})).expect("json")
     );
+}
+
+#[tokio::test]
+async fn feed_state_reads_for_owner_and_grantees_only() {
+    let dir = TempDir::new("read-feed");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let url = relay.url(&format!("/shared-docs/{ITEM}/state"));
+    let body = json!({"kind": "feed", "encoding": "json", "state": {"n": 1}});
+    let (status, _) = http(reqwest::Method::POST, &url, OWNER_TOKEN, Some(body)).await;
+    assert_eq!(status, 200);
+
+    let (status, reply) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply, json!({"state": {"n": 1}, "epoch": 2}));
+
+    // Nobody else reads it until the owner grants them.
+    let (status, _) = http(reqwest::Method::GET, &url, GUEST_TOKEN, None).await;
+    assert_eq!(status, 403);
+    let _grant = grant_edit(&store, ITEM).await;
+    let (status, reply) = http(reqwest::Method::GET, &url, GUEST_TOKEN, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["state"], json!({"n": 1}));
+}
+
+#[tokio::test]
+async fn state_read_refuses_live_documents_and_missing_ones() {
+    let dir = TempDir::new("read-kinds");
+    let store = Arc::new(MemoryStore::new());
+    // `seed` makes a canvas: a Yjs document is read over the socket, not here.
+    seed(&store, ITEM, text_update("x")).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let url = relay.url(&format!("/shared-docs/{ITEM}/state"));
+    let (status, _) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert_eq!(status, 409);
+    let missing = relay.url("/shared-docs/no-such-doc/state");
+    let (status, _) = http(reqwest::Method::GET, &missing, OWNER_TOKEN, None).await;
+    assert_eq!(status, 404);
+    let (status, _) = http(reqwest::Method::GET, &url, "tok-nobody", None).await;
+    assert_eq!(status, 401);
 }
 
 #[tokio::test]
@@ -2532,7 +2578,13 @@ async fn make_link(relay: &Relay, permission: &str, expires_at: Option<&str>) ->
 
 async fn redeem(relay: &Relay, token: &str, as_token: &str) -> (u16, Value) {
     let url = relay.url("/links/redeem");
-    http(reqwest::Method::POST, &url, as_token, Some(json!({"token": token}))).await
+    http(
+        reqwest::Method::POST,
+        &url,
+        as_token,
+        Some(json!({"token": token})),
+    )
+    .await
 }
 
 #[tokio::test]
@@ -2543,7 +2595,11 @@ async fn a_share_link_gives_whoever_redeems_it_one_grant() {
     let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
 
     let token = make_link(&relay, "comment", Some("2099-01-01T00:00:00Z")).await;
-    assert_eq!(store.access(ITEM, GUEST).await.unwrap(), None, "the link alone grants nobody");
+    assert_eq!(
+        store.access(ITEM, GUEST).await.unwrap(),
+        None,
+        "the link alone grants nobody"
+    );
 
     let (status, first) = redeem(&relay, &token, GUEST_TOKEN).await;
     assert_eq!(status, 200, "{first}");
@@ -2552,14 +2608,19 @@ async fn a_share_link_gives_whoever_redeems_it_one_grant() {
     assert_eq!(first["permission"], "comment");
     assert_eq!(first["grant"]["grantee_user"], GUEST);
     assert_eq!(first["grant"]["expires_at"], "2099-01-01T00:00:00Z");
-    assert_eq!(store.access(ITEM, GUEST).await.unwrap(), Some(Permission::Comment));
+    assert_eq!(
+        store.access(ITEM, GUEST).await.unwrap(),
+        Some(Permission::Comment)
+    );
 
     // A second redeem reuses the grant rather than piling up rows.
     let (status, again) = redeem(&relay, &token, GUEST_TOKEN).await;
     assert_eq!(status, 200);
     assert_eq!(again["grant"]["id"], first["grant"]["id"]);
     let grants = store.list_grants(OWNER, Some(ITEM)).await.unwrap();
-    let to_guest = grants.iter().filter(|g| g.grantee_user.as_deref() == Some(GUEST));
+    let to_guest = grants
+        .iter()
+        .filter(|g| g.grantee_user.as_deref() == Some(GUEST));
     assert_eq!(to_guest.count(), 1);
 }
 
@@ -2574,13 +2635,19 @@ async fn only_the_hash_of_a_share_link_is_kept_or_sent() {
     let grants = store.list_grants(OWNER, Some(ITEM)).await.unwrap();
     assert_eq!(grants.len(), 1);
     assert_eq!(grants[0].grantee_user, None);
-    assert_eq!(grants[0].link_hash.as_deref(), Some(link_hash(&token).as_str()));
+    assert_eq!(
+        grants[0].link_hash.as_deref(),
+        Some(link_hash(&token).as_str())
+    );
 
     let url = relay.url(&format!("/grants?target_id={ITEM}"));
     let (status, listed) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
     assert_eq!(status, 200);
     let text = listed.to_string();
-    assert!(!text.contains(&token) && !text.contains(&link_hash(&token)), "{text}");
+    assert!(
+        !text.contains(&token) && !text.contains(&link_hash(&token)),
+        "{text}"
+    );
     assert!(!text.contains("link_hash"), "{text}");
 }
 
@@ -2592,13 +2659,19 @@ async fn a_revoked_unknown_or_lapsed_link_redeems_to_nothing() {
     let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
 
     let token = make_link(&relay, "edit", None).await;
-    let id = store.list_grants(OWNER, Some(ITEM)).await.unwrap()[0].id.clone();
+    let id = store.list_grants(OWNER, Some(ITEM)).await.unwrap()[0]
+        .id
+        .clone();
     let url = relay.url(&format!("/grants/{id}"));
     let (status, _) = http(reqwest::Method::DELETE, &url, OWNER_TOKEN, None).await;
     assert_eq!(status, 200);
     assert_eq!(redeem(&relay, &token, GUEST_TOKEN).await.0, 404, "revoked");
 
-    assert_eq!(redeem(&relay, "wl_nothing", GUEST_TOKEN).await.0, 404, "unknown");
+    assert_eq!(
+        redeem(&relay, "wl_nothing", GUEST_TOKEN).await.0,
+        404,
+        "unknown"
+    );
     assert_eq!(redeem(&relay, "", GUEST_TOKEN).await.0, 400, "empty");
 
     let lapsed = make_link(&relay, "edit", Some("2000-01-01T00:00:00Z")).await;
@@ -2614,9 +2687,7 @@ async fn only_the_owner_makes_an_item_link_and_never_an_owner_one() {
     let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
 
     let url = relay.url("/grants/link");
-    let link = |permission: &str, scope: &str| {
-        json!({"scope": scope, "target_id": ITEM, "permission": permission})
-    };
+    let link = |permission: &str, scope: &str| json!({"scope": scope, "target_id": ITEM, "permission": permission});
     let post = |token: &'static str, body: Value| {
         let url = url.clone();
         async move { http(reqwest::Method::POST, &url, token, Some(body)).await.0 }
@@ -2643,6 +2714,10 @@ async fn the_owner_redeeming_their_own_link_gets_no_grant() {
     assert_eq!(status, 200);
     assert_eq!(reply["grant"], Value::Null);
     assert_eq!(reply["target_id"], ITEM);
-    assert_eq!(store.list_grants(OWNER, None).await.unwrap().len(), 1, "just the link");
+    assert_eq!(
+        store.list_grants(OWNER, None).await.unwrap().len(),
+        1,
+        "just the link"
+    );
     assert_eq!(redeem(&relay, &token, "tok-nobody").await.0, 401);
 }

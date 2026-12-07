@@ -20,7 +20,10 @@ pub fn touches_only_comments(doc: &Doc, update: &[u8]) -> bool {
     let (roots, state) = {
         let txn = doc.transact();
         let roots: Vec<String> = txn.root_refs().map(|(name, _)| name.to_owned()).collect();
-        (roots, txn.encode_state_as_update_v1(&StateVector::default()))
+        (
+            roots,
+            txn.encode_state_as_update_v1(&StateVector::default()),
+        )
     };
     // A root of unknown type makes no change events, so give each one a type here.
     for name in &roots {
@@ -48,10 +51,12 @@ pub fn touches_only_comments(doc: &Doc, update: &[u8]) -> bool {
     }
     // Commit fills the changed types: each changed type and its parents up to the root.
     txn.commit();
-    txn.changed_parent_types().iter().all(|branch| match branch.id() {
-        BranchID::Root(name) => &*name == COMMENTS_ROOT,
-        BranchID::Nested(_) => true,
-    })
+    txn.changed_parent_types()
+        .iter()
+        .all(|branch| match branch.id() {
+            BranchID::Root(name) => &*name == COMMENTS_ROOT,
+            BranchID::Nested(_) => true,
+        })
 }
 
 #[cfg(test)]

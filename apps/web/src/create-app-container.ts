@@ -730,6 +730,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       members: backend.memberRepository,
       provisioner: new HttpAccountProvisioner(backend.auth),
       supervision: backend.supervisionRepository,
+      supervisionFeed: backend.supervisionFeed,
       labSnapshots: backend.labSnapshotRepository,
       milestones: backend.milestoneRepository,
       logs: backend.logEntryRepository,

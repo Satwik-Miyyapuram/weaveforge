@@ -169,3 +169,23 @@ test("redeemLink posts the token; a dead link surfaces the relay's message", asy
   assert.equal(ok.grant, null);
   await assert.rejects(c.redeemLink("wl_dead"), (e: unknown) => e instanceof RelayHttpError && e.status === 404 && /not valid any more/.test(e.message));
 });
+
+test("putFeed restores the feed as json; readFeed reads it back (0.9.12)", async () => {
+  const { calls, c } = client((call) =>
+    call.method === "GET" ? { body: { state: { n: 1 }, epoch: 2 } } : { body: { epoch: 2 } },
+  );
+  await c.putFeed("sup-u1", { n: 1 });
+  assert.equal(calls[0]!.url, "https://relay.test/shared-docs/sup-u1/state");
+  assert.equal(calls[0]!.method, "POST");
+  assert.deepEqual(calls[0]!.body, { kind: "feed", encoding: "json", state: { n: 1 } });
+  assert.deepEqual(await c.readFeed("sup-u1"), { state: { n: 1 }, epoch: 2 });
+  assert.equal(calls[1]!.method, "GET");
+  assert.equal(calls[1]!.url, "https://relay.test/shared-docs/sup-u1/state");
+});
+
+test("feed calls refuse a bad key before calling the relay", async () => {
+  const { calls, c } = client(() => ({}));
+  await assert.rejects(c.putFeed("../x", {}), /Not a share key/);
+  await assert.rejects(c.readFeed("a b"), /Not a share key/);
+  assert.equal(calls.length, 0);
+});

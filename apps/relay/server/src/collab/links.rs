@@ -33,7 +33,10 @@ mod tests {
         assert!(a.starts_with("wl_"));
         let hash = link_hash(&a);
         assert_eq!(hash.len(), 64);
-        assert!(hash.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+        assert!(
+            hash.bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        );
         assert_eq!(hash, link_hash(&a));
         assert_ne!(hash, link_hash(&b));
     }

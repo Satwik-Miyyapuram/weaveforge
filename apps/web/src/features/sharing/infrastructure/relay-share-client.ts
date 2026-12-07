@@ -7,7 +7,7 @@
  * takes `[A-Za-z0-9_-]` ids, and a rename must not break the share.
  */
 export type SharePermission = "view" | "comment" | "edit";
-export type ShareKind = "note" | "canvas" | "annotations";
+export type ShareKind = "note" | "canvas" | "annotations" | "feed";
 
 export interface RelayGrant {
   id: string;
@@ -117,6 +117,16 @@ export class RelayShareClient {
       target_id: string;
       permission: SharePermission;
     };
+  }
+
+  /** Replaces a feed's JSON state (owner only). */
+  async putFeed(key: string, value: unknown): Promise<void> {
+    await this.call("POST", `/shared-docs/${this.key(key)}/state`, { kind: "feed", encoding: "json", state: value });
+  }
+
+  /** A feed's JSON state, for its owner and grantees. */
+  async readFeed(key: string): Promise<{ state: unknown; epoch: number }> {
+    return (await this.call("GET", `/shared-docs/${this.key(key)}/state`)) as { state: unknown; epoch: number };
   }
 
   async listGrants(key?: string): Promise<RelayGrant[]> {

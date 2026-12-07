@@ -13,6 +13,8 @@ import type { FileNoteRepository } from "@/features/notes/infrastructure/file-no
 import type { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
 import type { RelayLinks } from "./facades/sharing";
 import { paperSummaryBodies } from "@/features/papers/infrastructure/paper-summary-bodies";
+import { RelaySupervisionFeed } from "@/features/sharing/infrastructure/relay-supervision-feed";
+import type { ISupervisionRepository } from "@weaveforge/core";
 
 /**
  * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
@@ -32,6 +34,8 @@ export function relayShares(
   noteBringIn?: (noteId: string) => NoteBringIn;
   paperShareKeys?: NoteShareKeys;
   paperBringIn?: (paperId: string) => NoteBringIn;
+  supervisionRepository?: ISupervisionRepository;
+  supervisionFeed?: RelaySupervisionFeed;
 } {
   // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
@@ -57,9 +61,13 @@ export function relayShares(
     papers: { keys: paperKeys, seed: seed(summaries) },
     fallback: orgShares,
   });
+  // 0.9.12: supervisors read a student's plan and logbook from the student's relay feed.
+  const supervision = new RelaySupervisionFeed({ client, fallback: postgrest.supervisionRepository });
   return {
     shareRepository: relay,
     relayLinks: relay,
+    supervisionRepository: supervision,
+    supervisionFeed: supervision,
     noteShareKeys: keys,
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
     noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),

@@ -11,8 +11,8 @@ mod common;
 use common::{response, serve};
 use wf_relay_server::collab::Permission;
 use wf_relay_server::collab::store::{
-    DocRow, DocStatus, MemoryStore, NewGrant, NewLinkGrant, PgStore, SharedDocStore, bytea_from_hex,
-    bytea_hex,
+    DocRow, DocStatus, MemoryStore, NewGrant, NewLinkGrant, PgStore, SharedDocStore,
+    bytea_from_hex, bytea_hex,
 };
 
 fn doc_row(item_id: &str, owner: &str, state: Vec<u8>) -> DocRow {
