@@ -3,7 +3,7 @@
 -- Run this before db/migrations-rollback/0165_drop_personal_tables.sql, which expects
 -- the 0165 tables in the archive. It undoes 0167 in reverse order: restores the
 -- milestone comments 0167 moved out, moves the ported tables and the sync tables and
--- functions back to public, re-adds the three project foreign keys 0167 dropped (NOT
+-- functions back to public, re-adds the two project foreign keys 0167 dropped (NOT
 -- VALID, so existing rows are not re-checked) and re-creates the sync triggers 0167
 -- dropped. Tables 0165 moved (and their triggers) are left to the 0165 rollback.
 --
@@ -113,10 +113,6 @@ do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'experiments_project_id_fkey') then
     alter table experiments add constraint experiments_project_id_fkey
-      foreign key (project_id) references projects(id) on delete cascade not valid;
-  end if;
-  if not exists (select 1 from pg_constraint where conname = 'lab_snapshots_project_id_fkey') then
-    alter table lab_snapshots add constraint lab_snapshots_project_id_fkey
       foreign key (project_id) references projects(id) on delete cascade not valid;
   end if;
   if not exists (select 1 from pg_constraint where conname = 'crdt_updates_project_id_fkey') then

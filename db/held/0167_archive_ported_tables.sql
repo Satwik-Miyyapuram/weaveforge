@@ -14,8 +14,9 @@
 --  * The 0.9.7 auto-publish of plan feeds is live, and the sdk/projects route answers 410.
 --  * A pg_dump is taken first.
 --
--- Step 1 drops the live foreign keys into projects (experiments, lab_snapshots,
--- crdt_updates), because projects moves. Each must exist, or the migration refuses.
+-- Step 1 drops the live foreign keys into projects (experiments, crdt_updates),
+-- because projects moves. Each must exist, or the migration refuses. 0170 already
+-- dropped the lab_snapshots one (check-ins key projects by folder name).
 -- project_keys moves with projects, so its FK moves too and 0166 drops it.
 --
 -- Rollback: db/migrations-rollback/0167_archive_ported_tables.sql (re-adds the dropped FKs
@@ -193,7 +194,6 @@ begin
   for c in
     select * from (values
       ('experiments', 'experiments_project_id_fkey'),
-      ('lab_snapshots', 'lab_snapshots_project_id_fkey'),
       ('crdt_updates', 'crdt_updates_project_id_fkey')
     ) as v(tbl, con)
   loop

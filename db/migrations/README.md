@@ -113,3 +113,4 @@ live on the OCI server.
 | `0164` | Shared items as snapshots (`shared_docs.kind` adds `item`); `profiles.exported_097_at` and `mark_exported_097()` |
 | `0168` | `legacy_rows_pending_097()`: the 0.9.8 web old-user gate's row probe (promoted from `db/held`) |
 | `0169` | `delete_auth_user_mirror()`: account deletion removes the OCI copy of the auth user |
+| `0170` | `lab_snapshots.project_id` becomes text with no foreign key, so check-ins from a files workspace (project = folder name) save |

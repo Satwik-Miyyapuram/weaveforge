@@ -420,11 +420,12 @@ test("0167 drops the live FKs into projects before projects moves", () => {
   const sql = code(held0167Path);
   for (const con of [
     "experiments_project_id_fkey",
-    "lab_snapshots_project_id_fkey",
     "crdt_updates_project_id_fkey",
   ]) {
     assert.match(sql, new RegExp(con));
   }
+  // 0170 already dropped it; requiring it would make 0167 refuse.
+  assert.doesNotMatch(sql, /lab_snapshots_project_id_fkey/);
 });
 
 test("relay and web reach archived tables only up to the recorded baseline", () => {
@@ -745,11 +746,12 @@ test("rollback 0167 is written and moves the ported tables back to public for au
   assert.doesNotMatch(sql, /^\s*grant\b[^;]*\banon\b/im, "rollback 0167 must never grant anon");
 });
 
-test("rollback 0167 re-adds the three project foreign keys NOT VALID, as the forward drops them", () => {
+test("rollback 0167 re-adds the two project foreign keys NOT VALID, as the forward drops them", () => {
   const sql = code(rollback0167Path);
+  // A uuid foreign key cannot sit on 0170's text lab_snapshots.project_id.
+  assert.doesNotMatch(sql, /lab_snapshots_project_id_fkey/);
   for (const [tbl, con] of [
     ["experiments", "experiments_project_id_fkey"],
-    ["lab_snapshots", "lab_snapshots_project_id_fkey"],
     ["crdt_updates", "crdt_updates_project_id_fkey"],
   ]) {
     assert.match(sql,
@@ -889,7 +891,6 @@ test("rollback 0167 guards each project foreign key add with a pg_constraint che
   const sql = code(rollback0167Path);
   for (const con of [
     "experiments_project_id_fkey",
-    "lab_snapshots_project_id_fkey",
     "crdt_updates_project_id_fkey",
   ]) {
     assert.match(sql,
@@ -1170,4 +1171,25 @@ test("rollback 0167 restores milestone comments by column name", () => {
   const sql = code(rollback0167Path);
   assert.doesNotMatch(sql, /select a\.\* from legacy_archive\.comments_personal/);
   assert.match(sql, /insert into public\.comments \(%1\$s\) overriding system value/);
+});
+
+// 0170: check-ins key their project by folder name (files mode), so project_id is text.
+const labSnapshotsTextPath = join(root, "db/migrations/0170_lab_snapshots_project_text.sql");
+const rollbackLabSnapshotsTextPath = join(root, "db/migrations-rollback/0170_lab_snapshots_project_text.sql");
+
+test("0170 makes lab_snapshots.project_id text and drops its foreign key into projects", () => {
+  const sql = code(labSnapshotsTextPath);
+  assert.match(sql, /alter table public\.lab_snapshots drop constraint if exists lab_snapshots_project_id_fkey;/);
+  assert.match(sql, /alter table public\.lab_snapshots alter column project_id type text using project_id::text;/);
+  assert.ok(sql.indexOf("drop constraint") < sql.indexOf("type text"), "the uuid foreign key must go before the type change");
+  assert.match(sql, /notify pgrst, 'reload schema';\s*$/);
+});
+
+test("rollback 0170 refuses folder-name rows, then restores the uuid column and its foreign key NOT VALID", () => {
+  const sql = code(rollbackLabSnapshotsTextPath);
+  const guard = sql.indexOf("0170 rollback refused");
+  assert.ok(guard > 0 && guard < sql.indexOf("type uuid"), "the guard must run before the type change");
+  assert.match(sql, /alter table public\.lab_snapshots alter column project_id type uuid using project_id::uuid;/);
+  assert.match(sql, /if not exists \(select 1 from pg_constraint where conname = 'lab_snapshots_project_id_fkey'\) then/);
+  assert.match(sql, /foreign key \(project_id\) references public\.projects\(id\) on delete cascade not valid/);
 });
