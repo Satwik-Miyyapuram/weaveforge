@@ -571,6 +571,20 @@ pub struct Opener<'a> {
     pub rooms: &'a Rooms,
 }
 
+/// POST live/open: joins the session's project as a new room.
+async fn serve_open(opener: &Opener<'_>, body: &Value, cookies: Option<String>) -> Answer {
+    let Some(project) = text_field(body, "projectId").filter(|p| is_overleaf_id(p)) else {
+        return fail(400, "A project id is required.");
+    };
+    let Some(cookies) = cookies else {
+        return answer(
+            401,
+            &json!({ "error": "Overleaf session not found. Sign in again.", "expired": true }),
+        );
+    };
+    open(opener, &cookies, project).await
+}
+
 /// POST live/<action> with an already parsed JSON body. `cookies` is the session's
 /// signed-in cookie for `open`; other actions name the room by `liveId`.
 pub async fn serve(
@@ -580,16 +594,7 @@ pub async fn serve(
     cookies: Option<String>,
 ) -> Answer {
     if action == "open" {
-        let Some(project) = text_field(body, "projectId").filter(|p| is_overleaf_id(p)) else {
-            return fail(400, "A project id is required.");
-        };
-        let Some(cookies) = cookies else {
-            return answer(
-                401,
-                &json!({ "error": "Overleaf session not found. Sign in again.", "expired": true }),
-            );
-        };
-        return open(opener, &cookies, project).await;
+        return serve_open(opener, body, cookies).await;
     }
     let gone = || {
         answer(
