@@ -75,16 +75,76 @@ pub fn merge_text(base: &str, mine: &str, theirs: &str) -> TextMerge {
     if base == mine {
         return TextMerge::Clean(theirs.to_owned());
     }
+    // With no conflict block there is nothing to pick, so it resolves.
+    resolve_blocks(&merge_blocks(base, mine, theirs), &[]).map_or(TextMerge::Conflict, TextMerge::Clean)
+}
+
+/// One stretch of a three-way merge: lines both copies agree on, or a place
+/// where they changed the same lines differently.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum MergeBlock {
+    /// Lines both copies agree on.
+    Same {
+        /// The agreed lines.
+        lines: Vec<String>,
+    },
+    /// Lines both copies changed, differently.
+    Conflict {
+        /// This copy's lines.
+        mine: Vec<String>,
+        /// The other copy's lines.
+        theirs: Vec<String>,
+    },
+}
+
+/// Which copy a conflict keeps: mine, theirs, or both (mine first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum MergePick {
+    /// This copy's lines.
+    Mine,
+    /// The other copy's lines.
+    Theirs,
+    /// This copy's lines, then the other's.
+    Both,
+}
+
+fn push_same(out: &mut Vec<MergeBlock>, run: &[String]) {
+    if run.is_empty() {
+        return;
+    }
+    if let Some(MergeBlock::Same { lines }) = out.last_mut() {
+        lines.extend_from_slice(run);
+    } else {
+        out.push(MergeBlock::Same { lines: run.to_vec() });
+    }
+}
+
+/// Merges `mine` and `theirs`, both edited from `base`, into blocks: every
+/// change that fits together lands in a `Same` block, and each place both
+/// sides changed differently is a `Conflict` the user picks for (see
+/// [`resolve_blocks`]). Texts too large to compare are one whole conflict.
+#[must_use]
+pub fn merge_blocks(base: &str, mine: &str, theirs: &str) -> Vec<MergeBlock> {
     let b = split_lines(base);
     let m = split_lines(mine);
     let t = split_lines(theirs);
+    if m == t || b == t {
+        return vec![MergeBlock::Same { lines: m }];
+    }
+    if b == m {
+        return vec![MergeBlock::Same { lines: t }];
+    }
     if too_big(&b, &m) || too_big(&b, &t) {
-        return TextMerge::Conflict;
+        return vec![MergeBlock::Conflict { mine: m, theirs: t }];
     }
     let in_mine = kept_lines(&b, &m);
     let in_theirs = kept_lines(&b, &t);
 
-    let mut out: Vec<String> = Vec::with_capacity(m.len().max(t.len()));
+    let mut out: Vec<MergeBlock> = Vec::new();
     let (mut bi, mut mi, mut ti) = (0, 0, 0);
     loop {
         // The next base line both sides kept, in order: where the copies agree again.
@@ -97,24 +157,56 @@ pub fn merge_text(base: &str, mine: &str, theirs: &str) -> TextMerge {
         let mine_run = slice(&m, mi, mk);
         let theirs_run = slice(&t, ti, tk);
         if mine_run == base_run {
-            out.extend_from_slice(theirs_run);
+            push_same(&mut out, theirs_run);
         } else if theirs_run == base_run || mine_run == theirs_run {
-            out.extend_from_slice(mine_run);
+            push_same(&mut out, mine_run);
         } else if base_run.is_empty() && at_tail(&b, bk) {
-            append_both(&mut out, mine_run, theirs_run);
+            let mut both = Vec::new();
+            append_both(&mut both, mine_run, theirs_run);
+            push_same(&mut out, &both);
         } else {
-            return TextMerge::Conflict;
+            out.push(MergeBlock::Conflict { mine: mine_run.to_vec(), theirs: theirs_run.to_vec() });
         }
         let Some(line) = b.get(bk) else { break };
-        out.push(line.clone());
+        push_same(&mut out, std::slice::from_ref(line));
         (bi, mi, ti) = (bk + 1, mk + 1, tk + 1);
     }
-    TextMerge::Clean(out.join("\n"))
+    out
+}
+
+/// The text `blocks` give with one pick per conflict, in order; `None` when
+/// the number of picks does not match the number of conflicts.
+#[must_use]
+pub fn resolve_blocks(blocks: &[MergeBlock], picks: &[MergePick]) -> Option<String> {
+    let mut picks = picks.iter();
+    let mut out: Vec<&str> = Vec::new();
+    for block in blocks {
+        match block {
+            MergeBlock::Same { lines } => out.extend(lines.iter().map(String::as_str)),
+            MergeBlock::Conflict { mine, theirs } => {
+                let (keep_mine, keep_theirs) = match picks.next()? {
+                    MergePick::Mine => (true, false),
+                    MergePick::Theirs => (false, true),
+                    MergePick::Both => (true, true),
+                };
+                if keep_mine {
+                    out.extend(mine.iter().map(String::as_str));
+                }
+                if keep_theirs {
+                    out.extend(theirs.iter().map(String::as_str));
+                }
+            }
+        }
+    }
+    if picks.next().is_some() {
+        return None;
+    }
+    Some(out.join("\n"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TextMerge, merge_text};
+    use super::{MergeBlock, MergePick, TextMerge, merge_blocks, merge_text, resolve_blocks};
 
     fn clean(base: &str, mine: &str, theirs: &str) -> String {
         match merge_text(base, mine, theirs) {
@@ -241,5 +333,98 @@ mod tests {
         let mine = format!("start\n{base}");
         let theirs = format!("{base}end\n");
         assert_eq!(merge_text(&base, &mine, &theirs), TextMerge::Conflict);
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|&line| line.to_owned()).collect()
+    }
+
+    #[test]
+    fn blocks_keep_agreed_lines_and_split_out_each_conflict() {
+        assert_eq!(
+            merge_blocks("a\nb\nc", "a\nB1\nc", "a\nB2\nc"),
+            vec![
+                MergeBlock::Same { lines: lines(&["a"]) },
+                MergeBlock::Conflict { mine: lines(&["B1"]), theirs: lines(&["B2"]) },
+                MergeBlock::Same { lines: lines(&["c"]) },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_clean_merge_is_one_same_block() {
+        assert_eq!(
+            merge_blocks("a\nb\nc", "A\nb\nc", "a\nb\nC"),
+            vec![MergeBlock::Same { lines: lines(&["A", "b", "C"]) }]
+        );
+    }
+
+    #[test]
+    fn blocks_and_merge_text_agree() {
+        let cases = [
+            ("a\nb", "a\nB", "a\nb"),
+            ("one\ntwo\nthree", "ONE\ntwo\nthree", "one\ntwo\nTHREE"),
+            ("a\nb", "a\nX", "a\nY"),
+            ("a\nb\n", "a\nb\nmine\n", "a\nb\ntheirs\n"),
+            ("", "x", "y"),
+            ("a\nb\nc", "a\nc", "a\nB\nc"),
+            ("a\r\nb", "a\r\nB", "A\nb"),
+        ];
+        for (base, mine, theirs) in cases {
+            let blocks = merge_blocks(base, mine, theirs);
+            let conflicted = blocks.iter().any(|b| matches!(b, MergeBlock::Conflict { .. }));
+            match merge_text(base, mine, theirs) {
+                TextMerge::Clean(text) => {
+                    assert!(!conflicted, "{base:?} {mine:?} {theirs:?}");
+                    assert_eq!(resolve_blocks(&blocks, &[]), Some(text), "{base:?} {mine:?} {theirs:?}");
+                }
+                TextMerge::Conflict => assert!(conflicted, "{base:?} {mine:?} {theirs:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn each_conflict_resolves_to_mine_theirs_or_both() {
+        let blocks = merge_blocks("a\nb\nc\nd\ne", "a\nB1\nc\nD1\ne", "a\nB2\nc\nD2\ne");
+        assert_eq!(
+            resolve_blocks(&blocks, &[MergePick::Mine, MergePick::Theirs]),
+            Some("a\nB1\nc\nD2\ne".to_owned())
+        );
+        assert_eq!(
+            resolve_blocks(&blocks, &[MergePick::Both, MergePick::Mine]),
+            Some("a\nB1\nB2\nc\nD1\ne".to_owned())
+        );
+    }
+
+    #[test]
+    fn blocks_and_picks_cross_to_js_as_tagged_objects() {
+        let blocks = merge_blocks("a\nb", "a\nB", "a\nC");
+        assert_eq!(
+            serde_json::to_value(&blocks).unwrap(),
+            serde_json::json!([
+                { "kind": "same", "lines": ["a"] },
+                { "kind": "conflict", "mine": ["B"], "theirs": ["C"] },
+            ])
+        );
+        let picks: Vec<MergePick> =
+            serde_json::from_value(serde_json::json!(["mine", "theirs", "both"])).unwrap();
+        assert_eq!(picks, [MergePick::Mine, MergePick::Theirs, MergePick::Both]);
+    }
+
+    #[test]
+    fn resolving_needs_one_pick_per_conflict() {
+        let blocks = merge_blocks("a\nb", "a\nX", "a\nY");
+        assert_eq!(resolve_blocks(&blocks, &[]), None);
+        assert_eq!(resolve_blocks(&blocks, &[MergePick::Mine, MergePick::Mine]), None);
+    }
+
+    #[test]
+    fn texts_too_large_to_compare_are_one_whole_conflict() {
+        let base: String = (0..2_100).map(|n| format!("{n}\n")).collect();
+        let mine = format!("start\n{base}");
+        let theirs = format!("{base}end\n");
+        let blocks = merge_blocks(&base, &mine, &theirs);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(resolve_blocks(&blocks, &[MergePick::Theirs]), Some(theirs));
     }
 }

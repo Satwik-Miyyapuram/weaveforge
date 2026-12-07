@@ -360,3 +360,35 @@ pub fn shareable_types_js() -> JsResult<JsValue> {
 pub fn share_link_default_ttl_days_js() -> f64 {
     sharing::SHARE_LINK_DEFAULT_TTL_DAYS as f64
 }
+
+/// [`merge_blocks`](wf_core::sync::text_merge::merge_blocks): the three-way merge of a shared
+/// note, as blocks the merge view shows (agreed lines, and conflicts to pick for).
+///
+/// # Errors
+///
+/// Fails only if the blocks cannot be converted to a JS value.
+#[wasm_bindgen(js_name = mergeBlocks, unchecked_return_type = "B.MergeBlock[]")]
+pub fn merge_blocks_js(base: &str, mine: &str, theirs: &str) -> JsResult<JsValue> {
+    to_js(&wf_core::sync::text_merge::merge_blocks(base, mine, theirs))
+}
+
+/// [`resolve_blocks`](wf_core::sync::text_merge::resolve_blocks): the merged text for one pick
+/// per conflict, or `null` when the picks do not match the conflicts.
+///
+/// # Errors
+///
+/// Fails if `blocks` or `picks` have the wrong shape.
+#[wasm_bindgen(js_name = resolveBlocks, unchecked_return_type = "string | null")]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes JS values by value"
+)]
+pub fn resolve_blocks_js(
+    #[wasm_bindgen(unchecked_param_type = "B.MergeBlock[]")] blocks: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "B.MergePick[]")] picks: JsValue,
+) -> JsResult<JsValue> {
+    use wf_core::sync::text_merge::{MergeBlock, MergePick, resolve_blocks};
+    let blocks: Vec<MergeBlock> = serde_wasm_bindgen::from_value(blocks)?;
+    let picks: Vec<MergePick> = serde_wasm_bindgen::from_value(picks)?;
+    Ok(resolve_blocks(&blocks, &picks).map_or(JsValue::NULL, |text| JsValue::from_str(&text)))
+}
