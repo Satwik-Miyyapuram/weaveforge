@@ -5,7 +5,13 @@ covers:
   - apps/web/src/features/collab/infrastructure/relay-note-transport.ts
   - apps/web/src/features/collab/infrastructure/relay-note-view.ts
   - apps/web/src/features/sharing/infrastructure/relay-note-title.ts
-checked: 2026-11-29
+  - apps/web/src/features/collab/application/bring-in.ts
+  - apps/web/src/features/collab/ui/bring-in-bar.tsx
+  - apps/web/src/features/collab/ui/merge-view.tsx
+  - crates/wf-core/src/sync/text_merge.rs
+  - apps/web/src/backend/providers/files/paper-share-keys.ts
+  - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
+checked: 2026-12-07
 ---
 # Sharing
 
@@ -78,36 +84,90 @@ The `/shared` screen has no **Remove** button. The owner removes a share in that
 item's share dialog, with **Remove** beside the person. When nobody is left, the
 dialog shows "Not shared with anyone yet."
 
-## Sharing a note from your workspace folder (0.9.8)
+## Sharing a note from your workspace folder
 
 On the desktop app your notes are files in your workspace folder. When you
 share one, the app gives the note a share key, saved in the note's properties
 as `weaveforge-share`, so renaming or moving the note keeps the share. The
-note's text goes to the relay, and the member you picked gets access there.
+note's text goes to the relay as the shared copy, and the member you picked
+gets access there. A note that is not shared never leaves your folder.
 
-While a note is shared, everyone with access edits it live. Your copy of the
-file stays the real one: your app writes the shared text back into the file.
-A note that is not shared never leaves your folder.
+### Your file stays yours (0.9.12)
+
+While a note is shared, everyone with access edits the shared copy live, you
+included. Your file is not changed by their edits. A bar above the editor
+reads "Shared copy. Your file stays as it was until you bring the changes in."
+
+- **Bring changes in** merges the shared copy into your file. The app compares
+  three texts: your file now, the shared copy now, and the text when you
+  started sharing (or at your last bring-in). Lines only one side changed are
+  taken as they are, so most bring-ins finish on their own with "Brought the
+  shared changes into your file."
+- When your file and the shared copy changed the same lines, a merge view
+  opens: "Your file and the shared copy changed the same lines. Pick what to
+  keep for each part." For each part, choose **Keep mine**, **Keep theirs** or
+  **Keep both**. **Bring in** stays off until every part has a choice;
+  **Cancel** writes nothing.
+- **Stop sharing** asks what your file should keep, because the shared copy is
+  deleted: **Merge, then stop** (bring in first, then stop), **Keep my file**
+  (your file as it is), or **Keep the shared copy** (your file becomes the
+  shared text). **Keep sharing** goes back. After stopping, the note is a plain
+  note again and the `weaveforge-share` key is removed.
+
+If the relay can't delete the shared copy, stopping fails with "Could not
+finish: …" and nothing is removed, so you can try again.
+
+**History** lists versions of the shared copy, newest first, each with when
+and why it was kept: "When sharing started", "When you opened it", "Before
+bringing in" or "Before putting a version back". A version the same as the
+newest one is not kept again, and the newest 50 are kept. **Put back**
+replaces the shared copy with that version as one edit everyone in the note
+sees, after keeping the copy as it was, so putting back can itself be undone
+from History. **Close** goes back to the bar. The versions are kept on your
+device, in `.weaveforge/local/share-history/`, and are deleted when you stop
+sharing.
+
+Notes shared before 0.9.12 have no starting text kept. Their first bring-in
+shows any difference as one part to pick for.
 
 If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
-unavailable. Your edits are still saved to the file.
+unavailable. Your edits are saved to the file.
 
 If the relay starts the shared note over (for example after a restore), the
 editor reconnects on its own and keeps the text you had.
 
-When you remove the last person from a shared note, nobody else can open it.
-The relay keeps its copy and the note keeps its `weaveforge-share` key, so
-edits they made that you have not opened yet are not lost: they come into
-your file the next time you open the note.
+Removing the last person from the share dialog only removes the person. The
+shared copy and the key stay until you choose **Stop sharing**.
 
-Notes others shared with you over the relay also list on `/shared`. Until you
-open one, its row reads **Shared note**; after that the row shows the note's
-first heading (remembered in this browser). Select **Open** to read the note.
-It opens read-only: its text comes from the relay, and nothing you do there is
-saved or sent back. Stopping a share from the dialog only removes the person.
+### Sharing a paper from your workspace folder
 
-The read-only view sends the relay only the first step of the sync handshake,
+A paper in your workspace shares its summary the same way a note does: the
+summary becomes the shared copy on the relay, and **Bring changes in**,
+**Stop sharing** and **History** work the same, writing back to the paper's
+summary. The paper's share key is kept on your device in
+`.weaveforge/local/paper-share-keys.json`, so the paper file is not changed.
+A paper can be shared for viewing or commenting only. Tags and the other
+fields of the paper are not shared. The person you share with sees it on
+`/shared` like a shared note.
+
+### Notes shared with you
+
+Notes others shared with you over the relay list on `/shared`. Until you open
+one, its row reads **Shared note**; after that the row shows the note's first
+heading (remembered in this browser). Select **Open** to read the note.
+
+- If the owner let you edit, the note shows an **Edit** button. **Edit** opens
+  the live editor on the shared copy; **Done editing** goes back to reading.
+  Your edits go only to the shared copy, never to a file of yours. The relay
+  itself refuses writes from anyone who may only look or comment.
+- Otherwise the note says **Read-only.**
+- **Save a copy to my workspace** adds the text as it is now as a new note in
+  your workspace ("Saved a copy as a note in your workspace."). If the title is
+  taken, the copy is named `Title (copy)`, then `Title (copy 2)`, and so on.
+  The copy does not follow later edits.
+
+The reading view sends the relay only the first step of the sync handshake,
 so it never writes. It shows the note as offline until the relay confirms it is
 live, and it goes offline again when the connection drops or the relay asks it
 to close. Remembered row titles are forgotten once the note is no longer
