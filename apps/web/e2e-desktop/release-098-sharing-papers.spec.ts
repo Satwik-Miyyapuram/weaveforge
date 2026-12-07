@@ -116,6 +116,8 @@ test.describe("release 0.9.8 sharing and papers", () => {
   test("every paper row opens its detail without a source error", async ({ app }) => {
     test.setTimeout(180_000);
     await openInProject(app, "/papers");
+    // The layout is a saved pref; in list layout this finds no rows and skips.
+    await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "Cards" }).click();
     const rows = app.locator("h3.entity-card-title");
     await rows.first().waitFor({ timeout: 30_000 }).catch(() => {});
     // Three rows keep the run short; each open is a full reload of the papers screen.
@@ -130,7 +132,8 @@ test.describe("release 0.9.8 sharing and papers", () => {
       // The card's own title button is a hidden overlay, so click the visible heading. Right after a reload
       // the list can paint before its click handlers attach, so retry until the URL names the paper.
       await expect(async () => {
-        await rows.filter({ hasText: title }).first().click();
+        // The title wraps around the floated status select, which covers its centre; click its first line.
+        await rows.filter({ hasText: title }).first().click({ position: { x: 4, y: 4 } });
         await app.waitForURL(/[?&]paper=/, { timeout: 3_000 });
       }).toPass({ timeout: 30_000 });
       // The paper detail (PaperNote, record-title) renders once the paper hydrates; the reader title is the other detail screen.
@@ -196,9 +199,12 @@ test.describe("release 0.9.8 sharing and papers", () => {
     const pinSelect = app.getByRole("combobox", { name: "Pin annotation to report section" });
     const openPaper = async () => {
       await openRoute(app, "/papers");
+      // The layout is a saved pref; this test clicks cards.
+      await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "Cards" }).click();
       const row = app.locator("h3.entity-card-title").filter({ hasText: title }).first();
       await expect(async () => {
-        await row.click();
+        // The title wraps around the floated status select, which covers its centre; click its first line.
+        await row.click({ position: { x: 4, y: 4 } });
         await app.waitForURL(/[?&]paper=/, { timeout: 3_000 });
       }).toPass({ timeout: 30_000 });
       await expect(pinSelect).toBeVisible({ timeout: 30_000 });

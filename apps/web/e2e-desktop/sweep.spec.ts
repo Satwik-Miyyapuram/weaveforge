@@ -17,7 +17,7 @@ import { armLongTasks, fileTimes, formatIssues, idleWrites, overLayers, scanPage
 //   (/settings buttons change saved prefs the later specs depend on).
 // Env knobs: WF_SWEEP_ROUTES (comma list), WF_SWEEP_CLICK_ROUTES (comma list), WF_SWEEP_PER_KIND, WF_SWEEP_MAX_CLICKS, WF_SWEEP_LONG_MS, WF_SWEEP_SLOW_MS, WF_SWEEP_TAB_MS, WF_SWEEP_IDLE_MS,
 // WF_SWEEP_CLICKS=0 (turns off the safe-control test).
-// DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size and URL are restored after each test.
+// DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size, URL and localStorage are restored after each test.
 
 const ORIGIN = "https://app.localhost";
 const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
@@ -62,10 +62,21 @@ test.describe("sweep", () => {
   test.describe.configure({ mode: "default" });
 
   // With no project open every route shows the projects screen, and the sweep would check nothing.
-  test.beforeEach(({ app }) => openInProject(app, "/dashboard"));
+  // Pressed controls save prefs (a layout switch, a sort) that later specs depend on, so localStorage is put back
+  // after each test, and the page reloaded because screens kept alive still hold the pressed value.
+  let stored: Record<string, string> = {};
+  test.beforeEach(async ({ app }) => {
+    await openInProject(app, "/dashboard");
+    stored = await app.evaluate(() => ({ ...localStorage }));
+  });
 
   // A failed test restarts the worker, which empties ALL, so each test writes its own file.
-  test.afterEach(({}, info) => {
+  test.afterEach(async ({ app }, info) => {
+    await app.evaluate((saved) => {
+      localStorage.clear();
+      for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+    }, stored);
+    await app.reload({ waitUntil: "load" });
     const dir = "test-results/desktop-sweep";
     mkdirSync(dir, { recursive: true });
     const slug = info.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
