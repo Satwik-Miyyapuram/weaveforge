@@ -4,9 +4,12 @@ import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-p
 
 /** 0.9.8: a wired backend with its personal repositories from files. The integrations store exists only here; the server wiring has none. */import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
 import type { NoteBringIn } from "@/features/collab/application/bring-in";
+import type { RelayLinks } from "./facades/sharing";
 
 export type PersonalBackend = WiredPostgrestBackend &
   Pick<FileRepositories, "integrationsStore"> & {
+    /** Present when the build names a relay: view links for relay-shared items (0.9.12). */
+    relayLinks?: RelayLinks;
     /** Present when the build names a relay: where each note keeps its share key. */
     noteShareKeys?: NoteShareKeys;
     /** Present when the build names a relay: the notes others shared with me over it (not org rows). */

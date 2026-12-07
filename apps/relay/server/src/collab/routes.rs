@@ -1,4 +1,4 @@
-//! HTTP routes for co-editing: the socket, seeding, restore, unshare and grants.
+//! HTTP routes for co-editing: the socket, seeding, restore, unshare, grants and share links.
 #![allow(
     clippy::result_large_err,
     reason = "handlers return an early axum Response as the error"
@@ -24,7 +24,8 @@ use yrs::updates::decoder::Decode;
 use crate::auth::{bearer_token, require_session};
 use crate::collab::hub::{self, Event, Room};
 use crate::collab::protocol::event_json;
-use crate::collab::store::{DocRow, DocStatus, NewGrant};
+use crate::collab::links::{link_hash, new_link_token};
+use crate::collab::store::{DocRow, DocStatus, NewGrant, NewLinkGrant};
 use crate::collab::update_log::is_safe_item_id;
 use crate::collab::ws::ws_handler;
 use crate::collab::{Authenticator, BoxFut, CollabState, Permission};
@@ -77,6 +78,8 @@ pub fn router(state: Arc<CollabState>) -> Router {
         .route("/shared-docs/{item_id}/state", post(restore))
         .route("/grants", post(create_grant).get(list_grants))
         .route("/grants/received", get(list_received_grants))
+        .route("/grants/link", post(create_link))
+        .route("/links/redeem", post(redeem_link))
         .route("/grants/{id}", delete(revoke_grant))
         .with_state(state)
 }
@@ -320,25 +323,54 @@ async fn restore(
 
 /// Checks a grant body and returns its permission (owner is never granted).
 fn grant_permission(body: &GrantBody) -> Result<Permission, Response> {
-    if body.scope != "item" && body.scope != "project" {
-        return Err(bad_request("Unknown scope."));
-    }
-    if body.target_id.is_empty() || body.grantee_user.is_empty() {
+    if body.grantee_user.is_empty() {
         return Err(bad_request("target_id and grantee_user are required."));
     }
     if !is_uuid(&body.grantee_user) {
         return Err(bad_request("grantee_user must be a user id."));
     }
-    if body
-        .expires_at
-        .as_deref()
-        .is_some_and(|at| parse_instant(at).is_none() || !day_exists(at))
-    {
+    grant_terms(
+        &body.scope,
+        &body.target_id,
+        &body.permission,
+        body.expires_at.as_deref(),
+    )
+}
+
+/// Checks what a grant or link covers and returns its permission (owner is never granted).
+fn grant_terms(
+    scope: &str,
+    target_id: &str,
+    permission: &str,
+    expires_at: Option<&str>,
+) -> Result<Permission, Response> {
+    if scope != "item" && scope != "project" {
+        return Err(bad_request("Unknown scope."));
+    }
+    if target_id.is_empty() {
+        return Err(bad_request("target_id is required."));
+    }
+    if expires_at.is_some_and(|at| parse_instant(at).is_none() || !day_exists(at)) {
         return Err(bad_request("expires_at must be an RFC 3339 timestamp."));
     }
-    Permission::parse(&body.permission)
+    Permission::parse(permission)
         .filter(|permission| *permission != Permission::Owner)
         .ok_or_else(|| bad_request("Unknown permission."))
+}
+
+/// Body of `POST /grants/link`.
+#[derive(Deserialize)]
+struct LinkBody {
+    scope: String,
+    target_id: String,
+    permission: String,
+    expires_at: Option<String>,
+}
+
+/// Body of `POST /links/redeem`.
+#[derive(Deserialize)]
+struct RedeemBody {
+    token: String,
 }
 
 /// True for the 8-4-4-4-12 hex form of a UUID (the grantee column is `uuid`).
@@ -398,6 +430,102 @@ async fn create_grant(
         .await
         .map_err(|error| storage_failed("grant", &error))?;
     Ok(Json(row).into_response())
+}
+
+/// `POST /grants/link`: a share link; the token is returned once and only its hash kept.
+async fn create_link(
+    State(state): State<Arc<CollabState>>,
+    headers: HeaderMap,
+    Json(body): Json<LinkBody>,
+) -> Result<Response, Response> {
+    let user = signed_in(&state, &headers).await?;
+    let permission = grant_terms(
+        &body.scope,
+        &body.target_id,
+        &body.permission,
+        body.expires_at.as_deref(),
+    )?;
+    if body.scope == "item" {
+        require_owner(&state, &body.target_id, &user).await?;
+    }
+    let token = new_link_token().map_err(|error| storage_failed("link token", &error))?;
+    let grant = NewLinkGrant {
+        owner: user,
+        scope: body.scope,
+        target_id: body.target_id,
+        link_hash: link_hash(&token),
+        permission,
+        expires_at: body.expires_at,
+    };
+    let row = state
+        .store
+        .create_link_grant(&grant)
+        .await
+        .map_err(|error| storage_failed("link grant", &error))?;
+    Ok(Json(json!({ "grant": row, "token": token })).into_response())
+}
+
+/// `POST /links/redeem`: turns a live link into the caller's own grant (one per caller).
+/// The owner redeeming their own link gets no grant; they already have the document.
+/// Revoking the link stops new redeems; grants already made stay until revoked.
+async fn redeem_link(
+    State(state): State<Arc<CollabState>>,
+    headers: HeaderMap,
+    Json(body): Json<RedeemBody>,
+) -> Result<Response, Response> {
+    let user = signed_in(&state, &headers).await?;
+    if body.token.is_empty() {
+        return Err(bad_request("token is required."));
+    }
+    let link = state
+        .store
+        .find_link_grant(&link_hash(&body.token))
+        .await
+        .map_err(|error| storage_failed("find link", &error))?
+        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "This link is not valid any more."))?;
+    let reply = |grant: Value| {
+        Json(json!({
+            "grant": grant,
+            "scope": link.scope,
+            "target_id": link.target_id,
+            "permission": link.permission,
+        }))
+        .into_response()
+    };
+    if link.owner == user {
+        return Ok(reply(Value::Null));
+    }
+    let permission = Permission::parse(&link.permission)
+        .ok_or_else(|| storage_failed("redeem", "link has an unknown permission"))?;
+    let held = state
+        .store
+        .list_grants(&link.owner, Some(&link.target_id))
+        .await
+        .map_err(|error| storage_failed("list grants", &error))?
+        .into_iter()
+        .find(|g| {
+            g.scope == link.scope
+                && g.grantee_user.as_deref() == Some(user.as_str())
+                && g.expires_at == link.expires_at
+                && Permission::parse(&g.permission).is_some_and(|held| held >= permission)
+        });
+    if let Some(held) = held {
+        return Ok(reply(json!(held)));
+    }
+    let grant = NewGrant {
+        owner: link.owner.clone(),
+        scope: link.scope.clone(),
+        target_id: link.target_id.clone(),
+        grantee_user: user,
+        permission,
+        expires_at: link.expires_at.clone(),
+    };
+    let row = state
+        .store
+        .create_grant(&grant)
+        .await
+        .map_err(|error| storage_failed("redeem", &error))?;
+    Ok(reply(json!(row)))
 }
 
 /// `GET /grants?target_id=`: the caller's own grants.

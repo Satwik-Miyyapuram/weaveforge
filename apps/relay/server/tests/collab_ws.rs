@@ -30,8 +30,9 @@ use wf_core::sync::instant::format_instant;
 use wf_relay_server::collab::hub::{self, Hub};
 use wf_relay_server::collab::protocol::{sync_step1, update_frame};
 use wf_relay_server::collab::store::{
-    DocRow, DocStatus, GrantRow, MemoryStore, NewGrant, SharedDocStore,
+    DocRow, DocStatus, GrantRow, MemoryStore, NewGrant, NewLinkGrant, SharedDocStore,
 };
+use wf_relay_server::collab::links::link_hash;
 use wf_relay_server::collab::update_log::log_path;
 use wf_relay_server::collab::{
     Authenticator, BoxFut, Clock, CollabConfig, CollabState, Permission, quota, routes, ws,
@@ -1384,6 +1385,18 @@ impl SharedDocStore for AccessFails {
     fn create_grant<'a>(&'a self, grant: &'a NewGrant) -> BoxFut<'a, Result<GrantRow, String>> {
         self.inner.create_grant(grant)
     }
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>> {
+        self.inner.create_link_grant(grant)
+    }
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>> {
+        self.inner.find_link_grant(link_hash)
+    }
     fn list_grants<'a>(
         &'a self,
         owner: &'a str,
@@ -1470,6 +1483,18 @@ impl SharedDocStore for GatedSave {
     }
     fn create_grant<'a>(&'a self, grant: &'a NewGrant) -> BoxFut<'a, Result<GrantRow, String>> {
         self.inner.create_grant(grant)
+    }
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>> {
+        self.inner.create_link_grant(grant)
+    }
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>> {
+        self.inner.find_link_grant(link_hash)
     }
     fn list_grants<'a>(
         &'a self,
@@ -1771,6 +1796,18 @@ impl SharedDocStore for GatedAccess {
     }
     fn create_grant<'a>(&'a self, grant: &'a NewGrant) -> BoxFut<'a, Result<GrantRow, String>> {
         self.inner.create_grant(grant)
+    }
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>> {
+        self.inner.create_link_grant(grant)
+    }
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>> {
+        self.inner.find_link_grant(link_hash)
     }
     fn list_grants<'a>(
         &'a self,
@@ -2481,4 +2518,131 @@ async fn received_grants_route_requires_sign_in() {
         .await
         .expect("http call");
     assert_eq!(response.status().as_u16(), 401);
+}
+
+/// Makes a share link to `ITEM` as the owner; returns the plaintext token.
+async fn make_link(relay: &Relay, permission: &str, expires_at: Option<&str>) -> String {
+    let body = json!({"scope": "item", "target_id": ITEM, "permission": permission,
+        "expires_at": expires_at});
+    let url = relay.url("/grants/link");
+    let (status, reply) = http(reqwest::Method::POST, &url, OWNER_TOKEN, Some(body)).await;
+    assert_eq!(status, 200, "{reply}");
+    reply["token"].as_str().expect("token").to_owned()
+}
+
+async fn redeem(relay: &Relay, token: &str, as_token: &str) -> (u16, Value) {
+    let url = relay.url("/links/redeem");
+    http(reqwest::Method::POST, &url, as_token, Some(json!({"token": token}))).await
+}
+
+#[tokio::test]
+async fn a_share_link_gives_whoever_redeems_it_one_grant() {
+    let dir = TempDir::new("link-redeem");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let token = make_link(&relay, "comment", Some("2099-01-01T00:00:00Z")).await;
+    assert_eq!(store.access(ITEM, GUEST).await.unwrap(), None, "the link alone grants nobody");
+
+    let (status, first) = redeem(&relay, &token, GUEST_TOKEN).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["target_id"], ITEM);
+    assert_eq!(first["scope"], "item");
+    assert_eq!(first["permission"], "comment");
+    assert_eq!(first["grant"]["grantee_user"], GUEST);
+    assert_eq!(first["grant"]["expires_at"], "2099-01-01T00:00:00Z");
+    assert_eq!(store.access(ITEM, GUEST).await.unwrap(), Some(Permission::Comment));
+
+    // A second redeem reuses the grant rather than piling up rows.
+    let (status, again) = redeem(&relay, &token, GUEST_TOKEN).await;
+    assert_eq!(status, 200);
+    assert_eq!(again["grant"]["id"], first["grant"]["id"]);
+    let grants = store.list_grants(OWNER, Some(ITEM)).await.unwrap();
+    let to_guest = grants.iter().filter(|g| g.grantee_user.as_deref() == Some(GUEST));
+    assert_eq!(to_guest.count(), 1);
+}
+
+#[tokio::test]
+async fn only_the_hash_of_a_share_link_is_kept_or_sent() {
+    let dir = TempDir::new("link-hash");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let token = make_link(&relay, "view", None).await;
+    let grants = store.list_grants(OWNER, Some(ITEM)).await.unwrap();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].grantee_user, None);
+    assert_eq!(grants[0].link_hash.as_deref(), Some(link_hash(&token).as_str()));
+
+    let url = relay.url(&format!("/grants?target_id={ITEM}"));
+    let (status, listed) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert_eq!(status, 200);
+    let text = listed.to_string();
+    assert!(!text.contains(&token) && !text.contains(&link_hash(&token)), "{text}");
+    assert!(!text.contains("link_hash"), "{text}");
+}
+
+#[tokio::test]
+async fn a_revoked_unknown_or_lapsed_link_redeems_to_nothing() {
+    let dir = TempDir::new("link-dead");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let token = make_link(&relay, "edit", None).await;
+    let id = store.list_grants(OWNER, Some(ITEM)).await.unwrap()[0].id.clone();
+    let url = relay.url(&format!("/grants/{id}"));
+    let (status, _) = http(reqwest::Method::DELETE, &url, OWNER_TOKEN, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(redeem(&relay, &token, GUEST_TOKEN).await.0, 404, "revoked");
+
+    assert_eq!(redeem(&relay, "wl_nothing", GUEST_TOKEN).await.0, 404, "unknown");
+    assert_eq!(redeem(&relay, "", GUEST_TOKEN).await.0, 400, "empty");
+
+    let lapsed = make_link(&relay, "edit", Some("2000-01-01T00:00:00Z")).await;
+    assert_eq!(redeem(&relay, &lapsed, GUEST_TOKEN).await.0, 404, "lapsed");
+    assert_eq!(store.access(ITEM, GUEST).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn only_the_owner_makes_an_item_link_and_never_an_owner_one() {
+    let dir = TempDir::new("link-owner");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let url = relay.url("/grants/link");
+    let link = |permission: &str, scope: &str| {
+        json!({"scope": scope, "target_id": ITEM, "permission": permission})
+    };
+    let post = |token: &'static str, body: Value| {
+        let url = url.clone();
+        async move { http(reqwest::Method::POST, &url, token, Some(body)).await.0 }
+    };
+    assert_eq!(post(GUEST_TOKEN, link("view", "item")).await, 403);
+    assert_eq!(post("tok-nobody", link("view", "item")).await, 401);
+    assert_eq!(post(OWNER_TOKEN, link("owner", "item")).await, 400);
+    assert_eq!(post(OWNER_TOKEN, link("view", "folder")).await, 400);
+    let bad_expiry = json!({"scope": "item", "target_id": ITEM, "permission": "view",
+        "expires_at": "2099-02-30T00:00:00Z"});
+    assert_eq!(post(OWNER_TOKEN, bad_expiry).await, 400);
+    assert!(store.list_grants(OWNER, None).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_owner_redeeming_their_own_link_gets_no_grant() {
+    let dir = TempDir::new("link-self");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let token = make_link(&relay, "view", None).await;
+    let (status, reply) = redeem(&relay, &token, OWNER_TOKEN).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["grant"], Value::Null);
+    assert_eq!(reply["target_id"], ITEM);
+    assert_eq!(store.list_grants(OWNER, None).await.unwrap().len(), 1, "just the link");
+    assert_eq!(redeem(&relay, &token, "tok-nobody").await.0, 401);
 }

@@ -4,8 +4,8 @@
  * (0.9.12), a paper's summary is shared the same way under the paper's own key.
  * Other types, and the blanket grants, stay on the org-server repository.
  */
-import type { IShareRepository, NewShareInput, Share, ShareableType } from "@weaveforge/core";
-import { RELAY_SHARE_PREFIX as RELAY } from "../domain/relay-share";
+import type { IShareRepository, NewShareInput, Share, ShareLink, ShareableType } from "@weaveforge/core";
+import { RELAY_SHARE_PREFIX as RELAY, relayNoteHref } from "../domain/relay-share";
 import {
   RelayHttpError,
   RelaySignedOutError,
@@ -33,7 +33,7 @@ export interface RelayDocs {
 export class RelayShareRepository implements IShareRepository {
   constructor(
     private readonly deps: RelayDocs & {
-      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke">;
+      client: Pick<RelayShareClient, "share" | "grant" | "listGrants" | "listReceived" | "revoke" | "createLink" | "redeemLink">;
       fallback: IShareRepository;
       papers?: RelayDocs;
     },
@@ -65,7 +65,49 @@ export class RelayShareRepository implements IShareRepository {
     if (!docs) return this.deps.fallback.listForResource(resourceType, resourceId);
     const key = await docs.keys.find(resourceId!);
     if (!key) return [];
-    return (await this.deps.client.listGrants(key)).map((g) => toShare(g, resourceType, resourceId!));
+    // A link grant names nobody; the link panel lists those.
+    return (await this.deps.client.listGrants(key))
+      .filter((g) => g.grantee_user !== null)
+      .map((g) => toShare(g, resourceType, resourceId!));
+  }
+
+  /** Whether links for this item live on the relay (0.9.12) rather than the org server. */
+  takesLinks(type: ShareableType, id: string): boolean {
+    return this.docs(type, id) !== null;
+  }
+
+  /** A view link for the item's shared copy. The token is shown once. */
+  async createLink(type: ShareableType, id: string, expiresAt: string | null): Promise<{ urlToken: string }> {
+    const docs = this.docs(type, id);
+    if (!docs) throw new Error("This item is not shared through the relay.");
+    const key = await docs.keys.ensure(id);
+    await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
+    const { token } = await this.deps.client.createLink({ key, permission: "view", expiresAt });
+    return { urlToken: token };
+  }
+
+  async listLinks(type: ShareableType, id: string): Promise<ShareLink[]> {
+    const docs = this.docs(type, id);
+    if (!docs) return [];
+    const key = await docs.keys.find(id);
+    if (!key) return [];
+    return (await this.deps.client.listGrants(key))
+      .filter((g) => g.grantee_user === null)
+      .map((g) => ({
+        id: `${RELAY}${g.id}:${id}`,
+        ownerId: "",
+        resourceType: type,
+        resourceId: id,
+        access: "view" as const,
+        expiresAt: g.expires_at,
+        createdAt: "",
+      }));
+  }
+
+  /** Opens a link: the caller gets their own view grant, and the address of the shared copy. */
+  async redeemLink(token: string): Promise<{ resourceType: ShareableType; resourceId: string; href: string }> {
+    const { target_id } = await this.deps.client.redeemLink(token);
+    return { resourceType: "vault_page", resourceId: target_id, href: relayNoteHref(target_id) };
   }
 
   /**
@@ -115,7 +157,7 @@ function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
   return {
     id: `${RELAY}${grant.id}:${id}`,
     ownerId: "",
-    recipientId: grant.grantee_user,
+    recipientId: grant.grantee_user ?? "",
     resourceType: type,
     resourceId: id,
     access: grant.permission,
@@ -127,7 +169,7 @@ function toReceivedShare(grant: RelayGrant): Share {
   return {
     id: `${RELAY}${grant.id}`,
     ownerId: grant.owner ?? "",
-    recipientId: grant.grantee_user,
+    recipientId: grant.grantee_user ?? "",
     resourceType: "vault_page",
     // The item id on a relay grant is the note's share key, not its path.
     resourceId: grant.target_id,

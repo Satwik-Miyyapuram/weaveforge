@@ -46,6 +46,18 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
       calls.push(`unshare ${key}`);
       return "deleted" as const;
     },
+    async createLink(input: { key: string; permission: "view" | "comment" | "edit"; expiresAt?: string | null }) {
+      const g: RelayGrant = { id: `g${grants.length + 1}`, target_id: input.key, grantee_user: null, permission: input.permission, expires_at: input.expiresAt ?? null };
+      grants.push(g);
+      calls.push(`link ${input.key} ${input.permission} ${input.expiresAt}`);
+      return { grant: g, token: `wl_${g.id}` };
+    },
+    async redeemLink(token: string) {
+      calls.push(`redeem ${token}`);
+      const g = grants.find((x) => `wl_${x.id}` === token);
+      if (!g) throw new RelayHttpError(404, "This link is not valid any more.");
+      return { grant: null, scope: "item", target_id: g.target_id, permission: g.permission };
+    },
   };
   const fallbackCalls: string[] = [];
   const fallback: IShareRepository = {
@@ -289,4 +301,53 @@ test("with papers on the relay, the blanket paper grant still goes to the org se
   await repo.listForResource("paper", null);
   assert.deepEqual(calls, []);
   assert.deepEqual(fallbackCalls, ["grant paper", "list paper"]);
+});
+
+test("a view link shares the note's copy, then lists apart from the people (0.9.12)", async () => {
+  const { repo, calls, seeds } = fakes();
+  assert.equal(repo.takesLinks("vault_page", "n1"), true);
+  assert.equal(repo.takesLinks("paper", "p1"), false, "papers stay on the org server without the papers side");
+  const { urlToken } = await repo.createLink("vault_page", "n1", "2027-01-01T00:00:00Z");
+  assert.equal(urlToken, "wl_g1");
+  assert.deepEqual(calls, ["share key-n1 note 3", "link key-n1 view 2027-01-01T00:00:00Z"]);
+  assert.deepEqual(seeds, ["n1@key-n1"]);
+  await repo.grant({ resourceType: "vault_page", resourceId: "n1", recipientId: "u2", access: "edit" });
+
+  const links = await repo.listLinks("vault_page", "n1");
+  assert.deepEqual(links, [
+    { id: "relay:g1:n1", ownerId: "", resourceType: "vault_page", resourceId: "n1", access: "view", expiresAt: "2027-01-01T00:00:00Z", createdAt: "" },
+  ]);
+  const people = await repo.listForResource("vault_page", "n1");
+  assert.deepEqual(people.map((s) => s.recipientId), ["u2"], "the link grant is not a person");
+
+  await repo.revoke(links[0]!.id);
+  assert.deepEqual(await repo.listLinks("vault_page", "n1"), []);
+  assert.equal((await repo.listForResource("vault_page", "n1")).length, 1, "revoking the link keeps the people");
+});
+
+test("a paper summary takes links under the paper's key", async () => {
+  const { repo, calls } = fakes([], [], { papers: true });
+  assert.equal(repo.takesLinks("paper", "p1"), true);
+  await repo.createLink("paper", "p1", null);
+  assert.deepEqual(calls, ["share pkey-p1 note 1", "link pkey-p1 view null"]);
+  assert.equal((await repo.listLinks("paper", "p1")).length, 1);
+});
+
+test("no links before the item has a key, and none for org-kept types", async () => {
+  const { repo, calls } = fakes();
+  assert.deepEqual(await repo.listLinks("vault_page", "n9"), []);
+  assert.deepEqual(await repo.listLinks("experiment", "e1"), []);
+  await assert.rejects(repo.createLink("experiment", "e1", null), /not shared through the relay/);
+  assert.deepEqual(calls, []);
+});
+
+test("redeeming opens the shared copy's address; a dead link throws the relay's text", async () => {
+  const { repo } = fakes();
+  const { urlToken } = await repo.createLink("vault_page", "n1", null);
+  assert.deepEqual(await repo.redeemLink(urlToken), {
+    resourceType: "vault_page",
+    resourceId: "key-n1",
+    href: "/shared?relay=key-n1",
+  });
+  await assert.rejects(repo.redeemLink("wl_nope"), /not valid any more/);
 });

@@ -11,6 +11,7 @@ import { ShareBases, noteBringIn, type NoteBodies, type NoteBringIn } from "@/fe
 import { ShareHistory } from "@/features/collab/application/share-history";
 import type { FileNoteRepository } from "@/features/notes/infrastructure/file-note-repo";
 import type { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
+import type { RelayLinks } from "./facades/sharing";
 import { paperSummaryBodies } from "@/features/papers/infrastructure/paper-summary-bodies";
 
 /**
@@ -25,6 +26,7 @@ export function relayShares(
   papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
 ): {
   shareRepository: IShareRepository;
+  relayLinks?: RelayLinks;
   noteShareKeys?: NoteShareKeys;
   receivedRelayNotes?: () => Promise<Share[] | null>;
   noteBringIn?: (noteId: string) => NoteBringIn;
@@ -57,6 +59,7 @@ export function relayShares(
   });
   return {
     shareRepository: relay,
+    relayLinks: relay,
     noteShareKeys: keys,
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
     noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),

@@ -166,6 +166,24 @@ A paper can be shared for viewing or commenting only. Tags and the other
 fields of the paper are not shared. The person you share with sees it on
 `/shared` like a shared note.
 
+### View links for a note or paper (0.9.12)
+
+A note or paper from your workspace folder can also be shared with a link,
+from **Public link** in its share dialog.
+
+- **Create view link** puts the shared copy on the relay (as sharing with a
+  person does) and shows the link once. Copy it then: the relay keeps only a
+  fingerprint of it, so it cannot be shown again.
+- New links expire after the default number of days the dialog shows.
+- Anyone signed in to WeaveForge who opens the link gets their own view access
+  and lands on the note on `/shared`. Opening your own link just opens it.
+- The link is listed under **Public link** with its expiry, apart from the
+  people you shared with. **Revoke** stops the link from giving access to
+  anyone new; people who already opened it keep their view access until the
+  link's expiry date, until you remove them, or until you choose
+  **Stop sharing**.
+- A revoked or expired link says "This link is not valid any more."
+
 ### Notes shared with you
 
 Notes others shared with you over the relay list on `/shared`. Until you open

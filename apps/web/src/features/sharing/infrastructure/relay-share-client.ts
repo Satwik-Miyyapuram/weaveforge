@@ -16,7 +16,8 @@ export interface RelayGrant {
   /** `item` or `project`; only item grants name a note. */
   scope?: string;
   target_id: string;
-  grantee_user: string;
+  /** Null for a share link: anyone signed in who opens it gets their own grant. */
+  grantee_user: string | null;
   permission: SharePermission;
   expires_at: string | null;
 }
@@ -96,6 +97,26 @@ export class RelayShareClient {
       permission: input.permission,
       expires_at: input.expiresAt ?? null,
     })) as RelayGrant;
+  }
+
+  /** A share link for the document (0.9.12). The token comes back once; the relay keeps only its hash. */
+  async createLink(input: { key: string; permission: SharePermission; expiresAt?: string | null }): Promise<{ grant: RelayGrant; token: string }> {
+    return (await this.call("POST", "/grants/link", {
+      scope: "item",
+      target_id: this.key(input.key),
+      permission: input.permission,
+      expires_at: input.expiresAt ?? null,
+    })) as { grant: RelayGrant; token: string };
+  }
+
+  /** Turns a link into the caller's own grant. `grant` is null when the caller owns the document. */
+  async redeemLink(token: string): Promise<{ grant: RelayGrant | null; scope: string; target_id: string; permission: SharePermission }> {
+    return (await this.call("POST", "/links/redeem", { token })) as {
+      grant: RelayGrant | null;
+      scope: string;
+      target_id: string;
+      permission: SharePermission;
+    };
   }
 
   async listGrants(key?: string): Promise<RelayGrant[]> {

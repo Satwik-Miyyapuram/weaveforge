@@ -138,3 +138,34 @@ test("no session throws RelaySignedOutError before any request", async () => {
   await assert.rejects(c.unshare(KEY), (error) => error instanceof RelaySignedOutError);
   assert.equal(calls.length, 0);
 });
+
+test("createLink posts an item link and returns the one-time token", async () => {
+  const grant = { id: "g1", target_id: KEY, grantee_user: null, permission: "view", expires_at: "2027-01-01T00:00:00Z" };
+  const { calls, c } = client(() => ({ status: 201, body: { grant, token: "wl_abc" } }));
+  const made = await c.createLink({ key: KEY, permission: "view", expiresAt: "2027-01-01T00:00:00Z" });
+  assert.equal(calls[0]!.url, "https://relay.test/grants/link");
+  assert.equal(calls[0]!.method, "POST");
+  assert.deepEqual(calls[0]!.body, { scope: "item", target_id: KEY, permission: "view", expires_at: "2027-01-01T00:00:00Z" });
+  assert.equal(made.token, "wl_abc");
+  assert.equal(made.grant.grantee_user, null);
+});
+
+test("createLink refuses a bad key before calling the relay", async () => {
+  const { calls, c } = client(() => ({}));
+  await assert.rejects(c.createLink({ key: "../x", permission: "view" }), /Not a share key/);
+  assert.equal(calls.length, 0);
+});
+
+test("redeemLink posts the token; a dead link surfaces the relay's message", async () => {
+  const { calls, c } = client((call) =>
+    (call.body as { token: string }).token === "wl_dead"
+      ? { status: 404, body: { error: "This link is not valid any more." } }
+      : { body: { grant: null, scope: "item", target_id: KEY, permission: "view" } },
+  );
+  const ok = await c.redeemLink("wl_live");
+  assert.equal(calls[0]!.url, "https://relay.test/links/redeem");
+  assert.deepEqual(calls[0]!.body, { token: "wl_live" });
+  assert.equal(ok.target_id, KEY);
+  assert.equal(ok.grant, null);
+  await assert.rejects(c.redeemLink("wl_dead"), (e: unknown) => e instanceof RelayHttpError && e.status === 404 && /not valid any more/.test(e.message));
+});

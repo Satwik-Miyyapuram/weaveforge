@@ -744,6 +744,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       redeemShareLink: redeemShareLink ?? null,
       manageShareLinks: manageShareLinks ? keyedManageShareLinks(manageShareLinks, paperShareKeys) : null,
       revokeShareLink: revokeShareLink ?? null,
+      relayLinks: backend.relayLinks ?? null,
       session: backend.session,
       sharedReader: backend.sharedReader,
       members: backend.memberRepository,
