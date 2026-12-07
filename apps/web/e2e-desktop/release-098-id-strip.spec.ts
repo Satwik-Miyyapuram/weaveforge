@@ -60,6 +60,8 @@ test.describe.serial("0.9.8 paper id strip", () => {
     expect(await read(app, NEW_HTML)).toBe(HTML);
     expect(await read(app, OLD_HTML)).toBeNull();
 
+    // The layout is a saved pref; this test reads cards.
+    await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "Cards" }).click();
     await expect(app.locator("h3.entity-card-title", { hasText: "Strip Alpha" })).toBeVisible({ timeout: 15_000 });
   });
 

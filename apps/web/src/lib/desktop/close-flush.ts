@@ -15,7 +15,10 @@ const STEP_MS = 25;
 /** Each says whether its editor still has a write on the way. */
 const probes = new Set<() => boolean>();
 
-type FlushHost = EventTarget & { __wfFlushForClose?: () => Promise<void> };
+type FlushHost = EventTarget & {
+  __wfFlushForClose?: () => Promise<void>;
+  location?: { reload: () => void };
+};
 
 function busy(): boolean {
   for (const probe of probes) {
@@ -51,6 +54,7 @@ export function holdCloseWhile(
   probes.add(isBusy);
   if (win && typeof win.__wfFlushForClose !== "function") {
     win.__wfFlushForClose = () => flushForClose(win);
+    win.addEventListener("keydown", (e) => holdReloadKey(e as KeyboardEvent, win));
   }
   return () => {
     probes.delete(isBusy);
@@ -60,18 +64,45 @@ export function holdCloseWhile(
 type VisibilityHost = EventTarget & { visibilityState?: string };
 
 /**
- * Run `flush` when the page is sent to the background. Android can kill a
- * backgrounded app without `pagehide`, so writes still on their debounce must
+ * Run `flush` when the page is sent to the background or its window loses
+ * focus. Android can kill a backgrounded app without `pagehide`, and Windows
+ * shutdown ends the app with neither, so writes still on their debounce must
  * start here. Returns the stop.
  */
 export function flushWhenHidden(
   flush: () => void,
   doc: VisibilityHost | undefined = typeof document === "undefined" ? undefined : document,
+  win: EventTarget | undefined = typeof window === "undefined" ? undefined : window,
 ): () => void {
   if (typeof doc?.addEventListener !== "function") return () => {};
   const onChange = () => {
     if (doc.visibilityState === "hidden") flush();
   };
   doc.addEventListener("visibilitychange", onChange);
-  return () => doc.removeEventListener("visibilitychange", onChange);
+  win?.addEventListener("blur", flush);
+  return () => {
+    doc.removeEventListener("visibilitychange", onChange);
+    win?.removeEventListener("blur", flush);
+  };
+}
+/**
+ * Leave the page once its writes have landed. A reload or a page change is a
+ * close too: the writes the editors start on `pagehide` die with the page, so
+ * a stroke drawn a moment before was lost. A failed flush never blocks going.
+ */
+export async function leaveAfterFlush(
+  go: () => void,
+  win: FlushHost | undefined = typeof window === "undefined" ? undefined : window,
+): Promise<void> {
+  await Promise.resolve(win?.__wfFlushForClose?.()).catch(() => {});
+  go();
+}
+
+/** F5 and Ctrl/Cmd+R reload only after the flush; the shell's menu Reload does the same. */
+function holdReloadKey(e: KeyboardEvent, win: FlushHost): void {
+  const reloadKey = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+  if (!reloadKey || !win.location) return;
+  e.preventDefault();
+  const location = win.location;
+  void leaveAfterFlush(() => location.reload(), win);
 }

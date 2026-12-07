@@ -1,4 +1,4 @@
-import type { IWorkspaceFs } from "@weaveforge/core";
+import { renameIfAbsent, type IWorkspaceFs } from "@weaveforge/core";
 import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 
 /**
@@ -31,5 +31,6 @@ export function clearScreensOnWrite(fs: IWorkspaceFs, onWrite: () => void = clea
     walk: (dir) => inner.walk(dir),
     stat: (path) => inner.stat(path),
     rename: (from, to) => after(inner.rename(from, to)),
+    renameNew: (from, to) => after(renameIfAbsent(inner, from, to)),
   };
 }

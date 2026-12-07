@@ -7,12 +7,14 @@ import { usePersistedState } from "@/lib/hooks/parts";
 import {
   folderRemoteSync,
   githubConnectAvailable,
+  inBrowser,
   onGithubReauth,
 } from "@/features/workspace/application/parts-2";
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { GithubConnect } from "./github-connect";
 import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
 import { SKIP_COPY } from "../application/github-onboarding-copy";
+import { WebGithubGate } from "./web-github-gate";
 
 /** Set once the card is answered: "skipped" or "connected". */
 export const GITHUB_ONBOARDING_KEY = "weaveforge.githubOnboarding";
@@ -25,9 +27,14 @@ const SNOOZE_KEY = `${GITHUB_ONBOARDING_KEY}.snoozeUntil`;
  * server sync and the card never comes back; Settings → Workspace folder
  * still has the button. When GitHub refuses the stored token, at start or
  * on any later sync, the card comes back, even after Skip, to ask for a new
- * sign-in. Paints nothing in a browser or on an older shell.
+ * sign-in. Paints nothing on an older shell. A browser has no folder, so its
+ * files live in GitHub: it gets `WebGithubGate` instead, with no Skip.
  */
 export function GithubOnboarding() {
+  return inBrowser() ? <WebGithubGate /> : <DesktopGithubOnboarding />;
+}
+
+function DesktopGithubOnboarding() {
   const [show, setShow] = useState(false);
   const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState(false);
@@ -128,9 +135,7 @@ export function GithubOnboarding() {
           </Button>
         }
       />
-      <p className="release-notice-body">
-        {SKIP_COPY}
-      </p>
+      <p className="release-notice-body">{SKIP_COPY}</p>
       {done && (
         <Button variant="secondary" onClick={() => close("connected")}>
           Done

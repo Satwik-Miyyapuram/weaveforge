@@ -4,6 +4,7 @@ import { useCallback, useEffect } from "react";
 import type { InkPage as InkPageModel } from "@weaveforge/core";
 import { fromWasmInkStrokes, readyCore, toWasmInkStrokes, typedCore } from "@/lib/rust-core";
 import type { InkWorkerMessage } from "../application/capture-protocol";
+import { shiftY } from "../application/ink-flowing-surface";
 import type { InkSheetInk } from "./use-ink-worker-rpc";
 import { reportFailure } from "./report-failure";
 
@@ -17,6 +18,12 @@ export interface UseInkSelectionOptions {
   /** The page's strokes by buffer id, which the selection's indices name. */
   sheetInk: InkSheetInk | null;
   pageSize: { width: number; height: number };
+  /**
+   * The live sheet's top on the worker's page: a flowing note's sheets are
+   * one page there (ink-flowing-surface.ts), so the lasso is moved down to
+   * it and a copy or paste is moved back to the sheet's own space.
+   */
+  sheetOriginY?: number;
   wrapRef: React.RefObject<HTMLElement | null>;
   /** Shows a failed copy to the user (F97-P2-30). */
   onError: (message: string) => void;
@@ -37,14 +44,15 @@ export function useInkSelection({
   requestModel,
   sheetInk,
   pageSize,
+  sheetOriginY = 0,
   wrapRef,
   onError,
 }: UseInkSelectionOptions) {
   const onLasso = useCallback(
     (path: readonly number[]) => {
-      send({ type: "lasso", polygon: [...path] });
+      send({ type: "lasso", polygon: path.map((v, i) => (i % 2 === 1 ? v + sheetOriginY : v)) });
     },
-    [send],
+    [send, sheetOriginY],
   );
 
   /** The selection moved by `dx, dy`: the worker translates it, the box follows. */
@@ -92,8 +100,9 @@ export function useInkSelection({
     () =>
       selection
         .map((id) => sheetInk?.strokes[sheetInk.ids.indexOf(id)])
-        .filter((s): s is NonNullable<typeof s> => !!s),
-    [selection, sheetInk],
+        .filter((s): s is NonNullable<typeof s> => !!s)
+        .map((s) => shiftY(s, -sheetOriginY)),
+    [selection, sheetInk, sheetOriginY],
   );
 
   const onCopyStrokes = useCallback(
@@ -128,10 +137,10 @@ export function useInkSelection({
       event.preventDefault();
       const placed = readyCore().pastedStrokesPlace(
         toWasmInkStrokes(strokes),
-        toWasmInkStrokes(sheetInk?.strokes ?? []),
+        toWasmInkStrokes((sheetInk?.strokes ?? []).map((s) => shiftY(s, -sheetOriginY))),
         pageSize,
       );
-      send({ type: "add-strokes", strokes: fromWasmInkStrokes(placed) });
+      send({ type: "add-strokes", strokes: fromWasmInkStrokes(placed).map((s) => shiftY(s, sheetOriginY)) });
       scheduleSave();
     };
     window.addEventListener("copy", onCopy);
@@ -140,7 +149,7 @@ export function useInkSelection({
       window.removeEventListener("copy", onCopy);
       window.removeEventListener("paste", onPaste);
     };
-  }, [pageSize, scheduleSave, selectedStrokes, send, sheetInk, wrapRef]);
+  }, [pageSize, scheduleSave, selectedStrokes, send, sheetInk, sheetOriginY, wrapRef]);
 
   return {
     onLasso,

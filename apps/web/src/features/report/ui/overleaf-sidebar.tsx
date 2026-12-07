@@ -3,14 +3,13 @@
 import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
 import { isLocalMode } from "@/backend/providers/files/no-account-mode";
-import { listWorkshopProjects } from "@/features/overleaf/infrastructure/workshop-session-client";
 import { isTauriShell } from "@/features/experiments/infrastructure/parts";
 import { useProject } from "@/features/projects";
 import { loadOverleafTreeRows, type OverleafTreeRow } from "../lib/parts";
 import { OverleafWorkspace } from "./overleaf-workspace";
 import { browserPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway } from "./use-linked-reports";
-import { browserClient, browserStore, canShowWorkshop } from "./use-workshop-session";
+import { browserClient, browserStore, canShowWorkshop, listProjects } from "./use-workshop-session";
 
 /** A workspace reload within this long reuses the last list rather than asking Overleaf again. */
 const KEEP_MS = 60_000;
@@ -27,7 +26,7 @@ export async function overleafSidebarRows(): Promise<OverleafTreeRow[]> {
     workshop,
     projectId,
     sessionId: () => sessionId,
-    listAccount: (id) => listWorkshopProjects(browserClient, id),
+    listAccount: (id) => listProjects(browserClient, id),
     listLinked: (id) => linkedReportsGateway.list(id),
     picked: () => browserPicksStore.get(),
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { IconButton } from "@/components/button";
 import { EntityCard } from "@/components/entity-card";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { fetchWorkshopPdf, type WorkshopPdfDeps } from "@/features/overleaf/infrastructure/workshop-pdf-client";
@@ -101,20 +102,38 @@ export function OverleafProjectCard({
   sessionId,
   authHeaders,
   onOpen,
+  pinned,
+  onTogglePin,
 }: {
   row: OverleafProjectRow;
   meta: string;
   sessionId: string | null;
   authHeaders: AuthHeaders;
   onOpen: () => void;
+  pinned: boolean;
+  onTogglePin: () => void;
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
-  const thumb = useOverleafThumb(row.id, sessionId, authHeaders, useSeen(pageRef));
+  const seen = useSeen(pageRef);
+  const thumb = useOverleafThumb(row.id, sessionId, authHeaders, seen);
+  // Pulses only once asked for: an unseen card waits still, so a long list does not animate off screen.
+  const pulsing = thumb.kind === "loading" && seen;
   return (
     <EntityCard
       as="li"
       className="overleaf-card"
       onActivate={onOpen}
+      actions={
+        <IconButton
+          size="sm"
+          aria-pressed={pinned}
+          label={`${pinned ? "Unpin" : "Pin"} ${row.name}`}
+          tip={pinned ? "Unpin from the top" : "Pin to the top"}
+          onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
+        >
+          <span className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} aria-hidden>📌</span>
+        </IconButton>
+      }
       title={
         <>
           {row.report && <span className="overleaf-star" title="Linked to this WeaveForge project">★ </span>}
@@ -128,7 +147,7 @@ export function OverleafProjectCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={thumb.url} alt="" />
         ) : (
-          <span className={thumb.kind === "loading" ? "overleaf-card__empty is-loading" : "overleaf-card__empty"}>
+          <span className={pulsing ? "overleaf-card__empty is-loading" : "overleaf-card__empty"}>
             {thumb.kind === "loading" ? "" : "No PDF yet"}
           </span>
         )}

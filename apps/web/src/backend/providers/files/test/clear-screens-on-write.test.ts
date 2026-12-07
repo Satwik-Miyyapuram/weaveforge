@@ -28,3 +28,15 @@ test("a conditional write that appears after wiring is still there, and clears t
   assert.equal(await open.readText("a.md"), "one");
   assert.equal(cleared, 1);
 });
+
+test("a no-replace move goes through and clears the screens", async () => {
+  const base = new MemoryWorkspaceFs();
+  await base.writeFile("a.md", "A");
+  await base.writeFile("b.md", "B");
+  let cleared = 0;
+  const fs = clearScreensOnWrite(base, () => cleared++);
+  assert.equal(await fs.renameNew!("a.md", "b.md"), false);
+  assert.equal(await base.readText("b.md"), "B");
+  assert.equal(await fs.renameNew!("a.md", "c.md"), true);
+  assert.equal(cleared, 2);
+});

@@ -183,7 +183,9 @@
   flex: none;
   align-items: center;
   gap: 1px;
-  height: 36px;
+  /* The toolbar's height, and the filter row below the tab strip's, so each
+     row of the explorer ends where the Editor's row beside it ends. */
+  height: 46px;
   padding: 0 8px 0 12px;
 }
 
@@ -200,7 +202,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  padding: 0 8px 8px;
+  height: 36px;
+  padding: 0 8px;
 }
 
 .explorer-filter {
@@ -1169,6 +1172,15 @@
    larger theme font (CRT) made tabs 7px taller than the 36px strip. */
 :root:root .pane-tab-slot > .wf-tab {
   align-self: stretch;
+  padding-block: 0;
+  /* The tree's size: CRT's button size is set for its pixel font. */
+  font-size: var(--fs);
+}
+
+/* The crumb buttons' 28px box, centred in the tab strip's height. */
+:root:root .explorer-filter {
+  height: 28px;
+  min-height: 28px;
   padding-block: 0;
 }
 
@@ -2819,8 +2831,8 @@
 
 /* The page break: a dashed seam at the top of every page after the first,
    centred in the desk gap (none by default, so on the seam itself), with the
-   page's number just below it. Over the live layer (z-index 2) so the seam
-   shows while writing; never takes a pointer. Tokens only, so every theme
+   page's number just below it. Faint and under the ink, a print hint only;
+   never takes a pointer. Tokens only, so every theme
    (CRT included) draws it in its own colours. */
 .ink-page-break {
   position: absolute;
@@ -2830,10 +2842,14 @@
   margin-inline: auto;
   top: calc(var(--ink-page-gap, 0px) / -2);
   height: 0;
-  border-top: 1px dashed var(--border-strong);
-  z-index: 3;
+  border-top: 1px dashed var(--border);
+  /* Under the ink (static strokes 1, live layer 2): a stroke across the seam
+     draws over the dashes, so a flowing note reads as one surface. */
+  z-index: 0;
   pointer-events: none;
 }
+/* A page's committed strokes, over its figures and the seam below them. */
+.ink-strokes-static { z-index: 1; }
 .ink-page-break-label {
   position: absolute;
   top: 2px;

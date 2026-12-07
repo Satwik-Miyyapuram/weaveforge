@@ -14,6 +14,9 @@ pub struct StorageConfig {
     pub cold: Option<S3Target>,
     /// Secret for signing blob view tokens (BLOB_VIEW_SECRET).
     pub view_secret: Option<String>,
+    /// Fixed base URL for signed blob views (BLOB_VIEW_ORIGIN); None derives
+    /// it from the request headers.
+    pub view_origin: Option<String>,
 }
 
 /// Reads a variable, trimmed; None when unset or blank.
@@ -104,6 +107,8 @@ impl StorageConfig {
             hot,
             cold,
             view_secret: view_secret(&get),
+            view_origin: value(&get, "BLOB_VIEW_ORIGIN")
+                .map(|v| v.trim_end_matches('/').to_string()),
         }
     }
 

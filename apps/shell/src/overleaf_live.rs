@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
@@ -22,6 +22,9 @@ const JOIN_TIMEOUT: Duration = Duration::from_secs(20);
 const EVENTS_WAIT: Duration = Duration::from_secs(25);
 /// Failed polls in a row before the connection counts as lost.
 const MAX_POLL_FAILURES: u32 = 3;
+/// A room no request has touched for this long was left by a reloaded or closed page.
+/// Well past `EVENTS_WAIT`, so a page that is still polling never counts.
+const ROOM_IDLE: Duration = Duration::from_secs(90);
 /// Events kept for the page; past this the page is told to reload the document.
 const MAX_EVENTS: usize = 1000;
 
@@ -170,7 +173,6 @@ pub fn decode_doc_line(line: &str) -> String {
 /// One open project connection.
 pub struct Room {
     client: reqwest::Client,
-    project: String,
     url: String,
     cookies: String,
     origin: String,
@@ -221,7 +223,6 @@ impl Room {
         let sid = handshake_sid(&body)?;
         let room = Arc::new(Self {
             client: client.clone(),
-            project: project.to_owned(),
             url: format!("{base}socket.io/1/xhr-polling/{sid}"),
             cookies: crate::overleaf_workshop::with_socket_cookie(cookies, set_cookie.as_deref()),
             origin,
@@ -482,36 +483,41 @@ const EMITTABLE: [&str; 5] = [
     "clientTracking.updatePosition",
 ];
 
-/// Open rooms by live id.
+/// Open rooms by live id, each with when a request last used it.
 #[derive(Default)]
-pub struct Rooms(Mutex<HashMap<String, Arc<Room>>>);
+pub struct Rooms(Mutex<HashMap<String, (Arc<Room>, Instant)>>);
 
 impl Rooms {
     fn get(&self, id: &str) -> Option<Arc<Room>> {
-        self.0.lock().ok()?.get(id).cloned()
+        let mut map = self.0.lock().ok()?;
+        let (room, used) = map.get_mut(id)?;
+        *used = Instant::now();
+        Some(Arc::clone(room))
     }
 
     fn insert(&self, id: String, room: Arc<Room>) {
         if let Ok(mut map) = self.0.lock() {
-            let _ = map.insert(id, room);
+            let _ = map.insert(id, (room, Instant::now()));
         }
     }
 
-    /// Removes and returns the rooms open on `project`.
-    fn take_project(&self, project: &str) -> Vec<Arc<Room>> {
+    /// Removes and returns the rooms no request has used for `idle`.
+    fn take_idle(&self, idle: Duration) -> Vec<Arc<Room>> {
         let Ok(mut map) = self.0.lock() else {
             return Vec::new();
         };
         let ids: Vec<String> = map
             .iter()
-            .filter(|(_, r)| r.project == project)
+            .filter(|(_, (_, used))| used.elapsed() >= idle)
             .map(|(k, _)| k.clone())
             .collect();
-        ids.iter().filter_map(|k| map.remove(k)).collect()
+        ids.iter()
+            .filter_map(|k| map.remove(k).map(|(room, _)| room))
+            .collect()
     }
 
     fn remove(&self, id: &str) -> Option<Arc<Room>> {
-        self.0.lock().ok()?.remove(id)
+        self.0.lock().ok()?.remove(id).map(|(room, _)| room)
     }
 }
 
@@ -565,6 +571,20 @@ pub struct Opener<'a> {
     pub rooms: &'a Rooms,
 }
 
+/// POST live/open: joins the session's project as a new room.
+async fn serve_open(opener: &Opener<'_>, body: &Value, cookies: Option<String>) -> Answer {
+    let Some(project) = text_field(body, "projectId").filter(|p| is_overleaf_id(p)) else {
+        return fail(400, "A project id is required.");
+    };
+    let Some(cookies) = cookies else {
+        return answer(
+            401,
+            &json!({ "error": "Overleaf session not found. Sign in again.", "expired": true }),
+        );
+    };
+    open(opener, &cookies, project).await
+}
+
 /// POST live/<action> with an already parsed JSON body. `cookies` is the session's
 /// signed-in cookie for `open`; other actions name the room by `liveId`.
 pub async fn serve(
@@ -574,23 +594,21 @@ pub async fn serve(
     cookies: Option<String>,
 ) -> Answer {
     if action == "open" {
-        let Some(project) = text_field(body, "projectId").filter(|p| is_overleaf_id(p)) else {
-            return fail(400, "A project id is required.");
-        };
-        let Some(cookies) = cookies else {
-            return answer(
-                401,
-                &json!({ "error": "Overleaf session not found. Sign in again.", "expired": true }),
-            );
-        };
-        return open(opener, &cookies, project).await;
+        return serve_open(opener, body, cookies).await;
     }
-    let Some(room) = text_field(body, "liveId").and_then(|id| opener.rooms.get(id)) else {
-        return answer(
+    let gone = || {
+        answer(
             410,
             &json!({ "error": "The live connection closed.", "closed": true }),
-        );
+        )
     };
+    let Some(room) = text_field(body, "liveId").and_then(|id| opener.rooms.get(id)) else {
+        return gone();
+    };
+    // Overleaf dropped the room: the page reconnects on 410. Events and close still answer.
+    if room.is_closed() && !matches!(action, "events" | "close") {
+        return gone();
+    }
     let doc = text_field(body, "docId").filter(|d| is_overleaf_id(d));
     match action {
         "doc" => {
@@ -599,6 +617,8 @@ pub async fn serve(
             };
             match room.join_doc(doc).await {
                 Ok((lines, version)) => answer(200, &json!({ "lines": lines, "version": version })),
+                // The room closed while this waited: same answer as a closed room.
+                Err(_) if room.is_closed() => gone(),
                 Err(message) => fail(502, &message),
             }
         }
@@ -624,6 +644,7 @@ pub async fn serve(
             };
             match room.emit(name, args).await {
                 Ok(reply) => answer(200, &json!({ "reply": reply })),
+                Err(_) if room.is_closed() => gone(),
                 Err(message) => fail(502, &message),
             }
         }
@@ -643,9 +664,9 @@ pub async fn serve(
 }
 
 async fn open(opener: &Opener<'_>, cookies: &str, project: &str) -> Answer {
-    // One room per project: a page reload never closes its room, and Overleaf
-    // lists each open room as you once more.
-    for old in opener.rooms.take_project(project) {
+    // A page reload never closes its room, and Overleaf lists each open room as
+    // you once more. Rooms on the same project stay: two panes may show it.
+    for old in opener.rooms.take_idle(ROOM_IDLE) {
         old.close().await;
     }
     let room = match Room::open(opener.client, opener.base, cookies, project).await {
@@ -994,37 +1015,43 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn opening_a_project_again_closes_its_older_room() {
-        // A page reload never says close; without this Overleaf lists you once per reload.
+    async fn two_editors_on_one_project_both_stay_connected() {
+        // Two panes on one project; each open used to close the other's room, and
+        // the two reconnected in turn forever.
         let (base, sent) = fake_overleaf().await;
         let client = reqwest::Client::new();
         let rooms = Rooms::default();
+        rooms.insert("pane1".into(), Arc::new(test_room()));
         let opener = Opener {
             client: &client,
             base: &base,
             rooms: &rooms,
         };
         let body = json!({ "projectId": PROJECT });
-        let first = serve(&opener, "open", &body, Some("c=1".into())).await;
-        let first = body_of(&first)["liveId"].as_str().unwrap().to_owned();
         let second = serve(&opener, "open", &body, Some("c=1".into())).await;
-        let second = body_of(&second)["liveId"].as_str().unwrap().to_owned();
-
-        let old = serve(&opener, "events", &json!({ "liveId": first }), None).await;
-        assert_eq!(old.status, 410);
-        assert_eq!(
-            sent.lock().unwrap().iter().filter(|b| *b == "0::").count(),
-            1
-        );
-        let new = serve(&opener, "events", &json!({ "liveId": second }), None).await;
-        assert_eq!(new.status, 200);
+        assert_eq!(second.status, 200);
+        assert!(rooms.get("pane1").is_some_and(|room| !room.is_closed()));
+        assert!(!sent.lock().unwrap().iter().any(|b| b == "0::"));
     }
 
-    #[tokio::test]
-    async fn a_failed_emit_leaves_no_ack_behind() {
-        let room = Room {
+    #[test]
+    fn only_rooms_left_unused_count_as_idle() {
+        // A page reload never says close; its room goes quiet and is closed on the next open.
+        let rooms = Rooms::default();
+        rooms.insert("quiet".into(), Arc::new(test_room()));
+        rooms.insert("busy".into(), Arc::new(test_room()));
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = rooms.get("busy");
+        let idle = rooms.take_idle(Duration::from_millis(10));
+        assert_eq!(idle.len(), 1);
+        assert!(rooms.get("quiet").is_none());
+        assert!(rooms.get("busy").is_some());
+        assert!(rooms.take_idle(ROOM_IDLE).is_empty());
+    }
+
+    fn test_room() -> Room {
+        Room {
             client: reqwest::Client::new(),
-            project: PROJECT.to_owned(),
             url: "http://127.0.0.1:9/socket.io/1/xhr-polling/s".to_owned(),
             cookies: String::new(),
             origin: "http://127.0.0.1:9".to_owned(),
@@ -1035,9 +1062,89 @@ mod tests {
             doc: Mutex::default(),
             closed: AtomicBool::new(false),
             notify: Notify::new(),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_emit_leaves_no_ack_behind() {
+        let room = test_room();
         assert!(room.emit("joinDoc", &[]).await.is_err());
         assert!(room.acks.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_emit_on_a_closed_room_answers_gone() {
+        // Overleaf dropped the room but the page still names it: 410, so the page reconnects quietly.
+        let client = reqwest::Client::new();
+        let rooms = Rooms::default();
+        let room = test_room();
+        room.closed.store(true, Ordering::SeqCst);
+        rooms.insert("shut".into(), Arc::new(room));
+        let opener = Opener {
+            client: &client,
+            base: "http://127.0.0.1:9/",
+            rooms: &rooms,
+        };
+        let emit = serve(
+            &opener,
+            "emit",
+            &json!({ "liveId": "shut", "name": "joinDoc", "args": [DOC] }),
+            None,
+        )
+        .await;
+        assert_eq!(emit.status, 410);
+        assert_eq!(body_of(&emit)["closed"], true);
+        let doc = serve(
+            &opener,
+            "doc",
+            &json!({ "liveId": "shut", "docId": DOC }),
+            None,
+        )
+        .await;
+        assert_eq!(doc.status, 410);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_emit_whose_room_closes_while_waiting_answers_gone() {
+        // Overleaf accepts the send, then drops the room before the ack: 410, not 502.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let _ = read_request(&mut sock).await;
+                let _ = sock
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 1\r\nconnection: close\r\n\r\n1",
+                    )
+                    .await;
+            }
+        }));
+        let client = reqwest::Client::new();
+        let rooms = Rooms::default();
+        let mut room = test_room();
+        room.url = format!("http://{addr}/socket.io/1/xhr-polling/s");
+        let room = Arc::new(room);
+        rooms.insert("live".into(), Arc::clone(&room));
+        let opener = Opener {
+            client: &client,
+            base: "http://127.0.0.1:9/",
+            rooms: &rooms,
+        };
+        let closer = Arc::clone(&room);
+        drop(tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            closer.lost();
+        }));
+        let emit = serve(
+            &opener,
+            "emit",
+            &json!({ "liveId": "live", "name": "joinDoc", "args": [DOC] }),
+            None,
+        )
+        .await;
+        assert_eq!(emit.status, 410);
+        assert_eq!(body_of(&emit)["closed"], true);
     }
 
     #[tokio::test]

@@ -27,12 +27,18 @@ export interface TextFlowMetrics {
 }
 
 /** The rows a source line takes once wrapped. */
-function rowsOf(line: string, metrics: TextFlowMetrics): number {
+export function rowsOf(line: string, metrics: TextFlowMetrics): number {
   if (line.length === 0) return 1;
   return Math.max(
     1,
     Math.ceil(metrics.measure(line) / Math.max(1, metrics.contentWidth)),
   );
+}
+
+/** The rows each source line wraps to on a sheet of `pageSize` at scale 1, which lays a flowing note out. */
+export function sheetRowsOfLine(pageSize: { width: number; height: number }): (line: string) => number {
+  const metrics = textFlowMetrics(pageSize, 1);
+  return (line) => (metrics ? rowsOf(line, metrics) : 1);
 }
 
 /**

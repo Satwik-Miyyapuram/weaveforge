@@ -68,7 +68,8 @@ fn shape_at(index: u8) -> InkShape {
 
 /// Walk one stroke's points as absolute coordinates and raw `Int16` pressures, in
 /// stroke order. The deltas add up in `f64` as JS numbers do, so nothing wraps here;
-/// a caller that stores into `Int16` takes the wrap itself.
+/// a caller that stores into `Int16` takes the wrap itself. Points come back in
+/// units, whatever the body's coordinate shift.
 fn walk_stroke(
     body: &[u8],
     layout: &InkChunkLayout,
@@ -78,6 +79,7 @@ fn walk_stroke(
     let at = |section: u32, size: usize| section as usize + index * size;
     let start = u32_at(body, at(layout.stroke_point_offset, 4)) as usize;
     let count = usize::from(u16_at(body, at(layout.stroke_point_count, 2)));
+    let scale = f64::from(1_u32 << body[22]);
     let (mut x, mut y) = (0.0, 0.0);
     for i in 0..count {
         let cell = layout.points as usize + (start + i) * 6;
@@ -86,7 +88,7 @@ fn walk_stroke(
             f64::from(i16_at(body, cell + 2)),
         );
         (x, y) = if i == 0 { (dx, dy) } else { (x + dx, y + dy) };
-        visit(x, y, i16_at(body, cell + 4));
+        visit(x / scale, y / scale, i16_at(body, cell + 4));
     }
 }
 

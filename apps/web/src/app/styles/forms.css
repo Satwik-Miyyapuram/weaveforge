@@ -14,8 +14,8 @@ label { font-size: var(--fs-sm); color: var(--muted); }
    sidebar). Everywhere else — the comments box among them — fell back to the
    browser default. Both are styled together now, so a new textarea is correct
    wherever it is placed. */
-input,
-textarea {
+input:where(:not(.ol-ide *)),
+textarea:where(:not(.ol-ide *)) {
   width: 100%; padding: 12px 12px; font: inherit; color: var(--ink);
   background: var(--input-bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
   outline: none; transition: border-color var(--dur-base);
@@ -23,12 +23,12 @@ textarea {
 textarea { resize: vertical; }
 /* Text fields and selects match the button height (D15, DA-73): 36 desktop,
    moved by density, 44 under a finger. Padding only sets the width. */
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):where(:not(.ol-ide *)),
 .wf-select {
   min-height: var(--control-lg); padding-block: 0; box-sizing: border-box;
 }
 @media (pointer: coarse) {
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):where(:not(.ol-ide *)),
   .wf-select { min-height: var(--touch-min); }
 }
 

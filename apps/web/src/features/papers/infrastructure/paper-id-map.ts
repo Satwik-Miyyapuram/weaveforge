@@ -40,9 +40,10 @@ export async function readLegacyIdMap(fs: IWorkspaceFs, root: RootLike): Promise
   return readIdMapFile(fs, file, () => takeCommittedMap(fs, root, file));
 }
 
-/** Adds `moved` to the saved map. */
+/** Adds `moved` to the saved map; a map that cannot be read is left as it is, and this throws. */
 export async function recordLegacyIds(fs: IWorkspaceFs, root: RootLike, moved: Record<string, string>): Promise<void> {
-  await addToIdMapFile(fs, idMapPath(root), moved, () => readLegacyIdMap(fs, root));
+  const file = idMapPath(root);
+  await addToIdMapFile(fs, file, moved, () => readIdMapStrict(fs, file, () => takeCommittedMap(fs, root, file)));
 }
 
 /**
@@ -55,24 +56,33 @@ export async function readIdMapFile(
   missing: () => Promise<string | null> = async () => null,
 ): Promise<Record<string, string>> {
   try {
-    const text = (await fs.stat(file)) ? await fs.readText(file) : await missing();
-    if (text === null) return {};
-    const parsed: unknown = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [id, path] of Object.entries(parsed)) if (typeof path === "string") out[id] = path;
-    return out;
+    return await readIdMapStrict(fs, file, missing);
   } catch {
     return {};
   }
 }
 
-/** Merges `moved` into the map at `file`. */
+/** As `readIdMapFile`, but a map that cannot be read or parsed throws instead of reading as empty. */
+async function readIdMapStrict(
+  fs: IWorkspaceFs,
+  file: string,
+  missing: () => Promise<string | null> = async () => null,
+): Promise<Record<string, string>> {
+  const text = (await fs.stat(file)) ? await fs.readText(file) : await missing();
+  if (text === null) return {};
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${file} is not a JSON object.`);
+  const out: Record<string, string> = {};
+  for (const [id, path] of Object.entries(parsed)) if (typeof path === "string") out[id] = path;
+  return out;
+}
+
+/** Merges `moved` into the map at `file`; a map there that cannot be read is left as it is, and this throws. */
 export async function addToIdMapFile(
   fs: IWorkspaceFs,
   file: string,
   moved: Record<string, string>,
-  current: () => Promise<Record<string, string>> = () => readIdMapFile(fs, file),
+  current: () => Promise<Record<string, string>> = () => readIdMapStrict(fs, file),
 ): Promise<void> {
   if (Object.keys(moved).length === 0) return;
   await fs.mkdirp(file.slice(0, file.lastIndexOf("/")));

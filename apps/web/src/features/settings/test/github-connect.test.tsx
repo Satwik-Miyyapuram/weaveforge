@@ -144,6 +144,19 @@ test("Connect GitHub shows the code big, opens GitHub, waits, then names the rep
   assert.match(text, /Synced/);
 });
 
+test("a typed repository name goes to the shell, trimmed; empty means the default", async () => {
+  const { calls } = stubWindow();
+  const tree = await mount(createElement(FolderRemoteSyncPanel));
+  const input = tree.root.find((n) => n.type === "input" && n.props.name === "github-repo");
+  assert.match(String(input.props.placeholder), /<your GitHub name>-weaveforge/);
+  await act(async () => {
+    input.props.onChange({ target: { value: "  my-thesis  " } });
+    await settle();
+  });
+  await click(tree, "Connect GitHub");
+  assert.deepEqual(calls.finish, ["my-thesis"]);
+});
+
 test("the workspace uploads straight after connecting: Uploading, then Synced", async () => {
   let pushed: (r: Reply) => void = () => undefined;
   const { calls, release } = stubWindow({

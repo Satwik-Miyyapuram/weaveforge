@@ -29,3 +29,17 @@ export function scopeRoots(text) {
       "$1$2.ol-ide $3,$2.ol-ide$3",
     );
 }
+
+/**
+ * Overleaf's image urls climb out of its frontend folders to `public/img/…`. Served from
+ * `/overleaf/ide.css` they resolved to `/public/img/…`, which nothing serves, so they are pointed at
+ * `img/…` beside the stylesheet; `images` lists the files (relative to `public/img`) to copy there.
+ */
+export function rebaseImages(text) {
+  const images = new Set();
+  const css = text.replace(/(?:\.\.\/)+public\/img\/([^"')\s]+)/g, (_, file) => {
+    images.add(file);
+    return `img/${file}`;
+  });
+  return { css, images: [...images] };
+}

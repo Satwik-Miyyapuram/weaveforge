@@ -46,9 +46,9 @@ mishandled by this codebase.
 Three features ask a third-party site for something on behalf of the person
 using WeaveForge: the paste rules that read a link's title and download an image
 address, and `/api/url-meta`, which resolves a DOI or arXiv id. All three go
-through one module — `apps/web/src/backend/net/safe-fetch.ts` — and the policy
-it enforces lives in `@weaveforge/core`, which holds no I/O so the same rules
-apply on the server, in the Electron main process and in a test.
+through one Rust module — `apps/relay/wf-relay/src/fetch/safe.rs` — which the
+relay server and the desktop app both link, so the same rules apply on the
+server, in the desktop app and in a test.
 
 What it does:
 
@@ -64,9 +64,9 @@ What it does:
   goes to the IP the guard approved. Resolving a name and handing the name to
   `fetch` would leave a second DNS answer between the check and the connect, which
   is how a name that looks public at check time connects to `169.254.169.254` at
-  request time (DNS rebinding). There is no second resolution here, and
-  `pinnedRequest` supplies a `lookup` that returns the same pinned address if
-  anything downstream asks again.
+  request time (DNS rebinding). There is no second resolution here: each hop
+  gets its own client whose DNS answer for the host is pinned to the checked
+  address.
 - Redirects are followed manually, one hop at a time, with the full pipeline —
   shape, resolve, check, pin — repeated on each. A redirect is a second URL the
   visitor never showed you.
@@ -77,8 +77,8 @@ What it does:
   bandwidth service for whoever finds it, however well guarded the destination
   is: the address guard decides *where* a request may go, and authentication
   decides *who* may send one. `/api/arxiv` is the deliberate exception, because
-  its host is fixed and only the id list is the caller's. The Electron handlers
-  are unauthenticated because they are already inside the session, running as
+  its host is fixed and only the id list is the caller's. The desktop app's
+  paste commands are unauthenticated because they are already inside the session, running as
   the person at the keyboard.
 - An image is served back with `Content-Security-Policy: default-src 'none';
   sandbox` and `X-Content-Type-Options: nosniff`, and its type is taken from

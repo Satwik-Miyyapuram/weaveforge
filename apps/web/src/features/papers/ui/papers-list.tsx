@@ -104,7 +104,7 @@ export function PapersScreen() {
     return { ...data, ownerNames: emptyMap<string, string>() };
   }, []);
 
-  const { data, loading, error: loadError, reload: load, refresh, setData } = useScreenData("papers", loadScreen);
+  const { data, loading, error: loadError, refresh, setData } = useScreenData("papers", loadScreen);
   const match = useScreenSearch(search, "paper");
 
   usePinnedOwnerNames(data, setData);
@@ -138,13 +138,13 @@ export function PapersScreen() {
         `${formatZoteroSyncMessage(library)} ${annotations} annotations` +
           `${readyCore().zoteroWriteBackMessage(writeBack)}.`,
       );
-      await load();
+      await refresh();
     } catch (err) {
       setError(formatError(err));
     } finally {
       setSyncing(false);
     }
-  }, [load]);
+  }, [refresh]);
 
   /**
    * The Zotero on this machine, rather than the one in the cloud.
@@ -162,13 +162,13 @@ export function PapersScreen() {
       setSyncMsg(
         `Read Zotero on this computer — ${papers} new paper${papers === 1 ? "" : "s"}, ${items} annotated item${items === 1 ? "" : "s"}, ${annotations} paper${annotations === 1 ? "" : "s"} updated.`,
       );
-      await load();
+      await refresh();
     } catch (err) {
       setError(formatError(err));
     } finally {
       setSyncing(false);
     }
-  }, [load]);
+  }, [refresh]);
 
   const checkCitationAlerts = useCallback(async () => {
     setCheckingAlerts(true);
@@ -196,22 +196,22 @@ export function PapersScreen() {
   const onPdfsAdded = useCallback(
     (outcomes: PdfDropOutcome[]) => {
       setComposeOpen(false);
-      void load();
+      void refresh();
       const { message, open } = summarizePdfDrop(outcomes);
       const only = outcomes.length === 1 ? outcomes[0] : undefined;
       // A paper already in the library is opened, not added twice (E10).
       if (open && only?.kind === "added" && !only.created) openPaperById(open.id);
       showToast(message, open ? { label: "Open", run: () => openPaperById(open.id) } : undefined);
     },
-    [load, openPaperById],
+    [refresh, openPaperById],
   );
 
   const onBibImported = useCallback(
     (outcome: BibImportOutcome) => {
-      void load();
+      void refresh();
       showToast(bibImportMessage(outcome));
     },
-    [load],
+    [refresh],
   );
 
   const replace = useCallback(
@@ -390,12 +390,12 @@ export function PapersScreen() {
           canComment={paperCanComment.get(openPaper.id) ?? false}
           onBack={closePaper}
           onReplace={replace}
-          onChanged={() => { closePaper(); void load(); }}
-          onDeleted={load}
+          onChanged={() => { closePaper(); void refresh(); }}
+          onDeleted={refresh}
           onConflict={() => {
             // A refused summary save: re-read the paper and keep the page open on the text on disk.
             const id = openPaper.id;
-            void load();
+            void refresh();
             void getContainer()
               .papers.getPaper(id)
               .then((p) => { if (p) replace(p); })
@@ -489,7 +489,7 @@ export function PapersScreen() {
             }}
             onAdded={(paper, created) => {
               setComposeOpen(false);
-              void load();
+              void refresh();
               showToast(addedPaperMessage(created), { label: "Open", run: () => openPaperById(paper.id) });
             }}
           />
@@ -596,7 +596,7 @@ export function PapersScreen() {
               sharedByName={sharedOwnerName(p.id)}
               onOpen={() => openPaperById(p.id)}
               onReplace={replace}
-              onChanged={load}
+              onChanged={refresh}
             />
           )}
         />

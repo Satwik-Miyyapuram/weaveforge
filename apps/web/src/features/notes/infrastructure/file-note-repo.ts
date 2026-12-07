@@ -571,9 +571,9 @@ function lf(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
-/** A canvas title as its file name: the characters a file name cannot hold become `-`. */
+/** A canvas title as its file name, by the same rule as a note's (no reserved or trailing-dot names). */
 function canvasName(title: string): string {
-  return title.replace(/[\\/:*?"<>|]/g, "-");
+  return readyCore().itemFileName(title);
 }
 
 /** True when a note other than `exceptId` has `title`, case and spacing folded. */

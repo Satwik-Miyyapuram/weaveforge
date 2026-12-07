@@ -110,7 +110,8 @@ pub async fn signed_urls(
         return error_response(400, &message);
     }
     let ttl = clamp_ttl_seconds(fields.get("ttlSeconds").and_then(Value::as_f64));
-    let Some(origin) = origin_from(&headers) else {
+    let fixed = state.storage.view_origin.clone();
+    let Some(origin) = fixed.or_else(|| origin_from(&headers)) else {
         return error_response(400, "Missing host.");
     };
     match mint_urls(&state, &caller, bucket, paths, ttl, &origin).await {

@@ -58,3 +58,30 @@ test("wire: the legacy ink copy on open runs inside the folder lock it is given"
   assert.equal(held, 1, "the copy took the lock once");
   assert.deepEqual([...(await fs.readFile(`notes/idea.note.ink/${page}.inkb`))], [1, 2, 3]);
 });
+
+test("wire: once the folder's id strip is done, opening it skips the whole-vault ink copy scan", async () => {
+  const page = typedCore().newInkChunkId();
+  const fs = new MemoryWorkspaceFs();
+  await fs.mkdirp("notes");
+  await fs.writeFile(NOTE, STAMPED_NOTE);
+  // An old folder no note owns: it stays owed forever, so a scan would run on every open.
+  await fs.mkdirp(".ink/zzz999");
+  await fs.writeFile(`.ink/zzz999/${page}.inkb`, new Uint8Array([1]));
+  await fs.mkdirp(".weaveforge");
+  await fs.writeFile(".weaveforge/item-id-strip.json", '{"version":1}\n');
+  let held = 0;
+
+  const files = wireFileBackend({
+    fs,
+    settings: new MemorySettings(),
+    secrets: new RefusingSecretsStore(),
+    paperIdStrip: { isShared: async () => false },
+    inkRun: async (fn) => {
+      held += 1;
+      return fn();
+    },
+  });
+  await files.rawVaultPageRepository.list({});
+
+  assert.equal(held, 0, "no ink copy scan ran");
+});

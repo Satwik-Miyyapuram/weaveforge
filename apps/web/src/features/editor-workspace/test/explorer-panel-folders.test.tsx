@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ExplorerPanel } from "../ui/explorer-panel";
+import { NavIcon } from "@/app/nav-icon";
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
@@ -20,6 +21,7 @@ function rows(): Map<string, string> {
     notes: [
       { id: "f1", title: "Methods", parentId: undefined, folder: true },
       { id: "n1", title: "Sampling", parentId: undefined },
+      { id: "c1", title: "Board", parentId: undefined, canvas: true },
     ],
     papers: [],
     reportSections: [],
@@ -63,4 +65,12 @@ test("the folder wears the Notes root's folder icon; the note its own", () => {
   };
   assert.equal(icon("Methods"), icon("Notes"));
   assert.notEqual(icon("Methods"), icon("Sampling"));
+});
+
+test("a canvas row wears the canvas icon, not the note's", () => {
+  const all = rows();
+  const icon = (label: string) => all.get(label)?.match(/class="explorer-icon[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "";
+  assert.ok(icon("Board"), "the canvas row is painted");
+  assert.notEqual(icon("Board"), icon("Sampling"));
+  assert.equal(icon("Board"), renderToStaticMarkup(createElement(NavIcon, { name: "canvas" })));
 });

@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Documentation, reached from the account block and from the not-found page.
-pub const DOCS_URL: &str = "https://www.weaveforge.org/docs/";
+pub const DOCS_URL: &str = "https://docs.weaveforge.org/";
 
 /// Which entry a row is. Serialized lowercase, matching the TypeScript union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

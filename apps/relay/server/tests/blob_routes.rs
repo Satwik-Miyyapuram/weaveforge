@@ -61,6 +61,7 @@ fn storage(up: &Upstream) -> StorageConfig {
         }),
         cold: None,
         view_secret: Some("s".to_string()),
+        view_origin: None,
     }
 }
 
@@ -546,6 +547,37 @@ async fn signed_urls_keep_the_proxy_prefix() {
     );
     let (status, value) = send(&up, req).await;
     assert_eq!(status, StatusCode::OK);
+    let first = value["urls"][0].as_str().expect("url");
+    assert!(
+        first.starts_with("https://api.weaveforge.org/relay/api/blobs/content?t="),
+        "{first}"
+    );
+}
+
+#[tokio::test]
+async fn signed_urls_use_the_fixed_view_origin_over_the_host_header() {
+    let up = upstream(vec![
+        (
+            BLOBS,
+            vec![json_reply(200, r#"[{"path":"user-1/a.png","tier":"hot"}]"#)],
+        ),
+        (RPC_ACCESS, vec![json_reply(200, "null")]),
+    ])
+    .await;
+    let fixed = StorageConfig {
+        view_origin: Some("https://api.weaveforge.org/relay".to_string()),
+        ..storage(&up)
+    };
+    let body = r#"{"bucket":"paper-images","paths":["user-1/a.png"]}"#;
+    let req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        body,
+        &[("host", "evil.test"), ("x-forwarded-host", "evil.test")],
+    );
+    let (status, _, bytes) = reply(&up, fixed, req).await;
+    assert_eq!(status, StatusCode::OK);
+    let value: Value = serde_json::from_slice(&bytes).expect("json");
     let first = value["urls"][0].as_str().expect("url");
     assert!(
         first.starts_with("https://api.weaveforge.org/relay/api/blobs/content?t="),

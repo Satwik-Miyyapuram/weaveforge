@@ -8,3 +8,4 @@ test("the skip copy says the files stay here and GitHub is optional", () => {
   assert.match(SKIP_COPY, /GitHub is optional/);
   assert.match(SKIP_COPY, /Settings, Workspace folder/);
 });
+

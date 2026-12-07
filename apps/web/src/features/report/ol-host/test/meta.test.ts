@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildMeta, installMeta } from "../meta";
+import { buildMeta, installMeta, isRestrictedMember } from "../meta";
 import type { UserSettings } from "@ol-types/user-settings";
 
 test("meta names the project and the app, and asks for English", () => {
@@ -44,4 +44,19 @@ test("meta follows the app's mode: Overleaf's light IDE and editor in light mode
   assert.equal(meta["ol-userSettings"].overallTheme, "light-");
   assert.equal(meta["ol-userSettings"].editorTheme, "textmate");
   assert.equal(meta["ol-userSettings"].pdfViewer, "pdfjs", "the other settings are Overleaf's defaults, passed in");
+});
+
+test("meta starts each project as an unrestricted member", () => {
+  assert.equal(buildMeta({ projectId: "p" })["ol-isRestrictedTokenMember"], false);
+});
+
+test("a read-only link member is restricted: Overleaf sends them the owner's id only", () => {
+  const restricted = [{ project: { owner: { _id: "o" }, members: [] }, permissionsLevel: "readOnly" }];
+  assert.equal(isRestrictedMember(restricted), true);
+  const invited = [{ project: { owner: { _id: "o", email: "x" }, members: [{ _id: "me" }] }, permissionsLevel: "readOnly" }];
+  assert.equal(isRestrictedMember(invited), false, "an invited reader sees the owner in full");
+  const editor = [{ project: { owner: { _id: "o" }, members: [] }, permissionsLevel: "readAndWrite" }];
+  assert.equal(isRestrictedMember(editor), false, "only readers are restricted");
+  assert.equal(isRestrictedMember([]), false);
+  assert.equal(isRestrictedMember([null]), false);
 });

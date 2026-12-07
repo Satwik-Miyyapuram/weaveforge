@@ -1,4 +1,4 @@
-//! The relation graph around one item, read from the index (`index_relations_graph`).
+//! The relation graph around one item, read from the index.
 
 use std::collections::{BTreeSet, VecDeque};
 

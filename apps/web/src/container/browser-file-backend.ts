@@ -9,6 +9,7 @@ import { openFileSettingsSection } from "@/backend/providers/files/file-settings
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
 import { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 import { BrowserWorkspaceFs } from "@/features/workspace/infrastructure/parts";
+import { announcingFs } from "@/features/workspace/application/web-sync";
 import type { WiredBackend } from "./parts";
 import { guardOrgDb } from "./org-db-guard";
 import { readOnlyDb } from "./read-only-repositories";
@@ -69,7 +70,8 @@ export const BROWSER_STORAGE_MESSAGE =
  * A failure is rethrown with a clear message; nothing falls back to the server.
  */
 export async function openBrowserFileWiring(
-  open: () => Promise<IWorkspaceFs> = () => BrowserWorkspaceFs.openOpfs(),
+  // Saves are announced so auto-sync pushes them to the GitHub repo.
+  open: () => Promise<IWorkspaceFs> = async () => announcingFs(await BrowserWorkspaceFs.openOpfs()),
 ): Promise<BrowserFileWiring> {
   try {
     return await wireBrowserFiles(await open());

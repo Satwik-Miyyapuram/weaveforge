@@ -123,6 +123,14 @@ export type InkWorkerMessage =
       chunk: Uint8Array | null;
       /** Strokes the sheet's static ink already draws; the canvas skips them. */
       shown?: number;
+      /**
+       * A flowing note's sheets, each one chunk as stored (`null` for an empty
+       * sheet), loaded as one tall page so ink crosses the seams; `chunk` is
+       * then unused.
+       */
+      sheets?: (Uint8Array | null)[];
+      /** The height of one sheet in `sheets`, in page units. */
+      sheetHeight?: number;
     }
   /** Erase along a swept segment, in page units. */
   | {
@@ -161,6 +169,8 @@ export type InkWorkerMessage =
   | { type: "ink-shown"; pageIndex: number; count: number }
   /** The theme's ink colours, read off the document by the host (§6.1). */
   | { type: "palette"; colours: InkPalette }
+  /** A flowing note: its sheets abut and wet ink runs on over the seams. */
+  | { type: "seamless"; on: boolean }
   /**
    * Pack the page into a chunk, exactly as the sidecar stores it.
    *

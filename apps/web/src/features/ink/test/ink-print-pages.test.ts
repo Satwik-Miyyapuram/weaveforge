@@ -11,13 +11,15 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-import { INK_A4_HEIGHT, INK_A4_WIDTH } from "@weaveforge/core";
+import { INK_A4_HEIGHT, INK_A4_WIDTH, inkNoteLayout } from "@weaveforge/core";
 
 import { loadTestCore } from "@/lib/test/load-test-core";
 import {
   findPageUnderlay,
+  inkExtent,
   inkPrintPagesDocument,
   pageUnderlayHtml,
+  screenFontSheet,
   type InkPrintPageLayers,
   type InkPrintShared,
 } from "../ui/ink-print-pages";
@@ -122,7 +124,72 @@ test("each sheet is a full A4 page, 1:1, with a page break between sheets", () =
   assert.equal((html.match(/<\/html>/g) ?? []).length, 1, "one document");
 });
 
+test("print equals screen: a flowing note prints one sheet per laid-out sheet, broken where the screen breaks", () => {
+  // Three blocks each too tall to share a sheet: the layout puts one per sheet.
+  const layout = inkNoteLayout("alpha\n\nbeta\n\ngamma", [19, 1, 19, 1, 20], 72, INK_A4_HEIGHT, 120, 150);
+  assert.deepEqual(layout.sheets, ["alpha\n", "beta\n", "gamma"]);
+  const render = (text: string) => `<p>${text.trim()}</p>`;
+  const pages: InkPrintPageLayers[] = layout.sheets.map((text, index) => ({
+    underlayHtml: pageUnderlayHtml(fakeRoot({}), index, text, render),
+    figures: [],
+    paper: "plain",
+  }));
+  const each = sheets(inkPrintPagesDocument(shared, pages));
+  assert.equal(each.length, layout.sheets.length, "as many printed sheets as screen sheets");
+  const words = ["alpha", "beta", "gamma"];
+  layout.blocks.forEach((block, index) => {
+    const sheet = Math.floor(block.top / INK_A4_HEIGHT);
+    assert.ok(each[sheet]!.includes(words[index]!), `block ${index} prints on the sheet the screen puts it on`);
+    for (const other of words.filter((_, n) => n !== index)) assert.ok(!each[sheet]!.includes(other));
+  });
+});
+
 test("one page prints exactly as the single-page document did", () => {
   const page: InkPrintPageLayers = { underlayHtml: "<p>x</p>", figures: [], paper: "plain" };
   assert.equal(sheets(inkPrintPagesDocument(shared, [page])).length, 1);
+});
+
+test("the printed text is set in the screen's font, not the frame's default serif", () => {
+  // The frame has none of the app's root classes or theme attributes, so the
+  // theme's font never reaches it; the screen's resolved family is carried over.
+  const family = 'Rubik, "Rubik Fallback", ui-sans-serif, sans-serif';
+  const sheet = screenFontSheet(family);
+  assert.equal(sheet.text, `.ink-print-page .ink-sheet-text-underlay { font-family: ${family}; }`);
+  const html = inkPrintPagesDocument({ ...shared, styleSheets: [...shared.styleSheets, sheet] }, [
+    { underlayHtml: "<p>x</p>", figures: [], paper: "plain" },
+  ]);
+  assert.ok(html.includes(sheet.text!), "the font rule is in the print document");
+  assert.equal(screenFontSheet("").text, "", "no family: no rule");
+  assert.equal(screenFontSheet("x;} body{color:red").text, "", "a family that breaks out of the rule is dropped");
+});
+
+test("ink past the page's edge prints on a second sheet that starts just before the first ends", () => {
+  const pageSize = { width: INK_A4_WIDTH, height: INK_A4_HEIGHT };
+  const stroke = (points: number[], width = 20) => ({ points, width });
+  assert.equal(inkExtent([stroke([100, 100, 2000, 2800])], pageSize), undefined, "inside the page: no extent");
+  assert.equal(inkExtent([], pageSize), undefined);
+  // Past the right edge, half the nib included.
+  assert.deepEqual(inkExtent([stroke([100, 100, 2600, 400], 40)], pageSize), { width: 2620, height: INK_A4_HEIGHT });
+  assert.deepEqual(inkExtent([stroke([100, 3100])], pageSize), { width: INK_A4_WIDTH, height: 3110 });
+
+  const each = sheets(
+    inkPrintPagesDocument(shared, [
+      { underlayHtml: "<p>one</p>", figures: [], inkUrl: "data:image/png;base64,WIDE", paper: "plain", inkExtent: { width: 2620, height: INK_A4_HEIGHT } },
+      { underlayHtml: "<p>two</p>", figures: [], paper: "plain" },
+    ]),
+  );
+  assert.equal(each.length, 3, "page 1 on two sheets, page 2 on one");
+  assert.ok(each[0]!.includes("WIDE") && each[1]!.includes("WIDE"), "the wide ink is on both of page 1's sheets");
+  assert.ok(!each[0]!.includes("translate(") && /translate\(-\d+(\.\d+)?px,0px\)/.test(each[1]!), "the second sheet is shifted left");
+  assert.ok(each[2]!.includes("two") && !each[2]!.includes("WIDE"));
+});
+
+test("a flowing note's sheets are cut at the seams: ink past a sheet's bottom or top adds no sheet", () => {
+  const pageSize = { width: INK_A4_WIDTH, height: INK_A4_HEIGHT };
+  const stroke = (points: number[], width = 20) => ({ points, width });
+  // The part past the bottom prints on the next sheet (ink-seam-overflow), not on an extra one.
+  assert.equal(inkExtent([stroke([100, 3100])], pageSize, true), undefined);
+  assert.equal(inkExtent([stroke([100, -200])], pageSize, true), undefined);
+  // Past the right edge is still off the canvas: it keeps its extra sheet.
+  assert.deepEqual(inkExtent([stroke([2600, 3100], 40)], pageSize, true), { width: 2620, height: INK_A4_HEIGHT });
 });

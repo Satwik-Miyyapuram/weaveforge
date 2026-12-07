@@ -248,13 +248,13 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
   textarea
-) {
+):where(:not(.ol-ide *)) {
   background: var(--surface);
   border: var(--bw) solid var(--bw-line);
   border-radius: var(--radius-sm);
   transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background var(--dur-fast) ease;
 }
-:root[data-theme="crt"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea) {
+:root[data-theme="crt"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea):where(:not(.ol-ide *)) {
   box-shadow: inset 0 3px 0 rgba(43, 34, 43, 0.12);
 }
 /* Typing lifts the field off the page. A select lifts only while its menu is
@@ -263,7 +263,7 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):focus,
   textarea:focus
-) {
+):where(:not(.ol-ide *)) {
   background: var(--type-bg);
   border-color: var(--type-line);
   box-shadow: var(--type-sh);

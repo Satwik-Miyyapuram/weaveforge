@@ -62,6 +62,7 @@ import { AnnotationSidebar } from "../annotation-sidebar";
 import { SelectionCreateBar, boxAnchor, selectionAnchor, type SelectionAnchor } from "../selection-create-bar";
 import { MarkPopover } from "../mark-popover";
 import { desktop } from "@/lib/desktop/desktop-bridge";
+import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
@@ -69,6 +70,7 @@ import { DraftShapeOverlay, PageMargin, SafeExternalLink } from "./overlays";
 import { PdfInkPen } from "./pdf-ink-pen";
 import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
+import { pageScrollStep, type PageScrolled } from "./page-scroll-target";
 import { hasSidePanel } from "./side-panel";
 import { canvasSize } from "./canvas-size";
 import { layoutMarginNotes } from "../../application/parts-2";
@@ -1200,6 +1202,9 @@ export function PdfReader({
     () => pdfPenPages(visibleRatios, viewport.page, numPages),
     [visibleRatios, viewport.page, numPages],
   );
+  // The pages the tracker set, not yet rendered: they follow the scroll, so the
+  // page effect must not scroll to them.
+  const trackedPages = useRef<number[]>([]);
   const onVisibleChange = useCallback(
     (ratios: ReadonlyMap<number, number>) => {
       setVisibleRatios(new Map(ratios));
@@ -1212,11 +1217,11 @@ export function PdfReader({
         }
       }
       if (bestPage > 0 && bestRatio >= 0.35 && bestPage !== viewport.page) {
-        suppressPageScroll.current = true;
+        trackedPages.current = [...trackedPages.current, bestPage];
         viewport.setPage(bestPage);
       }
     },
-    [viewport, suppressPageScroll],
+    [viewport],
   );
 
   const released = useReleasedWhileHidden();
@@ -1231,15 +1236,15 @@ export function PdfReader({
   });
 
   // Scroll when the toolbar / keyboard changes the current page.
+  const pageScrolled = useRef<PageScrolled | null>(null);
   useEffect(() => {
     if (!pdf || numPages === 0) return;
-    if (suppressPageScroll.current) {
-      suppressPageScroll.current = false;
-      void renderPage(viewport.page);
-      return;
-    }
-    const host = containerRef.current?.querySelector<HTMLElement>(
-      `[data-page="${viewport.page}"]`,
+    const step = pageScrollStep(pageScrolled.current, pdf, viewport.page, trackedPages.current, suppressPageScroll.current);
+    pageScrolled.current = { doc: pdf, page: viewport.page };
+    trackedPages.current = step.tracked;
+    if (step.clearHeld) suppressPageScroll.current = false;
+    const host = step.scrollTo === null ? null : containerRef.current?.querySelector<HTMLElement>(
+      `[data-page="${step.scrollTo}"]`,
     );
     host?.scrollIntoView({ behavior: "smooth", block: "start" });
     void renderPage(viewport.page);
@@ -2185,7 +2190,7 @@ export function PdfReader({
       </div>
       <ReferencePopoverHost
         refs={refs}
-        onOpenInReader={(id) => { window.location.assign(readyCore().buildLocusLink({ paperId: id })); }}
+        onOpenInReader={(id) => void leaveAfterFlush(() => window.location.assign(readyCore().buildLocusLink({ paperId: id })))}
       />
     </div>
   );

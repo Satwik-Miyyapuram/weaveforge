@@ -73,6 +73,8 @@ pub struct OneEuroState {
     pub previous_value: Option<f64>,
     /// The timestamp of the previous sample, in milliseconds.
     pub previous_time: Option<f64>,
+    /// The derivative has its first estimate, taken raw rather than low-passed from zero.
+    pub seeded: bool,
 }
 
 /// One scalar channel, filtered.
@@ -151,8 +153,15 @@ impl OneEuroFilter {
         }
 
         let raw_derivative = (value - previous_value) / dt;
-        let derivative_alpha = one_euro_alpha(self.options.derivative_cutoff, dt);
-        self.state.derivative += derivative_alpha * (raw_derivative - self.state.derivative);
+        // Warming up from zero through the 3 Hz low-pass would hold the cutoff near its
+        // floor for the first ~50 ms, and a fast stroke's start would drag behind the pen.
+        if self.state.seeded {
+            let derivative_alpha = one_euro_alpha(self.options.derivative_cutoff, dt);
+            self.state.derivative += derivative_alpha * (raw_derivative - self.state.derivative);
+        } else {
+            self.state.derivative = raw_derivative;
+            self.state.seeded = true;
+        }
         self.state.previous_value = Some(value);
         self.state.previous_time = Some(time);
         Some(dt)
@@ -461,6 +470,19 @@ mod tests {
         for i in 20..sweep.len() {
             let lag = sweep[i] - filtered[i];
             assert!(lag < 8.0, "sample {i} lagged {lag} units of a 40-unit step");
+        }
+    }
+
+    // Small fast cursive: a loop drawn in the first 50 ms collapsed while the
+    // speed estimate warmed up from zero through its 3 Hz low-pass.
+    #[test]
+    fn a_fast_stroke_is_not_dragged_behind_the_pen_from_its_start() {
+        let sweep: Vec<f64> = (0..20).map(|i| i as f64 * 20.0).collect();
+        let mut filter = OneEuroFilter::new(POSITION);
+        let filtered = run(&mut filter, &sweep, 4.0);
+        for i in 1..sweep.len() {
+            let lag = sweep[i] - filtered[i];
+            assert!(lag < 8.0, "sample {i} lagged {lag} units of a 20-unit step");
         }
     }
 

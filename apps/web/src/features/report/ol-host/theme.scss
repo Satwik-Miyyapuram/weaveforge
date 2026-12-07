@@ -190,3 +190,55 @@
     display: none;
   }
 }
+
+// Overleaf sets some pane colours per theme (`[data-theme='light']`, which the
+// build makes `body[data-theme=light] .ol-ide`), outranking the :root mapping
+// above with its own white and grey; the same selectors, later, put them on
+// our tokens.
+[data-theme='light'],
+[data-theme='default'] {
+  --file-tree-bg: var(--surface);
+  --pdf-bg: var(--surface2);
+  --chat-bg: var(--surface);
+  --chat-new-message-bg: var(--surface);
+  --chat-new-message-textarea-bg: var(--surface);
+  --dropdown-background: var(--surface);
+  --bs-card-bg: var(--surface);
+  --integrations-panel-bg: var(--surface);
+  --integrations-panel-card-button-background: var(--surface);
+  --ide-redesign-resizing-background: var(--surface2);
+  --notification-bg-primary: var(--surface2);
+  --toolbar-header-bg-color: var(--surface);
+  --toolbar-alt-bg-color: var(--surface);
+  --toolbar-filetree-bg-color: var(--surface);
+  --editor-toolbar-bg: var(--surface);
+  --toolbar-btn-hover-bg-color: color-mix(in srgb, var(--text) 8%, var(--surface));
+  --navbar-subdued-hover-bg: color-mix(in srgb, var(--text) 8%, var(--surface));
+  --redesign-toolbar-home-button-hover-background: color-mix(in srgb, var(--text) 8%, var(--surface));
+
+  // The editor toolbar sits inside `.ide-redesign-main`, where Overleaf sets
+  // its colours again (white, with a dark hover).
+  .ide-redesign-main {
+    --toolbar-alt-bg-color: var(--surface);
+    --toolbar-filetree-bg-color: var(--surface);
+    --editor-toolbar-bg: var(--surface);
+    --toolbar-btn-hover-bg-color: color-mix(in srgb, var(--text) 8%, var(--surface));
+    --toolbar-btn-hover-color: var(--text);
+  }
+}
+
+// At phone width the outline pane is a few dozen pixels wide; its rows end in
+// an ellipsis, so it scrolls only down, never sideways.
+.outline-body {
+  overflow-x: hidden;
+}
+
+// Overleaf promotes every PDF text and annotation layer to its own compositor
+// layer, a Safari workaround. The app runs on Chromium, where those layers
+// only cost tile memory and push the editor beside them into more layers.
+.pdf-viewer .pdfjs-viewer {
+  .textLayer,
+  .annotationLayer {
+    will-change: auto;
+  }
+}

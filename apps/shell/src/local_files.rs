@@ -63,7 +63,13 @@ impl LocalFiles {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("could not make the offline files folder: {e}"))?;
         let temp = temp_beside(&file);
-        let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, &file));
+        // Flushed before the rename, or a crash can leave the new name holding no bytes.
+        let written = std::fs::File::create(&temp)
+            .and_then(|mut out| {
+                std::io::Write::write_all(&mut out, bytes)?;
+                out.sync_all()
+            })
+            .and_then(|()| std::fs::rename(&temp, &file));
         if let Err(e) = written {
             let _ = std::fs::remove_file(&temp);
             return Err(format!("could not write the offline file: {e}"));

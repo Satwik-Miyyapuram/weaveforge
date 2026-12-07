@@ -251,10 +251,17 @@ const state = {
   /** Set while a `load-page` is in flight so two loads cannot interleave. */
   loading: false,
   pendingLoad: null,
+  sheetHeight: null as number | null,
+  /**
+   * Erases that arrived while a page was loading: the page sent them for the
+   * page it asked for, so they wait and run on it once it is in place.
+   */
+  heldErases: [] as Extract<InkWorkerMessage, { type: "erase" }>[],
   /** The page's background image, kept here so a page install or a new renderer can re-apply it. */
   background: null as ImageBitmap | null,
   /** The theme's ink colours, kept so a renderer that comes up later draws in them. */
   palette: null as InkPalette | null,
+  seamless: false,
 };
 
 /** The worker's own scope, typed: `self` in a module worker is not the window. */
@@ -400,6 +407,7 @@ function startRenderer(): void {
   );
   renderer.setBackground(state.background);
   if (state.palette) renderer.setPalette(state.palette);
+  renderer.setSeamless(state.seamless);
   renderer.resize(state.width, state.height, state.dpr);
   renderer.setStrokes(state.buffer.allStrokes());
   renderer.setSelection(state.selection, { x: 0, y: 0 });
@@ -510,7 +518,16 @@ function handleMessage(message: InkWorkerMessage): void {
       }
       case "load-page":
         endLiveStroke();
-        void loadPage(state, message, post).then(ensureLoop);
+        void loadPage(state, message, post).then(() => {
+          // A load queued behind another returns at once; only the last one
+          // to finish finds the page in place.
+          if (!state.loading) {
+            for (const held of state.heldErases.splice(0)) {
+              erase(state, held.from, held.to, post, held.radius);
+            }
+          }
+          ensureLoop();
+        });
         break;
       case "stroke-begin": {
         state.shape = strokeShape(state.shape, message.tuning);
@@ -543,7 +560,8 @@ function handleMessage(message: InkWorkerMessage): void {
         break;
       }
       case "erase":
-        erase(state, message.from, message.to, post, message.radius);
+        if (state.loading) state.heldErases.push(message);
+        else erase(state, message.from, message.to, post, message.radius);
         break;
       case "undo":
         undo(state, post);
@@ -595,6 +613,11 @@ function handleMessage(message: InkWorkerMessage): void {
         break;
       case "move-selection":
         moveSelection(state, message.dx, message.dy, post, ensureLoop);
+        break;
+      case "seamless":
+        state.seamless = message.on;
+        state.renderer?.setSeamless(message.on);
+        state.renderer?.draw();
         break;
       case "palette": {
         state.palette = message.colours;

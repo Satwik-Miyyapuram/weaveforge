@@ -215,3 +215,11 @@ test("until the paper pass has finished, ids are dropped but the marker waits, s
   await fs.writeFile(paperStripMarkerPath(ROOT), "{}\n");
   assert.equal((await stripItemIds({ fs, root: ROOT, inkUncopied: noInk })).status, "done");
 });
+
+test("a gated no-replace move keeps a file at the new name", async () => {
+  const raw = await fsWith({ "notes/a.md": "A", "notes/b.md": "B" });
+  const fs = gateUntilItemIdsStripped(raw, () => ROOT, { inkUncopied: noInk });
+  assert.equal(await fs.renameNew!("notes/a.md", "notes/b.md"), false);
+  assert.equal(await raw.readText("notes/b.md"), "B");
+  assert.equal(await raw.readText("notes/a.md"), "A");
+});

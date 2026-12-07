@@ -247,6 +247,37 @@ export {
   pageFromChunkBytes,
 } from "./ink/parts-1.js";
 
+export {
+  inkAnchorAt,
+  inkPlaceAnchor,
+  inkBlockFingerprint,
+  inkMatchBlocks,
+  inkReanchor,
+  inkPaginate,
+  inkAnchorPage,
+  inkPlacePage,
+  inkReanchorSection,
+  encodeInkFlowChunkBody,
+  checkInkFlowChunkBody,
+  inkMarkdownBlocks,
+  inkColumnBlocks,
+  inkBlockInkBottoms,
+  inkMergeSheets,
+  inkSplitColumn,
+  inkSheetsFromChunks,
+  inkChunksFromSheets,
+  inkNoteLayout,
+  encodeInkFlowChunk,
+  decodeInkFlowChunk,
+  type InkStoredSheet,
+  type InkNoteLayout,
+  type InkFlowBlock,
+  type InkAnchor,
+  type InkPageBlock,
+  type InkPageBreak,
+  type InkFlowSection,
+} from "./ink/flow.js";
+
 export { INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO, type InkSegmentation, type RecognisedLineText } from "./ink/parts.js";
 
 export {

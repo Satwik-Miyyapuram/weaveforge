@@ -36,3 +36,8 @@ export function testArgs(argv, { isDir, env }) {
   }
   return out;
 }
+
+/** node:test arguments for the `*.integration.ts` files, one file at a time by default. */
+export function integrationArgs(files, env) {
+  return [`--test-concurrency=${env.WF_TEST_CONCURRENCY ?? DEFAULT_CONCURRENCY}`, ...files];
+}

@@ -102,8 +102,9 @@ tauri-plugin-ink = { path = "plugins/ink" }
 tauri-plugin-deep-link = "=2.6.3"
 
 [target.'cfg(windows)'.dependencies]
-# Same version process-wrap uses; only for the CREATE_NO_WINDOW flag type.
-windows = { version = "=0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Environment", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+# Same version process-wrap uses: the CREATE_NO_WINDOW flag type, and the main window's
+# session-end subclass (close_flush.rs).
+windows = { version = "=0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Environment", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Windows Credential Manager store for keyring-core; search is not needed.
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 # WebView2 memory target while minimized (idle_memory.rs). Same version wry already locks.

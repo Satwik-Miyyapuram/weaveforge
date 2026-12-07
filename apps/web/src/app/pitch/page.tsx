@@ -1,9 +1,8 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import s from "./scrolly.module.css";
 import { APP_URL, DOCS_URL, REPO_URL, RELEASES_URL } from "./links";
-import { SECTIONS } from "./sections";
 import "./looks.css";
 import { BrandMark, GitHubMark, ThemePicker, themeAttrs, useSiteTheme } from "./site-chrome";
 import { useScrolly } from "./use-scrolly";
@@ -34,9 +33,8 @@ function k(names: string, extra?: string) {
 export default function PitchPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [theme, pickTheme] = useSiteTheme();
-  const [active, setActive] = useState("overview");
 
-  useScrolly(rootRef, setActive);
+  useScrolly(rootRef);
 
   return (
     <div ref={rootRef} className={`wf-looks ${s.page}`} {...themeAttrs(theme)}>
@@ -45,19 +43,11 @@ export default function PitchPage() {
           <a className={s.brand} href="#overview">
             <span className={s.logo}><BrandMark /></span>WeaveForge
           </a>
-          <nav className={s.acts} aria-label="Sections">
-            {SECTIONS.map((sec) => (
-              <a key={sec.id} href={`#${sec.id}`} aria-current={active === sec.id ? "true" : undefined}>
-                {sec.label}
-              </a>
-            ))}
-          </nav>
           <div className={s["top-end"]}>
             <a className={s["top-link"]} href={DOCS_URL}>Docs</a>
             <a className={s["repo-link"]} href={REPO_URL} aria-label="WeaveForge on GitHub" title="GitHub">
               <GitHubMark />
             </a>
-            <ThemePicker theme={theme} onPick={pickTheme} />
             <a className={k("btn cta-main top-cta")} href={APP_URL}>Open the app</a>
           </div>
         </div>
@@ -94,6 +84,7 @@ export default function PitchPage() {
             <a href={DOCS_URL}>Docs</a>
             <a href={`${REPO_URL}/issues`}>Issues</a>
           </nav>
+          <ThemePicker theme={theme} onPick={pickTheme} />
         </div>
       </footer>
     </div>

@@ -26,7 +26,7 @@ import {
 } from "./parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { FreehandOutlineCache, freedrawCurves } from "./freehand-stroke";
-import { freedrawPath, type FreedrawShape } from "./excalidraw-freedraw";
+import { freedrawPath, zoomedShape, type FreedrawShape } from "./excalidraw-freedraw";
 
 /** The 2D context, whichever canvas it came from. */
 export type Context2dLike =
@@ -89,6 +89,7 @@ export class CanvasInkRenderer implements InkRenderer {
   private pageHeight = 0;
   private paper = "blank";
   private palette: InkPalette = INK_RENDER_COLOURS;
+  private seamless = false;
   private background: InkBackgroundImage | null = null;
   private width = 0;
   private height = 0;
@@ -129,6 +130,10 @@ export class CanvasInkRenderer implements InkRenderer {
     this.pageWidth = size.width;
     this.pageHeight = size.height;
     this.paper = paper;
+  }
+
+  setSeamless(on: boolean): void {
+    this.seamless = on;
   }
 
   setPalette(palette: InkPalette): void {
@@ -268,10 +273,13 @@ export class CanvasInkRenderer implements InkRenderer {
     // pane, over the neighbouring pages, but a page's ink is its own: the
     // static rendering of the same page (an SVG) stops at the sheet, and ink
     // that showed past it only while the page was live seemed to jump as the
-    // scroll made another page the live one.
+    // scroll made another page the live one. A flowing note is the exception
+    // on screen: its seams are guides, so wet ink runs on over them into the
+    // sheets above and below. An export is always the sheet itself.
     context.save();
     context.beginPath();
-    context.rect(0, 0, this.pageWidth, this.pageHeight);
+    if (this.seamless && wetOnly) context.rect(0, -1e7, this.pageWidth, 2e7);
+    else context.rect(0, 0, this.pageWidth, this.pageHeight);
     context.clip();
     if (opaque)
       paintPaper(context, this.paper, this.pageWidth, this.pageHeight);
@@ -282,7 +290,8 @@ export class CanvasInkRenderer implements InkRenderer {
     }
 
     this.drawn = 0;
-    const shape = this.shape();
+    // Finer smoothing zoomed in, where a hand writes smaller on the page.
+    const shape = zoomedShape(this.shape(), transform.scale);
     // A settled stroke's freehand outline comes from the cache, keyed by its
     // index; the live stroke changes every frame, so it is built afresh.
     const paintSettled = (

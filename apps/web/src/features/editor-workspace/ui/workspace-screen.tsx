@@ -33,7 +33,7 @@ import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { CLOSED_TABS_KEPT, keepHydratedBodies, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { documentWriters } from "./document-writers";
@@ -134,7 +134,7 @@ export function WorkspaceScreen() {
   }, [layout]);
   const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
-  const { bodies: hydrated, hydrate, unavailable, retry: retryBody } = useNoteBodies(setDocuments, setError);
+  const { bodies: hydrated, hydrate, unavailable, retry: retryBody, forgetGone } = useNoteBodies(setDocuments, setError);
   // One save of a note at a time, each naming the body the last one stored.
   // Made once and kept: a new one would drop the queues of saves in flight.
   // `hydrated` is `useNoteBodies`'s ref map, the same map every render.
@@ -153,6 +153,9 @@ export function WorkspaceScreen() {
   // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
   // goes out until the files have loaded.
   const liveRef = useRef(false);
+  // The documents on screen, for a reload to keep the open notes' bodies.
+  const documentsNow = useRef(documents);
+  documentsNow.current = documents;
   const show = useCallback((next: WorkspaceData) => {
     setDocuments(next.documents);
     setCompletions(next.completions);
@@ -163,8 +166,15 @@ export function WorkspaceScreen() {
   const reload = useCallback(async () => {
     const load = ++loadRef.current;
     const data = await loadWorkspace(hydrated);
+    // Outside changes start reloads back to back; an older one landing last would hide the newest files.
+    if (load !== loadRef.current) return data;
     const put = (next: WorkspaceData) => {
-      show(next);
+      // A note open in full stays open in full (its editor keeps its undo history); its body is read again.
+      const kept = keepHydratedBodies(documentsNow.current, next.documents, hasLazyBody);
+      documentsNow.current = kept.documents;
+      show({ ...next, documents: kept.documents });
+      forgetGone();
+      for (const tab of kept.refetch) hydrate(tab);
       liveRef.current = true;
       // Kept for the next open, written once the screen is idle.
       const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
@@ -186,7 +196,7 @@ export function WorkspaceScreen() {
       },
     );
     return data;
-  }, [hydrated, show, projectId]);
+  }, [hydrated, show, projectId, forgetGone, hydrate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -267,7 +277,7 @@ export function WorkspaceScreen() {
     [byKey, previewOf],
   );
 
-  const documentsRef = useOutsideEditRefresh(documents, hydrate);
+  const documentsRef = useOutsideEditRefresh(documents, hydrate, reload);
 
   const save = useCallback(
     async (
@@ -591,7 +601,7 @@ export function WorkspaceScreen() {
     [tree, listsTree, outline],
   );
 
-  const { crumbsFor, suffixFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
+  const { crumbsFor, suffixFor, iconFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
 
   const openNode = useCallback(
     (node: WorkspaceTreeNode, options: { split: boolean }) => {
@@ -744,6 +754,7 @@ export function WorkspaceScreen() {
         onInsertImage={onInsertImage}
         crumbsFor={crumbsFor}
         suffixFor={suffixFor}
+        iconFor={iconFor}
         onOpenCrumb={(crumb) => {
           if (!crumb.key) return;
           const [kind, ...rest] = crumb.key.split(":");

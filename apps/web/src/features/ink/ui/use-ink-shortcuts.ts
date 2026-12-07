@@ -85,6 +85,9 @@ export function useInkShortcuts(deps: InkShortcutsDeps) {
         if (key === "z") {
           event.preventDefault();
           (event.shiftKey ? onRedo : onUndo)();
+        } else if (!event.shiftKey && key === "y") {
+          event.preventDefault();
+          onRedo();
         } else if (event.shiftKey && key === "r") {
           event.preventDefault();
           recognise();

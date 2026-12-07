@@ -145,6 +145,7 @@ impl Vault {
             match fs::hard_link(&temp, &target) {
                 Ok(()) => {
                     let _ = fs::remove_file(&temp);
+                    sync_parent(&target);
                     return written(&target, rel, text);
                 }
                 Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
@@ -194,6 +195,7 @@ impl Vault {
             }
             return Err(io_err("rename", rel, source));
         }
+        sync_parent(&target);
         if let Some(prev) = prev {
             let displaced = match expected {
                 Some(expected) => expected.to_owned(),
@@ -279,7 +281,11 @@ impl Vault {
                 (moved, name_taken)
             };
             match moved {
-                Ok(()) => return Ok(dest_rel),
+                Ok(()) => {
+                    sync_parent(&target);
+                    sync_parent(&dest);
+                    return Ok(dest_rel);
+                }
                 Err(_) if name_taken => {}
                 Err(source) => return Err(io_err("delete", rel, source)),
             }
@@ -311,6 +317,8 @@ impl Vault {
             fs::create_dir_all(parent).map_err(|source| io_err("create folder", to, source))?;
         }
         move_without_replace(&src, &dest).map_err(|source| io_err("rename", from, source))?;
+        sync_parent(&src);
+        sync_parent(&dest);
         Ok(aside_rel)
     }
 
@@ -819,18 +827,32 @@ fn is_other_file(src_real: &Path, dest: &Path) -> bool {
 /// no-replace step (it refuses an existing name on NTFS and POSIX), then the old name goes.
 /// A case-only rename of the same file is the one case that must rename over its own name.
 fn move_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
-    move_with_link(src, dest, |s, d| fs::hard_link(s, d))
+    move_with_link(
+        src,
+        dest,
+        |s, d| fs::hard_link(s, d),
+        |p| fs::remove_file(p),
+    )
 }
 
-/// `move_without_replace` with the link step injected, so tests can simulate a filesystem
-/// that refuses hard links.
+/// `move_without_replace` with the link and remove steps injected, so tests can simulate a
+/// filesystem that refuses hard links or a source name that cannot be removed. When the old
+/// name cannot go, the new link is taken back, so the file stays at `src` only.
 fn move_with_link(
     src: &Path,
     dest: &Path,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
+    remove: impl Fn(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     match link(src, dest) {
-        Ok(()) => fs::remove_file(src),
+        Ok(()) => match remove(src) {
+            Ok(()) => Ok(()),
+            Err(_) if !taken(src) => Ok(()),
+            Err(err) => {
+                let _ = fs::remove_file(dest);
+                Err(err)
+            }
+        },
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_same_file(src, dest) => {
             fs::rename(src, dest)
         }
@@ -851,7 +873,7 @@ fn trash_with_link(
     dest: &Path,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    match move_with_link(src, dest, link) {
+    match move_with_link(src, dest, link, |p| fs::remove_file(p)) {
         Err(err) if is_no_hard_link(&err) && !taken(dest) => rename_without_replace(src, dest),
         moved => moved,
     }
@@ -875,6 +897,19 @@ fn is_no_hard_link(err: &io::Error) -> bool {
         Some(50) | Some(1) => true,
         _ => false,
     }
+}
+
+/// Flushes the folder entry a rename or link just changed, so a power cut on ext4 or f2fs
+/// cannot lose the new name after the save was reported done. Best effort: the bytes are
+/// already synced, and some volumes (Android shared storage) refuse to open a folder. Windows
+/// has no folder fsync; NTFS journals the entry itself.
+pub(crate) fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        let _ = fs::File::open(parent).and_then(|dir| dir.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Renames `src` to `dest` without replacing a file at `dest`, for filesystems without hard
@@ -1044,10 +1079,29 @@ mod proofs {
 #[cfg(test)]
 mod move_tests {
     use super::{
-        is_no_hard_link, move_without_replace, rename_with, rename_without_replace, trash_with_link,
+        is_no_hard_link, move_with_link, move_without_replace, rename_with, rename_without_replace,
+        trash_with_link,
     };
     use std::fs;
     use std::io;
+
+    #[test]
+    fn move_takes_the_link_back_when_the_old_name_cannot_go() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-unlink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.md");
+        let dest = dir.join("dest.md");
+        fs::write(&src, "kept").unwrap();
+
+        let busy = |_: &std::path::Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        let err = move_with_link(&src, &dest, |s, d| fs::hard_link(s, d), busy)
+            .expect_err("old name stays");
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read_to_string(&src).unwrap(), "kept");
+        assert!(!dest.exists(), "the new link is taken back");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn trash_falls_back_to_rename_when_hard_links_are_unsupported() {

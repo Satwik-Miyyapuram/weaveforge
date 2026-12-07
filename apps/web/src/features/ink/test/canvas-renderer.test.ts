@@ -144,6 +144,28 @@ test("on screen it leaves strokes the page's SVG already shows to the SVG", () =
   assert.equal(fills.length, 1);
 });
 
+test("on screen a flowing note's clip stops ink at the sheet's sides only, so wet ink runs on over the seam", async () => {
+  const { canvas, calls } = recordingCanvas();
+  // The export draws into the same recording canvas, so its clip is seen too.
+  const renderer = new CanvasInkRenderer({ canvas, createCanvas: () => canvas });
+  renderer.setPage({ width: INK_A4_WIDTH, height: INK_A4_HEIGHT }, "blank");
+  renderer.resize(400, 600, 1);
+  renderer.draw();
+  // A paged note's sheets stand apart: its ink stops at the sheet.
+  assert.deepEqual(calls.find((c) => c.name === "rect")!.args, [0, 0, INK_A4_WIDTH, INK_A4_HEIGHT]);
+  calls.length = 0;
+  renderer.setSeamless(true);
+  renderer.draw();
+  const screen = calls.find((c) => c.name === "rect")!.args as number[];
+  assert.equal(screen[0], 0);
+  assert.equal(screen[2], INK_A4_WIDTH);
+  assert.ok(screen[1]! <= -INK_A4_HEIGHT && screen[1]! + screen[3]! >= 2 * INK_A4_HEIGHT, `${screen}`);
+  calls.length = 0;
+  await renderer.capture(0.1);
+  // An export is the sheet itself.
+  assert.deepEqual(calls.find((c) => c.name === "rect")!.args, [0, 0, INK_A4_WIDTH, INK_A4_HEIGHT]);
+});
+
 test("capture paints white and the paper under the ink into a fresh canvas", async () => {
   const { canvas } = recordingCanvas();
   const target = recordingCanvas();

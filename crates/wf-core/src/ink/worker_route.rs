@@ -28,6 +28,8 @@ const PASS_THROUGH: &[&str] = &[
     "export-page",
     "resize",
     "viewport",
+    "seamless",
+    "dispose",
 ];
 
 /// What the worker holds that a route depends on.
@@ -180,6 +182,12 @@ mod tests {
             route("replace-page", None, None, None, None).action,
             "ignore"
         );
+    }
+
+    #[test]
+    fn seamless_and_dispose_reach_the_worker() {
+        assert_eq!(route("seamless", None, None, None, None).action, "seamless");
+        assert_eq!(route("dispose", None, None, None, None).action, "dispose");
     }
 
     #[test]

@@ -15,6 +15,7 @@ import { Button, CloseButton } from "@/components/button";
 import { ColourSection } from "./graph-colour-section";
 import { Chip, TabButton } from "@/components/controls";
 import { readyCore } from "@/lib/rust-core";
+import { useEscapeToClear } from "./graph-canvas-hooks";
 
 type SettingsTab = "filters" | "appearance" | "physics" | "actions";
 
@@ -57,6 +58,7 @@ export function GraphSettingsDrawer({
   onExport: () => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>("filters");
+  useEscapeToClear(open, onClose);
 
   if (!open) return null;
 

@@ -389,6 +389,45 @@ fn resolving_keep_both_gives_a_note_copy_the_notes_ink() {
 }
 
 #[test]
+fn resolving_keep_both_keeps_their_ink_page_as_a_readable_page() {
+    const PAGE: &str = "notes/n.note.ink/01J0000000000000000000000A.inkb";
+    let (_bare_dir, url) = bare();
+    let (_a_dir, a) = folder();
+    write(a.root(), PAGE, "page one");
+    save(&a, "notes/n.note.md", "one\n", "a1");
+    assert_eq!(push(&a, &cfg(&url)).unwrap(), PushOutcome::Pushed);
+    let (_b_dir, b) = clone_into(&url);
+    save(&a, PAGE, "strokes from a", "a2");
+    assert_eq!(push(&a, &cfg(&url)).unwrap(), PushOutcome::Pushed);
+    save(&b, PAGE, "strokes from b", "b2");
+
+    let _ = pull_resolving(&b, &cfg(&url), PullChoice::KeepBoth).unwrap();
+    assert_eq!(read(&b, PAGE).as_deref(), Some("strokes from b"));
+    let git = Repository::open(b.root()).unwrap();
+    let tree = git.head().unwrap().peel_to_tree().unwrap();
+    let ink = tree
+        .get_path(Path::new("notes/n.note.ink"))
+        .unwrap()
+        .to_object(&git)
+        .unwrap()
+        .peel_to_tree()
+        .unwrap();
+    let pages: Vec<String> = ink
+        .iter()
+        .map(|entry| format!("notes/n.note.ink/{}", entry.name().unwrap()))
+        .collect();
+    assert_eq!(pages.len(), 2, "{pages:?}");
+    let theirs = pages.iter().find(|page| *page != PAGE).unwrap();
+    let parsed = wf_core::ink::ink_paths::parse_ink_chunk_path(theirs);
+    assert_eq!(
+        parsed.map(|chunk| chunk.note_path).as_deref(),
+        Some("notes/n.note.md"),
+        "their page is a page of the same note: {theirs}"
+    );
+    assert_eq!(read(&b, theirs).as_deref(), Some("strokes from a"));
+}
+
+#[test]
 fn resolving_keep_both_picks_a_free_name() {
     let (_bare, url, _b_dir, b) = conflicted();
     save(&b, &copy_of_a(1), "older copy\n", "b3");

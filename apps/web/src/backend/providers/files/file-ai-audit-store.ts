@@ -18,9 +18,18 @@ export class FileAiAuditStore implements IAiAuditStore {
   /** One batch per store instance, so a process appends to one file per month. */
   private readonly batchId = crypto.randomUUID();
 
+  /** Saves run one at a time, so two appends never read the same old text and drop a line. */
+  private queue: Promise<void> = Promise.resolve();
+
   constructor(private readonly fs: IWorkspaceFs) {}
 
-  async save(record: AiAuditRecord): Promise<void> {
+  save(record: AiAuditRecord): Promise<void> {
+    const run = this.queue.then(() => this.append(record));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  private async append(record: AiAuditRecord): Promise<void> {
     const path = `.weaveforge/ai/audit/${record.createdAt.slice(0, 7)}/${this.batchId}.jsonl`;
     const existing = (await this.fs.stat(path)) ? await this.fs.readText(path) : "";
     await this.fs.writeFile(path, `${existing}${JSON.stringify(record)}\n`);

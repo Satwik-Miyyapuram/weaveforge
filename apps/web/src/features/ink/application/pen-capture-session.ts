@@ -39,6 +39,11 @@ export interface PenPointerEvent extends PenGateEvent {
   getCoalescedEvents?: () => PenPointerEvent[];
   /** Predicted events, used **only** when not delegating (D11). */
   getPredictedEvents?: () => PenPointerEvent[];
+  /**
+   * The up cuts the stroke where it crosses a sheet edge, and the next piece
+   * begins on that crossing: the up's point is then the stroke's last sample.
+   */
+  endsOnEdge?: boolean;
 }
 
 /** The tool in force, which a stroke copies when it begins. */
@@ -60,6 +65,12 @@ export interface PenCaptureDeps {
     clientX: number,
     clientY: number,
   ) => { x: number; y: number } | null;
+  /**
+   * The surface's zoom, 1 at 100%. The filter is tuned for the hand's motion at
+   * 100%, so it sees page units times this: zoomed in, a small loop is still a
+   * hand-sized loop and is not smoothed away. Absent, 1.
+   */
+  filterScale?: () => number;
   /**
    * The newest filtered sample and its instantaneous width, for the trail.
    * `event` is the dispatched sample — the one a presenter may be handed —
@@ -227,9 +238,17 @@ export class PenCaptureSession {
    * would pull the filtered end onto it and drop the taper to nothing: the end
    * would move as the pen lifts. tldraw likewise completes the stroke on
    * pointer-up without adding a point.
+   *
+   * The one exception is an up that cuts the stroke at a sheet edge: the next
+   * piece begins exactly on the crossing, so this piece must end exactly there.
+   * The filter lags the pen, so it is reset first and the crossing goes in raw.
    */
   pointerUp(event: PenPointerEvent): void {
     if (this.active && event.pointerId === this.pointerId) {
+      if (event.endsOnEdge) {
+        this.deps.stream.resetFilter();
+        this.postBatch([this.rawRow(event, CAPTURE_FLAG_FIRST | CAPTURE_FLAG_DISPATCHED)], event);
+      }
       const header = this.header!;
       this.deps.writer.flush("stroke-end", header);
       this.clear();
@@ -359,6 +378,13 @@ export class PenCaptureSession {
     const kept = rows.filter((row): row is number[] => row !== null);
     if (kept.length === 0) return 0;
     const raw = new Float64Array(kept.flat());
+    const scale = this.deps.filterScale?.() || 1;
+    if (scale !== 1) {
+      for (let at = 0; at < raw.length; at += 6) {
+        raw[at] = raw[at]! * scale;
+        raw[at + 1] = raw[at + 1]! * scale;
+      }
+    }
     const batch: CaptureBatch = this.deps.stream.consume(raw, now());
 
     for (let i = 0; i < batch.count; i++) {
@@ -367,11 +393,11 @@ export class PenCaptureSession {
       const flags = batch.flags[i] ?? 0;
       // Each sample index below `count` has its five fields; a missing one reads as 0.
       const sample: FilteredNibSample = {
-        x: batch.samples[at] ?? 0,
-        y: batch.samples[at + 1] ?? 0,
+        x: (batch.samples[at] ?? 0) / scale,
+        y: (batch.samples[at + 1] ?? 0) / scale,
         pressure: batch.samples[at + 2] ?? 0,
         t: batch.samples[at + 3] ?? 0,
-        velocity: batch.samples[at + 4] ?? 0,
+        velocity: (batch.samples[at + 4] ?? 0) / scale,
       };
       const predicted = (flags & CAPTURE_FLAG_PREDICTED) !== 0;
       // The trail is told where to start *before* the sample is posted, and with

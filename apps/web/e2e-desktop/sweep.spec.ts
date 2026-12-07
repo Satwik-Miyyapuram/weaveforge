@@ -2,33 +2,41 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
-import { armLongTasks, formatIssues, overLayers, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
+import { armLongTasks, fileTimes, formatIssues, idleWrites, overLayers, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 // What each test covers:
 // - every route: loads with no console/page errors, long tasks, overflow, stray scrollbars, error text, broken images,
 //   and is ready (no loading state) within SLOW_MS; every explorer item too.
+// - every explorer item: after it settles, no workspace file may change during IDLE_MS (a write loop).
 // - every explorer item: expands all tree rows, then opens the first PER_KIND of each kind and checks the page.
 // - every theme: switches data-theme across all themes on /workspace and checks each one.
 // - every tab: clicks each visible rail tab twice (first visit, return visit), flags slow switches and
 //   tabs over their composited-layer budget (.agents/ui-layers.md).
 // - every window size: resizes via CDP across SIZES on /workspace and checks each one.
-// - every safe control: presses each visible button/tab on /workspace and /dashboard whose name passes DENY.
-// Env knobs: WF_SWEEP_ROUTES (comma list), WF_SWEEP_PER_KIND, WF_SWEEP_MAX_CLICKS, WF_SWEEP_LONG_MS, WF_SWEEP_SLOW_MS, WF_SWEEP_TAB_MS,
+// - every safe control: presses each visible button/tab on every route but /settings whose name passes DENY
+//   (/settings buttons change saved prefs the later specs depend on).
+// Env knobs: WF_SWEEP_ROUTES (comma list), WF_SWEEP_CLICK_ROUTES (comma list), WF_SWEEP_PER_KIND, WF_SWEEP_MAX_CLICKS, WF_SWEEP_LONG_MS, WF_SWEEP_SLOW_MS, WF_SWEEP_TAB_MS, WF_SWEEP_IDLE_MS,
 // WF_SWEEP_CLICKS=0 (turns off the safe-control test).
-// DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size and URL are restored after each test.
+// DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size, URL and localStorage are restored after each test.
 
 const ORIGIN = "https://app.localhost";
 const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
 const THEMES = ["amoled","brutal-dark","brutal","confetti-dark","confetti-light","contrast","crt","dark","dracula","honey","latte","light","mocha","pastel-dark","pastel-light","vivid-dark","vivid-light"];
 const SIZES = [[1400, 900], [1024, 768], [800, 900], [390, 844]] as const;
+const CLICK_ROUTES = process.env.WF_SWEEP_CLICK_ROUTES?.split(",") ?? ROUTES.filter((r) => r !== "/settings");
 const PER_KIND = Number(process.env.WF_SWEEP_PER_KIND ?? 3);
 const MAX_CLICKS = Number(process.env.WF_SWEEP_MAX_CLICKS ?? 80);
 const LONG_MS = Number(process.env.WF_SWEEP_LONG_MS ?? 500);
 const SLOW_MS = Number(process.env.WF_SWEEP_SLOW_MS ?? 1_000);
+// Overleaf items wait on overleaf.com, not the disk.
+const REMOTE_SLOW_MS = Number(process.env.WF_SWEEP_REMOTE_SLOW_MS ?? 5_000);
 const TAB_MS = Number(process.env.WF_SWEEP_TAB_MS ?? 300);
 const SETTLE_MS = 2_500;
-// Names of controls the sweep never presses: anything that writes, sends, closes or leaves.
-const DENY = /delete|remove|discard|reset|clear|sign ?out|log ?out|push|pull|publish|send|share|revoke|install|update|restart|quit|exit|close|minimi|maximi|merge|commit|sync|import|export|upload|download|rename|move|archive|trash|\bnew\b|create|add|duplicate|copy|paste|cut|undo|redo|save|print|folder|connect|link|accept|decline|submit|apply|confirm|erase|sign ?in|log ?in|restore|revert|drop|leave|invite|join|approve|reject|\brun\b|start|stop|generate|reload|refresh|retry|fetch|\bpin\b|unpin|\btag\b|\bstar|favou?rite|\bmark\b|split|collapse menu|expand menu/i;
+// How long an opened item sits untouched while the sweep watches its workspace for writes.
+const IDLE_MS = Number(process.env.WF_SWEEP_IDLE_MS ?? 3_000);
+// Names of controls the sweep never presses: anything that writes, sends, closes or leaves
+// ("Library → .bib" writes a file into the Overleaf project).
+const DENY = /delete|remove|discard|reset|clear|sign ?out|log ?out|push|pull|publish|send|share|revoke|install|update|restart|quit|exit|close|minimi|maximi|merge|commit|sync|import|export|upload|download|rename|move|archive|trash|\bnew\b|create|add|duplicate|copy|paste|cut|undo|redo|save|print|folder|connect|link|accept|decline|submit|apply|confirm|erase|sign ?in|log ?in|restore|revert|drop|leave|invite|join|approve|reject|\brun\b|start|stop|generate|reload|refresh|retry|fetch|\bpin\b|unpin|\btag\b|\bstar|favou?rite|\bmark\b|split|collapse menu|expand menu|\.bib\b/i;
 
 const ALL: Issue[] = [];
 
@@ -54,10 +62,21 @@ test.describe("sweep", () => {
   test.describe.configure({ mode: "default" });
 
   // With no project open every route shows the projects screen, and the sweep would check nothing.
-  test.beforeEach(({ app }) => openInProject(app, "/dashboard"));
+  // Pressed controls save prefs (a layout switch, a sort) that later specs depend on, so localStorage is put back
+  // after each test, and the page reloaded because screens kept alive still hold the pressed value.
+  let stored: Record<string, string> = {};
+  test.beforeEach(async ({ app }) => {
+    await openInProject(app, "/dashboard");
+    stored = await app.evaluate(() => ({ ...localStorage }));
+  });
 
   // A failed test restarts the worker, which empties ALL, so each test writes its own file.
-  test.afterEach(({}, info) => {
+  test.afterEach(async ({ app }, info) => {
+    await app.evaluate((saved) => {
+      localStorage.clear();
+      for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+    }, stored);
+    await app.reload({ waitUntil: "load" });
     const dir = "test-results/desktop-sweep";
     mkdirSync(dir, { recursive: true });
     const slug = info.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
@@ -121,7 +140,8 @@ test.describe("sweep", () => {
         }
       }
     } finally {
-      for (const id of opened) await app.locator(`nav[aria-label="Primary"] [aria-controls="${id}"]`).click().catch(() => {});
+      // Bounded: with no action timeout, a toggle that never turns clickable held the test until its 10 minutes ran out.
+      for (const id of opened) await app.locator(`nav[aria-label="Primary"] [aria-controls="${id}"]`).click({ timeout: 5_000 }).catch(() => {});
       await app.goto(start, { waitUntil: "load" });
     }
     expect(found, formatIssues(found)).toEqual([]);
@@ -170,6 +190,7 @@ test.describe("sweep", () => {
       byKind.set(kind, list);
     }
 
+    const root = await app.evaluate(async () => ((await (window as any).weaveforge.vaultRoot()) as { path: string } | null)?.path);
     const visited: Record<string, number> = {};
     for (const [kind, list] of byKind) {
       for (const key of list) {
@@ -186,7 +207,7 @@ test.describe("sweep", () => {
           await row.click({ timeout: 5_000 });
           const ms = await waitReady(app, t0);
           console.log(`item ${key}: ready ${ms} ms`);
-          const slow = slowOpen("item " + key, ms, SLOW_MS);
+          const slow = slowOpen("item " + key, ms, key.startsWith("overleaf:") ? REMOTE_SLOW_MS : SLOW_MS);
           ALL.push(...slow);
           found.push(...slow);
         } catch (err) {
@@ -197,6 +218,14 @@ test.describe("sweep", () => {
         }
         await app.waitForTimeout(SETTLE_MS);
         found.push(...(await check(app, errors, "item " + key)));
+        // A write once on open (a migration, a first save) is fine; one that keeps coming is a loop.
+        if (root) {
+          const before = fileTimes(root);
+          await app.waitForTimeout(IDLE_MS);
+          const idle = idleWrites("item " + key, before, fileTimes(root));
+          ALL.push(...idle);
+          found.push(...idle);
+        }
       }
     }
     console.log(`explorer kinds visited: ${JSON.stringify(visited)}`);
@@ -245,12 +274,12 @@ test.describe("sweep", () => {
   });
 
   test("every safe control responds clean", async ({ app }) => {
-    test.setTimeout(15 * 60_000);
+    test.setTimeout(60 * 60_000);
     test.skip(process.env.WF_SWEEP_CLICKS === "0", "clicks off");
     const errors = watchErrors(app);
     const found: Issue[] = [];
 
-    for (const route of ["/workspace", "/dashboard"]) {
+    for (const route of CLICK_ROUTES) {
       await goto(app, route);
       const names = await app
         .locator("button:visible, [role=button]:visible, [role=tab]:visible")
@@ -271,12 +300,18 @@ test.describe("sweep", () => {
           .or(app.getByRole("tab", { name: n, exact: true }))
           .first();
         if (!(await el.isVisible().catch(() => false))) continue;
+        const pressed = await el.getAttribute("aria-pressed", { timeout: 1_000 }).catch(() => null);
         // Covered or detached controls are skipped silently.
         await el.click({ timeout: 3_000 }).catch(() => {});
         await app.waitForTimeout(600);
         found.push(...(await check(app, errors, `click "${n}" on ${route}`)));
         await app.keyboard.press("Escape");
         await app.keyboard.press("Escape");
+        // Toggle back a layout toggle such as Preview, or every run opens one more pane.
+        if (pressed !== null && (await el.getAttribute("aria-pressed", { timeout: 1_000 }).catch(() => pressed)) !== pressed) {
+          await el.click({ timeout: 3_000 }).catch(() => {});
+          await app.waitForTimeout(300);
+        }
         if (!app.url().startsWith(ORIGIN + route)) await goto(app, route);
       }
     }

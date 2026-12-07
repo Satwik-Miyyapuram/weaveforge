@@ -16,6 +16,12 @@ const CONFIRMATION = "DELETE_USER";
  * Signs out and goes home once the server has deleted the account. The session
  * is already gone by then, so a sign-out error is expected and ignored (P2-238).
  */
+/** What deleting the account removes, shown on the panel and in its dialog. */
+export const DELETE_ACCOUNT_SCOPE =
+  "Permanently deletes your account and everything the server holds for it: synced and shared " +
+  "items, files, share links, access tokens and your profile. Your workspace folder on this " +
+  "computer is not touched.";
+
 export async function leaveDeletedAccount(
   signOut: () => Promise<void>,
   goTo: (href: string) => void = (href) => { window.location.href = href; },
@@ -96,8 +102,8 @@ export function DeleteAccountPanel() {
     <div className="add-form delete-account-panel">
       <h3 className="settings-group">Delete account</h3>
       <p className="muted">
-        Permanently delete your account and all associated data (papers, experiments, images,
-        settings). We email a one-time code to confirm it is you. This cannot be undone.
+        {DELETE_ACCOUNT_SCOPE} We email a one-time code to confirm it is you. This cannot be
+        undone.
       </p>
       <Button variant="danger"
        
@@ -120,8 +126,7 @@ export function DeleteAccountPanel() {
           }}
         >
           <p className="muted" style={{ marginTop: 0 }}>
-            This removes all your projects, papers, uploads, and profile from WeaveForge. First
-            send a code to your account email, then confirm below.
+            {DELETE_ACCOUNT_SCOPE} First send a code to your account email, then confirm below.
           </p>
 
           <div className="field">

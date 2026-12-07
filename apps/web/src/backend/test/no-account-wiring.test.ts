@@ -49,7 +49,7 @@ test("getDataClient in no-account mode no longer returns the local database", ()
   const lib = src("lib/parts.ts");
   assert.doesNotMatch(lib, /providers\/local\//);
   assert.doesNotMatch(lib, /localBackendParts/);
-  assert.match(lib, /not available in 0\.9\.8 files mode/);
+  assert.match(lib, /not available in files mode/);
 });
 
 test("the no-account filesystem lives in backend/providers/files", () => {

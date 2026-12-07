@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sha2::{Digest, Sha256};
 use wf_core::sync::frontmatter::{canonical_digest, canonical_text};
 
+use crate::checked_write::{sync_parent, write_temp};
+
 /// Why a base store operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum BaseError {
@@ -130,8 +132,9 @@ fn stem(item_id: &str) -> String {
         .collect()
 }
 
-/// Write `bytes` to a `<name>.<pid>.<n>.tmp` beside `path`, then rename it over
-/// `path`. The name is unique per write, so two writers never share a temp file.
+/// Write `bytes` to a `<name>.<pid>.<n>.tmp` beside `path`, synced, then rename it over
+/// `path` and sync the folder. The name is unique per write, so two writers never share a
+/// temp file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();
@@ -141,8 +144,13 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)
+    write_temp(&tmp, bytes)
+        .and_then(|()| fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })?;
+    sync_parent(path);
+    Ok(())
 }
 
 /// Delete `path`; true when it existed.

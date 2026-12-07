@@ -46,18 +46,56 @@ export function isOverleafUrl(url: URL, origin: string): boolean {
 /** Statuses a Response may not carry a body with. */
 const NO_BODY = new Set([101, 204, 205, 304])
 
-/** Replaces `win.fetch`; returns a function that puts the original back. */
-export function installFetchBridge(win: FetchWindow, forward: Forward) {
-  const own = win.fetch
+/** The project a request names, as Overleaf's routes and output paths put it. */
+const PROJECT_IN_PATH = /\/(?:project|editingSession)\/([^/]+)/
+
+type Bridge = { own: typeof fetch; ides: { projectId: string; forward: Forward }[] }
+
+/** One bridge per window: kept-alive tabs leave several IDEs mounted at once. */
+const bridges = new WeakMap<FetchWindow, Bridge>()
+
+/**
+ * Replaces `win.fetch` while any IDE is mounted; returns a function that
+ * unmounts this one, and puts the original back when none are left.
+ */
+export function installFetchBridge(win: FetchWindow, projectId: string, forward: Forward) {
+  let bridge = bridges.get(win)
+  if (!bridge) {
+    bridge = { own: win.fetch, ides: [] }
+    bridges.set(win, bridge)
+    win.fetch = bridgedFetch(win, bridge)
+  }
+  const ide = { projectId, forward }
+  bridge.ides.push(ide)
+
+  return () => {
+    const b = bridges.get(win)
+    if (!b) return
+    b.ides = b.ides.filter(i => i !== ide)
+    if (b.ides.length) return
+    win.fetch = b.own
+    bridges.delete(win)
+  }
+}
+
+function bridgedFetch(win: FetchWindow, bridge: Bridge): typeof fetch {
+  const { own } = bridge
   const origin = win.location.origin
 
-  win.fetch = async (input, init) => {
+  return async (input, init) => {
     const request = new Request(
       input instanceof Request ? input : new URL(String(input), origin),
       init
     )
     const url = new URL(request.url)
     if (!isOverleafUrl(url, origin)) return own(input, init)
+
+    // A request names its project; else it belongs to the IDE mounted last.
+    const named = PROJECT_IN_PATH.exec(url.pathname)?.[1]
+    const ide =
+      bridge.ides.find(i => i.projectId === named) ?? bridge.ides[bridge.ides.length - 1]
+    // A caller that kept this fetch after every IDE closed.
+    if (!ide) return own(input, init)
 
     const headers: Record<string, string> = {}
     request.headers.forEach((value, name) => {
@@ -67,7 +105,7 @@ export function installFetchBridge(win: FetchWindow, forward: Forward) {
       request.method === 'GET' || request.method === 'HEAD'
         ? null
         : new Uint8Array(await request.arrayBuffer())
-    const res = await forward({
+    const res = await ide.forward({
       method: request.method,
       url: url.host === OUTPUT_HOST ? url.href : url.pathname + url.search,
       headers,
@@ -77,9 +115,5 @@ export function installFetchBridge(win: FetchWindow, forward: Forward) {
       status: res.status,
       headers: res.headers,
     })
-  }
-
-  return () => {
-    win.fetch = own
   }
 }

@@ -21,5 +21,5 @@ test("signing out does not reload the window", () => {
 });
 
 test("another account's copy on disk still reloads the window", () => {
-  assert.match(source, /"otherAccountOnDisk":\s*\n\s*clearSessionCaches\(\);\s*\n\s*window\.location\.reload\(\);/);
+  assert.match(source, /"otherAccountOnDisk":\s*\n\s*clearSessionCaches\(\);\s*\n\s*void leaveAfterFlush\(\(\) => window\.location\.reload\(\)\);/);
 });

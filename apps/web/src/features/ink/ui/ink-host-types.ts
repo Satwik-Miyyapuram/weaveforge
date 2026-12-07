@@ -10,6 +10,7 @@ import type { InkRecogniser, InkRecognitionHints } from "@weaveforge/core";
 
 import type { PenHaptics } from "../application/parts-4";
 import type { InkChunkStore, InkStoredPage } from "../application/parts-1";
+import type { InkNoteBackup } from "./use-ink-note-store";
 
 /** A page as the host holds it: the sidecar's view of it. */
 export type InkHostPage = InkStoredPage;
@@ -26,6 +27,8 @@ export interface InkHostDeps {
   hints: () => Promise<InkRecognitionHints>;
   /** The pen's actuator, where the platform can drive one; `null` elsewhere. */
   haptics?: () => Promise<PenHaptics | null>;
+  /** Where a paged note is copied before it moves to flowing; without it, no note moves. */
+  backup?: InkNoteBackup;
 }
 
 export interface InkHostProps {

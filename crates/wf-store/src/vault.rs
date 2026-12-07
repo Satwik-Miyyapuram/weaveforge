@@ -334,10 +334,19 @@ impl Vault {
     /// This is the workspace port's rename, which callers use to finish an atomic write.
     ///
     /// # Errors
-    /// Refused or escaping paths, a missing source, or the rename failing.
+    /// Refused or escaping paths, a missing source, a folder source, or the rename failing.
     pub fn rename_replacing(&self, from: &str, to: &str) -> Result<(), VaultError> {
         let dest = self.resolve(to)?;
         let src = self.resolve(from)?;
+        // Files only: a folder rename could replace an empty folder at `to` (Unix).
+        let meta = fs::symlink_metadata(&src).map_err(|source| io_err("rename", from, source))?;
+        if meta.is_dir() {
+            return Err(io_err(
+                "rename",
+                from,
+                io::Error::new(io::ErrorKind::IsADirectory, "a folder is not moved here"),
+            ));
+        }
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|source| io_err("create folder", to, source))?;
         }

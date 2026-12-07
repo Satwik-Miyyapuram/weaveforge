@@ -24,6 +24,13 @@ pub fn is_blanket_share_js(
     sharing::is_blanket_share(resource_id.as_deref())
 }
 
+/// [`comments_available_for`](sharing::comments_available_for).
+#[wasm_bindgen(js_name = commentsAvailableFor)]
+#[must_use]
+pub fn comments_available_for_js(resource_id: &str) -> bool {
+    sharing::comments_available_for(resource_id)
+}
+
 /// [`share_supports_edit_access`](sharing::share_supports_edit_access).
 ///
 /// # Errors

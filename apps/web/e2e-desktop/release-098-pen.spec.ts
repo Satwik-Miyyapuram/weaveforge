@@ -11,7 +11,7 @@
  * to the lasso (crates/wf-core/src/ink/gesture.rs:220); the PDFium fallback warning (use-pdf-rendering.ts:510).
  */
 import type { CDPSession, Locator, Page } from "@playwright/test";
-import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, test } from "./dev-app";
+import { deleteOpenNote, expect, findNoteFile, nameNewNote, openInProject, openProject, openRoute, recordFetches, test } from "./dev-app";
 
 type Box = { x: number; y: number; width: number; height: number };
 type Pen = { force?: number; tiltX?: number; buttons?: number };
@@ -191,6 +191,67 @@ test.describe.serial("0.9.8 simulated pen", () => {
     expect(d.at(Math.round(50 * scale), Math.round(35 * scale), Math.round(4 * scale)), "no dot under the tap").toBeGreaterThan(0);
   });
 
+  test("small fast cursive keeps every loop and follows the pen", async ({ app }) => {
+    // Right of the tap dot in the same band. Five 6 px loops like `lllll` (curve-smoothness.test.ts's `cursive`),
+    // twenty samples a loop, 4 ms apart with no await per sample: 80 ms a loop, about 150 mm/s, fast handwriting.
+    const b = await band(sheet, 0.41);
+    const [x0, y0, r] = [b.x + 150, b.y + 35, 6];
+    const path = (t: number): [number, number] => [x0 + 0.4 * r * t + r * Math.sin(t), y0 + 1.6 * r * Math.cos(t)];
+    const end = 10 * Math.PI;
+    const points = Array.from({ length: 101 }, (_, i) => path((i / 100) * end));
+    const before = await shot(app, b);
+    const t0 = Date.now() / 1000;
+    const send = (type: "mousePressed" | "mouseMoved" | "mouseReleased", [x, y]: [number, number], i: number) =>
+      cdp.send("Input.dispatchMouseEvent", {
+        type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "pen", force: type === "mouseReleased" ? 0 : 0.5,
+        tiltX: 0, tiltY: 0, timestamp: t0 + i * 0.004,
+      } as never);
+    await Promise.all([
+      send("mousePressed", points[0]!, 0),
+      ...points.slice(1).map((p, i) => send("mouseMoved", p, i + 1)),
+      send("mouseReleased", points[points.length - 1]!, points.length),
+    ]);
+    await app.waitForTimeout(400);
+    const d = await inkDiff(app, before, await shot(app, b));
+    const s = (v: number) => Math.round(v * scale);
+    // The settled end is the filtered end, not the lift point (pointerUp), so it may stop up to 5 px short as
+    // the straight-line lift test allows. The path starts at x0; the loops between its ends only turn back.
+    const lift = path(end);
+    const [left, right] = [x0 - b.x + 1, lift[0] - b.x - 5];
+    const run = d.columns.slice(s(left), s(right));
+    expect(run.filter(Boolean).length / run.length, "gaps in the cursive").toBeGreaterThan(0.97);
+    // Every point of the true path, 40 a loop, has ink within 2 px, up to 5 px before the lift.
+    const off = Array.from({ length: 201 }, (_, i) => path((i / 200) * end))
+      .filter(([x, y]) => Math.hypot(x - lift[0], y - lift[1]) > 5)
+      .filter(([x, y]) => d.at(s(x - b.x), s(y - b.y), s(2)) === 0)
+      .map(([x, y]) => [Math.round(x - b.x), Math.round(y - b.y)]);
+    expect(off, "path points with no ink near them").toEqual([]);
+    // Each loop is open: inside a box from above its top (t = pi, y0 - 9.6) to below the crossing (t = pi +- 2.13,
+    // y0 + 5.1) and above the joins (y0 + 9.6), some paper pixel has ink left, right, above and below it. Below the
+    // crossing the strands part into an X that is open at the bottom, so only a hole passes. The loop narrows to a
+    // pixel or two near its top and where the hole sits depends on how the stroke lands on the pixel grid, so the
+    // hole may be anywhere in the box.
+    const shut = [0, 1, 2, 3, 4]
+      .map((k) => path(Math.PI + 2 * Math.PI * k)[0])
+      .filter((x) => {
+        const [x1, x2, y1, y2] = [s(x - 5 - b.x), s(x + 5 - b.x), s(y0 - 11 - b.y), s(y0 + 7 - b.y)];
+        const ink = (px: number, py: number) => d.at(px, py, 0) > 0;
+        const walls = (px: number, py: number, dx: number, dy: number) => {
+          for (let qx = px + dx, qy = py + dy; qx >= x1 && qx <= x2 && qy >= y1 && qy <= y2; qx += dx, qy += dy)
+            if (ink(qx, qy)) return true;
+          return false;
+        };
+        for (let py = y1; py <= y2; py++)
+          for (let px = x1; px <= x2; px++)
+            if (!ink(px, py) && walls(px, py, -1, 0) && walls(px, py, 1, 0) && walls(px, py, 0, -1) && walls(px, py, 0, 1))
+              return false;
+        return true;
+      })
+      .map((x) => Math.round(x - b.x));
+    expect(shut, "loops filled in or collapsed").toEqual([]);
+  });
+
   test("pressing harder draws a wider line", async ({ app }) => {
     const b = await band(sheet, 0.53, 90);
     const before = await shot(app, b);
@@ -281,21 +342,35 @@ test.describe.serial("0.9.8 simulated pen", () => {
       await openProject(app, PAPER.slice(0, PAPER.indexOf("/")));
       await openRoute(app, "/papers");
       const files = await list();
+      // A failed run leaves its stroke in the paper's annotations; restore them so it can't hide the next run's ink.
+      const annotations = PAPER.replace(/\.paper\.md$/, ".annotations.json");
+      const saved = await app.evaluate((p) => (window as any).weaveforge.readVaultFile(p) as Promise<string | null>, annotations);
       await app.evaluate((e) => localStorage.setItem("wf:pdfEngine", e), engine);
+      const fetched = await recordFetches(app);
       try {
+        // Ink already on the page (from a killed run) hides new black ink in the pixel diff; draw on a clean page.
+        if (saved !== null) {
+          const clean = JSON.stringify((JSON.parse(saved) as { type: string }[]).filter((a) => a.type !== "ink"));
+          await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [annotations, clean] as const);
+        }
         await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
         const page = app.locator(".pdf-reader-page-row").first();
         await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000 });
         await app.waitForTimeout(2_000);
         if (engine === "pdfium") {
-          const wasm = await app.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/pdfium.wasm")));
-          expect(wasm, "PDFium never loaded").toBe(true);
+          expect(await fetched("/pdfium.wasm"), "PDFium never loaded").toBe(true);
         }
+        // The reader reopens where the paper was last read, and the pen mounts only on pages on screen.
+        const pageNumber = app.getByRole("spinbutton", { name: "Page number" }).first();
+        await pageNumber.fill("1");
+        await pageNumber.press("Enter");
+        await expect(page).toBeInViewport({ ratio: 0.3, timeout: 10_000 });
         await app.getByRole("button", { name: "Pen (P)" }).first().click();
         // The pen's sheet mounts over the page once the tool is on; its worker comes up a moment later.
         await page.locator(".pdf-reader-ink-pen canvas").waitFor({ timeout: 10_000 });
         await app.waitForTimeout(1_000);
         await recordPointers(app);
+        scale = await dpr(app);
         // The row also holds the ruled margin beside the page; draw on the page's own canvas.
         const pb = (await page.locator("canvas").first().boundingBox())!;
         const b: Box = { x: Math.round(pb.x + pb.width / 2 - 150), y: Math.round(pb.y + 40), width: 300, height: 60 };
@@ -315,6 +390,7 @@ test.describe.serial("0.9.8 simulated pen", () => {
       } finally {
         await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
         await app.waitForTimeout(1_500);
+        if (saved !== null) await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [annotations, saved] as const);
         for (const added of (await list()).filter((p) => !files.includes(p)))
           await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), added);
       }

@@ -27,12 +27,13 @@ main,10,"val ""loss"", smoothed",0.44,2026-11-19T10:00:00Z
 
 ## How metrics arrive
 
-- **Desktop on, local SDK.** With `WF_METRICS_FILES=1`, a local
-  `POST /api/sdk/metrics` is written straight to a chunk. The same request sent
+- **Desktop on, local SDK.** A local `POST /api/sdk/metrics` is written
+  straight to a chunk. The same request sent
   twice names the same chunk, so it is stored once. A request with any bad
   point writes nothing.
-- **Desktop off.** The SDK posts to the server's inbox. When the app opens, it
-  fetches the queued rows, the `sdk_inbox_drain` command writes them as chunks,
+- **Desktop off.** The SDK posts to the server's inbox (the server needs
+  `SDK_INBOX=1`). When the desktop app opens signed in, it fetches the queued
+  rows (up to 50 pages of 100), the `sdk_inbox_drain` command writes them as chunks,
   and the app acks only the rows that are now on disk. If the ack is lost, the
   rows come back, are found on disk, and are acked again with no second copy.
   Queued artifact rows become `<experiment>/artifacts/<run>/a<row id>.json`.
@@ -43,8 +44,9 @@ main,10,"val ""loss"", smoothed",0.44,2026-11-19T10:00:00Z
 | --- | --- | --- |
 | CSV format | `crates/wf-core/src/metric_csv.rs` | `encode`, `decode`, `merge_chunks`, `metric_names`. |
 | Chunks on disk | `crates/wf-store/src/files/metrics_csv.rs` | `write_chunk`, `read_metrics`, `experiment_dirs`, `apply_inbox_rows`, `store_metric_points`. |
-| Local route | `apps/shell/src/local_http/sdk_files.rs` | The `WF_METRICS_FILES=1` local metrics route. |
+| Local route | `apps/shell/src/local_http/sdk_files.rs` | The local metrics route. |
 | Inbox drain | `apps/shell/src/cmd_experiments.rs` | `sdk_inbox_drain`: writes fetched rows, returns the ids to ack. |
+| Inbox pull | `apps/web/src/features/experiments/infrastructure/sdk-inbox-drain.ts` | Claims pages, calls the drain, acks; mounted once per sign-in by `ui/sdk-inbox-drain.tsx`. |
 
 ## Laws
 

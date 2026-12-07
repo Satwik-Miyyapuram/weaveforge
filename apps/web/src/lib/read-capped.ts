@@ -1,7 +1,7 @@
 /**
  * Read a body up to `maxBytes`, or `null` past it.
  *
- * The one copy every proxy and `safeFetch` use. The cap holds while reading:
+ * The one copy every proxy uses. The cap holds while reading:
  * a `content-length` can be absent, wrong, or the encoded size of a body the
  * runtime decompresses. Past the cap the stream is cancelled, so the
  * connection stops pulling bytes nobody will read.

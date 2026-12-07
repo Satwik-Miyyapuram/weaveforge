@@ -25,7 +25,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scopeRoots } from "./lib/overleaf-css-scope.mjs";
+import { rebaseImages, scopeRoots } from "./lib/overleaf-css-scope.mjs";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const overleaf = join(web, "../../third_party/overleaf");
@@ -85,11 +85,13 @@ const { css } = sass.compileString('@use "sass:meta";\n.ol-ide { @include meta.l
   logger: sass.Logger.silent,
 });
 mkdirSync(join(pub, "overleaf"), { recursive: true });
+const { css: ideCss, images } = rebaseImages(scopeRoots(css.replace(/^\uFEFF/, "")));
+for (const file of images) cpSync(join(overleafWeb, "public/img", file), join(pub, "overleaf/img", file));
 writeFileSync(
   join(pub, "overleaf/ide.css"),
   // Sass marks non-ASCII output with a BOM; the charset rule says it instead,
   // since a BOM may only come first and the font import must precede the rules.
-  `@charset "UTF-8";\n@import url("fonts/material-symbols/material-symbols.css");\n${scopeRoots(css.replace(/^\uFEFF/, ""))}`,
+  `@charset "UTF-8";\n@import url("fonts/material-symbols/material-symbols.css");\n${ideCss}`,
 );
 cpSync(
   join(overleafWeb, "frontend/fonts/material-symbols"),

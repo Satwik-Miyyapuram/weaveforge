@@ -104,7 +104,7 @@ export function ExperimentsScreen() {
     }
     if (appliedFocus.current === focusFromUrl) return;
     appliedFocus.current = focusFromUrl;
-    router.replace(`/experiments/${focusFromUrl}`);
+    router.replace(readyCore().experimentHref(focusFromUrl, false));
   }, [focusFromUrl, router, onScreen]);
 
   const { isReadOnly: isReadOnlyExperiment, sharedOwnerName, isPinned: isPinnedExperiment } = usePinnedSharing({ isSharedView, pinnedSharedBy, ownerNames });

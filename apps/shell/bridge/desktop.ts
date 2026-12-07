@@ -91,7 +91,10 @@ export interface DesktopCommands {
   vaultStat(path: string): Promise<Result<DesktopVaultEntry | null>>;
   vaultRemove(path: string): Promise<Result<null>>;
   vaultRename(from: string, to: string): Promise<Result<null>>;
+  vaultRenameNew(from: string, to: string): Promise<Result<boolean>>;
+  watcherRescan(scope: string): Promise<Result<{ batches: number }>>;
   fileDelete(path: string): Promise<Result<{ trashedTo: string }>>;
+  sdkInboxDrain(rows: unknown[]): Promise<Result<{ acked: unknown; skipped: string[] }>>;
   localFileRead(bucket: string, path: string): Promise<Result<string | null>>; // base64
   localFileWrite(
     bucket: string,
@@ -210,6 +213,9 @@ export const VAULT_CHANGED_EVENT = "vault-changed";
 /** The event the shell emits, with the reason, when the folder watch stops seeing changes. */
 export const VAULT_WATCH_LOST_EVENT = "vault-watch-lost";
 
+/** The event the shell emits when the OS dropped folder events; a rescan re-reports every file. */
+export const VAULT_WATCH_OVERFLOW_EVENT = "vault-watch-overflow";
+
 /** The event the shell emits with the whole update status each time it changes. */
 export const APP_UPDATE_EVENT = "app-update";
 
@@ -318,7 +324,9 @@ export type DesktopShim = Pick<
   | "statVaultFile"
   | "removeVaultFile"
   | "trashVaultFile"
+  | "drainSdkInbox"
   | "renameVaultFile"
+  | "renameVaultFileNew"
   | "readLocalFile"
   | "writeLocalFile"
   | "removeLocalFile"
@@ -609,9 +617,14 @@ export function desktopShim(
     trashVaultFile: async (path) => {
       unwrap(await cmds.fileDelete(path));
     },
+    drainSdkInbox: async (rows) => {
+      const reply = unwrap(await cmds.sdkInboxDrain(rows));
+      return { acked: reply.acked as number[], skipped: reply.skipped };
+    },
     renameVaultFile: async (from, to) => {
       unwrap(await cmds.vaultRename(from, to));
     },
+    renameVaultFileNew: async (from, to) => unwrap(await cmds.vaultRenameNew(from, to)),
     readLocalFile: async (bucket, path) => {
       const data = unwrap(await cmds.localFileRead(bucket, path));
       return data === null ? null : fromBase64(data);

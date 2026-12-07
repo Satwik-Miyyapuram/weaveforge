@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { integrationArgs } from "./lib/test-args.mjs";
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -30,7 +31,7 @@ if (files.length === 0) {
 const result = spawnSync(
   process.execPath,
   // Loads the Rust core before any test, as run-tests.mjs does.
-  ["--import", "tsx", "--import", "./src/lib/test/preload-core.mts", "--test", ...files],
+  ["--import", "tsx", "--import", "./src/lib/test/preload-core.mts", "--test", ...integrationArgs(files, process.env)],
   { stdio: "inherit" },
 );
 process.exit(result.status ?? 1);

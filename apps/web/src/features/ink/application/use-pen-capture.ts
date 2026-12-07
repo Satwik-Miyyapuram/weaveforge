@@ -137,6 +137,8 @@ export interface UsePenCaptureOptions {
     clientX: number,
     clientY: number,
   ) => { x: number; y: number } | null;
+  /** The surface's zoom, 1 at 100%, read per batch (`PenCaptureDeps.filterScale`). */
+  filterScale?: () => number;
   /** The surface's box, read only when a touch needs the quadrant rule. */
   bounds?: () => PenGateEvent["bounds"];
   pageIndex: number;
@@ -312,6 +314,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
       stream: filterRef.current,
       writer,
       project: (x, y) => callbacksRef.current.project(x, y),
+      filterScale: () => callbacksRef.current.filterScale?.() ?? 1,
       onLive: (sample, width, event) => {
         // The trail is moved in the handler, before the sample is posted, with
         // the same width the worker bakes in. A presenter that refuses the event
@@ -342,6 +345,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
     (event: React.PointerEvent<HTMLCanvasElement>): PenPointerEvent => {
       const native = event.nativeEvent as unknown as PenPointerEvent;
       const touch = event.pointerType === "touch";
+      // A move cut at a sheet edge brings its own samples (§ink-edge-join).
+      const samples = (event as { edgeSamples?: PenPointerEvent[] }).edgeSamples;
       return {
         pointerId: event.pointerId,
         pointerType: event.pointerType,
@@ -353,8 +358,9 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
         bounds: touch ? callbacksRef.current.bounds?.() : undefined,
         t: event.timeStamp,
         native: event.nativeEvent,
-        getCoalescedEvents: native.getCoalescedEvents?.bind(native),
-        getPredictedEvents: native.getPredictedEvents?.bind(native),
+        getCoalescedEvents: samples ? () => samples : native.getCoalescedEvents?.bind(native),
+        getPredictedEvents: samples ? () => [] : native.getPredictedEvents?.bind(native),
+        endsOnEdge: (event as { endsOnEdge?: boolean }).endsOnEdge,
       };
     },
     [],

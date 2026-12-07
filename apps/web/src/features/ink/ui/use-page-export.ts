@@ -9,11 +9,13 @@ import type { InkSvgFigure } from "@weaveforge/wasm";
 import { loadInOrder } from "../application/parts";
 import { readInkTuning } from "../application/ink-tuning";
 import { drawInkStrokes } from "./ink-page-canvas";
-import { inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, type InkPrintPageLayers } from "./ink-print-pages";
+import { inkExtent, inkPrintPagesDocument, pageUnderlayHtml, findPageUnderlay, screenFontSheet, type InkPrintPageLayers } from "./ink-print-pages";
 import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
+import { sheetStrokesWithOverflow } from "./ink-seam-overflow";
+import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
 /**
@@ -52,6 +54,15 @@ function documentStyleSheets(
  */
 export const PNG_EXPORT_SCALE = 2;
 
+/**
+ * Pixels per 0.1 mm unit in the print's ink raster: 1.25 is about 317 dpi on
+ * A4, above what a printer resolves. The PNG export keeps 2, but a 508 dpi
+ * page decodes to about 100 MB, and the print dialog's preview redraws it on
+ * every scroll; this is under 40 MB. The print document sizes the image by
+ * its page, so only the pixel count changes.
+ */
+export const PRINT_INK_SCALE = 1.25;
+
 /** What the three exports need from the editor; the host owns all of it. */
 export interface PageExportDeps {
   /**
@@ -82,6 +93,11 @@ export interface PageExportDeps {
   pageCount: number;
   /** Every page's saved strokes, for the pages the worker is not holding. */
   savedStrokes: ReadonlyMap<number, readonly InkStroke[]>;
+  /**
+   * A flowing note: its sheets are one surface, cut only here. Each sheet
+   * prints its neighbours' ink that runs over its seams (ink-seam-overflow).
+   */
+  seamless?: boolean;
   /**
    * The host's own root. The print reads the sheets' rendered text inside it
    * only: other notes can be mounted beside it (kept-alive tabs, a split).
@@ -179,31 +195,39 @@ export async function composeWithFigures(
  * A page the worker is not holding, as the worker's transparent export would
  * draw it: its background image (if any) over the whole page, then its saved
  * strokes, drawn by the same code the page's canvas uses. `null` for a page
- * with neither.
+ * with neither. With `extent`, the canvas reaches that far so ink past the
+ * page's edge is kept; the background still covers the page only.
  */
 async function savedPageInk(
   strokes: readonly InkStroke[],
   background: Blob | null,
   pageSize: { width: number; height: number },
   palette: InkPalette,
+  extent: { width: number; height: number } = pageSize,
+  paperFill = false,
+  scale = PNG_EXPORT_SCALE,
 ): Promise<Blob | null> {
   const drawn = readyCore().toRenderStrokes(strokes, palette);
-  if (drawn.length === 0 && !background) return null;
+  if (drawn.length === 0 && !background && !paperFill) return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(pageSize.width * PNG_EXPORT_SCALE);
-  canvas.height = Math.round(pageSize.height * PNG_EXPORT_SCALE);
+  canvas.width = Math.round(extent.width * scale);
+  canvas.height = Math.round(extent.height * scale);
   const context = canvas.getContext("2d");
   if (!context) return null;
+  if (paperFill) {
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
   if (background) {
     const bitmap = await createImageBitmap(background);
     try {
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, pageSize.width * scale, pageSize.height * scale);
     } finally {
       bitmap.close();
     }
   }
   if (drawn.length > 0) {
-    drawInkStrokes(context, drawn, PNG_EXPORT_SCALE, readInkTuning());
+    drawInkStrokes(context, drawn, scale, readInkTuning());
   }
   return new Promise<Blob | null>((resolve) =>
     canvas.toBlob((blob) => {
@@ -240,6 +264,7 @@ export function usePageExport(deps: PageExportDeps) {
     pageTexts,
     pageCount,
     savedStrokes,
+    seamless = false,
     root,
     scale,
     paper,
@@ -254,9 +279,22 @@ export function usePageExport(deps: PageExportDeps) {
    * the compose draws the paper itself, and an opaque raster would cover the
    * figures with its own sheet of white.
    */
+  /**
+   * A flowing note's sheets cut from the worker's one merged page; null for a
+   * paged note, where the worker holds the current page alone.
+   */
+  const flowingSheets = useCallback(async () => {
+    if (!seamless) return null;
+    return splitSheets(await requestModel(), pageSize.height, Math.max(pageCount, 1));
+  }, [pageCount, pageSize.height, requestModel, seamless]);
+
   const composedExport = useCallback(async () => {
     const figures = typedCore().inkPageFigures(textPages.current[pageIndex] ?? "");
-    const ink = await requestExport(PNG_EXPORT_SCALE, figures.length > 0);
+    const sheets = await flowingSheets();
+    // The worker's raster is the whole merged surface; a flowing sheet is drawn from its own strokes.
+    const ink = sheets
+      ? await savedPageInk(sheetStrokesWithOverflow(sheets, pageIndex, pageSize.height), null, pageSize, palette, pageSize, figures.length === 0)
+      : await requestExport(PNG_EXPORT_SCALE, figures.length > 0);
     if (!ink) return null;
     return composeWithFigures(
       ink,
@@ -265,7 +303,7 @@ export function usePageExport(deps: PageExportDeps) {
       pageSize,
       PNG_EXPORT_SCALE,
     );
-  }, [fetchBlob, pageIndex, pageSize, requestExport, textPages]);
+  }, [fetchBlob, flowingSheets, pageIndex, pageSize, palette, requestExport, textPages]);
 
   const exportPng = useCallback(async () => {
     const png = await composedExport();
@@ -302,6 +340,10 @@ export function usePageExport(deps: PageExportDeps) {
       }
     }
     const pages: InkPrintPageLayers[] = [];
+    const sheets = await flowingSheets();
+    // A flowing note's sheets all come from the worker's merged page; a paged
+    // note's current page from the worker, the rest from their saved strokes.
+    const currentStrokes = sheets ? [] : (await requestModel()).strokes;
     for (let index = 0; index < count; index += 1) {
       const layer = textPages.current[index] ?? "";
       // The figures are in the page's own text layer, not in the flowed prose.
@@ -315,10 +357,16 @@ export function usePageExport(deps: PageExportDeps) {
       );
       // The current page's ink comes from the worker, which runs ahead of its
       // save; every other page's from its saved strokes. Asked transparent:
-      // the print document lays its own paper down.
+      // the print document lays its own paper down. Ink past the page's edge
+      // is drawn here at its full reach, so the print can give it more sheets.
+      const current = !sheets && index === pageIndex;
+      const own = current ? currentStrokes : (savedStrokes.get(index) ?? []);
+      const strokes = sheets ? sheetStrokesWithOverflow(sheets, index, pageSize.height) : own;
+      const extent = inkExtent(strokes, pageSize, seamless);
       let ink: Blob | null;
-      if (index === pageIndex) {
-        ink = await requestExport(PNG_EXPORT_SCALE, true);
+      // The worker draws the page's own strokes only.
+      if (current && !extent && strokes === own) {
+        ink = await requestExport(PRINT_INK_SCALE, true);
       } else {
         const path = typedCore().inkPageBackground(layer);
         let background: Blob | null = null;
@@ -329,12 +377,13 @@ export function usePageExport(deps: PageExportDeps) {
             // A missing attachment is a page without its background.
           }
         }
-        ink = await savedPageInk(savedStrokes.get(index) ?? [], background, pageSize, palette);
+        ink = await savedPageInk(strokes, background, pageSize, palette, extent, false, PRINT_INK_SCALE);
       }
       pages.push({
         underlayHtml: pageUnderlayHtml(host, index, texts[index] ?? "", renderMarkdownPlain),
         figures,
         inkUrl: ink ? await blobToDataUrl(ink) : undefined,
+        inkExtent: extent,
         paper,
       });
     }
@@ -352,13 +401,18 @@ export function usePageExport(deps: PageExportDeps) {
             lineHeight: INK_UNDERLAY.lineHeight,
           },
           rule: inkSheetRuleStyle(scale),
-          styleSheets: documentStyleSheets(document),
+          styleSheets: [
+            ...documentStyleSheets(document),
+            // The text is laid out in the body's font (ink-text-flow); print it in it.
+            screenFontSheet(getComputedStyle(document.body).fontFamily),
+          ],
         },
         pages,
       ),
     });
   }, [
     fetchBlob,
+    flowingSheets,
     baseName,
     pageCount,
     pageIndex,
@@ -367,8 +421,10 @@ export function usePageExport(deps: PageExportDeps) {
     palette,
     paper,
     requestExport,
+    requestModel,
     root,
     savedStrokes,
+    seamless,
     scale,
     textPages,
   ]);
@@ -381,7 +437,12 @@ export function usePageExport(deps: PageExportDeps) {
    * being saved and opened again.
    */
   const exportSvg = useCallback(async () => {
-    const page = await requestModel();
+    const sheets = await flowingSheets();
+    const sheet = sheets?.[pageIndex];
+    // A flowing sheet carries what crosses its seams, as the print draws it.
+    const page = sheet && sheets
+      ? { ...sheet, strokes: [...sheetStrokesWithOverflow(sheets, pageIndex, pageSize.height)] }
+      : await requestModel();
     const path = typedCore().inkPageBackground(textPages.current[pageIndex] ?? "");
     let backgroundDataUrl: string | null = null;
     if (path) {
@@ -410,7 +471,7 @@ export function usePageExport(deps: PageExportDeps) {
       title: `${baseName} — page ${pageIndex + 1}`,
     });
     downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${fileBase}.svg`);
-  }, [baseName, fetchBlob, fileBase, pageIndex, palette, requestModel, textPages]);
+  }, [baseName, fetchBlob, fileBase, flowingSheets, pageIndex, pageSize.height, palette, requestModel, textPages]);
 
   // A failed export or print is shown, never an unhandled rejection (F97-P2-30).
   const onExportPng = useCallback(

@@ -21,7 +21,7 @@ Cargo features (`crates/wf-store/Cargo.toml`):
 
 Rules:
 
-- `vault`: the root check and the file action are two steps, so a link swapped in between can still escape. Writes rename a temp file over the target with no fsync. Crash leftovers end in `.wftmp` (`TEMP_SUFFIX`), hidden from listings but not swept.
+- `vault`: the root check and the file action are two steps, so a link swapped in between can still escape. Writes fsync a temp file, rename it over the target, then fsync the folder on unix (`sync_parent`, best effort; Windows has no folder fsync). Crash leftovers end in `.wftmp` (`TEMP_SUFFIX`), hidden from listings but not swept.
 - `vault`: `WALK_DEPTH_MAX` is 64. A file name near the filesystem's length limit cannot get a temp sibling.
 - `root`: `verify_root` refuses a folder that has the user's own files and no `.weaveforge` mark. Dot-files do not count as files. `workspace_root_for` nests a chosen folder with someone's files into `WeaveForge/` inside it instead of refusing.
 - `git::policy`: `MAX_FILE_BYTES` (25 MiB) is the size cap for a path entering history. Ignored folders, files and extensions are listed in `IGNORED_DIRS`, `IGNORED_FILES` and `IGNORED_EXTENSIONS`. The web-side gate in `packages/core/src/workspace/parts.ts` applies the same rule.

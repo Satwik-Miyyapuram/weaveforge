@@ -15,6 +15,7 @@
 import {
   NotFoundError,
   ProjectValidationError,
+  renameIfAbsent,
   type IProjectManager,
   type IProjectRepository,
   type IWorkspaceFs,
@@ -123,18 +124,33 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
 
   private async readJson(path: string): Promise<Record<string, unknown>> {
     try {
-      if (!(await this.fs.stat(path))) return {};
-      const raw = JSON.parse(await this.fs.readText(path)) as unknown;
-      return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+      return await this.readJsonStrict(path);
     } catch {
       return {};
     }
   }
 
-  /** Merges into the existing file, so keys this app does not know survive; temp file then rename. */
+  /** The extras, `{}` when there is no file; a file that cannot be read as an object throws. */
+  private async readJsonStrict(path: string): Promise<Record<string, unknown>> {
+    if (!(await this.fs.stat(path))) return {};
+    const raw = JSON.parse(await this.fs.readText(path)) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${path} is not a JSON object.`);
+    return raw as Record<string, unknown>;
+  }
+
+  /**
+   * Merges into the existing file, so keys this app does not know survive; temp file then rename.
+   * A file that cannot be parsed is refused rather than replaced, so a hand-edit with a typo keeps its keys.
+   */
   private async writeExtras(folder: string, extras: Record<string, unknown>): Promise<void> {
     const path = `${folder}/${EXTRAS}`;
-    const next = { ...(await this.readJson(path)) };
+    let current: Record<string, unknown>;
+    try {
+      current = await this.readJsonStrict(path);
+    } catch {
+      throw new ProjectValidationError(`${path} cannot be read as JSON; fix or remove it, then try again.`);
+    }
+    const next = { ...current };
     for (const [key, value] of Object.entries(extras)) {
       if (value === undefined) delete next[key];
       else next[key] = value;
@@ -170,12 +186,8 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
     for (const dir of dirs) complete = (await moveFolder(this.fs, dir, `${target}/${dir}`)) && complete;
     for (const file of ROOT_PROJECT_FILES) {
       if (!(await this.fs.stat(file))) continue;
-      if (await this.fs.stat(`${target}/${file}`)) {
-        complete = false;
-        continue;
-      }
       await this.fs.mkdirp(`${target}/${file}`.split("/").slice(0, -1).join("/"));
-      await this.fs.rename(file, `${target}/${file}`);
+      if (!(await renameIfAbsent(this.fs, file, `${target}/${file}`))) complete = false;
     }
     await this.writeExtras(target, {
       color: typeof workspace.color === "string" ? workspace.color : undefined,
@@ -273,11 +285,7 @@ async function moveFolder(fs: IWorkspaceFs, from: string, to: string): Promise<b
   for (const dir of dirs) await fs.mkdirp(moved(dir));
   let complete = true;
   for (const path of files) {
-    if (await fs.stat(moved(path))) {
-      complete = false;
-      continue;
-    }
-    await fs.rename(path, moved(path));
+    if (!(await renameIfAbsent(fs, path, moved(path)))) complete = false;
   }
   for (const dir of [...dirs, from].sort((a, b) => b.length - a.length)) {
     if ((await fs.list(dir)).length > 0) continue;

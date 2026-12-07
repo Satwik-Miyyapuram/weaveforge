@@ -7,7 +7,7 @@ import type { HighlighterCore } from "shiki/core";
 
 // --- palette-actions ---
 /** The documentation site; the shell's Help menu opens the same page. */
-export const DOCS_URL = "https://www.weaveforge.org/docs/";
+export const DOCS_URL = "https://docs.weaveforge.org/";
 
 export interface MenuPaletteAction {
   id: string;

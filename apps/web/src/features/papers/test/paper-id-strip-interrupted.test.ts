@@ -17,6 +17,17 @@ const PATH = `${ROOT}/papers/alpha.paper.md`;
 const NEW = `${ROOT}/papers/reading/alpha.paper.md`;
 const PDF_BYTES = new Uint8Array([37, 80, 68, 70, 9]);
 
+test("a map that cannot be parsed is not overwritten: recording more ids fails and keeps the file", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await recordLegacyIds(fs, ROOT, { "p-1": PATH });
+  const file = `${ROOT}/.weaveforge/local/id-map.json`;
+  const damaged = (await fs.readText(file)).slice(0, -3);
+  await fs.writeFile(file, damaged);
+  await assert.rejects(recordLegacyIds(fs, ROOT, { "p-2": NEW }));
+  assert.equal(await fs.readText(file), damaged);
+  assert.deepEqual(await readLegacyIdMap(fs, ROOT), {}, "reading stays lenient");
+});
+
 test("a paper whose id was dropped before its rows moved is finished by the next open", async () => {
   const core = readyCore();
   const fs = new MemoryWorkspaceFs();

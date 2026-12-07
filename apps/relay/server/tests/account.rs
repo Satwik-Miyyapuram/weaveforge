@@ -27,6 +27,7 @@ const OTP: &str = "/auth/v1/otp";
 const VERIFY: &str = "/auth/v1/verify";
 const BLOBS: &str = "/rest/v1/blob_objects";
 const RPC: &str = "/rest/v1/rpc/delete_user_account_data";
+const MIRROR: &str = "/rest/v1/rpc/delete_auth_user_mirror";
 const ADMIN_DELETE: &str = "/auth/v1/admin/users/u1";
 const PROFILE_OK: &str = r#"[{"user_id":"u1","email":"jane@example.com","full_name":"Jane","role":"professor","supervisor_id":null}]"#;
 const CONFIRMED: &str = r#"{"confirmation":"DELETE_USER","otp":"123456"}"#;
@@ -50,6 +51,7 @@ async fn upstream(profile: &str, overrides: Vec<(&'static str, Vec<Reply>)>) -> 
         (VERIFY, vec![json_reply(200, r#"{"id":"u1"}"#)]),
         (BLOBS, vec![json_reply(200, "[]")]),
         (RPC, vec![json_reply(200, "null")]),
+        (MIRROR, vec![json_reply(200, "null")]),
         (ADMIN_DELETE, vec![json_reply(200, "{}")]),
     ]);
     routes.extend(
@@ -302,7 +304,24 @@ async fn confirmed_code_deletes_the_account() {
     let rpc = calls(&up, "POST", RPC);
     let rpc_body: Value = serde_json::from_slice(&rpc.first().expect("rpc").body).expect("json");
     assert_eq!(rpc_body, json!({"p_user_id": "u1"}));
+    let mirror = calls(&up, "POST", MIRROR);
+    let mirror_body: Value =
+        serde_json::from_slice(&mirror.first().expect("mirror").body).expect("json");
+    assert_eq!(mirror_body, json!({"p_user_id": "u1"}));
     assert_eq!(calls(&up, "DELETE", ADMIN_DELETE).len(), 1);
+}
+
+#[tokio::test]
+async fn failed_mirror_delete_keeps_the_auth_account() {
+    let up = upstream(
+        PROFILE_OK,
+        vec![(MIRROR, vec![json_reply(500, r#"{"message":"boom"}"#)])],
+    )
+    .await;
+    let (status, _, value) = reply(&up, post(DELETE_USER, CONFIRMED, Some(SESSION))).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(value["error"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(calls(&up, "DELETE", ADMIN_DELETE).is_empty());
 }
 
 #[tokio::test]
@@ -315,6 +334,7 @@ async fn failed_data_delete_keeps_the_auth_account() {
     let (status, _, value) = reply(&up, post(DELETE_USER, CONFIRMED, Some(SESSION))).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(value["error"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(calls(&up, "POST", MIRROR).is_empty());
     assert!(calls(&up, "DELETE", ADMIN_DELETE).is_empty());
 }
 

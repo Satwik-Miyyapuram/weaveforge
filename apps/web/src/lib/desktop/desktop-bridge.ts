@@ -212,8 +212,12 @@ export interface DesktopBridge {
   removeVaultFile(path: string): Promise<void>;
   /** Move a file or folder to `.weaveforge/trash/<day>/`; absent on shells without it (Electron). */
   trashVaultFile?(path: string): Promise<void>;
+  /** Write SDK inbox rows into the workspace; answers the row ids now on disk (experiments.md). */
+  drainSdkInbox?(rows: unknown[]): Promise<{ acked: number[]; skipped: string[] }>;
   /** Move one file in one step, replacing a file already at `to` (the workspace port's rename). */
   renameVaultFile?(from: string, to: string): Promise<void>;
+  /** Move one file in one step, never replacing one at `to`; answers whether it moved. */
+  renameVaultFileNew?(from: string, to: string): Promise<boolean>;
   /**
    * Commit what the mirror wrote, if folder history is switched on.
    *

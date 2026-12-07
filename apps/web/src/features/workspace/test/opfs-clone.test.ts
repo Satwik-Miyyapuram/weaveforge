@@ -439,3 +439,60 @@ test("law: after a sync, every local file matches the remote and nothing is unpu
     { numRuns: 150 },
   );
 });
+
+test("fetchMissing downloads every unfetched file once, so the app sees the whole tree", async () => {
+  const { remote, fs, clone } = setup({ "p/a.md": "A", "p/b.md": "B", "p/c.md": "C" });
+  await clone.clone();
+  await clone.read("p/a.md");
+  assert.deepEqual(await clone.fetchMissing(), ["p/b.md", "p/c.md"]);
+  assert.equal(remote.blobsFetched, 3);
+  assert.deepEqual(await localFiles(fs), { "p/a.md": "A", "p/b.md": "B", "p/c.md": "C" });
+  assert.deepEqual(await clone.fetchMissing(), []);
+  assert.equal(remote.blobsFetched, 3);
+  assert.equal(await clone.unpushed(), 0);
+});
+
+test("fetchMissing leaves a file deleted on the web deleted", async () => {
+  const { remote, fs, clone } = setup({ "p/a.md": "A", "p/b.md": "B" });
+  await clone.clone();
+  await clone.remove("p/b.md");
+  assert.deepEqual(await clone.fetchMissing(), ["p/a.md"]);
+  assert.equal(await fs.stat("p/b.md"), null);
+  await clone.sync("delete b");
+  assert.equal(remote.text("p/b.md"), null);
+});
+
+test("cloning over files already in the browser never pushes them over the remote", async () => {
+  const { remote, fs, clone } = setup({ "p/same.md": "S", "p/both.md": "REMOTE" });
+  await fs.writeFile("p/same.md", "S");
+  await fs.writeFile("p/both.md", "LOCAL");
+  await fs.writeFile("p/mine.md", "M");
+  const { conflicts } = await clone.clone();
+  assert.deepEqual(conflicts, ["p/both (conflict 2026-11-20).md"]);
+  assert.equal(await fs.readText("p/both.md"), "REMOTE");
+  assert.equal(await fs.readText(conflicts[0]!), "LOCAL");
+  assert.equal(await fs.readText("p/same.md"), "S");
+  await clone.sync("adopt");
+  assert.equal(remote.text("p/both.md"), "REMOTE");
+  assert.equal(remote.text("p/mine.md"), "M");
+  assert.equal(remote.text(conflicts[0]!), "LOCAL");
+  assert.equal(remote.text("p/same.md"), "S");
+  assert.equal(await clone.unpushed(), 0);
+});
+
+test("cloning an empty browser fetches nothing up front", async () => {
+  const { remote, clone } = setup({ "p/a.md": "A" });
+  assert.deepEqual((await clone.clone()).conflicts, []);
+  assert.equal(remote.blobsFetched, 0);
+});
+
+test("a pull names every local path it wrote or removed, so the app can re-read them", async () => {
+  const { remote, fs, clone } = setup({ "p/a.md": "A", "p/b.md": "B", "p/c.md": "C" });
+  await clone.clone();
+  await clone.fetchMissing();
+  await fs.writeFile("p/c.md", "C-web");
+  remote.push({ "p/a.md": "A2", "p/b.md": null, "p/c.md": "C-desk", "p/d.md": "D" });
+  const result = await clone.pull();
+  assert.deepEqual(result.changed.sort(), ["p/a.md", "p/b.md", "p/c (conflict 2026-11-20).md", "p/c.md"]);
+  assert.deepEqual(await clone.fetchMissing(), ["p/d.md"]);
+});

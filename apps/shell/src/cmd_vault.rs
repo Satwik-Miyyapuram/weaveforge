@@ -23,13 +23,13 @@ pub const PICK_BUSY: &str = "A folder dialog is already open. Finish or close it
 /// Said when the blocking task that ran a file operation panicked.
 pub const TASK_FAILED: &str = "The folder could not be read.";
 
-/// Refuses a text write that would put a secret in a synced config file. The same guard
-/// `file_write` runs, so the vault commands cannot bypass it.
+/// Refuses a text write that would put a secret in a synced config file, so the vault
+/// commands cannot bypass the guard.
 fn check_text_write(path: &str, contents: &str) -> Result<(), String> {
     wf_core::settings::secret_guard::check_config_write(path, contents).map_err(|e| e.to_string())
 }
 
-/// The same refusal for bytes, the guard `file_write_bytes` runs.
+/// The same refusal for bytes.
 fn check_bytes_write(path: &str, bytes: &[u8]) -> Result<(), String> {
     wf_core::settings::secret_guard::check_config_bytes(path, bytes).map_err(|e| e.to_string())
 }
@@ -645,7 +645,7 @@ pub async fn vault_remove(
 ///
 /// # Errors
 /// No folder chosen, a refused path, a secret moved into a config file, a missing
-/// source, or the rename failing.
+/// or folder source, or the rename failing.
 #[tauri::command]
 #[specta::specta]
 pub async fn vault_rename(
@@ -656,23 +656,7 @@ pub async fn vault_rename(
 ) -> Result<(), ShellError> {
     let watch = watch.inner().clone();
     blocking(state.inner(), move |session| {
-        let is_config = wf_core::settings::secret_guard::is_config_path(&to);
-        // A file over the read cap is not noted; its arrival is reported like any other.
-        let bytes = if is_config {
-            session.read_bytes(&from)?
-        } else {
-            session.read_bytes(&from).ok().flatten()
-        };
-        if let Some(bytes) = bytes.as_deref() {
-            // A move onto a config path writes the moved file there: check it first.
-            if is_config {
-                wf_core::settings::secret_guard::check_config_bytes(&to, bytes)
-                    .map_err(|e| e.to_string())?;
-            }
-            // Noted before the move so the watcher cannot report it as an outside edit.
-            watch.note_self_write(&to, bytes);
-        }
-        watch.note_self_remove(&from);
+        note_move(session, &watch, &from, &to)?;
         session.rename(&from, &to).inspect_err(|_| {
             watch.forget_self(&from);
             watch.forget_self(&to);
@@ -680,6 +664,61 @@ pub async fn vault_rename(
     })
     .await
     .map_err(ShellError::from)
+}
+
+/// Moves one file in the chosen folder in one step, never replacing a file at `to`.
+/// Answers `false`, and moves nothing, when `to` is taken.
+///
+/// # Errors
+/// No folder chosen, a refused path, a secret moved into a config file, a missing
+/// or folder source, or the rename failing.
+#[tauri::command]
+#[specta::specta]
+pub async fn vault_rename_new(
+    state: tauri::State<'_, VaultState>,
+    watch: tauri::State<'_, WatchSlot>,
+    from: String,
+    to: String,
+) -> Result<bool, ShellError> {
+    let watch = watch.inner().clone();
+    blocking(state.inner(), move |session| {
+        note_move(session, &watch, &from, &to)?;
+        let moved = session.rename_new(&from, &to);
+        if !matches!(moved, Ok(true)) {
+            watch.forget_self(&from);
+            watch.forget_self(&to);
+        }
+        moved
+    })
+    .await
+    .map_err(ShellError::from)
+}
+
+/// Checks a move onto a config path for secrets and notes both ends as the app's own
+/// change, before the move, so the watcher cannot report it as an outside edit.
+fn note_move(
+    session: &VaultSession,
+    watch: &WatchSlot,
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
+    let is_config = wf_core::settings::secret_guard::is_config_path(to);
+    // A file over the read cap is not noted; its arrival is reported like any other.
+    let bytes = if is_config {
+        session.read_bytes(from)?
+    } else {
+        session.read_bytes(from).ok().flatten()
+    };
+    if let Some(bytes) = bytes.as_deref() {
+        // A move onto a config path writes the moved file there: check it first.
+        if is_config {
+            wf_core::settings::secret_guard::check_config_bytes(to, bytes)
+                .map_err(|e| e.to_string())?;
+        }
+        watch.note_self_write(to, bytes);
+    }
+    watch.note_self_remove(from);
+    Ok(())
 }
 
 #[cfg(test)]

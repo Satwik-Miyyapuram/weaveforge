@@ -127,7 +127,8 @@ test.describe.serial("phone mode", () => {
     const editor = app.locator(".cm-content:visible").first();
     await expect(editor).toContainText("first line", { timeout: 30_000 });
     const line = (await editor.getByText("first line").boundingBox())!;
-    await tap(line.x + line.width + 2, line.y + line.height / 2);
+    // The match is the whole .cm-line block, so its right edge is the editor's: tap just inside it, past the text.
+    await tap(line.x + line.width - 4, line.y + line.height / 2);
     await expect.poll(() => app.evaluate(() => document.activeElement?.closest(".cm-content") !== null)).toBe(true);
     await app.keyboard.press("End");
     await app.keyboard.type(" typed on a phone", { delay: 20 });
@@ -161,13 +162,16 @@ test.describe.serial("phone mode", () => {
   });
 
   test("a paper paints in the reader on the phone", async ({ app }) => {
-    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+    // page=1: else the reader reopens where another spec left this paper, and page 1 never paints.
+    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
     const canvas = app.locator(".pdf-reader-page-row").first().locator("canvas").first();
     await expect(canvas).toBeVisible({ timeout: 60_000 });
     const fits = await canvas.evaluate((c) => c.getBoundingClientRect().right <= innerWidth + 1);
     expect(fits, "page fits the phone's width").toBe(true);
     await expect
       .poll(() => canvas.evaluate((c: HTMLCanvasElement) => {
+        // Not sized until the page's first paint starts.
+        if (!c.width || !c.height) return 0;
         const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
         let ink = 0;
         for (let o = 0; o < data.length; o += 16) if ((data[o]! + data[o + 1]! + data[o + 2]!) / 3 < 200) ink++;

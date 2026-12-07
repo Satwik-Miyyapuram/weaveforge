@@ -1,4 +1,4 @@
-//! One-click "Connect GitHub": the OAuth device flow, then a private repo for the workspace folder.
+//! One-click "Connect GitHub": the OAuth device flow, then a private repo for the workspace.
 //!
 //! The page asks `github_connect_start` for a code, shows it, and calls `github_connect_finish`,
 //! which polls until the reader approves on github.com, then stores the token in the keychain
@@ -18,7 +18,6 @@ use crate::commands::ShellError;
 use crate::prefs::{PrefValue, Prefs};
 use crate::relay::shared::{read_capped, relay_client};
 use crate::secrets::Secrets;
-use crate::vault::VaultState;
 
 /// The GitHub OAuth App's client id: public, not a secret. A build can set its own.
 pub const CLIENT_ID: &str = match option_env!("WF_GITHUB_CLIENT_ID") {
@@ -405,14 +404,13 @@ pub async fn github_connect_start() -> Result<GithubConnectStart, ShellError> {
 }
 
 /// Waits for approval, then stores the token, makes or reuses the repo and sets it as the folder's remote.
-/// `name` is the project slug; the repo is `weaveforge-<name>`.
+/// `name` is the repo the user typed; without one a reconnect keeps its repo, else `<login>-weaveforge`.
 ///
 /// # Errors
 /// `NOT_STARTED`, `DENIED`, `EXPIRED`, `CANCELLED`, or why GitHub or the keychain refused.
 #[tauri::command]
 #[specta::specta]
 pub async fn github_connect_finish(
-    vault: tauri::State<'_, VaultState>,
     prefs: tauri::State<'_, Prefs>,
     secrets: tauri::State<'_, Secrets>,
     name: Option<String>,
@@ -423,7 +421,7 @@ pub async fn github_connect_finish(
         let (code_turn, code) = pending()
             .clone()
             .ok_or_else(|| ShellError::from(NOT_STARTED.to_owned()))?;
-        finish_inner(&vault, &prefs, &secrets, name, code_turn, code).await
+        finish_inner(&prefs, &secrets, name, code_turn, code).await
     })
     .await;
     if let Err(err) = &answer {
@@ -433,7 +431,6 @@ pub async fn github_connect_finish(
 }
 
 async fn finish_inner(
-    vault: &VaultState,
     prefs: &Prefs,
     secrets: &Secrets,
     name: Option<String>,
@@ -463,14 +460,11 @@ async fn finish_inner(
         Some(PrefValue::Text(url)) => Some(url),
         _ => None,
     };
-    let name = match existing_repo_name(remote.as_deref(), &login) {
-        Some(same) => same,
-        None => {
-            let folder = crate::vault_sync::current_root(vault)
-                .await
-                .and_then(|root| root.file_name().map(|n| n.to_string_lossy().into_owned()));
-            repo_name(name.as_deref(), folder.as_deref())
-        }
+    // A typed name wins; else a reconnect keeps the repo it syncs to; else `<login>-weaveforge`.
+    let typed = name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let name = match (typed, existing_repo_name(remote.as_deref(), &login)) {
+        (None, Some(same)) => same,
+        (typed, _) => repo_name(typed, &login),
     };
     let repo = ensure_repo(&client, &ends, &token, &login, &name).await?;
     secrets

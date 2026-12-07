@@ -126,4 +126,9 @@ export interface InkPageProps {
   ensurePage?: (clientX: number, clientY: number) => boolean;
   /** Whether a pen stroke is in flight, for the boundary split below. */
   penActive?: () => boolean;
+  /**
+   * A flowing note: one continuous surface, so a stroke is never cut at a
+   * seam and the live page does not change under a pen that is down.
+   */
+  seamless?: boolean;
 }

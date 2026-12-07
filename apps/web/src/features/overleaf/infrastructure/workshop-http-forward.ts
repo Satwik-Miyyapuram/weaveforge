@@ -8,8 +8,27 @@ import { post, type WorkshopClientDeps } from "./workshop-session-client";
 
 export const WORKSHOP_HTTP_PATH = "/api/overleaf/workshop/http";
 
+/**
+ * overleaf.com no longer serves the IDE's metadata routes (404 even signed out), so they are
+ * answered here, empty: no wasted round trip and no error in the console.
+ */
+const NO_METADATA: [RegExp, string][] = [
+  [/^\/project\/[^/?]+\/metadata$/, '{"projectMeta":{}}'],
+  [/^\/project\/[^/?]+\/doc\/[^/?]+\/metadata$/, "{}"],
+];
+
+/** Without review rights overleaf.com forbids these review lists; the IDE would log that as an error. */
+const NO_REVIEW: [RegExp, string][] = [
+  [/^\/project\/[^/?]+\/changes\/users$/, "[]"],
+  [/^\/project\/[^/?]+\/threads$/, "{}"],
+];
+
+const EDITING_SESSION = /^\/editingSession\/[^/?]+$/;
+
 export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string, projectId: string): Forward {
   return async ({ method, url, headers, body }) => {
+    const empty = NO_METADATA.find(([path]) => path.test(url))?.[1];
+    if (empty) return json(empty);
     const res = await post(deps, WORKSHOP_HTTP_PATH, {
       sessionId,
       projectId,
@@ -21,12 +40,21 @@ export function workshopHttpForward(deps: WorkshopClientDeps, sessionId: string,
     if (!res.ok) return failed(res.status === 401 && res.expired ? 401 : 502, res.message);
     const answer = res.body as { status?: unknown; headers?: unknown; body?: unknown };
     if (typeof answer.status !== "number") return failed(502, "Overleaf sent no answer.");
+    const none = answer.status === 403 ? NO_REVIEW.find(([path]) => path.test(url))?.[1] : undefined;
+    if (none) return json(none);
+    // The editing-session heartbeat only feeds Overleaf's analytics, and overleaf.com refuses some
+    // sessions' ("Failed to get User ID."); the IDE would log every refusal as an error.
+    if (answer.status >= 400 && EDITING_SESSION.test(url)) return { status: 204, headers: {}, body: new Uint8Array() };
     return {
       status: answer.status,
       headers: isStringRecord(answer.headers) ? answer.headers : {},
       body: typeof answer.body === "string" ? fromBase64(answer.body) : new Uint8Array(),
     };
   };
+}
+
+function json(text: string): ForwardResponse {
+  return { status: 200, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(text) };
 }
 
 function failed(status: number, message: string): ForwardResponse {

@@ -8,6 +8,7 @@ import {
 } from "@/lib/desktop/desktop-bridge";
 import { loadCore, readyCore, typedCore } from "@/lib/rust-core";
 import { folderLock } from "./folder-lock";
+import { cancelWebGithubConnect, finishWebGithubConnect, startWebGithubConnect } from "./web-github";
 
 // --- import-limits ---
 /**
@@ -219,26 +220,41 @@ function githubShell(): GithubShell | null {
     : null;
 }
 
-/** The shell can sign in to GitHub and make the repo itself. */
+/** A plain browser: no shell at all (an older shell is not one). */
+/** A plain browser: no shell, so the files live in OPFS, cloned from the GitHub repo. */
+export function inBrowser(): boolean {
+  return desktop() === null;
+}
+
+/** The shell can sign in to GitHub and make the repo itself, or a browser does it over the relay. */
 export function githubConnectAvailable(): boolean {
+  return githubShell() !== null || inBrowser();
+}
+
+/** Connecting also uploads the workspace folder; a browser has no folder to upload. */
+export function githubConnectUploads(): boolean {
   return githubShell() !== null;
 }
 
 /** Ask GitHub for the device code the user types at `verificationUri`. */
 export function startGithubConnect(): Promise<DesktopGithubCode> {
   const bridge = githubShell();
-  if (!bridge) return Promise.reject(new Error(NO_SHELL));
+  if (!bridge) return inBrowser() ? startWebGithubConnect() : Promise.reject(new Error(NO_SHELL));
   return bridge.githubConnectStart();
 }
 
 /**
  * Wait for the code to be entered, then let the shell make the private repo
- * (or, on a reconnect, keep the one already set) and set it as the remote;
+ * `name` (without one: on a reconnect keep the repo already set, else
+ * `<login>-weaveforge`) and set it as the remote;
  * connect it so git knows the remote too. `uploadWorkspace` pushes next.
  */
 export async function finishGithubConnect(name: string | null): Promise<DesktopGithubConnected> {
   const bridge = githubShell();
-  if (!bridge) throw new Error(NO_SHELL);
+  if (!bridge) {
+    if (inBrowser()) return finishWebGithubConnect(undefined, name);
+    throw new Error(NO_SHELL);
+  }
   const connected = await bridge.githubConnectFinish(name);
   await bridge.vaultSync("connect");
   return connected;
@@ -264,6 +280,7 @@ export async function uploadWorkspace(): Promise<void> {
 
 /** Stop waiting; the pending finish rejects as cancelled. */
 export async function cancelGithubConnect(): Promise<void> {
+  if (inBrowser()) return cancelWebGithubConnect();
   await githubShell()?.githubConnectCancel();
 }
 

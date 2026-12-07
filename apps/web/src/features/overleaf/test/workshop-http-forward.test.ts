@@ -69,3 +69,49 @@ test("an expired session reads as Overleaf's 401", async () => {
   const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P", headers: {}, body: null });
   assert.equal(res.status, 401);
 });
+
+test("overleaf.com has no metadata routes: they are answered here, empty, without a request", async () => {
+  const { deps, calls } = makeDeps(200, { status: 404, headers: {}, body: "" });
+  const forward = workshopHttpForward(deps, "S", "P");
+  const project = await forward({ method: "GET", url: "/project/P/metadata", headers: {}, body: null });
+  const doc = await forward({ method: "POST", url: "/project/P/doc/D/metadata", headers: {}, body: bytes('{"broadcast":false}') });
+  assert.equal(calls.length, 0);
+  assert.equal(project.status, 200);
+  assert.deepEqual(JSON.parse(text(project.body)), { projectMeta: {} });
+  assert.equal(doc.status, 200);
+  assert.deepEqual(JSON.parse(text(doc.body)), {});
+});
+
+test("other project routes ending in metadata-like names still go to Overleaf", async () => {
+  const { deps, calls } = makeDeps(200, { status: 200, headers: {}, body: "" });
+  const forward = workshopHttpForward(deps, "S", "P");
+  await forward({ method: "GET", url: "/project/P/metadata/extra", headers: {}, body: null });
+  await forward({ method: "GET", url: "/project/P/file/metadata", headers: {}, body: null });
+  assert.equal(calls.length, 2);
+});
+
+test("a 403 on the changes/users list (no review rights) reads as no users, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: { "content-type": "text/plain" }, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/changes/users", headers: {}, body: null });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(text(res.body)), []);
+});
+
+test("a 403 on the comment threads (no review rights) reads as no threads, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: { "content-type": "text/plain" }, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/threads", headers: {}, body: null });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(text(res.body)), {});
+});
+
+test("a refused editing-session heartbeat (analytics only) reads as accepted, so the IDE logs no error", async () => {
+  const { deps } = makeDeps(200, { status: 502, headers: {}, body: btoa('{"message":"Failed to get User ID."}') });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "PUT", url: "/editingSession/P", headers: {}, body: null });
+  assert.equal(res.status, 204);
+});
+
+test("other 403s still reach the IDE as 403", async () => {
+  const { deps } = makeDeps(200, { status: 403, headers: {}, body: btoa("Forbidden") });
+  const res = await workshopHttpForward(deps, "S", "P")({ method: "GET", url: "/project/P/changes/users/extra", headers: {}, body: null });
+  assert.equal(res.status, 403);
+});

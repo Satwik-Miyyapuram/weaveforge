@@ -6,7 +6,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { InkStroke } from "@weaveforge/core";
 import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
-import { freedrawShapeKey, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/excalidraw-freedraw";
 import { readInkTuning } from "../application/ink-tuning";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { readyCore } from "@/lib/rust-core";
@@ -21,6 +21,12 @@ export interface InkPageCanvasProps {
   palette?: InkPalette;
   /** Positions in `strokes` left out. */
   hidden?: ReadonlySet<number>;
+  /**
+   * The live page sits over this one and draws the same ink: drawn but not
+   * shown, so the GPU keeps no layer for a copy nobody sees, and the page shows
+   * at once when the live page moves off it.
+   */
+  covered?: boolean;
 }
 
 // An outline is kept with its shape key, so a changed tuning rebuilds it.
@@ -57,6 +63,8 @@ const FILL: React.CSSProperties = {
   pointerEvents: "none",
   zIndex: 1,
 };
+
+const COVERED: React.CSSProperties = { ...FILL, visibility: "hidden" };
 
 export type InkCanvasMode = "bitmaprenderer" | "2d";
 
@@ -168,6 +176,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
   scale,
   palette = INK_RENDER_COLOURS,
   hidden,
+  covered,
 }: InkPageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modeRef = useRef<InkCanvasMode | null>(null);
@@ -201,7 +210,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
     const width = Math.round(pageSize.width * scale * dpr);
     const height = Math.round(pageSize.height * scale * dpr);
     // Read at each paint, not per render, so a tuning change shows from the next paint.
-    paintInkCanvas(canvas, drawn, width, height, scale * dpr, modeRef.current, readInkTuning());
+    paintInkCanvas(canvas, drawn, width, height, scale * dpr, modeRef.current, zoomedShape(readInkTuning(), scale));
   }, [drawn, pageSize.width, pageSize.height, scale]);
 
   if (drawn.length === 0) return null;
@@ -210,7 +219,7 @@ export const InkPageCanvas = memo(function InkPageCanvas({
     <canvas
       ref={canvasRef}
       className="ink-strokes-static"
-      style={FILL}
+      style={covered ? COVERED : FILL}
     />
   );
 });

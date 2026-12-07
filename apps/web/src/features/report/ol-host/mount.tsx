@@ -2,12 +2,15 @@
 // host owns. Before any IDE module loads, the host installs what Overleaf's
 // server page would have provided: the socket.io global and the meta values.
 
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { installFetchBridge, type Forward } from './fetch-bridge'
 import { createIoBridge, type LiveTransport } from './io-bridge'
-import { buildMeta, installMeta } from './meta'
+import { buildMeta, installMeta, isRestrictedMember } from './meta'
+import { oneAtATime } from './one-at-a-time'
+import { installPdfDownload, saveBlob } from './pdf-download'
 
-export { setToolbarTarget } from './toolbar-target'
+import { createToolbarTarget, ToolbarTargetContext } from './toolbar-target'
 
 export type MountOptions = {
   projectId: string
@@ -15,11 +18,37 @@ export type MountOptions = {
   forward: Forward
 }
 
-/** Returns a function that unmounts the IDE. */
-export async function mountOverleafIde(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
-  const io = createIoBridge(() => transport)
+// window.io and the project id meta are globals the IDE reads while it first
+// renders. Two editors opening at once (a restored session) would each install
+// theirs across the awaits below, and the first could join the second's
+// project; so mounts run one at a time and render synchronously.
+const serial = oneAtATime()
+
+/** Returns the IDE's handle: where its top bar goes, and how to unmount it. */
+export function mountOverleafIde(container: HTMLElement, options: MountOptions) {
+  return serial(() => mount(container, options))
+}
+
+async function mount(container: HTMLElement, { projectId, transport, forward }: MountOptions) {
+  // Set before the IDE hears of the join, so it reads the right value when the project arrives.
+  const joined: LiveTransport = {
+    ...transport,
+    open: async () => {
+      const result = await transport.open()
+      if (result.ok) {
+        window.metaAttributesCache?.set('ol-isRestrictedTokenMember', isRestrictedMember(result.join))
+      }
+      return result
+    },
+  }
+  const io = createIoBridge(() => joined)
   window.io = io
-  const uninstallFetch = installFetchBridge(window, forward)
+  const uninstallFetch = installFetchBridge(window, projectId, forward)
+  const uninstallDownload = installPdfDownload(document, {
+    origin: window.location.origin,
+    fetch: (url) => window.fetch(url),
+    save: saveBlob,
+  })
   // Overleaf's stylesheet, built by `scripts/build-overleaf-assets.mjs`; linked
   // only while the IDE is up so Bootstrap never styles the rest of the app.
   const style = document.createElement('link')
@@ -43,9 +72,16 @@ export async function mountOverleafIde(container: HTMLElement, { projectId, tran
 
   // Loaded only now: the socket shim reads window.io when its module runs.
   const { default: IdeRoot } = await import('@/features/ide-react/components/ide-root')
+  const toolbar = createToolbarTarget()
   const root = createRoot(container)
-  root.render(<IdeRoot />)
-  return () => {
+  flushSync(() =>
+    root.render(
+      <ToolbarTargetContext.Provider value={toolbar}>
+        <IdeRoot />
+      </ToolbarTargetContext.Provider>,
+    ),
+  )
+  const stop = () => {
     root.unmount()
     // Else each closed editor stays joined and Overleaf lists you once more.
     io.closeAll()
@@ -54,8 +90,10 @@ export async function mountOverleafIde(container: HTMLElement, { projectId, tran
     style.remove()
     // Set by Overleaf's useThemedPage while the IDE is up.
     delete document.body.dataset.theme
+    uninstallDownload()
     uninstallFetch()
   }
+  return { setToolbarTarget: toolbar.set, stop }
 }
 
 const OVERLAY = /^(modal|modal-backdrop|tooltip|popover|dropdown-menu|context-menu)$/

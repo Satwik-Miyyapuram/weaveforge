@@ -1,11 +1,14 @@
 /** What the sweep counts as wrong on a page: errors, error text, stray scrollbars, broken images, long tasks, slow opens, too many layers. */
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { maxLayers } from "../../../scripts/lib/ui-budget.mjs";
 
 export type Issue = { where: string; kind: string; detail: string };
 
-// Browser noise, not an app bug.
-export const IGNORE = [/ResizeObserver loop/];
+// Browser noise, not an app bug. A 410 from a live Overleaf call means Overleaf
+// closed the room; the IDE reconnects on it (apps/shell/src/overleaf_live.rs serve).
+export const IGNORE = [/ResizeObserver loop/, /status of 410 .*\/api\/overleaf\/workshop\/live\//];
 
 /** Collects console errors and uncaught page errors until `take` drains them. */
 export function watchErrors(page: Page): { take(where: string): Issue[] } {
@@ -14,10 +17,19 @@ export function watchErrors(page: Page): { take(where: string): Issue[] } {
     pending.push({ kind, detail: detail.slice(0, 300) });
   };
   // A failed fetch logs only "Failed to load resource"; the URL says which one.
+  // A FetchError from the Overleaf IDE keeps its URL in a property; it is added once read.
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const url = m.location().url;
-    push("console-error", url && m.text().startsWith("Failed to load resource") ? `${m.text()} ${url}` : m.text());
+    if (url && m.text().startsWith("Failed to load resource")) return push("console-error", `${m.text()} ${url}`);
+    push("console-error", m.text());
+    const entry = pending[pending.length - 1];
+    for (const arg of m.args()) {
+      arg
+        .evaluate((e: any) => (typeof e?.url === "string" ? e.url.split("?")[0] : ""))
+        .then((at) => at && (entry.detail = `${entry.detail} ${at}`.slice(0, 300)))
+        .catch(() => {});
+    }
   });
   page.on("pageerror", (e) => push("page-error", e.message));
   return {
@@ -129,6 +141,27 @@ export async function waitReady(page: Page, since: number, capMs = 20_000): Prom
     if (now - since >= capMs) return now - since;
     await page.waitForTimeout(50);
   }
+}
+
+/** The modified time of every file under `root`, by path; dot folders (app state, git) are skipped. */
+export function fileTimes(root: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".")) continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) out.set(p, statSync(p).mtimeMs);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** An idle-write issue for each file written between two `fileTimes`: an item left alone must not rewrite its file. */
+export function idleWrites(where: string, before: Map<string, number>, after: Map<string, number>): Issue[] {
+  const changed = [...after].filter(([p, t]) => before.get(p) !== t).map(([p]) => p);
+  return changed.length ? [{ where, kind: "idle-write", detail: `written while idle: ${changed.slice(0, 5).join(", ")}` }] : [];
 }
 
 /** A slow-open issue when opening `where` took longer than `overMs`. */
@@ -268,6 +301,41 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       const overlay = getComputedStyle(document.body, "::after").display !== "none";
       const strips = [...document.querySelectorAll(".crt-glass-strip")].some((s) => getComputedStyle(s).display !== "none");
       if (!overlay && !strips) out.push({ kind: "crt-no-scanlines", detail: `${document.querySelectorAll(".ink-canvas").length} ink canvases` });
+    }
+
+    // Each toolbar shows a control once, and no two of its controls sit on top of each other. This caught two
+    // open Overleaf editors putting both their top bars into the one workspace toolbar row.
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" ? r : null;
+    };
+    for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+      if (!visible(bar)) continue;
+      const controls = [...bar.querySelectorAll("button, a[href], [role='button']")]
+        .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))
+        .filter((c) => c.r);
+      const seen = new Set<string>();
+      for (const { el, name } of controls) {
+        // Online-user avatars show an initial per connection, so two people (or two panes) can share one.
+        if (!name || name.length > 40 || el.closest(".online-users-row")) continue;
+        if (seen.has(name)) {
+          out.push({ kind: "toolbar-duplicate", detail: `${sel(bar)} "${name}"` });
+          break;
+        }
+        seen.add(name);
+      }
+      outer: for (let i = 0; i < controls.length; i++) {
+        for (let j = i + 1; j < controls.length; j++) {
+          const a = controls[i]!.r!, b = controls[j]!.r!;
+          if (controls[i]!.el.contains(controls[j]!.el) || controls[j]!.el.contains(controls[i]!.el)) continue;
+          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (w > 0 && h > 0 && w * h > 0.5 * Math.min(a.width * a.height, b.width * b.height)) {
+            out.push({ kind: "toolbar-overlap", detail: `${sel(bar)} "${controls[i]!.name}" / "${controls[j]!.name}"` });
+            break outer;
+          }
+        }
+      }
     }
 
     const m = document.body.innerText.match(/^.*(Could not load|Something went wrong|Application error|Unhandled Runtime Error|Failed to load).*$/m);

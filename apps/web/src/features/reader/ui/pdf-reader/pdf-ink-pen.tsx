@@ -129,6 +129,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
       if (!canvas || !page) return null;
       return clientToPenUnits(clientX, clientY, cachedRect(page), latest.current.scale, cachedRect(canvas));
     },
+    filterScale: () => latest.current.scale,
     pageIndex,
     tool,
     width,

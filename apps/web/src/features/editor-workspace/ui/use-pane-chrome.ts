@@ -5,6 +5,7 @@ import type { TabRef, WorkspaceTreeNode } from "@weaveforge/wasm";
 import type { Document } from "../application/parts";
 import { crumbCache } from "./crumb-cache";
 import { isCanvasDocument } from "./document-host";
+import { documentIcon } from "./explorer-glyphs";
 
 /** A pane's breadcrumbs and file suffix for the tab it shows. */
 export function usePaneChrome(
@@ -32,5 +33,12 @@ export function usePaneChrome(
     },
     [byKey],
   );
-  return { crumbsFor, suffixFor };
+  const iconFor = useCallback(
+    (tab: TabRef) => {
+      const doc = byKey.get(readyCore().tabKey(tab));
+      return documentIcon(tab.kind, Boolean(doc && isCanvasDocument(doc)));
+    },
+    [byKey],
+  );
+  return { crumbsFor, suffixFor, iconFor };
 }

@@ -160,7 +160,7 @@ const servedOnly = {
   // ever move back under this domain that cache is not ours to clear.
   async redirects() {
     return [
-      { source: "/docs", destination: "https://www.weaveforge.org/docs/", permanent: false },
+      { source: "/docs", destination: "https://docs.weaveforge.org/", permanent: false },
       {
         source: "/docs/:path*",
         destination: "https://www.weaveforge.org/docs/:path*",
@@ -200,6 +200,10 @@ const nextConfig = {
   transpilePackages: ["@weaveforge/core", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
   experimental: { externalDir: true },
+  // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
+  // runs on its own before a refresh, and this one cost ~48 s of each. Every
+  // other build, CI and release included, still typechecks.
+  typescript: { ignoreBuildErrors: process.env.WEAVEFORGE_DEV_REFRESH === "1" },
   ...(DESKTOP ? exportOnly : servedOnly),
   webpack: (config, { isServer, dev, webpack }) => {
     // @weaveforge/core is consumed as TypeScript source with ESM ".js" import
@@ -333,7 +337,7 @@ const nextConfig = {
     // The few files the app changes are copies under `ol-host/overrides/`, at
     // the same path as in the submodule, swapped in once resolved.
     const overridden =
-      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/]features[\\/](ide-react[\\/]components[\\/]toolbar[\\/]toolbar\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)$/;
+      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/](features[\\/](ide-react[\\/](components[\\/]toolbar[\\/]toolbar\.tsx|hooks[\\/]use-status-favicon\.ts|context[\\/](ide-react-context|editor-manager-context)\.tsx)|file-tree[\\/]contexts[\\/]file-tree-path\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|pdf-preview[\\/]components[\\/]pdf-viewer-controls-toolbar\.tsx|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)|shared[\\/]utils[\\/]url-helper\.ts)$/;
     config.plugins.push(
       new webpack.NormalModuleReplacementPlugin(overridden, (resource) => {
         const file = resource.createData?.resource;

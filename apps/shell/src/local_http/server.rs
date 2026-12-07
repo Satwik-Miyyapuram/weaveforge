@@ -180,7 +180,10 @@ async fn handle(mut stream: TcpStream, handler: Handler, port: u16) {
 async fn read_head(stream: &mut TcpStream) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut chunk = [0_u8; 1024];
-    while buf.len() < MAX_HEAD && !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+    // Bytes before `seen` were already searched; three are kept so a split "\r\n\r\n" is found.
+    let mut seen = 0;
+    while buf.len() < MAX_HEAD && !buf[seen..].windows(4).any(|w| w == b"\r\n\r\n") {
+        seen = buf.len().saturating_sub(3);
         let read = stream.read(&mut chunk).await.ok()?;
         if read == 0 {
             break;
@@ -369,6 +372,25 @@ mod tests {
                 out.ends_with("\r\n\r\nPOST /api/x?y=1 Bearer abc hello"),
                 "{out}"
             );
+        });
+    }
+
+    #[test]
+    fn finds_a_head_end_split_across_reads() {
+        run(async {
+            let (port, _stop) = start(echo_handler()).await;
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            stream.set_nodelay(true).unwrap();
+            let head = format!("GET /split HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r");
+            stream.write_all(head.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stream.write_all(b"\n").await.unwrap();
+            let mut out = Vec::new();
+            let _ = timeout(Duration::from_secs(5), stream.read_to_end(&mut out))
+                .await
+                .expect("answered without waiting for EOF");
+            let out = String::from_utf8_lossy(&out);
+            assert!(out.ends_with("GET /split  "), "{out}");
         });
     }
 

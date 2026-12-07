@@ -72,8 +72,13 @@ function spanDistance(xs: Float64Array, ys: Float64Array, span: number, px: numb
  * rounded sample, against the span it fell in. Packed points are a subset of
  * the rounded samples in order, which is what lets a sample find its span.
  */
+/** A coordinate as the packer stores it: to the nearest quarter unit. */
+function quarter(v: number): number {
+  return Math.round(v * 4) / 4;
+}
+
 function worstSampleDistance(raw: readonly number[], packed: readonly number[]): number {
-  const rounded = raw.map(Math.round);
+  const rounded = raw.map(quarter);
   const n = packed.length / 2;
   const xs = Float64Array.from({ length: n }, (_, i) => packed[2 * i]!);
   const ys = Float64Array.from({ length: n }, (_, i) => packed[2 * i + 1]!);
@@ -213,7 +218,7 @@ test("a stroke shorter than two samples packs to nothing, one sample to itself",
   const packer = rust().createInkStrokePacker();
   assert.deepEqual(packedOf(packer), { points: [], pressures: [] });
   packer.push(10.4, 20.6, 300);
-  assert.deepEqual(packedOf(packer), { points: [10, 21], pressures: [255] });
+  assert.deepEqual(packedOf(packer), { points: [10.5, 20.5], pressures: [255] });
 });
 
 test("a sample that is not a number is skipped, so the stroke stays drawable", () => {
@@ -237,12 +242,12 @@ test("the curve pass never pushes a stroke past the point cap", () => {
   for (let lap = 0; lap < 60; lap += 1) raw.push(...box(200, 150, stepAt(50), 1));
   const packed = rust().packInkStroke(raw, [], { maxPoints: 200 });
   assert.ok(packed.points.length / 2 <= 200, `${packed.points.length / 2} points`);
-  assert.deepEqual(packed.points.slice(-2), raw.slice(-2).map(Math.round), "and the true end is kept");
+  assert.deepEqual(packed.points.slice(-2), raw.slice(-2).map(quarter), "and the true end is kept");
 });
 
 test("packed points are always samples of the stroke, in order", () => {
   const raw = box(50, 30, stepAt(150), 1);
-  const rounded = raw.map(Math.round);
+  const rounded = raw.map(quarter);
   const packed = rust().packInkStroke(raw).points;
   let j = 0;
   for (let i = 0; i < packed.length / 2; i += 1) {

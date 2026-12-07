@@ -31,7 +31,7 @@ import {
 import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from "./file-tag-repo";
 import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
-import { gateUntilItemIdsStripped } from "./item-id-strip";
+import { gateUntilItemIdsStripped, itemStripMarkerPath } from "./item-id-strip";
 import type { InkFolderRun } from "@/features/ink/infrastructure/parts";
 
 /** The ink module loads only when a folder opens, so it stays out of every route's first load. */
@@ -111,7 +111,8 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
         inkUncopied: async (id) => (await (await inkParts()).legacyInkPages(fs, id)).length > 0,
         before: async () => {
           await paperOpen();
-          await inkOpen();
+          // A done strip no longer waits on ink; a lookup miss still copies what is owed.
+          if (!(await fs.stat(itemStripMarkerPath(root)))) await inkOpen();
         },
       })
     : fs;

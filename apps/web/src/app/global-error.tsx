@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { isAndroidApp, RESET_APP_DATA_CONFIRM, resetAppData } from "@/lib/client-runtime-recovery";
 import { errorDetail, useLoggedError, type ErrorBoundaryProps } from "./error-boundary-parts";
 import { ErrorReportPanel } from "./error-report-panel-lazy";
@@ -49,7 +50,7 @@ export default function GlobalError({ error, reset }: ErrorBoundaryProps) {
             <RowButton onClick={() => reset()}>
               Try again
             </RowButton>
-            <RowButton onClick={() => window.location.reload()}>
+            <RowButton onClick={() => void leaveAfterFlush(() => window.location.reload())}>
               Reload this page
             </RowButton>
           </div>

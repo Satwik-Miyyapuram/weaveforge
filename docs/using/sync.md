@@ -21,7 +21,7 @@ Your notes, papers, plans and logbook are files in the workspace folder you chos
 
 Sync goes through **your own private GitHub repository**, one per workspace folder. In 0.9.8, GitHub sync works in the desktop app only; the web app does not sync a workspace with GitHub.
 
-1. Connect GitHub from the desktop app. It signs you in with GitHub's device flow, asks only for the `repo` scope, and creates a private repository named `weaveforge-<name>`. If a private repository with that name already exists under your account, the app uses it. It refuses a public repository, and one owned by someone else.
+1. Connect GitHub from the desktop app. It signs you in with GitHub's device flow, asks only for the `repo` scope, and creates a private repository. Type a name for it in the panel, or leave the field empty for `<your GitHub name>-weaveforge`; a reconnect with the field empty keeps the repository you already sync to. To rename it later, rename it on GitHub, or connect again with a new name. If a private repository with that name already exists under your account, the app uses it. It refuses a public repository, and one owned by someone else.
 2. The app uploads the workspace and shows **Uploading your workspace…**, then the status dot reads **Synced <time>**.
 3. The **Git remote** section of workspace settings shows **Backs up to** with the repository.
 
@@ -38,8 +38,9 @@ The status dot shows **Synced <time>**, **Syncing…**, **Offline** (it syncs wh
 ### Token and sign-in
 
 - On desktop, the GitHub token stays in this machine's keychain. The page never sees it.
+- In a browser, the token stays in memory only. When the relay runs WeaveForge's GitHub App, the browser also keeps a refresh token that only the relay can open, so a reload stays signed in and an expired token is swapped for a new one. On first sign-in the app opens GitHub's install page; install it for all repositories and the app carries on by itself.
 - The app asks GitHub only for the `repo` scope, the narrowest scope that can create a private repository.
-- There is no client secret. Sign-in uses GitHub's device flow, which needs none.
+- The app holds no client secret. Sign-in uses GitHub's device flow, which needs none; only the relay holds the GitHub App's secret, to refresh tokens.
 - GitHub's code expires (about 15 min). If it expires, the app says **The GitHub code expired. Start again.** Click **Connect GitHub** again.
 
 ### When GitHub refuses the token

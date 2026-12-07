@@ -37,3 +37,17 @@ export function wireInkChunkStore(encryptedBlobStore: FetchingBlobStore, session
   );
   return inkChunkStore;
 }
+
+/**
+ * Copy a note's body and ink chunks to `.weaveforge/backup/<date>/ink/<note>/`
+ * in the open folder, before its ink moves to flowing sheets. Throws without a
+ * folder, so a note in the bucket is never moved.
+ */
+export async function backupInkNote(noteId: string, body: string, chunks: ReadonlyMap<string, Uint8Array>): Promise<void> {
+  const fs = activeWorkspaceFs();
+  if (!fs) throw new Error("No folder is open to back the note up to");
+  const dir = `.weaveforge/backup/${new Date().toISOString().slice(0, 10)}/ink/${noteId}`;
+  await fs.mkdirp(dir);
+  await fs.writeFile(`${dir}/body.md`, body);
+  for (const [chunkId, bytes] of chunks) await fs.writeFile(`${dir}/${chunkId}.chunk`, bytes);
+}

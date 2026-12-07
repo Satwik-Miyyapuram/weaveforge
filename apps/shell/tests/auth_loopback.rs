@@ -209,6 +209,21 @@ async fn serve_answers_and_hands_the_query_on() {
 }
 
 #[tokio::test]
+async fn serve_finds_a_head_end_split_across_reads() {
+    let (addr, mut rx) = start().await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.set_nodelay(true).unwrap();
+    stream
+        .write_all(b"GET /auth/callback?code=s HTTP/1.1\r\nHost: 127.0.0.1:53682\r\n\r")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    stream.write_all(b"\n").await.unwrap();
+    let query = timeout(Duration::from_secs(5), rx.recv()).await.unwrap();
+    assert_eq!(query.as_deref(), Some("?code=s"));
+}
+
+#[tokio::test]
 async fn serve_404_hands_nothing_on() {
     let (addr, mut rx) = start().await;
     let reply = send(

@@ -31,15 +31,34 @@ tracks at once.
 
 ### iOS
 
-## [1.0.0] - TBD
-
-WeaveForge 1.0.0 is the first stable release. Your notes and papers live in your workspace folder as plain files.
+## [0.9.11] - 2026-12-07
 
 ### Desktop
-- **Changed:** Stable release. Everything in 0.9.8 is included.
+- **Fixed:** In the CRT theme the print preview shows the scanlines across the whole window, with no gap over the page.
+- **Fixed:** The print preview of a note with ink scrolls smoothly. The ink prints at about 317 dpi instead of 508.
+- **Fixed:** Overleaf's formatting toolbar follows the app's theme instead of staying white.
+- **Fixed:** Overleaf's Download PDF button saves the PDF.
+- **Changed:** Connect GitHub lets you name the repository. Left empty, it reuses the repository you already sync to, or one named `<your GitHub name>-weaveforge`, which it makes if it does not exist.
+- **Fixed:** Small cursive no longer kinks on pens that send each sample twice.
+- **Fixed:** Opening or switching notes no longer flashes the page at full size before it fits the pane.
+- **Fixed:** Quitting from the menu or the Dock, and Windows shutting down, restarting or signing out, save your last edit first. Edits are also written when the window loses focus.
+- **Fixed:** Moving a project folder never replaces a file that is already there.
+- **Fixed:** On macOS and Linux, a save is on disk under its new name before it is reported done, so a power cut right after cannot lose it.
+- **Fixed:** When both sides of a sync changed the same ink page, "Keep both" keeps the other side as a new page of the note.
+- **Fixed:** Runs the Python SDK logged while the app was closed are written into your workspace when the app opens signed in.
+- **Fixed:** A `project.json` or id map that cannot be read is left as it is instead of overwritten.
+- **Fixed:** Canvas files are named by the same rule as notes, so a title like `con` or one ending in a dot makes a valid file.
+- **Fixed:** The AI audit log keeps every entry when two are saved at once.
+- **Fixed:** When the keychain cannot be read, syncing with a remote stops with the keychain's error instead of running without your token.
+- **Fixed:** Files changed outside the app are picked up after a burst of changes too large for the folder watcher.
+- **Fixed:** If Connect cannot write the client file and cannot take back the new token, it tells you to revoke the token in Access tokens.
+- **Fixed:** An experiment in a files workspace opens instead of showing "not found", and its header no longer shows a cut-off path as its run id.
+- **Changed:** Comment boxes on file-backed items say comments are not available yet, instead of showing a server error. Comments on shared items are unchanged.
 
 ### Server
-- **Not yet:** The server's personal-table removal is held and is not applied in 1.0.0. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
+- **Fixed:** Deleting your account also removes your access tokens, share links, shared documents and grants, and your profile on the server.
+- **Added:** Self-hosted relays can set `BLOB_VIEW_ORIGIN` to fix the base URL of signed file links.
+- **Not yet:** The server's personal-table removal is held and is not applied in 0.9.11. Its prerequisites (RELAY-PORT released, 0165 run for a full release cycle, a pg_dump) are not met. Release notes for it are omitted until it is applied.
 
 ## [0.9.10] - 2026-12-02
 

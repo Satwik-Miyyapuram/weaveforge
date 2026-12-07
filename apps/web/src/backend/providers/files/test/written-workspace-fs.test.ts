@@ -31,6 +31,18 @@ test("a conditional write that did not happen, or a write that failed, is not re
   assert.equal(await base.readText("a.md"), "A");
 });
 
+test("a no-replace move is reported only when it moved", async () => {
+  const base = new MemoryWorkspaceFs();
+  await base.writeFile("a.md", "A");
+  await base.writeFile("b.md", "B");
+  let writes = 0;
+  const fs = writtenWorkspaceFs(base, () => (writes += 1));
+  assert.equal(await fs.renameNew!("a.md", "b.md"), false);
+  assert.equal(writes, 0);
+  assert.equal(await fs.renameNew!("a.md", "c.md"), true);
+  assert.equal(writes, 1);
+});
+
 test("a workspace without conditional writes stays without them", () => {
   const base = new MemoryWorkspaceFs();
   const plain = { ...base, writeTextIf: undefined } as unknown as MemoryWorkspaceFs;

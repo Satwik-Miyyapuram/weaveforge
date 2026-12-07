@@ -11,7 +11,13 @@ import type { FigureGeometry, InkStroke } from "@weaveforge/core";
 
 import { renderHook } from "@/lib/test/react-harness";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { composeWithFigures, usePageExport, type PageExportDeps } from "../ui/use-page-export";
+import {
+  composeWithFigures,
+  PNG_EXPORT_SCALE,
+  PRINT_INK_SCALE,
+  usePageExport,
+  type PageExportDeps,
+} from "../ui/use-page-export";
 import { useInkSelection, type UseInkSelectionOptions } from "../ui/use-ink-selection";
 import { useInkPageMedia, type InkPageMediaDeps } from "../ui/use-ink-page-media";
 
@@ -85,7 +91,7 @@ test("F97-P2-29: an export that throws mid-draw still closes every figure bitmap
 function exportDeps(over: Partial<PageExportDeps>, errors: string[]): PageExportDeps {
   return {
     requestExport: async () => null,
-    requestModel: async () => ({ lines: [] }) as never,
+    requestModel: async () => ({ lines: [], strokes: [] }) as never,
     noteId: "n1",
     pageIndex: 0,
     textPages: { current: [""] },
@@ -131,6 +137,25 @@ test("F97-P2-30: a failed print is reported, not thrown", async () => {
   assert.match(errors[0]!, /raster failed/);
 });
 
+test("the print asks for a lighter ink raster than the PNG export", async () => {
+  const scales: number[] = [];
+  const deps = exportDeps(
+    {
+      requestExport: async (scale) => {
+        scales.push(scale ?? Number.NaN);
+        return null;
+      },
+    },
+    [],
+  );
+  const h = await renderHook((d: PageExportDeps) => usePageExport(d), deps);
+  await h.current.onPrint();
+  await h.current.onExportPng();
+  await h.unmount();
+  assert.deepEqual(scales, [PRINT_INK_SCALE, PNG_EXPORT_SCALE]);
+  assert.ok(PRINT_INK_SCALE < PNG_EXPORT_SCALE);
+});
+
 const stroke: InkStroke = {
   points: [0, 0, 10, 10],
   pressures: [],
@@ -149,7 +174,7 @@ function selectionOptions(over: Partial<UseInkSelectionOptions>): UseInkSelectio
     selection: [7],
     setSelection: () => undefined,
     setSelectionBounds: () => undefined,
-    requestModel: async () => ({ lines: [] }) as never,
+    requestModel: async () => ({ lines: [], strokes: [] }) as never,
     sheetInk: { ids: [7], strokes: [stroke] } as never,
     pageSize: A4,
     wrapRef: { current: null },

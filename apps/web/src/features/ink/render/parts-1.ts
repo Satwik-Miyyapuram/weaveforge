@@ -158,6 +158,11 @@ export interface InkRenderer {
    */
   setPalette(palette: InkPalette): void;
   /**
+   * A flowing note's sheets abut and their seams are guides only: on screen
+   * the ink is then clipped at the sheet's sides, not its top and bottom.
+   */
+  setSeamless(on: boolean): void;
+  /**
    * The page's background image — an inserted PDF page (§4.8) — stretched to
    * the page and drawn under every stroke, on screen and in an export. `null`
    * clears it. The renderer keeps the image; the caller does not close it.

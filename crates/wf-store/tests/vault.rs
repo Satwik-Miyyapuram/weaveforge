@@ -416,6 +416,21 @@ fn rename_replacing_moves_in_one_step_and_replaces_the_target() {
 }
 
 #[test]
+fn rename_replacing_refuses_a_folder_and_leaves_both_sides() {
+    let dir = TempDir::new();
+    let v = vault_in(&dir);
+    v.write_file("from/a.md", b"a").unwrap();
+    fs::create_dir_all(dir.path().join("to")).unwrap();
+
+    assert_eq!(
+        v.rename_replacing("from", "to").unwrap_err().io_kind(),
+        Some(std::io::ErrorKind::IsADirectory)
+    );
+    assert_eq!(v.read_text("from/a.md").unwrap(), "a");
+    assert!(dir.path().join("to").is_dir());
+}
+
+#[test]
 fn a_root_that_is_a_file_fails_without_panicking() {
     let dir = TempDir::new();
     let file = dir.path().join("root.txt");

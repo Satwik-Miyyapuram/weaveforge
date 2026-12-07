@@ -8,18 +8,23 @@ import { formatError } from "@/lib/format-error";
 import {
   cancelGithubConnect,
   finishGithubConnect,
+  githubConnectUploads,
   startGithubConnect,
   uploadWorkspace,
 } from "@/features/workspace/application/parts-2";
+import { onWebGithubInstall, webGithubInstallUrl } from "@/features/workspace/application/web-github";
 
 type Upload = "uploading" | "synced" | "failed";
 
 /**
  * One click to sync with GitHub: show the device code, open GitHub's page for
  * it, wait while the shell polls, name the private repo it made, then upload
- * the workspace to it at once. A failed upload shows why, with Retry. When
+ * the workspace to it at once. The user may name the repo; left empty, it is
+ * `<GitHub name>-weaveforge`. A failed upload shows why, with Retry. When
  * GitHub refused the stored token, says so and offers Reconnect, which keeps
- * the same repo. The token never reaches the page.
+ * the same repo unless a new name is typed. The token never reaches the page. In a browser, which has
+ * no shell, the page signs in itself and only remembers the repo: there is no
+ * folder to upload, and the token stays in memory.
  */
 export function GithubConnect({
   onConnected,
@@ -38,10 +43,15 @@ export function GithubConnect({
   const [upload, setUpload] = useState<Upload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [repoName, setRepoName] = useState("");
   // Bumped by Cancel and unmount, so a late answer from an old wait is dropped.
   const turn = useRef(0);
   // True while the shell polls GitHub for a device code.
   const waiting = useRef(false);
+  // In a browser, the GitHub App's install page while sign-in waits for it.
+  const [installUrl, setInstallUrl] = useState<string | null>(webGithubInstallUrl);
+
+  useEffect(() => onWebGithubInstall(setInstallUrl), []);
 
   useEffect(
     () => () => {
@@ -67,7 +77,7 @@ export function GithubConnect({
       setCode(next);
       waiting.current = true;
       window.open(next.verificationUri, "_blank", "noopener");
-      done = await finishGithubConnect(null);
+      done = await finishGithubConnect(repoName.trim() || null);
       if (mine !== turn.current) return;
       setConnected(done);
       onConnected?.(done);
@@ -80,7 +90,7 @@ export function GithubConnect({
         setCode(null);
       }
     }
-    if (done && mine === turn.current) await send(mine);
+    if (done && mine === turn.current && githubConnectUploads()) await send(mine);
   }
 
   /** The first upload; Retry runs it again. */
@@ -137,10 +147,32 @@ export function GithubConnect({
           </div>
         </div>
       )}
+      {installUrl && (
+        <p className="muted" role="status">
+          WeaveForge needs its GitHub app on your repositories.{" "}
+          <a href={installUrl} target="_blank" rel="noopener noreferrer">
+            Install the app
+          </a>
+        </p>
+      )}
       {!code && needsReconnect && !connected && (
         <p className="github-connect-reauth" role="alert">
           GitHub needs you to sign in again. Your repository stays the same.
         </p>
+      )}
+      {!code && !connected && (
+        <label className="field">
+          <span>Repository name</span>
+          <input
+            name="github-repo"
+            value={repoName}
+            onChange={(e) => setRepoName(e.target.value)}
+            placeholder={needsReconnect ? "Leave empty to keep your repository" : "<your GitHub name>-weaveforge"}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+          />
+        </label>
       )}
       {!code && (
         <div className="screen-actions screen-actions--start">

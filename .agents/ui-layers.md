@@ -15,6 +15,22 @@ Each composited layer costs GPU tiles. WebView2 runs a memory-tight app, so keep
 
 Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets by (dpr / 1.5)²: at dpr 2 that is ×1.78 (reader tiles 97.8 MB, other tiles 71.1 MB, GPU 88.9 MB). The reader's PDF pages need their own tile budget; measured 2026-11-30 at ~50 MB dpr-normalised. Other screens measured 28–36 MB dpr-normalised, hence 40. Idle measured 202 MB minimized, 222 MB right after the probe's own memory dump.
 
+Measured again 2026-12-02 on the 1.0.0 Dev build (fresh start, CRT theme, dpr 1.5). Dashboard: 5 layers, 48–50 MB tiles, idle 277–293 MB minimized. With `data-scanlines="off"` every budget holds: the CRT `body::after` glass breaks the overlay rule below and squashes with the title bar into a 2160×1350 layer (~12 MB). A note with ink open: 26 layers and 110 MB tiles with scanlines, 22 and 78 MB without; the CRT glass strips around the ink canvas add 3–4 layers. The rest is overlap promotion over the accelerated ink canvas plus scroller-owned layers, which the sweep leaves out. A long-running session (40 ink pages, 7 canvases mounted) idled at 453 MB, so measure idle on a fresh start.
+
+Per-screen sweep 2026-12-03 (1.0.0 Dev, CRT on, dpr 1.5). approxMB is width × height × 4 per layer, so it overstates tall scrollers, where Chrome rasterises only visible tiles. Every screen carries the same base set: root scroller, `nav.nav` and its scroller, the title bar, and the CRT glass strips. The CRT overlay stays by choice, so the strips stay too.
+
+| Screen | Layers | approxMB | Beyond the base set |
+| --- | --- | --- | --- |
+| Dashboard, lists, experiments, git, plan, log, report, Overleaf, AI review, shared, settings | 8 | 18–19 | nothing |
+| Papers | 9 | 41 | page scroller + overlay scrollbar track |
+| Notes | 9 | 26 | same as papers |
+| Graph | 10 | 25 | graph canvas + stage bar over it |
+| Workspace, markdown note (edit or read) | 12 | 30 | explorer scroller, sticky section heads, tab strip, crumbs |
+| Workspace, PDF | 23 | 76 | page canvases (visible ones), one pen canvas per visible page, text layer; no duplicates |
+| Workspace, ink note (1 page) | 18 | 56 | live ink canvas; the static page canvas under it is hidden (`covered`), which saved 2 layers / ~33 MB on the note measured before the fix (26 / 104) |
+
+Tried and dropped: drawing the page breaks into the live ink layer cut layers to 17 but raised approxMB to 89. Sticky explorer heads and the CRT strips would need a look or behaviour change to remove.
+
 Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev minimized for 90 s: minimizing sets WebView2's memory target Low, which trims working set, not private bytes). It exits 1 and prints one `OVER` line per broken budget. The numbers live in `scripts/lib/ui-budget.mjs`. The desktop sweep's tab test checks the layer budget on every rail tab (`.agents/testing.md`). Layers that draw nothing (`drawsContent: false`) cost no tiles and are not counted. The sweep also leaves out layers a scroller owns (a list's scroll contents, sticky heads inside it), since they grow with the data; `budget.mjs` counts every drawing layer. On the reader that includes the PDF page canvases inside the scroller, so `budget.mjs` reports ~11 there; the sweep's count (scroller layers left out) is the layer gate.
 
 ## Input budget (per keystroke, per pen move)

@@ -254,9 +254,19 @@ export class BrowserWorkspaceFs implements IWorkspaceFs {
    * source is kept.
    */
   async rename(from: string, to: string): Promise<void> {
+    await this.move(from, to, true);
+  }
+
+  /** `rename` that leaves a file at `to` alone; checked under the same locks, so no save slips in between. */
+  renameNew(from: string, to: string): Promise<boolean> {
+    return this.move(from, to, false);
+  }
+
+  private async move(from: string, to: string, replace: boolean): Promise<boolean> {
     const [src, dest] = [safeWorkspacePath(from), safeWorkspacePath(to)];
-    if (src === dest) return;
+    if (src === dest) return replace;
     const run = async () => {
+      if (!replace && (await this.stat(dest))) return false;
       const bytes = await this.readFile(src);
       const before = (await this.stat(dest))?.kind === "file" ? await this.readFile(dest) : null;
       await this.writeFile(dest, bytes);
@@ -265,6 +275,7 @@ export class BrowserWorkspaceFs implements IWorkspaceFs {
         throw new Error(`${dest}: the copy did not read back the same; ${src} kept.`);
       }
       await this.remove(src);
+      return true;
     };
     const locks = globalThis.navigator?.locks;
     if (!locks) return run();
@@ -310,6 +321,8 @@ export interface VaultFileBridge {
   removeVaultFile(path: string): Promise<void>;
   /** A native move that replaces a file at `to`; absent on shells without it (Electron). */
   renameVaultFile?(from: string, to: string): Promise<void>;
+  /** A native move that never replaces; false = something is at `to`. Absent on shells without it. */
+  renameVaultFileNew?(from: string, to: string): Promise<boolean>;
   /** The shell's folder watcher; absent on shells without one, so reads are never cached. */
   onVaultChange?(cb: (paths: string[]) => void): () => void;
   /** Fires when the watcher stops; cached reads are dropped and no longer kept. */
@@ -402,6 +415,19 @@ export class DesktopWorkspaceFs implements IWorkspaceFs {
     // Bytes, not text: a text round trip mangles anything that is not UTF-8.
     await this.writeFile(to, await this.readFile(from));
     await this.remove(from);
+  }
+
+  async renameNew(from: string, to: string): Promise<boolean> {
+    const [src, dest] = [safeWorkspacePath(from), safeWorkspacePath(to)];
+    if (!this.bridge.renameVaultFileNew) {
+      if (await this.stat(dest)) return false;
+      await this.rename(src, dest);
+      return true;
+    }
+    const moved = await this.bridge.renameVaultFileNew(src, dest);
+    forgetVaultPaths([src, dest]);
+    if (moved) moveOwnWrite(src, dest);
+    return moved;
   }
 }
 

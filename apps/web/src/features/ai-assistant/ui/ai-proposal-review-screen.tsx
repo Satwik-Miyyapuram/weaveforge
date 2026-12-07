@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { AiEvidence, AiWriteProposal } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
-import { announceAiProposalsChanged } from "@/lib/parts";
+import { AI_PROPOSALS_CHANGED_EVENT, announceAiProposalsChanged } from "@/lib/parts";
 import { Markdown } from "@/components/markdown/markdown";
 import { EntityCard } from "@/components/entity-card";
 import { ScreenHead } from "@/components/screen-head";
@@ -213,6 +213,13 @@ export function AiProposalReviewScreen() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // Suggestions the folder inbox imports while this screen is open. Only the list is refreshed:
+  // this screen announces its own changes too, and must not clear the error it shows after them.
+  useEffect(() => {
+    const onChange = () => void getContainer().aiProposals.listPending().then(setItems).catch(() => undefined);
+    window.addEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
+  }, []);
   const changed = () => announceAiProposalsChanged(getContainer().aiProposals);
   async function run(id: string, action: "approve" | "reject") {
     setBusy(id); setError(null); setCreated(null);

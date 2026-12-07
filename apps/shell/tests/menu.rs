@@ -207,7 +207,7 @@ fn edit_roles_map_to_page_edit_commands() {
 
 #[test]
 fn docs_url_is_the_weaveforge_docs_site() {
-    assert_eq!(DOCS_URL, "https://www.weaveforge.org/docs/");
+    assert_eq!(DOCS_URL, "https://docs.weaveforge.org/");
 }
 
 #[test]

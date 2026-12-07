@@ -17,7 +17,6 @@ import {
   dropParentId,
   isDocumentKind,
   isSectionOpen,
-  kindIcon,
   kindIconClass,
   rootKey,
   rootOf,
@@ -41,6 +40,7 @@ import type { TreeNodeKind, VisibleRow, WorkspaceTreeNode } from "@weaveforge/wa
 import { readyCore } from "@/lib/rust-core";
 import {
   DraftIcon,
+  documentIcon,
   HideGlyph,
   InlineTitle,
   RefreshGlyph,
@@ -639,7 +639,7 @@ export function ExplorerPanel({
                             {!isDocumentKind(node.kind) || node.folder ? (
                               <FolderIcon />
                             ) : (
-                              <NavIcon name={kindIcon(node.kind)} />
+                              <NavIcon name={documentIcon(node.kind, node.canvas ?? false)} />
                             )}
                           </span>
                           {renaming === node.key ? (

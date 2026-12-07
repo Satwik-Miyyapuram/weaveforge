@@ -52,7 +52,7 @@ export function modeOptions(modes: readonly DocumentModeName[]) {
 /** Preview renders Markdown, so only Text has one. */
 export const canSplit = (mode: DocumentModeName) => mode === "edit";
 
-/** An eye: the text as it reads, marks hidden. Same stroke set as `view-icons`. */
+/** A struck-through `#`: Markdown marks hidden. Not an eye, which is Preview's. Same stroke set as `view-icons`. */
 function VisualEditIcon() {
   return (
     <svg
@@ -65,8 +65,8 @@ function VisualEditIcon() {
       className="vicon"
       aria-hidden={true}
     >
-      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
+      <path d="M10 4 8 20M16 4l-2 16M4.5 9h15M4 15h15" />
+      <path d="M3 3l18 18" />
     </svg>
   );
 }

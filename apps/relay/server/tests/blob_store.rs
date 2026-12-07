@@ -59,6 +59,7 @@ fn tiered_storage(port: u16) -> StorageConfig {
         hot: Ok(hot_target(port)),
         cold: None,
         view_secret: Some("s".to_string()),
+        view_origin: None,
     }
 }
 
@@ -389,6 +390,7 @@ async fn upload_with_no_hot_store_is_500_and_sends_nothing() {
         hot: Err(MISSING.to_string()),
         cold: None,
         view_secret: None,
+        view_origin: None,
     };
     let state = state(&up, storage);
     let client = reqwest::Client::new();
@@ -494,6 +496,7 @@ async fn remove_with_no_hot_store_is_500_before_the_registry_lookup() {
         hot: Err(MISSING.to_string()),
         cold: None,
         view_secret: None,
+        view_origin: None,
     };
     let state = state(&up, storage);
     let client = reqwest::Client::new();

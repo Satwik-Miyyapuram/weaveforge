@@ -9,7 +9,7 @@
  * and every scroll costs one message, not a page-sized re-raster (§6.2.1).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { InkWorkerMessage } from "../application/capture-protocol";
@@ -60,6 +60,12 @@ export interface InkLayoutDeps {
   setPalette: (palette: InkPalette) => void;
   /** Whether a stroke is in flight, so a flip never interrupts one. */
   sessionActive: () => boolean;
+  /**
+   * A flowing note: the worker holds every sheet as one page, sheet i
+   * `i * pageSize.height` down it, so a flip moves the camera, not the ink,
+   * and saves nothing.
+   */
+  seamless?: boolean;
 }
 
 export function useInkLayout(deps: InkLayoutDeps) {
@@ -76,6 +82,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
     pageCount,
     flushSave,
     setPageIndex,
+    seamless = false,
     setContainerWidth,
     setView,
     setPalette,
@@ -141,7 +148,8 @@ export function useInkLayout(deps: InkLayoutDeps) {
         transform: {
           scale,
           offsetX: sheetBox.left - canvasBox.left,
-          offsetY: sheetBox.top - canvasBox.top,
+          // Sheets abut on a flowing note, so the live sheet's top is its index down the page.
+          offsetY: sheetBox.top - canvasBox.top - (seamless ? pageIndex * pageSize.height * scale : 0),
           devicePixelRatio: dpr,
         },
       });
@@ -154,7 +162,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
     // layout gets the layout again; `view` and `pageSize` because the canvas
     // was just resized to them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backend, scale, send, view, pageSize, pageIndex, wetDpr]);
+  }, [backend, scale, send, view, pageSize, pageIndex, seamless, wetDpr]);
 
   /**
    * The rail's scroll watcher: scrolling past the live page's own slot
@@ -173,11 +181,16 @@ export function useInkLayout(deps: InkLayoutDeps) {
    * correction, no blank flash, no rebuild.
    */
   const scrollPageIndexRef = useRef<number | null>(null);
+  // A press on the canvas (an eraser sweep, a lasso, a drag) holds the flip
+  // too: a flowing note's sheet origin moves with the flip, and one gesture
+  // must stay in one origin. The flip is checked again once it lifts.
+  const recheckRef = useRef<() => void>(() => {});
+  const pressHeld = useCanvasPress(canvasRef, () => recheckRef.current());
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || pageCount < 2) return;
     const onScroll = () => {
-      if (deps.sessionActive()) return;
+      if (deps.sessionActive() || pressHeld()) return;
       const scrollerBox = scroller.getBoundingClientRect();
       const scrollerCenterY = scrollerBox.top + scrollerBox.height / 2;
       // Only the slots — direct children of the scroller. Static slots carry
@@ -204,14 +217,18 @@ export function useInkLayout(deps: InkLayoutDeps) {
 
       if (bestIndex !== pageIndex && bestIndex >= 0 && bestIndex < pageCount) {
         scrollPageIndexRef.current = bestIndex;
-        flushSave();
+        if (!seamless) flushSave();
         setPageIndex(bestIndex);
       }
     };
+    recheckRef.current = onScroll;
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    return () => {
+      recheckRef.current = () => {};
+      scroller.removeEventListener("scroll", onScroll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flushSave, pageCount, pageIndex, scrollRef, setPageIndex]);
+  }, [flushSave, pageCount, pageIndex, scrollRef, seamless, setPageIndex]);
 
   /**
    * When pageIndex changes programmatically (e.g. clicking Next/Prev page in
@@ -299,7 +316,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
       scrollPageIndexRef.current = target;
       // Forced: the half-stroke the split just ended is in the worker's
       // buffer but its commit has not come back yet, so nothing is scheduled.
-      flushSave(true);
+      if (!seamless) flushSave(true);
       flushSync(() => setPageIndex(target));
       // The live sheet and canvas moved to the new slot with no scroll or
       // resize, so their cached rects are the old page's.
@@ -307,7 +324,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
       return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flushSave, pageCount, pageIndex, setPageIndex],
+    [flushSave, pageCount, pageIndex, seamless, setPageIndex],
   );
   const ensurePageAt = useCallback(
     (_clientX: number, clientY: number): boolean => {
@@ -336,8 +353,54 @@ export function useInkLayout(deps: InkLayoutDeps) {
     [pageAt, scrollRef],
   );
 
-  /** Measure the pane, so the fit is the container's and not a guess. */
+  useMeasuredPane(scrollRef, setContainerWidth, setView);
+
+  return { ensurePageAt, goToPage, pageSlotAt };
+}
+
+/**
+ * Whether a pointer pressed on `targetRef` is still down. `onRelease` runs a
+ * frame after the last one lifts, so a pen session ending on the same lift
+ * has ended by then.
+ */
+export function useCanvasPress(
+  targetRef: { readonly current: HTMLElement | null },
+  onRelease: () => void,
+): () => boolean {
+  const held = useRef(new Set<number>());
+  const releaseRef = useRef(onRelease);
+  releaseRef.current = onRelease;
   useEffect(() => {
+    const down = (event: PointerEvent) => {
+      if (targetRef.current?.contains(event.target as Node)) held.current.add(event.pointerId);
+    };
+    const up = (event: PointerEvent) => {
+      if (!held.current.delete(event.pointerId) || held.current.size > 0) return;
+      requestAnimationFrame(() => releaseRef.current());
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, [targetRef]);
+  return useCallback(() => held.current.size > 0, []);
+}
+
+/**
+ * Measure the pane, so the fit is the container's and not a guess. A layout
+ * effect, so the first paint is already fitted: measured after paint, a note
+ * opened at the unfitted A4 size for one frame and then shrank.
+ */
+export function useMeasuredPane(
+  scrollRef: InkLayoutDeps["scrollRef"],
+  setContainerWidth: InkLayoutDeps["setContainerWidth"],
+  setView: InkLayoutDeps["setView"],
+) {
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     const measure = () => {
@@ -356,6 +419,4 @@ export function useInkLayout(deps: InkLayoutDeps) {
     // the observer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  return { ensurePageAt, goToPage, pageSlotAt };
 }

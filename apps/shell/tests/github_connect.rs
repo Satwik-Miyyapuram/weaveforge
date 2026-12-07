@@ -85,38 +85,36 @@ fn form_encodes_reserved_characters() {
 }
 
 #[test]
-fn repo_name_is_weaveforge_and_a_safe_slug() {
-    assert_eq!(repo_name(Some("My Thesis!"), None), "weaveforge-my-thesis");
-    assert_eq!(
-        repo_name(Some("  "), Some("Notes 2026")),
-        "weaveforge-notes-2026"
-    );
-    assert_eq!(repo_name(Some("--a__b..c--"), None), "weaveforge-a__b..c");
-    assert_eq!(repo_name(Some("UPPER Case"), None), "weaveforge-upper-case");
-    assert_eq!(repo_name(Some("Été notes"), None), "weaveforge-t-notes");
+fn repo_name_is_the_typed_name_made_safe() {
+    assert_eq!(repo_name(Some("My Thesis!"), "octo"), "my-thesis");
+    assert_eq!(repo_name(Some("--a__b..c--"), "octo"), "a__b..c");
+    assert_eq!(repo_name(Some("UPPER Case"), "octo"), "upper-case");
+    assert_eq!(repo_name(Some("Été notes"), "octo"), "t-notes");
 }
 
 #[test]
-fn repo_name_falls_back_to_workspace_when_nothing_usable_is_left() {
-    for (slug, folder) in [
-        (None, None),
-        (Some(""), Some("")),
-        (Some("!!!"), Some("   ")),
-        (Some("--..--"), None),
-        (None, Some("日本語")),
+fn repo_name_defaults_to_the_account_then_weaveforge() {
+    for typed in [
+        None,
+        Some(""),
+        Some("   "),
+        Some("!!!"),
+        Some("--..--"),
+        Some("日本語"),
     ] {
         assert_eq!(
-            repo_name(slug, folder),
-            "weaveforge-workspace",
-            "{slug:?} {folder:?}"
+            repo_name(typed, "Octo-Cat"),
+            "octo-cat-weaveforge",
+            "{typed:?}"
         );
     }
+    assert_eq!(repo_name(None, ""), "weaveforge-workspace");
 }
 
 #[test]
 fn repo_name_is_always_valid_for_github() {
     let long = "x".repeat(300);
-    let ends_in_dash = format!("{}-y", "a".repeat(88));
+    let ends_in_dash = format!("{}-y", "a".repeat(99));
     for input in [
         long.as_str(),
         ends_in_dash.as_str(),
@@ -126,21 +124,20 @@ fn repo_name_is_always_valid_for_github() {
         "..hidden",
         "name.git",
     ] {
-        let name = repo_name(Some(input), None);
+        let name = repo_name(Some(input), "octo");
         assert!(name.len() <= 100, "{input}: {name}");
-        assert!(name.starts_with("weaveforge-"), "{input}: {name}");
+        assert!(!name.is_empty(), "{input}");
         assert!(
             name.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c)),
             "{input}: {name}"
         );
         assert!(!name.ends_with(['-', '.']), "{input}: {name}");
+        assert!(!name.starts_with(['-', '.']), "{input}: {name}");
     }
-    assert_eq!(repo_name(Some(&long), None).len(), 100);
-    assert_eq!(
-        repo_name(Some(&ends_in_dash), None),
-        format!("weaveforge-{}", "a".repeat(88))
-    );
+    assert_eq!(repo_name(Some(&long), "octo").len(), 100);
+    assert_eq!(repo_name(Some(&ends_in_dash), "octo"), "a".repeat(99));
+    assert_eq!(repo_name(None, &"o".repeat(200)).len(), 100);
 }
 
 // --- reconnect ---

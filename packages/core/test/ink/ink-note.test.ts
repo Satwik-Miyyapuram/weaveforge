@@ -184,14 +184,14 @@ test("packing a stroke simplifies it and keeps its endpoints", () => {
   const packed = rust().packInkStroke(coords);
   assert.ok(packed.points.length >= 4);
   assert.ok(packed.points.length < coords.length / 2, "the curve no longer needs every sample");
-  assert.deepEqual(packed.points.slice(0, 2), [coords[0], Math.round(coords[1]!)], "the start is kept");
+  assert.deepEqual(packed.points.slice(0, 2), [coords[0], Math.round(coords[1]! * 4) / 4], "the start is kept");
   assert.deepEqual(
     packed.points.slice(-2),
-    [coords[coords.length - 2], Math.round(coords[coords.length - 1]!)],
+    [coords[coords.length - 2], Math.round(coords[coords.length - 1]! * 4) / 4],
     "and so is the end",
   );
   assert.equal(packed.pressures.length, packed.points.length / 2);
-  for (const value of packed.points) assert.equal(Number.isInteger(value), true, "0.1 mm is whole");
+  for (const value of packed.points) assert.equal(Number.isInteger(value * 4), true, "stored to a quarter of 0.1 mm");
 });
 
 test("a stroke with nothing drawable in it packs to nothing", () => {

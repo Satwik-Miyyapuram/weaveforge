@@ -99,6 +99,6 @@ Apply migration `0024_blob_objects_sharing.sql` for share-aware blob registry RL
 
 **API routes are not web pages:** `/api/blobs/upload` and `/api/blobs/signed-urls` accept **POST** only. Opening them in the browser (GET) shows nothing or an error — use DevTools → Network while uploading/viewing images.
 
-Token signing uses `BLOB_VIEW_SECRET` only, required in tiered mode (`openssl rand -base64 48`). It no longer falls back to the service-role key or the R2 secret, so a leaked view token says nothing about either. Without it, `/api/blobs/content` and `/api/blobs/signed-urls` answer 503.
+Token signing uses `BLOB_VIEW_SECRET` only, required in tiered mode (`openssl rand -base64 48`). It no longer falls back to the service-role key or the R2 secret, so a leaked view token says nothing about either. Without it, `/api/blobs/content` and `/api/blobs/signed-urls` answer 503. Signed URLs are built from the request's forwarded host unless `BLOB_VIEW_ORIGIN` (for example `https://api.weaveforge.org/relay`) fixes the base.
 
 After enabling R2 in the dashboard, ask the agent to run **`r2_bucket_create`** again via Cloudflare MCP.

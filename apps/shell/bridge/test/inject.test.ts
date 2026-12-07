@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DesktopBridge } from "@/lib/desktop/desktop-bridge";
-import type { DesktopEvents } from "../desktop";
+import { VAULT_WATCH_OVERFLOW_EVENT, type DesktopEvents } from "../desktop";
 import {
   createSignInInbox,
   desktopBridge,
@@ -96,15 +96,43 @@ test("desktopBridge passes the version and platform through", () => {
   assert.equal(bridge.platform, "linux");
 });
 
-test("desktopBridge listens to sign-in exactly once at construction, however many subscribers", () => {
+test("desktopBridge listens to sign-in and watch overflow exactly once at construction, however many subscribers", () => {
   const fake = fakeEvents();
   const bridge = desktopBridge(fakeCommands().cmds, fake.events, info);
   bridge.onSignIn(() => {});
   bridge.onSignIn(() => {});
   assert.deepEqual(
     fake.listens.map((l) => l.event),
-    [SIGN_IN_EVENT],
+    [SIGN_IN_EVENT, VAULT_WATCH_OVERFLOW_EVENT],
   );
+});
+
+test("a folder-watch overflow asks the shell to rescan the whole workspace", async () => {
+  const { cmds, calls } = fakeCommands();
+  const fake = fakeEvents();
+  desktopBridge(cmds, fake.events, info);
+  fake.listens.find((l) => l.event === VAULT_WATCH_OVERFLOW_EVENT)!.handler(null);
+  await tick();
+  assert.deepEqual(
+    calls.filter((c) => c.cmd === "watcherRescan"),
+    [{ cmd: "watcherRescan", args: ["workspace"] }],
+  );
+});
+
+test("a failed rescan after an overflow is logged, not thrown", async () => {
+  const { cmds } = fakeCommands({ watcherRescan: { status: "error", error: { message: "no folder" } } });
+  const fake = fakeEvents();
+  desktopBridge(cmds, fake.events, info);
+  const warn = console.warn;
+  const warned: unknown[][] = [];
+  console.warn = (...args: unknown[]) => void warned.push(args);
+  try {
+    fake.listens.find((l) => l.event === VAULT_WATCH_OVERFLOW_EVENT)!.handler(null);
+    await tick();
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(warned.length, 1);
 });
 
 test("desktopBridge delivers a string sign-in payload to the subscriber", () => {

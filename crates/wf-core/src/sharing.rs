@@ -183,6 +183,13 @@ pub fn is_blanket_share(resource_id: Option<&str>) -> bool {
     resource_id.is_none()
 }
 
+/// Whether `resource_id` can carry comments. Comments live on the server keyed by a uuid, so a
+/// files-mode item (its id is a workspace path) has none until live collaboration lands.
+#[must_use]
+pub fn comments_available_for(resource_id: &str) -> bool {
+    crate::mcp::is_uuid(resource_id)
+}
+
 /// Whether a grant on `resource_id` can be edited collaboratively (TS `shareSupportsEditAccess`).
 #[must_use]
 pub fn share_supports_edit_access(resource_type: ShareableType, resource_id: Option<&str>) -> bool {
@@ -932,6 +939,17 @@ mod shared_reads_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comments_need_a_server_id() {
+        assert!(comments_available_for(
+            "123e4567-e89b-12d3-a456-426614174000"
+        ));
+        assert!(!comments_available_for(
+            "MT Checkin/experiments/MT Exp.experiment.md"
+        ));
+        assert!(!comments_available_for(""));
+    }
 
     fn source(title: &str, status: Option<&str>) -> SharedSource {
         SharedSource {

@@ -87,10 +87,13 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
     const wait = timing.backoffMs[Math.min(failures, timing.backoffMs.length - 1)]!;
     failures++;
     clearBackoff();
-    backoffTimer = setTimeout(() => {
-      backoffTimer = null;
-      request();
-    }, wait);
+    // A run that fails after stop() arms no retry: nothing follows a stop.
+    if (!stopped) {
+      backoffTimer = setTimeout(() => {
+        backoffTimer = null;
+        request();
+      }, wait);
+    }
     set({ kind: "error", message, retryAt: deps.now() + wait, ...(conflict ? { conflict: true as const } : {}) });
   };
 
@@ -128,7 +131,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
   };
 
   const nudge = () => {
-    stopped = false;
+    if (stopped) return;
     if (!deps.isOnline()) return set({ kind: "offline" });
     if (backoffTimer) return;
     request();
@@ -150,6 +153,7 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       clearBackoff();
     },
     afterCommit() {
+      if (stopped) return;
       if (commitTimer) clearTimeout(commitTimer);
       commitTimer = setTimeout(() => {
         commitTimer = null;

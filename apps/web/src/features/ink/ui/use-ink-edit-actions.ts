@@ -15,6 +15,13 @@ import { ERASER_SCREEN_RADIUS } from "./ink-page-pointer";
 
 type Point = { x: number; y: number };
 
+/** The eraser's reach in page units: fixed on screen, so projected at this zoom. */
+export function eraserRadius(project: (clientX: number, clientY: number) => Point | null): number | undefined {
+  const a = project(0, 0);
+  const b = project(ERASER_SCREEN_RADIUS, 0);
+  return a && b ? b.x - a.x : undefined;
+}
+
 export function useInkEditActions({
   send,
   scheduleSave,
@@ -47,11 +54,7 @@ export function useInkEditActions({
 
   const onErase = useCallback(
     (from: Point, to: Point) => {
-      // The reach is fixed on screen: project a screen-sized step into page units.
-      const a = project(0, 0);
-      const b = project(ERASER_SCREEN_RADIUS, 0);
-      const radius = a && b ? b.x - a.x : undefined;
-      send({ type: "erase", from, to, radius });
+      send({ type: "erase", from, to, radius: eraserRadius(project) });
       scheduleSave();
     },
     [project, scheduleSave, send],

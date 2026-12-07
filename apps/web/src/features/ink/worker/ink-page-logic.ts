@@ -32,6 +32,7 @@ import {
   type InkBounds,
 } from "../application/parts-3";
 import { ERASER_RADIUS, InkStrokeIndex } from "../application/stroke-index";
+import { mergeSheets } from "../application/ink-flowing-surface";
 import type { InkRenderer } from "../render/parts-1";
 import { readyCore } from "@/lib/rust-core";
 
@@ -53,6 +54,8 @@ export interface InkPageState {
   loading: boolean;
   /** The latest `load-page` that arrived while one was in flight (19-06). */
   pendingLoad: Extract<InkWorkerMessage, { type: "load-page" }> | null;
+  /** A flowing note's sheet height while its sheets are merged; null for one page. */
+  sheetHeight: number | null;
   background: ImageBitmap | null;
 }
 
@@ -62,6 +65,7 @@ export function reportState(
     pageIndex: number;
     buffer: InkPageBuffer;
     renderer: InkRenderer | null;
+    sheetHeight?: number | null;
   },
   post: (event: InkWorkerEvent) => void,
 ): void {
@@ -73,7 +77,8 @@ export function reportState(
     segments: stats?.segments ?? 0,
     backend: state.renderer?.backend ?? "none",
     width: state.buffer.width,
-    height: state.buffer.height,
+    // A merged flowing note reports one sheet: the host lays sheets out itself.
+    height: state.sheetHeight ?? state.buffer.height,
     ink: state.buffer.liveStrokes().map(fromGeometry),
     ids: state.buffer.liveIndices(),
   });
@@ -113,24 +118,33 @@ export async function loadPage(
   try {
     // The whole decode happens here, off the main thread, which is the reason the
     // protocol carries bytes rather than a parsed page.
-    const model = message.chunk
-      ? pageFromChunk(
-          await decodeInkChunk(
-            message.chunk instanceof Uint8Array
-              ? message.chunk
-              : new Uint8Array(message.chunk),
-            state.codec ?? undefined,
-          ),
-        )
-      : {
-          width: INK_A4_WIDTH,
-          height: INK_A4_HEIGHT,
-          paper: "blank" as const,
-          background: 0,
-          strokes: [],
-          lines: [],
-        };
+    const decode = async (chunk: Uint8Array): Promise<InkPage> =>
+      pageFromChunk(
+        await decodeInkChunk(
+          chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk),
+          state.codec ?? undefined,
+        ),
+      );
+    const empty = (): InkPage => ({
+      width: INK_A4_WIDTH,
+      height: INK_A4_HEIGHT,
+      paper: "blank" as const,
+      background: 0,
+      strokes: [],
+      lines: [],
+    });
+    // An empty page installs at once, with no await: nothing waits behind it.
+    const model =
+      message.sheets && message.sheetHeight
+        ? mergeSheets(
+            await Promise.all(message.sheets.map((chunk) => (chunk ? decode(chunk) : empty()))),
+            message.sheetHeight,
+          )
+        : message.chunk
+          ? await decode(message.chunk)
+          : empty();
     state.pageIndex = message.pageIndex;
+    state.sheetHeight = message.sheets && message.sheetHeight ? message.sheetHeight : null;
     installPage(state, model, post, message.shown);
   } catch (error) {
     post({

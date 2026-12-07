@@ -25,31 +25,23 @@ async function listAllUsers() {
   return users;
 }
 
-async function purgeUser(userId, email) {
-  const { error: rpcErr } = await admin.rpc("delete_user_account_data", { p_user_id: userId });
-  if (rpcErr) throw new Error(`${email} purge RPC: ${rpcErr.message}`);
+/** The data server (OCI PostgREST), where the account's rows live; Supabase holds only sign-in. */
+const dataUrl = (process.env.NEXT_PUBLIC_DATA_URL ?? `${url}/rest/v1`).replace(/\/+$/, "");
 
-  const userTables = [
-    "papers",
-    "log_entries",
-    "report_sections",
-    "reading_lists",
-    "paper_relations",
-    "experiments",
-    "milestones",
-    "tags",
-    "library_pins",
-    "crdt_updates",
-    "api_tokens",
-    "user_keys",
-    "share_links",
-  ];
-  for (const table of userTables) {
-    await admin.from(table).delete().eq("user_id", userId);
-  }
-  await admin.from("library_pins").delete().eq("owner_id", userId);
-  await admin.from("resource_key_wraps").delete().or(`recipient_id.eq.${userId},granter_id.eq.${userId}`);
-  await admin.from("project_key_wraps").delete().or(`recipient_id.eq.${userId},granter_id.eq.${userId}`);
+/** Calls one data-server RPC as the service role; a refusal throws with the server's message. */
+async function dataRpc(name, args, email) {
+  const res = await fetch(`${dataUrl}/rpc/${name}`, {
+    method: "POST",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`${email} ${name}: ${res.status} ${await res.text()}`);
+}
+
+/** The same steps as account deletion in the relay: data, then the server's copy of the user, then sign-in. */
+async function purgeUser(userId, email) {
+  await dataRpc("delete_user_account_data", { p_user_id: userId }, email);
+  await dataRpc("delete_auth_user_mirror", { p_user_id: userId }, email);
 
   const { error: delErr } = await admin.auth.admin.deleteUser(userId);
   if (delErr) {

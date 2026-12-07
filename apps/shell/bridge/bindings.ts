@@ -51,69 +51,12 @@ export const commands = {
 	 */
 	deviceSettingsPatch: (patch: string) => typedError<string, ShellError_Serialize>(__TAURI_INVOKE("device_settings_patch", { patch })),
 	/**
-	 *  Writes a text file atomically if it still has digest `expected_hash` (`None` = always).
-	 * 
-	 *  # Errors
-	 *  No folder chosen, a refused path, contents over the size cap, or a filesystem failure.
-	 */
-	fileWrite: (path: string, contents: string, expectedHash: string | null) => typedError<FileWriteReply_Serialize, ShellError_Serialize>(__TAURI_INVOKE("file_write", { path, contents, expectedHash })),
-	/**
-	 *  Writes a binary file atomically if it still has digest `expected_hash` (`None` = always).
-	 * 
-	 *  # Errors
-	 *  No folder chosen, a refused path, bytes over the size cap, or a filesystem failure.
-	 */
-	fileWriteBytes: (path: string, bytes: number[], expectedHash: string | null) => typedError<FileWriteReply_Serialize, ShellError_Serialize>(__TAURI_INVOKE("file_write_bytes", { path, bytes, expectedHash })),
-	/**
 	 *  Moves a file to `.weaveforge/trash/<day>/`.
 	 * 
 	 *  # Errors
 	 *  No folder chosen, a refused or missing path, or a filesystem failure.
 	 */
 	fileDelete: (path: string) => typedError<TrashReply, ShellError_Serialize>(__TAURI_INVOKE("file_delete", { path })),
-	/**
-	 *  Renames a file inside the workspace; an existing target is kept as a conflict copy.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, a refused path, or a filesystem failure.
-	 */
-	fileRename: (from: string, to: string) => typedError<boolean, ShellError_Serialize>(__TAURI_INVOKE("file_rename", { from, to })),
-	/**
-	 *  The stored base of `item_id`, if any.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, or the base store cannot be read.
-	 */
-	baseGet: (itemId: string) => typedError<BaseReply_Serialize | null, ShellError_Serialize>(__TAURI_INVOKE("base_get", { itemId })),
-	/**
-	 *  Stores `text` (and a Yjs snapshot) as the base of `item_id`.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, or the base store cannot be written.
-	 */
-	baseSet: (itemId: string, text: string, yjsState: number[] | null) => typedError<DigestReply, ShellError_Serialize>(__TAURI_INVOKE("base_set", { itemId, text, yjsState })),
-	/**
-	 *  The indexed file that declares `id`, if any.
-	 * 
-	 *  # Errors
-	 *  No folder chosen.
-	 */
-	indexGet: (id: string) => typedError<IndexItem_Serialize | null, ShellError_Serialize>(__TAURI_INVOKE("index_get", { id })),
-	/**
-	 *  The indexed files of one kind, optionally in one project.
-	 * 
-	 *  # Errors
-	 *  No folder chosen.
-	 */
-	indexList: (kind: string, projectId: string | null) => typedError<IndexItem_Serialize[], ShellError_Serialize>(__TAURI_INVOKE("index_list", { kind, projectId })),
-	/**
-	 *  The relations around `root_id`, both directions, at most `depth` hops
-	 *  (clamped to [`MAX_GRAPH_DEPTH`]), read from the paper files' `relations`.
-	 * 
-	 *  # Errors
-	 *  No folder chosen.
-	 */
-	indexRelationsGraph: (rootId: string, depth: number) => typedError<GraphReply_Serialize, ShellError_Serialize>(__TAURI_INVOKE("index_relations_graph", { rootId, depth })),
 	/**
 	 *  Rebuilds the index and re-reports every file under `scope` (`workspace` or `dir:<path>`)
 	 *  as `vault-changed` batches; used after a `vault-watch-overflow`.
@@ -122,13 +65,6 @@ export const commands = {
 	 *  No folder chosen, or a refused folder.
 	 */
 	watcherRescan: (scope: string) => typedError<RescanReply, ShellError_Serialize>(__TAURI_INVOKE("watcher_rescan", { scope })),
-	/**
-	 *  Pulls now and emits one `pull-batch` event listing the paths the pull wrote.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, a refused remote URL, or git failed (token removed from the reason).
-	 */
-	gitPullNow: () => typedError<PullNowReply, ShellError_Serialize>(__TAURI_INVOKE("git_pull_now")),
 	/**
 	 *  The commits that changed `path`, newest first.
 	 * 
@@ -265,9 +201,18 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 *  No folder chosen, a refused path, a secret moved into a config file, a missing
-	 *  source, or the rename failing.
+	 *  or folder source, or the rename failing.
 	 */
 	vaultRename: (from: string, to: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("vault_rename", { from, to })),
+	/**
+	 *  Moves one file in the chosen folder in one step, never replacing a file at `to`.
+	 *  Answers `false`, and moves nothing, when `to` is taken.
+	 * 
+	 *  # Errors
+	 *  No folder chosen, a refused path, a secret moved into a config file, a missing
+	 *  or folder source, or the rename failing.
+	 */
+	vaultRenameNew: (from: string, to: string) => typedError<boolean, ShellError_Serialize>(__TAURI_INVOKE("vault_rename_new", { from, to })),
 	/**
 	 *  Runs a sync action (settings, status, connect, pull or push) on the chosen folder.
 	 * 
@@ -312,7 +257,7 @@ export const commands = {
 	githubConnectStart: () => typedError<GithubConnectStart, ShellError_Serialize>(__TAURI_INVOKE("github_connect_start")),
 	/**
 	 *  Waits for approval, then stores the token, makes or reuses the repo and sets it as the folder's remote.
-	 *  `name` is the project slug; the repo is `weaveforge-<name>`.
+	 *  `name` is the repo the user typed; without one a reconnect keeps its repo, else `<login>-weaveforge`.
 	 * 
 	 *  # Errors
 	 *  `NOT_STARTED`, `DENIED`, `EXPIRED`, `CANCELLED`, or why GitHub or the keychain refused.
@@ -682,35 +627,6 @@ export type AppUpdateStatus_Serialize = {
 	notes: string | null,
 };
 
-/**  A stored base, as the page sees it. */
-export type BaseReply = BaseReply_Serialize | BaseReply_Deserialize;
-
-/**  A stored base, as the page sees it. */
-export type BaseReply_Deserialize = {
-	/**  Canonical text. */
-	text: string,
-	/**  Digest of the canonical text. */
-	digest: string,
-	/**  Encoded Yjs state, when stored. */
-	yjsState?: number[] | null,
-};
-
-/**  A stored base, as the page sees it. */
-export type BaseReply_Serialize = {
-	/**  Canonical text. */
-	text: string,
-	/**  Digest of the canonical text. */
-	digest: string,
-	/**  Encoded Yjs state, when stored. */
-	yjsState: number[] | null,
-};
-
-/**  The file on disk no longer matched the expected digest. */
-export type ChangedFile = {
-	/**  Digest of the file on disk now; empty when it is missing. */
-	diskHash: string,
-};
-
 /**  What a pick did. */
 export type Choice = Choice_Serialize | Choice_Deserialize;
 
@@ -749,12 +665,6 @@ export type CommitReply_Serialize = {
 	reason?: string,
 };
 
-/**  The digest `base_set` stored. */
-export type DigestReply = {
-	/**  Digest of the canonical text. */
-	digest: string,
-};
-
 /**  What the page learns about a loaded model. */
 export type EmbedInfo = {
 	/**  The length of each vector. */
@@ -789,25 +699,6 @@ export type FileHistory = {
 	commits: FileCommit[],
 };
 
-/**  What a checked write did: `hash` when written, `changed` when the file moved on. */
-export type FileWriteReply = FileWriteReply_Serialize | FileWriteReply_Deserialize;
-
-/**  What a checked write did: `hash` when written, `changed` when the file moved on. */
-export type FileWriteReply_Deserialize = {
-	/**  Digest of the file on disk after the write; `None` when nothing was written. */
-	hash?: string | null,
-	/**  Set when the file no longer matched `expected_hash`; nothing was written. */
-	changed?: ChangedFile | null,
-};
-
-/**  What a checked write did: `hash` when written, `changed` when the file moved on. */
-export type FileWriteReply_Serialize = {
-	/**  Digest of the file on disk after the write; `None` when nothing was written. */
-	hash: string | null,
-	/**  Set when the file no longer matched `expected_hash`; nothing was written. */
-	changed: ChangedFile | null,
-};
-
 /**  What the page shows while the reader approves. */
 export type GithubConnectStart = {
 	/**  The code to type, e.g. `ABCD-1234`. */
@@ -830,62 +721,6 @@ export type GithubConnected = {
 	created: boolean,
 };
 
-/**  One relation between two ids. */
-export type GraphEdgeItem = {
-	/**  The id the relation starts from. */
-	sourceId: string,
-	/**  The id the relation points to. */
-	targetId: string,
-	/**  The relation's type, such as `cites`. */
-	relationType: string,
-};
-
-/**  One node of a relation graph. */
-export type GraphNodeItem = GraphNodeItem_Serialize | GraphNodeItem_Deserialize;
-
-/**  One node of a relation graph. */
-export type GraphNodeItem_Deserialize = {
-	/**  The item id. */
-	id: string,
-	/**  The title, when a file declares the id. */
-	title?: string | null,
-	/**  The kind, when a file declares the id. */
-	kind?: string | null,
-	/**  True when no file declares the id (a dangling relation target). */
-	missing: boolean,
-};
-
-/**  One node of a relation graph. */
-export type GraphNodeItem_Serialize = {
-	/**  The item id. */
-	id: string,
-	/**  The title, when a file declares the id. */
-	title: string | null,
-	/**  The kind, when a file declares the id. */
-	kind: string | null,
-	/**  True when no file declares the id (a dangling relation target). */
-	missing: boolean,
-};
-
-/**  The nodes within some hops of a root (root first) and the relations between them. */
-export type GraphReply = GraphReply_Serialize | GraphReply_Deserialize;
-
-/**  The nodes within some hops of a root (root first) and the relations between them. */
-export type GraphReply_Deserialize = {
-	/**  Nodes in the order they were reached. */
-	nodes: GraphNodeItem_Deserialize[],
-	/**  Each relation once. */
-	edges: GraphEdgeItem[],
-};
-
-/**  The nodes within some hops of a root (root first) and the relations between them. */
-export type GraphReply_Serialize = {
-	/**  Nodes in the order they were reached. */
-	nodes: GraphNodeItem_Serialize[],
-	/**  Each relation once. */
-	edges: GraphEdgeItem[],
-};
-
 /**  An image's bytes, its media type and the final URL it was read from. */
 export type ImageReply = {
 	/**  The body as standard base64 with padding. */
@@ -906,65 +741,6 @@ export type InboxDrainReply = {
 	duplicates: number,
 	/**  Rows left in the inbox, each with the reason. */
 	skipped: string[],
-};
-
-/**  One indexed file, as the page sees it. */
-export type IndexItem = IndexItem_Serialize | IndexItem_Deserialize;
-
-/**  One indexed file, as the page sees it. */
-export type IndexItem_Deserialize = {
-	/**  The entity id the file declares. */
-	id: string,
-	/**  Workspace path. */
-	path: string,
-	/**  Entity kind. */
-	kind: string,
-	/**  Project folder, if any. */
-	projectId?: string | null,
-	/**  Title. */
-	title: string,
-	/**  Tags. */
-	tags: string[],
-	/**  Ids the body links to. */
-	links: string[],
-	/**  Declared `wf` format version, if any. */
-	wf?: number | null,
-	/**  True when the file must not be written. */
-	readOnly: boolean,
-	/**  True when another file shares this id. */
-	duplicate: boolean,
-	/**  The id this file is a conflict copy of, if any. */
-	conflictOf?: string | null,
-	/**  Digest of the canonical text. */
-	digest: string,
-};
-
-/**  One indexed file, as the page sees it. */
-export type IndexItem_Serialize = {
-	/**  The entity id the file declares. */
-	id: string,
-	/**  Workspace path. */
-	path: string,
-	/**  Entity kind. */
-	kind: string,
-	/**  Project folder, if any. */
-	projectId: string | null,
-	/**  Title. */
-	title: string,
-	/**  Tags. */
-	tags: string[],
-	/**  Ids the body links to. */
-	links: string[],
-	/**  Declared `wf` format version, if any. */
-	wf: number | null,
-	/**  True when the file must not be written. */
-	readOnly: boolean,
-	/**  True when another file shares this id. */
-	duplicate: boolean,
-	/**  The id this file is a conflict copy of, if any. */
-	conflictOf: string | null,
-	/**  Digest of the canonical text. */
-	digest: string,
 };
 
 /**  Pen state forwarded to the helper for haptic feedback. */
@@ -1278,14 +1054,6 @@ export type PlanWidgetStatePayload = {
 	supported: boolean,
 	/**  Whether the widget is on. */
 	enabled: boolean,
-};
-
-/**  What `git_pull_now` did. */
-export type PullNowReply = {
-	/**  True when remote changes came in. */
-	pulled: boolean,
-	/**  The paths the pull wrote, sorted. */
-	paths: string[],
 };
 
 /**  One file's result in `read_many`: its text, nothing when missing, or why it could not be read. */

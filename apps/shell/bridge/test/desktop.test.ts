@@ -280,6 +280,15 @@ test("reportAppLog does not leave a rejection when the promise rejects", async (
   await new Promise((resolve) => setImmediate(resolve));
 });
 
+test("drainSdkInbox passes the rows through and answers the acked ids and skips", async () => {
+  const { cmds, calls } = fakeCommands({
+    sdkInboxDrain: { status: "ok", data: { batches: 2, acked: [4], duplicates: 0, skipped: ["5: bad"] } },
+  });
+  const reply = await desktopShim(cmds, fakeEvents().events).drainSdkInbox?.([{ id: 4 }, { id: 5 }]);
+  assert.deepEqual(reply, { acked: [4], skipped: ["5: bad"] });
+  assert.deepEqual(calls, [{ cmd: "sdkInboxDrain", args: [[{ id: 4 }, { id: 5 }]] }]);
+});
+
 test("writeVaultFile, removeVaultFile, renameVaultFile, writePreference, writeSecret and clearSecret resolve to undefined", async () => {
   const { cmds, calls } = fakeCommands();
   const shim = desktopShim(cmds, fakeEvents().events);

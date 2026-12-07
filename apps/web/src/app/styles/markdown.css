@@ -38,7 +38,7 @@
 .markdown img.md-figure-left { float: left; margin: 8px 16px 8px 0; }
 .markdown img.md-figure-right { float: right; margin: 8px 0 8px 16px; }
 .markdown img.md-figure-center { display: block; margin: 12px auto; float: none; }
-.markdown .math-display { overflow-x: auto; margin: 12px 0; padding: 4px 0; }
+.markdown .math-display { overflow-x: auto; overflow-y: hidden; margin: 12px 0; padding: 4px 0; }
 /* Display maths written mid-line (`text $$x$$ text`): stays in the line, scrolls rather than overflowing. */
 .markdown .math-display-inline { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
 .markdown blockquote { margin: 12px 0; padding: 4px 12px; border-left: 3px solid var(--line); color: var(--muted); }
@@ -72,12 +72,16 @@
 .overleaf-project-list .wf-row:hover { border-color: var(--accent); }
 .overleaf-project-list .wf-row small { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .overleaf-star { color: var(--accent); }
-/* Project cards: the first page of the PDF, then the name. */
-.overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-.overleaf-card { align-content: start; }
-.overleaf-card__page { order: -1; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+/* Project cards are rows, like paper cards: a small first page of the PDF, then the name and meta. */
+.overleaf-project-list ul.overleaf-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.overleaf-card { grid-template-columns: 48px minmax(0, 1fr); column-gap: 12px; align-content: start; }
+.overleaf-card > :not(.overleaf-card__page) { grid-column: 2; }
+.overleaf-card__page { grid-column: 1; grid-row: 1 / span 2; align-self: start; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.overleaf-pin { font-size: var(--fs-sm); line-height: 1; opacity: 0.35; filter: grayscale(1); }
+:hover > .overleaf-pin, :focus-visible > .overleaf-pin { opacity: 1; }
+.overleaf-pin.is-pinned { opacity: 1; filter: none; }
 .overleaf-card__page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.overleaf-card__empty { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-sm); background: var(--surface-alt); }
+.overleaf-card__empty { display: grid; place-items: center; height: 100%; padding: 2px; color: var(--muted); font-size: var(--fs-micro); line-height: 1.1; text-align: center; background: var(--surface-alt); }
 .overleaf-card__empty.is-loading { animation: overleaf-card-pulse 1.4s ease-in-out infinite; }
 @keyframes overleaf-card-pulse { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .overleaf-card__empty.is-loading { animation: none; } }
@@ -100,8 +104,17 @@
 /* The live editor is the whole page, as Overleaf is: no shell padding, no record frame. */
 .app-shell:has(.overleaf-detail--ide) { padding: 0; }
 .screen:has(.overleaf-detail--ide) { max-width: none; }
-.record.overleaf-detail--ide { max-width: none; height: calc(100dvh - var(--titlebar-h)); min-height: 0; gap: 0; padding: 0; }
-.overleaf-detail--ide .workshop-ide { flex: 1; min-height: 0; }
+/* The IDE fills the window below the titlebar: a status line above it shrinks
+   the IDE instead of pushing it down and scrolling the page. */
+.report-overleaf-screen:has(.overleaf-detail--ide) { display: flex; flex-direction: column; height: calc(100dvh - var(--titlebar-h)); }
+.report-overleaf-screen:has(.overleaf-detail--ide) .overleaf-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+.record.overleaf-detail--ide { max-width: none; flex: 1; height: auto; min-height: 0; gap: 0; padding: 0; }
+.overleaf-detail--ide .overleaf-detail__body > .workshop-ide { flex: 1; min-height: 0; }
+/* Bar and IDE both wear .ol-ide, which Overleaf's ide.css (loaded after ours) gives
+   height and min-height 100%; three classes outrank its two, or the bar fills the
+   column, the IDE is pushed down and the page scrolls (CodeMirror then skips lines). */
+.overleaf-detail--ide .overleaf-detail__body > .workshop-ide__bar { flex: none; height: auto; min-height: 0; }
+.overleaf-detail--ide .workshop-ide > .global-alerts { margin-top: 0; }
 /* Open in Overleaf and the link controls, first in Overleaf's toolbar actions. */
 .workshop-ide__host { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .overleaf-detail__blocked { display: grid; gap: 8px; justify-items: start; padding: 24px; border: 1px dashed var(--line); border-radius: var(--r-control); }

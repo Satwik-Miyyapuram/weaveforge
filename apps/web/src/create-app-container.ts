@@ -118,7 +118,7 @@ import { wireDesktopFileBackend } from "@/container/desktop-file-backend";
 import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { watchProjectChannel } from "@/container/project-watch";
-import { wireInkChunkStore } from "@/container/wire-ink-chunks";
+import { backupInkNote, wireInkChunkStore } from "@/container/wire-ink-chunks";
 import { createMetadataResolvers } from "@/container/metadata-resolvers";
 import { localUserSession } from "@/container/local-user-session";
 
@@ -641,6 +641,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       assets: vaultAssetStore,
       bridge: desktop,
       hapticsOn: readInkHapticsOn,
+      backup: backupInkNote,
       vocabulary: async () => {
         const [pages, papers] = await Promise.all([
           // Titles only — the projection is the right read, now that the port

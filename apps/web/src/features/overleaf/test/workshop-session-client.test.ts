@@ -2,6 +2,8 @@ import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import {
   listWorkshopProjects,
+  post,
+  sharedProjectLister,
   signInToWorkshop,
   signOutOfWorkshop,
   type WorkshopClientDeps,
@@ -170,4 +172,66 @@ test("sign-out sends nothing for a sealed token: it has no row, and a query stri
 test("sign-out swallows failures: the local session is forgotten either way", async () => {
   const { deps } = makeDeps(() => { throw new Error("offline"); });
   await assert.doesNotReject(signOutOfWorkshop(deps, SESSION));
+});
+
+// --- leaving the page ----------------------------------------------------
+
+const settlesWithin = (p: Promise<unknown>, ms = 50) =>
+  Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+
+test("a request the page abandoned while leaving never settles, so nothing is logged on the way out", async () => {
+  const thrown: WorkshopClientDeps = {
+    fetch: async () => { throw new TypeError("Failed to fetch"); },
+    authHeaders: async (extra) => extra ?? {},
+    leaving: () => true,
+  };
+  assert.equal(await settlesWithin(post(thrown, "/x", {})), false);
+  const gateway: WorkshopClientDeps = { ...thrown, fetch: async () => json({ error: "Bad Gateway" }, 502)() };
+  assert.equal(await settlesWithin(post(gateway, "/x", {})), false);
+});
+
+test("while the page stays, failures are still messages and successes still arrive while leaving", async () => {
+  const staying: WorkshopClientDeps = {
+    fetch: async () => { throw new TypeError("Failed to fetch"); },
+    authHeaders: async (extra) => extra ?? {},
+    leaving: () => false,
+  };
+  const res = await post(staying, "/x", {});
+  assert.equal(res.ok, false);
+  const ok: WorkshopClientDeps = { ...staying, fetch: async () => json({ a: 1 })(), leaving: () => true };
+  assert.deepEqual(await post(ok, "/x", {}), { ok: true, body: { a: 1 } });
+});
+
+// --- shared projects list --------------------------------------------------
+
+test("shared lister: the sidebar and an Overleaf tab asking at once make one request", async () => {
+  const { deps, calls } = makeDeps(json({ projects: [{ id: "a1", name: "A" }] }));
+  const list = sharedProjectLister();
+  const [a, b] = await Promise.all([list(deps, SESSION), list(deps, SESSION)]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(a, b);
+});
+
+test("shared lister: a list older than keepMs, another session, or fresh asks again", async () => {
+  const { deps, calls } = makeDeps(json({ projects: [] }));
+  let now = 0;
+  const list = sharedProjectLister(1000, () => now);
+  await list(deps, SESSION);
+  await list(deps, SESSION, true);
+  assert.equal(calls.length, 2, "fresh (Retry) skips the kept list");
+  await list(deps, SEALED);
+  assert.equal(calls.length, 3, "another session id");
+  now = 1500;
+  await list(deps, SEALED);
+  assert.equal(calls.length, 4, "kept list expired");
+});
+
+test("shared lister: a failed list is not kept", async () => {
+  let status = 502;
+  const { deps, calls } = makeDeps(() => json({ error: "down", projects: [] }, status)());
+  const list = sharedProjectLister();
+  assert.equal((await list(deps, SESSION)).ok, false);
+  status = 200;
+  assert.equal((await list(deps, SESSION)).ok, true);
+  assert.equal(calls.length, 2);
 });

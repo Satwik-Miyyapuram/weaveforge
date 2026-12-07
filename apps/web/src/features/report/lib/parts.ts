@@ -56,6 +56,11 @@ export function pickedOverleafProjects(rows: readonly OverleafProjectRow[], pick
   return rows.filter((r) => readyCore().overleafProjectShown(!!r.report, r.id, ids));
 }
 
+/** Pinned rows first, each group in list order. */
+export function pinnedOverleafFirst(rows: readonly OverleafProjectRow[], pinned: ReadonlySet<string>): OverleafProjectRow[] {
+  return [...rows.filter((r) => pinned.has(r.id)), ...rows.filter((r) => !pinned.has(r.id))];
+}
+
 // --- overleaf-thumbs ---
 /**
  * The first page of an Overleaf project's PDF, as a small picture for its card.

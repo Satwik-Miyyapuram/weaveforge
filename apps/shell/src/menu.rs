@@ -13,7 +13,7 @@ use crate::vault::VaultState;
 /// The DOM event the page listens for (`MENU_COMMAND_EVENT` in `desktop-title-bar.tsx`).
 pub const PAGE_COMMAND_EVENT: &str = "weaveforge:menu-command";
 /// The documentation site the Help menu's Documentation entry opens.
-pub const DOCS_URL: &str = "https://www.weaveforge.org/docs/";
+pub const DOCS_URL: &str = "https://docs.weaveforge.org/";
 /// The error for a menu entry that cannot run (unknown, a separator, or disabled).
 pub const NOT_AVAILABLE: &str = "That menu entry is not available.";
 /// The error for a title bar colour that is not `#rrggbb`.
@@ -605,6 +605,10 @@ pub fn set_window_focus<R: Runtime>(
     }
 }
 
+/// The menu's Reload: the page's close flush first (see `close_flush.rs`), so a
+/// write started a moment before is not cut off with the page.
+const RELOAD_SCRIPT: &str = "Promise.resolve(typeof __wfFlushForClose==='function'?__wfFlushForClose():0).catch(()=>{}).then(()=>location.reload())";
+
 /// Zoom factors the window steps through, as Electron's are (an approximation of its log steps).
 const ZOOM_STEPS: [f64; 10] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
@@ -716,7 +720,7 @@ impl<R: Runtime> MenuHost for TauriMenuHost<R> {
             | MenuRole::Paste
             | MenuRole::SelectAll => {}
             MenuRole::Reload => {
-                let _ = self.window.eval("location.reload()");
+                let _ = self.window.eval(RELOAD_SCRIPT);
             }
             MenuRole::ResetZoom => self.step_zoom(|_| 1.0),
             MenuRole::ZoomIn => self.step_zoom(zoom_in),

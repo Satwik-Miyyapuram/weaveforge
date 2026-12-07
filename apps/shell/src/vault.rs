@@ -283,6 +283,18 @@ impl VaultSession {
             .map_err(|e| message(&e))
     }
 
+    /// One-step move that never replaces a file at `to`; `Ok(false)` when `to` is taken.
+    ///
+    /// # Errors
+    /// No root, a refused path, a missing source, or the rename failing.
+    pub fn rename_new(&self, from: &str, to: &str) -> Result<bool, String> {
+        match self.vault()?.rename(from, to) {
+            Ok(()) => Ok(true),
+            Err(err) if err.io_kind() == Some(io::ErrorKind::AlreadyExists) => Ok(false),
+            Err(err) => Err(message(&err)),
+        }
+    }
+
     /// Makes `path` the root and sweeps its stale temp files.
     fn install(&mut self, path: PathBuf, state: RootState) -> VaultRoot {
         let root = VaultRoot {

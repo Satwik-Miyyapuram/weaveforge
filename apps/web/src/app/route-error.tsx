@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { isAndroidApp, RESET_APP_DATA_CONFIRM, resetAppData } from "@/lib/client-runtime-recovery";
 import { errorDetail, useLoggedError, type ErrorBoundaryProps } from "./error-boundary-parts";
 import { ErrorReportPanel } from "./error-report-panel-lazy";
@@ -68,7 +69,7 @@ export function RouteError({
           Try again
         </Button>
         <Button
-          onClick={() => window.location.reload()}
+          onClick={() => void leaveAfterFlush(() => window.location.reload())}
         >
           Reload this page
         </Button>

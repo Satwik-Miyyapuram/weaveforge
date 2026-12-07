@@ -19,3 +19,6 @@ header says what it waits for.
 | File | Waits for |
 | --- | --- |
 | `0163_legacy_write_revoke.sql` | The 0.9.4 release, with `SDK_INBOX=1` set on the relay first |
+| `0165_drop_personal_tables.sql` | 0164 applied (`profiles.exported_097_at` and `mark_exported_097()`), 0168 applied (the guard runs `legacy_rows_pending_097()` as each owner), the functions in its header rechecked on Dev with `scripts/check-archived-function-refs.sql`, and a pg_dump taken. Its rollback is `db/migrations-rollback/0165_drop_personal_tables.sql` |
+| `0166_drop_legacy_archive.sql` | 1.0.0 in production for a full release cycle, no archive row needed, and a pg_dump taken. Irreversible |
+| `0167_archive_ported_tables.sql` | RELAY-PORT (`feat/098-relay-port`) merged and released, 0165 applied, the 0.9.7 plan-feed auto-publish live, sdk/projects answering 410, and a pg_dump taken |

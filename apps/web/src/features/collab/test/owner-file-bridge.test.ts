@@ -105,7 +105,7 @@ test("pull_batch_listed_digest_skipped", () => {
 
 test("revert_to_older_digest_applied", () => {
   // The user reverts on disk to save #3's text. It is not a pull, so it is not
-  // listed in pull-batch, and it differs from the base: the read side applies it.
+  // written by a pull, and it differs from the base: the read side applies it.
   const log = [digest("save 3"), digest("save 4"), digest("save 5")];
   const decision = decidePulledText({
     reads: ["save 3", "save 3"],

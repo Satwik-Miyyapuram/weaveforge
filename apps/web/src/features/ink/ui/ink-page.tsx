@@ -29,13 +29,17 @@ import {
   releasePointer,
   type TouchPoint,
 } from "./ink-page-pointer";
-import { joinPoint } from "./ink-edge-join";
+import { joinPoint, samplesToEdge } from "./ink-edge-join";
 import type { InkPageProps } from "./ink-page-props";
 import { inkSheetRuleStyle } from "./ink-sheet-underlay";
 import { cachedRect } from "./rect-cache";
+import { InkPageBreak } from "./ink-page-static";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { FingerPan } from "@/lib/finger-pan";
 import { CrtGlassAround } from "@/lib/theme/crt-glass";
+
+/** The selection box's margin around its strokes, in page units: drawn and hit alike. */
+const SELECTION_PAD = 20;
 
 export type { InkPageProps } from "./ink-page-props";
 
@@ -74,6 +78,7 @@ export function InkPage({
   selectionActions,
   ensurePage,
   penActive,
+  seamless = false,
   cursorMode = false,
   loading = false,
 }: InkPageProps) {
@@ -88,6 +93,12 @@ export function InkPage({
   const lassoFrame = useRef<number | null>(null);
   /** Where a selection drag began, while one is in progress. */
   const drag = useRef<{ x: number; y: number } | null>(null);
+  /**
+   * The box as of the latest render: a press may flip the live sheet
+   * (`ensurePage`) and re-render before it hit-tests, moving the box.
+   */
+  const boundsRef = useRef(selectionBounds);
+  boundsRef.current = selectionBounds;
   /** The selection's live offset during a drag, in page units, for the overlay. */
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(
     null,
@@ -302,8 +313,9 @@ export function InkPage({
         // Down inside the selected box is a drag; anywhere else starts a new loop.
         hitSelection: () => {
           const at = project(event.clientX, event.clientY);
-          const b = selectionBounds;
-          return !!(at && b && at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3]);
+          const b = boundsRef.current;
+          const p = SELECTION_PAD;
+          return !!(at && b && at.x >= b[0] - p && at.x <= b[2] + p && at.y >= b[1] - p && at.y <= b[3] + p);
         },
       });
       if (route === "erase") {
@@ -361,7 +373,6 @@ export function InkPage({
       penHandlers,
       project,
       publishLasso,
-      selectionBounds,
       tool,
       touchDown,
     ],
@@ -381,7 +392,8 @@ export function InkPage({
         // One segment per move rather than one point: a 240 Hz pen moves several
         // millimetres between events, and a point query per event would leave
         // un-erased gaps along the sweep.
-        onErase(lastErase.current, at);
+        const prev = lastErase.current;
+        onErase(prev, at);
         lastErase.current = at;
         return;
       }
@@ -432,18 +444,34 @@ export function InkPage({
         publishLasso();
         return;
       }
-      // A stroke that leaves the live sheet is cut at its top or bottom edge,
+      // A flowing note is one surface: the stroke goes on past the seam, whole,
+      // and stays on the sheet it started on (ink-seam-overflow.ts).
+      // Otherwise a stroke that leaves the live sheet is cut at its top or bottom edge,
       // and the pen's travel through the gap between pages leaves no mark. The
       // page under the pen becomes the live one, and the stroke starts again
       // where the pen crosses onto it. Sideways the paper is open: the writing
       // margin is part of the sheet.
-      if (route === "draw" && ensurePage && (penActive?.() || edge.current.outside)) {
+      if (route === "draw" && ensurePage && !seamless && (penActive?.() || edge.current.outside)) {
         const box = sheetRef.current ? cachedRect(sheetRef.current) : undefined;
         const area = box ? { left: -Infinity, right: Infinity, top: box.top, bottom: box.bottom } : null;
         const step = edge.current.move({ x: event.clientX, y: event.clientY }, area);
         if (step.kind === "exit") {
           exitAt.current = step.at;
-          penHandlers.onPointerUp(atPoint(event, step.at));
+          // The lift adds no point: the move's samples up to the edge, and the
+          // crossing itself, go first so the stroke ends on the edge.
+          const native = event.nativeEvent as PointerEvent;
+          const samples = samplesToEdge(
+            native.getCoalescedEvents?.() ?? [],
+            box!,
+            step.at,
+            event,
+          );
+          penHandlers.onPointerMove(
+            Object.create(atPoint(event, step.at), { edgeSamples: { value: samples } }),
+          );
+          penHandlers.onPointerUp(
+            Object.create(atPoint(event, step.at), { endsOnEdge: { value: true } }),
+          );
           ensurePage(event.clientX, event.clientY);
           return;
         }
@@ -474,6 +502,7 @@ export function InkPage({
     [
       ensurePage,
       penActive,
+      seamless,
       sheetRef,
       onDragSelection,
       onErase,
@@ -637,6 +666,7 @@ export function InkPage({
         className={`ink-sheet paper-${paper}${isDragOver ? " is-drag-over" : ""}`}
         style={{ width: `${width}px`, height: `${height}px`, ...inkSheetRuleStyle(scale) }}
       >
+      <InkPageBreak index={pageIndex} width={width} />
       {below}
       {above}
       {(lassoPath || box) && (
@@ -658,10 +688,10 @@ export function InkPage({
           {box && (
             <rect
               className="ink-selection"
-              x={box[0] + shift.x - 20}
-              y={box[1] + shift.y - 20}
-              width={Math.max(1, box[2] - box[0] + 40)}
-              height={Math.max(1, box[3] - box[1] + 40)}
+              x={box[0] + shift.x - SELECTION_PAD}
+              y={box[1] + shift.y - SELECTION_PAD}
+              width={Math.max(1, box[2] - box[0] + 2 * SELECTION_PAD)}
+              height={Math.max(1, box[3] - box[1] + 2 * SELECTION_PAD)}
               rx={12}
               vectorEffect="non-scaling-stroke"
             />
@@ -672,8 +702,8 @@ export function InkPage({
         <div
           className="ink-selection-chip-anchor"
           style={{
-            left: `${((box[2] + shift.x + 20) * width) / pageSize.width}px`,
-            top: `${((box[1] + shift.y - 20) * height) / pageSize.height}px`,
+            left: `${((box[2] + shift.x + SELECTION_PAD) * width) / pageSize.width}px`,
+            top: `${((box[1] + shift.y - SELECTION_PAD) * height) / pageSize.height}px`,
           }}
         >
           {selectionActions}

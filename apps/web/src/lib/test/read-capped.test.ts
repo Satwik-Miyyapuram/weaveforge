@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readCapped } from "../read-capped";
 
 /**
- * The one capped body reader every proxy and safe-fetch share: the cap holds
+ * The one capped body reader every proxy shares: the cap holds
  * while reading, whatever `content-length` said, and a body past it is
  * cancelled rather than drained.
  */

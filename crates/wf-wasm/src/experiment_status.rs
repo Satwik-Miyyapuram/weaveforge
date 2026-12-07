@@ -161,6 +161,13 @@ pub fn experiment_href_js(id: &str, is_offline_build: bool) -> String {
     experiment_status::experiment_href(id, is_offline_build)
 }
 
+/// [`experiment_short_id`](experiment_status::experiment_short_id): "Run <id>" on a server-id run.
+#[wasm_bindgen(js_name = experimentShortId)]
+#[must_use]
+pub fn experiment_short_id_js(id: &str) -> Option<String> {
+    experiment_status::experiment_short_id(id)
+}
+
 /// [`EXPERIMENTS_HREF`](experiment_status::EXPERIMENTS_HREF): the experiments list.
 #[wasm_bindgen(js_name = experimentsListHref)]
 #[must_use]

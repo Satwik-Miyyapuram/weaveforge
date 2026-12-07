@@ -110,3 +110,7 @@ live on the OCI server.
 | `0157` | `vault_pages.kind`: `note` (markdown body) or `canvas` (JSON Canvas body, Obsidian `.canvas`); NULL reads as a note |
 | `0161` | Files-first server tables: `grants`, `shared_docs` (co-editing), `sdk_inbox`; access/restore/claim RPCs |
 | `0162` | `shared_docs.updated_at` kept by the shared `set_updated_at()` trigger, replacing 0161's own `shared_docs_touch()` |
+| `0164` | Shared items as snapshots (`shared_docs.kind` adds `item`); `profiles.exported_097_at` and `mark_exported_097()` |
+| `0168` | `legacy_rows_pending_097()`: the 0.9.8 web old-user gate's row probe (promoted from `db/held`) |
+| `0169` | `delete_auth_user_mirror()`: account deletion removes the OCI copy of the auth user |
+| `0170` | `lab_snapshots.project_id` becomes text with no foreign key, so check-ins from a files workspace (project = folder name) save |

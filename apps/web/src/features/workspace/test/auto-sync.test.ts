@@ -277,6 +277,26 @@ test("stopping cancels a waiting commit sync and the backoff", async () => {
   assert.equal(remote.syncs(), 1);
 });
 
+test("after stopping, a failing run in flight, a focus or a commit start nothing until start", async () => {
+  const remote = fakeRemote();
+  let fail!: () => void;
+  remote.queue(() => new Promise<Outcome>((_, reject) => (fail = () => reject(new Error("x")))));
+  const sync = createAutoSync(remote.deps);
+  sync.nudge();
+  await flush();
+  sync.stop();
+  fail();
+  await flush();
+  sync.nudge();
+  sync.afterCommit();
+  await advance(intervalMs);
+  assert.equal(remote.syncs(), 1, "nothing follows the stopped run");
+  sync.start();
+  await flush();
+  assert.equal(remote.syncs(), 2, "start runs again");
+  sync.stop();
+});
+
 test("wired up: starts, follows commits, focus and the network, and shows itself; unwiring stops it all", async () => {
   const remote = fakeRemote();
   const sync = createAutoSync(remote.deps);

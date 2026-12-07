@@ -12,6 +12,7 @@ export class Snapshot {
   getFile(_path: string): any {
     return undefined
   }
+  applyAll(_changes: unknown[]): void {}
 }
 export class StringFileData extends stub('StringFileData') {
   static fromRaw(_raw: any): StringFileData {
@@ -77,9 +78,21 @@ export class Change extends stub('Change') {
     return null
   }
 }
-export class Chunk extends stub('Chunk') {
-  static fromRaw(_raw: any): Chunk {
-    return new Chunk()
+// The project's latest history chunk, read on open. Without the history
+// library it holds no files, only the version the server sent.
+export class Chunk {
+  constructor(private readonly startVersion: number) {}
+  static fromRaw(raw: any): Chunk {
+    return new Chunk(raw?.startVersion ?? 0)
+  }
+  getSnapshot(): Snapshot {
+    return new Snapshot()
+  }
+  getChanges(): Change[] {
+    return []
+  }
+  getEndVersion(): number {
+    return this.startVersion
   }
 }
 export const File = stub('File')

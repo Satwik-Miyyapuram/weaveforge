@@ -110,6 +110,31 @@ test("without the shell's native move, a rename copies the bytes then removes", 
   assert.equal(await fs.stat("notes/a.note.md"), null);
 });
 
+test("renameNew is passed to the shell's no-replace move when it has one", async () => {
+  const calls: unknown[][] = [];
+  const fs = new DesktopWorkspaceFs({
+    ...bridgeOver(new MemoryWorkspaceFs()),
+    async renameVaultFileNew(...args) {
+      calls.push(args);
+      return false;
+    },
+  });
+  assert.equal(await fs.renameNew("notes/a.note.md", "notes/b.note.md"), false);
+  assert.deepEqual(calls, [["notes/a.note.md", "notes/b.note.md"]]);
+});
+
+test("without the shell's no-replace move, renameNew moves only onto a free name", async () => {
+  const fs = adapter();
+  await fs.writeFile("notes/a.note.md", "mine");
+  await fs.writeFile("notes/b.note.md", "theirs");
+  assert.equal(await fs.renameNew("notes/a.note.md", "notes/b.note.md"), false);
+  assert.equal(await fs.readText("notes/b.note.md"), "theirs");
+  assert.equal(await fs.readText("notes/a.note.md"), "mine");
+  assert.equal(await fs.renameNew("notes/a.note.md", "notes/c.note.md"), true);
+  assert.equal(await fs.readText("notes/c.note.md"), "mine");
+  assert.equal(await fs.stat("notes/a.note.md"), null);
+});
+
 test("bytes survive the trip in both directions", async () => {
   const fs = adapter();
   await fs.writeFile("notes/two.note.md", new TextEncoder().encode("héllo"));

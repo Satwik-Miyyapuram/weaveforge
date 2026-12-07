@@ -29,6 +29,8 @@ export interface InkPenDeps {
   sheetRef: { current: HTMLDivElement | null };
   /** Client coordinates to page units. */
   project: (clientX: number, clientY: number) => { x: number; y: number } | null;
+  /** The surface's zoom, 1 at 100%: the pen's filter sees the hand's motion at any zoom. */
+  filterScale?: () => number;
   /** 0-based: the page the strokes belong to. */
   pageIndex: number;
   /** The bar's tool. */
@@ -89,6 +91,7 @@ export function useInkPen(deps: InkPenDeps) {
   const pen = usePenCapture({
     element: () => canvasRef.current,
     project,
+    filterScale: deps.filterScale,
     bounds: () => {
       const box = canvasRef.current ? cachedRect(canvasRef.current) : undefined;
       return box

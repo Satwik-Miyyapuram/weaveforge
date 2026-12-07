@@ -79,6 +79,20 @@ test("missing file: load and flush with no set writes nothing", async () => {
   assert.equal(writes.length, 0);
 });
 
+test("a set made before load to the value already on disk writes nothing", async () => {
+  const files = new Map<string, string>();
+  const a = store(files, []);
+  a.s.set(["ink", "toolColours"], { pen: "#123456" });
+  await a.s.flush();
+  const b = store(files, []);
+  b.s.set(["ink", "toolColours"], { pen: "#123456" });
+  await b.s.load();
+  await b.s.flush();
+  assert.equal(b.writes.length, 0);
+  assert.equal(b.s.dirty(), false);
+  assert.deepEqual(b.s.get(["ink", "toolColours"]), { pen: "#123456" });
+});
+
 test("round trip: a new store on the same files reads the saved value", async () => {
   const files = new Map<string, string>();
   const a = store(files, []);
