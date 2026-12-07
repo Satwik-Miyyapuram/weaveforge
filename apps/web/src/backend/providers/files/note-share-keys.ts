@@ -58,11 +58,7 @@ export class FileNoteShareKeys implements NoteShareKeys {
 
   /** Moves the entry when a note is renamed; its share follows the note. */
   async move(oldPath: string, newPath: string): Promise<void> {
-    const { rows } = await readJsonRows(this.fs, MAP);
-    if (!rows.some((row) => row.path === oldPath)) return;
-    await changeJsonRows(this.fs, MAP, (all) =>
-      all.map((row) => (row.path === oldPath ? { ...row, path: newPath } : row)),
-    );
+    await moveNoteShareKeys(this.fs, oldPath, newPath);
   }
 
   /** The map's entry: a key, null (hidden by unshare), or undefined (no entry). */
@@ -72,6 +68,16 @@ export class FileNoteShareKeys implements NoteShareKeys {
     if (!row) return undefined;
     return typeof row.shareKey === "string" ? row.shareKey : null;
   }
+}
+
+/** Moves the entries of a moved note or folder (a project rename), so their shares follow. */
+export async function moveNoteShareKeys(fs: IWorkspaceFs, from: string, to: string): Promise<void> {
+  const moved = (path: unknown) => typeof path === "string" && (path === from || path.startsWith(`${from}/`));
+  const { rows } = await readJsonRows(fs, MAP);
+  if (!rows.some((row) => moved(row.path))) return;
+  await changeJsonRows(fs, MAP, (all) =>
+    all.map((row) => (moved(row.path) ? { ...row, path: to + (row.path as string).slice(from.length) } : row)),
+  );
 }
 
 function withoutPath(rows: JsonRow[], path: string): JsonRow[] {

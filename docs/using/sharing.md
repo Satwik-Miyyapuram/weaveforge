@@ -87,9 +87,9 @@ dialog shows "Not shared with anyone yet."
 ## Sharing a note from your workspace folder
 
 On the desktop app your notes are files in your workspace folder. When you
-share one, the app gives the note a share key, saved in the note's properties
-as `weaveforge-share`, so renaming or moving the note keeps the share. The
-note's text goes to the relay as the shared copy, and the member you picked
+share one, the app gives the note a share key, kept on your device in
+`.weaveforge/local/share-keys.json`, so the note file is not changed. Renaming
+or moving the note in the app, or renaming its project, keeps the share. The note's text goes to the relay as the shared copy, and the member you picked
 gets access there. A note that is not shared never leaves your folder.
 
 ### Your file stays yours (0.9.12)
@@ -112,7 +112,7 @@ reads "Shared copy. Your file stays as it was until you bring the changes in."
   deleted: **Merge, then stop** (bring in first, then stop), **Keep my file**
   (your file as it is), or **Keep the shared copy** (your file becomes the
   shared text). **Keep sharing** goes back. After stopping, the note is a plain
-  note again and the `weaveforge-share` key is removed.
+  note again and its share key is forgotten.
 
 If the relay can't delete the shared copy, stopping fails with "Could not
 finish: …" and nothing is removed, so you can try again.

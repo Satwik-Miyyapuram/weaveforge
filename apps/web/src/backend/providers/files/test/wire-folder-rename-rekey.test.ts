@@ -31,6 +31,20 @@ test("wire: renaming a project through the wired backend moves an id-less paper'
   assert.equal((await new FileAnnotationPinRepository(fs, () => NEW).listForPaper(OLD_PAPER)).length, 0, "no pin under the old path");
 });
 
+test("wire: renaming a project keeps the share of a note inside it", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const settings = new MemorySettings();
+  const MAP = ".weaveforge/local/share-keys.json";
+  await fs.writeFile(`${OLD}/notes/n.note.md`, "---\ntitle: N\n---\nbody\n");
+  await fs.writeFile(MAP, JSON.stringify([{ path: `${OLD}/notes/n.note.md`, shareKey: "k1" }]));
+  const files = wireFileBackend({ fs, settings, secrets: new RefusingSecretsStore() });
+
+  await files.projectRepository.rename(PROJECT, NEW);
+
+  assert.ok(await fs.stat(`${NEW}/notes/n.note.md`), "the note moved");
+  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ path: `${NEW}/notes/n.note.md`, shareKey: "k1" }]);
+});
+
 class FailingAlphaSettings extends MemorySettings {
   failAlpha = false;
   override async set(path: readonly string[], value: unknown): Promise<void> {
