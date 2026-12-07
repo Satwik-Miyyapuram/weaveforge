@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getContainer } from "@/bootstrap";
 import { Markdown } from "@/components/markdown/markdown";
@@ -11,6 +11,8 @@ import {
   type NoteViewState,
 } from "@/features/collab/infrastructure/relay-note-view";
 import type { RelaySocket } from "@/features/collab/infrastructure/relay-yjs-provider";
+import type { YjsCommentRepository } from "@/features/collab/infrastructure/yjs-comment-repository";
+import { NoteComments, commentStoreOf, type CommentStore } from "./note-comments";
 import { rememberNoteTitle } from "@/features/sharing/infrastructure/relay-note-title";
 import { saveSharedCopy } from "@/features/sharing/application/save-shared-copy";
 import { Button } from "@/components/button";
@@ -25,6 +27,22 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
   const [state, setState] = useState<NoteViewState>({ status: "loading" });
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<{ busy: boolean; message?: string }>({ busy: false });
+  const [authorId, setAuthorId] = useState<string | null>(null);
+  const [commentRepo, setCommentRepo] = useState<YjsCommentRepository | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Comments live in the shared copy, so they come and go with this view's connection.
+  const commentStore = useMemo<CommentStore | null>(() => (commentRepo ? commentStoreOf(commentRepo) : null), [commentRepo]);
+
+  useEffect(() => {
+    let live = true;
+    getContainer().collab.authorId().then(
+      (id) => live && setAuthorId(id),
+      () => live && setAuthorId(""),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // A one-off copy into my workspace, of the text as it is now.
   const saveCopy = async (text: string) => {
@@ -40,18 +58,21 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
 
   useEffect(() => {
     // The editor holds its own connection; the view closes while it is open.
-    if (editing) return undefined;
+    if (editing || authorId === null) return undefined;
     const origin = collabRelayOrigin();
     if (!origin) {
       setState({ status: "offline" });
       return undefined;
     }
     setState({ status: "loading" });
+    setCommentRepo(null);
     return openRelayNoteView({
       shareKey,
       relayOrigin: origin,
       token: () => getContainer().auth.auth.getAccessToken(),
       openSocket: (url, protocols) => new WebSocket(url, protocols) as unknown as RelaySocket,
+      authorId,
+      onComments: setCommentRepo,
       onState: (next) => {
         setState(next);
         if (next.status === "live") {
@@ -60,7 +81,7 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
         }
       },
     });
-  }, [shareKey, editing]);
+  }, [shareKey, editing, authorId]);
 
   return (
     <div className="relay-shared-note">
@@ -91,7 +112,19 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
             Save a copy to my workspace
           </Button>
           {saved.message ? <p role="status">{saved.message}</p> : null}
-          <Markdown>{state.text}</Markdown>
+          <div ref={contentRef}>
+            <Markdown>{state.text}</Markdown>
+          </div>
+          {commentStore ? (
+            <NoteComments
+              resourceType="relay_note"
+              resourceId={shareKey}
+              canComment
+              contentRef={contentRef}
+              contentKey={state.text}
+              store={commentStore}
+            />
+          ) : null}
         </>
       )}
     </div>

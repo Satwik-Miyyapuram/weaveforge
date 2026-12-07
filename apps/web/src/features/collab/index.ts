@@ -3,5 +3,7 @@
  */
 export { CollabBodyHost } from "./ui/collab-body-host-lazy";
 export { DocumentPresence } from "./ui/presence-avatars";
+export { useDocumentComments } from "./ui/use-document-comments";
+export type { DocumentComments } from "./application/parts";
 export type { SaveBody } from "./application/parts";
 export { hasPendingBodySave } from "./application/parts";

@@ -13,6 +13,8 @@ import { loadTestCore } from "@/lib/test/load-test-core";
 import { ProfileProvider } from "@/features/org";
 import { AuthContext } from "@/features/auth";
 import { NoteComments } from "../ui/note-comments";
+import * as Y from "yjs";
+import { YjsCommentRepository } from "@/features/collab/infrastructure/yjs-comment-repository";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,5 +79,37 @@ test("a files-mode item (path id) says comments are not available, and never ask
   assert.equal(r.root.findAllByType("textarea").length, 0);
   const text = JSON.stringify(r.toJSON());
   assert.match(text, /Comments are not available yet on files/);
+  await act(async () => { r.unmount(); });
+});
+
+test("a comment store (a shared note's relay doc) is used instead of the server, and a peer's comment shows", async () => {
+  const calls: string[] = [];
+  setContainerForTests(stub({
+    sharing: { manageComments: { list: async () => { calls.push("server"); return []; } } },
+  }) as never);
+  const doc = new Y.Doc();
+  const repo = new YjsCommentRepository(doc, { authorId: "user-c" });
+  const peer = new YjsCommentRepository(doc, { authorId: "user-p" });
+  const store = { comments: repo, subscribe: (l: () => void) => repo.subscribe(l) };
+  const auth = { user: null, loading: false, expired: false, sessionEpoch: 0, signOut: async () => {}, updatePassword: async () => {} } as never;
+  let r!: ReactTestRenderer;
+  await act(async () => {
+    r = create(createElement(AuthContext.Provider, { value: auth },
+      createElement(ProfileProvider, null,
+        createElement(NoteComments, {
+          resourceType: "relay_note", resourceId: "share-key", canComment: true, embedded: true, store,
+        }))));
+  });
+  assert.doesNotMatch(JSON.stringify(r.toJSON()), /not available/);
+  await act(async () => {
+    r.root.findByType("textarea").props.onChange({ target: { value: "Mine" } });
+  });
+  const post = r.root.findAll((n) => n.type === "button" && JSON.stringify(n.props.children ?? "").includes("Comment"));
+  await act(async () => { post[post.length - 1]!.props.onClick(); });
+  await act(async () => { await peer.add({ resourceType: "relay_note", resourceId: "share-key", body: "From a peer" }); });
+  const text = JSON.stringify(r.toJSON());
+  assert.match(text, /Mine/);
+  assert.match(text, /From a peer/);
+  assert.deepEqual(calls, []);
   await act(async () => { r.unmount(); });
 });

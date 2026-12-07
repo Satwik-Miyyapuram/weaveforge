@@ -27,6 +27,7 @@ import { isMacPlatform } from "@/lib/parts";
 import { TabButton } from "@/components/controls";
 import { CloseButton } from "@/components/button";
 import { DocumentPresence } from "@/features/collab";
+import { SharedCopyComments } from "@/features/sharing";
 import { groupLabel, groupMenuItems, TabGroupChip } from "./tab-group-chip";
 
 export interface PaneActions {
@@ -320,6 +321,7 @@ function PaneLeafView({
         <div className="pane-tab-actions">
           {/* Presence belongs in the chrome, not inside the document. */}
           {showing ? <DocumentPresence docKey={`${showing.kind}:${showing.id}`} /> : null}
+          {showing ? <SharedCopyComments kind={showing.kind} id={showing.id} /> : null}
         </div>
       </div>
 

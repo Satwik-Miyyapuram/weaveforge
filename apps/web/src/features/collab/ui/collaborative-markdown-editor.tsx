@@ -22,7 +22,8 @@ import {
   takeStoredBody,
   unmarkSaved,
 } from "../domain/seed-document.js";
-import { BodySaver, flushBodyOnClose, publishPeers, type SaveBody } from "../application/parts.js";
+import { BodySaver, flushBodyOnClose, publishComments, publishPeers, type SaveBody } from "../application/parts.js";
+import { YjsCommentRepository } from "../infrastructure/yjs-comment-repository";
 import { logToApp } from "@/lib/error-report/app-log";
 import type { Peer } from "../domain/presence.js";
 import { readyCore, typedCore } from "@/lib/rust-core";
@@ -208,6 +209,8 @@ export function CollaborativeMarkdownEditor({
       if (transport?.live()) {
         sharedCopyRef.current = true;
         setSharedCopy(true);
+        // Comments on the shared copy live in its doc, so they show while it does.
+        publishComments(docKey, new YjsCommentRepository(doc, { authorId }));
         seedIfEmpty(doc, restart?.body ?? initialBody);
         saver.seeded(restart?.body ?? initialBody);
         // A version of the copy as others left it, for the history list.
@@ -327,6 +330,7 @@ export function CollaborativeMarkdownEditor({
       yText.unobserve(onYText);
       awareness.off("change", syncPeers);
       publishPeers(docKey, []);
+      publishComments(docKey, null);
       if (awarenessRef.current === awareness) awarenessRef.current = null;
       // Flush only real edits. An unconditional flush here wrote the body back
       // on every teardown, and the host closed the form on save — so the editor

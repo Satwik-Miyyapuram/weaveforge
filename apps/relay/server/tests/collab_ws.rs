@@ -37,7 +37,7 @@ use wf_relay_server::collab::{
     Authenticator, BoxFut, Clock, CollabConfig, CollabState, Permission, quota, routes, ws,
 };
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, GetString, Map, ReadTxn, StateVector, Text, Transact, Update};
+use yrs::{Array, Doc, GetString, Map, MapPrelim, ReadTxn, StateVector, Text, Transact, Update};
 
 const OWNER: &str = "owner-1";
 const GUEST: &str = "guest-2";
@@ -648,6 +648,58 @@ async fn closing_doc_refuses_guests() {
     send_text(&mut owner, r#"{"type":"lease.final","device":"d1"}"#).await;
     let _closed = expect_json(&mut owner, "closed").await;
     wait_for_deleted(&store, ITEM).await;
+}
+
+/// A v1 update that adds a comment thread with `body` to the `comments` root.
+fn comment_update(body: &str) -> Vec<u8> {
+    let doc = Doc::new();
+    let comments = doc.get_or_insert_array("comments");
+    let mut txn = doc.transact_mut();
+    let thread = comments.push_back(&mut txn, MapPrelim::default());
+    let _ = thread.insert(&mut txn, "body", body);
+    txn.encode_state_as_update_v1(&StateVector::default())
+}
+
+#[tokio::test]
+async fn a_commenter_may_add_comments_but_not_change_the_text() {
+    let dir = TempDir::new("commenter");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, text_update("note")).await;
+    let grant = NewGrant {
+        owner: OWNER.to_owned(),
+        scope: "item".to_owned(),
+        target_id: ITEM.to_owned(),
+        grantee_user: GUEST.to_owned(),
+        permission: Permission::Comment,
+        expires_at: None,
+    };
+    store.create_grant(&grant).await.expect("create grant");
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let mut guest = join(relay.port, ITEM, GUEST_TOKEN, Q1)
+        .await
+        .expect("guest joins");
+    let hello = expect_json(&mut guest, "hello").await;
+    // Still read only for the text, so older clients keep the editor locked.
+    assert_eq!(hello["read_only"], true);
+
+    send_frame(&mut guest, update_frame(text_update("edited"))).await;
+    let denied = expect_json(&mut guest, "denied").await;
+    assert_eq!(denied["reason"], "read-only");
+
+    send_frame(&mut guest, update_frame(comment_update("looks good"))).await;
+    let mut doc = Doc::new();
+    for _ in 0..100 {
+        hub::persist_all(&relay.state).await;
+        doc = decode(&store.doc(ITEM).expect("doc row").state);
+        if doc.transact().get_array("comments").is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let txn = doc.transact();
+    assert_eq!(txn.get_text("t").map(|t| t.get_string(&txn)).as_deref(), Some("note"));
+    assert_eq!(txn.get_array("comments").map(|c| c.len(&txn)), Some(1));
 }
 
 #[tokio::test]

@@ -12,6 +12,7 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 import * as awarenessProtocol from "y-protocols/awareness";
+import { COMMENT_ORIGIN } from "./yjs-comment-repository";
 
 export const SUBPROTOCOL = "wf.v1";
 const MESSAGE_SYNC = 0;
@@ -61,15 +62,23 @@ export class RelayYjsProvider {
   private destroyed = false;
   private stopped = false;
   private readOnly = false;
+  private permission = "view";
   private epoch: number | undefined;
   private rejoins = 0;
   private synced = false;
   private rejoinTimer: ReturnType<typeof setTimeout> | null = null;
   /** Local edits not yet sent; merged into one on the next open. */
   private pending: Uint8Array[] = [];
+  /** Comment edits not yet sent, kept apart: a commenter's read-only socket still sends them. */
+  private pendingComments: Uint8Array[] = [];
 
   private readonly onDocUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === this) return;
+    if (origin === COMMENT_ORIGIN) {
+      if (!this.open) this.pendingComments.push(update);
+      else if (this.mayComment()) this.sendUpdate(update);
+      return;
+    }
     if (this.open && !this.readOnly) this.sendUpdate(update);
     else if (!this.readOnly) this.pending.push(update);
   };
@@ -168,6 +177,7 @@ export class RelayYjsProvider {
     if (type === "hello") {
       this.epoch = Number(frame.epoch);
       this.readOnly = frame.read_only === true;
+      this.permission = String(frame.permission ?? "view");
       this.opts.onEvent?.({
         type: "hello",
         epoch: this.epoch,
@@ -209,14 +219,19 @@ export class RelayYjsProvider {
   }
 
   private flushPending(): void {
-    if (this.readOnly) {
-      this.pending = [];
-      return;
-    }
-    if (this.pending.length === 0) return;
-    const merged = Y.mergeUpdates(this.pending);
+    const updates = [
+      ...(this.readOnly ? [] : this.pending),
+      ...(this.mayComment() ? this.pendingComments : []),
+    ];
     this.pending = [];
-    this.sendUpdate(merged);
+    this.pendingComments = [];
+    if (updates.length === 0) return;
+    this.sendUpdate(Y.mergeUpdates(updates));
+  }
+
+  /** Comment access, or edit; the relay itself lets such updates change only the comments. */
+  private mayComment(): boolean {
+    return !this.readOnly || this.permission === "comment" || this.permission === "edit";
   }
 
   private sendUpdate(update: Uint8Array): void {

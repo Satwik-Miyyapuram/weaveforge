@@ -36,8 +36,8 @@ to Can edit.
 
 Comments are left on a paper, a passage, or a page. A reply belongs to its
 thread, and a comment needs text before it can be posted.
-On an item kept as a file in your workspace, the comment box says comments are
-not available yet; they come back with live collaboration.
+On a note or paper kept as a file in your workspace, comments live in its
+shared copy (0.9.12); see [Comments on a shared copy](#comments-on-a-shared-copy).
 
 ### See what others shared with you
 
@@ -140,6 +140,21 @@ editor reconnects on its own and keeps the text you had.
 Removing the last person from the share dialog only removes the person. The
 shared copy and the key stay until you choose **Stop sharing**.
 
+### Comments on a shared copy
+
+Comments on a shared note or paper are kept in its shared copy on the relay,
+not in your file and not on the server.
+
+- People you gave **Can comment** or **Can edit** see the comments under the
+  note on `/shared`. Select some text and comment on it, or leave a comment on
+  the whole note. New comments from others show up as they are posted.
+- You see them with the **Comments** button in the pane's top bar while the
+  shared copy is open in the editor. The button is not there for notes that
+  are not shared.
+- People with **Can view** see no comments and cannot add any.
+- **Stop sharing** deletes the shared copy, and its comments with it. Bringing
+  changes in does not copy comments into your file.
+
 ### Sharing a paper from your workspace folder
 
 A paper in your workspace shares its summary the same way a note does: the
@@ -167,8 +182,10 @@ heading (remembered in this browser). Select **Open** to read the note.
   taken, the copy is named `Title (copy)`, then `Title (copy 2)`, and so on.
   The copy does not follow later edits.
 
-The reading view sends the relay only the first step of the sync handshake,
-so it never writes. It shows the note as offline until the relay confirms it is
+For someone who may only look, the reading view sends the relay only the first
+step of the sync handshake, so it never writes. For someone who may comment it
+also sends their comments; it never changes the note text, and the relay
+refuses any change from them that touches anything but the comments. It shows the note as offline until the relay confirms it is
 live, and it goes offline again when the connection drops or the relay asks it
 to close. Remembered row titles are forgotten once the note is no longer
 received.

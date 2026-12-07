@@ -11,6 +11,7 @@ import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 
 import { RelayYjsProvider, type RelayEvent } from "../infrastructure/relay-yjs-provider";
+import { YjsCommentRepository } from "../infrastructure/yjs-comment-repository";
 import { FakeHub } from "./relay-fake-hub";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -81,6 +82,46 @@ test("a read-only caller never sends edits and drops its offline queue", async (
   assert.equal(hub.doc.getText("t").toString(), "base");
   assert.ok(!v.events.some((e) => e.type === "denied"), "nothing was sent to be denied");
   v.provider.destroy();
+});
+
+test("a commenter sends comment writes, never text edits, even ones made offline", async () => {
+  const hub = new FakeHub();
+  hub.commentTokens.add("tok-c");
+  hub.doc.getText("t").insert(0, "base");
+  const c = client(hub, "tok-c");
+  await tick();
+  const repo = new YjsCommentRepository(c.doc, { authorId: "user-c" });
+  await repo.add({ resourceType: "relay_note", resourceId: "k", body: "online" });
+  hub.opened[0]!.drop();
+  await repo.add({ resourceType: "relay_note", resourceId: "k", body: "offline" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(hub.opened.length, 2, "reconnected");
+  const onHub = new YjsCommentRepository(hub.doc, { authorId: "hub" });
+  assert.deepEqual((await onHub.list("relay_note", "k")).map((x) => x.body), ["online", "offline"]);
+  c.doc.getText("t").insert(0, "!");
+  assert.equal(hub.doc.getText("t").toString(), "base");
+  assert.ok(!c.events.some((e) => e.type === "denied"), "nothing was sent to be denied");
+  c.provider.destroy();
+});
+
+test("a viewer keeps comment writes to itself", async () => {
+  const hub = new FakeHub();
+  hub.readOnlyTokens.add("tok-v");
+  const v = client(hub, "tok-v");
+  await tick();
+  await new YjsCommentRepository(v.doc, { authorId: "user-v" }).add({ resourceType: "relay_note", resourceId: "k", body: "x" });
+  assert.equal(hub.doc.getArray("comments").length, 0);
+  assert.ok(!v.events.some((e) => e.type === "denied"), "nothing was sent to be denied");
+  v.provider.destroy();
+});
+
+test("an editor's comment writes reach the hub", async () => {
+  const hub = new FakeHub();
+  const a = client(hub);
+  await tick();
+  await new YjsCommentRepository(a.doc, { authorId: "user-a" }).add({ resourceType: "relay_note", resourceId: "k", body: "x" });
+  assert.equal(hub.doc.getArray("comments").length, 1);
+  a.provider.destroy();
 });
 
 test("revoked stops for good; rejoin stops and reports the new epoch", async () => {

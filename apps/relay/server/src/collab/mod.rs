@@ -12,6 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub mod comment_gate;
 pub mod hub;
 pub mod lease;
 pub mod protocol;
@@ -32,7 +33,7 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub enum Permission {
     /// Read only.
     View,
-    /// Read only, for now: comment writes are refused until comments have their own channel.
+    /// Reads, and writes comments: updates may change the `comments` root only.
     Comment,
     /// Read and write.
     Edit,
@@ -41,11 +42,17 @@ pub enum Permission {
 }
 
 impl Permission {
-    /// Whether this caller may send document updates. Comment-only callers may not: their
-    /// updates would reach the owner's file through the write-back lease.
+    /// Whether this caller may change the document's text. Comment-only callers may not:
+    /// their updates may touch only the comments root (see `comment_gate`).
     #[must_use]
     pub fn can_write(self) -> bool {
         self >= Self::Edit
+    }
+
+    /// Whether this caller may send comment updates.
+    #[must_use]
+    pub fn can_comment(self) -> bool {
+        self >= Self::Comment
     }
 
     /// Whether this caller may hold the write-back lease: only the owner writes back into

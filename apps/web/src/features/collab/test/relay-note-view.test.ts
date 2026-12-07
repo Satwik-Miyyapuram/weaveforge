@@ -10,6 +10,7 @@ import * as encoding from "lib0/encoding";
 
 import { firstHeading, guardReadOnly, openRelayNoteView, type NoteViewState } from "../infrastructure/relay-note-view";
 import type { RelaySocket } from "../infrastructure/relay-yjs-provider";
+import { YjsCommentRepository } from "../infrastructure/yjs-comment-repository";
 import { FakeHub, FakeSocket } from "./relay-fake-hub";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -17,6 +18,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 /** Open a viewer on the hub; record every frame the viewer's socket actually sends. */
 function viewer(hub: FakeHub, states: NoteViewState[], token: string | null = "tok-v") {
   const sent: (string | Uint8Array)[] = [];
+  const stores: (YjsCommentRepository | null)[] = [];
   const close = openRelayNoteView({
     shareKey: "key-a",
     relayOrigin: "https://relay.test",
@@ -31,9 +33,11 @@ function viewer(hub: FakeHub, states: NoteViewState[], token: string | null = "t
       return socket;
     },
     onState: (s) => states.push(s),
+    onComments: (c) => stores.push(c),
+    authorId: "user-v",
     timing: { rejoinBaseMs: 1, rejoinMaxMs: 4 },
   });
-  return { close, sent };
+  return { close, sent, comments: () => stores[stores.length - 1] };
 }
 
 const last = (states: NoteViewState[]) => states[states.length - 1];
@@ -200,6 +204,93 @@ test("the relay's greeting says whether the grant may edit; the view still sends
   for (const frame of e.sent) assert.equal((frame as Uint8Array)[1], 0, "sync step 1 only");
   v.close();
   e.close();
+});
+
+const commentInput = (body: string) => ({ resourceType: "relay_note", resourceId: "key-a", body });
+
+test("a commenter's comments reach the relay; the note text is never sent", async () => {
+  const hub = new FakeHub();
+  hub.doc.getText("body").insert(0, "text");
+  hub.commentTokens.add("tok-c");
+  const states: NoteViewState[] = [];
+  const v = viewer(hub, states, "tok-c");
+  await tick();
+  await tick();
+  assert.deepEqual(last(states), { status: "live", text: "text", canEdit: false });
+  const store = v.comments();
+  assert.ok(store, "a commenter gets a comment store");
+  await store.add({ ...commentInput("nice"), anchor: { quote: "text", prefix: "", suffix: "" } });
+  const onHub = await new YjsCommentRepository(hub.doc, { authorId: "hub" }).list("relay_note", "key-a");
+  assert.deepEqual(onHub.map((c) => [c.body, c.authorId]), [["nice", "user-v"]]);
+  assert.equal(hub.doc.getText("body").toString(), "text");
+  v.close();
+});
+
+test("a peer's comment shows in a commenter's store", async () => {
+  const hub = new FakeHub();
+  hub.commentTokens.add("tok-c");
+  const v = viewer(hub, [], "tok-c");
+  const e = viewer(hub, [], "tok-ed");
+  await tick();
+  await tick();
+  let heard = 0;
+  const stop = v.comments()!.subscribe(() => heard++);
+  await e.comments()!.add(commentInput("from editor"));
+  assert.deepEqual((await v.comments()!.list("relay_note", "key-a")).map((c) => c.body), ["from editor"]);
+  assert.ok(heard >= 1);
+  stop();
+  v.close();
+  e.close();
+});
+
+test("a view-only grant gets no comment store and sends only the handshake", async () => {
+  const hub = new FakeHub();
+  hub.readOnlyTokens.add("tok-ro");
+  const v = viewer(hub, [], "tok-ro");
+  await tick();
+  await tick();
+  assert.equal(v.comments(), null);
+  for (const frame of v.sent) assert.equal((frame as Uint8Array)[1], 0, "sync step 1 only");
+  v.close();
+});
+
+test("a refused comment leaves the note open, not denied", async () => {
+  const hub = new FakeHub();
+  hub.doc.getText("body").insert(0, "text");
+  hub.commentTokens.add("tok-c");
+  const states: NoteViewState[] = [];
+  const v = viewer(hub, states, "tok-c");
+  await tick();
+  await tick();
+  hub.opened[0]!.deliver(JSON.stringify({ type: "denied", reason: "read-only" }));
+  assert.deepEqual(last(states), { status: "live", text: "text", canEdit: false });
+  v.close();
+});
+
+test("a view-only grant told read-only still shows denied", async () => {
+  const hub = new FakeHub();
+  hub.readOnlyTokens.add("tok-ro");
+  const states: NoteViewState[] = [];
+  const v = viewer(hub, states, "tok-ro");
+  await tick();
+  await tick();
+  hub.opened[0]!.deliver(JSON.stringify({ type: "denied", reason: "read-only" }));
+  assert.equal(last(states)!.status, "denied");
+  v.close();
+});
+
+test("the guard lets doc updates through only while comments are allowed", () => {
+  const sent: unknown[] = [];
+  let allowed = false;
+  const socket = guardReadOnly({ send: (d: unknown) => sent.push(d) } as unknown as RelaySocket, () => allowed);
+  const update = new Uint8Array([0, 2, 1, 0]);
+  socket.send(update);
+  allowed = true;
+  socket.send(update);
+  socket.send(new Uint8Array([0, 1, 1, 0]));
+  socket.send(new Uint8Array([1, 0]));
+  socket.send("text");
+  assert.deepEqual(sent, [update]);
 });
 
 test("the note's title is its first heading", () => {
