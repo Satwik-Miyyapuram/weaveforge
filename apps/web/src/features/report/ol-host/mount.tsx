@@ -8,6 +8,7 @@ import { installFetchBridge, type Forward } from './fetch-bridge'
 import { createIoBridge, type LiveTransport } from './io-bridge'
 import { buildMeta, installMeta, isRestrictedMember } from './meta'
 import { oneAtATime } from './one-at-a-time'
+import { installPdfDownload, saveBlob } from './pdf-download'
 
 import { createToolbarTarget, ToolbarTargetContext } from './toolbar-target'
 
@@ -43,6 +44,11 @@ async function mount(container: HTMLElement, { projectId, transport, forward }: 
   const io = createIoBridge(() => joined)
   window.io = io
   const uninstallFetch = installFetchBridge(window, projectId, forward)
+  const uninstallDownload = installPdfDownload(document, {
+    origin: window.location.origin,
+    fetch: (url) => window.fetch(url),
+    save: saveBlob,
+  })
   // Overleaf's stylesheet, built by `scripts/build-overleaf-assets.mjs`; linked
   // only while the IDE is up so Bootstrap never styles the rest of the app.
   const style = document.createElement('link')
@@ -84,6 +90,7 @@ async function mount(container: HTMLElement, { projectId, transport, forward }: 
     style.remove()
     // Set by Overleaf's useThemedPage while the IDE is up.
     delete document.body.dataset.theme
+    uninstallDownload()
     uninstallFetch()
   }
   return { setToolbarTarget: toolbar.set, stop }
