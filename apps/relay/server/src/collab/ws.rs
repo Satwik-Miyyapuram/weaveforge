@@ -603,7 +603,11 @@ async fn on_update(
     }
     let outcome = {
         let mut inner = room.inner.lock().await;
-        apply_locked(&mut inner, &update, comments_only)
+        apply_locked(
+            &mut inner,
+            &update,
+            comments_only.then_some(client.user.as_str()),
+        )
     };
     match outcome {
         Ok(()) => {
@@ -629,11 +633,11 @@ fn may_comment(client: &Client) -> bool {
 }
 
 /// Decodes, logs and applies one update; the reason string is what the client is told.
-/// With `comments_only`, an update that changes anything but the comments is refused.
+/// From a `commenter`, an update that changes anything but their own comments is refused.
 fn apply_locked(
     inner: &mut RoomInner,
     update: &[u8],
-    comments_only: bool,
+    commenter: Option<&str>,
 ) -> Result<(), &'static str> {
     if inner.retired {
         return Err("stale");
@@ -650,7 +654,9 @@ fn apply_locked(
     if doc_too_large(inner.base_len, unsaved, update.len()) {
         return Err("too-large");
     }
-    if comments_only && !touches_only_comments(&inner.doc, update) {
+    if let Some(author) = commenter
+        && !touches_only_comments(&inner.doc, update, author)
+    {
         return Err("read-only");
     }
     let decoded = Update::decode_v1(update).map_err(|_| "bad-update")?;

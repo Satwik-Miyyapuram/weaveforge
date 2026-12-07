@@ -651,12 +651,13 @@ async fn closing_doc_refuses_guests() {
     wait_for_deleted(&store, ITEM).await;
 }
 
-/// A v1 update that adds a comment thread with `body` to the `comments` root.
-fn comment_update(body: &str) -> Vec<u8> {
+/// A v1 update that adds a comment thread by `author` with `body` to the `comments` root.
+fn comment_update(author: &str, body: &str) -> Vec<u8> {
     let doc = Doc::new();
     let comments = doc.get_or_insert_array("comments");
     let mut txn = doc.transact_mut();
     let thread = comments.push_back(&mut txn, MapPrelim::default());
+    let _ = thread.insert(&mut txn, "authorId", author);
     let _ = thread.insert(&mut txn, "body", body);
     txn.encode_state_as_update_v1(&StateVector::default())
 }
@@ -688,7 +689,16 @@ async fn a_commenter_may_add_comments_but_not_change_the_text() {
     let denied = expect_json(&mut guest, "denied").await;
     assert_eq!(denied["reason"], "read-only");
 
-    send_frame(&mut guest, update_frame(comment_update("looks good"))).await;
+    // A comment in someone else's name is refused like a text edit.
+    send_frame(&mut guest, update_frame(comment_update(OWNER, "forged"))).await;
+    let denied = expect_json(&mut guest, "denied").await;
+    assert_eq!(denied["reason"], "read-only");
+
+    send_frame(
+        &mut guest,
+        update_frame(comment_update(GUEST, "looks good")),
+    )
+    .await;
     let mut doc = Doc::new();
     for _ in 0..100 {
         hub::persist_all(&relay.state).await;

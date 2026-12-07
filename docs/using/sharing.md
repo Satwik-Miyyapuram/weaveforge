@@ -203,7 +203,9 @@ heading (remembered in this browser). Select **Open** to read the note.
 For someone who may only look, the reading view sends the relay only the first
 step of the sync handshake, so it never writes. For someone who may comment it
 also sends their comments; it never changes the note text, and the relay
-refuses any change from them that touches anything but the comments. It shows the note as offline until the relay confirms it is
+refuses any change from them that touches anything but the comments,
+or that adds, changes or deletes someone else's comment. Deleting your own
+thread takes its replies with it. It shows the note as offline until the relay confirms it is
 live, and it goes offline again when the connection drops or the relay asks it
 to close. Remembered row titles are forgotten once the note is no longer
 received.
