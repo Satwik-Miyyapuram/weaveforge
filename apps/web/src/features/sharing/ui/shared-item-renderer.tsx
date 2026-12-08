@@ -172,7 +172,10 @@ function SharedCard({
       )}
       <div className="card-foot shared-item-foot">
         {footStart}
-        {href !== null && <AddToLibraryButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />}
+        {/* A relay share's id is a share key, not a file, so a pin of it would never list. */}
+        {href !== null && !item.relayKey && (
+          <AddToLibraryButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />
+        )}
         {footEnd}
         {href !== null && (
           <IconLink href={href} label="Open">

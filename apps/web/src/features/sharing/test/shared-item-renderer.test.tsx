@@ -99,6 +99,15 @@ test("a relay share in files mode still opens", () => {
   assert.doesNotMatch(html, /Shared before project files/);
 });
 
+test("a relay note or paper card offers no library pin: a pin of a share key never lists anywhere", () => {
+  for (const kind of ["vault_page", "paper"] as const) {
+    const item = { kind, id: "k2", relayKey: kind === "paper" ? "pap-k2" : "k2", title: "T", ownerId: "o" } as SharedItemDetail;
+    const html = render(item, true);
+    assert.match(html, /<a [^>]*href="[^"]*relay=/, kind);
+    assert.doesNotMatch(html, /Add to library/, kind);
+  }
+});
+
 test("the shared screen tells the cards when it runs on files", () => {
   const screen = readFileSync(fileURLToPath(new URL("../ui/shared-with-me-screen.tsx", import.meta.url)), "utf8");
   assert.match(screen, /filesMode=\{getContainer\(\)\.workspace\.filesMode\}/);
