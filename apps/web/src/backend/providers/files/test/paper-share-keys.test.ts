@@ -79,3 +79,19 @@ test("a paper key from before the prefix is replaced, so its share lists as a pa
   assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p1", shareKey: "pap-k1" }]);
   assert.equal(await keys.ensure("p1"), "pap-k1");
 });
+
+test("oldKeyed lists the papers whose key predates the prefix, so the owner's app can re-key them", async () => {
+  const { fs, keys } = setup();
+  assert.deepEqual(await keys.oldKeyed(), []);
+  await fs.mkdirp(".weaveforge/local");
+  await fs.writeFile(
+    MAP,
+    JSON.stringify([
+      { paperId: "p1", shareKey: "0123abcd-0000-4000-8000-000000000000" },
+      { paperId: "p2", shareKey: "pap-k9" },
+    ]),
+  );
+  assert.deepEqual(await keys.oldKeyed(), ["p1"]);
+  await keys.ensure("p1");
+  assert.deepEqual(await keys.oldKeyed(), []);
+});

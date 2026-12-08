@@ -85,6 +85,14 @@ export class RelayShareRepository implements IShareRepository {
   }
 
   /**
+   * Moves a paper shared under a key from before the prefix to a prefixed one, so
+   * its people see it as a paper without the owner sharing it again.
+   */
+  async rekeyPaper(paperId: string): Promise<void> {
+    if (this.deps.papers) await this.shareCopy(this.deps.papers, paperId);
+  }
+
+  /**
    * Puts the item's copy on the relay under its key; sharing again keeps the
    * relay's copy, so this is safe on every grant. When the key was replaced (a
    * paper key from before the prefix), the people on the old key move to the new

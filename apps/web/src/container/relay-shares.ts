@@ -17,6 +17,7 @@ import { RelaySupervisionFeed } from "@/features/sharing/infrastructure/relay-su
 import type { Experiment, IExperimentManager, IExperimentRepository, ISupervisionRepository } from "@weaveforge/core";
 import { FileExperimentShareKeys } from "@/backend/providers/files/experiment-share-keys";
 import { republishExperiments } from "@/features/sharing/infrastructure/republish-experiments";
+import { rekeyOldPapers } from "@/features/sharing/infrastructure/rekey-old-papers";
 import { logToApp } from "@/lib/error-report/app-log";
 
 /**
@@ -69,6 +70,10 @@ export function relayShares(
     experiments: { keys: new FileExperimentShareKeys(fs), snapshot: (id) => experiments.getById(id) },
     fallback: orgShares,
   });
+  // Papers shared before the `pap-` prefix list as notes for their people until re-keyed.
+  void rekeyOldPapers(paperKeys, relay, (error) =>
+    logToApp({ level: "warn", source: "share-paper", message: `old paper share not re-keyed: ${String(error)}` }),
+  );
   // 0.9.12: supervisors read a student's plan and logbook from the student's relay feed.
   const supervision = new RelaySupervisionFeed({ client, fallback: postgrest.supervisionRepository });
   return {

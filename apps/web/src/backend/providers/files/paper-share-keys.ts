@@ -40,6 +40,14 @@ export class FilePaperShareKeys implements NoteShareKeys {
     await changeJsonRows(this.fs, MAP, (rows) => rows.filter((r) => r.paperId !== paperId));
   }
 
+  /** The papers whose key predates the prefix: the owner's app re-keys them (`rekeyPaper`). */
+  async oldKeyed(): Promise<string[]> {
+    const { rows } = await readJsonRows(this.fs, MAP);
+    return rows
+      .filter((r) => typeof r.shareKey === "string" && !r.shareKey.startsWith(PAPER_KEY))
+      .map((r) => String(r.paperId));
+  }
+
   private async mapped(paperId: string): Promise<string | null> {
     const { rows } = await readJsonRows(this.fs, MAP);
     const key = rows.find((r) => r.paperId === paperId)?.shareKey;

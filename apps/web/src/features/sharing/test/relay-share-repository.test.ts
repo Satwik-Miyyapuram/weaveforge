@@ -364,6 +364,26 @@ test("sharing a paper whose key predates the prefix moves its people to the new 
   assert.deepEqual(people.map((s) => [s.recipientId, s.access]), [["u-2", "comment"], ["u-3", "view"]]);
 });
 
+test("re-keying an old paper moves its people to the prefixed key without a new share, so they see a paper", async () => {
+  const { repo, calls, paperKeys, playOldBuild } = fakes([], [], { papers: true });
+  paperKeys.set("p1", "old-p1");
+  playOldBuild(true);
+  await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "p1", access: "comment" });
+  playOldBuild(false);
+  calls.length = 0;
+  await repo.rekeyPaper("p1");
+  assert.equal(paperKeys.get("p1"), "pkey-p1");
+  assert.deepEqual(calls, ["share pkey-p1 note 1", "grant pkey-p1 u-2 comment", "revoke g1"]);
+  const people = await repo.listForResource("paper", "p1");
+  assert.deepEqual(people.map((s) => [s.recipientId, s.access]), [["u-2", "comment"]]);
+});
+
+test("without papers on the relay, re-keying a paper makes no call", async () => {
+  const { repo, calls } = fakes();
+  await repo.rekeyPaper("p1");
+  assert.deepEqual(calls, []);
+});
+
 test("a paper and a note with the same id keep separate keys", async () => {
   const { repo, keys, paperKeys } = fakes([], [], { papers: true });
   await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "x" });
