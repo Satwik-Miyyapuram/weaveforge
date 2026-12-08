@@ -6,7 +6,7 @@
  */
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { isShareKey, newShareKey } from "@/features/sharing/infrastructure/relay-share-client";
-import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import { PAPER_KEY, type NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
 import type { PaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { changeJsonRows, readJsonRows } from "@/lib/json-rows-file";
 
@@ -27,7 +27,7 @@ export class FilePaperShareKeys implements NoteShareKeys {
     const paperId = await this.papers.shareKey(ref);
     const existing = await this.mapped(paperId);
     if (existing !== null) return existing;
-    const key = this.random();
+    const key = `${PAPER_KEY}${this.random()}`;
     await changeJsonRows(this.fs, MAP, (rows) => [...rows.filter((r) => r.paperId !== paperId), { paperId, shareKey: key }]);
     return key;
   }

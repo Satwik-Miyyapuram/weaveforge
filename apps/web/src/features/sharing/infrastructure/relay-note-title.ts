@@ -7,11 +7,11 @@ const PREFIX = "wf.sharedNoteTitle.";
 
 export const UNOPENED_NOTE_TITLE = "Shared note";
 
-export function cachedNoteTitle(shareKey: string): string {
+export function cachedNoteTitle(shareKey: string, unopened: string = UNOPENED_NOTE_TITLE): string {
   try {
-    return window.localStorage.getItem(PREFIX + shareKey) ?? UNOPENED_NOTE_TITLE;
+    return window.localStorage.getItem(PREFIX + shareKey) ?? unopened;
   } catch {
-    return UNOPENED_NOTE_TITLE;
+    return unopened;
   }
 }
 

@@ -35,11 +35,11 @@ test("an unshared paper has no key and nothing is written to find it", async () 
 
 test("ensure stamps the paper, files a new key under its id, and returns the same key again", async () => {
   const { fs, keys, stamped } = setup();
-  assert.equal(await keys.ensure("papers/A.paper.md"), "k1");
+  assert.equal(await keys.ensure("papers/A.paper.md"), "pap-k1");
   assert.deepEqual(stamped, ["papers/A.paper.md"]);
-  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p1", shareKey: "k1" }]);
-  assert.equal(await keys.ensure("p1"), "k1");
-  assert.equal(await keys.find("papers/A.paper.md"), "k1");
+  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p1", shareKey: "pap-k1" }]);
+  assert.equal(await keys.ensure("p1"), "pap-k1");
+  assert.equal(await keys.find("papers/A.paper.md"), "pap-k1");
 });
 
 test("clear drops only that paper's key", async () => {
@@ -49,8 +49,8 @@ test("clear drops only that paper's key", async () => {
   await keys.clear("p1");
   await keys.clear("p1");
   assert.equal(await keys.find("p1"), null);
-  assert.equal(await keys.find("p2"), "k2");
-  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p2", shareKey: "k2" }]);
+  assert.equal(await keys.find("p2"), "pap-k2");
+  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p2", shareKey: "pap-k2" }]);
 });
 
 test("a hand-edited key that is not a share key is refused, not sent to the relay", async () => {
@@ -59,4 +59,12 @@ test("a hand-edited key that is not a share key is refused, not sent to the rela
   await fs.writeFile(MAP, JSON.stringify([{ paperId: "p1", shareKey: "../x" }]));
   await assert.rejects(keys.ensure("p1"), /not a share key/);
   await assert.rejects(keys.find("p1"), /not a share key/);
+});
+
+test("a new key carries the paper prefix, so a recipient's /shared can tell it from a note", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const papers = { shareKey: async (ref: string) => ref, shareKeyOf: async (ref: string) => ref };
+  const keys = new FilePaperShareKeys(fs, papers);
+  const key = await keys.ensure("p1");
+  assert.match(key, /^pap-[0-9a-f-]{36}$/);
 });

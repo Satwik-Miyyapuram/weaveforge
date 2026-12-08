@@ -127,3 +127,11 @@ test("a received experiment snapshot lists read-only with its feed's content; a 
     { id: "key-n", kind: "vault_page", title: "", status: "", ownerId: "owner", canComment: false, relayKey: "key-n", relayAccess: "edit" },
   ]);
 });
+
+test("a received paper summary lists as a paper under its key, opened over the relay like a note", async () => {
+  const paper: Share = { ...relay("pap-p"), resourceType: "paper", access: "comment" };
+  const data = await useCase([], () => [], [paper]).execute();
+  assert.deepEqual(data.items, [
+    { id: "pap-p", kind: "paper", title: "", status: "", ownerId: "owner", canComment: false, relayKey: "pap-p", relayAccess: "comment" },
+  ]);
+});

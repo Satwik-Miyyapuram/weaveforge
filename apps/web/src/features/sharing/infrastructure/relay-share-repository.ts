@@ -43,6 +43,15 @@ export interface RelayFeeds {
 const SUPERVISION_KEY = "sup-";
 /** An experiment snapshot's key. */
 export const EXPERIMENT_KEY = "exp-";
+/** A paper summary's key (0.9.12); older paper keys had none and read as notes. */
+export const PAPER_KEY = "pap-";
+
+/** What a received key holds; anything without a known prefix is a note. */
+function kindOfKey(key: string): ShareableType {
+  if (key.startsWith(EXPERIMENT_KEY)) return "experiment";
+  if (key.startsWith(PAPER_KEY)) return "paper";
+  return "vault_page";
+}
 
 export class RelayShareRepository implements IShareRepository {
   constructor(
@@ -168,7 +177,7 @@ export class RelayShareRepository implements IShareRepository {
   /** Opens a link: the caller gets their own view grant, and the address of the shared copy. */
   async redeemLink(token: string): Promise<{ resourceType: ShareableType; resourceId: string; href: string }> {
     const { target_id } = await this.deps.client.redeemLink(token);
-    return { resourceType: "vault_page", resourceId: target_id, href: relayNoteHref(target_id) };
+    return { resourceType: kindOfKey(target_id), resourceId: target_id, href: relayNoteHref(target_id) };
   }
 
   /**
@@ -236,7 +245,7 @@ function toReceivedShare(grant: RelayGrant): Share {
     id: `${RELAY}${grant.id}`,
     ownerId: grant.owner ?? "",
     recipientId: grant.grantee_user ?? "",
-    resourceType: grant.target_id.startsWith(EXPERIMENT_KEY) ? "experiment" : "vault_page",
+    resourceType: kindOfKey(grant.target_id),
     // The item id on a relay grant is the note's share key, not its path.
     resourceId: grant.target_id,
     access: grant.permission,

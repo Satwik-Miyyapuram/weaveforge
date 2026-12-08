@@ -170,8 +170,10 @@ export class LoadSharedWithMeScreenUseCase {
           const { name: title, status } = experiment;
           return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment };
         }
-        // Titles are kept per browser, so the screen names the note; this layer has only the key.
-        return { id: key, kind: "vault_page", title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access };
+        // A note or paper summary opens over the relay. Titles are kept per browser, so
+        // the screen names it; this layer has only the key.
+        const kind = s.resourceType === "paper" ? "paper" : "vault_page";
+        return { id: key, kind, title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access };
       }),
     );
     const relayItems = relayRead.filter((item): item is SharedItemDetail => item !== null);

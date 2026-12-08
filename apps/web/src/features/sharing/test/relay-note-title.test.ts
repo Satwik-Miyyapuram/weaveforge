@@ -75,3 +75,11 @@ test("pruning with blocked storage does nothing and does not throw", () => {
     g.window = before;
   }
 });
+
+test("an unopened item can take its own generic title (a paper is not a 'Shared note')", () => {
+  withStorage(() => {
+    assert.equal(cachedNoteTitle("pap-a", "Shared paper"), "Shared paper");
+    rememberNoteTitle("pap-a", "MT Paper");
+    assert.equal(cachedNoteTitle("pap-a", "Shared paper"), "MT Paper");
+  });
+});

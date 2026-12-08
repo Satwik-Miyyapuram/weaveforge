@@ -469,3 +469,16 @@ test("a received experiment reads from its feed; no access, no feed or no relay 
   failFeeds(new RelayHttpError(500, "boom"));
   await assert.rejects(repo.readSharedExperiment("exp-e1"));
 });
+
+test("received paper summaries list as papers, so /shared does not call them notes", async () => {
+  const { repo } = fakes([
+    received({ id: "r1", target_id: "pap-p1", permission: "comment" }),
+    received({ id: "r2", target_id: "key-a" }),
+  ]);
+  const shares = await repo.listReceivedRelayNotes();
+  assert.ok(shares);
+  assert.deepEqual(shares.map((s) => [s.id, s.resourceType, s.resourceId, s.access]), [
+    ["relay:r1", "paper", "pap-p1", "comment"],
+    ["relay:r2", "vault_page", "key-a", "view"],
+  ]);
+});

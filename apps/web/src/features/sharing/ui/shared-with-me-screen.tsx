@@ -81,9 +81,9 @@ function SharedWithMeList() {
   const [hubOpen, setHubOpen] = useState(false);
   const [shareType, setShareType] = useState<ShareableType | null>(null);
   const loaded = data?.items ?? emptyArray<LoadSharedWithMeScreenData["items"][number]>();
-  // Only relay notes are named from the cache; an experiment snapshot carries its own name.
+  // Relay notes and papers are named from the cache; an experiment snapshot carries its own name.
   const relayKeys = useMemo(
-    () => loaded.flatMap((it) => (it.relayKey && it.kind === "vault_page" ? [it.relayKey] : [])),
+    () => loaded.flatMap((it) => (it.relayKey && it.kind !== "experiment" ? [it.relayKey] : [])),
     [loaded],
   );
   // Received notes carry no title on the relay; this browser's cache names them.
@@ -93,7 +93,12 @@ function SharedWithMeList() {
     if (data?.relayReached) pruneNoteTitles(new Set(relayKeys));
   }, [data, relayKeys]);
   const items = useMemo(
-    () => loaded.map((it) => (it.relayKey && it.kind === "vault_page" ? { ...it, title: cachedNoteTitle(it.relayKey) } : it)),
+    () =>
+      loaded.map((it) =>
+        it.relayKey && it.kind !== "experiment"
+          ? { ...it, title: cachedNoteTitle(it.relayKey, it.kind === "paper" ? "Shared paper" : undefined) }
+          : it,
+      ),
     [loaded],
   );
   const nameOf = data?.nameOf ?? emptyMap<string, string>();
