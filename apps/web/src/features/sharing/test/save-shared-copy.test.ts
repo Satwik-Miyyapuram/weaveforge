@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { VaultPageValidationError } from "@weaveforge/core";
-import { saveSharedCopy } from "../application/save-shared-copy";
+import { saveCopyFailure, saveSharedCopy } from "../application/save-shared-copy";
+import { NoActiveProjectError, NO_ACTIVE_PROJECT_MESSAGE } from "@/backend/providers/files/active-project-folder";
 
 function workspace(taken: string[]) {
   const added: { title: string; body?: string }[] = [];
@@ -46,4 +47,22 @@ test("any other failure is not retried", async () => {
   };
   await assert.rejects(saveSharedCopy({ add }, "Idea", "x"), /disk full/);
   assert.equal(calls, 1);
+});
+
+test("no project open says what to do, not the folder layout", () => {
+  // A web user without GitHub can open a shared note but has no workspace yet.
+  for (const error of [new NoActiveProjectError(), new Error(NO_ACTIVE_PROJECT_MESSAGE)]) {
+    const text = saveCopyFailure(error);
+    assert.match(text, /Open a project to save a copy/);
+    assert.match(text, /connect GitHub in Settings/);
+    assert.doesNotMatch(text, /subfolder/);
+  }
+  assert.equal(saveCopyFailure(new Error("disk full")), "Could not save a copy: disk full");
+  assert.equal(saveCopyFailure("boom"), "Could not save a copy: boom");
+});
+
+test("the shared note shows that message", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ui = readFileSync(new URL("../ui/relay-shared-note.tsx", import.meta.url), "utf8");
+  assert.match(ui, /message: saveCopyFailure\(error\)/);
 });

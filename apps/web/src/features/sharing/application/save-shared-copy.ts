@@ -4,6 +4,7 @@
  * follow later edits.
  */
 import { VaultPageValidationError } from "@weaveforge/core";
+import { NO_ACTIVE_PROJECT_MESSAGE, isNoActiveProject } from "@/backend/providers/files/active-project-folder";
 
 const TRIES = 50;
 
@@ -25,4 +26,13 @@ export async function saveSharedCopy(
     }
   }
   throw new Error("unreachable");
+}
+
+/** What to show when the copy failed. No open project (a web user without GitHub has none) says what to do. */
+export function saveCopyFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (isNoActiveProject(error) || message === NO_ACTIVE_PROJECT_MESSAGE) {
+    return "Open a project to save a copy into it. On the web, connect GitHub in Settings first.";
+  }
+  return `Could not save a copy: ${message}`;
 }

@@ -14,7 +14,7 @@ import type { RelaySocket } from "@/features/collab/infrastructure/relay-yjs-pro
 import type { YjsCommentRepository } from "@/features/collab/infrastructure/yjs-comment-repository";
 import { NoteComments, commentStoreOf, type CommentStore } from "./note-comments";
 import { rememberNoteTitle } from "@/features/sharing/infrastructure/relay-note-title";
-import { saveSharedCopy } from "@/features/sharing/application/save-shared-copy";
+import { saveCopyFailure, saveSharedCopy } from "@/features/sharing/application/save-shared-copy";
 import { Button } from "@/components/button";
 import { CollaborativeMarkdownEditor } from "@/features/collab";
 import { noFileSave, recipientSession } from "@/features/collab/application/recipient-session";
@@ -52,7 +52,7 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
       await saveSharedCopy({ add: (input) => vault.add(input) }, firstHeading(text) ?? "Shared note", text);
       setSaved({ busy: false, message: "Saved a copy as a note in your workspace." });
     } catch (error) {
-      setSaved({ busy: false, message: `Could not save a copy: ${error instanceof Error ? error.message : String(error)}` });
+      setSaved({ busy: false, message: saveCopyFailure(error) });
     }
   };
 
