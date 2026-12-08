@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getContainer } from "@/bootstrap";
 import { Markdown } from "@/components/markdown/markdown";
 import { collabRelayOrigin } from "@/lib/parts";
+import { readyCore } from "@/lib/rust-core";
 import {
   firstHeading,
   openRelayNoteView,
@@ -113,7 +114,8 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
           </Button>
           {saved.message ? <p role="status">{saved.message}</p> : null}
           <div ref={contentRef}>
-            <Markdown>{state.text}</Markdown>
+            {/* A shared paper note reads without its template's placeholders and empty fields. */}
+            <Markdown>{readyCore().readableMarkdown(state.text)}</Markdown>
           </div>
           {commentStore ? (
             <NoteComments

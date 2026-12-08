@@ -66,3 +66,10 @@ test("the shared note shows that message", async () => {
   const ui = readFileSync(new URL("../ui/relay-shared-note.tsx", import.meta.url), "utf8");
   assert.match(ui, /message: saveCopyFailure\(error\)/);
 });
+
+test("a shared note reads without its template's leftovers, and the copy keeps the whole text", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ui = readFileSync(new URL("../ui/relay-shared-note.tsx", import.meta.url), "utf8");
+  assert.match(ui, /<Markdown>\{readyCore\(\)\.readableMarkdown\(state\.text\)\}<\/Markdown>/);
+  assert.match(ui, /saveCopy\(state\.text\)/);
+});

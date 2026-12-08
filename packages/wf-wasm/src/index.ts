@@ -428,6 +428,7 @@ export {
   parseQuery,
   planArchiveEntries,
   readFrontmatter,
+  readableMarkdown,
   safeWorkspacePath,
   stripArchiveRoot,
   tagTone,

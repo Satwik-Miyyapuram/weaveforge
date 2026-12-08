@@ -9,6 +9,7 @@ import {
   cleanPdfText,
   cleanUrlsWithRules,
   cardSnippet,
+  readableMarkdown,
   cleanWrappedText,
   coreInfo,
   countWords,
@@ -205,7 +206,7 @@ test("wf-wasm exports no classes or enums", () => {
   // A #[wasm_bindgen] struct or enum would bypass the wrapper and bindings.ts.
   // Agree how to type them before adding one.
   // The agreed classes, each typed by wasm-bindgen: the AI AiAccessPolicy, the
-  // search VectorIndex and SearchIndexState, the live InkStrokePacker, the import ArchiveBudget, the
+  // search VectorIndex and SearchIndexState, the live InkStrokePacker and InkStrokeIndex, the import ArchiveBudget, the
   // stateful pen filters OneEuroFilter and NibFilter, the stateful ink gesture
   // machines EraserSweepState, InkRoutePicker and StrokeEdgeSplit, the pen capture
   // InkCaptureStream and InkCaptureBatch, and the search MiniSearchDocs.
@@ -218,6 +219,7 @@ test("wf-wasm exports no classes or enums", () => {
     "InkCaptureBatch",
     "InkCaptureStream",
     "InkRoutePicker",
+    "InkStrokeIndex",
     "InkStrokePacker",
     "MiniSearchDocs",
     "NibFilter",
@@ -912,6 +914,16 @@ test("cardSnippet shows nothing for an empty or placeholder summary", () => {
   assert.equal(cardSnippet(""), "");
   assert.equal(cardSnippet("No summary yet."), "");
   assert.equal(cardSnippet("  **No summary yet.**  "), "");
+});
+
+test("readableMarkdown shows a shared paper note without its template", () => {
+  const body = [
+    "<!-- wf:generated:metadata --># MT Paper\n\n- Authors: \n- Year: 2024\n<!-- /wf:generated:metadata -->",
+    "## Summary\n\n<!-- wf:editable:summary -->\nWrite a short summary.\n<!-- /wf:editable:summary -->",
+    "## Notes\n\n<!-- wf:editable:notes -->\nRead section 3.\n<!-- /wf:editable:notes -->",
+  ].join("\n");
+  assert.equal(readableMarkdown(body), "# MT Paper\n\n- Year: 2024\n\n## Notes\n\nRead section 3.\n");
+  assert.equal(readableMarkdown("plain"), "plain");
 });
 
 test("cardSnippet strips markup and cuts to its budget", () => {
