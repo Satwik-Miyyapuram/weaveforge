@@ -35,7 +35,7 @@ export function relayShares(
   shareRepository: IShareRepository;
   relayLinks?: RelayLinks;
   noteShareKeys?: NoteShareKeys;
-  receivedRelayNotes?: () => Promise<Share[] | null>;
+  receivedRelayNotes?: () => Promise<Share[] | null | "unreachable">;
   noteBringIn?: (noteId: string) => NoteBringIn;
   paperShareKeys?: NoteShareKeys;
   paperBringIn?: (paperId: string) => NoteBringIn;

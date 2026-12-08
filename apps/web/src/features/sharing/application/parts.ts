@@ -130,6 +130,8 @@ export interface LoadSharedWithMeScreenData {
   unavailable: ShareableType[];
   /** False when the relay did not answer; the screen then keeps cached note titles. */
   relayReached: boolean;
+  /** True when the relay could not be reached: items shared from files are missing. */
+  relayDown: boolean;
 }
 
 export class LoadSharedWithMeScreenUseCase {
@@ -142,8 +144,8 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
-      /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
-      receivedRelayNotes: () => Promise<Share[] | null>;
+      /** Notes others shared over the relay (null when the relay did not answer, "unreachable" when it could not be reached); share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[] | null | "unreachable">;
       /** A received experiment snapshot (0.9.12); null when it can't be read. */
       readSharedExperiment: (key: string) => Promise<Experiment | null>;
     },
@@ -154,10 +156,11 @@ export class LoadSharedWithMeScreenUseCase {
     // shared items; with neither there is nothing to read (also the signed-out case).
     const orgShares = await this.deps.sharing.listSharedWithMe();
     const relayAnswer = await this.deps.receivedRelayNotes();
-    const relayReached = relayAnswer !== null;
-    const relayShares = relayAnswer ?? [];
+    const relayReached = Array.isArray(relayAnswer);
+    const relayDown = relayAnswer === "unreachable";
+    const relayShares = relayReached ? relayAnswer : [];
     if (orgShares.length === 0 && relayShares.length === 0) {
-      return { items: [], members: [], unavailable: [], relayReached };
+      return { items: [], members: [], unavailable: [], relayReached, relayDown };
     }
     const members = await this.deps.members.listDirectory();
     const relayRead = await Promise.all(
@@ -230,7 +233,7 @@ export class LoadSharedWithMeScreenUseCase {
     }));
     const items = [...orgItems, ...relayItems];
 
-    return { items, members, unavailable, relayReached };
+    return { items, members, unavailable, relayReached, relayDown };
   }
 }
 

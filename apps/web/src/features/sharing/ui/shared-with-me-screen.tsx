@@ -50,6 +50,7 @@ type SharedWithMeView = {
   nameOf: Map<string, string>;
   unavailable: ShareableType[];
   relayReached: boolean;
+  relayDown: boolean;
 };
 
 /** `/shared`: the list, or with `?relay=<key>` one note received over the relay. */
@@ -72,6 +73,7 @@ function SharedWithMeList() {
       nameOf: readyCore().memberNameMap(data.members),
       unavailable: data.unavailable,
       relayReached: data.relayReached,
+      relayDown: data.relayDown,
     };
   }, []);
 
@@ -112,7 +114,7 @@ function SharedWithMeList() {
     [items, activeKind],
   );
   const ownerCount = useMemo(() => new Set(items.map((it) => it.ownerId)).size, [items]);
-  const notice = sharedWithMeNotice(data?.unavailable ?? [], visibleItems.length);
+  const notice = sharedWithMeNotice(data?.unavailable ?? [], visibleItems.length, data?.relayDown ?? false);
 
   const byOwner = useMemo(() => {
     const groups = new Map<string, SharedItemDetail[]>();
@@ -225,18 +227,25 @@ function SharedWithMeList() {
 }
 
 /**
- * What to say when some types could not load. The banner promises items below
- * only when some are shown, and the first-run card ("nothing shared yet") shows
- * only when every type answered, since a failed type may hold shared items.
+ * What to say when some types, or the share server, could not load. The banner
+ * promises items below only when some are shown, and the first-run card ("nothing
+ * shared yet") shows only when everything answered, since a failed source may hold
+ * shared items.
  */
 export function sharedWithMeNotice(
   unavailable: ShareableType[],
   shownCount: number,
+  relayDown = false,
 ): { banner: string | null; firstRunEmpty: boolean } {
-  if (unavailable.length === 0) return { banner: null, firstRunEmpty: shownCount === 0 };
-  const types = unavailable.map((k) => pluralLabel(k).toLowerCase()).join(", ");
-  const rest = shownCount > 0 ? "The rest is below." : "Nothing else could be shown.";
-  return { banner: `Could not load shared ${types}. ${rest}`, firstRunEmpty: false };
+  const parts: string[] = [];
+  if (relayDown) parts.push("Could not reach the share server, so items shared with you from files are not shown.");
+  if (unavailable.length > 0) {
+    const types = unavailable.map((k) => pluralLabel(k).toLowerCase()).join(", ");
+    const rest = shownCount > 0 ? "The rest is below." : "Nothing else could be shown.";
+    parts.push(`Could not load shared ${types}. ${rest}`);
+  }
+  if (parts.length === 0) return { banner: null, firstRunEmpty: shownCount === 0 };
+  return { banner: parts.join(" "), firstRunEmpty: false };
 }
 
 function pluralLabel(kind: SharedItemDetail["kind"]): string {

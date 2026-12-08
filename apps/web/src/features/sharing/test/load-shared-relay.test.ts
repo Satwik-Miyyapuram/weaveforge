@@ -35,7 +35,7 @@ const noRows = { getById: async () => null, listByIds: async () => [] } as never
 function useCase(
   shares: Share[],
   read: (kind: ShareableType, ids: string[]) => SharedItem[],
-  received: Share[] | null = [],
+  received: Share[] | null | "unreachable" = [],
   feeds: Record<string, unknown> = {},
 ) {
   const sharedReader: ISharedReader = {
@@ -107,6 +107,19 @@ test("a relay that did not answer (null) reports relayReached false; an answer w
   assert.equal(answeredEmpty.relayReached, true);
   const answeredWithNote = await useCase([], () => [], [relay("key-a")]).execute();
   assert.equal(answeredWithNote.relayReached, true);
+});
+
+test("an unreachable relay reports relayDown, with or without org shares; no answer is not down", async () => {
+  const read = (kind: ShareableType, ids: string[]) =>
+    kind === "vault_page" ? ids.map((id) => ({ id, kind, title: "t", status: "", ownerId: "owner" })) : [];
+  const down = await useCase([orgPage("n1")], read, "unreachable").execute();
+  assert.deepEqual([down.relayDown, down.relayReached, down.items.length], [true, false, 1]);
+  const downEmpty = await useCase([], () => [], "unreachable").execute();
+  assert.deepEqual([downEmpty.relayDown, downEmpty.relayReached], [true, false]);
+  const unanswered = await useCase([], () => [], null).execute();
+  assert.equal(unanswered.relayDown, false);
+  const answered = await useCase([], () => [], []).execute();
+  assert.equal(answered.relayDown, false);
 });
 
 test("a received experiment snapshot lists read-only with its feed's content; a feed that can't be read is left out", async () => {

@@ -253,7 +253,7 @@ test("received relay notes list one row per note, as relay:<grant id>, with the 
     received({ id: "r2", target_id: "key-b", owner: "owner-2" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
-  assert.ok(shares);
+  assert.ok(Array.isArray(shares));
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1", "relay:r2"]);
   assert.deepEqual(shares[0], {
     id: "relay:r1",
@@ -273,7 +273,7 @@ test("a note received twice (two grants) lists once", async () => {
     received({ id: "r2", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
-  assert.ok(shares);
+  assert.ok(Array.isArray(shares));
   assert.deepEqual(shares.map((s) => s.id), ["relay:r1"]);
 });
 
@@ -283,7 +283,7 @@ test("project-scope grants are not listed on /shared", async () => {
     received({ id: "r2", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
-  assert.ok(shares);
+  assert.ok(Array.isArray(shares));
   assert.deepEqual(shares.map((s) => s.id), ["relay:r2"]);
 });
 
@@ -292,9 +292,9 @@ test("an undeployed relay (404) reads as no answer (null), not as an empty answe
   assert.equal(await repo.listReceivedRelayNotes(), null);
 });
 
-test("an unreachable relay reads as no answer (null)", async () => {
+test("an unreachable relay reads as \"unreachable\", so the screen can say so", async () => {
   const { repo } = fakes(new RelayUnreachableError(new TypeError("fetch failed")));
-  assert.equal(await repo.listReceivedRelayNotes(), null);
+  assert.equal(await repo.listReceivedRelayNotes(), "unreachable");
 });
 
 test("a signed-out caller reads as no answer (null), as before", async () => {
@@ -450,7 +450,7 @@ test("received experiment feeds list as experiments; supervision feeds are not l
     received({ id: "r3", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
-  assert.ok(shares);
+  assert.ok(Array.isArray(shares));
   assert.deepEqual(shares.map((s) => [s.id, s.resourceType, s.resourceId]), [
     ["relay:r1", "experiment", "exp-e1"],
     ["relay:r3", "vault_page", "key-a"],
@@ -476,7 +476,7 @@ test("received paper summaries list as papers, so /shared does not call them not
     received({ id: "r2", target_id: "key-a" }),
   ]);
   const shares = await repo.listReceivedRelayNotes();
-  assert.ok(shares);
+  assert.ok(Array.isArray(shares));
   assert.deepEqual(shares.map((s) => [s.id, s.resourceType, s.resourceId, s.access]), [
     ["relay:r1", "paper", "pap-p1", "comment"],
     ["relay:r2", "vault_page", "key-a", "view"],
