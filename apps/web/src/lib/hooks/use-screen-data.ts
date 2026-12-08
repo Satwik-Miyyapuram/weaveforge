@@ -54,9 +54,12 @@ function isPostgrestError(err: unknown): boolean {
  * needs to be measurable.)
  */
 export function useScreenData<T>(screen: ScreenId, load: () => Promise<T>) {
-  const { current } = useProject();
+  const { current, loading: projectsLoading } = useProject();
   const projectId = current?.id ?? null;
   const cacheKey = screenCacheKey(projectId, screen);
+  // Before the first project list lands the key is the no-project one; a load
+  // now would be thrown away (and fetched again) when the project arrives.
+  const waiting = projectsLoading && current == null;
 
   const [data, setData] = useState<T | null>(() => getScreenCache<T>(cacheKey) ?? null);
   const [loading, setLoading] = useState(() => getScreenCache<T>(cacheKey) == null);
@@ -76,7 +79,7 @@ export function useScreenData<T>(screen: ScreenId, load: () => Promise<T>) {
   loadRef.current = load;
 
   useEffect(() => {
-    if (getScreenCache<T>(cacheKey) != null) return;
+    if (waiting || getScreenCache<T>(cacheKey) != null) return;
     let active = true;
     const startedAt = perfNow();
     const loadsAtStart = completedLoads.current;
@@ -96,9 +99,10 @@ export function useScreenData<T>(screen: ScreenId, load: () => Promise<T>) {
     return () => {
       active = false;
     };
-  }, [cacheKey, screen]);
+  }, [cacheKey, screen, waiting]);
 
   const reload = useCallback(async () => {
+    if (waiting) return;
     const startedAt = perfNow();
     const seq = (requestSeq.current += 1);
     const cached = getScreenCache<T>(cacheKey);
@@ -149,7 +153,7 @@ export function useScreenData<T>(screen: ScreenId, load: () => Promise<T>) {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [cacheKey, screen]);
+  }, [cacheKey, screen, waiting]);
 
   useEffect(() => {
     void reload();
