@@ -16,7 +16,7 @@ without your approval.
 1. Go to **Settings → AI**, turn on **Enable AI assistant access**, and accept
    the disclosure. Until both are done, the assistant refuses every request.
 2. Pick the read categories it may use: paper metadata, paper notes, Zotero
-   annotations, reading lists, vault notes, the logbook and experiments.
+   annotations, reading lists, notes, the logbook and experiments.
 3. Pick the proposal kinds it may suggest, such as a new log entry or a paper
    note. A suggestion is a draft that waits for you to approve it.
 4. Click **Start access for N sources**, where N counts the sources you
@@ -32,19 +32,19 @@ documents, so the model is told to treat them as data, not instructions.
 ## Reference
 
 Read categories: paper metadata, paper notes, Zotero annotations, reading
-lists, vault notes, logbook, experiments.
+lists, notes, logbook, experiments.
 
-Proposal kinds include: append a paper note, create a vault note, create a log
+Proposal kinds include: append a paper note, create a note, create a log
 entry, update a paper, set a paper field, change a reading list, add a relation,
 import from Zotero, follow up on a milestone or an experiment, edit or append to
-a vault note, edit a report, change a milestone status, update an experiment,
+a note, edit a report, change a milestone status, update an experiment,
 and annotate a paper.
 
 Tools the assistant can call: search the workspace, read a source excerpt, read
 the outline, and make suggestions. The suggest tools cover the append paper note,
-vault note, log entry, paper update, paper field, reading list, relation, Zotero
+note, log entry, paper update, paper field, reading list, relation, Zotero
 import, milestone and experiment follow-up proposals. The other kinds (edit or
-append a vault note, report edit, milestone status, experiment update, paper
+append a note, report edit, milestone status, experiment update, paper
 annotation) are not offered as tools.
 
 A request is refused with one of these reasons:
