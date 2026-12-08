@@ -89,13 +89,18 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
     },
   };
   const paperKeys = new Map<string, string>();
+  let oldBuild = false;
+  const playOldBuild = (on: boolean) => {
+    oldBuild = on;
+  };
   const papers = {
     keys: {
       async find(id: string) {
         return paperKeys.get(id) ?? null;
       },
       async ensure(id: string) {
-        if (!paperKeys.has(id)) paperKeys.set(id, `pkey-${id}`);
+        // Like the real map: a key from before the paper prefix is replaced (unless the test plays an old build).
+        if (!paperKeys.get(id)?.startsWith(oldBuild ? "" : "pkey-")) paperKeys.set(id, `pkey-${id}`);
         return paperKeys.get(id)!;
       },
       async clear(id: string) {
@@ -149,7 +154,7 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
   const failFeeds = (error: Error) => {
     feedError = error;
   };
-  return { repo, calls, keys, paperKeys, expKeys, feeds, failFeeds, seeds, fallbackCalls, receivedCalls };
+  return { repo, calls, keys, paperKeys, playOldBuild, expKeys, feeds, failFeeds, seeds, fallbackCalls, receivedCalls };
 }
 
 test("sharing a note puts it on the relay under its share key, then grants the member", async () => {
@@ -336,6 +341,27 @@ test("a paper's grants list from the relay and revoke there; an unshared paper l
   await repo.revoke(s!.id);
   assert.equal(calls.at(-1), "revoke g1");
   assert.deepEqual(fallbackCalls, []);
+});
+
+test("sharing a paper whose key predates the prefix moves its people to the new key, so they see a paper", async () => {
+  const { repo, calls, paperKeys, playOldBuild } = fakes([], [], { papers: true });
+  paperKeys.set("p1", "old-p1");
+  playOldBuild(true);
+  await repo.grant({ recipientId: "u-2", resourceType: "paper", resourceId: "p1", access: "comment" });
+  await repo.createLink("paper", "p1", null);
+  playOldBuild(false);
+  calls.length = 0;
+  await repo.grant({ recipientId: "u-3", resourceType: "paper", resourceId: "p1" });
+  assert.equal(paperKeys.get("p1"), "pkey-p1");
+  assert.deepEqual(calls, [
+    "share pkey-p1 note 1",
+    "grant pkey-p1 u-2 comment",
+    "revoke g1",
+    "revoke g2",
+    "grant pkey-p1 u-3 view",
+  ]);
+  const people = await repo.listForResource("paper", "p1");
+  assert.deepEqual(people.map((s) => [s.recipientId, s.access]), [["u-2", "comment"], ["u-3", "view"]]);
 });
 
 test("a paper and a note with the same id keep separate keys", async () => {

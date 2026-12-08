@@ -26,7 +26,9 @@ export class FilePaperShareKeys implements NoteShareKeys {
   async ensure(ref: string): Promise<string> {
     const paperId = await this.papers.shareKey(ref);
     const existing = await this.mapped(paperId);
-    if (existing !== null) return existing;
+    // A key from before the prefix reads as a note on the recipient's side, so it is
+    // replaced; the caller moves the old key's grants (`find` gave it the old key).
+    if (existing?.startsWith(PAPER_KEY)) return existing;
     const key = `${PAPER_KEY}${this.random()}`;
     await changeJsonRows(this.fs, MAP, (rows) => [...rows.filter((r) => r.paperId !== paperId), { paperId, shareKey: key }]);
     return key;

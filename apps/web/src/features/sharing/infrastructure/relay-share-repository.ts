@@ -43,7 +43,7 @@ export interface RelayFeeds {
 const SUPERVISION_KEY = "sup-";
 /** An experiment snapshot's key. */
 export const EXPERIMENT_KEY = "exp-";
-/** A paper summary's key (0.9.12); older paper keys had none and read as notes. */
+/** A paper summary's key (0.9.12); an older unprefixed one is replaced on the next share (`shareCopy`). */
 export const PAPER_KEY = "pap-";
 
 /** What a received key holds; anything without a known prefix is a note. */
@@ -79,11 +79,27 @@ export class RelayShareRepository implements IShareRepository {
     const docs = this.docs(input.resourceType, input.resourceId);
     if (!docs) return this.deps.fallback.grant(input);
     const id = input.resourceId!;
-    const key = await docs.keys.ensure(id);
-    // Sharing again keeps the relay's copy, so this is safe on every grant.
-    await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
+    const key = await this.shareCopy(docs, id);
     const grant = await this.replaceGrant(key, input.recipientId, input.access ?? "view");
     return toShare(grant, input.resourceType, id);
+  }
+
+  /**
+   * Puts the item's copy on the relay under its key; sharing again keeps the
+   * relay's copy, so this is safe on every grant. When the key was replaced (a
+   * paper key from before the prefix), the people on the old key move to the new
+   * one and the old key's grants and links go, so nobody lists the item twice.
+   */
+  private async shareCopy(docs: RelayDocs, id: string): Promise<string> {
+    const old = await docs.keys.find(id);
+    const key = await docs.keys.ensure(id);
+    await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
+    if (old === null || old === key) return key;
+    for (const g of await this.deps.client.listGrants(old)) {
+      if (g.grantee_user !== null) await this.replaceGrant(key, g.grantee_user, g.permission);
+    }
+    for (const g of await this.deps.client.listGrants(old)) await this.deps.client.revoke(g.id);
+    return key;
   }
 
   /**
@@ -150,8 +166,7 @@ export class RelayShareRepository implements IShareRepository {
   async createLink(type: ShareableType, id: string, expiresAt: string | null): Promise<{ urlToken: string }> {
     const docs = this.docs(type, id);
     if (!docs) throw new Error("This item is not shared through the relay.");
-    const key = await docs.keys.ensure(id);
-    await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
+    const key = await this.shareCopy(docs, id);
     const { token } = await this.deps.client.createLink({ key, permission: "view", expiresAt });
     return { urlToken: token };
   }

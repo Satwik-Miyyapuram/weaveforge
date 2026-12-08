@@ -68,3 +68,14 @@ test("a new key carries the paper prefix, so a recipient's /shared can tell it f
   const key = await keys.ensure("p1");
   assert.match(key, /^pap-[0-9a-f-]{36}$/);
 });
+
+test("a paper key from before the prefix is replaced, so its share lists as a paper again", async () => {
+  const { fs, keys } = setup();
+  await fs.mkdirp(".weaveforge/local");
+  await fs.writeFile(MAP, JSON.stringify([{ paperId: "p1", shareKey: "0123abcd-0000-4000-8000-000000000000" }]));
+  // find still reports the old key, so the caller can move that key's grants.
+  assert.equal(await keys.find("p1"), "0123abcd-0000-4000-8000-000000000000");
+  assert.equal(await keys.ensure("p1"), "pap-k1");
+  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [{ paperId: "p1", shareKey: "pap-k1" }]);
+  assert.equal(await keys.ensure("p1"), "pap-k1");
+});
