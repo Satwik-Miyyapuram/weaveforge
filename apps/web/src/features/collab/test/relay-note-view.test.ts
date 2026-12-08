@@ -298,3 +298,9 @@ test("the note's title is its first heading", () => {
   assert.equal(firstHeading("## Title ##\nbody"), "Title");
   assert.equal(firstHeading("no heading here"), null);
 });
+
+test("a paper summary's title heading sits behind its region marker", () => {
+  const doc = "<!-- wf:generated:metadata --># MT Paper 2\n\n- Authors: A\n<!-- /wf:generated:metadata -->## Summary\n";
+  assert.equal(firstHeading(doc), "MT Paper 2");
+  assert.equal(firstHeading("<!-- a --> <!-- b -->## Plan"), "Plan");
+});

@@ -44,7 +44,8 @@ function isSync(data: unknown, kind: number): boolean {
 /** The first Markdown heading of a note, or null when it has none. */
 export function firstHeading(text: string): string | null {
   for (const line of text.split("\n")) {
-    const match = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    // A template region marker (`<!-- wf:… -->`) can sit before the heading on its line.
+    const match = /^(?:\s*<!--.*?-->)*\s*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     if (match) return match[1]!.trim();
   }
   return null;
