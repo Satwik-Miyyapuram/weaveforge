@@ -27,3 +27,28 @@ export async function rekeyOldPapers(
     }
   }
 }
+
+/**
+ * Runs the re-key now and again on every sign-in: a start while signed out stops
+ * quietly, so without this the next try would be the next start. One run at a time.
+ * Returns the stop for the sign-in listener.
+ */
+export function rekeyOnSignIn(
+  auth: { onChange(cb: (user: unknown) => void): () => void },
+  run: () => Promise<void>,
+): () => void {
+  let running = false;
+  const start = () => {
+    if (running) return;
+    running = true;
+    void run()
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+      });
+  };
+  start();
+  return auth.onChange((user) => {
+    if (user) start();
+  });
+}
