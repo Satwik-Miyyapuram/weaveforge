@@ -78,6 +78,19 @@ test("a received relay note lists read-only under its share key, untitled for th
   assert.ok(seen.every((call) => call.ids.length === 0), JSON.stringify(seen));
 });
 
+test("a relay share names its sharer when the relay knew the name (the directory may not: other lab)", async () => {
+  const named: Share = { ...relay("key-a"), ownerName: "Prof Owner" };
+  const data = await useCase([], () => [], [named, relay("key-b")]).execute();
+  assert.equal(data.items.find((i) => i.id === "key-a")?.ownerName, "Prof Owner");
+  assert.equal("ownerName" in data.items.find((i) => i.id === "key-b")!, false);
+});
+
+test("the screen falls back to the relay's name before \"Member\"", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../ui/shared-with-me-screen.tsx", import.meta.url), "utf8");
+  assert.match(src, /nameOf\.get\(ownerId\) \?\? list\.find\(\(it\) => it\.ownerName\)\?\.ownerName \?\? "Member"/);
+});
+
 test("org vault pages still read through the org reader next to a relay note", async () => {
   const data = await useCase([orgPage("n1")], (kind, ids) =>
     kind === "vault_page"

@@ -266,6 +266,7 @@ function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
 }
 
 function toReceivedShare(grant: RelayGrant): Share {
+  const ownerName = grant.owner_name?.trim();
   return {
     id: `${RELAY}${grant.id}`,
     ownerId: grant.owner ?? "",
@@ -275,5 +276,6 @@ function toReceivedShare(grant: RelayGrant): Share {
     resourceId: grant.target_id,
     access: grant.permission,
     createdAt: "",
+    ...(ownerName ? { ownerName } : {}),
   };
 }

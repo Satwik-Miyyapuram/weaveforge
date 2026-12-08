@@ -272,6 +272,19 @@ test("received relay notes list one row per note, as relay:<grant id>, with the 
   assert.equal(shares[1]!.ownerId, "owner-2");
 });
 
+test("a received note carries the sharer's name from the relay, when it has one", async () => {
+  const { repo } = fakes([
+    received({ id: "r1", target_id: "key-a", owner_name: "Prof Owner" }),
+    received({ id: "r2", target_id: "key-b", owner: "owner-2", owner_name: null }),
+    received({ id: "r3", target_id: "key-c", owner: "owner-3", owner_name: "  " }),
+  ]);
+  const shares = await repo.listReceivedRelayNotes();
+  assert.ok(Array.isArray(shares));
+  assert.equal(shares[0]!.ownerName, "Prof Owner");
+  assert.equal("ownerName" in shares[1]!, false);
+  assert.equal("ownerName" in shares[2]!, false);
+});
+
 test("a note received twice (two grants) lists once", async () => {
   const { repo } = fakes([
     received({ id: "r1", target_id: "key-a" }),

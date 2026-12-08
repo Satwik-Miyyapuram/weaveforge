@@ -201,11 +201,14 @@ function SharedWithMeList() {
         />
       )}
 
-      {byOwner.map(([ownerId, list]) => (
+      {byOwner.map(([ownerId, list]) => {
+        // The directory names my lab; a relay sharer outside it comes with their name.
+        const ownerName = nameOf.get(ownerId) ?? list.find((it) => it.ownerName)?.ownerName ?? "Member";
+        return (
         <div key={ownerId} className="shared-group">
           <h3 className="settings-group shared-group-head">
-            <span className="superv-avatar" aria-hidden>{initialsOf(nameOf.get(ownerId) ?? "Member")}</span>
-            <span>{nameOf.get(ownerId) ?? "Member"}</span>
+            <span className="superv-avatar" aria-hidden>{initialsOf(ownerName)}</span>
+            <span>{ownerName}</span>
             <span className="shared-group-count">
               {list.length} {list.length === 1 ? "item" : "items"}
             </span>
@@ -215,14 +218,15 @@ function SharedWithMeList() {
               <SharedItemRenderer
                 key={`${it.kind}:${it.id}`}
                 item={it}
-                ownerName={nameOf.get(ownerId) ?? "Member"}
+                ownerName={ownerName}
                 canComment={it.canComment}
                 filesMode={getContainer().workspace.filesMode}
               />
             ))}
           </ul>
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

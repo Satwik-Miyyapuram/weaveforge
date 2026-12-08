@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use wf_core::sync::instant::{format_instant, parse_instant};
 
 use crate::collab::{BoxFut, Permission};
-use crate::postgrest::{UserDb, eq};
+use crate::postgrest::{UserDb, eq, in_list};
 use crate::safe_error::log_line;
 
 /// Whether a shared document is live or being deleted.
@@ -190,6 +190,11 @@ pub trait SharedDocStore: Send + Sync {
         &'a self,
         grantee: &'a str,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>>;
+    /// The full names on file for `users`, by user id; users with none are left out.
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>>;
     /// Revokes the owner's grant; `Some(target_id)` when it existed.
     fn revoke_grant<'a>(
         &'a self,
@@ -205,6 +210,7 @@ pub trait SharedDocStore: Send + Sync {
 pub struct MemoryStore {
     docs: Mutex<HashMap<String, DocRow>>,
     grants: Mutex<Vec<GrantRow>>,
+    names: Mutex<HashMap<String, String>>,
     saves: Mutex<usize>,
     next_grant: Mutex<usize>,
 }
@@ -216,6 +222,7 @@ impl MemoryStore {
         Self {
             docs: Mutex::new(HashMap::new()),
             grants: Mutex::new(Vec::new()),
+            names: Mutex::new(HashMap::new()),
             saves: Mutex::new(0),
             next_grant: Mutex::new(0),
         }
@@ -241,6 +248,13 @@ impl MemoryStore {
             .map_err(|_| "store lock poisoned".to_owned())?
             .push(row.clone());
         Ok(row)
+    }
+
+    /// Puts `name` on file for `user`, as a profile's full name.
+    pub fn set_profile_name(&self, user: &str, name: &str) {
+        if let Ok(mut names) = self.names.lock() {
+            let _ = names.insert(user.to_owned(), name.to_owned());
+        }
     }
 
     /// How many `save_state` calls actually wrote a row.
@@ -507,6 +521,22 @@ impl SharedDocStore for MemoryStore {
                 .cloned()
                 .collect();
             Ok(found)
+        })
+    }
+
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>> {
+        Box::pin(async move {
+            let names = self
+                .names
+                .lock()
+                .map_err(|_| "store lock poisoned".to_owned())?;
+            Ok(users
+                .iter()
+                .filter_map(|u| names.get(u).map(|n| (u.clone(), n.clone())))
+                .collect())
         })
     }
 
@@ -940,6 +970,34 @@ impl SharedDocStore for PgStore {
             Ok(parsed
                 .into_iter()
                 .filter(|g| !grant_lapsed(g, now))
+                .collect())
+        })
+    }
+
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>> {
+        Box::pin(async move {
+            if users.is_empty() {
+                return Ok(HashMap::new());
+            }
+            let query = [
+                ("select", "user_id,full_name".to_owned()),
+                ("user_id", in_list(users)),
+            ];
+            let rows = self
+                .db()
+                .select("profiles", &query)
+                .await
+                .map_err(|err| log_line(&err, "collab store"))?;
+            Ok(rows
+                .iter()
+                .filter_map(|row| {
+                    let id = row["user_id"].as_str()?;
+                    let name = row["full_name"].as_str()?.trim();
+                    (!name.is_empty()).then(|| (id.to_owned(), name.to_owned()))
+                })
                 .collect())
         })
     }

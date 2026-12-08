@@ -1466,6 +1466,12 @@ impl SharedDocStore for AccessFails {
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_received_grants(grantee)
     }
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<std::collections::HashMap<String, String>, String>> {
+        self.inner.profile_names(users)
+    }
     fn revoke_grant<'a>(
         &'a self,
         owner: &'a str,
@@ -1564,6 +1570,12 @@ impl SharedDocStore for GatedSave {
         grantee: &'a str,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_received_grants(grantee)
+    }
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<std::collections::HashMap<String, String>, String>> {
+        self.inner.profile_names(users)
     }
     fn revoke_grant<'a>(
         &'a self,
@@ -1877,6 +1889,12 @@ impl SharedDocStore for GatedAccess {
         grantee: &'a str,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>> {
         self.inner.list_received_grants(grantee)
+    }
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<std::collections::HashMap<String, String>, String>> {
+        self.inner.profile_names(users)
     }
     fn revoke_grant<'a>(
         &'a self,
@@ -2562,6 +2580,27 @@ async fn received_grants_route_lists_caller_grants() {
         owner_body["grants"].as_array().expect("grants array").len(),
         0
     );
+}
+
+/// A grantee outside the owner's lab cannot read the owner's profile, so the relay
+/// names the sharer itself; an owner with no name on file stays unnamed.
+#[tokio::test]
+async fn received_grants_carry_the_owner_name() {
+    let dir = TempDir::new("received-grants-name");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let _grant = grant_edit(&store, ITEM).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+    let url = relay.url("/grants/received");
+
+    let (_, unnamed) = http(reqwest::Method::GET, &url, GUEST_TOKEN, None).await;
+    assert!(unnamed["grants"][0]["owner_name"].is_null(), "{unnamed}");
+
+    store.set_profile_name(OWNER, "Prof Owner");
+    let (status, body) = http(reqwest::Method::GET, &url, GUEST_TOKEN, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["grants"][0]["owner_name"], "Prof Owner");
+    assert_eq!(body["grants"][0]["owner"], OWNER);
 }
 
 #[tokio::test]

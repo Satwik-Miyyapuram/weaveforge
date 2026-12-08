@@ -601,6 +601,24 @@ async fn list_received_grants(
         .list_received_grants(&user)
         .await
         .map_err(|error| storage_failed("list received grants", &error))?;
+    // The caller may sit outside the sharer's lab and so cannot read their profile.
+    let mut owners: Vec<String> = grants.iter().map(|g| g.owner.clone()).collect();
+    owners.sort();
+    owners.dedup();
+    let names = state
+        .store
+        .profile_names(&owners)
+        .await
+        .map_err(|error| storage_failed("list received grants", &error))?;
+    let grants: Vec<Value> = grants
+        .into_iter()
+        .map(|g| {
+            let owner_name = names.get(&g.owner).cloned();
+            let mut row = json!(g);
+            row["owner_name"] = json!(owner_name);
+            row
+        })
+        .collect();
     Ok(Json(json!({ "grants": grants })).into_response())
 }
 

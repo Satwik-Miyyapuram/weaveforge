@@ -27,6 +27,8 @@ export interface Share extends Identifiable {
   resourceId: string | null;
   access: ShareAccess;
   createdAt: string;
+  /** The sharer's name, when the source knows it (a relay share from outside my lab). */
+  ownerName?: string;
 }
 
 export interface NewShareInput {

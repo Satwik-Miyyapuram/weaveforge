@@ -13,6 +13,8 @@ export interface RelayGrant {
   id: string;
   /** The sharer. Present on grants the caller received; the relay sends it on every grant row. */
   owner?: string;
+  /** The sharer's full name, when on file; the caller may not be able to read their profile. */
+  owner_name?: string | null;
   /** `item` or `project`; only item grants name a note. */
   scope?: string;
   target_id: string;

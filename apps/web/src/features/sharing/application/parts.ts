@@ -41,6 +41,8 @@ export type SharedItemDetail = SharedItem & {
   relayKey?: string;
   /** What a relay grant lets me do; the note page gates editing on it, the card names it. */
   relayAccess?: Share["access"];
+  /** The sharer's name from the relay; the directory may not list someone outside my lab. */
+  ownerName?: string;
 };
 
 /**
@@ -166,17 +168,18 @@ export class LoadSharedWithMeScreenUseCase {
     const relayRead = await Promise.all(
       relayShares.map(async (s): Promise<SharedItemDetail | null> => {
         const key = s.resourceId ?? "";
+        const named = s.ownerName ? { ownerName: s.ownerName } : {};
         if (s.resourceType === "experiment") {
           // A read-only snapshot: its content comes with it; one that can't be read is left out.
           const experiment = await this.deps.readSharedExperiment(key);
           if (!experiment) return null;
           const { name: title, status } = experiment;
-          return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment };
+          return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment, ...named };
         }
         // A note or paper summary opens over the relay. Titles are kept per browser, so
         // the screen names it; this layer has only the key.
         const kind = s.resourceType === "paper" ? "paper" : "vault_page";
-        return { id: key, kind, title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access };
+        return { id: key, kind, title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access, ...named };
       }),
     );
     const relayItems = relayRead.filter((item): item is SharedItemDetail => item !== null);
