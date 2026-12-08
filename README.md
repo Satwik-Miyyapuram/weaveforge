@@ -1,0 +1,44 @@
+# wf-ink
+
+The ink engine from [WeaveForge](https://github.com/Satwik-Miyyapuram/weaveforge),
+as a standalone Rust crate. It turns raw pen input into smooth strokes and
+stores, lays out and queries them. It does no I/O: you pass points in and get
+strokes, paths and bytes back.
+
+## What is in it
+
+| Area | Modules |
+| --- | --- |
+| Capture and smoothing | `capture`, `one_euro`, `smooth`, `curve`, `width`, `contact_area`, `native_stroke` |
+| Stroke outlines (perfect-freehand style) | `freedraw`, `ink_svg` |
+| Storage format | `stroke_packer`, `chunk`, `chunk_read`, `decode` |
+| Pages and layout | `ink_page`, `flow`, `flow_layout`, `flow_page`, `page_background`, `page_buffer`, `pdf_pages`, `zoom` |
+| Editing | `hit_test`, `eraser_sweep`, `clip_to_area`, `segment`, `stroke_history`, `stroke_index`, `gesture`, `shape_snap` |
+| Handwriting recognition requests | `recognise`, `vocab_match` |
+
+Geometry is in 0.1 mm units. The maths uses fdlibm (`libm`), so outlines match
+the browser's JavaScript `Math` bit for bit; golden tests in `tests/` hold that.
+
+## Use
+
+```toml
+[dependencies]
+wf-ink = { git = "https://github.com/Satwik-Miyyapuram/wf-ink" }
+```
+
+The `specta` feature derives `specta::Type` on the IPC structs so you can
+generate TypeScript types for them.
+
+## Develop
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
+```
+
+WeaveForge pulls this repo in as a git submodule at `crates/wf-ink`.
+
+## License
+
+AGPL-3.0-only. See [LICENSE](LICENSE).

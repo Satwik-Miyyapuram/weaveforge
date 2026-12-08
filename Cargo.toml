@@ -1,27 +1,52 @@
 [package]
 name = "wf-ink"
-description = "WeaveForge ink engine: strokes, pages, flow and recognition requests. No I/O."
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
-publish.workspace = true
-
-[lints]
-workspace = true
+description = "Ink engine from WeaveForge: strokes, pages, flow layout, hit testing and recognition requests. No I/O."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Satwik-Miyyapuram/wf-ink"
+readme = "README.md"
+keywords = ["ink", "stylus", "handwriting", "strokes", "freehand"]
+categories = ["graphics", "algorithms"]
+exclude = [".github/", "tests/"]
 
 [dependencies]
-serde.workspace = true
+serde = { version = "=1.0.229", features = ["derive"] }
 # Chunk bodies are JSON.
-serde_json.workspace = true
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Letter/number classes in stroke text decoding, as the JS \p{L}/\p{N}.
-unicode-properties.workspace = true
+unicode-properties = { version = "=0.1.4", default-features = false, features = ["general-category"] }
 # fdlibm sin/cos/acos/pow, so ink outlines match V8's Math to the bit.
-libm.workspace = true
-# Only wf-bindings needs the TypeScript types (through wf-core's `specta` feature).
-specta = { workspace = true, optional = true }
+libm = "=0.2.16"
+# TypeScript types for the IPC structs, behind the `specta` feature.
+specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
 
 [features]
-# Derives specta::Type on the IPC types, for wf-bindings.
+# Derives specta::Type on the IPC types.
 specta = ["dep:specta"]
+
+[lints.rust]
+unused_must_use = "deny"
+unused_results = "deny"
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+too_many_lines = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
+checked_conversions = "deny"
+must_use_candidate = "deny"
+needless_pass_by_value = "deny"
+redundant_closure_for_method_calls = "deny"
+semicolon_if_nothing_returned = "deny"

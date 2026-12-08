@@ -1,8 +1,10 @@
 //! Ink engine: smoothing, curves, nib widths, zoom, the live stroke packer,
-//! the stored chunk format and page layout. A faithful port of
-//! `packages/core/src/ink`. No I/O; `wf-core` adds the workspace glue
-//! (note files, paths, figures, print) and re-exports this crate as
-//! `wf_core::ink`.
+//! the stored chunk format and page layout. No I/O.
+//!
+//! It began as a faithful port of WeaveForge's TypeScript ink code; the
+//! `packages/...` and `apps/web/...` paths in module docs name those files in
+//! the WeaveForge repo. In WeaveForge, `wf-core` adds the workspace glue (note
+//! files, paths, figures, print) and re-exports this crate as `wf_core::ink`.
 #![forbid(unsafe_code)]
 // A port of JS number code: `!(x > 0.0)` keeps the TS NaN handling, and index
 // casts mirror JS numbers used as indices, all bounded by slice lengths.
