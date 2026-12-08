@@ -55,7 +55,7 @@ export function SharedItemRenderer({
 
   if (item.kind === "vault_page" && item.vaultPage) {
     const page = item.vaultPage;
-    const snippet = page.body.replace(/\s+/g, " ").slice(0, 120);
+    const snippet = readyCore().cardSnippet(page.body, 120);
     return (
       <SharedCard
         item={item}
@@ -203,11 +203,7 @@ function SharedPaperCard({
   canComment: boolean;
   staleNote?: ReactNode;
 }) {
-  const hasSummary = !readyCore().isEmptyPaperSummary(paper.summary);
-  const snippet = hasSummary
-    ? paper.summary!.replace(/\s+/g, " ").slice(0, 150) +
-      (paper.summary!.length > 150 ? "…" : "")
-    : "";
+  const snippet = readyCore().cardSnippet(paper.summary ?? "", 150);
 
   const body = (
     <>

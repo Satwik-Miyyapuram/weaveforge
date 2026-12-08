@@ -112,3 +112,19 @@ test("the shared screen tells the cards when it runs on files", () => {
   const screen = readFileSync(fileURLToPath(new URL("../ui/shared-with-me-screen.tsx", import.meta.url)), "utf8");
   assert.match(screen, /filesMode=\{getContainer\(\)\.workspace\.filesMode\}/);
 });
+
+test("shared note and paper cards preview like the library's cards: plain text, no template", () => {
+  const note = render({
+    ...ITEMS.vault!,
+    vaultPage: { ...(ITEMS.vault as { vaultPage: object }).vaultPage, body: "# Heading\n\n**Bold** idea" },
+  } as SharedItemDetail);
+  assert.match(note, /<p class="muted">Bold idea<\/p>/);
+  const summary = [
+    "<!-- wf:generated:metadata -->\n# Paper\n- Authors:\n<!-- /wf:generated:metadata -->",
+    "## Notes\n<!-- wf:editable:notes -->\nYour notes stay here across re-renders.\n<!-- /wf:editable:notes -->",
+    "Read section 3 again.",
+  ].join("\n\n");
+  const html = render({ ...paper, paper: { ...paper.paper, summary } } as SharedItemDetail);
+  assert.doesNotMatch(html, /wf:generated|Authors:|Your notes stay here/);
+  assert.match(html, /Read section 3 again\./);
+});
