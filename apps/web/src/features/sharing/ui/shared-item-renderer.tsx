@@ -111,16 +111,14 @@ export function SharedItemRenderer({
         )
       }
     >
-      <div className="metric-chips">
-        <span className="metric-chip">
-          <em>type</em> {sharedItemTypeLabel(item.kind)}
-        </span>
-        {item.status && (
+      {/* The kind pill above already says what it is; only the status adds. */}
+      {item.status && (
+        <div className="metric-chips">
           <span className="metric-chip">
-            <em>status</em> {item.status}
+            <em>status</em> {readyCore().enumLabel(STATUS_KIND[item.kind] ?? "", item.status)}
           </span>
-        )}
-      </div>
+        </div>
+      )}
       {item.kind === "paper" && <SharedPaperImages metadata={item.metadata} />}
       {staleNote}
     </SharedCard>
@@ -260,6 +258,13 @@ function SharedPaperCard({
     </li>
   );
 }
+
+/** The label set each kind's status is spelled with; others are humanised. */
+const STATUS_KIND: Partial<Record<SharedItemDetail["kind"], string>> = {
+  paper: "paperStatus",
+  milestone: "milestoneStatus",
+  experiment: "experimentStatus",
+};
 
 /** What the item is and what the share lets me do with it, as two pills. */
 function ShareTags({

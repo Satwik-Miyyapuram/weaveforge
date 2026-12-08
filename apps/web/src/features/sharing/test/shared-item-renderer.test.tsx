@@ -62,7 +62,15 @@ for (const [name, item] of Object.entries(ITEMS)) {
 test("each kind keeps its own body and foot buttons (33-21)", () => {
   assert.match(render(ITEMS.vault!), /<p class="muted">Some body text<\/p>/);
   assert.match(render(ITEMS.experiment!), /<p class="muted">It works<\/p>.*<em>acc<\/em>/);
-  assert.match(render(ITEMS.milestone!), /<em>status<\/em> open/);
+  assert.match(render(ITEMS.milestone!), /<em>status<\/em> Open/);
+});
+
+test("a plain share card names its status once, labelled: the kind pill already says what it is", () => {
+  const html = render({ ...ITEMS.milestone!, status: "in_progress" } as SharedItemDetail);
+  assert.doesNotMatch(html, /<em>type<\/em>/);
+  assert.match(html, /<em>status<\/em> In progress/);
+  const paper = render({ ...ITEMS.milestone!, kind: "paper", status: "to_read" } as SharedItemDetail);
+  assert.doesNotMatch(paper, /to_read/);
 });
 
 test("a relay experiment snapshot (0.9.12) reads on its card: no link, no copy to library", () => {
