@@ -107,6 +107,10 @@ export function LogbookScreen() {
           }
         />
       )}
+      {/* The overview panel sits beside entries; without any, sent check-ins show here. */}
+      {!error && entries.length === 0 && checkIns.length > 0 && (
+        <PastCheckIns snapshots={checkIns} error={checkInsError} />
+      )}
 
       {entries.length > 0 && days.length === 0 && (
         <EmptyState

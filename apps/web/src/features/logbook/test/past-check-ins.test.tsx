@@ -61,6 +61,16 @@ test("the logbook lists them and reloads after sending one", () => {
   assert.match(screen, /onPublished=\{\(\) => \{ setPublishOpen\(false\); void loadCheckIns\(\); \}\}/);
 });
 
+test("a check-in sent from an empty logbook still shows under the empty card", () => {
+  // The overview panel only renders beside entries, so with no entries a sent
+  // check-in closed the dialog and left no sign it went out.
+  const screen = src("logbook/ui/logbook-screen.tsx");
+  assert.match(
+    screen,
+    /entries\.length === 0 && checkIns\.length > 0 && \(\s*<PastCheckIns snapshots=\{checkIns\} error=\{checkInsError\} \/>/,
+  );
+});
+
 test("one name: check-in, everywhere", () => {
   const screen = src("logbook/ui/logbook-screen.tsx");
   assert.match(screen, /\{busy \? "Sending…" : "Send check-in"\}/);
