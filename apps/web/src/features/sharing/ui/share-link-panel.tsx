@@ -122,6 +122,11 @@ export function ShareLinkPanel({
             ))}
           </ul>
         )}
+        {links.length > 0 && (
+          <p className="share-link-expiry-hint">
+            Revoking stops new people opening a link. People who already opened it keep access; remove them above.
+          </p>
+        )}
         <Button disabled={busy} onClick={() => void createLink()}>
           {busy ? "Creating…" : "Create view link"}
         </Button>
