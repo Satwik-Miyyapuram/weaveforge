@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -35,14 +37,14 @@ const ITEMS: Record<string, SharedItemDetail> = {
   milestone: { ...base, kind: "milestone", id: "m1", title: "Ship", status: "open" } as unknown as SharedItemDetail,
 };
 
-function render(item: SharedItemDetail): string {
+function render(item: SharedItemDetail, filesMode = false): string {
   // The copy button reads the router; a stub one is enough to render.
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
   return renderToStaticMarkup(
     createElement(
       AppRouterContext.Provider,
       { value: router as never },
-      createElement(SharedItemRenderer, { item, ownerName: "Ada", canComment: true }),
+      createElement(SharedItemRenderer, { item, ownerName: "Ada", canComment: true, filesMode }),
     ),
   );
 }
@@ -69,4 +71,35 @@ test("a relay experiment snapshot (0.9.12) reads on its card: no link, no copy t
   assert.doesNotMatch(html, /<a /);
   assert.doesNotMatch(html, /aria-label="Open"/);
   assert.doesNotMatch(html, /library/i);
+});
+
+const paper = {
+  ...base,
+  kind: "paper",
+  id: "p1",
+  title: "Paper",
+  status: "",
+  paper: { id: "p1", title: "Paper", authors: [], tags: [], status: "to_read", metadata: {} },
+} as unknown as SharedItemDetail;
+
+test("an old org share in files mode reads on its card: no link to a screen that cannot open it", () => {
+  // Files-mode screens read the recipient's own files, so a database share
+  // opened as an empty plan or "Experiment not found".
+  for (const item of [...Object.values(ITEMS), paper]) {
+    const html = render(item, true);
+    assert.doesNotMatch(html, /<a /, item.kind);
+    assert.doesNotMatch(html, /library|copy/i, item.kind);
+    assert.match(html, /Shared before project files: ask them to share it again to open it\./, item.kind);
+  }
+});
+
+test("a relay share in files mode still opens", () => {
+  const html = render({ ...ITEMS.vault!, id: "k1", relayKey: "k1" } as SharedItemDetail, true);
+  assert.match(html, /<a [^>]*href="[^"]*k1/);
+  assert.doesNotMatch(html, /Shared before project files/);
+});
+
+test("the shared screen tells the cards when it runs on files", () => {
+  const screen = readFileSync(fileURLToPath(new URL("../ui/shared-with-me-screen.tsx", import.meta.url)), "utf8");
+  assert.match(screen, /filesMode=\{getContainer\(\)\.workspace\.filesMode\}/);
 });

@@ -16,6 +16,9 @@ import { Chip } from "@/components/controls";
 import type { SharedItemDetail } from "@/features/sharing/application/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
+/** Why an org share made before project files reads on its card only. */
+const STALE_NOTE = "Shared before project files: ask them to share it again to open it.";
+
 /** Resource kinds that only live as cards (no dedicated detail page for comments). */
 const CARD_COMMENTS = new Set(["milestone", "reading_list"]);
 
@@ -23,14 +26,19 @@ export function SharedItemRenderer({
   item,
   ownerName,
   canComment = false,
+  filesMode = false,
 }: {
   item: SharedItemDetail;
   ownerName: string;
   canComment?: boolean;
+  /** Files mode: the item screens read my own files, so an org (database) share has nothing to open. */
+  filesMode?: boolean;
 }) {
   // A relay note opens in the read-only viewer; its id is a share key, so no comments.
-  const href = item.relayKey ? relayNoteHref(item.relayKey) : sharedItemHref(item);
+  const stale = filesMode && !item.relayKey;
+  const href = item.relayKey ? relayNoteHref(item.relayKey) : stale ? null : sharedItemHref(item);
   const commentsOnCard = CARD_COMMENTS.has(item.kind) && !item.relayKey;
+  const staleNote = stale && <p className="muted">{STALE_NOTE}</p>;
 
   if (item.kind === "paper" && item.paper) {
     return (
@@ -40,6 +48,7 @@ export function SharedItemRenderer({
         ownerName={ownerName}
         ownerId={item.ownerId}
         canComment={canComment}
+        staleNote={staleNote}
       />
     );
   }
@@ -54,9 +63,10 @@ export function SharedItemRenderer({
         title={page.title}
         ownerName={ownerName}
         canComment={canComment}
-        footEnd={<DuplicateCopyButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />}
+        footEnd={href !== null && <DuplicateCopyButton resourceType={item.kind} resourceId={item.id} ownerId={item.ownerId} />}
       >
         {snippet && <p className="muted">{snippet}{page.body.length > 120 ? "…" : ""}</p>}
+        {staleNote}
       </SharedCard>
     );
   }
@@ -68,6 +78,7 @@ export function SharedItemRenderer({
       // A relay experiment is a snapshot read on this card: there is no page of it to open.
       <SharedCard item={item} href={item.relayKey ? null : href} title={exp.name} ownerName={ownerName} canComment={canComment}>
         {exp.hypothesis && <p className="muted">{exp.hypothesis}</p>}
+        {staleNote}
         {metrics.length > 0 && (
           <div className="metric-chips">
             {metrics.slice(0, 4).map(([k, v]) => (
@@ -111,6 +122,7 @@ export function SharedItemRenderer({
         )}
       </div>
       {item.kind === "paper" && <SharedPaperImages metadata={item.metadata} />}
+      {staleNote}
     </SharedCard>
   );
 }
@@ -178,12 +190,15 @@ function SharedPaperCard({
   ownerName,
   ownerId,
   canComment,
+  staleNote,
 }: {
   paper: Paper;
-  href: string;
+  /** null: an old org share in files mode, read on the card only. */
+  href: string | null;
   ownerName: string;
   ownerId: string;
   canComment: boolean;
+  staleNote?: ReactNode;
 }) {
   const hasSummary = !readyCore().isEmptyPaperSummary(paper.summary);
   const snippet = hasSummary
@@ -191,46 +206,58 @@ function SharedPaperCard({
       (paper.summary!.length > 150 ? "…" : "")
     : "";
 
+  const body = (
+    <>
+      <ShareTags kind="paper" canComment={canComment} />
+      <div className="paper-card-head">
+        <h3 className="paper-card-title">{paper.title}</h3>
+        <SharedBy ownerName={ownerName} />
+      </div>
+      {paper.authors.length > 0 && (
+        <p className="muted paper-card-authors">
+          {paper.authors.slice(0, 4).join(", ")}
+          {paper.authors.length > 4 ? " et al." : ""}
+          {paper.year ? ` · ${paper.year}` : ""}
+        </p>
+      )}
+      {snippet && <p className="paper-card-snippet">{snippet}</p>}
+      {paper.tags.length > 0 && (
+        <div className="tag-chips">
+          {paper.tags.map((t) => (
+            <Chip key={t}>
+              #{t}
+            </Chip>
+          ))}
+        </div>
+      )}
+      <div className="metric-chips">
+        <span className="metric-chip">
+          <em>status</em> {readyCore().enumLabel("paperStatus", paper.status)}
+        </span>
+      </div>
+      <SharedPaperImages metadata={paper.metadata} />
+      <SharedPaperAnnotations metadata={paper.metadata} />
+      {staleNote}
+    </>
+  );
   return (
     <li className="card paper-card shared-item">
-      <Link href={href} className="shared-item-link paper-card">
-        <ShareTags kind="paper" canComment={canComment} />
-        <div className="paper-card-head">
-          <h3 className="paper-card-title">{paper.title}</h3>
-          <SharedBy ownerName={ownerName} />
+      {href === null ? (
+        <div className="shared-item-link paper-card">{body}</div>
+      ) : (
+        <Link href={href} className="shared-item-link paper-card">
+          {body}
+        </Link>
+      )}
+      {href !== null && (
+        <div className="card-foot paper-card-foot shared-item-foot">
+          <AddToLibraryButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
+          <DuplicateCopyButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
+          <IconLink href={href} label="Open note">
+            <OpenIcon />
+          </IconLink>
         </div>
-        {paper.authors.length > 0 && (
-          <p className="muted paper-card-authors">
-            {paper.authors.slice(0, 4).join(", ")}
-            {paper.authors.length > 4 ? " et al." : ""}
-            {paper.year ? ` · ${paper.year}` : ""}
-          </p>
-        )}
-        {snippet && <p className="paper-card-snippet">{snippet}</p>}
-        {paper.tags.length > 0 && (
-          <div className="tag-chips">
-            {paper.tags.map((t) => (
-              <Chip key={t}>
-                #{t}
-              </Chip>
-            ))}
-          </div>
-        )}
-        <div className="metric-chips">
-          <span className="metric-chip">
-            <em>status</em> {readyCore().enumLabel("paperStatus", paper.status)}
-          </span>
-        </div>
-        <SharedPaperImages metadata={paper.metadata} />
-        <SharedPaperAnnotations metadata={paper.metadata} />
-      </Link>
-      <div className="card-foot paper-card-foot shared-item-foot">
-        <AddToLibraryButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
-        <DuplicateCopyButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
-        <IconLink href={href} label="Open note">
-          <OpenIcon />
-        </IconLink>
-      </div>
+      )}
     </li>
   );
 }

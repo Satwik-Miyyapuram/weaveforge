@@ -217,6 +217,7 @@ function SharedWithMeList() {
                 item={it}
                 ownerName={nameOf.get(ownerId) ?? "Member"}
                 canComment={it.canComment}
+                filesMode={getContainer().workspace.filesMode}
               />
             ))}
           </ul>
