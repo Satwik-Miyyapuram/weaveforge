@@ -131,7 +131,7 @@ export class RelayShareRepository implements IShareRepository {
     // Only the grant goes. The relay copy and the note's key stay even after the
     // last person is removed: unsharing deletes the copy, and with it any guest
     // edits the owner has not opened yet. The owner pulls them on next open.
-    await this.deps.client.revoke(cut < 0 ? rest : rest.slice(0, cut));
+    for (const grant of (cut < 0 ? rest : rest.slice(0, cut)).split(",")) await this.deps.client.revoke(grant);
   }
 
   async listForResource(resourceType: ShareableType, resourceId: string | null): Promise<Share[]> {
@@ -139,10 +139,18 @@ export class RelayShareRepository implements IShareRepository {
     if (!keys) return this.deps.fallback.listForResource(resourceType, resourceId);
     const key = await keys.find(resourceId!);
     if (!key) return [];
-    // A link grant names nobody; the link panel lists those.
-    return (await this.deps.client.listGrants(key))
-      .filter((g) => g.grantee_user !== null)
-      .map((g) => toShare(g, resourceType, resourceId!));
+    // A link grant names nobody; the link panel lists those. Someone shared with
+    // by name who also opened a link holds two grants: they list once, at their
+    // best access, and the row's id carries every grant so Remove takes all.
+    const byPerson = new Map<string, RelayGrant[]>();
+    for (const g of await this.deps.client.listGrants(key)) {
+      if (g.grantee_user === null) continue;
+      byPerson.set(g.grantee_user, [...(byPerson.get(g.grantee_user) ?? []), g]);
+    }
+    return [...byPerson.values()].map((held) => {
+      const best = held.reduce((a, b) => (RANK[b.permission] > RANK[a.permission] ? b : a));
+      return { ...toShare(best, resourceType, resourceId!), id: `${RELAY}${held.map((g) => g.id).join(",")}:${resourceId}` };
+    });
   }
 
   /** Puts a shared experiment's snapshot again after a save. An unshared one is left alone. */
@@ -252,6 +260,8 @@ export class RelayShareRepository implements IShareRepository {
     return type === "paper" ? (this.deps.papers ?? null) : null;
   }
 }
+
+const RANK: Record<Share["access"], number> = { view: 0, comment: 1, edit: 2 };
 
 function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
   return {

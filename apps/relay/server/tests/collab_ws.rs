@@ -2673,6 +2673,28 @@ async fn a_share_link_gives_whoever_redeems_it_one_grant() {
     assert_eq!(to_guest.count(), 1);
 }
 
+/// Someone already shared with by name keeps that one grant when they open a
+/// link that ends sooner: a second row would list them twice, and Remove on one
+/// row would leave them the other.
+#[tokio::test]
+async fn a_link_redeemed_by_someone_already_shared_with_adds_no_grant() {
+    let dir = TempDir::new("link-redeem-held");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let held = grant_edit(&store, ITEM).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+
+    let token = make_link(&relay, "view", Some("2099-01-01T00:00:00Z")).await;
+    let (status, reply) = redeem(&relay, &token, GUEST_TOKEN).await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["grant"]["id"], held);
+    let grants = store.list_grants(OWNER, Some(ITEM)).await.unwrap();
+    let to_guest = grants
+        .iter()
+        .filter(|g| g.grantee_user.as_deref() == Some(GUEST));
+    assert_eq!(to_guest.count(), 1);
+}
+
 #[tokio::test]
 async fn only_the_hash_of_a_share_link_is_kept_or_sent() {
     let dir = TempDir::new("link-hash");

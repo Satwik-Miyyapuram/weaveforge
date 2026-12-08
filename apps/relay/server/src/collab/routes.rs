@@ -549,7 +549,7 @@ async fn redeem_link(
         .find(|g| {
             g.scope == link.scope
                 && g.grantee_user.as_deref() == Some(user.as_str())
-                && g.expires_at == link.expires_at
+                && lasts_as_long(g.expires_at.as_deref(), link.expires_at.as_deref())
                 && Permission::parse(&g.permission).is_some_and(|held| held >= permission)
         });
     if let Some(held) = held {
@@ -569,6 +569,18 @@ async fn redeem_link(
         .await
         .map_err(|error| storage_failed("redeem", &error))?;
     Ok(reply(json!(row)))
+}
+
+/// Whether a grant ending at `held` covers a link ending at `link` (None = never ends).
+fn lasts_as_long(held: Option<&str>, link: Option<&str>) -> bool {
+    match (held, link) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(held), Some(link)) => match (parse_instant(held), parse_instant(link)) {
+            (Some(held), Some(link)) => held >= link,
+            _ => held == link,
+        },
+    }
 }
 
 /// `GET /grants?target_id=`: the caller's own grants.

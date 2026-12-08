@@ -154,7 +154,7 @@ function fakes(received: RelayGrant[] | Error = [], org: Share[] = [], opts: { p
   const failFeeds = (error: Error) => {
     feedError = error;
   };
-  return { repo, calls, keys, paperKeys, playOldBuild, expKeys, feeds, failFeeds, seeds, fallbackCalls, receivedCalls };
+  return { repo, calls, grants, keys, paperKeys, playOldBuild, expKeys, feeds, failFeeds, seeds, fallbackCalls, receivedCalls };
 }
 
 test("sharing a note puts it on the relay under its share key, then grants the member", async () => {
@@ -218,6 +218,19 @@ test("revoking the last grant keeps the relay copy and the key, so unopened gues
   await repo.revoke(b!.id);
   assert.deepEqual(calls, ["revoke g1", "revoke g2"]);
   assert.equal(keys.get("n1"), "key-n1");
+});
+
+test("someone with two grants (shared by name, then opened a link) lists once, and Remove takes both", async () => {
+  const { repo, calls, grants } = fakes();
+  await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "n1", access: "edit" });
+  grants.push({ id: "g9", target_id: "key-n1", grantee_user: "u-2", permission: "view", expires_at: "2099-01-01T00:00:00Z" });
+  const listed = await repo.listForResource("vault_page", "n1");
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]!.access, "edit");
+  calls.length = 0;
+  await repo.revoke(listed[0]!.id);
+  assert.deepEqual(calls.sort(), ["revoke g1", "revoke g9"]);
+  assert.deepEqual(await repo.listForResource("vault_page", "n1"), []);
 });
 
 test("a note id with colons still round-trips through the share id", async () => {
