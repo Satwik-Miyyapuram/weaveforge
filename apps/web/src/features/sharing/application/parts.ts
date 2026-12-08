@@ -39,6 +39,8 @@ export type SharedItemDetail = SharedItem & {
   canComment: boolean;
   /** Set for a note received over the relay: its share key, opened read-only. */
   relayKey?: string;
+  /** What a relay grant lets me do; the note page gates editing on it, the card names it. */
+  relayAccess?: Share["access"];
 };
 
 /**
@@ -169,7 +171,7 @@ export class LoadSharedWithMeScreenUseCase {
           return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment };
         }
         // Titles are kept per browser, so the screen names the note; this layer has only the key.
-        return { id: key, kind: "vault_page", title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key };
+        return { id: key, kind: "vault_page", title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access };
       }),
     );
     const relayItems = relayRead.filter((item): item is SharedItemDetail => item !== null);

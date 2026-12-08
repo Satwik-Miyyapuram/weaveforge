@@ -8,7 +8,7 @@ import { CommentsToggle } from "@/features/sharing/ui/comments-toggle";
 import { SharedPaperImages } from "@/features/sharing/ui/shared-paper-images";
 import { AddToLibraryButton } from "@/features/sharing/ui/add-to-library-button";
 import { DuplicateCopyButton } from "@/features/sharing/ui/duplicate-copy-button";
-import { sharedItemHref, sharedItemTypeLabel } from "@/features/sharing/ui/shared-item-routes";
+import { sharedAccessLabel, sharedItemHref, sharedItemTypeLabel } from "@/features/sharing/ui/shared-item-routes";
 import { relayNoteHref } from "@/features/sharing/domain/relay-share";
 import { OpenIcon } from "@/components/view-icons";
 import { IconLink } from "@/components/button";
@@ -141,7 +141,7 @@ function SharedCard({
 }) {
   const body = (
     <>
-      <ShareTags kind={item.kind} canComment={canComment} />
+      <ShareTags kind={item.kind} canComment={canComment} relayAccess={item.relayAccess} />
       <div className="card-head">
         <h3 className="card-title">{title}</h3>
         <SharedBy ownerName={ownerName} />
@@ -236,14 +236,22 @@ function SharedPaperCard({
 }
 
 /** What the item is and what the share lets me do with it, as two pills. */
-function ShareTags({ kind, canComment }: { kind: SharedItemDetail["kind"]; canComment: boolean }) {
+function ShareTags({
+  kind,
+  canComment,
+  relayAccess,
+}: {
+  kind: SharedItemDetail["kind"];
+  canComment: boolean;
+  relayAccess?: SharedItemDetail["relayAccess"];
+}) {
   const label = sharedItemTypeLabel(kind);
   return (
     <div className="shared-tags">
       <span className={`shared-kind shared-kind--${kind}`}>
         {label.charAt(0).toUpperCase() + label.slice(1)}
       </span>
-      <span className="shared-access">{canComment ? "Can comment" : "Can view"}</span>
+      <span className="shared-access">{sharedAccessLabel(canComment, relayAccess)}</span>
     </div>
   );
 }

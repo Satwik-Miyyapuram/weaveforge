@@ -71,6 +71,7 @@ test("a received relay note lists read-only under its share key, untitled for th
       ownerId: "owner",
       canComment: false,
       relayKey: "key-a",
+      relayAccess: "edit",
     },
   ]);
   // The relay note never reaches the org vault-page reader.
@@ -123,6 +124,6 @@ test("a received experiment snapshot lists read-only with its feed's content; a 
       relayKey: "exp-a",
       experiment: exp,
     },
-    { id: "key-n", kind: "vault_page", title: "", status: "", ownerId: "owner", canComment: false, relayKey: "key-n" },
+    { id: "key-n", kind: "vault_page", title: "", status: "", ownerId: "owner", canComment: false, relayKey: "key-n", relayAccess: "edit" },
   ]);
 });
