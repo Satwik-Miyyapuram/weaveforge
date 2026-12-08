@@ -100,7 +100,10 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
     let served = axum::serve(
         listener,
-        app_with(state, wf_relay_server::collab::routes::router(collab.clone())),
+        app_with(
+            state,
+            wf_relay_server::collab::routes::router(collab.clone()),
+        ),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await;
