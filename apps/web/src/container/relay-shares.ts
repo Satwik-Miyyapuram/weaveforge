@@ -44,6 +44,7 @@ export function relayShares(
   supervisionFeed?: RelaySupervisionFeed;
   experimentRepository?: IExperimentRepository & IExperimentManager;
   readSharedExperiment?: (key: string) => Promise<Experiment | null>;
+  rekeyOldPaperShares?: () => void;
 } {
   // Paper grants reach the org server through the fallback, so the paper key mapping wraps that alone.
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
@@ -72,13 +73,18 @@ export function relayShares(
   });
   // Papers shared before the `pap-` prefix list as notes for their people until re-keyed.
   // The listener lives as long as the wiring, like the session's own.
-  rekeyOnSignIn(postgrest.auth, () =>
-    rekeyOldPapers(paperKeys, relay, (error) => {
-      const message = `old paper share not re-keyed: ${String(error)}`;
-      // The app log is the desktop shell's; a browser keeps only the console.
-      console.warn(message);
-      logToApp({ level: "warn", source: "share-paper", message });
-    }),
+  const rekey = rekeyOnSignIn(postgrest.auth, () =>
+    rekeyOldPapers(
+      paperKeys,
+      relay,
+      (error) => {
+        const message = `old paper share not re-keyed: ${String(error)}`;
+        // The app log is the desktop shell's; a browser keeps only the console.
+        console.warn(message);
+        logToApp({ level: "warn", source: "share-paper", message });
+      },
+      async (id) => (await papers.getById(id)) !== null,
+    ),
   );
   // 0.9.12: supervisors read a student's plan and logbook from the student's relay feed.
   const supervision = new RelaySupervisionFeed({ client, fallback: postgrest.supervisionRepository });
@@ -91,6 +97,8 @@ export function relayShares(
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
     noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),
     paperShareKeys: paperKeys,
+    // Each project open re-keys the old papers that project holds.
+    rekeyOldPaperShares: rekey.now,
     experimentRepository: republishExperiments(
       experiments,
       (id) => relay.republishExperiment(id),

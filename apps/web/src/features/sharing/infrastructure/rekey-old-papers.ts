@@ -5,11 +5,15 @@
  * start tries again.
  */
 import { RelaySignedOutError } from "./relay-share-client";
+import { isNoActiveProject } from "@/backend/providers/files/active-project-folder";
 
 export async function rekeyOldPapers(
   keys: { oldKeyed(): Promise<string[]> },
   relay: { rekeyPaper(paperId: string): Promise<void> },
   warn: (error: unknown) => void,
+  // Papers live in their project's folder: one not in the open project waits for it,
+  // since re-keying it now would share an empty copy.
+  inOpenProject: (paperId: string) => Promise<boolean> = async () => true,
 ): Promise<void> {
   let ids: string[];
   try {
@@ -20,9 +24,10 @@ export async function rekeyOldPapers(
   }
   for (const id of ids) {
     try {
-      await relay.rekeyPaper(id);
+      if (await inOpenProject(id)) await relay.rekeyPaper(id);
     } catch (error) {
-      if (error instanceof RelaySignedOutError) return;
+      // Signed out or no project open: the next sign-in or project open tries again.
+      if (error instanceof RelaySignedOutError || isNoActiveProject(error)) return;
       warn(error);
     }
   }
@@ -36,7 +41,7 @@ export async function rekeyOldPapers(
 export function rekeyOnSignIn(
   auth: { onChange(cb: (user: unknown) => void): () => void },
   run: () => Promise<void>,
-): () => void {
+): { stop: () => void; now: () => void } {
   let running = false;
   const start = () => {
     if (running) return;
@@ -48,7 +53,8 @@ export function rekeyOnSignIn(
       });
   };
   start();
-  return auth.onChange((user) => {
+  const stop = auth.onChange((user) => {
     if (user) start();
   });
+  return { stop, now: start };
 }

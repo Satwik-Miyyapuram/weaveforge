@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rekeyOldPapers, rekeyOnSignIn } from "../infrastructure/rekey-old-papers";
 import { RelaySignedOutError } from "../infrastructure/relay-share-client";
+import { NoActiveProjectError } from "@/backend/providers/files/active-project-folder";
 
 test("each old-keyed paper is re-keyed; one failure is logged and the rest still run", async () => {
   const done: string[] = [];
@@ -110,7 +111,7 @@ test("a failed run does not stop later sign-ins from running", async () => {
 
 test("the returned stop removes the sign-in listener", () => {
   const auth = fakeAuth();
-  const stop = rekeyOnSignIn(auth, async () => {});
+  const { stop } = rekeyOnSignIn(auth, async () => {});
   assert.equal(auth.count(), 1);
   stop();
   assert.equal(auth.count(), 0);
@@ -120,4 +121,55 @@ test("relay shares re-key on sign-in, not only once at build", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../../../container/relay-shares.ts", import.meta.url), "utf8");
   assert.match(src, /rekeyOnSignIn\(postgrest\.auth,/);
+});
+
+test("no project open, nothing is tried and nothing is logged: the next project open tries again", async () => {
+  const tried: string[] = [];
+  const warned: unknown[] = [];
+  await rekeyOldPapers(
+    { oldKeyed: async () => ["p1", "p2"] },
+    { rekeyPaper: async (id) => void tried.push(id) },
+    (e) => warned.push(e),
+    async () => Promise.reject(new NoActiveProjectError()),
+  );
+  assert.deepEqual(tried, []);
+  assert.deepEqual(warned, []);
+});
+
+test("a paper of another project is left for when that project is open, never shared as an empty copy", async () => {
+  const tried: string[] = [];
+  const warned: unknown[] = [];
+  await rekeyOldPapers(
+    { oldKeyed: async () => ["here", "elsewhere"] },
+    { rekeyPaper: async (id) => void tried.push(id) },
+    (e) => warned.push(e),
+    async (id) => id === "here",
+  );
+  assert.deepEqual(tried, ["here"]);
+  assert.deepEqual(warned, []);
+});
+
+test("now() runs the re-key again, one at a time with the sign-in runs", async () => {
+  const auth = fakeAuth();
+  let runs = 0;
+  let finish!: () => void;
+  const { now } = rekeyOnSignIn(auth, () => {
+    runs += 1;
+    return new Promise<void>((resolve) => (finish = resolve));
+  });
+  now();
+  assert.equal(runs, 1, "the start run is still going");
+  finish();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  now();
+  assert.equal(runs, 2);
+});
+
+test("each project open re-keys the old papers it holds", async () => {
+  const { readFileSync } = await import("node:fs");
+  const relay = readFileSync(new URL("../../../container/relay-shares.ts", import.meta.url), "utf8");
+  assert.match(relay, /rekeyOldPaperShares: rekey\.now/);
+  assert.match(relay, /papers\.getById\(id\)/);
+  const app = readFileSync(new URL("../../../create-app-container.ts", import.meta.url), "utf8");
+  assert.match(app, /backend\.rekeyOldPaperShares\?\.\(\)/);
 });

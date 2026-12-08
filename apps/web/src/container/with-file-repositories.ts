@@ -25,6 +25,8 @@ export type PersonalBackend = WiredPostgrestBackend &
     paperShareKeys?: NoteShareKeys;
     /** Present when the build names a relay: merges a shared paper summary's relay copy into its file (0.9.12). */
     paperBringIn?: (paperId: string) => NoteBringIn;
+    /** Present when the build names a relay: re-keys the open project's papers shared before the `pap-` prefix. */
+    rekeyOldPaperShares?: () => void;
   };
 
 /**

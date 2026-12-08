@@ -761,6 +761,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       context: projectContext,
       watchLww: (id) => {
         watchProjectChannel(projectLww, backend, id);
+        if (id) backend.rekeyOldPaperShares?.();
       },
     }),
     auth: new AuthFacade({ auth: backend.auth }),
