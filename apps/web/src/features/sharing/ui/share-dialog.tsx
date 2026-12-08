@@ -92,8 +92,8 @@ function ManageShareDialog({
     const map = new Map(members.map((m) => [m.id, m.fullName ?? m.email ?? "someone with no name set"]));
     // A share can name a person the directory does not list — they left, they
     // came in through a view link, or the listing has not loaded. Their id tells
-    // the reader nothing; saying so does, and the row still revokes.
-    return (id: string) => map.get(id) ?? "someone outside your lab";
+    // the reader nothing; the relay's name for them does, else saying so.
+    return (id: string, named?: string) => map.get(id) ?? named ?? "someone outside your lab";
   }, [members]);
 
   const sharedIds = new Set(shares.map((s) => s.recipientId));
@@ -161,7 +161,7 @@ function ManageShareDialog({
           <ul className="share-list">
             {shares.map((s) => (
               <li key={s.id} className="share-row">
-                <span className="share-name">{nameOf(s.recipientId)}</span>
+                <span className="share-name">{nameOf(s.recipientId, s.recipientName)}</span>
                 <Select
                   className="share-access"
                   value={s.access}

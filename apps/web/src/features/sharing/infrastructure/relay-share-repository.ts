@@ -264,6 +264,7 @@ export class RelayShareRepository implements IShareRepository {
 const RANK: Record<Share["access"], number> = { view: 0, comment: 1, edit: 2 };
 
 function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
+  const recipientName = grant.grantee_name?.trim();
   return {
     id: `${RELAY}${grant.id}:${id}`,
     ownerId: "",
@@ -272,6 +273,7 @@ function toShare(grant: RelayGrant, type: ShareableType, id: string): Share {
     resourceId: id,
     access: grant.permission,
     createdAt: "",
+    ...(recipientName ? { recipientName } : {}),
   };
 }
 

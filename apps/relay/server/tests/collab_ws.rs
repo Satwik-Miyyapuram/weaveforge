@@ -2603,6 +2603,26 @@ async fn received_grants_carry_the_owner_name() {
     assert_eq!(body["grants"][0]["owner"], OWNER);
 }
 
+/// Someone who came in through a link, or sits outside the owner's lab, is not in
+/// the owner's directory; the relay names them so the Share dialog can.
+#[tokio::test]
+async fn the_owner_s_grants_carry_the_grantee_name() {
+    let dir = TempDir::new("grants-grantee-name");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let _grant = grant_edit(&store, ITEM).await;
+    let relay = Relay::start(dir.path(), store.clone(), PERSIST).await;
+    let url = relay.url(&format!("/grants?target_id={ITEM}"));
+
+    let (_, unnamed) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert!(unnamed["grants"][0]["grantee_name"].is_null(), "{unnamed}");
+
+    store.set_profile_name(GUEST, "Guest Person");
+    let (status, body) = http(reqwest::Method::GET, &url, OWNER_TOKEN, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["grants"][0]["grantee_name"], "Guest Person");
+}
+
 #[tokio::test]
 async fn received_grants_route_requires_sign_in() {
     let dir = TempDir::new("received-grants-anon");

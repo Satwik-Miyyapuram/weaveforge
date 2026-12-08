@@ -599,6 +599,31 @@ async fn list_grants(
         .list_grants(&user, target)
         .await
         .map_err(|error| storage_failed("list grants", &error))?;
+    // A grantee outside the owner's lab, or in through a link, is not in their directory.
+    let mut grantees: Vec<String> = grants
+        .iter()
+        .filter_map(|g| g.grantee_user.clone())
+        .collect();
+    grantees.sort();
+    grantees.dedup();
+    let names = state
+        .store
+        .profile_names(&grantees)
+        .await
+        .map_err(|error| storage_failed("list grants", &error))?;
+    let grants: Vec<Value> = grants
+        .into_iter()
+        .map(|g| {
+            let grantee_name = g
+                .grantee_user
+                .as_ref()
+                .and_then(|user| names.get(user))
+                .cloned();
+            let mut row = json!(g);
+            row["grantee_name"] = json!(grantee_name);
+            row
+        })
+        .collect();
     Ok(Json(json!({ "grants": grants })).into_response())
 }
 

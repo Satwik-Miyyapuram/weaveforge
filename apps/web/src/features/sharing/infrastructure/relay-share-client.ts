@@ -15,6 +15,8 @@ export interface RelayGrant {
   owner?: string;
   /** The sharer's full name, when on file; the caller may not be able to read their profile. */
   owner_name?: string | null;
+  /** The grantee's full name, when on file; sent on the owner's own grant list. */
+  grantee_name?: string | null;
   /** `item` or `project`; only item grants name a note. */
   scope?: string;
   target_id: string;

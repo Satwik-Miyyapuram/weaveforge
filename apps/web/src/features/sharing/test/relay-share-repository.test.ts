@@ -233,6 +233,18 @@ test("someone with two grants (shared by name, then opened a link) lists once, a
   assert.deepEqual(await repo.listForResource("vault_page", "n1"), []);
 });
 
+test("a grantee the directory may not list carries their name from the relay", async () => {
+  const { repo, grants } = fakes();
+  await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "n1" });
+  grants.push(
+    { id: "g8", target_id: "key-n1", grantee_user: "u-3", permission: "view", expires_at: null, grantee_name: "Outside Person" },
+    { id: "g9", target_id: "key-n1", grantee_user: "u-4", permission: "view", expires_at: null, grantee_name: "  " },
+  );
+  const listed = await repo.listForResource("vault_page", "n1");
+  assert.equal(listed.find((s) => s.recipientId === "u-3")!.recipientName, "Outside Person");
+  assert.equal("recipientName" in listed.find((s) => s.recipientId === "u-4")!, false);
+});
+
 test("a note id with colons still round-trips through the share id", async () => {
   const { repo, calls } = fakes();
   await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "a:b" });
