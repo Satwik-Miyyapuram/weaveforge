@@ -64,7 +64,7 @@ export class RelayShareRepository implements IShareRepository {
       await this.deps.client.share({ key, kind: "feed", state: new Uint8Array() });
       await this.deps.client.putFeed(key, await this.deps.experiments.snapshot(id));
       // A snapshot takes no comments and no edits: view is all it grants.
-      const grant = await this.deps.client.grant({ key, user: input.recipientId, permission: "view" });
+      const grant = await this.replaceGrant(key, input.recipientId, "view");
       return toShare(grant, input.resourceType, id);
     }
     const docs = this.docs(input.resourceType, input.resourceId);
@@ -73,8 +73,22 @@ export class RelayShareRepository implements IShareRepository {
     const key = await docs.keys.ensure(id);
     // Sharing again keeps the relay's copy, so this is safe on every grant.
     await this.deps.client.share({ key, kind: "note", state: await docs.seed(id, key) });
-    const grant = await this.deps.client.grant({ key, user: input.recipientId, permission: input.access ?? "view" });
+    const grant = await this.replaceGrant(key, input.recipientId, input.access ?? "view");
     return toShare(grant, input.resourceType, id);
+  }
+
+  /**
+   * The relay adds a grant on every call, so changing someone's access would leave
+   * both rows. The new grant lands first, then that person's older ones go: they
+   * never lose access in between.
+   */
+  private async replaceGrant(key: string, user: string, permission: Share["access"]): Promise<RelayGrant> {
+    const before = await this.deps.client.listGrants(key);
+    const grant = await this.deps.client.grant({ key, user, permission });
+    for (const old of before) {
+      if (old.grantee_user === user && old.id !== grant.id) await this.deps.client.revoke(old.id);
+    }
+    return grant;
   }
 
   async revoke(id: string): Promise<void> {

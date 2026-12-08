@@ -162,6 +162,25 @@ test("sharing a note puts it on the relay under its share key, then grants the m
   assert.equal(share.resourceId, "n1");
 });
 
+test("changing a member's access replaces their grant: one row per person, the new one in before the old goes", async () => {
+  const { repo, calls } = fakes();
+  await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "n1", access: "edit" });
+  await repo.grant({ recipientId: "u-3", resourceType: "vault_page", resourceId: "n1", access: "view" });
+  calls.length = 0;
+  await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "n1", access: "comment" });
+  assert.deepEqual(calls, ["share key-n1 note 3", "grant key-n1 u-2 comment", "revoke g1"]);
+  const rows = await repo.listForResource("vault_page", "n1");
+  assert.deepEqual(rows.map((r) => `${r.recipientId} ${r.access}`).sort(), ["u-2 comment", "u-3 view"]);
+});
+
+test("sharing an experiment again with the same member leaves one grant", async () => {
+  const { repo, calls } = fakes([], [], { experiments: true });
+  await repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1", access: "view" });
+  await repo.grant({ recipientId: "u-2", resourceType: "experiment", resourceId: "e1", access: "view" });
+  assert.equal(calls.filter((c) => c.startsWith("revoke")).length, 1);
+  assert.equal((await repo.listForResource("experiment", "e1")).length, 1);
+});
+
 test("the shared copy is seeded under the note's share key, so the merge base is kept per key", async () => {
   const { repo, seeds } = fakes();
   await repo.grant({ recipientId: "u-2", resourceType: "vault_page", resourceId: "Thesis/Idea.md", access: "edit" });
