@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LabSnapshot } from "@weaveforge/core";
-import { PastCheckIns, newestFirst } from "../ui/past-check-ins";
+import { PastCheckIns, checkInAudienceNote, newestFirst } from "../ui/past-check-ins";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
 before(async () => {
@@ -69,6 +69,15 @@ test("a check-in sent from an empty logbook still shows under the empty card", (
     screen,
     /entries\.length === 0 && checkIns\.length > 0 && \(\s*<PastCheckIns snapshots=\{checkIns\} error=\{checkInsError\} \/>/,
   );
+});
+
+test("sending with no supervisor says only you will see it", () => {
+  assert.match(checkInAudienceNote({}) ?? "", /no supervisor in this lab/);
+  assert.equal(checkInAudienceNote({ supervisorId: "prof" }), null);
+  // Unknown while the profile loads: say nothing rather than a wrong warning.
+  assert.equal(checkInAudienceNote(null), null);
+  const screen = src("logbook/ui/logbook-screen.tsx");
+  assert.match(screen, /checkInAudienceNote\(profile\)/);
 });
 
 test("one name: check-in, everywhere", () => {
