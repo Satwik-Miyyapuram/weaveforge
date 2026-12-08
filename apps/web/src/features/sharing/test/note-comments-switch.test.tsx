@@ -15,6 +15,7 @@ import { AuthContext } from "@/features/auth";
 import { NoteComments } from "../ui/note-comments";
 import * as Y from "yjs";
 import { YjsCommentRepository } from "@/features/collab/infrastructure/yjs-comment-repository";
+import { publishComments } from "@/features/collab/application/parts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -58,7 +59,7 @@ test("a draft typed on one note is gone when another note is shown (P2-245)", as
   assert.deepEqual(added, []);
   await act(async () => { r.unmount(); });
 });
-test("a files-mode item (path id) says comments are not available, and never asks the server", async () => {
+test("a files-mode item (path id) with no shared copy open says comments come with sharing, and never asks the server", async () => {
   const calls: string[] = [];
   setContainerForTests(stub({
     sharing: { manageComments: {
@@ -78,8 +79,42 @@ test("a files-mode item (path id) says comments are not available, and never ask
   assert.deepEqual(calls, []);
   assert.equal(r.root.findAllByType("textarea").length, 0);
   const text = JSON.stringify(r.toJSON());
-  assert.match(text, /Comments are not available yet on files/);
+  assert.match(text, /Share it to comment/);
+  assert.doesNotMatch(text, /not available yet/);
   await act(async () => { r.unmount(); });
+});
+
+test("an owner's file note uses its open shared copy's threads (0.9.12)", async () => {
+  const calls: string[] = [];
+  setContainerForTests(stub({
+    sharing: { manageComments: { list: async () => { calls.push("server"); return []; } } },
+  }) as never);
+  const PATH = "P/notes/Plan.note.md";
+  const doc = new Y.Doc();
+  const peer = new YjsCommentRepository(doc, { authorId: "user-p" });
+  await peer.add({ resourceType: "vault_page", resourceId: PATH, body: "On the shared copy" });
+  publishComments(`vault_page:${PATH}`, new YjsCommentRepository(doc, { authorId: "user-c" }));
+  const auth = { user: null, loading: false, expired: false, sessionEpoch: 0, signOut: async () => {}, updatePassword: async () => {} } as never;
+  let r!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      r = create(createElement(AuthContext.Provider, { value: auth },
+        createElement(ProfileProvider, null,
+          createElement(NoteComments, { resourceType: "vault_page", resourceId: PATH, canComment: true, isOwner: true, embedded: true }))));
+    });
+    const text = JSON.stringify(r.toJSON());
+    assert.match(text, /On the shared copy/);
+    assert.doesNotMatch(text, /Share it to comment/);
+    assert.equal(r.root.findAllByType("textarea").length, 1);
+    assert.deepEqual(calls, []);
+    // The copy closes: back to the hint, no server call.
+    await act(async () => { publishComments(`vault_page:${PATH}`, null); });
+    assert.match(JSON.stringify(r.toJSON()), /Share it to comment/);
+    assert.deepEqual(calls, []);
+  } finally {
+    publishComments(`vault_page:${PATH}`, null);
+    await act(async () => { r?.unmount(); });
+  }
 });
 
 test("a comment store (a shared note's relay doc) is used instead of the server, and a peer's comment shows", async () => {

@@ -15,6 +15,7 @@ import { CommentsBadge } from "./comments-badge";
 import { Button, IconButton } from "@/components/button";
 import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
 import { FoldButton } from "@/components/controls";
+import { useDocumentComments } from "@/features/collab";
 
 const commentKey = (id: string) => `comment:${id}`;
 
@@ -70,11 +71,15 @@ type NoteCommentsProps = {
  * composer, no reply box and that note's threads only (P2-245).
  */
 export function NoteComments(props: NoteCommentsProps) {
-  // A files-mode item's id is a workspace path; comments live on the server by uuid.
-  if (!props.store && !readyCore().commentsAvailableFor(props.resourceId)) {
-    return <p className="muted comments-empty">Comments are not available yet on files. They come back with live collaboration.</p>;
+  // A file's threads live in its shared copy, published while the editor has it open.
+  const copy = useDocumentComments(`${props.resourceType}:${props.resourceId}`);
+  const copyStore = useMemo(() => (copy ? commentStoreOf(copy) : undefined), [copy]);
+  const store = props.store ?? copyStore;
+  // A files-mode item's id is a workspace path; the server keeps comments by uuid only.
+  if (!store && !readyCore().commentsAvailableFor(props.resourceId)) {
+    return <p className="muted comments-empty">Comments live on shared copies. Share it to comment with others.</p>;
   }
-  return <NoteCommentsBody key={`${props.resourceType}:${props.resourceId}`} {...props} />;
+  return <NoteCommentsBody key={`${props.resourceType}:${props.resourceId}:${store ? "copy" : "server"}`} {...props} store={store} />;
 }
 
 function NoteCommentsBody({
