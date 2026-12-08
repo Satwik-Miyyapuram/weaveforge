@@ -69,7 +69,7 @@ Each milestone shows **Target date** when it has one.
 
 | Situation | What happens |
 | --- | --- |
-| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Ask your org admin to assign students to you.", and an **Open sharing** button. The header reads "You supervise 0 people". |
+| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org.", and an **Open sharing** button. The header reads "You supervise 0 people". |
 | Master's student, or no profile loaded yet | The screen shows only "You don’t supervise anyone." |
 | Profile cannot load | The screen shows "Could not load your profile:" and the error. |
 | Student's data cannot load | The panel shows the error in place of its cards. |
