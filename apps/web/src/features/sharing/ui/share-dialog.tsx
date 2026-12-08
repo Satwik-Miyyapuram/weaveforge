@@ -27,8 +27,9 @@ export function ShareDialog(props: ShareDialogProps) {
   // Files workspaces share one note, paper or experiment at a time (over the relay); the rest is not built yet.
   if (getContainer().workspace.filesMode) {
     // Files-mode shares go over the relay; without one a file path would reach the org share table.
-    if (!collabRelayOrigin() || !readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
-      return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
+    const relay = Boolean(collabRelayOrigin());
+    if (!relay || !readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
+      return <SharingLaterNotice title={props.title} onClose={props.onClose} oneAtATime={relay} />;
     }
     // An experiment goes as a read-only snapshot: view only, and no link.
     const snapshot = readyCore().filesModeSharesSnapshot(props.resourceType);
