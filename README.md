@@ -41,4 +41,6 @@ WeaveForge pulls this repo in as a git submodule at `crates/wf-ink`.
 
 ## License
 
-AGPL-3.0-only. See [LICENSE](LICENSE).
+AGPL-3.0-only. See [LICENSE](LICENSE). The stroke outline in `src/freedraw.rs`
+is ported from perfect-freehand and Excalidraw (both MIT); their notices are in
+[NOTICE](NOTICE).
