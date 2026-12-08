@@ -181,6 +181,7 @@ function ManageShareDialog({
         <h4 className="settings-group">Add people</h4>
         <MemberPicker
           members={candidates}
+          allShared={members.length > 0 && candidates.length === 0}
           selected={toAdd}
           onToggle={(id) => setToAdd((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
         />

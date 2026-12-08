@@ -17,10 +17,13 @@ export function MemberPicker({
   members,
   selected,
   onToggle,
+  allShared = false,
 }: {
   members: Member[];
   selected: string[];
   onToggle: (id: string) => void;
+  /** Everyone in the lab already has access, so the list is empty for that reason. */
+  allShared?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
@@ -57,7 +60,9 @@ export function MemberPicker({
       <ul className="mp-list">
         {filtered.length === 0 && (
           <li className="muted mp-empty">
-            {members.length === 0
+            {members.length === 0 && allShared
+              ? "Everyone in your lab already has access."
+              : members.length === 0
               ? "Nobody else is in your lab yet. People appear here once they join it."
               : "No people match."}
           </li>
