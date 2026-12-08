@@ -6,3 +6,6 @@
 	path = third_party/codemirror-vim
 	url = https://github.com/overleaf/codemirror-vim.git
 	shallow = true
+[submodule "crates/wf-ink"]
+	path = crates/wf-ink
+	url = https://github.com/Satwik-Miyyapuram/wf-ink

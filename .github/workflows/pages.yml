@@ -38,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Fetch the wf-ink submodule
+        run: git submodule update --init --depth 1 crates/wf-ink
 
       - uses: actions/setup-node@v4
         with:

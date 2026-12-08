@@ -27,7 +27,9 @@ failure from one tier in one batch before you move on.
 ## 1. Unit tests and typecheck
 
 The Rust bindings, the WASM package (`packages/wf-wasm/pkg`) and the docs map
-are generated, not committed. A fresh clone or worktree runs
+are generated, not committed. The ink engine `crates/wf-ink` is a submodule
+(github.com/Satwik-Miyyapuram/wf-ink). A fresh clone or worktree runs
+`git submodule update --init crates/wf-ink`, then
 `npm ci && npm run generate` first; the web `predev`, `prebuild` and `pretest`
 hooks rerun the bindings and WASM steps. The shell's `build.rs` bundles the
 bridge with esbuild, so `npm ci` also comes before any shell `cargo` command.
