@@ -18,6 +18,12 @@ wf-core = { path = "../crates/wf-core" }
 [workspace]
 members = ["."]
 
+# As in the root Cargo.toml: wf-core's split-out crates name their siblings by
+# crates.io version, and each resolves to its folder under crates/.
+[patch.crates-io]
+wf-js-parity = { path = "../crates/wf-js-parity" }
+wf-text-merge = { path = "../crates/wf-text-merge" }
+
 [[bin]]
 name = "sync_parsers"
 path = "fuzz_targets/sync_parsers.rs"
