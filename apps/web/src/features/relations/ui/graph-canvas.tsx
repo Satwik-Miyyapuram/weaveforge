@@ -13,6 +13,7 @@ import type {
 } from "@weaveforge/core";
 import type { GLink, GNode, GraphBuildExperiment } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
+import { Button } from "@/components/button";
 import { EdgeDetailPopover } from "./graph-side-panel";
 import {
   type FgHandle,
@@ -68,6 +69,7 @@ export function GraphCanvas({
   onTagToNotes,
   onRefresh,
   projectId,
+  onShowUnlinked,
 }: {
   papers: Paper[];
   notes: VaultPage[];
@@ -89,6 +91,8 @@ export function GraphCanvas({
   onRefresh?: () => void;
   /** Keys the remembered node positions, so each project settles from its own layout. */
   projectId?: string | null;
+  /** Turns off "Hide unlinked items", offered when that box hides every node. */
+  onShowUnlinked?: () => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const projectIdRef = useRef(projectId ?? "");
@@ -565,6 +569,12 @@ export function GraphCanvas({
           ctx.globalAlpha = 1;
         }}
       />
+      {rawData.nodes.length === 0 && settings.hideOrphans && onShowUnlinked && (
+        <div className="graph-hidden-hint" role="status">
+          <p>Items with no links are hidden.</p>
+          <Button onClick={onShowUnlinked}>Show unlinked items</Button>
+        </div>
+      )}
       {linkTooltip?.relation && (
         <div className="graph-link-tooltip" role="tooltip">
           {readyCore().enumLabel("relation", linkTooltip.relation)}

@@ -285,6 +285,7 @@ export function GraphScreen() {
       onTagToNotes={setTagToNotes}
       onRefresh={load}
       projectId={project?.id}
+      onShowUnlinked={() => patchSettings({ hideOrphans: false })}
     />
   ) : null;
 

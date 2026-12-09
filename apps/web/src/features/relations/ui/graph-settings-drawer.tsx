@@ -124,7 +124,7 @@ export function GraphSettingsDrawer({
                   checked={settings.hideOrphans}
                   onChange={(e) => onChange({ hideOrphans: e.target.checked })}
                 />
-                Hide orphan papers
+                Hide unlinked items
               </label>
               <label className="graph-check">
                 <input className="wf-check"
