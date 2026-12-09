@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/projects
   - apps/web/src/backend/providers/files/file-project-repo.ts
   - crates/wf-core/src/projects.rs
-checked: 2026-11-27
+checked: 2026-12-09
 ---
 # Projects
 
@@ -42,8 +42,8 @@ its own, named after the project.
 2. In the window titled **New project**, type a **Name**.
 3. Click **Create project**. The new project opens straight away.
 
-Each project shows a small coloured dot next to its name, so you can tell
-projects apart at a glance.
+A new project has no colour. You can give it one later, see
+[Colour a project](#colour-a-project).
 
 Spaces at the start and end of the name are removed when the project is saved.
 Spaces inside the name are kept as you typed them. A name that is empty, or only
@@ -51,9 +51,22 @@ spaces, is refused: you see "Project name is required." and nothing is created.
 
 ### Open a project
 
-1. Go to the projects screen. It lists every project you have, one per row.
-2. Click the row, here **MSc Thesis (Showcase)**. You can also select a row with
-   the keyboard and press Enter or Space.
+1. Go to the projects screen. It shows every project you have as a card.
+2. Click the card, here **MSc Thesis (Showcase)**. You can also Tab to the
+   card's name and press Enter.
+
+Each card shows the project's next open milestone and its due date, how much of
+the plan is done, and how many papers, notes and runs it holds. The project you
+have open, or had open last, has an outline in the accent colour.
+
+On a computer, **Recent activity** sits beside the cards: the papers, notes and
+runs you changed today, yesterday and earlier this week, across all projects.
+Click a paper or note to open it in its project; a run opens that project's
+**Experiments** page. On a phone this list is hidden; a **Continue** strip at the top
+shows the four latest items instead.
+
+In the web app, cards show only the project's name: the counts and recent
+items are read from the workspace folder on your computer.
 
 WeaveForge remembers the project you had open on this computer. It opens that
 project again the next time you start the app, as long as the project still
@@ -62,12 +75,21 @@ exists. If it is gone and there is only one project left, that one opens.
 ### Rename a project
 
 1. On the projects screen, open **More actions** (three dots) on the project's
-   row.
+   card.
 2. Click **Rename**, type the new **Name** and click **Rename**.
 
 Renaming renames the project's folder. A name another folder already has is
 refused, and so are names a folder cannot take: names with `/ \ : * ? " < > |`,
 names starting with a dot, and names ending with a dot or a space.
+
+### Colour a project
+
+1. On the projects screen, open **More actions** (three dots) on the card.
+2. Point at **Colour** and pick one of the six tones, **None**, or any colour
+   in the colour box.
+
+The card is tinted with the colour, and the project's dot in the project menu
+takes it too. The colour is saved in the project's `project.json`.
 
 ### Switch projects
 
@@ -81,7 +103,7 @@ project, and **All projects** takes you back to the list of projects.
 ### Delete a project
 
 1. On the projects screen, open **More actions** (three dots) on the project's
-   row.
+   card.
 2. Click **Delete project**.
 3. A window asks whether you are sure. It warns that the project's papers,
    notes, tags, runs and report go with it, on every device. It also says this
@@ -115,7 +137,7 @@ Each project holds its own:
 Each of these belongs to one project only. If a paper is missing, check which
 project is open first.
 
-The projects screen has no archive option. The menu on a project's row has no
+The projects screen has no archive option. The menu on a project's card has no
 sharing option either.
 
 ## Good to know
