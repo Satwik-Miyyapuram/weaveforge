@@ -1,6 +1,7 @@
 /** Create flows in the running Dev app: each New… form writes a file, the item shows, and it survives a reload. */
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
+import { cardMenu, findFileWith } from "./scratch";
 
 // Selectors, all found in apps/web/src:
 // - "New entry" (features/logbook/ui/logbook-screen.tsx), AddLogEntryForm body is a MarkdownField labelled "What did you do?".
@@ -9,30 +10,6 @@ import { expect, openInProject, test } from "./dev-app";
 // - "New list" (features/reading-lists/ui/lists-screen.tsx), AddListForm field "List name".
 // Every form submits with "Create"; the log form shows "Create new entry" instead when today has an entry,
 // which the test uses so it never appends to an existing entry.
-
-/** Returns the vault path of the first text file whose content holds the marker; papers/ is skipped unless asked for. */
-function findFileWith(page: Page, marker: string, papers = false): Promise<string | null> {
-  return page.evaluate(async ([marker, papers]) => {
-    const wf = (window as any).weaveforge;
-    let level = [""];
-    for (let depth = 0; depth < 6 && level.length; depth++) {
-      const next: string[] = [];
-      for (const dir of level) {
-        for (const e of (await wf.listVaultFiles(dir)) as { path: string; kind: string }[]) {
-          const last = e.path.split("/").pop() ?? "";
-          if (last.startsWith(".") || (last === "papers" && !papers)) continue;
-          if (e.kind === "dir") next.push(e.path);
-          else if (/\.(md|json|base)$/.test(last)) {
-            const text = ((await wf.readVaultFile(e.path)) as string | null) ?? "";
-            if (text.includes(marker)) return e.path;
-          }
-        }
-      }
-      level = next;
-    }
-    return null;
-  }, [marker, papers] as const);
-}
 
 /** Returns the paper files in the project's papers/ folder that link the given file stem. */
 function papersLinking(page: Page, project: string, stem: string): Promise<string[]> {
@@ -45,11 +22,6 @@ function papersLinking(page: Page, project: string, stem: string): Promise<strin
     }
     return hits;
   }, [`${project}/papers`, stem]);
-}
-
-/** The open card menu; the app menubar also has an "Edit" item. */
-function cardMenu(page: Page) {
-  return page.getByRole("dialog", { name: /^More actions for / });
 }
 
 type Flow = {

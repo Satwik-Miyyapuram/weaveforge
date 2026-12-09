@@ -116,7 +116,14 @@ export const ORIGIN = "https://app.localhost";
 /** Opens a route in Dev. Specs never assume the screen Dev was left on. */
 export async function openRoute(page: Page, route: string): Promise<void> {
   // The trailing slash goes on the path, never on a query (`/notes/?page=x`, not `?page=x/`).
-  await page.goto(ORIGIN + route.replace(/\/?(\?|$)/, "/$1"), { waitUntil: "load" });
+  const url = ORIGIN + route.replace(/\/?(\?|$)/, "/$1");
+  try {
+    await page.goto(url, { waitUntil: "load" });
+  } catch (e) {
+    // The app's router can start the same navigation mid-goto; that navigation still lands.
+    if (!String(e).includes(`interrupted by another navigation to "${url}"`)) throw e;
+    await page.waitForLoadState("load");
+  }
 }
 
 /**

@@ -13,4 +13,6 @@ export default defineConfig({
   retries: 0,
   reporter: "list",
   timeout: 90_000,
+  // A click that never finds its target fails with the locator, not as a bare test timeout.
+  use: { actionTimeout: 20_000 },
 });
