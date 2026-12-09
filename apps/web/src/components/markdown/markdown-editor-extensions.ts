@@ -9,7 +9,7 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
@@ -47,6 +47,12 @@ import { readyCore } from "@/lib/rust-core";
 export const markdownTabKeymap: readonly KeyBinding[] = [
   { key: "Tab", run: acceptCompletion },
   { key: "Tab", run: indentMore, shift: indentLess },
+];
+
+/** Google Docs' history keys on every platform: CodeMirror binds Ctrl-Shift-z to redo on mac and Linux only. */
+export const markdownHistoryKeymap: readonly KeyBinding[] = [
+  ...historyKeymap,
+  { key: "Mod-Shift-z", run: redo, preventDefault: true },
 ];
 
 /** Characters that may precede `@` for cite autocomplete (not email local-parts). */
@@ -325,7 +331,7 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     ]),
     markdownContextMenu(() => pasteSettings.current),
     spellcheck,
-    keymap.of([...markdownTabKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+    keymap.of([...markdownTabKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...markdownHistoryKeymap, ...searchKeymap]),
     drawSelection(),
     EditorView.lineWrapping,
     opts.editableCompartment.of(EditorView.editable.of(!opts.disabled)),
