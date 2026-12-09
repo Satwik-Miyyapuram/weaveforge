@@ -21,7 +21,6 @@ import {
   appendCardPair,
   cardLimits,
   clearLegacyLayoutStorage,
-  closeLayoutGaps,
   initialDashboardLayout,
 } from "../application/parts";
 import { DashboardGrid } from "./dashboard-grid";
@@ -151,10 +150,9 @@ export function DashboardScreen() {
         layoutLoadFailed.current = false;
         const stored = await getContainer().dashboard.getLayout(projectId);
         if (!active) return;
-        const finalized = initialDashboardLayout(stored, supervisorLayout);
         // A layout saved before the current default can carry holes beside its
-        // cards, which packing upward does not close.
-        const next = { ...finalized, lg: closeLayoutGaps(finalized.lg) };
+        // cards; this closes them too.
+        const next = initialDashboardLayout(stored, supervisorLayout);
         layoutCache.set(cacheKey, next);
         writeDeviceSnapshot(layoutSnapshotName(projectId), next);
         setLayout(next);
@@ -162,10 +160,7 @@ export function DashboardScreen() {
         if (!active) return;
         layoutLoadFailed.current = true;
         setLayoutError(formatError(err));
-        const next = readyCore().dashboardFinalizeLayout(
-          readyCore().dashboardDefaultLayout(supervisorLayout) as DashboardLayout,
-          cardLimits(),
-        ) as DashboardLayout;
+        const next = initialDashboardLayout(null, supervisorLayout);
         layoutCache.set(cacheKey, next);
         setLayout(next);
       } finally {
@@ -254,12 +249,7 @@ export function DashboardScreen() {
   const handleReset = useCallback(() => {
     const before = layout;
     markDirty();
-    setLayout(
-      readyCore().dashboardFinalizeLayout(
-        readyCore().dashboardDefaultLayout(isSupervisor) as DashboardLayout,
-        cardLimits(),
-      ) as DashboardLayout,
-    );
+    setLayout(initialDashboardLayout(null, isSupervisor));
     if (before) showToast("Layout reset", { label: "Undo", run: () => { markDirty(); setLayout(before); } });
   }, [isSupervisor, layout, markDirty]);
 

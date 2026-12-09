@@ -179,4 +179,60 @@ test.describe.serial("phone mode", () => {
       }), { timeout: 30_000 })
       .toBeGreaterThan(0.005);
   });
+
+  test("every settings tab, the Jump to palette and an open note's toolbars fit the phone screen", async ({ app }) => {
+    test.setTimeout(10 * 60_000);
+    const errors = watchErrors(app);
+    const found: Issue[] = [];
+    // Each rail group, then each tab inside it; the same ids the settings explorer walks.
+    await openRoute(app, "/settings");
+    // evaluateAll does not wait, so wait for the rail first.
+    await expect(app.locator(".settings-rail-group .settings-rail-label").first()).toBeVisible({ timeout: 30_000 });
+    const groups = await app.locator(".settings-rail-group .settings-rail-label").evaluateAll((els) => [...new Set(els.map((e) => e.firstChild?.textContent?.trim() ?? "").filter(Boolean))]);
+    expect(groups.length, "settings rail groups").toBeGreaterThan(2);
+    for (const group of groups) {
+      await openRoute(app, "/settings");
+      await app.locator(".settings-rail-group > button").filter({ has: app.locator(".settings-rail-label", { hasText: group }) }).first().click();
+      const tabs = await app.locator("[id^=settings-tab-]").evaluateAll((els) => els.map((e) => e.id));
+      for (const id of tabs.length ? tabs : [null]) {
+        if (id) await app.locator(`#${id}`).click();
+        await expect(app.locator("[role=tabpanel]:visible").first()).toBeVisible({ timeout: 15_000 });
+        await app.waitForTimeout(300);
+        const where = `phone settings ${group}${id ? ` ${id}` : ""}`;
+        found.push(...errors.take(where), ...(await scanPage(app, where)));
+      }
+    }
+
+    await openRoute(app, "/notes");
+    await app.locator("body").click({ position: { x: 2, y: 2 } });
+    await app.keyboard.press("Control+k");
+    const jump = app.getByRole("dialog", { name: "Jump to" });
+    await expect(jump).toBeVisible({ timeout: 10_000 });
+    const box = (await jump.boundingBox())!;
+    if (box.x < -1 || box.x + box.width > PHONE.width + 1) found.push({ where: "phone Jump to", kind: "dialog-overflow-x", detail: JSON.stringify(box) });
+    found.push(...(await scanPage(app, "phone Jump to")));
+    await app.keyboard.press("Escape");
+
+    const path = `${PROJECT}/notes/e2e-phone-bars-${STAMP}.note.md`;
+    made.push(path);
+    await write(app, path, `---
+title: e2e-phone-bars-${STAMP}
+---
+
+body
+`);
+    await openRoute(app, "/notes");
+    const row = app.locator("main").getByText(`e2e-phone-bars-${STAMP}`, { exact: true }).first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.click();
+    await expect(app.locator(".cm-content:visible").first()).toContainText("body", { timeout: 30_000 });
+    for (const bar of await app.getByRole("toolbar").all()) {
+      if (!(await bar.isVisible())) continue;
+      const b = (await bar.boundingBox())!;
+      const name = (await bar.getAttribute("aria-label")) ?? "toolbar";
+      if (b.x < -1 || b.x + b.width > PHONE.width + 1) found.push({ where: `phone note ${name}`, kind: "toolbar-overflow-x", detail: JSON.stringify(b) });
+    }
+    found.push(...errors.take("phone note"), ...(await scanPage(app, "phone note")));
+    expect(found, formatIssues(found)).toEqual([]);
+  });
 });

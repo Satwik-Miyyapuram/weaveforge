@@ -339,18 +339,17 @@ export function mergeSupervisorCardsIfMissing(layout: DashboardLayout): Dashboar
 /**
  * The layout a dashboard opens with. A saved layout is the user's: a supervisor
  * card they removed stays removed (35-12). Only a fresh supervisor layout gets
- * the supervisor cards merged in.
+ * the supervisor cards merged in. Gaps are closed, so a first open, Reset and
+ * the load-error fallback all show the same grid.
  */
 export function initialDashboardLayout(
   stored: DashboardLayout | null,
   supervisor: boolean,
 ): DashboardLayout {
-  if (stored) return readyCore().dashboardFinalizeLayout(stored, cardLimits()) as DashboardLayout;
-  const base = readyCore().dashboardDefaultLayout(supervisor) as DashboardLayout;
-  return readyCore().dashboardFinalizeLayout(
-    supervisor ? mergeSupervisorCardsIfMissing(base) : base,
-    cardLimits(),
-  ) as DashboardLayout;
+  const base = stored ?? (readyCore().dashboardDefaultLayout(supervisor) as DashboardLayout);
+  const merged = !stored && supervisor ? mergeSupervisorCardsIfMissing(base) : base;
+  const layout = readyCore().dashboardFinalizeLayout(merged, cardLimits()) as DashboardLayout;
+  return { ...layout, lg: closeLayoutGaps(layout.lg) };
 }
 
 /** Append a card to both breakpoints with a shared id, then finalize. */
