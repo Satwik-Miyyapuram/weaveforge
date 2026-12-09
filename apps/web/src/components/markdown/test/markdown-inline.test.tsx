@@ -43,7 +43,7 @@ test("an entity card renders a text title as inline markdown", () => {
 
 const src = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
 
-// One-line user text shown outside an entity card. A <select> option stays plain: it cannot hold markup.
+// One-line user text shown outside an entity card. A select option stays plain: it cannot hold markup.
 const TITLES: Array<[file: string, expr: string]> = [
   ["features/org/ui/supervision-screen.tsx", "m.title"],
   ["features/org/ui/supervision-screen.tsx", "r.title"],

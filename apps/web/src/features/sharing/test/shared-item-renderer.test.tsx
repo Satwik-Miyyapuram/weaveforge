@@ -53,7 +53,7 @@ for (const [name, item] of Object.entries(ITEMS)) {
   test(`${name} share card keeps the shared shell (33-21)`, () => {
     const html = render(item);
     assert.match(html, /^<li class="card exp-item shared-item">/);
-    assert.match(html, /<div class="card-head"><h3 class="card-title">[^<]+<\/h3><span class="shared-by-chip"><span class="wf-chip">Shared by Ada<\/span><\/span><\/div>/);
+    assert.match(html, /<div class="card-head"><h3 class="card-title"><span class="markdown-inline">[^<]+<\/span><\/h3><span class="shared-by-chip"><span class="wf-chip">Shared by Ada<\/span><\/span><\/div>/);
     assert.match(html, /<span class="shared-access">Can comment<\/span>/);
     assert.match(html, /<div class="card-foot shared-item-foot">.*aria-label="Open".*<\/div><\/li>$/);
   });
@@ -61,7 +61,7 @@ for (const [name, item] of Object.entries(ITEMS)) {
 
 test("each kind keeps its own body and foot buttons (33-21)", () => {
   assert.match(render(ITEMS.vault!), /<p class="muted">Some body text<\/p>/);
-  assert.match(render(ITEMS.experiment!), /<p class="muted">It works<\/p>.*<em>acc<\/em>/);
+  assert.match(render(ITEMS.experiment!), /<div class="markdown muted"><p>It works<\/p><\/div>.*<em>acc<\/em>/);
   assert.match(render(ITEMS.milestone!), /<em>status<\/em> Open/);
 });
 
@@ -75,7 +75,7 @@ test("a plain share card names its status once, labelled: the kind pill already 
 
 test("a relay experiment snapshot (0.9.12) reads on its card: no link, no copy to library", () => {
   const html = render({ ...ITEMS.experiment!, id: "exp-a", relayKey: "exp-a" } as SharedItemDetail);
-  assert.match(html, /<p class="muted">It works<\/p>.*<em>acc<\/em>/);
+  assert.match(html, /<div class="markdown muted"><p>It works<\/p><\/div>.*<em>acc<\/em>/);
   assert.doesNotMatch(html, /<a /);
   assert.doesNotMatch(html, /aria-label="Open"/);
   assert.doesNotMatch(html, /library/i);

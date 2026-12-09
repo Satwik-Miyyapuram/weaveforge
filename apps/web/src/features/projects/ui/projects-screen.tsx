@@ -13,7 +13,8 @@ import { EmptyState } from "@/components/empty-state";
 import { WeaveForgeLogo } from "@/components/weave-forge-logo";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/button";
-import { Swatch } from "@/components/controls";
+import { RowButton, Swatch } from "@/components/controls";
+import { recordDate } from "@/components/record";
 import type { Project } from "@weaveforge/core";
 import { projectColour, projectTint } from "../application/project-colour";
 import type { ActivityItem, ActivityKind, DayGroup, ProjectOverview } from "../application/project-overview";
@@ -264,9 +265,9 @@ function ProjectCard({
     <li className="project-row card entity-card pj-card" data-tag-tone={tint.tone} style={tint.style} aria-current={isCurrent || undefined}>
       <div className="pj-head">
         {/* A real button, so keyboard users reach and open it; its ::after stretches over the whole card. */}
-        <button type="button" className="pj-open" onClick={onOpen}>
-          {p.name}
-        </button>
+        <span className="pj-open">
+          <RowButton onClick={onOpen}>{p.name}</RowButton>
+        </span>
         <EntityCardMenu
           shareable={false}
           title={p.name}
@@ -340,26 +341,27 @@ function ProjectCard({
 function ActivityRow({ item, project, when, onOpen }: { item: ActivityItem; project?: Project | undefined; when: string; onOpen: () => void }) {
   const edge = projectColour(project?.color);
   return (
-    <button type="button" className="pj-act" style={edge ? ({ "--status-chip": edge } as CSSProperties) : undefined} onClick={onOpen}>
-      <KindIcon kind={item.kind} />
-      <b>{item.title}</b>
-      <time dateTime={item.modifiedAt}>{when}</time>
-      <small>{project?.name ?? item.projectId}</small>
-    </button>
+    <div className="pj-act" style={edge ? ({ "--status-chip": edge } as CSSProperties) : undefined}>
+      <RowButton onClick={onOpen}>
+        <KindIcon kind={item.kind} />
+        <b>{item.title}</b>
+        <time dateTime={item.modifiedAt}>{when}</time>
+        <small>{project?.name ?? item.projectId}</small>
+      </RowButton>
+    </div>
   );
 }
 
 function dueLabel(date: string): string {
-  const d = new Date(`${date.slice(0, 10)}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return recordDate(date) || date;
 }
 
+/** Older items show the shared date (D-01); today's and yesterday's, under their heading, the time. */
 function timeLabel(iso: string, day: DayGroup["label"]): string {
-  const d = new Date(iso);
-  return day === "This week" ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return day === "This week" ? recordDate(iso) : new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-/** The phone strip has no day headings: today's items show the time, older ones the weekday. */
+/** The phone strip has no day headings: today's items show the time, older ones the date. */
 function dayLabel(iso: string): string {
   return timeLabel(iso, new Date(iso).toDateString() === new Date().toDateString() ? "Today" : "This week");
 }
