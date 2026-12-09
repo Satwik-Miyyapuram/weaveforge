@@ -138,6 +138,9 @@ export class WorkspaceSettingsFile {
   private reminder: unknown = null;
   /** The folder the last load() read; a different one is a new workspace, so lastText is stale. */
   private boundFs: IWorkspaceFs | null = null;
+  private markLoaded!: () => void;
+  /** Settles after the first load: a read before it sees an empty file, not the workspace's. */
+  private readonly firstLoad = new Promise<void>((resolve) => (this.markLoaded = resolve));
 
   constructor(deps: SettingsDeps) {
     this.deps = deps;
@@ -181,6 +184,12 @@ export class WorkspaceSettingsFile {
     if (!fs) {
       this.boundFs = null;
       this.lastText = null;
+      // A folder still being restored loads again when it connects; only no folder at all settles on the defaults.
+      void (this.deps.restored?.() ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => {
+          if (!this.deps.fs()) this.markLoaded();
+        });
       return;
     }
     if (fs !== this.boundFs) {
@@ -194,7 +203,16 @@ export class WorkspaceSettingsFile {
       await this.reload(fs);
     });
     this.writing = run.catch(() => undefined);
-    await run;
+    try {
+      await run;
+    } finally {
+      this.markLoaded();
+    }
+  }
+
+  /** Resolves once the first load has read the workspace file, or found no workspace to read. */
+  loaded(): Promise<void> {
+    return this.firstLoad;
   }
 
   async flush(): Promise<void> {

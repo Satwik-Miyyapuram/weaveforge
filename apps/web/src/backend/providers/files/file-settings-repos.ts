@@ -97,12 +97,18 @@ function applyFields(stored: Integrations | undefined, incoming: Integrations): 
   return out;
 }
 
+/** Reads a key once the settings file has loaded, so a read at launch never sees an empty file. */
+async function readLoaded(settings: SettingsSection, key: readonly string[]): Promise<unknown> {
+  await settings.loaded?.();
+  return settings.get(key);
+}
+
 export class FileDashboardLayoutRepository implements IDashboardLayoutRepository {
   constructor(private readonly settings: SettingsSection) {}
 
-  get(projectId: string): Promise<DashboardLayout | null> {
-    const raw = this.settings.get(["dashboard", projectId]);
-    return Promise.resolve(isObject(raw) ? clone(raw as unknown as DashboardLayout) : null);
+  async get(projectId: string): Promise<DashboardLayout | null> {
+    const raw = await readLoaded(this.settings, ["dashboard", projectId]);
+    return isObject(raw) ? clone(raw as unknown as DashboardLayout) : null;
   }
 
   save(projectId: string, layout: DashboardLayout): Promise<void> {
@@ -113,9 +119,9 @@ export class FileDashboardLayoutRepository implements IDashboardLayoutRepository
 export class FileGraphSettingsRepository implements IGraphSettingsRepository {
   constructor(private readonly settings: SettingsSection) {}
 
-  get(projectId: string): Promise<GraphPersistedState | null> {
-    const raw = this.settings.get(["graph", projectId]);
-    return Promise.resolve(isObject(raw) ? clone(raw as unknown as GraphPersistedState) : null);
+  async get(projectId: string): Promise<GraphPersistedState | null> {
+    const raw = await readLoaded(this.settings, ["graph", projectId]);
+    return isObject(raw) ? clone(raw as unknown as GraphPersistedState) : null;
   }
 
   save(projectId: string, state: GraphPersistedState): Promise<void> {
@@ -143,9 +149,9 @@ export class FileQuotationTypeRepository implements IAnnotationQuotationTypeRepo
   }
 
   /** In file order; an entry with an unknown kind is skipped but kept. */
-  listForPaper(paperId: string): Promise<AnnotationQuotationType[]> {
-    const raw = this.settings.get(["quotationTypes", paperId]);
-    if (!isObject(raw)) return Promise.resolve([]);
+  async listForPaper(paperId: string): Promise<AnnotationQuotationType[]> {
+    const raw = await readLoaded(this.settings, ["quotationTypes", paperId]);
+    if (!isObject(raw)) return [];
     const out: AnnotationQuotationType[] = [];
     for (const [annotationKey, entry] of Object.entries(raw)) {
       if (!isObject(entry) || !QUOTATION_TYPES.includes(entry.type as QuotationType)) continue;
@@ -158,16 +164,16 @@ export class FileQuotationTypeRepository implements IAnnotationQuotationTypeRepo
         updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : "",
       });
     }
-    return Promise.resolve(out);
+    return out;
   }
 }
 
 export class FileBibliographyCollectionStore implements IProjectBibliographyCollectionStore {
   constructor(private readonly settings: SettingsSection) {}
 
-  getCollection(projectId: string): Promise<string | undefined> {
-    const raw = this.settings.get(["integrations", "zoteroCollection", projectId]);
-    return Promise.resolve(typeof raw === "string" && raw ? raw : undefined);
+  async getCollection(projectId: string): Promise<string | undefined> {
+    const raw = await readLoaded(this.settings, ["integrations", "zoteroCollection", projectId]);
+    return typeof raw === "string" && raw ? raw : undefined;
   }
 
   setCollection(projectId: string, collectionKey: string | null): Promise<void> {
@@ -188,6 +194,7 @@ export class FileSettingsRepository implements ISettingsRepository, SettingsWrit
   async get(): Promise<UserSettings> {
     // A failed read throws: shown as "no keys", the next save would wipe them.
     const secrets = await this.secrets.load();
+    await this.settings.loaded?.();
     const s = this.settings;
     const ai = isObject(s.get(["aiAccess"])) ? typedCore().normalizeAiAccessSettings(s.get(["aiAccess"]) as never) : undefined;
     const search = s.get(["search"]);
@@ -231,11 +238,12 @@ export class FileSettingsRepository implements ISettingsRepository, SettingsWrit
       JSON.stringify(next.integrations ?? null) !== JSON.stringify(current.integrations ?? null);
     if (changed) await this.secrets.save(next);
   }
-  getMetadata(): Promise<SettingsMetadata> {
+  async getMetadata(): Promise<SettingsMetadata> {
+    await this.settings.loaded?.();
     const out: SettingsMetadata = { ...this.disclaimer() };
     const appearance = this.appearance();
     if (appearance) out.appearance = appearance;
-    return Promise.resolve(out);
+    return out;
   }
 
   /**
@@ -333,7 +341,7 @@ export class FileIntegrationsStore implements IIntegrationsStore {
   private queue: Promise<void> = Promise.resolve();
 
   async get(projectId: string, provider: SyncProvider): Promise<Integration> {
-    const meta = this.settings.get(["integrations", "sync", projectId, provider]);
+    const meta = await readLoaded(this.settings, ["integrations", "sync", projectId, provider]);
     const stored: Partial<Integration> = isObject(meta) ? meta : {};
     const token = (await this.secrets.load()).integrations?.[integrationSecretKey(projectId, provider)]?.token;
     return {

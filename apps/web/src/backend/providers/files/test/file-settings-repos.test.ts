@@ -48,6 +48,26 @@ test("T4: dashboard layout and graph state round-trip per project; save replaces
   assert.deepEqual(settings.doc, { dashboard: { p1: second }, graph: { p1: state } });
 });
 
+test("a read made before the settings file has loaded waits for it, so a launch read never sees an empty file", async () => {
+  let finish!: () => void;
+  const settings = new (class extends MemorySettings {
+    readonly first = new Promise<void>((r) => (finish = r));
+    loaded(): Promise<void> {
+      return this.first;
+    }
+  })();
+  const state = { settings: { showAutoStyle: false } } as unknown as GraphState;
+  const layout = { widgets: [] } as unknown as Layout;
+  const graph = new FileGraphSettingsRepository(settings).get("p1");
+  const dashboard = new FileDashboardLayoutRepository(settings).get("p1");
+  const collection = new FileBibliographyCollectionStore(settings).getCollection("p1");
+  settings.doc = { graph: { p1: state }, dashboard: { p1: layout }, integrations: { zoteroCollection: { p1: "K" } } };
+  finish();
+  assert.deepEqual(await graph, state);
+  assert.deepEqual(await dashboard, layout);
+  assert.equal(await collection, "K");
+});
+
 test("T4: quotation types round-trip per paper and annotation; save keeps createdAt; remove drops one", async () => {
   const settings = new MemorySettings();
   const repo = new FileQuotationTypeRepository(settings);

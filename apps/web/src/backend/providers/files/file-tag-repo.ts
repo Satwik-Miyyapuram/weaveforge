@@ -31,6 +31,8 @@ export interface SettingsSection {
   set(key: readonly string[], value: unknown): void | Promise<void>;
   /** Resolves once pending edits are on disk; absent for in-memory sections. */
   flush?(): Promise<void>;
+  /** Resolves once the file has been read; absent for in-memory sections. */
+  loaded?(): Promise<void>;
 }
 
 /** The slice of the paper repository this needs (`FilePaperRepository`). */
