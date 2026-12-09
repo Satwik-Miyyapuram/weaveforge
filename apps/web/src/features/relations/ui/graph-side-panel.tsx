@@ -498,7 +498,7 @@ export function EdgeDetailPopover({
       <p className="muted graph-edge-popover-path">
         {paperLabel(papers, edge.fromPaper, 36)} → {paperLabel(papers, edge.toPaper, 36)}
       </p>
-      {edge.note && <p>{edge.note}</p>}
+      {edge.note && <Markdown>{edge.note}</Markdown>}
       <p className="muted">Source: {edge.source}</p>
       <Button onClick={remove}>Delete relation</Button>
     </div>

@@ -13,6 +13,7 @@ import { relayNoteHref } from "@/features/sharing/domain/relay-share";
 import { OpenIcon } from "@/components/view-icons";
 import { IconLink } from "@/components/button";
 import { Chip } from "@/components/controls";
+import { Markdown } from "@/components/markdown/markdown";
 import type { SharedItemDetail } from "@/features/sharing/application/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
@@ -77,7 +78,7 @@ export function SharedItemRenderer({
     return (
       // A relay experiment is a snapshot read on this card: there is no page of it to open.
       <SharedCard item={item} href={item.relayKey ? null : href} title={exp.name} ownerName={ownerName} canComment={canComment}>
-        {exp.hypothesis && <p className="muted">{exp.hypothesis}</p>}
+        {exp.hypothesis && <Markdown className="muted">{exp.hypothesis}</Markdown>}
         {staleNote}
         {metrics.length > 0 && (
           <div className="metric-chips">

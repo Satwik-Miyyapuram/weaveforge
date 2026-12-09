@@ -218,7 +218,7 @@ function SuperviseePanel({ member }: { member: Member }) {
             {selectedSnapshot?.note && (
               <div className="superv-note">
                 <span className="superv-note-label">Note from {member.fullName?.split(" ")[0] || "them"}</span>
-                <p className="superv-body">{selectedSnapshot.note}</p>
+                <Markdown className="superv-body">{selectedSnapshot.note}</Markdown>
               </div>
             )}
             {selectedSnapshot && (
@@ -308,7 +308,7 @@ function SuperviseePanel({ member }: { member: Member }) {
                     <span className="superv-item-title">{e.name}</span>
                     <span className={`superv-status s-${e.status}`}>{statusLabel(e.status)}</span>
                   </div>
-                  {e.resultNote && <p className="superv-body">{e.resultNote}</p>}
+                  {e.resultNote && <Markdown className="superv-body">{e.resultNote}</Markdown>}
                 </li>
               ))}
             </ul>
