@@ -7,7 +7,6 @@ import {
   type LogEntry,
   type Member,
   type Milestone,
-  ROLE_LABELS,
 } from "@weaveforge/core";
 import { ScreenHead } from "@/components/screen-head";
 import { EmptyState } from "@/components/empty-state";
@@ -109,7 +108,6 @@ export function SupervisionScreen() {
                     <span className={`superv-avatar superv-avatar--${m.role}`} aria-hidden>{initials(m)}</span>
                     <span className="superv-team-info">
                       <span className="superv-team-name" title={m.fullName || m.email || "Unnamed"}>{m.fullName || m.email || "Unnamed"}</span>
-                      <span className="superv-team-role">{ROLE_LABELS[m.role]}</span>
                     </span>
                   </RowButton>
                 </li>
