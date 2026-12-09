@@ -9,7 +9,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pageScrollStep } from "../ui/pdf-reader/page-scroll-target";
+import { readFileSync } from "node:fs";
+import { pageScrollStep, trackerFollows } from "../ui/pdf-reader/page-scroll-target";
 
 const none: number[] = [];
 
@@ -60,4 +61,20 @@ test("the reader's page scroll goes through it", async () => {
   const src = readFileSync(new URL("../ui/pdf-reader/pdf-reader.tsx", import.meta.url), "utf8");
   assert.match(src, /pageScrollStep\(pageScrolled\.current, pdf, viewport\.page, trackedPages\.current, suppressPageScroll\.current\)/);
   assert.match(src, /trackedPages\.current = \[\.\.\.trackedPages\.current, bestPage\]/);
+});
+
+// Typing 13 then Previous went to page 3: the tracker had moved the page to each
+// one the jump passed, so Previous stepped back from the page passing by.
+test("mid-jump the tracker holds the target; it follows again at the target or with no jump", () => {
+  assert.equal(trackerFollows(13, 4), false);
+  assert.equal(trackerFollows(13, 12), false);
+  assert.equal(trackerFollows(13, 13), true);
+  assert.equal(trackerFollows(null, 4), true);
+});
+
+test("the reader marks its own jumps and ends them when the scroll stops", () => {
+  const src = readFileSync(new URL("../ui/pdf-reader/pdf-reader.tsx", import.meta.url), "utf8");
+  assert.match(src, /trackerFollows\(jumping\.current, bestPage\)/);
+  assert.match(src, /jumping\.current = step\.scrollTo/);
+  assert.match(src, /\["scrollend", "wheel", "touchstart", "pointerdown"\]/);
 });
