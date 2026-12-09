@@ -1,0 +1,41 @@
+name: Mirror crates
+
+# The split-out crates (each member under crates/ that names its own
+# `repository`) are developed here and mirrored, with their history, to that
+# repository. The mirrors are read-only; issues and pull requests come here.
+# `git subtree split` is deterministic, so each run fast-forwards the mirror.
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-crates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Split and push each mirrored crate
+        env:
+          # Fine-grained token with Contents: write on the mirror repositories.
+          TOKEN: ${{ secrets.CRATE_MIRROR_TOKEN }}
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            url=$(sed -n 's|^repository = "https://\(github.com/[^"]*\)"$|\1|p' "$manifest")
+            [ -n "$url" ] || continue
+            dir=$(dirname "$manifest")
+            sha=$(git subtree split --prefix "$dir")
+            echo "$dir -> $url at $sha"
+            git push "https://x-access-token:${TOKEN}@${url}" "$sha:refs/heads/main"
+          done

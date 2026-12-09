@@ -29,10 +29,10 @@ failure from one tier in one batch before you move on.
 The Rust bindings, the WASM package (`packages/wf-wasm/pkg`) and the docs map
 are generated, not committed. The standalone crates (`wf-ink`, `wf-js-parity`,
 `wf-text-merge`, `wf-text-ot`, `wf-markdown-format`, `wf-url-safety`, `wf-canvas`,
-`wf-reader-analysis`, `wf-paste`, `wf-graph`) are submodules under `crates/`
-(github.com/Satwik-Miyyapuram/<name>). A fresh clone or worktree runs
-`git submodule update --init crates`, then
-`npm ci && npm run generate` first; the web `predev`, `prebuild` and `pretest`
+`wf-reader-analysis`, `wf-paste`, `wf-graph`) are plain folders under `crates/`,
+mirrored read-only to github.com/Satwik-Miyyapuram/<name> by
+`.github/workflows/mirror-crates.yml`; edit them here, never in a mirror. A
+fresh clone or worktree runs `npm ci && npm run generate` first; the web `predev`, `prebuild` and `pretest`
 hooks rerun the bindings and WASM steps. The shell's `build.rs` bundles the
 bridge with esbuild, so `npm ci` also comes before any shell `cargo` command.
 

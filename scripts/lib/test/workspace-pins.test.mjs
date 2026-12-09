@@ -1,8 +1,9 @@
 // One version per crate: a crate pinned in the root [workspace.dependencies] is taken
 // from there (`workspace = true`), never pinned again in a member, so a bump in one
 // place cannot leave the shell or a relay on the old version (F97-P2-17).
-// A member that is a git submodule (wf-ink) is published on its own, so it pins
-// its own versions; those pins must equal the root's.
+// A member with its own `repository` (wf-ink and the other split-out crates) is
+// mirrored to its own repo and published on its own, so it pins its own
+// versions; those pins must equal the root's.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -49,12 +50,12 @@ export function pinVersions(toml, names) {
   return versions;
 }
 
-/** Paths of the git submodules, from `.gitmodules`. */
-export function submodulePaths(gitmodules) {
-  return new Set([...gitmodules.matchAll(/^\s*path\s*=\s*(\S+)\s*$/gm)].map(([, path]) => path));
+/** Whether a member manifest names its own repository, so it is mirrored and published alone. */
+export function isMirrored(memberToml) {
+  return /^repository\s*=\s*"/m.test(memberToml);
 }
 
-/** `file: name` for each pin in a submodule member that differs from the root's. */
+/** `file: name` for each pin in a mirrored member that differs from the root's. */
 export function driftedPins(file, memberToml, rootToml, names) {
   const rootVersions = pinVersions(rootToml, names);
   return [...pinVersions(memberToml, names)]
@@ -78,8 +79,7 @@ test("no workspace member pins its own version of a workspace dependency", () =>
   const rootToml = readFileSync(join(root, "Cargo.toml"), "utf8");
   const names = workspaceDependencyNames(rootToml);
   assert.ok(names.has("serde") && names.has("tokio"), "the root table was read");
-  const submodules = submodulePaths(readFileSync(join(root, ".gitmodules"), "utf8"));
-  const manifests = memberManifests(rootToml).filter((file) => !submodules.has(dirname(file)));
+  const manifests = memberManifests(rootToml).filter((file) => !isMirrored(readFileSync(join(root, file), "utf8")));
   assert.ok(manifests.includes("apps/shell/Cargo.toml"), "the shell is a member");
   const found = manifests.flatMap((file) =>
     ownPins(readFileSync(join(root, file), "utf8"), names).map((name) => `${file}: ${name}`),
@@ -87,17 +87,16 @@ test("no workspace member pins its own version of a workspace dependency", () =>
   assert.deepEqual(found, [], "use `{ workspace = true, features = [...] }` instead");
 });
 
-test("a submodule member pins the same versions as the root", () => {
+test("a mirrored member pins the same versions as the root", () => {
   const rootToml = readFileSync(join(root, "Cargo.toml"), "utf8");
   const names = workspaceDependencyNames(rootToml);
-  const submodules = submodulePaths(readFileSync(join(root, ".gitmodules"), "utf8"));
-  const manifests = memberManifests(rootToml).filter((file) => submodules.has(dirname(file)));
-  assert.ok(manifests.includes("crates/wf-ink/Cargo.toml"), "wf-ink is a checked-out submodule member");
+  const manifests = memberManifests(rootToml).filter((file) => isMirrored(readFileSync(join(root, file), "utf8")));
+  assert.ok(manifests.includes("crates/wf-ink/Cargo.toml"), "wf-ink is a mirrored member");
   const found = manifests.flatMap((file) => driftedPins(file, readFileSync(join(root, file), "utf8"), rootToml, names));
-  assert.deepEqual(found, [], "bump the pin in the submodule's repo to match the root");
+  assert.deepEqual(found, [], "pin the same version as the root");
 });
 
-test("a submodule pin that differs from the root is drift, a missing one is not", () => {
+test("a mirrored pin that differs from the root is drift, a missing one is not", () => {
   const names = new Set(["serde", "libm", "tokio"]);
   const rootToml = [
     "[workspace.dependencies]",
@@ -109,15 +108,9 @@ test("a submodule pin that differs from the root is drift, a missing one is not"
   assert.deepEqual(driftedPins("m/Cargo.toml", member, rootToml, names), ["m/Cargo.toml: libm =0.2.15 (root =0.2.16)"]);
 });
 
-test("submodule paths come from .gitmodules", () => {
-  const gitmodules = [
-    '[submodule "a"]',
-    "\tpath = third_party/a",
-    "\turl = x",
-    '[submodule "crates/wf-ink"]',
-    "\tpath = crates/wf-ink",
-  ].join("\n");
-  assert.deepEqual([...submodulePaths(gitmodules)], ["third_party/a", "crates/wf-ink"]);
+test("a member is mirrored when it names its own repository", () => {
+  assert.equal(isMirrored('[package]\r\nname = "wf-ink"\r\nrepository = "https://github.com/x/wf-ink"\r\n'), true);
+  assert.equal(isMirrored('[package]\nname = "wf-core"\nrepository.workspace = true\n'), false);
 });
 
 test("own pins are found in both the string and the table form", () => {

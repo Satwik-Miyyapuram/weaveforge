@@ -27,8 +27,6 @@ jobs:
         language: [actions, csharp, javascript-typescript, python, rust]
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the crate submodules
-        run: git submodule update --init --depth 1 crates
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}

@@ -38,8 +38,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the crate submodules
-        run: git submodule update --init --depth 1 crates
 
       - uses: actions/setup-node@v4
         with:
