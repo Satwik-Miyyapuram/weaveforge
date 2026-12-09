@@ -103,6 +103,28 @@ async function readLoaded(settings: SettingsSection, key: readonly string[]): Pr
   return settings.get(key);
 }
 
+/** The settings kept per project, each as `<path>.<project id>`. */
+const PROJECT_KEYS: readonly (readonly string[])[] = [
+  ["dashboard"],
+  ["graph"],
+  ["integrations", "sync"],
+  ["integrations", "zoteroCollection"],
+];
+
+/**
+ * Moves a renamed project's settings from `from` to `to`, or drops them when `to` is null (a deleted
+ * project). The target always ends up with what `from` held, so a key left by an older project of the
+ * same name never comes back.
+ */
+export async function moveProjectSettings(settings: SettingsSection, from: string, to: string | null): Promise<void> {
+  await settings.loaded?.();
+  for (const path of PROJECT_KEYS) {
+    const value = settings.get([...path, from]);
+    if (to !== null) await settings.set([...path, to], value);
+    if (value !== undefined) await settings.set([...path, from], undefined);
+  }
+}
+
 export class FileDashboardLayoutRepository implements IDashboardLayoutRepository {
   constructor(private readonly settings: SettingsSection) {}
 

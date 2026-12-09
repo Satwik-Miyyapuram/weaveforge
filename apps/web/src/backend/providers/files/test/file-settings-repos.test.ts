@@ -10,6 +10,7 @@ import {
   FileIntegrationsStore,
   FileQuotationTypeRepository,
   FileSettingsRepository,
+  moveProjectSettings,
 } from "../file-settings-repos";
 import { MemorySettings } from "./memory-settings";
 
@@ -108,6 +109,46 @@ test("T4: the bibliography collection round-trips per project; null clears it", 
   assert.equal(await store.getCollection("p2"), undefined);
   await store.setCollection("p1", null);
   assert.equal(await store.getCollection("p1"), undefined);
+});
+
+test("a renamed project's dashboard, graph, sync and Zotero keys follow it; a stale key at the new name goes", async () => {
+  const settings = new MemorySettings();
+  settings.set(["dashboard", "old"], { widgets: [] });
+  settings.set(["graph", "old"], { settings: { hideOrphans: false } });
+  settings.set(["integrations", "sync", "old", "github"], { repo: "r" });
+  settings.set(["integrations", "zoteroCollection", "old"], "ABCD1234");
+  settings.set(["graph", "new"], { settings: { hideOrphans: true } });
+  settings.set(["dashboard", "new"], { widgets: ["stale"] });
+  settings.set(["graph", "other"], { settings: {} });
+  await moveProjectSettings(settings, "old", "new");
+  assert.deepEqual(settings.get(["dashboard", "new"]), { widgets: [] });
+  assert.deepEqual(settings.get(["graph", "new"]), { settings: { hideOrphans: false } });
+  assert.deepEqual(settings.get(["integrations", "sync", "new"]), { github: { repo: "r" } });
+  assert.equal(settings.get(["integrations", "zoteroCollection", "new"]), "ABCD1234");
+  for (const key of [["dashboard"], ["graph"], ["integrations", "sync"], ["integrations", "zoteroCollection"]]) {
+    assert.equal(settings.get([...key, "old"]), undefined, key.join("."));
+  }
+  assert.deepEqual(settings.get(["graph", "other"]), { settings: {} });
+
+  // Moving again from a name with nothing stored clears what the target held.
+  settings.set(["graph", "third"], { settings: { hideOrphans: false } });
+  await moveProjectSettings(settings, "gone", "third");
+  assert.equal(settings.get(["graph", "third"]), undefined);
+});
+
+test("a deleted project's keys go, so a new project of the same name starts on the defaults", async () => {
+  const settings = new MemorySettings();
+  settings.set(["graph", "p"], { settings: { hideOrphans: false } });
+  settings.set(["dashboard", "p"], { widgets: [] });
+  settings.set(["integrations", "sync", "p", "github"], { repo: "r" });
+  settings.set(["integrations", "zoteroCollection", "p"], "K");
+  settings.set(["graph", "q"], { settings: {} });
+  await moveProjectSettings(settings, "p", null);
+  assert.equal(await new FileGraphSettingsRepository(settings).get("p"), null);
+  assert.equal(await new FileDashboardLayoutRepository(settings).get("p"), null);
+  assert.equal(settings.get(["integrations", "sync", "p"]), undefined);
+  assert.equal(settings.get(["integrations", "zoteroCollection", "p"]), undefined);
+  assert.deepEqual(settings.get(["graph", "q"]), { settings: {} });
 });
 
 test("T4: user settings round-trip; secrets go to the secrets store and never into the file", async () => {

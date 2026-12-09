@@ -28,6 +28,7 @@ import {
   FileGraphSettingsRepository,
   FileQuotationTypeRepository,
   FileSettingsRepository,
+  moveProjectSettings,
 } from "./file-settings-repos";
 import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from "./file-tag-repo";
 import { rootOf, type ProjectRoot } from "./file-entity-store";
@@ -139,8 +140,9 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
       } finally {
         // The folder has already moved, so its field definitions follow it even when the paper walk fails.
         await paperFields.moveProjectFolder(from, to);
+        await moveProjectSettings(settings, from, to);
       }
-    }),
+    }, (id) => moveProjectSettings(settings, id, null)),
     experimentRepository: new FileExperimentRepository(items, root),
     metricRepository: new FileMetricRepository(items, root),
     logEntryRepository: new FileLogEntryRepository(items, root),

@@ -17,8 +17,13 @@ before(loadTestCore);
 
 function setup(fs = new MemoryWorkspaceFs()) {
   const moves: [string, string][] = [];
-  const repo = new FileProjectRepository(fs, async (from, to) => void moves.push([from, to]));
-  return { fs, repo, moves };
+  const deleted: string[] = [];
+  const repo = new FileProjectRepository(
+    fs,
+    async (from, to) => void moves.push([from, to]),
+    async (id) => void deleted.push(id),
+  );
+  return { fs, repo, moves, deleted };
 }
 
 const names = async (repo: FileProjectRepository) => (await repo.list()).map((p) => p.name);
@@ -164,6 +169,13 @@ test("a 0.9.7 folder whose new name is taken is left alone and still listed", as
   assert.equal(await fs.readText("thesis--abc123/notes/a.md"), "old");
   assert.equal(await fs.readText("thesis/notes/a.md"), "new");
   assert.deepEqual(moves, []);
+});
+
+test("remove tells the caller which folder went, so its settings can go too", async () => {
+  const { fs, repo, deleted } = setup();
+  await fs.mkdirp("Thesis");
+  await repo.remove("Thesis");
+  assert.deepEqual(deleted, ["Thesis"]);
 });
 
 test("a `--` folder without the project layout is the user's and is not renamed", async () => {
