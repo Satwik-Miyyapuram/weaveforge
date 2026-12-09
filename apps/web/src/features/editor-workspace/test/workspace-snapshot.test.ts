@@ -80,3 +80,12 @@ test("the screen shows the snapshot before the files load, and refuses saves unt
   assert.match(src, /if \(!liveRef\.current\)/);
   assert.match(src, /writeSnapshot\(store\(\), projectId/);
 });
+
+test("a new note is checked against the files, not the snapshot, so a stale title never swallows it", () => {
+  // A project deleted and made again under its name reopens on the old project's snapshot; a new
+  // note named like one of its old notes matched that stale row, so nothing was written (explorer e2e).
+  const src = readFileSync(fileURLToPath(new URL("../ui/workspace-screen.tsx", import.meta.url)), "utf8");
+  const body = src.slice(src.indexOf("const createNote = useCallback("), src.indexOf("const duplicateActive"));
+  assert.match(body, /const known = liveRef\.current \? documents : \(await reload\(\)\)\.documents;/);
+  assert.match(body, /\(known \?\? \[\]\)\.find/);
+});
