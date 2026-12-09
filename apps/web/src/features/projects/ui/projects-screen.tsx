@@ -282,23 +282,20 @@ function ProjectCard({
               onSelect: () => {},
               submenu: () => (
                 <div className="colour-menu">
-                  <div className="colour-menu-row" role="group" aria-label="Tones">
+                  <div className="colour-menu-row colour-menu-row-wide" role="group" aria-label="Tones">
                     {TONES.map((t) => (
                       <Swatch key={t} label={`Tone ${t}`} selected={p.color === t} colour={projectColour(t)} onClick={() => onColour(t)} />
                     ))}
+                    <Swatch label="No colour" selected={!p.color} data-colour="none" onClick={() => onColour(undefined)} />
+                    <label className="wf-swatch colour-menu-other" title="Other colour" data-selected={p.color?.startsWith("#") || undefined}>
+                      <input
+                        type="color"
+                        value={p.color?.startsWith("#") ? p.color : "#7c9885"}
+                        aria-label="Other colour"
+                        onChange={(e) => onColour(e.target.value)}
+                      />
+                    </label>
                   </div>
-                  <Button variant="ghost" size="sm" aria-pressed={!p.color} onClick={() => onColour(undefined)}>
-                    None
-                  </Button>
-                  <label className="colour-menu-custom">
-                    <span>Other…</span>
-                    <input
-                      type="color"
-                      value={p.color?.startsWith("#") ? p.color : "#7c9885"}
-                      aria-label="Other colour"
-                      onChange={(e) => onColour(e.target.value)}
-                    />
-                  </label>
                 </div>
               ),
             },

@@ -41,3 +41,13 @@ test("the chip's accessible name says which project is open", () => {
   // `ariaLabel` replaces the chip's text, so a bare "Project" hid the name.
   assert.match(switcher, /ariaLabel=\{`Project: \$\{current\.name\}`\}/);
 });
+
+test("the project colour menu is one row of round swatches: six tones, None and Other", () => {
+  const start = screen.indexOf('id: "colour"');
+  const menu = screen.slice(start, screen.indexOf("          ]}", start));
+  assert.equal((menu.match(/className="colour-menu-row/g) ?? []).length, 1);
+  assert.match(menu, /<Swatch[^>]*label="No colour"/);
+  assert.match(menu, /className="wf-swatch colour-menu-other"/);
+  assert.match(menu, /<input\s+type="color"/);
+  assert.doesNotMatch(menu, /<Button|colour-menu-custom/);
+});
