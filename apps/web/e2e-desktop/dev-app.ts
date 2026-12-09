@@ -194,7 +194,7 @@ export async function openInProject(page: Page, route: string): Promise<void> {
   await openRoute(page, "/dashboard");
   await expandNav(page);
   const switcher = page.getByRole("button", { name: /^Project: / });
-  const rows = page.locator("main li > button:first-child");
+  const rows = page.locator("main li .pj-open > button");
   await switcher.or(rows).first().waitFor({ timeout: 30_000 });
   if ((await switcher.count()) === 0) {
     const names = await rows.allInnerTexts();
