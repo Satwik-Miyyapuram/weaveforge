@@ -43,9 +43,9 @@ The dashboard has eleven card types:
 | **Recent log** (`recent-log`) | Activity | The latest log entries |
 | **Library snapshot** (`library-snapshot`) | Library | Paper, relation and list counts |
 | **Top tags** (`top-tags`) | Library | The most used tags |
-| **Team roster** (`team-roster`) | Team | Supervisees and their milestone status |
-| **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue |
-| **Student snapshot** (`supervisee-snapshot`) | Team | One supervisee's summary |
+| **Team roster** (`team-roster`) | Team | Supervisees and their milestone status (only if people sit beneath you in the lab tree) |
+| **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue (only if people sit beneath you in the lab tree) |
+| **Student snapshot** (`supervisee-snapshot`) | Team | One supervisee's summary (only if people sit beneath you in the lab tree) |
 
 <!-- /generated:dashboard-cards -->
 

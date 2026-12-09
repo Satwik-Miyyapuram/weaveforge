@@ -1,12 +1,19 @@
 /** 0.9.12: a shared paper's summary is read and written as the item's text. */
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { loadTestCore } from "@/lib/test/load-test-core";
 import { paperSummaryBodies } from "../infrastructure/paper-summary-bodies";
+
+before(async () => {
+  await loadTestCore();
+});
+
+const PAPER = { title: "Attention Is All You Need", authors: ["Ashish Vaswani"], year: 2017, venue: "NeurIPS" };
 
 function store(summary: string | undefined, failFirst = 0) {
   const state = { summary, writes: [] as string[], fails: failFirst };
   const papers = {
-    getById: async (id: string) => (id === "p1" ? { summary: state.summary } : null),
+    getById: async (id: string) => (id === "p1" ? { ...PAPER, summary: state.summary } : null),
     replaceSummary: async (_id: string, expected: string | undefined, next: string, at: string) => {
       if (state.fails > 0) {
         state.fails -= 1;
@@ -21,10 +28,24 @@ function store(summary: string | undefined, failFirst = 0) {
   return { state, bodies: paperSummaryBodies(papers, () => new Date(0)) };
 }
 
-test("the summary is the body; a paper with none reads as empty, a missing paper as null", async () => {
+test("the summary is the body; a missing paper is null", async () => {
   assert.deepEqual(await store("Sum").bodies.getById("p1"), { body: "Sum" });
-  assert.deepEqual(await store(undefined).bodies.getById("p1"), { body: "" });
   assert.equal(await store("Sum").bodies.getById("nope"), null);
+});
+
+test("a paper with no summary reads as its title and reference, so a share is never blank", async () => {
+  for (const empty of [undefined, "", "  \n"]) {
+    const body = (await store(empty).bodies.getById("p1"))!.body;
+    assert.match(body, /^# Attention Is All You Need\n\n/);
+    assert.match(body, /Vaswani, A\. \(2017\)/);
+  }
+});
+
+test("bringing in the unchanged title and reference writes nothing over the empty summary", async () => {
+  const { state, bodies } = store(undefined);
+  const shown = (await bodies.getById("p1"))!.body;
+  await bodies.update("p1", { body: shown });
+  assert.deepEqual(state.writes, []);
 });
 
 test("an update writes the summary against what was read", async () => {
