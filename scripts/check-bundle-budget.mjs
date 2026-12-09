@@ -175,7 +175,10 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 files-mode sharing (relay share wiring, bring-in, share history and the
   // supervision feed in the container every route boots): measured 474 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
-  "/dashboard": 464,
+  // 0.9.12 one markdown engine (titles and user text render through it, so the
+  // dashboard's widgets pull the inline renderer): measured 477 KB plus 2.
+  // No dependency arrived.
+  "/dashboard": 467,
   // Lists screen carries reading lists, membership management, and EntityCardMenu:
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 memory branch (see the default): measured 446 KB plus 2.
