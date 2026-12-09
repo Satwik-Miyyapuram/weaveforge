@@ -82,6 +82,11 @@ pub struct AppState {
 
 /// The router: every route, with CORS for the configured origins.
 pub fn app(state: Arc<AppState>) -> Router {
+    app_with(state, Router::new())
+}
+
+/// As `app`, with `extra` routes (the collab router) merged in under the same CORS layer.
+pub fn app_with(state: Arc<AppState>, extra: Router) -> Router {
     let cors = cors_layer(&state.config.allowed_origins);
     Router::new()
         .route("/healthz", get(healthz))
@@ -147,8 +152,9 @@ pub fn app(state: Arc<AppState>) -> Router {
         .merge(integration_routes())
         .merge(github_device_routes(state.client.clone()))
         .merge(gone_routes())
-        .layer(cors)
         .with_state(state)
+        .merge(extra)
+        .layer(cors)
 }
 
 /// Every retired path, answering 410 on any method.

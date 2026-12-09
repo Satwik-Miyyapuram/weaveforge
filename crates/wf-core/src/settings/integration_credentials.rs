@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Field id to value for one provider (TS `IntegrationCredentialBag`).
 pub type IntegrationCredentialBag = BTreeMap<String, String>;

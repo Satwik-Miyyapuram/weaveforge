@@ -7,14 +7,13 @@ pub mod citation_candidate;
 pub mod citation_match;
 pub mod graph_build;
 pub mod graph_colour;
-pub mod graph_settings;
-pub mod graph_sizing;
 pub mod graph_tags;
-pub mod graph_timeline;
-pub mod graph_topology;
-pub mod local_graph;
-pub mod node_colouring;
 pub mod paper_relation;
 pub mod relation_phrase;
 pub mod relation_rows;
 pub mod semantic_scholar_citation;
+
+// Graph layout and colouring live in wf-graph, re-exported at their old paths.
+pub use wf_graph::{
+    graph_settings, graph_sizing, graph_timeline, graph_topology, local_graph, node_colouring,
+};

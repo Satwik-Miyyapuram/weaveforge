@@ -1,7 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CollabSnapshotHelpers, CollabSession } from "@/features/collab/application/parts";
 import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
+import type { NoteBringIn } from "@/features/collab/application/bring-in";
 import { LOCAL_USER_ID, type ICrdtUpdateStore, type ICurrentUserProvider } from "@weaveforge/core";
+
+/** One type's share keys and bring-in on the relay. */
+type RelayDocs = {
+  keys: Pick<NoteShareKeys, "find">;
+  bringIn?: (id: string) => NoteBringIn;
+};
 
 export class CollabFacade {
   constructor(
@@ -11,8 +18,12 @@ export class CollabFacade {
       db: SupabaseClient;
       session: ICurrentUserProvider;
       projectId: () => string | null;
-      /** Files mode with a relay: notes go live over it under their share key. */
-      relay?: { origin: string; token: () => Promise<string | null>; keys: Pick<NoteShareKeys, "find"> };
+      /** Files mode with a relay: notes go live over it under their share key; papers' summaries under theirs (0.9.12). */
+      relay?: RelayDocs & {
+        origin: string;
+        token: () => Promise<string | null>;
+        papers?: RelayDocs;
+      };
       /** Files mode: the only types still live over Realtime; any other type without a relay is local. */
       liveTypes?: readonly string[];
     },
@@ -44,8 +55,14 @@ export class CollabFacade {
       getSnapshotUpto: snapshot.getSnapshotUpto,
     };
     const relay = this.inner.relay;
-    if (relay && resourceType === "vault_page") {
-      session.relay = { origin: relay.origin, token: relay.token, shareKey: () => relay.keys.find(resourceId) };
+    const docs = resourceType === "vault_page" ? relay : resourceType === "paper" ? relay?.papers : undefined;
+    if (relay && docs) {
+      session.relay = {
+        origin: relay.origin,
+        token: relay.token,
+        shareKey: () => docs.keys.find(resourceId),
+        bringIn: docs.bringIn?.(resourceId),
+      };
     } else if (this.inner.liveTypes && !this.inner.liveTypes.includes(resourceType)) {
       session.local = true;
     }

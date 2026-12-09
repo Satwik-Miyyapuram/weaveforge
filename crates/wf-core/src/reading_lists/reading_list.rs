@@ -7,8 +7,8 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use crate::js_collate::locale_compare;
-use crate::reader_analysis::lines::js_trim;
 use crate::tree::{TreeNode, build_tree};
+use wf_js_parity::js_text::js_trim;
 
 /// A named, nestable grouping of papers (TS `ReadingList`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

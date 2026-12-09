@@ -60,3 +60,20 @@ test("revoking the link hides its copy-now URL (P2-246)", async () => {
   assert.equal(urlBlocks().length, 0);
   await act(async () => { r.unmount(); });
 });
+test("with a live link, the owner learns revoking keeps people who opened it", async () => {
+  // Redeeming a link makes the opener's own grant (relay redeem_link); a
+  // revoke stops new opens only, so those people stay in the list above.
+  const live = [{ id: "s1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null }];
+  const hint = /People who already opened it keep access; remove them above\./;
+  for (const [links, shown] of [[live, true], [[], false]] as const) {
+    setContainerForTests({
+      sharing: { shareLinksEnabled: () => true, listShareLinks: async () => links },
+    } as never);
+    let r!: ReactTestRenderer;
+    await act(async () => {
+      r = create(createElement(ShareLinkPanel, { resourceType: "note" as never, resourceId: "n1" }));
+    });
+    await flush();
+    assert.equal(hint.test(JSON.stringify(r.toJSON())), shown);
+  }
+});

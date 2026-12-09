@@ -158,6 +158,7 @@ export function CollabBodyHost({
   const createNoteRef = useRef(markdownEditing?.onCreateNote);
   createNoteRef.current = markdownEditing?.onCreateNote;
   const placeholder = markdownEditing?.placeholder;
+  const isMarkdown = Boolean(markdownEditing);
 
   const markdownExtensions = useMemo(
     () =>
@@ -185,7 +186,7 @@ export function CollabBodyHost({
     // `placeholder` is read once, when the stack is built; a later change to it
     // must not tear the shared document down mid-edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [Boolean(markdownEditing)],
+    [isMarkdown],
   );
 
   const docChangeRef = useRef(onDocChange);

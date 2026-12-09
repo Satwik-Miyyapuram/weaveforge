@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { Comment, CommentAnchor, Member } from "@weaveforge/core";
+import { ManageCommentsUseCase, type Comment, type CommentAnchor, type ICommentRepository, type Member } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { CommentsIcon, DeleteIcon } from "@/components/view-icons";
 import { FormError } from "@/components/form-error";
@@ -15,6 +15,7 @@ import { CommentsBadge } from "./comments-badge";
 import { Button, IconButton } from "@/components/button";
 import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
 import { FoldButton } from "@/components/controls";
+import { useDocumentComments } from "@/features/collab";
 
 const commentKey = (id: string) => `comment:${id}`;
 
@@ -37,6 +38,18 @@ interface Thread {
   span: TextSpan | null;
 }
 
+/** Comments kept outside the server, such as in a shared note's relay doc (0.9.12). */
+export interface CommentStore {
+  comments: Pick<ManageCommentsUseCase, "list" | "add" | "remove" | "setResolved">;
+  /** Calls `listener` after any change, including a peer's. */
+  subscribe(listener: () => void): () => void;
+}
+
+/** A store over a repository that reports its own changes, such as a shared copy's doc. */
+export function commentStoreOf(repository: ICommentRepository & { subscribe(listener: () => void): () => void }): CommentStore {
+  return { comments: new ManageCommentsUseCase({ repository }), subscribe: (listener) => repository.subscribe(listener) };
+}
+
 type NoteCommentsProps = {
   resourceType: string;
   resourceId: string;
@@ -49,6 +62,8 @@ type NoteCommentsProps = {
   contentKey?: string;
   /** Inside a sheet that has its own toggle: no header, always open. */
   embedded?: boolean;
+  /** Where the threads live; absent: the server. */
+  store?: CommentStore;
 };
 
 /**
@@ -56,11 +71,15 @@ type NoteCommentsProps = {
  * composer, no reply box and that note's threads only (P2-245).
  */
 export function NoteComments(props: NoteCommentsProps) {
-  // A files-mode item's id is a workspace path; comments live on the server by uuid.
-  if (!readyCore().commentsAvailableFor(props.resourceId)) {
-    return <p className="muted comments-empty">Comments are not available yet on files. They come back with live collaboration.</p>;
+  // A file's threads live in its shared copy, published while the editor has it open.
+  const copy = useDocumentComments(`${props.resourceType}:${props.resourceId}`);
+  const copyStore = useMemo(() => (copy ? commentStoreOf(copy) : undefined), [copy]);
+  const store = props.store ?? copyStore;
+  // A files-mode item's id is a workspace path; the server keeps comments by uuid only.
+  if (!store && !readyCore().commentsAvailableFor(props.resourceId)) {
+    return <p className="muted comments-empty">Comments live on shared copies. Share it to comment with others.</p>;
   }
-  return <NoteCommentsBody key={`${props.resourceType}:${props.resourceId}`} {...props} />;
+  return <NoteCommentsBody key={`${props.resourceType}:${props.resourceId}:${store ? "copy" : "server"}`} {...props} store={store} />;
 }
 
 function NoteCommentsBody({
@@ -71,6 +90,7 @@ function NoteCommentsBody({
   contentRef,
   contentKey = "",
   embedded = false,
+  store,
 }: NoteCommentsProps) {
   const { profile, team } = useProfile();
   const [comments, setComments] = useState<Comment[]>([]);
@@ -103,9 +123,14 @@ function NoteCommentsBody({
     });
   }
 
+  const manage = useCallback(() => store?.comments ?? getContainer().sharing.manageComments, [store]);
+
   const reload = useCallback(async () => {
-    setComments(await getContainer().sharing.manageComments.list(resourceType, resourceId));
-  }, [resourceType, resourceId]);
+    setComments(await manage().list(resourceType, resourceId));
+  }, [manage, resourceType, resourceId]);
+
+  // A store shared with others tells us when their threads change.
+  useEffect(() => store?.subscribe(() => void reload().catch(() => {})), [store, reload]);
 
   useEffect(() => {
     let alive = true;
@@ -227,7 +252,7 @@ function NoteCommentsBody({
   const add = () =>
     run(async () => {
       if (!draft.trim()) return;
-      await getContainer().sharing.manageComments.add({ resourceType, resourceId, body: draft, anchor: pending });
+      await manage().add({ resourceType, resourceId, body: draft, anchor: pending });
       setDraft("");
       setPending(null);
     });
@@ -235,20 +260,20 @@ function NoteCommentsBody({
   const answer = (rootId: string) =>
     run(async () => {
       if (!reply.trim()) return;
-      await getContainer().sharing.manageComments.add({ resourceType, resourceId, body: reply, parentId: rootId });
+      await manage().add({ resourceType, resourceId, body: reply, parentId: rootId });
       setReply("");
       setReplyTo(null);
     });
 
   const resolve = (c: Comment, done: boolean) =>
-    run(() => getContainer().sharing.manageComments.setResolved(c.id, done));
+    run(() => manage().setResolved(c.id, done));
 
   const remove = (c: Comment) =>
     deferDelete({
       keys: [commentKey(c.id)],
       message: c.parentId ? "Reply deleted" : "Comment deleted",
       commit: async () => {
-        await getContainer().sharing.manageComments.remove(c.id);
+        await manage().remove(c.id);
         await reload();
       },
     });

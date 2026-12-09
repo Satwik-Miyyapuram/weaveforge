@@ -1,7 +1,9 @@
-// The ink renderer's stroke outline: Excalidraw's freedraw path, copied verbatim
-// in excalidraw-freedraw.ts (MIT; perfect-freehand does the stroke maths).
+// The ink renderer's stroke outline: Excalidraw's freedraw path,
+// ported to Rust in crates/wf-ink/src/freedraw.rs (MIT; perfect-freehand's
+// stroke maths), called through the wasm core.
 
-import { freedrawPath, type FreedrawShape } from "./excalidraw-freedraw";
+import { readyCore } from "@/lib/rust-core";
+import type { FreedrawShape } from "./freedraw-shape";
 
 /** The settled stroke's path (SVG `d`) from flat `x, y` pairs, as Excalidraw draws it. */
 export function freehandPathFromFlat(
@@ -17,7 +19,7 @@ export function freehandPathFromFlat(
     x[i] = points[2 * i]!;
     y[i] = points[2 * i + 1]!;
   }
-  return freedrawPath(x, y, width, true, pressures, shape);
+  return readyCore().freedrawPath(x, y, width, true, pressures, shape);
 }
 
 /**
@@ -89,7 +91,7 @@ export class FreehandOutlineCache {
       if (at > 0) list.unshift(...list.splice(at, 1));
       return hit.curves;
     }
-    const curves = freedrawCurves(freedrawPath(x, y, width, last, pressure, shape));
+    const curves = freedrawCurves(readyCore().freedrawPath(x, y, width, last, pressure, shape));
     list.unshift({ count, width, last, shape, curves });
     list.length = Math.min(list.length, 2);
     this.entries.set(id, list);

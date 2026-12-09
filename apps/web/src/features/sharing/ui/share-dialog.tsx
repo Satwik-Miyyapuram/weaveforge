@@ -10,6 +10,7 @@ import { Select } from "@/components/select";
 import { MemberPicker } from "./member-picker";
 import { ShareLinkPanel } from "./share-link-panel";
 import { formatError } from "@/lib/format-error";
+import { collabRelayOrigin } from "@/lib/parts";
 import { runShareAction } from "./share-action";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
@@ -23,9 +24,18 @@ import { SharingLaterNotice } from "./sharing-later-notice";
  * is no key exchange (client E2EE was dropped).
  */
 export function ShareDialog(props: ShareDialogProps) {
-  // 0.9.7 files workspaces keep no share rows: sharing returns in 0.9.8 as live collaboration.
-  if (getContainer().workspace.filesMode) return <SharingLaterNotice title={props.title} onClose={props.onClose} />;
-  return <ManageShareDialog {...props} />;
+  // Files workspaces share one note, paper or experiment at a time (over the relay); the rest is not built yet.
+  if (getContainer().workspace.filesMode) {
+    // Files-mode shares go over the relay; without one a file path would reach the org share table.
+    const relay = Boolean(collabRelayOrigin());
+    if (!relay || !readyCore().filesModeCanShare(props.resourceType, props.resourceId)) {
+      return <SharingLaterNotice title={props.title} onClose={props.onClose} oneAtATime={relay} />;
+    }
+    // An experiment goes as a read-only snapshot: view only, and no link.
+    const snapshot = readyCore().filesModeSharesSnapshot(props.resourceType);
+    return <ManageShareDialog {...props} links={!snapshot} viewOnly={snapshot} />;
+  }
+  return <ManageShareDialog {...props} links viewOnly={false} />;
 }
 
 type ShareDialogProps = {
@@ -36,13 +46,21 @@ type ShareDialogProps = {
   onClose: () => void;
 };
 
-function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose }: ShareDialogProps) {
+function ManageShareDialog({
+  resourceType,
+  resourceId,
+  projectId,
+  title,
+  onClose,
+  links,
+  viewOnly,
+}: ShareDialogProps & { links: boolean; viewOnly: boolean }) {
   const { profile } = useProfile();
   const activeProjectId = projectId ?? getContainer().projects.context.projectId;
   const [members, setMembers] = useState<Member[]>([]);
   const [shares, setShares] = useState<Share[]>([]);
   const [toAdd, setToAdd] = useState<string[]>([]);
-  const [access, setAccess] = useState<ShareAccess>("comment");
+  const [access, setAccess] = useState<ShareAccess>(viewOnly ? "view" : "comment");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,10 +91,10 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
 
   const nameOf = useMemo(() => {
     const map = new Map(members.map((m) => [m.id, m.fullName ?? m.email ?? "someone with no name set"]));
-    // A share can name a person the directory no longer lists — they left, or
-    // the listing has not loaded. Their id tells the reader nothing; saying so
-    // does, and the row still revokes.
-    return (id: string) => map.get(id) ?? "someone no longer in your lab";
+    // A share can name a person the directory does not list — they left, they
+    // came in through a view link, or the listing has not loaded. Their id tells
+    // the reader nothing; the relay's name for them does, else saying so.
+    return (id: string, named?: string) => map.get(id) ?? named ?? "someone outside your lab";
   }, [members]);
 
   const sharedIds = new Set(shares.map((s) => s.recipientId));
@@ -127,7 +145,9 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
   }
 
   // One order everywhere: view, comment, edit (D-16); edit only where it applies.
-  const accessOptions = readyCore().enumOptions("shareAccess").filter((o) => supportsEdit || o.value !== "edit");
+  const accessOptions = readyCore()
+    .enumOptions("shareAccess")
+    .filter((o) => (viewOnly ? o.value === "view" : supportsEdit || o.value !== "edit"));
   return (
     <Modal title={title} onClose={onClose}>
       {error && <FormError>{error}</FormError>}
@@ -142,7 +162,7 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
           <ul className="share-list">
             {shares.map((s) => (
               <li key={s.id} className="share-row">
-                <span className="share-name">{nameOf(s.recipientId)}</span>
+                <span className="share-name">{nameOf(s.recipientId, s.recipientName)}</span>
                 <Select
                   className="share-access"
                   value={s.access}
@@ -162,6 +182,7 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
         <h4 className="settings-group">Add people</h4>
         <MemberPicker
           members={candidates}
+          allShared={members.length > 0 && candidates.length === 0}
           selected={toAdd}
           onToggle={(id) => setToAdd((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
         />
@@ -189,7 +210,7 @@ function ManageShareDialog({ resourceType, resourceId, projectId, title, onClose
         </p>
       </div>
 
-      {resourceId && <ShareLinkPanel resourceType={resourceType} resourceId={resourceId} />}
+      {links && resourceId && <ShareLinkPanel resourceType={resourceType} resourceId={resourceId} />}
     </Modal>
   );
 }

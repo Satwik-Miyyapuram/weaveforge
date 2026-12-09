@@ -11,7 +11,8 @@ mod common;
 use common::{response, serve};
 use wf_relay_server::collab::Permission;
 use wf_relay_server::collab::store::{
-    DocRow, DocStatus, MemoryStore, NewGrant, PgStore, SharedDocStore, bytea_from_hex, bytea_hex,
+    DocRow, DocStatus, MemoryStore, NewGrant, NewLinkGrant, PgStore, SharedDocStore,
+    bytea_from_hex, bytea_hex,
 };
 
 fn doc_row(item_id: &str, owner: &str, state: Vec<u8>) -> DocRow {
@@ -468,4 +469,51 @@ async fn pg_received_grants_queries_live_grants_for_grantee() {
     assert!(target.contains("revoked_at=is.null"));
     assert!(target.contains("owner=neq.u-guest"));
     assert!(target.contains("scope=eq.item"));
+}
+
+#[tokio::test]
+async fn pg_create_link_grant_stores_only_the_hash() {
+    let body = br#"[{"id":"6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b","owner":"owner-1","scope":"item","target_id":"item-1","grantee_user":null,"link_hash":"abc","permission":"view","expires_at":null,"revoked_at":null}]"#;
+    let up = serve(vec![("/rest/v1/grants", vec![response(201, &[], body)])]).await;
+    let data_url = format!("http://127.0.0.1:{}/rest/v1", up.port);
+    let store = PgStore::new(reqwest::Client::new(), data_url, "svc".to_owned());
+
+    let row = store
+        .create_link_grant(&NewLinkGrant {
+            owner: "owner-1".to_owned(),
+            scope: "item".to_owned(),
+            target_id: "item-1".to_owned(),
+            link_hash: "abc".to_owned(),
+            permission: Permission::View,
+            expires_at: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(row.grantee_user, None);
+    assert_eq!(row.link_hash.as_deref(), Some("abc"));
+
+    let sent: serde_json::Value = serde_json::from_slice(&up.seen()[0].body).unwrap();
+    assert_eq!(sent["link_hash"], "abc");
+    assert!(sent.get("grantee_user").is_none());
+}
+
+#[tokio::test]
+async fn pg_find_link_grant_asks_for_a_live_link_and_skips_a_lapsed_one() {
+    let live = br#"[{"id":"6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b","owner":"owner-1","scope":"item","target_id":"item-1","grantee_user":null,"link_hash":"abc","permission":"edit","expires_at":null,"revoked_at":null}]"#;
+    let lapsed = br#"[{"id":"6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b","owner":"owner-1","scope":"item","target_id":"item-1","grantee_user":null,"link_hash":"abc","permission":"edit","expires_at":"2000-01-01T00:00:00Z","revoked_at":null}]"#;
+    let up = serve(vec![(
+        "/rest/v1/grants",
+        vec![response(200, &[], live), response(200, &[], lapsed)],
+    )])
+    .await;
+    let data_url = format!("http://127.0.0.1:{}/rest/v1", up.port);
+    let store = PgStore::new(reqwest::Client::new(), data_url, "svc".to_owned());
+
+    let found = store.find_link_grant("abc").await.unwrap().unwrap();
+    assert_eq!(found.permission, "edit");
+    assert_eq!(store.find_link_grant("abc").await.unwrap(), None);
+
+    let target = &up.seen()[0].target;
+    assert!(target.contains("link_hash=eq.abc"), "{target}");
+    assert!(target.contains("revoked_at=is.null"), "{target}");
 }

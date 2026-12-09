@@ -10,7 +10,7 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::{compile, space_class};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// `/@\w+\{([^,\s]+)\s*,/`: the key of the first BibTeX entry.
 static BIBTEX_KEY: LazyLock<Option<Regex>> =
@@ -91,15 +91,15 @@ fn to_alnum_underscored(text: &str) -> String {
     replace_units(text, |c| c.is_ascii_alphanumeric())
 }
 
-/// `id.replace(/-/g, "").slice(0, 12)`, counted in UTF-16 units. A cut through a surrogate pair
-/// becomes U+FFFD, since a Rust `String` cannot hold the lone surrogate JS would keep.
+/// The first 12 ASCII letters and digits of the id. A files-mode paper not yet stamped has its
+/// path as id, so only the file name counts there; a UUID gives its first 12 hex digits.
 fn paper_id_prefix(id: &str) -> String {
-    let units: Vec<u16> = id
-        .encode_utf16()
-        .filter(|&u| u != u16::from(b'-'))
+    let name = id.rsplit('/').next().unwrap_or(id);
+    let stem = name.strip_suffix(".md").unwrap_or(name);
+    stem.chars()
+        .filter(char::is_ascii_alphanumeric)
         .take(12)
-        .collect();
-    String::from_utf16_lossy(&units)
+        .collect()
 }
 
 /// A paper's preferred cite key, without uniqueness suffixing.
@@ -242,6 +242,13 @@ mod tests {
 
         let id = paper("123e4567-e89b-12d3-a456-426614174000");
         assert_eq!(resolve_cite_key(&id), "paper_123e4567e89b");
+
+        // A files-mode paper not yet stamped has its path as id: the key comes from the
+        // file name, letters and digits only, so BibTeX accepts it.
+        let path = paper("MT Share/papers/MT Paper 2.md");
+        assert_eq!(resolve_cite_key(&path), "paper_MTPaper2");
+        let long = paper("Thesis/papers/attention-is-all-you-need.md");
+        assert_eq!(resolve_cite_key(&long), "paper_attentionisa");
     }
 
     #[test]

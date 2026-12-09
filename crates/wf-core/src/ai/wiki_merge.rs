@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::reader_analysis::lines::{is_js_space, js_trim, js_trim_end};
+use wf_js_parity::js_text::{is_js_whitespace as is_js_space, js_trim, js_trim_end};
 
 /// Similar wording but opposite polarity: the signature of a contradiction.
 const CONTRADICTION_SIMILARITY: f64 = 0.6;

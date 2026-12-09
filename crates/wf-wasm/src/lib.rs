@@ -602,6 +602,7 @@ mod ink_recognition_request;
 mod ink_render_instances;
 mod ink_render_strokes;
 mod ink_stroke_history;
+mod ink_stroke_index;
 mod ink_svg;
 mod ink_trail;
 mod ink_worker;

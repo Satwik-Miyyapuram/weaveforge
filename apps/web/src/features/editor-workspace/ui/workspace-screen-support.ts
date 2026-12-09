@@ -88,6 +88,11 @@ export function writeSnapshot(
   }
 }
 
+/** Forget a deleted project's snapshot, so a project made again under its name never opens on it. */
+export function dropSnapshot(storage: Storage | undefined, projectId: string): void {
+  try { storage?.removeItem(`${SNAPSHOT_KEY}:${projectId}`); } catch { /* storage gone */ }
+}
+
 /** The last snapshot of this project, or `null` when there is none or it will not parse. */
 export function readSnapshot(storage: Storage | undefined, projectId: string | null): WorkspaceData | null {
   try {

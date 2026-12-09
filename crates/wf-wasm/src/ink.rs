@@ -13,6 +13,9 @@ use wasm_bindgen::{JsCast, JsValue};
 use wf_core::ink::PackedInkStroke;
 use wf_core::ink::curve::{Side, ink_curve_at, ink_tangent_at};
 use wf_core::ink::decode::{HelperLine, InkWordReadings, decode_ink_words, helper_line};
+use wf_core::ink::freedraw::{
+    DEFAULT_FREEDRAW_SHAPE, FreedrawShape, freedraw_path, ink_freedraw_path, is_simulated_pressure,
+};
 use wf_core::ink::recognise::{
     INK_UNSURE_CONFIDENCE, INK_VOCABULARY_LIMIT, RecognisedLine, bands_coincide,
     ink_page_confidence, ink_page_summary, ink_vocabulary_hints, is_unsure_confidence,
@@ -685,4 +688,108 @@ pub fn snap_ink_shape_js(
     #[wasm_bindgen(unchecked_param_type = "readonly number[]")] points: &[f64],
 ) -> JsResult<JsValue> {
     snap_ink_shape(points).map_or(Ok(JsValue::NULL), |snapped| to_js(&snapped))
+}
+
+/// The JS `FreedrawShape`; a missing `detail` is 1.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShapeJs {
+    thinning: f64,
+    smoothing: f64,
+    streamline: f64,
+    taper_start: f64,
+    taper_end: f64,
+    pressure_gamma: f64,
+    min_width: f64,
+    detail: Option<f64>,
+}
+
+/// A shape object, or the default one when `undefined` or `null`.
+fn freedraw_shape(shape: Option<JsValue>) -> JsResult<FreedrawShape> {
+    match shape {
+        Some(shape) if !shape.is_undefined() && !shape.is_null() => {
+            let s: ShapeJs = serde_wasm_bindgen::from_value(shape)?;
+            Ok(FreedrawShape {
+                thinning: s.thinning,
+                smoothing: s.smoothing,
+                streamline: s.streamline,
+                taper_start: s.taper_start,
+                taper_end: s.taper_end,
+                pressure_gamma: s.pressure_gamma,
+                min_width: s.min_width,
+                detail: s.detail.unwrap_or(1.0),
+            })
+        }
+        _ => Ok(DEFAULT_FREEDRAW_SHAPE),
+    }
+}
+
+/// [`ink_freedraw_path`]: the SVG path of a stroke from `[x, y]` points and
+/// 0-1 pressures.
+#[wasm_bindgen(js_name = inkFreedrawPath)]
+pub fn ink_freedraw_path_js(
+    #[wasm_bindgen(unchecked_param_type = "number[][]")] points: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &JsValue,
+    width: f64,
+    simulate_pressure: bool,
+    last: bool,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
+    )]
+    shape: Option<JsValue>,
+) -> JsResult<String> {
+    let points: Vec<Vec<f64>> = serde_wasm_bindgen::from_value(points)?;
+    let points: Vec<[f64; 2]> = points
+        .iter()
+        .map(|p| {
+            [
+                p.first().copied().unwrap_or(f64::NAN),
+                p.get(1).copied().unwrap_or(f64::NAN),
+            ]
+        })
+        .collect();
+    Ok(ink_freedraw_path(
+        &points,
+        &f64s(pressures),
+        width,
+        simulate_pressure,
+        last,
+        &freedraw_shape(shape)?,
+    ))
+}
+
+/// [`freedraw_path`]: a stored stroke's SVG path from flat `x`, `y` and
+/// optional pressure bytes (0-255, used only with one per point).
+#[wasm_bindgen(js_name = freedrawPath)]
+pub fn freedraw_path_js(
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &JsValue,
+    width: f64,
+    last: bool,
+    #[wasm_bindgen(unchecked_optional_param_type = "ArrayLike<number>")] pressure: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
+    )]
+    shape: Option<JsValue>,
+) -> JsResult<String> {
+    let pressure = pressure
+        .filter(|p| !p.is_undefined() && !p.is_null())
+        .map(|p| f64s(&p));
+    Ok(freedraw_path(
+        &f64s(x),
+        &f64s(y),
+        width,
+        last,
+        pressure.as_deref(),
+        &freedraw_shape(shape)?,
+    ))
+}
+
+/// [`is_simulated_pressure`]: true when no pressure differs from 0.5 by more
+/// than one byte (a mouse or touch).
+#[wasm_bindgen(js_name = isSimulatedPressure)]
+pub fn is_simulated_pressure_js(
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &JsValue,
+) -> bool {
+    is_simulated_pressure(&f64s(pressures))
 }

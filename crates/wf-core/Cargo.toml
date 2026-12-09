@@ -12,6 +12,18 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The ink engine; wf-core keeps the note, print and clipboard glue around it.
+wf-ink.workspace = true
+# Split-out crates; wf-core re-exports each at its old module path.
+wf-js-parity.workspace = true
+wf-text-merge.workspace = true
+wf-markdown-format.workspace = true
+wf-text-ot.workspace = true
+wf-url-safety.workspace = true
+wf-canvas.workspace = true
+wf-reader-analysis.workspace = true
+wf-paste.workspace = true
+wf-graph.workspace = true
 serde.workspace = true
 # Row values for the three-way merge (phase 3): rows are JSON maps.
 serde_json.workspace = true
@@ -35,7 +47,19 @@ typed-path.workspace = true
 
 [features]
 # Derives specta::Type on the IPC types, for wf-bindings.
-specta = ["dep:specta", "dep:specta-typescript"]
+specta = [
+    "dep:specta",
+    "dep:specta-typescript",
+    "wf-ink/specta",
+    "wf-text-merge/specta",
+    "wf-markdown-format/specta",
+    "wf-text-ot/specta",
+    "wf-url-safety/specta",
+    "wf-canvas/specta",
+    "wf-reader-analysis/specta",
+    "wf-paste/specta",
+    "wf-graph/specta",
+]
 
 [dev-dependencies]
 proptest.workspace = true

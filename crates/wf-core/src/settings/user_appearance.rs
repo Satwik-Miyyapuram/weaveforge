@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::theme_config::{SurfaceStyle, ThemeConfig, ThemeMode, normalize_theme_config};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Icon and toggle button scale across the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

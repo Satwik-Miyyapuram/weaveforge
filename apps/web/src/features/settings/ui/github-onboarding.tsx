@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/button";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { usePersistedState } from "@/lib/hooks/parts";
@@ -14,7 +15,7 @@ import { onFolderConnected } from "@/features/workspace/application/workspace-fo
 import { GithubConnect } from "./github-connect";
 import { isSnoozed, snoozeUntil } from "./github-onboarding-snooze";
 import { SKIP_COPY } from "../application/github-onboarding-copy";
-import { WebGithubGate } from "./web-github-gate";
+import { WebGithubGate, gateSkipsRoute } from "./web-github-gate";
 
 /** Set once the card is answered: "skipped" or "connected". */
 export const GITHUB_ONBOARDING_KEY = "weaveforge.githubOnboarding";
@@ -31,7 +32,9 @@ const SNOOZE_KEY = `${GITHUB_ONBOARDING_KEY}.snoozeUntil`;
  * files live in GitHub: it gets `WebGithubGate` instead, with no Skip.
  */
 export function GithubOnboarding() {
-  return inBrowser() ? <WebGithubGate /> : <DesktopGithubOnboarding />;
+  const skip = gateSkipsRoute(usePathname());
+  if (!inBrowser()) return <DesktopGithubOnboarding />;
+  return skip ? null : <WebGithubGate />;
 }
 
 function DesktopGithubOnboarding() {

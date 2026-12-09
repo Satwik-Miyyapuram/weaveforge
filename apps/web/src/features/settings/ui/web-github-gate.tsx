@@ -14,6 +14,14 @@ type Phase = "connect" | "copying" | "failed" | "open";
 const connected = () => webGithubRepo() !== null && webGithubSignedIn();
 
 /**
+ * A share link and the shared items it opens live on the relay, not in the
+ * user's repo, so someone without GitHub can still open what was shared.
+ */
+export function gateSkipsRoute(pathname: string | null): boolean {
+  return pathname === "/link" || pathname === "/shared" || pathname === "/shared/";
+}
+
+/**
  * In a browser the files live in the user's GitHub repo, so the app stays
  * behind this until GitHub is connected and the repo is copied in. There is
  * no Skip. The token is kept in memory only; with the GitHub App's kept

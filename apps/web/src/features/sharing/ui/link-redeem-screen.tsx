@@ -34,7 +34,7 @@ export function LinkRedeemScreen() {
         const resolved = await getContainer().sharing.redeemShareLink(token);
         // A newer token owns the screen now.
         if (redeemedFor.current !== token) return;
-        router.replace(sharedResourceHref(resolved.resourceType, resolved.resourceId));
+        router.replace(resolved.href ?? sharedResourceHref(resolved.resourceType, resolved.resourceId));
       } catch (e) {
         if (redeemedFor.current !== token) return;
         setError(formatError(e));

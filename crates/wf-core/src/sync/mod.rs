@@ -38,7 +38,6 @@ pub mod send_verdict;
 pub mod serialize;
 pub mod snapshot_delta;
 pub mod sync_dot;
-pub mod text_diff;
-pub mod text_merge;
+pub use wf_text_merge::{text_diff, text_merge};
 pub mod workspace_fs;
 pub mod workspace_snapshot;

@@ -204,7 +204,7 @@ apps/shell/       Tauri desktop and Android shell around the web app
 apps/android/     Android inking shell (WebView + stylus overlay)
 apps/ios/         iOS WKWebView shell
 apps/relay/       Relay crates and the relay server on OCI
-crates/           Rust core: wf-core, wf-wasm, wf-bindings, wf-store (see docs/building/core/)
+crates/           Rust core: wf-core, wf-ink, wf-wasm, wf-bindings, wf-store (see docs/building/core/)
 packages/core/    @weaveforge/core — shared domain + use-cases
 packages/wf-wasm/ wf-core as wasm, with types generated from Rust
 db/               SQL migrations 0001…0156 for the OCI Postgres (see db/migrations/README.md)

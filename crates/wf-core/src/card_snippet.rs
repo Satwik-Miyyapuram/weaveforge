@@ -2,15 +2,20 @@
 //! Ported from `apps/web/src/lib/card-snippet.ts`. Each TS regex step is a hand scanner here,
 //! because `regex-lite` has no lookaround and JS `^`/`$` multiline rules differ from it.
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
 use crate::papers::paper::is_empty_paper_summary;
 use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::vault::template::{RegionKind, Segment, default_source_note_template, parse_regions};
 
 /// Plain-text preview of `body`, markup stripped, cut to `max` UTF-16 units plus `…`.
 ///
 /// Returns an empty string for an empty or placeholder summary.
 #[must_use]
 pub fn card_snippet(body: &str, max: usize) -> String {
-    let text = strip_front_matter(body);
+    let body = written_part(body);
+    let text = strip_front_matter(&body);
     let text = drop_heading_and_table_lines(text);
     let text = strip_comments(&text);
     let text = strip_complete_images(&text);
@@ -23,6 +28,131 @@ pub fn card_snippet(body: &str, max: usize) -> String {
         return String::new();
     }
     truncate(text, max)
+}
+
+/// A templated note as a reader of a shared copy sees it: markers gone, metadata fields
+/// with no value dropped, placeholder text dropped, and headings left with nothing under
+/// them removed. A note with no or broken markers is kept whole.
+#[must_use]
+pub fn readable_markdown(body: &str) -> String {
+    let Some(segments) = parse_regions(body) else {
+        return body.to_owned();
+    };
+    if !segments.iter().any(|s| matches!(s, Segment::Region { .. })) {
+        return body.to_owned();
+    }
+    let mut out = String::with_capacity(body.len());
+    for segment in segments {
+        match segment {
+            Segment::Text { text } => out.push_str(&text),
+            Segment::Region {
+                kind: RegionKind::Generated,
+                body,
+                ..
+            } => body
+                .split_inclusive('\n')
+                .filter(|line| !is_empty_field(line))
+                .for_each(|line| out.push_str(line)),
+            Segment::Region { body, .. } => {
+                if !TEMPLATE_PLACEHOLDERS.iter().any(|p| p == body.trim()) {
+                    out.push_str(&body);
+                }
+            }
+        }
+    }
+    drop_empty_sections(&out)
+}
+
+/// `- Year:` with nothing after the colon.
+fn is_empty_field(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("- ") && line.ends_with(':')
+}
+
+/// `## Heading` level, or `None` for a line that is not an ATX heading.
+fn heading_level(line: &str) -> Option<usize> {
+    let line = line.trim_start();
+    let level = line.bytes().take_while(|&b| b == b'#').count();
+    (1..=6)
+        .contains(&level)
+        .then(|| line[level..].starts_with([' ', '\t']).then_some(level))
+        .flatten()
+}
+
+/// Sub-headings (level 2+) with no text before the next heading of their level or above,
+/// then blank-line runs collapsed to one.
+fn drop_empty_sections(text: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for line in text.lines().rev() {
+        if let Some(level) = heading_level(line)
+            && level > 1
+        {
+            let next = kept.iter().rev().find(|l| !l.trim().is_empty());
+            if next.is_none_or(|l| heading_level(l).is_some_and(|n| n <= level)) {
+                continue;
+            }
+        }
+        kept.push(line);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut blank = true;
+    for line in kept.iter().rev() {
+        let is_blank = line.trim().is_empty();
+        if is_blank && blank {
+            continue;
+        }
+        blank = is_blank;
+        out.push_str(line);
+        out.push('\n');
+    }
+    while out.ends_with("\n\n") {
+        let _ = out.pop();
+    }
+    out
+}
+
+/// The editable regions' text as the default source-note template leaves it.
+static TEMPLATE_PLACEHOLDERS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    parse_regions(&default_source_note_template())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|segment| match segment {
+            Segment::Region {
+                kind: RegionKind::Editable,
+                body,
+                ..
+            } => Some(body.trim().to_owned()),
+            _ => None,
+        })
+        .collect()
+});
+
+/// A templated note without what the template wrote: generated regions (title and metadata
+/// the card shows already) and editable regions still holding the template's placeholder.
+/// A note with no or broken markers is kept whole.
+fn written_part(body: &str) -> Cow<'_, str> {
+    let Some(segments) = parse_regions(body) else {
+        return Cow::Borrowed(body);
+    };
+    if !segments.iter().any(|s| matches!(s, Segment::Region { .. })) {
+        return Cow::Borrowed(body);
+    }
+    let mut out = String::with_capacity(body.len());
+    for segment in segments {
+        match segment {
+            Segment::Text { text } => out.push_str(&text),
+            Segment::Region {
+                kind: RegionKind::Generated,
+                ..
+            } => {}
+            Segment::Region { body, .. } => {
+                if !TEMPLATE_PLACEHOLDERS.iter().any(|p| p == body.trim()) {
+                    out.push_str(&body);
+                }
+            }
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// `^---\r?\n[^]*?\r?\n---[ \t]*(?:\r?\n|$)`: a leading front-matter block, removed whole.
@@ -277,6 +407,89 @@ mod tests {
         assert_eq!(card_snippet("", 180), "");
         assert_eq!(card_snippet(NO_SUMMARY, 180), "");
         assert_eq!(card_snippet(&format!("  **{NO_SUMMARY}**  "), 180), "");
+    }
+
+    fn source_note(summary: &str, notes: &str) -> String {
+        use crate::vault::template::{RegionKind, wrap_region};
+        [
+            wrap_region(
+                RegionKind::Generated,
+                "metadata",
+                "# MT Paper\n\n- Authors: \n- Year: \n- Cite key: paper_x\n",
+            ),
+            "## Summary".to_owned(),
+            String::new(),
+            wrap_region(RegionKind::Editable, "summary", summary),
+            "## Key points".to_owned(),
+            String::new(),
+            wrap_region(RegionKind::Editable, "key-points", "\n- \n"),
+            "## Notes".to_owned(),
+            String::new(),
+            wrap_region(RegionKind::Editable, "notes", notes),
+            String::new(),
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn untouched_source_note_template_is_blank() {
+        let body = source_note(
+            "\nWrite a short summary.\n",
+            "\nYour notes stay here across re-renders.\n",
+        );
+        assert_eq!(card_snippet(&body, 180), "");
+    }
+
+    #[test]
+    fn source_note_shows_only_what_was_written() {
+        let body = source_note(
+            "\nTransformers beat RNNs.\n",
+            "\nYour notes stay here across re-renders.\n",
+        );
+        assert_eq!(card_snippet(&body, 180), "Transformers beat RNNs.");
+        let notes_only = source_note("\nWrite a short summary.\n", "\nRead section 3 again.\n");
+        assert_eq!(card_snippet(&notes_only, 180), "Read section 3 again.");
+    }
+
+    #[test]
+    fn readable_drops_placeholders_empty_fields_and_empty_sections() {
+        let body = source_note(
+            "\nWrite a short summary.\n",
+            "\nYour notes stay here across re-renders.\n",
+        );
+        let shown = readable_markdown(&body);
+        assert_eq!(shown, "# MT Paper\n\n- Cite key: paper_x\n");
+    }
+
+    #[test]
+    fn readable_keeps_what_was_written_under_its_heading() {
+        let body = source_note("\nTransformers beat RNNs.\n", "\nRead section 3 again.\n");
+        let shown = readable_markdown(&body);
+        assert!(!shown.contains("<!--"), "{shown}");
+        assert!(!shown.contains("Authors:"), "{shown}");
+        assert!(!shown.contains("## Key points"), "{shown}");
+        assert!(
+            shown.contains("## Summary\n\nTransformers beat RNNs.\n"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("## Notes\n\nRead section 3 again.\n"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn readable_leaves_an_unmarked_note_alone() {
+        let body = "# Plain\n\n## Empty\n\n- Year:\n";
+        assert_eq!(readable_markdown(body), body);
+        let broken = "<!-- wf:editable:summary -->\nHalf deleted";
+        assert_eq!(readable_markdown(broken), broken);
+    }
+
+    #[test]
+    fn broken_markers_keep_the_old_preview() {
+        let body = "<!-- wf:editable:summary -->\nHalf deleted";
+        assert_eq!(card_snippet(body, 180), "Half deleted");
     }
 
     #[test]

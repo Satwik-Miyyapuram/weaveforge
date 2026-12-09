@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use wf_core::sync::instant::{format_instant, parse_instant};
 
 use crate::collab::{BoxFut, Permission};
-use crate::postgrest::{UserDb, eq};
+use crate::postgrest::{UserDb, eq, in_list};
 use crate::safe_error::log_line;
 
 /// Whether a shared document is live or being deleted.
@@ -83,6 +83,23 @@ pub struct NewGrant {
     pub expires_at: Option<String>,
 }
 
+/// What `create_link_grant` needs: a grant for whoever holds the link.
+#[derive(Clone, Debug)]
+pub struct NewLinkGrant {
+    /// The sharer.
+    pub owner: String,
+    /// `item` or `project`.
+    pub scope: String,
+    /// The item id or project id the grant covers.
+    pub target_id: String,
+    /// The hash of the link token (`links::link_hash`); the token itself is never stored.
+    pub link_hash: String,
+    /// What a holder of the link may do.
+    pub permission: Permission,
+    /// When the link stops working, if ever.
+    pub expires_at: Option<String>,
+}
+
 /// One row of `grants`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantRow {
@@ -96,6 +113,9 @@ pub struct GrantRow {
     pub target_id: String,
     /// The grantee; `None` for link grants.
     pub grantee_user: Option<String>,
+    /// A link grant's token hash. Never sent to a client.
+    #[serde(default, skip_serializing)]
+    pub link_hash: Option<String>,
     /// `view`, `comment` or `edit`.
     pub permission: String,
     /// When the grant stops working, if ever.
@@ -148,6 +168,16 @@ pub trait SharedDocStore: Send + Sync {
     ) -> BoxFut<'a, Result<Option<Permission>, String>>;
     /// Stores a grant and returns the saved row.
     fn create_grant<'a>(&'a self, grant: &'a NewGrant) -> BoxFut<'a, Result<GrantRow, String>>;
+    /// Stores a link grant and returns the saved row.
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>>;
+    /// The live link grant whose token hashes to `link_hash` (revoked or lapsed: `None`).
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>>;
     /// The owner's live grants, newest first, optionally for one target.
     fn list_grants<'a>(
         &'a self,
@@ -160,6 +190,11 @@ pub trait SharedDocStore: Send + Sync {
         &'a self,
         grantee: &'a str,
     ) -> BoxFut<'a, Result<Vec<GrantRow>, String>>;
+    /// The full names on file for `users`, by user id; users with none are left out.
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>>;
     /// Revokes the owner's grant; `Some(target_id)` when it existed.
     fn revoke_grant<'a>(
         &'a self,
@@ -175,6 +210,7 @@ pub trait SharedDocStore: Send + Sync {
 pub struct MemoryStore {
     docs: Mutex<HashMap<String, DocRow>>,
     grants: Mutex<Vec<GrantRow>>,
+    names: Mutex<HashMap<String, String>>,
     saves: Mutex<usize>,
     next_grant: Mutex<usize>,
 }
@@ -186,6 +222,7 @@ impl MemoryStore {
         Self {
             docs: Mutex::new(HashMap::new()),
             grants: Mutex::new(Vec::new()),
+            names: Mutex::new(HashMap::new()),
             saves: Mutex::new(0),
             next_grant: Mutex::new(0),
         }
@@ -195,6 +232,29 @@ impl MemoryStore {
     #[must_use]
     pub fn doc(&self, item_id: &str) -> Option<DocRow> {
         self.docs.lock().ok()?.get(item_id).cloned()
+    }
+
+    /// Gives `row` the next id and stores it.
+    fn push_grant(&self, mut row: GrantRow) -> Result<GrantRow, String> {
+        let mut next = self
+            .next_grant
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?;
+        *next += 1;
+        // UUID-shaped, as Postgres makes them: the revoke route refuses any other id.
+        row.id = format!("00000000-0000-4000-8000-{:012x}", *next);
+        self.grants
+            .lock()
+            .map_err(|_| "store lock poisoned".to_owned())?
+            .push(row.clone());
+        Ok(row)
+    }
+
+    /// Puts `name` on file for `user`, as a profile's full name.
+    pub fn set_profile_name(&self, user: &str, name: &str) {
+        if let Ok(mut names) = self.names.lock() {
+            let _ = names.insert(user.to_owned(), name.to_owned());
+        }
     }
 
     /// How many `save_state` calls actually wrote a row.
@@ -384,31 +444,57 @@ impl SharedDocStore for MemoryStore {
 
     fn create_grant<'a>(&'a self, grant: &'a NewGrant) -> BoxFut<'a, Result<GrantRow, String>> {
         Box::pin(async move {
-            let id = {
-                let mut next = self
-                    .next_grant
-                    .lock()
-                    .map_err(|_| "store lock poisoned".to_owned())?;
-                *next += 1;
-                // UUID-shaped, as Postgres makes them: the revoke route refuses any other id.
-                format!("00000000-0000-4000-8000-{:012x}", *next)
-            };
-            let row = GrantRow {
-                id,
+            self.push_grant(GrantRow {
+                id: String::new(),
                 owner: grant.owner.clone(),
                 scope: grant.scope.clone(),
                 target_id: grant.target_id.clone(),
                 grantee_user: Some(grant.grantee_user.clone()),
+                link_hash: None,
                 permission: grant.permission.as_str().to_owned(),
                 expires_at: grant.expires_at.clone(),
                 revoked_at: None,
-            };
-            let mut grants = self
+            })
+        })
+    }
+
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>> {
+        Box::pin(async move {
+            self.push_grant(GrantRow {
+                id: String::new(),
+                owner: grant.owner.clone(),
+                scope: grant.scope.clone(),
+                target_id: grant.target_id.clone(),
+                grantee_user: None,
+                link_hash: Some(grant.link_hash.clone()),
+                permission: grant.permission.as_str().to_owned(),
+                expires_at: grant.expires_at.clone(),
+                revoked_at: None,
+            })
+        })
+    }
+
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>> {
+        Box::pin(async move {
+            let grants = self
                 .grants
                 .lock()
                 .map_err(|_| "store lock poisoned".to_owned())?;
-            grants.push(row.clone());
-            Ok(row)
+            let now = now_millis();
+            Ok(grants
+                .iter()
+                .find(|g| {
+                    g.link_hash.as_deref() == Some(link_hash)
+                        && g.revoked_at.is_none()
+                        && !grant_lapsed(g, now)
+                })
+                .cloned())
         })
     }
 
@@ -435,6 +521,22 @@ impl SharedDocStore for MemoryStore {
                 .cloned()
                 .collect();
             Ok(found)
+        })
+    }
+
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>> {
+        Box::pin(async move {
+            let names = self
+                .names
+                .lock()
+                .map_err(|_| "store lock poisoned".to_owned())?;
+            Ok(users
+                .iter()
+                .filter_map(|u| names.get(u).map(|n| (u.clone(), n.clone())))
+                .collect())
         })
     }
 
@@ -769,6 +871,55 @@ impl SharedDocStore for PgStore {
         })
     }
 
+    fn create_link_grant<'a>(
+        &'a self,
+        grant: &'a NewLinkGrant,
+    ) -> BoxFut<'a, Result<GrantRow, String>> {
+        Box::pin(async move {
+            let body = json!({
+                "owner": grant.owner,
+                "scope": grant.scope,
+                "target_id": grant.target_id,
+                "link_hash": grant.link_hash,
+                "permission": grant.permission.as_str(),
+                "expires_at": grant.expires_at,
+            });
+            let rows = self
+                .db()
+                .insert_returning("grants", &body, &[])
+                .await
+                .map_err(|err| log_line(&err, "collab store"))?;
+            let first = rows
+                .into_iter()
+                .next()
+                .ok_or_else(|| "grants insert returned no row".to_owned())?;
+            serde_json::from_value::<GrantRow>(first).map_err(|err| err.to_string())
+        })
+    }
+
+    fn find_link_grant<'a>(
+        &'a self,
+        link_hash: &'a str,
+    ) -> BoxFut<'a, Result<Option<GrantRow>, String>> {
+        Box::pin(async move {
+            let query = [
+                ("link_hash", eq(link_hash)),
+                ("revoked_at", "is.null".to_owned()),
+            ];
+            let rows = self
+                .db()
+                .select("grants", &query)
+                .await
+                .map_err(|err| log_line(&err, "collab store"))?;
+            let now = now_millis();
+            let parsed = rows
+                .into_iter()
+                .map(|row| serde_json::from_value::<GrantRow>(row).map_err(|err| err.to_string()))
+                .collect::<Result<Vec<GrantRow>, String>>()?;
+            Ok(parsed.into_iter().find(|g| !grant_lapsed(g, now)))
+        })
+    }
+
     fn list_grants<'a>(
         &'a self,
         owner: &'a str,
@@ -819,6 +970,34 @@ impl SharedDocStore for PgStore {
             Ok(parsed
                 .into_iter()
                 .filter(|g| !grant_lapsed(g, now))
+                .collect())
+        })
+    }
+
+    fn profile_names<'a>(
+        &'a self,
+        users: &'a [String],
+    ) -> BoxFut<'a, Result<HashMap<String, String>, String>> {
+        Box::pin(async move {
+            if users.is_empty() {
+                return Ok(HashMap::new());
+            }
+            let query = [
+                ("select", "user_id,full_name".to_owned()),
+                ("user_id", in_list(users)),
+            ];
+            let rows = self
+                .db()
+                .select("profiles", &query)
+                .await
+                .map_err(|err| log_line(&err, "collab store"))?;
+            Ok(rows
+                .iter()
+                .filter_map(|row| {
+                    let id = row["user_id"].as_str()?;
+                    let name = row["full_name"].as_str()?.trim();
+                    (!name.is_empty()).then(|| (id.to_owned(), name.to_owned()))
+                })
                 .collect())
         })
     }

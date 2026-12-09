@@ -31,6 +31,45 @@ pub fn comments_available_for_js(resource_id: &str) -> bool {
     sharing::comments_available_for(resource_id)
 }
 
+/// [`files_mode_can_share`](sharing::files_mode_can_share).
+///
+/// # Errors
+///
+/// Fails if `resource_type` is not a shareable type.
+#[wasm_bindgen(js_name = filesModeCanShare)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes strings by value"
+)]
+pub fn files_mode_can_share_js(
+    #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] resource_type: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null | undefined")]
+    resource_id: Option<String>,
+) -> JsResult<bool> {
+    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    Ok(sharing::files_mode_can_share(
+        resource_type,
+        resource_id.as_deref(),
+    ))
+}
+
+/// [`files_mode_shares_snapshot`](sharing::files_mode_shares_snapshot).
+///
+/// # Errors
+///
+/// Fails if `resource_type` is not a shareable type.
+#[wasm_bindgen(js_name = filesModeSharesSnapshot)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes strings by value"
+)]
+pub fn files_mode_shares_snapshot_js(
+    #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] resource_type: JsValue,
+) -> JsResult<bool> {
+    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    Ok(sharing::files_mode_shares_snapshot(resource_type))
+}
+
 /// [`share_supports_edit_access`](sharing::share_supports_edit_access).
 ///
 /// # Errors
@@ -340,4 +379,36 @@ pub fn shareable_types_js() -> JsResult<JsValue> {
 #[wasm_bindgen(js_name = shareLinkDefaultTtlDays)]
 pub fn share_link_default_ttl_days_js() -> f64 {
     sharing::SHARE_LINK_DEFAULT_TTL_DAYS as f64
+}
+
+/// [`merge_blocks`](wf_core::sync::text_merge::merge_blocks): the three-way merge of a shared
+/// note, as blocks the merge view shows (agreed lines, and conflicts to pick for).
+///
+/// # Errors
+///
+/// Fails only if the blocks cannot be converted to a JS value.
+#[wasm_bindgen(js_name = mergeBlocks, unchecked_return_type = "B.MergeBlock[]")]
+pub fn merge_blocks_js(base: &str, mine: &str, theirs: &str) -> JsResult<JsValue> {
+    to_js(&wf_core::sync::text_merge::merge_blocks(base, mine, theirs))
+}
+
+/// [`resolve_blocks`](wf_core::sync::text_merge::resolve_blocks): the merged text for one pick
+/// per conflict, or `null` when the picks do not match the conflicts.
+///
+/// # Errors
+///
+/// Fails if `blocks` or `picks` have the wrong shape.
+#[wasm_bindgen(js_name = resolveBlocks, unchecked_return_type = "string | null")]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm_bindgen takes JS values by value"
+)]
+pub fn resolve_blocks_js(
+    #[wasm_bindgen(unchecked_param_type = "B.MergeBlock[]")] blocks: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "B.MergePick[]")] picks: JsValue,
+) -> JsResult<JsValue> {
+    use wf_core::sync::text_merge::{MergeBlock, MergePick, resolve_blocks};
+    let blocks: Vec<MergeBlock> = serde_wasm_bindgen::from_value(blocks)?;
+    let picks: Vec<MergePick> = serde_wasm_bindgen::from_value(picks)?;
+    Ok(resolve_blocks(&blocks, &picks).map_or(JsValue::NULL, |text| JsValue::from_str(&text)))
 }

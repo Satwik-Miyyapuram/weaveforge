@@ -4,7 +4,7 @@ use std::num::FpCategory;
 
 use serde_json::Value;
 
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Shown for a value that has no text (TS `"—"`).
 const DASH: &str = "—";

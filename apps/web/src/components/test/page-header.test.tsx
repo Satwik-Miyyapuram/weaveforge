@@ -63,6 +63,14 @@ test("AI review and Supervision use the shared empty state (DA-51)", () => {
   assert.match(superv, /supervisees\.length > 0 && \(\s*<Button href="\/shared">/);
 });
 
+test("No students yet points to how students get under you", () => {
+  // There is no "assign" in the app: students come under you when you create
+  // their account or they join with an invite code, both in Settings → Org.
+  const superv = src("features/org/ui/supervision-screen.tsx");
+  assert.doesNotMatch(superv, /assign students/);
+  assert.match(superv, /body="[^"]*Settings → Org[^"]*"/);
+});
+
 test("the 404 has one primary and the rest as text links (DA-55)", () => {
   const page = src("app/not-found.tsx");
   assert.equal(page.match(/<Button\s/g)?.length, 1);

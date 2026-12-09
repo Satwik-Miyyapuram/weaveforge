@@ -14,9 +14,9 @@ use crate::ai::extraction::{
 };
 use crate::papers::js_regex::{compile, space_class};
 use crate::papers::paper::extract_hashtag_refs;
-use crate::reader_analysis::lines::js_trim;
 use crate::search::js_text::{is_js_whitespace, utf16_len};
 use crate::vault::page::extract_wikilinks;
+use wf_js_parity::js_text::js_trim;
 
 /// A concept needs this many documents unless a user stated it outright.
 const MIN_MENTIONS: usize = 2;

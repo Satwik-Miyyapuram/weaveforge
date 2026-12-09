@@ -7,11 +7,11 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::overleaf::export_path::missing_figure_warning;
-use crate::reader_analysis::lines::js_trim;
 use crate::report::markdown_to_latex::{
     MarkdownToLatexOptions, markdown_to_latex, unique_figure_name,
 };
 use crate::report::report_section::{ReportSection, ReportSectionTreeNode, ReportStatus};
+use wf_js_parity::js_text::js_trim;
 
 /// Section commands by outline depth; deeper sections reuse the last one.
 const SECTION_CMD: [&str; 4] = ["chapter", "section", "subsection", "subsubsection"];

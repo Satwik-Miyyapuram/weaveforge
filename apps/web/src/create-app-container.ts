@@ -142,7 +142,9 @@ function collabRelay(backend: WiredBackend) {
   const origin = collabRelayOrigin();
   const keys = backend.noteShareKeys;
   if (!origin || !keys) return undefined;
-  return { origin, token: () => backend.auth.getAccessToken(), keys };
+  const paperKeys = backend.paperShareKeys;
+  const papers = paperKeys ? { keys: paperKeys, bringIn: backend.paperBringIn } : undefined;
+  return { origin, token: () => backend.auth.getAccessToken(), keys, bringIn: backend.noteBringIn, papers };
 }
 
 /** The page's input-idle watch is started once and lives as long as the page. */
@@ -499,6 +501,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     vaultPages: vaultPageRepository,
     readingLists: readingListRepository,
     receivedRelayNotes: backend.receivedRelayNotes ?? (async () => null),
+    readSharedExperiment: backend.readSharedExperiment ?? (async () => null),
   });
 
   // Repositories, not facades: the screen facades return card projections that
@@ -728,6 +731,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       members: backend.memberRepository,
       provisioner: new HttpAccountProvisioner(backend.auth),
       supervision: backend.supervisionRepository,
+      supervisionFeed: backend.supervisionFeed,
       labSnapshots: backend.labSnapshotRepository,
       milestones: backend.milestoneRepository,
       logs: backend.logEntryRepository,
@@ -742,14 +746,13 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       redeemShareLink: redeemShareLink ?? null,
       manageShareLinks: manageShareLinks ? keyedManageShareLinks(manageShareLinks, paperShareKeys) : null,
       revokeShareLink: revokeShareLink ?? null,
+      relayLinks: backend.relayLinks ?? null,
       session: backend.session,
       sharedReader: backend.sharedReader,
       members: backend.memberRepository,
       pinShared: pinSharedResource,
       duplicateSharedPaper,
       libraryPins: backend.libraryPinRepository,
-      papers: paperRepository,
-      experiments: experimentRepository,
       loadSharedWithMe: loadSharedWithMeScreen,
     }),
     projects: new ProjectsFacade({
@@ -758,6 +761,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       context: projectContext,
       watchLww: (id) => {
         watchProjectChannel(projectLww, backend, id);
+        if (id) backend.rekeyOldPaperShares?.();
       },
     }),
     auth: new AuthFacade({ auth: backend.auth }),

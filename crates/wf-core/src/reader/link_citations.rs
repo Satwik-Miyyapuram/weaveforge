@@ -14,13 +14,13 @@
 
 use crate::ink::js_math;
 use crate::reader::selection::{SelectionPageTextItem, item_to_rect};
-use crate::reader_analysis::lines::js_trim;
 use crate::reader_analysis::types::{
     AnalysisCitationMention, AnalysisLinkDest, AnalysisParsedReference, AnalysisPdfLink,
     AnalysisTextSpan,
 };
 use crate::search::js_text::{is_js_whitespace, utf16_len};
 use serde::{Deserialize, Serialize};
+use wf_js_parity::js_text::js_trim;
 
 /// One page's text items (TS `{ number, items }` argument of `coveredTextSpans`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]

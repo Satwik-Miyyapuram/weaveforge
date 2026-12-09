@@ -8,7 +8,7 @@ use regex_lite::Regex;
 
 use crate::latex_section_tree::LatexSourceFile;
 use crate::papers::js_regex::compile;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Entry types that declare no reference and are skipped without comment.
 const NOT_REFERENCES: &[&str] = &["comment", "preamble", "string"];

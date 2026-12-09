@@ -367,7 +367,9 @@ export function WorkspaceScreen() {
       opts: { open?: boolean } = {},
     ) => {
       const wanted = readyCore().normalizeTitleKey(input.title);
-      const existing = (documents ?? []).find(
+      // The last session's snapshot may list notes the files no longer hold; ask the files.
+      const known = liveRef.current ? documents : (await reload()).documents;
+      const existing = (known ?? []).find(
         (doc) => isCreatableKind(doc.kind) && readyCore().normalizeTitleKey(doc.title) === wanted,
       );
       // An ink note is born with its header and no text layer; the host writes

@@ -10,12 +10,12 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::reader_analysis::lines::js_trim;
 use crate::repo_query::{RepoCall, RepoQuery, RepoStep, map_row, map_rows};
 use crate::report::report_section::{
     NewReportSectionInput, ReportSection, ReportStatus, build_section_tree, create_report_section,
 };
 use crate::text::count_words;
+use wf_js_parity::js_text::js_trim;
 
 const TABLE: &str = "report_sections";
 

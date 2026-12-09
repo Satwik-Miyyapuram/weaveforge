@@ -14,9 +14,9 @@ use regex_lite::Regex;
 
 use crate::js_collate::locale_compare;
 use crate::latex_section_tree::LatexSourceFile;
-use crate::reader_analysis::lines::js_trim;
 use crate::report::bib_entries::{BibEntry, BibParseResult};
 use crate::report::project_path::normalize_project_path;
+use wf_js_parity::js_text::js_trim;
 
 /// JS `\s` character set body, spliced into regex classes.
 const WS: &str = "\t\n\u{0B}\u{0C}\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";

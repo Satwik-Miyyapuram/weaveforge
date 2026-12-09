@@ -3,8 +3,8 @@
 
 use crate::overleaf_workshop::encode_uri_component;
 use crate::reader::zotero_projection::{ZoteroAnnotationInput, project_zotero_annotations};
-use crate::reader_analysis::lines::js_trim;
 use crate::sync::instant::format_instant;
+use wf_js_parity::js_text::js_trim;
 
 /// Days a new view link lives when the caller sets no expiry (TS `SHARE_LINK_DEFAULT_TTL_DAYS`).
 pub const SHARE_LINK_DEFAULT_TTL_DAYS: i64 = 7;
@@ -188,6 +188,23 @@ pub fn is_blanket_share(resource_id: Option<&str>) -> bool {
 #[must_use]
 pub fn comments_available_for(resource_id: &str) -> bool {
     crate::mcp::is_uuid(resource_id)
+}
+
+/// Whether an item can be shared from a files-mode workspace: one note, paper or experiment over
+/// the relay. Other types, and blanket grants, have no files-mode share yet.
+#[must_use]
+pub fn files_mode_can_share(resource_type: ShareableType, resource_id: Option<&str>) -> bool {
+    resource_id.is_some()
+        && matches!(
+            resource_type,
+            ShareableType::VaultPage | ShareableType::Paper | ShareableType::Experiment
+        )
+}
+
+/// Whether a files-mode share is a read-only snapshot (an experiment): view only, no links.
+#[must_use]
+pub fn files_mode_shares_snapshot(resource_type: ShareableType) -> bool {
+    resource_type == ShareableType::Experiment
 }
 
 /// Whether a grant on `resource_id` can be edited collaboratively (TS `shareSupportsEditAccess`).
@@ -939,6 +956,24 @@ mod shared_reads_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_mode_shares_notes_papers_and_experiments() {
+        let id = Some("Project/notes/Idea.md");
+        assert!(files_mode_can_share(ShareableType::VaultPage, id));
+        assert!(files_mode_can_share(ShareableType::Paper, id));
+        assert!(files_mode_can_share(ShareableType::Experiment, id));
+        assert!(!files_mode_can_share(ShareableType::Milestone, id));
+        assert!(!files_mode_can_share(ShareableType::VaultPage, None));
+        assert!(!files_mode_can_share(ShareableType::Experiment, None));
+    }
+
+    #[test]
+    fn only_experiments_share_as_a_snapshot() {
+        assert!(files_mode_shares_snapshot(ShareableType::Experiment));
+        assert!(!files_mode_shares_snapshot(ShareableType::VaultPage));
+        assert!(!files_mode_shares_snapshot(ShareableType::Paper));
+    }
 
     #[test]
     fn comments_need_a_server_id() {

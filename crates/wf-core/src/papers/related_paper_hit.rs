@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 
 use super::paper::normalize_doi;
 use super::related_paper_url::resolve_related_paper_url;
-use crate::reader_analysis::lines::js_trim;
 use crate::vault::page::normalize_title_key;
+use wf_js_parity::js_text::js_trim;
 
 /// One neighbour of the seed paper. Absent fields serialize as `undefined`, the TS shape.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -518,8 +518,9 @@ export function wirePostgrestBackend(
   // screens await it before rendering, and it was refetched on each of them.
   // Membership rarely changes during a session, so it caches like the rest; the
   // org calls that change it (create, join, roles, new accounts) clear every memo.
-  const memberRepository = cacheRepo(
-    rustMemberRepository(db, session),
+  // Team and lab filter the directory, so they read it through this cache too.
+  const memberRepository: ReturnType<typeof rustMemberRepository> = cacheRepo(
+    rustMemberRepository(db, session, () => memberRepository.listDirectory()),
     ["getMine", "listTeam", "listDirectory", "listLab"],
     [],
     pid,

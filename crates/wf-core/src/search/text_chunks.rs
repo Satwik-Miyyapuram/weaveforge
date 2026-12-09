@@ -1,7 +1,7 @@
 //! Port of packages/core/src/search/text-chunks.ts. Pure. Offsets are UTF-16 units, as in JS.
 
-use crate::reader_analysis::lines::js_trim;
 use crate::search::js_text::{is_js_whitespace, utf16_len};
+use wf_js_parity::js_text::js_trim;
 
 /// Characters per passage (TS `DEFAULTS.maxChars`).
 const DEFAULT_MAX_CHARS: f64 = 1_000.0;

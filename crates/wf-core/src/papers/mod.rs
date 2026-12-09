@@ -5,7 +5,7 @@ pub mod annotation_quotation_type;
 pub mod annotation_quotation_type_row;
 pub mod bib_import;
 pub mod compute_rollup;
-pub(crate) mod js_regex;
+pub(crate) use wf_js_parity::js_regex;
 pub mod library_tidy;
 pub mod metadata_mapping;
 pub mod note_tags;

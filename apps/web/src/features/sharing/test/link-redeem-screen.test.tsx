@@ -97,3 +97,39 @@ test("a second token in the same screen redeems too, and clears the first error 
     g.self = had.self;
   }
 });
+test("a relay link opens the shared copy's own address (0.9.12)", async () => {
+  const g = globalThis as { window?: unknown; self?: unknown };
+  const had = { window: g.window, self: g.self };
+  g.self = globalThis;
+  g.window = { setInterval, clearInterval, setTimeout, clearTimeout };
+  const went: string[] = [];
+  setContainerForTests({
+    sharing: {
+      redeemShareLink: async () => ({ resourceType: "vault_page", resourceId: "k1", href: "/shared?relay=k1" }),
+    },
+  } as never);
+  const router = { push() {}, replace: (to: string) => void went.push(to), refresh() {}, back() {}, forward() {}, prefetch() {} };
+  let renderer!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      renderer = create(
+        createElement(
+          AppRouterContext.Provider,
+          { value: router as never },
+          createElement(
+            SearchParamsContext.Provider,
+            { value: new URLSearchParams("t=wl_x") as never },
+            createElement(LinkRedeemScreen),
+          ),
+        ),
+      );
+      await new Promise((r) => setTimeout(r, 5));
+    });
+    assert.deepEqual(went, ["/shared?relay=k1"]);
+  } finally {
+    act(() => renderer?.unmount());
+    setContainerForTests(null);
+    g.window = had.window;
+    g.self = had.self;
+  }
+});

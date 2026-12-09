@@ -1,7 +1,8 @@
 /**
  * Fake relay for collab tests: a hub stands in for `collab/ws.rs`. It greets with
  * `hello`, answers sync step 1 with step 2, applies updates and relays them to the
- * other sockets, and refuses writes from read-only callers.
+ * other sockets, and refuses writes from read-only callers. A commenter's socket
+ * is read only too, but may send updates that leave the note text as it was.
  */
 import * as Y from "yjs";
 import * as encoding from "lib0/encoding";
@@ -9,6 +10,9 @@ import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 
 import type { RelaySocket } from "../infrastructure/relay-yjs-provider";
+
+/** The text roots these tests use: notes write `body`, the provider tests `t`. */
+const TEXT_ROOTS = ["body", "t"];
 
 export class FakeSocket implements RelaySocket {
   binaryType = "blob";
@@ -46,6 +50,7 @@ export class FakeHub {
   readonly sockets: FakeSocket[] = [];
   readonly opened: FakeSocket[] = [];
   readOnlyTokens = new Set<string>();
+  commentTokens = new Set<string>();
   epoch = 1;
 
   open = (url: string, protocols: string[]): RelaySocket => {
@@ -55,8 +60,11 @@ export class FakeHub {
       this.sockets.push(socket);
       socket.readyState = 1;
       socket.onopen?.();
-      const ro = this.readOnlyTokens.has(protocols[1]!);
-      socket.deliver(JSON.stringify({ type: "hello", epoch: this.epoch, format_version: 1, permission: ro ? "view" : "edit", read_only: ro }));
+      const token = protocols[1]!;
+      const comment = this.commentTokens.has(token);
+      const ro = comment || this.readOnlyTokens.has(token);
+      const permission = comment ? "comment" : ro ? "view" : "edit";
+      socket.deliver(JSON.stringify({ type: "hello", epoch: this.epoch, format_version: 1, permission, read_only: ro }));
     });
     return socket;
   };
@@ -79,11 +87,21 @@ export class FakeHub {
       from.deliver(encoding.toUint8Array(encoder));
       return;
     }
-    if (this.readOnlyTokens.has(from.protocols[1]!)) {
+    const token = from.protocols[1]!;
+    if (this.readOnlyTokens.has(token) || (this.commentTokens.has(token) && !this.leavesTextAlone(payload))) {
       from.deliver(JSON.stringify({ type: "denied", reason: "read-only" }));
       return;
     }
     Y.applyUpdate(this.doc, payload);
     for (const other of this.sockets) if (other !== from) other.deliver(data);
+  }
+
+  private leavesTextAlone(update: Uint8Array): boolean {
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(this.doc));
+    const text = () => TEXT_ROOTS.map((name) => copy.getText(name).toString()).join("\u0000");
+    const before = text();
+    Y.applyUpdate(copy, update);
+    return text() === before;
   }
 }

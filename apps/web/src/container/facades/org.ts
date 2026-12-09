@@ -7,7 +7,9 @@ import type {
   IMilestoneRepository,
   IReportSectionRepository,
   ISupervisionRepository,
+  LogEntry,
   Member,
+  Milestone,
   NewMemberInput,
   Role,
 } from "@weaveforge/core";
@@ -25,6 +27,10 @@ export class OrgFacade {
       logs: ILogEntryRepository;
       experiments: IExperimentRepository;
       reportSections: IReportSectionRepository;
+      /** Where a check-in also puts the plan and logbook for supervisors (relay builds, 0.9.12). */
+      supervisionFeed?: {
+        publish(input: { memberId: string; supervisorIds: readonly string[]; milestones: Milestone[]; logs: LogEntry[] }): Promise<void>;
+      };
       /** Accepted AI suggestions in the active project; absent where there is no audit trail. */
       countAiAccepted?: () => Promise<number>;
     },
@@ -83,11 +89,29 @@ export class OrgFacade {
       // A missing count must not block publishing the rest.
       this.deps.countAiAccepted?.().catch(() => undefined),
     ]);
-    return this.deps.labSnapshots.publish({
+    const snapshot = await this.deps.labSnapshots.publish({
       title: input.title,
       note: input.note,
       content: typedCore().buildLabSnapshotContent({ milestones, logs, experiments, report, aiAssisted }),
     });
+    // Best effort: the check-in itself is already saved.
+    await this.publishSupervisionFeed(milestones, logs).catch(() => undefined);
+    return snapshot;
+  }
+
+  /** Puts the plan and logbook where every supervisor above the signed-in member can read them. */
+  private async publishSupervisionFeed(milestones: Milestone[], logs: LogEntry[]) {
+    const feed = this.deps.supervisionFeed;
+    if (!feed) return;
+    const [me, lab] = await Promise.all([this.deps.members.getMine(), this.deps.members.listLab()]);
+    if (!me) return;
+    const supervisorIds: string[] = [];
+    // The chain upwards; a cycle or a missing member ends it.
+    for (let id = me.supervisorId; id && id !== me.id && !supervisorIds.includes(id); ) {
+      supervisorIds.push(id);
+      id = lab.find((m) => m.id === id)?.supervisorId;
+    }
+    await feed.publish({ memberId: me.id, supervisorIds, milestones, logs });
   }
 
   removeLabSnapshot(id: string) {

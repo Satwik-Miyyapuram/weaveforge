@@ -19,7 +19,7 @@ test("every setting buildGraphData reads is a dependency of the canvas memo (26-
   // Builder body only (the test module at the end is not builder code).
   const builder = read("../../../../../../crates/wf-core/src/relations/graph_build.rs").split("#[cfg(test)]")[0];
   // Settings helpers the builder calls: show_relation_edges .. effective_relation_types.
-  const settingsRs = read("../../../../../../crates/wf-core/src/relations/graph_settings.rs");
+  const settingsRs = read("../../../../../../crates/wf-graph/src/graph_settings.rs");
   const helpers = settingsRs.slice(
     settingsRs.indexOf("pub fn show_relation_edges"),
     settingsRs.indexOf("/// How many filters"),

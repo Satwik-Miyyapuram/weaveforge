@@ -18,8 +18,8 @@ use super::user_appearance::{UserAppearance, normalize_appearance};
 use crate::ai::access_policy::{
     AiAccessSettings, AiAccessSettingsInput, normalize_ai_access_settings,
 };
-use crate::reader_analysis::lines::js_trim;
 use crate::search::search_settings::{SearchSettings, normalize_search_settings};
+use wf_js_parity::js_text::js_trim;
 
 /// The settings row (TS `UserSettings`), for the generated bindings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

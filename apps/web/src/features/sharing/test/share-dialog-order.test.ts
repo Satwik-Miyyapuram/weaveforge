@@ -34,3 +34,8 @@ test("the access select is a labelled Permission with help", () => {
   assert.match(dialog, /View can read\. Comment can read and comment\./);
   assert.match(dialog, /supportsEdit \? " Edit can change it too\." : ""/);
 });
+
+test("a row names someone outside the directory by the relay's name before saying so", () => {
+  assert.match(dialog, /nameOf\(s\.recipientId, s\.recipientName\)/);
+  assert.match(dialog, /map\.get\(id\) \?\? named \?\? "someone outside your lab"/);
+});

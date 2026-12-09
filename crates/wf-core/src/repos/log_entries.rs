@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use crate::logbook::log_entry::{LogEntry, LogKind, NewLogEntryInput, create_log_entry};
 use crate::logbook::log_entry_row::{LogEntryRow, to_domain, to_row};
-use crate::reader_analysis::lines::js_trim;
 use crate::repo_query::{RepoCall, RepoQuery, RepoStep, map_row, map_rows};
+use wf_js_parity::js_text::js_trim;
 
 const TABLE: &str = "log_entries";
 

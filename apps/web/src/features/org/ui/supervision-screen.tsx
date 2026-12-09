@@ -89,7 +89,7 @@ export function SupervisionScreen() {
           variant="first-run"
           icon={<NavIcon name="flag" />}
           title="No students yet"
-          body="Ask your org admin to assign students to you."
+          body="Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org."
           action={
             <Button variant="primary" href="/shared">
               Open sharing

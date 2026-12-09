@@ -16,9 +16,9 @@ import {
 } from "../application/capture-protocol";
 import { inkChunkCodec } from "../application/parts-1";
 import { boundsUnion, type InkBounds, InkPageBuffer } from "../application/parts-3";
-import { InkStrokeIndex } from "../application/stroke-index";
+import type { InkStrokeIndex } from "@weaveforge/wasm";
 import { CanvasInkRenderer } from "../render/canvas-renderer";
-import { freedrawShapeKey, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, type FreedrawShape } from "../render/freedraw-shape";
 import type { InkPalette, InkRenderer } from "../render/parts-1";
 import { inkClock } from "../application/ink-latency";
 import {
@@ -411,7 +411,9 @@ function startRenderer(): void {
   renderer.resize(state.width, state.height, state.dpr);
   renderer.setStrokes(state.buffer.allStrokes());
   renderer.setSelection(state.selection, { x: 0, y: 0 });
-  state.index = new InkStrokeIndex(state.buffer);
+  // Built at the first pick (`readyIndex`), against whatever page is then loaded.
+  state.index?.free();
+  state.index = null;
   post({ type: "ready", backend: renderer.backend });
 }
 

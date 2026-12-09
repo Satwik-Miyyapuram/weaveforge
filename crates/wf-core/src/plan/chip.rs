@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::experiment_status::experiment_href;
 use crate::overleaf_workshop::encode_uri_component;
 use crate::plan::milestone::{DependencyKind, MilestoneDependency};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// What a dependency chip does when tapped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

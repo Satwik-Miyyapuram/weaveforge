@@ -424,6 +424,8 @@ fn port_types_1(types: Types) -> Types {
         .register::<wf_core::sharing::CommentAnchor>()
         .register::<wf_core::sharing::NewCommentInput>()
         .register::<wf_core::sharing::NormalizedComment>()
+        .register::<wf_core::sync::text_merge::MergeBlock>()
+        .register::<wf_core::sync::text_merge::MergePick>()
         .register::<wf_core::ai::access_policy::AiResourceType>()
         .register::<wf_core::ai::access_policy::AiReadCategory>()
         .register::<wf_core::ai::access_policy::AiProposalKind>()

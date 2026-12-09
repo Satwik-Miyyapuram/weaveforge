@@ -39,6 +39,10 @@ export type SharedItemDetail = SharedItem & {
   canComment: boolean;
   /** Set for a note received over the relay: its share key, opened read-only. */
   relayKey?: string;
+  /** What a relay grant lets me do; the note page gates editing on it, the card names it. */
+  relayAccess?: Share["access"];
+  /** The sharer's name from the relay; the directory may not list someone outside my lab. */
+  ownerName?: string;
 };
 
 /**
@@ -54,8 +58,15 @@ async function readByIds<T>(
   ids: string[],
 ): Promise<(T | null)[]> {
   if (ids.length === 0) return [];
-  if (repo.listByIds) return repo.listByIds(ids);
-  return Promise.all(ids.map((id) => repo.getById(id)));
+  try {
+    if (repo.listByIds) return await repo.listByIds(ids);
+    return await Promise.all(ids.map((id) => repo.getById(id)));
+  } catch (error) {
+    // Details are extras: one that can't be read (files mode with no project open)
+    // leaves the item listed without it rather than failing the whole screen.
+    logToApp({ level: "warn", source: "shared-with-me", message: `shared details not read: ${String(error)}` });
+    return [];
+  }
 }
 
 export async function loadSharedItemDetails(
@@ -121,6 +132,8 @@ export interface LoadSharedWithMeScreenData {
   unavailable: ShareableType[];
   /** False when the relay did not answer; the screen then keeps cached note titles. */
   relayReached: boolean;
+  /** True when the relay could not be reached: items shared from files are missing. */
+  relayDown: boolean;
 }
 
 export class LoadSharedWithMeScreenUseCase {
@@ -133,8 +146,10 @@ export class LoadSharedWithMeScreenUseCase {
       experiments: IExperimentRepository;
       vaultPages: IVaultPageRepository;
       readingLists: IReadingListRepository;
-      /** Notes others shared over the relay (null when the relay did not answer); share keys never reach the org readers. */
-      receivedRelayNotes: () => Promise<Share[] | null>;
+      /** Notes others shared over the relay (null when the relay did not answer, "unreachable" when it could not be reached); share keys never reach the org readers. */
+      receivedRelayNotes: () => Promise<Share[] | null | "unreachable">;
+      /** A received experiment snapshot (0.9.12); null when it can't be read. */
+      readSharedExperiment: (key: string) => Promise<Experiment | null>;
     },
   ) {}
 
@@ -143,22 +158,31 @@ export class LoadSharedWithMeScreenUseCase {
     // shared items; with neither there is nothing to read (also the signed-out case).
     const orgShares = await this.deps.sharing.listSharedWithMe();
     const relayAnswer = await this.deps.receivedRelayNotes();
-    const relayReached = relayAnswer !== null;
-    const relayShares = relayAnswer ?? [];
+    const relayReached = Array.isArray(relayAnswer);
+    const relayDown = relayAnswer === "unreachable";
+    const relayShares = relayReached ? relayAnswer : [];
     if (orgShares.length === 0 && relayShares.length === 0) {
-      return { items: [], members: [], unavailable: [], relayReached };
+      return { items: [], members: [], unavailable: [], relayReached, relayDown };
     }
     const members = await this.deps.members.listDirectory();
-    const relayItems: SharedItemDetail[] = relayShares.map((s) => ({
-      id: s.resourceId ?? "",
-      kind: "vault_page",
-      // Titles are kept per browser, so the screen names the note; this layer has only the key.
-      title: "",
-      status: "",
-      ownerId: s.ownerId,
-      canComment: false,
-      relayKey: s.resourceId ?? "",
-    }));
+    const relayRead = await Promise.all(
+      relayShares.map(async (s): Promise<SharedItemDetail | null> => {
+        const key = s.resourceId ?? "";
+        const named = s.ownerName ? { ownerName: s.ownerName } : {};
+        if (s.resourceType === "experiment") {
+          // A read-only snapshot: its content comes with it; one that can't be read is left out.
+          const experiment = await this.deps.readSharedExperiment(key);
+          if (!experiment) return null;
+          const { name: title, status } = experiment;
+          return { id: key, kind: "experiment", title, status, ownerId: s.ownerId, canComment: false, relayKey: key, experiment, ...named };
+        }
+        // A note or paper summary opens over the relay. Titles are kept per browser, so
+        // the screen names it; this layer has only the key.
+        const kind = s.resourceType === "paper" ? "paper" : "vault_page";
+        return { id: key, kind, title: "", status: "", ownerId: s.ownerId, canComment: false, relayKey: key, relayAccess: s.access, ...named };
+      }),
+    );
+    const relayItems = relayRead.filter((item): item is SharedItemDetail => item !== null);
 
     // One read per type, settled apart, so one failing type does not hide the others.
     const types = readyCore().shareableTypes();
@@ -212,7 +236,7 @@ export class LoadSharedWithMeScreenUseCase {
     }));
     const items = [...orgItems, ...relayItems];
 
-    return { items, members, unavailable, relayReached };
+    return { items, members, unavailable, relayReached, relayDown };
   }
 }
 

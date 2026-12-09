@@ -11,8 +11,8 @@ use regex_lite::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::{compile, space_class};
-use crate::reader_analysis::lines::js_trim;
 use crate::vault::page::{WIKILINK_RE, normalize_title_key, parse_wikilink_inner};
+use wf_js_parity::js_text::js_trim;
 
 /// JS `.` stops at these; the class spells out "any char but a line terminator".
 const LINE_BREAKS: &str = "\r\n\u{2028}\u{2029}";

@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::js_math::{max, min, round};
 use crate::papers::js_regex::{compile, space_class};
-use crate::reader_analysis::lines::{is_js_space, js_trim, js_trim_end};
 use crate::sync::frontmatter::js_number;
 use crate::sync::ink_note::js_number_of;
+use wf_js_parity::js_text::{is_js_whitespace as is_js_space, js_trim, js_trim_end};
 
 /// The alt text that marks an image ref as a placed figure.
 pub const FIGURE_ALT: &str = "figure";

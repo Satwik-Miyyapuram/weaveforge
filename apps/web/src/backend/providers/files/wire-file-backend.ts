@@ -13,6 +13,7 @@ import { FileAiProposalStore } from "./file-ai-proposal-store";
 import { FileCitationAlertTrackRepository } from "./file-citation-alert-track-repo";
 import { FileExperimentRepository } from "./file-experiment-repo";
 import { FileLibraryPinRepository } from "./file-library-pin-repo";
+import { moveNoteShareKeys } from "./note-share-keys";
 import { FileLogEntryRepository } from "./file-log-entry-repo";
 import { FileMetricRepository } from "./file-metric-repo";
 import { FilePaperFieldRepository } from "./file-paper-field-repo";
@@ -132,6 +133,8 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
     paperRelationRepository: new FilePaperRelationRepository(papers, fs, root),
     projectRepository: new FileProjectRepository(fs, async (from, to) => {
       try {
+        // Shared notes keep their share keys at their new paths (0.9.12).
+        await moveNoteShareKeys(fs, from, to);
         await rekeyMovedFolder(fs, settings, from, to);
       } finally {
         // The folder has already moved, so its field definitions follow it even when the paper walk fails.

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
-import { FileNoteShareKeys } from "../note-share-keys";
+import { FileNoteShareKeys, moveNoteShareKeys } from "../note-share-keys";
 
 const PATH = "notes/A.note.md";
 const MAP = ".weaveforge/local/share-keys.json";
@@ -50,4 +50,25 @@ test("unshare of a legacy-shared note stops the share without touching the note 
   assert.equal(await keys.find("n1"), null);
   assert.equal(await fs.readText(PATH), legacy);
   assert.equal(await keys.ensure("n1"), "k-new", "a later share gets a fresh key");
+});
+
+test("a moved folder carries the share keys of the notes inside it, and only those", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile(MAP, JSON.stringify([
+    { path: "ProjA/notes/A.note.md", shareKey: "k1" },
+    { path: "ProjA2/B.note.md", shareKey: "k2" },
+    { path: "ProjA", shareKey: "k3" },
+  ]));
+  await moveNoteShareKeys(fs, "ProjA", "ProjB");
+  assert.deepEqual(JSON.parse(await fs.readText(MAP)), [
+    { path: "ProjB/notes/A.note.md", shareKey: "k1" },
+    { path: "ProjA2/B.note.md", shareKey: "k2" },
+    { path: "ProjB", shareKey: "k3" },
+  ]);
+});
+
+test("moving a folder with no shared notes leaves the map unwritten", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await moveNoteShareKeys(fs, "ProjA", "ProjB");
+  assert.equal(await fs.stat(MAP), null);
 });

@@ -33,6 +33,8 @@ const OUTSIDE_LAB: LabContext = { inLab: false, orgMemberIds: null };
 export function memberRepository(
   db: SupabaseClient,
   session: ICurrentUserProvider,
+  /** Where team and lab read the directory: the wiring's cached one, so they don't refetch it. */
+  directory?: () => Promise<Member[]>,
 ): IMemberRepository & { assertCanCreate(role: string): Promise<void> } {
   const rust = rustRepository<MemberSteps>(
     db,
@@ -48,7 +50,7 @@ export function memberRepository(
     const uid = await session.getCurrentUserId();
     if (!uid) return [];
     // The directory already contains the caller's own row — no second read.
-    const all = await listDirectory();
+    const all = await (directory ?? listDirectory)();
     const orgId = all.find((member) => member.id === uid)?.activeOrgId;
     const lab = orgId
       ? await singleFlight(`members:lab:${uid}:${orgId}`, () => rust.labContext(orgId))

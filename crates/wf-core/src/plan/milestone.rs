@@ -2,7 +2,7 @@
 //! the id and creation time.
 
 use crate::lab_snapshot::MilestoneStatus;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// What a dependency points at (TS `DependencyKind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

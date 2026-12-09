@@ -40,6 +40,7 @@ The core is pure Rust in `crates/wf-core`. The app reaches it through wasm via `
 | [repos](repos.md) | Per-table repository steps behind `repoStep`: methods, conflict keys and RPCs. |
 | [core-shared](core-shared.md) | Small shared modules: collab peers, metric sampling, MCP limits, member roles, tree, units, Zotero ids. |
 | [wf-core](wf-core.md) | The core crate itself: pure logic, no I/O, its feature and tests. |
+| [wf-ink](wf-ink.md) | The ink engine crate: strokes, pages, flow and recognition requests, no I/O; `wf-core` re-exports it as `wf_core::ink`. |
 | [wf-wasm](wf-wasm.md) | `wf-core` compiled to wasm for the browser and Node; its build and checks. |
 | [wf-bindings](wf-bindings.md) | Writes the TypeScript types for Rust types that cross into the UI. |
 | [wf-store](wf-store.md) | Native I/O crate (never wasm): workspace folder, git history, remote sync, embeddings. |

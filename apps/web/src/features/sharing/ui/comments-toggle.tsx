@@ -6,7 +6,7 @@ import { Button, IconButton } from "@/components/button";
 import { CommentsIcon } from "@/components/view-icons";
 import { useDismissOnOutside } from "@/lib/hooks/use-dismiss-on-outside";
 import { CommentsBadge } from "./comments-badge";
-import { NoteComments } from "./note-comments";
+import { NoteComments, type CommentStore } from "./note-comments";
 
 /**
  * Comments trigger. Cards use the compact icon; detail pages use a labeled
@@ -18,6 +18,7 @@ export function CommentsToggle({
   canComment,
   isOwner = false,
   variant = "compact",
+  store,
 }: {
   resourceType: string;
   resourceId: string;
@@ -25,6 +26,8 @@ export function CommentsToggle({
   /** May resolve anyone's thread. */
   isOwner?: boolean;
   variant?: "compact" | "detail";
+  /** Where the threads live; absent: the server. */
+  store?: CommentStore;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -40,13 +43,14 @@ export function CommentsToggle({
   useEffect(() => {
     if (!detail || open) return;
     let alive = true;
-    getContainer().sharing.manageComments.list(resourceType, resourceId)
+    (store?.comments ?? getContainer().sharing.manageComments)
+      .list(resourceType, resourceId)
       .then((all) => alive && setCount(all.filter((c) => !c.parentId && !c.resolvedAt).length))
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [detail, open, resourceType, resourceId]);
+  }, [detail, open, resourceType, resourceId, store]);
 
   const trigger = {
     onClick: () => setOpen((v) => !v),
@@ -69,7 +73,14 @@ export function CommentsToggle({
       )}
       {open && (
         <div id={panelId} className="comments-sheet" role="region" aria-label="Comments">
-          <NoteComments embedded resourceType={resourceType} resourceId={resourceId} canComment={canComment} isOwner={isOwner} />
+          <NoteComments
+            embedded
+            resourceType={resourceType}
+            resourceId={resourceId}
+            canComment={canComment}
+            isOwner={isOwner}
+            store={store}
+          />
         </div>
       )}
     </div>

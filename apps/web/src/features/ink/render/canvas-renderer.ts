@@ -26,7 +26,7 @@ import {
 } from "./parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { FreehandOutlineCache, freedrawCurves } from "./freehand-stroke";
-import { freedrawPath, zoomedShape, type FreedrawShape } from "./excalidraw-freedraw";
+import { zoomedShape, type FreedrawShape } from "./freedraw-shape";
 
 /** The 2D context, whichever canvas it came from. */
 export type Context2dLike =
@@ -382,7 +382,7 @@ export function paintFreehandStroke(
   const width = stroke.width + 2 * (halo?.grow ?? 0);
   const curves = cached
     ? cached.cache.outline(cached.id, x, y, pressure, width, last, shape)
-    : freedrawCurves(freedrawPath(x, y, width, last, pressure, shape));
+    : freedrawCurves(readyCore().freedrawPath(x, y, width, last, pressure, shape));
   if (curves === null) return 0;
   context.fillStyle = cssInkColour(
     stroke.colour,

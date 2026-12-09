@@ -1,7 +1,7 @@
 //! Port of the AI access policy in packages/core/src/features/ai-assistant/domain/ai-access-policy.ts and
 //! the settings normalisation in ai-settings.ts (constants from ai-types.ts). Pure.
 
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Read categories an AI session may be granted (TS `AI_READ_CATEGORIES`).
 pub const AI_READ_CATEGORIES: &[AiReadCategory] = &[

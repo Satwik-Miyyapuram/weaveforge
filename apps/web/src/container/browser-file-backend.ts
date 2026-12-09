@@ -14,6 +14,7 @@ import type { WiredBackend } from "./parts";
 import { guardOrgDb } from "./org-db-guard";
 import { readOnlyDb } from "./read-only-repositories";
 import { overlayFileRepositories } from "./with-file-repositories";
+import { relayShares } from "./relay-shares";
 
 /** A backend wired in files mode: its personal repositories are file repositories, marked so callers can tell. */
 export type BrowserFileBackend = WiredBackend & { readonly filesMode: true };
@@ -57,6 +58,8 @@ export async function wireBrowserFiles(fs: IWorkspaceFs): Promise<BrowserFileWir
       // signed-in user is not checked here.
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
+      // Notes share over the relay as on desktop, so a web or Android user can share and open shared notes.
+      ...relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository),
     };
   };
   return Object.assign(build, { close: async () => {} });

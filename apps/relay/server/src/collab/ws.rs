@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 use yrs::updates::decoder::Decode;
 use yrs::{ReadTxn, StateVector, Transact, Update};
 
+use crate::collab::comment_gate::touches_only_comments;
 use crate::collab::hub::{self, Event, Room, RoomInner};
 use crate::collab::lease::LeaseReply;
 use crate::collab::protocol::{self, Control, Incoming};
@@ -595,12 +596,18 @@ async fn on_update(
             }
         }
     }
-    if client.read_only || !client.permission.can_write() {
+    // A commenter stays read only for the text; its updates may touch only the comments.
+    let comments_only = client.read_only || !client.permission.can_write();
+    if comments_only && !may_comment(client) {
         return send_text(socket, protocol::denied_json("read-only")).await;
     }
     let outcome = {
         let mut inner = room.inner.lock().await;
-        apply_locked(&mut inner, &update)
+        apply_locked(
+            &mut inner,
+            &update,
+            comments_only.then_some(client.user.as_str()),
+        )
     };
     match outcome {
         Ok(()) => {
@@ -619,8 +626,19 @@ async fn on_update(
     }
 }
 
+/// Whether a read-only client may still send comment updates: it has comment access and
+/// is on the doc's format.
+fn may_comment(client: &Client) -> bool {
+    client.permission.can_comment() && client.client_format >= client.format_version
+}
+
 /// Decodes, logs and applies one update; the reason string is what the client is told.
-fn apply_locked(inner: &mut RoomInner, update: &[u8]) -> Result<(), &'static str> {
+/// From a `commenter`, an update that changes anything but their own comments is refused.
+fn apply_locked(
+    inner: &mut RoomInner,
+    update: &[u8],
+    commenter: Option<&str>,
+) -> Result<(), &'static str> {
     if inner.retired {
         return Err("stale");
     }
@@ -635,6 +653,11 @@ fn apply_locked(inner: &mut RoomInner, update: &[u8]) -> Result<(), &'static str
     let unsaved = log_len.saturating_sub(inner.log_mark);
     if doc_too_large(inner.base_len, unsaved, update.len()) {
         return Err("too-large");
+    }
+    if let Some(author) = commenter
+        && !touches_only_comments(&inner.doc, update, author)
+    {
+        return Err("read-only");
     }
     let decoded = Update::decode_v1(update).map_err(|_| "bad-update")?;
     // Applied before logging, so a record that cannot apply never reaches the log

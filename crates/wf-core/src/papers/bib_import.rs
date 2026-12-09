@@ -12,8 +12,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::latex_section_tree::LatexSourceFile;
 use crate::papers::paper::normalize_doi;
 use crate::papers::paper_ref::{extract_doi, normalize_arxiv_id};
-use crate::reader_analysis::lines::js_trim;
 use crate::report::bib_entries::{BibEntry, BibWarning, parse_bib_entries};
+use wf_js_parity::js_text::js_trim;
 
 /// One paper ready to save, read from one `.bib` entry.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

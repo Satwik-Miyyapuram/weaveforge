@@ -12,8 +12,8 @@ use crate::plan::milestone::{
 };
 use crate::plan::milestone_row::{MilestoneRow, to_milestone, to_row};
 use crate::postgrest_spec::MILESTONE_COLUMNS;
-use crate::reader_analysis::lines::js_trim;
 use crate::repo_query::{RepoCall, RepoQuery, RepoStep, map_row, map_rows};
+use wf_js_parity::js_text::js_trim;
 
 const TABLE: &str = "milestones";
 
