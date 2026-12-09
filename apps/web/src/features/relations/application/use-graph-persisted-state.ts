@@ -2,6 +2,7 @@
 
 import { type AppContainer, getContainer } from "@/bootstrap";
 import { formatError } from "@/lib/format-error";
+import { flushWhenHidden, holdCloseWhile } from "@/lib/desktop/close-flush";
 import { typedCore } from "@/lib/rust-core";
 import { readStored, readStoredJson, removeStored, writeStoredJson } from "@/lib/safe-storage";
 import {
@@ -191,16 +192,32 @@ export function useGraphPersistedState(
     };
   }, [state, projectId, loading, graph]);
 
-  // On unmount or a project switch, save an edit still waiting on the
-  // debounce, to the project it was made in (26-02). Not in the effect above,
-  // whose cleanup runs on every edit.
+  // On unmount, a project switch or the page going away (a reload runs no
+  // unmount), save an edit still waiting on the debounce, to the project it
+  // was made in (26-02). Not in the effect above, whose cleanup runs on every edit.
   useEffect(() => {
-    return () => {
+    const flush = () => {
       if (!projectId || !ready.current || !dirty.current) return;
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       const toSave = lastEdit.current;
-      if (toSave?.projectId === projectId) void graph.saveSettings(projectId, toSave.state).catch(() => {});
+      if (toSave?.projectId !== projectId) return;
+      void graph
+        .saveSettings(projectId, toSave.state)
+        .then(() => {
+          if (lastEdit.current === toSave) dirty.current = false;
+        })
+        .catch(() => {});
+    };
+    const win = typeof window === "undefined" ? undefined : window;
+    win?.addEventListener("pagehide", flush);
+    const stopHidden = flushWhenHidden(flush);
+    const stopHold = holdCloseWhile(() => saveTimer.current !== null);
+    return () => {
+      win?.removeEventListener("pagehide", flush);
+      stopHidden();
+      stopHold();
+      flush();
     };
   }, [projectId, graph]);
 

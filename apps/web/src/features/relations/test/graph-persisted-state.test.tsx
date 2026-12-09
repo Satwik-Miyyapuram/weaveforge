@@ -122,6 +122,28 @@ test("an edit made just before a project switch is saved to the old project (26-
   );
 });
 
+test("an edit still on the debounce is saved on pagehide: a reload runs no unmount", async () => {
+  const g = globalThis as { window?: unknown };
+  const before = g.window;
+  const win = new EventTarget();
+  g.window = win;
+  try {
+    const { graph, saves } = store();
+    const project = freshProject();
+    const view = mount(graph, project);
+    await wait(10);
+    act(() => view.handle().setLocalDepth(6));
+    win.dispatchEvent(new Event("pagehide"));
+    await wait(10);
+    assert.deepEqual(saves.map((s) => [s.projectId, s.state.localDepth]), [[project, 6]]);
+    view.unmount();
+    await wait(700);
+    assert.equal(saves.length, 1, "saved once, not again on unmount or by the timer");
+  } finally {
+    g.window = before;
+  }
+});
+
 test("no edit, no save on unmount", async () => {
   const { graph, saves } = store();
   const view = mount(graph, freshProject());

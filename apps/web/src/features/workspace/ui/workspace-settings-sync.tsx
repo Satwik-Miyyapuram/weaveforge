@@ -6,6 +6,7 @@ import { bindWorkspaceSettingsFolder, workspaceSettings } from "@/features/setti
 import { SETTINGS_PATH } from "@/features/settings/application/workspace-settings-file";
 import { holdCloseWhile } from "@/lib/desktop/close-flush";
 import { desktop } from "@/lib/desktop/desktop-bridge";
+import { flushAppearanceSave } from "@/lib/theme/theme-persistence";
 
 /**
  * Keeps `.weaveforge/settings.json` and the app in step: reads it when a folder
@@ -23,7 +24,11 @@ export function WorkspaceSettingsSync() {
         if (paths.some((p) => p.replace(/\\/g, "/").endsWith(SETTINGS_PATH))) load();
       }) ?? (() => {});
     const flush = () => void workspaceSettings.flush();
-    const close = () => void workspaceSettings.close();
+    // An appearance change still on its debounce lands in the file first, or the page goes away mid-timer.
+    const close = () => {
+      flushAppearanceSave();
+      void workspaceSettings.close();
+    };
     const onHidden = () => {
       if (document.visibilityState === "hidden") flush();
     };

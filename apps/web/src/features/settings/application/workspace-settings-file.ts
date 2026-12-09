@@ -127,6 +127,8 @@ export class WorkspaceSettingsFile {
   private parkedOnDisk = false;
   private writing: Promise<void> = Promise.resolve();
   private flushing = 0;
+  /** Set by close(): the page is going away, so a later edit is written at once, not left on the timer. */
+  private closing = false;
   private listeners = new Set<() => void>();
   private readonly deps: SettingsDeps;
   private readonly delayMs: number;
@@ -165,7 +167,7 @@ export class WorkspaceSettingsFile {
     this.pending.set(key.join("\u0000"), { key, value });
     this.generation += 1;
     this.notify();
-    this.scheduleWrite();
+    this.scheduleWrite(this.closing);
   }
 
   subscribe(listener: () => void): () => void {
@@ -196,6 +198,7 @@ export class WorkspaceSettingsFile {
       this.boundFs = fs;
       this.lastText = null;
     }
+    this.closing = false;
     this.warnedNoFolder = false;
     this.stopNoFolderReminder();
     const run = this.writing.then(async () => {
@@ -231,6 +234,7 @@ export class WorkspaceSettingsFile {
    * With no folder open nothing can be parked, so the unsaved keys are named in a warning.
    */
   async close(): Promise<void> {
+    this.closing = true;
     await this.flush();
     await this.park();
     this.stopNoFolderReminder();
@@ -285,12 +289,17 @@ export class WorkspaceSettingsFile {
     }
   }
 
-  private scheduleWrite(): void {
+  /** `now`: write at once, not on the timer; only a new edit after close asks for it, so retries never spin. */
+  private scheduleWrite(now = false): void {
     if (this.stateValue === "locked") return;
     if (!this.deps.fs()) {
       const restored = this.deps.restored?.();
       if (restored) void restored.then(() => this.warnNoFolder());
       else this.warnNoFolder();
+      return;
+    }
+    if (now) {
+      void this.flush();
       return;
     }
     this.clearTimer();
