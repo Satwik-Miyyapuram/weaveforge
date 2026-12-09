@@ -136,7 +136,9 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 files-mode sharing (relay share wiring, bring-in, share history and the
   // supervision feed in the container every route boots): measured 513 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
-  "/settings": 503,
+  // A clean `npm run build` on 12-09 measured 517 KB plus 2: the 0.9.12 budgets
+  // above were read from a stale .next. No dependency arrived.
+  "/settings": 507,
   // graph and experiments share the top navigation with live sync status indicators;
   // experiments added the image viewer, result editor and token create form, and
   // graph shares the chunk that carries them: +3 KB each.
@@ -150,7 +152,9 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.8 stack (see the default): measured 463 KB plus 2 on /experiments/[id],
   // after the papers link helper stopped pulling the papers screen in (it was 498).
   // The 0.9.8 second main merge: measured 467 KB plus 2. No dependency arrived.
-  "/experiments": 457,
+  // A clean `npm run build` on 12-09 measured 471 KB plus 2: the 0.9.12 budgets
+  // above were read from a stale .next. No dependency arrived.
+  "/experiments": 461,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
   "/ai-review": 437,
@@ -188,7 +192,9 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 files-mode sharing (relay share wiring, bring-in, share history and the
   // supervision feed in the container every route boots): measured 463 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
-  "/lists": 453,
+  // A clean `npm run build` on 12-09 measured 467 KB plus 2: the 0.9.12 budgets
+  // above were read from a stale .next. No dependency arrived.
+  "/lists": 457,
   // The 0.9.1 integration (old-database import, theme-aware logo) put the log
   // on 436 KB on CI: measured plus 2.
   // The 0.9.2 shared-row sync in the shell (see the default).
@@ -206,7 +212,9 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 files-mode sharing (relay share wiring, bring-in, share history and the
   // supervision feed in the container every route boots): measured 457 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
-  "/plan": 447,
+  // A clean `npm run build` on 12-09 measured 461 KB plus 2: the 0.9.12 budgets
+  // above were read from a stale .next. No dependency arrived.
+  "/plan": 451,
   // The pitch page itself did not change; it sits on the shell, and the 0.9
   // shell (Rust port wasm loading, release-notice banner) put it at 423 KB on
   // CI, 1 KB over the default. Measured plus 2 KB. No dependency arrived.
