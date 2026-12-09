@@ -55,12 +55,12 @@
 .dashboard-card-content--ready {
   animation: dashboard-content-in var(--dur-slow) var(--ease-out) backwards;
 }
-.dashboard-card-skeleton {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
+/* Cards fill from one shared stats load, so the grid shows one compact loader
+   and keeps the card frames mounted but out of sight until the data lands. */
+.dashboard-grid-wrap--loading .react-grid-layout {
+  visibility: hidden;
+  height: 0 !important;
+  overflow: hidden;
 }
 .dashboard-stat-bar.progress-bar > span {
   transition: width var(--dur-slow) var(--ease-out);

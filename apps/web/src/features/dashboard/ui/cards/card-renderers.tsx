@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type { DashboardCardType, DashboardLayoutItem, Member } from "@weaveforge/core";
 import { Select } from "@/components/select";
-import { ScreenLoader } from "@/components/weaveforge-loader";
 import type { DashboardStats, SupervisionStats } from "../../application/parts";
 import { Button } from "@/components/button";
 
@@ -278,17 +277,4 @@ export function renderDashboardCard(
     return <p className="muted dashboard-card-empty">Unknown card type.</p>;
   }
   return render(props);
-}
-
-/**
- * Cards fill from one shared stats load, so every card resolves at the same
- * moment. Tips are off and the mark is compact: a grid of cards each rotating
- * its own feature tip would be noise, and the cards are too small for it.
- */
-export function DashboardCardSkeleton() {
-  return (
-    <div className="dashboard-card-skeleton">
-      <ScreenLoader status="" showTips={false} compact />
-    </div>
-  );
 }

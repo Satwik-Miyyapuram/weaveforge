@@ -25,6 +25,7 @@ import { DashboardCardBody } from "./cards/dashboard-card-body";
 import type { DashboardStats, SupervisionStats } from "../application/parts";
 import { GripIcon } from "@/components/view-icons";
 import { CloseButton } from "@/components/button";
+import { ScreenLoader } from "@/components/weaveforge-loader";
 
 const BREAKPOINTS = { lg: DESKTOP_BREAKPOINT_PX, sm: 0 };
 const COLS = { lg: 12, sm: 4 };
@@ -255,9 +256,10 @@ export function DashboardGrid({
   return (
     <div
       ref={wrapRef}
-      className={`dashboard-grid-wrap${layoutSettled ? " dashboard-grid-wrap--ready" : ""}${showEnter ? " dashboard-grid-wrap--enter" : ""} ${editing ? "dashboard-grid-wrap--editing" : ""}`}
+      className={`dashboard-grid-wrap${layoutSettled ? " dashboard-grid-wrap--ready" : ""}${showEnter ? " dashboard-grid-wrap--enter" : ""}${showSkeleton ? " dashboard-grid-wrap--loading" : ""} ${editing ? "dashboard-grid-wrap--editing" : ""}`}
       style={wrapStyle}
     >
+      {showSkeleton && <ScreenLoader status="" showTips={false} compact />}
       {gridReady && (
       <Responsive
         width={gridWidth}
