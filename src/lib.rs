@@ -31,8 +31,8 @@ pub mod freedraw;
 pub mod hit_test;
 pub mod ink_engine;
 pub mod ink_page;
-pub mod js_math;
-pub mod js_text;
+// JS `Math` and text rules live in wf-js-parity, shared with other crates.
+pub use wf_js_parity::{js_math, js_text};
 pub mod page_background;
 pub mod page_buffer;
 pub mod pdf_pages;

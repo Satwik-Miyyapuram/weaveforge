@@ -12,13 +12,15 @@ categories = ["graphics", "algorithms"]
 exclude = [".github/", "tests/"]
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # Chunk bodies are JSON.
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Letter/number classes in stroke text decoding, as the JS \p{L}/\p{N}.
 unicode-properties = { version = "=0.1.4", default-features = false, features = ["general-category"] }
 # fdlibm sin/cos/acos/pow, so ink outlines match V8's Math to the bit.
 libm = "=0.2.16"
+# JS `Math` and text rules, shared with the other WeaveForge crates.
+wf-js-parity = { version = "=0.1.0", git = "https://github.com/Satwik-Miyyapuram/wf-js-parity" }
 # TypeScript types for the IPC structs, behind the `specta` feature.
 specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
 

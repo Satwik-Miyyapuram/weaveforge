@@ -18,6 +18,9 @@ strokes, paths and bytes back.
 
 Geometry is in 0.1 mm units. The maths uses fdlibm (`libm`), so outlines match
 the browser's JavaScript `Math` bit for bit; golden tests in `tests/` hold that.
+The JS `Math` and text rules come from
+[wf-js-parity](https://github.com/Satwik-Miyyapuram/wf-js-parity), re-exported here
+as `js_math` and `js_text`.
 
 ## Use
 
