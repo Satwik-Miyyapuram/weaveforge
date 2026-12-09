@@ -334,12 +334,6 @@ pub fn students_of(viewer_id: Option<&str>, team: &[MemberLink]) -> Vec<usize> {
         .collect()
 }
 
-/// Whether a role can supervise others (rank above masters).
-#[must_use]
-pub fn is_supervisor_role(role: Option<&str>) -> bool {
-    role.and_then(role_rank).is_some_and(|rank| rank > 0)
-}
-
 /// Role shown for a member. Outside a lab everyone is standalone, except a professor whose
 /// viewer owns the lab.
 #[must_use]
@@ -506,15 +500,6 @@ mod tests {
         assert!(students_of(Some("ms"), &team).is_empty());
         assert!(students_of(None, &team).is_empty());
         assert!(students_of(Some(""), &team).is_empty());
-    }
-
-    #[test]
-    fn supervisors_are_above_masters() {
-        assert!(is_supervisor_role(Some("professor")));
-        assert!(is_supervisor_role(Some("phd")));
-        assert!(!is_supervisor_role(Some("masters")));
-        assert!(!is_supervisor_role(Some("standalone")));
-        assert!(!is_supervisor_role(None));
     }
 
     #[test]

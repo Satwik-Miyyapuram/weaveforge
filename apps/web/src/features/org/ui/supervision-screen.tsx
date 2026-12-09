@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   type LabSnapshot,
@@ -13,7 +13,7 @@ import { ScreenHead } from "@/components/screen-head";
 import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "./profile-provider";
+import { useProfile, useSupervisees } from "./profile-provider";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { formatError } from "@/lib/format-error";
 import { Select } from "@/components/select";
@@ -22,7 +22,6 @@ import { statusLabel } from "@/components/status-select";
 import { RowButton } from "@/components/controls";
 import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
-import { readyCore } from "@/lib/rust-core";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 
 /**
@@ -31,12 +30,11 @@ import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
  * from your own projects.
  */
 export function SupervisionScreen() {
-  const { profile, team, loading, error } = useProfile();
+  const { profile, loading, error } = useProfile();
   const searchParams = useSearchParams();
   const memberFromUrl = searchParams.get("member");
 
-  // The people I supervise, at any depth; not my own supervisor.
-  const supervisees = useMemo(() => readyCore().studentsOf(profile?.id, team), [team, profile]);
+  const supervisees = useSupervisees();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   useEffect(() => {
@@ -63,7 +61,7 @@ export function SupervisionScreen() {
     );
   }
 
-  if (!profile || profile.role === "masters") {
+  if (!profile) {
     return (
       <section className="screen">
         <p className="muted">You don&rsquo;t supervise anyone.</p>

@@ -20,8 +20,8 @@ and a snapshot of your library. Each part is a card you can move and resize.
 4. Choose **Done** to save the layout to the project. **Reset layout** puts the
    default cards back at once, without asking.
 5. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
-   listed only for PhD and professor roles. A supervisor with at least one supervisee
-   also gets them in the default layout.
+   listed only if people sit beneath you in the lab tree, and then they are also in
+   the default layout.
 6. If a saved card type is no longer known to this version, only that card is
    dropped. The rest of your layout still loads.
 
@@ -43,9 +43,9 @@ The dashboard has eleven card types:
 | **Recent log** (`recent-log`) | Activity | The latest log entries |
 | **Library snapshot** (`library-snapshot`) | Library | Paper, relation and list counts |
 | **Top tags** (`top-tags`) | Library | The most used tags |
-| **Team roster** (`team-roster`) | Team | Supervisees and their milestone status (PhD and professor roles only) |
-| **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue (PhD and professor roles only) |
-| **Student snapshot** (`supervisee-snapshot`) | Team | One supervisee's summary (PhD and professor roles only) |
+| **Team roster** (`team-roster`) | Team | Supervisees and their milestone status |
+| **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue |
+| **Student snapshot** (`supervisee-snapshot`) | Team | One supervisee's summary |
 
 <!-- /generated:dashboard-cards -->
 

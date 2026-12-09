@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "@/features/org/profile";
+import { useProfile, useSupervisees } from "@/features/org/profile";
 import { useProject } from "@/features/projects";
 import { formatError } from "@/lib/format-error";
 
@@ -30,7 +30,7 @@ import { useDashboardStats } from "./use-dashboard-stats";
 import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
 import { showToast } from "@/lib/toast/index";
-import { readyCore, typedCore } from "@/lib/rust-core";
+import { readyCore } from "@/lib/rust-core";
 import { useScreenShown } from "@/lib/screen-shown";
 
 // Kept beside the repository memo on purpose (xapi-11): this holds the
@@ -54,9 +54,9 @@ function readLayoutSnapshot(projectId: string): DashboardLayout | null {
 export function DashboardScreen() {
   const { current: project, fromSnapshot: projectsFromSnapshot } = useProject();
   const projectId = project?.id;
-  const { profile, team, loading: profileLoading } = useProfile();
-  const supervisees = useMemo(() => readyCore().studentsOf(profile?.id, team), [team, profile]);
-  const isSupervisor = typedCore().isSupervisorRole(profile?.role) && supervisees.length > 0;
+  const { profile, loading: profileLoading } = useProfile();
+  const supervisees = useSupervisees();
+  const isSupervisor = supervisees.length > 0;
 
   const [layout, setLayout] = useState<DashboardLayout | null>(null);
   const [layoutLoading, setLayoutLoading] = useState(true);
@@ -126,7 +126,7 @@ export function DashboardScreen() {
     layoutDirty.current = false;
     setLayoutError(null);
 
-    const supervisorLayout = typedCore().isSupervisorRole(profile?.role) && supervisees.length > 0;
+    const supervisorLayout = supervisees.length > 0;
     const cacheKey = readyCore().dashboardLayoutCacheKey(projectId, supervisorLayout);
 
     const cached = layoutCache.get(cacheKey);
@@ -176,7 +176,7 @@ export function DashboardScreen() {
     return () => {
       active = false;
     };
-  }, [projectId, profileLoading, profile?.role, supervisees.length]);
+  }, [projectId, profileLoading, supervisees.length]);
 
   // Debounced save to the database (user edits only).
   useEffect(() => {
@@ -186,7 +186,7 @@ export function DashboardScreen() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     const save = () => {
       pendingSave.current = null;
-      const supervisorLayout = typedCore().isSupervisorRole(profile?.role) && supervisees.length > 0;
+      const supervisorLayout = supervisees.length > 0;
       const cacheKey = readyCore().dashboardLayoutCacheKey(projectId, supervisorLayout);
       const toSave = readyCore().dashboardFinalizeLayout(
         readyCore().dashboardSyncLayouts(layout, cardLimits()) as DashboardLayout,
@@ -205,7 +205,7 @@ export function DashboardScreen() {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [layout, projectId, layoutLoading, profile?.role, supervisees.length]);
+  }, [layout, projectId, layoutLoading, supervisees.length]);
 
   // Leaving within the debounce window still saves the last edit.
   useEffect(() => () => pendingSave.current?.(), []);
@@ -346,7 +346,7 @@ export function DashboardScreen() {
 
       {pickerOpen && (
         <CardPickerSheet
-          role={profile?.role}
+          supervises={isSupervisor}
           onPick={handleAdd}
           onClose={() => setPickerOpen(false)}
         />

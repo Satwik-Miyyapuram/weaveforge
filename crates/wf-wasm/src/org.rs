@@ -120,17 +120,6 @@ pub fn students_of_js(viewer_id: Option<String>, team: JsValue) -> Result<JsValu
     pick(&team, &member::students_of(viewer_id.as_deref(), &links))
 }
 
-/// [`is_supervisor_role`](member::is_supervisor_role).
-#[wasm_bindgen(js_name = isSupervisorRole)]
-#[must_use]
-pub fn is_supervisor_role_js(
-    #[wasm_bindgen(unchecked_optional_param_type = "string | null | undefined")] role: Option<
-        String,
-    >,
-) -> bool {
-    member::is_supervisor_role(role.as_deref())
-}
-
 /// `opts` of [`resolve_display_role_js`].
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

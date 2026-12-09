@@ -43,14 +43,14 @@ pub fn dashboard_card_def_js(card_type: &str) -> Result<JsValue, JsError> {
     js(card_registry::card_def(card_type).map_err(js_error)?)
 }
 
-/// [`cards_for_role`](card_registry::cards_for_role): the cards a viewer with `role` may add.
+/// [`cards_for_viewer`](card_registry::cards_for_viewer): the cards a viewer may add.
 ///
 /// # Errors
 ///
 /// Fails if the result cannot be converted to a JS value.
-#[wasm_bindgen(js_name = dashboardCardsForRole, unchecked_return_type = "unknown")]
-pub fn dashboard_cards_for_role_js(role: Option<String>) -> Result<JsValue, JsError> {
-    js(&card_registry::cards_for_role(role.as_deref()))
+#[wasm_bindgen(js_name = dashboardCardsForViewer, unchecked_return_type = "unknown")]
+pub fn dashboard_cards_for_viewer_js(supervises: bool) -> Result<JsValue, JsError> {
+    js(&card_registry::cards_for_viewer(supervises))
 }
 
 /// [`is_stat_card`](card_registry::is_stat_card).

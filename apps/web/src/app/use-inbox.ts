@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "@/features/org/ui/profile-provider";
+import { useSupervisees } from "@/features/org/ui/profile-provider";
 import { AI_PROPOSALS_CHANGED_EVENT } from "@/lib/parts";
 import { readyCore } from "@/lib/rust-core";
 import type { InboxLink } from "@weaveforge/wasm";
@@ -12,7 +12,7 @@ import type { InboxLink } from "@weaveforge/wasm";
  * arrive.
  */
 export function useInbox(): { links: InboxLink[] } {
-  const { profile } = useProfile();
+  const supervisees = useSupervisees();
   const [pendingProposals, setPendingProposals] = useState(0);
 
   useEffect(() => {
@@ -30,6 +30,6 @@ export function useInbox(): { links: InboxLink[] } {
     return () => window.removeEventListener(AI_PROPOSALS_CHANGED_EVENT, refresh);
   }, []);
 
-  const canSupervise = !!profile && profile.role !== "masters";
+  const canSupervise = supervisees.length > 0;
   return { links: readyCore().inboxLinks({ canSupervise, pendingProposals, local: false }) };
 }

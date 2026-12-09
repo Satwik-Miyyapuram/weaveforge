@@ -38,8 +38,10 @@ test("a reader with nobody below has no students", () => {
 
 test("the dashboard and Supervision use the tree, and say student", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
+  assert.match(read("org/ui/profile-provider.tsx"), /studentsOf\(profile\?\.id, team\)/);
   for (const screen of ["dashboard/ui/dashboard-screen.tsx", "org/ui/supervision-screen.tsx"]) {
-    assert.match(read(screen), /studentsOf\(profile\?\.id, team\)/, screen);
+    assert.match(read(screen), /useSupervisees\(\)/, screen);
+    assert.doesNotMatch(read(screen), /role !== "masters"|isSupervisorRole/, screen);
   }
   const cards = read("dashboard/ui/cards/card-renderers.tsx");
   assert.doesNotMatch(cards, /Select a supervisee|"Select supervisee"/);

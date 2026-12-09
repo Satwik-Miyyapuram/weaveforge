@@ -14,7 +14,6 @@ import {
   type PaperRelation,
   type ReadingListTreeNode,
   type ReportSection,
-  type Role,
   type TagWithPaperCount,
 } from "@weaveforge/core";
 
@@ -190,8 +189,8 @@ export interface CardDef {
   deps: readonly DashboardDataSource[];
   /** Compact stat tile layout (progress rings / counts). */
   isStat?: boolean;
-  /** Omit = all roles. */
-  minRole?: Role;
+  /** Shown only to someone with people beneath them in the lab tree. */
+  supervisorOnly?: boolean;
   defaultSize: GridSize;
   defaultSizeSm: GridSize;
   minSize: GridSize;
@@ -210,8 +209,9 @@ export function getCardDef(type: DashboardCardType): CardDef {
   return readyCore().dashboardCardDef(type) as CardDef;
 }
 
-export function cardsForRole(role: Role | null | undefined): CardDef[] {
-  return readyCore().dashboardCardsForRole(role || undefined) as CardDef[];
+/** The cards a viewer may add: the team cards only when `supervises`. */
+export function cardsFor(supervises: boolean): CardDef[] {
+  return readyCore().dashboardCardsForViewer(supervises) as CardDef[];
 }
 
 export function isStatCard(type: DashboardCardType): boolean {

@@ -21,12 +21,12 @@ export function cardDefs(src) {
   const start = src.indexOf("static CARD_REGISTRY");
   if (start === -1) throw new Error("user-facts: static CARD_REGISTRY not found");
   const body = src.slice(start, src.indexOf("\n];", start));
-  const entry = /((?:for_phd\(&)?)(?:stat|card)\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"/g;
-  const cards = [...body.matchAll(entry)].map(([, phd, id, name, group]) => ({
+  const entry = /((?:for_supervisors\(&)?)(?:stat|card)\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"/g;
+  const cards = [...body.matchAll(entry)].map(([, sup, id, name, group]) => ({
     id,
     name,
     group,
-    supervisor: phd !== "",
+    supervisor: sup !== "",
   }));
   if (cards.length === 0) throw new Error("user-facts: no cards found in CARD_REGISTRY");
   return cards;
@@ -92,7 +92,7 @@ export function dashboardCards() {
     "| --- | --- | --- |",
     ...cards.map(
       (card) =>
-        `| **${card.name}** (\`${card.id}\`) | ${card.group} | ${CARD_SHOWS[card.id]}${card.supervisor ? " (PhD and professor roles only)" : ""} |`,
+        `| **${card.name}** (\`${card.id}\`) | ${card.group} | ${CARD_SHOWS[card.id]}${card.supervisor ? " (only if people sit beneath you in the lab tree)" : ""} |`,
     ),
   ];
 }

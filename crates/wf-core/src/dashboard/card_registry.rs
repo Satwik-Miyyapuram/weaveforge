@@ -7,7 +7,6 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 use super::packing::UnknownCardType;
-use crate::member::role_rank;
 
 /// A width and height in grid cells.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -70,9 +69,9 @@ pub struct CardDef {
     pub deps: &'static [&'static str],
     /// Compact stat tile layout (progress rings / counts).
     pub is_stat: bool,
-    /// Lowest role that sees the card. Absent = all roles.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_role: Option<&'static str>,
+    /// Shown only to someone with people beneath them in the lab tree.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub supervisor_only: bool,
     /// Size on a wide (12-column) grid.
     pub default_size: GridSize,
     /// Size on a narrow (4-column) grid.
@@ -98,7 +97,7 @@ const fn card(
         group,
         deps,
         is_stat: false,
-        min_role: None,
+        supervisor_only: false,
         default_size: sizes.default,
         default_size_sm: sizes.default_sm,
         min_size: sizes.min,
@@ -126,9 +125,9 @@ const fn with_fit(def: &CardDef) -> CardDef {
     }
 }
 
-const fn for_phd(def: &CardDef) -> CardDef {
+const fn for_supervisors(def: &CardDef) -> CardDef {
     CardDef {
-        min_role: Some("phd"),
+        supervisor_only: true,
         ..*def
     }
 }
@@ -210,21 +209,21 @@ pub static CARD_REGISTRY: [CardDef; 11] = [
             max: size(12.0, 6.0),
         },
     ),
-    with_fit(&for_phd(&card(
+    with_fit(&for_supervisors(&card(
         "team-roster",
         "Team roster",
         "Team",
         &["supervision"],
         TALL_PANEL,
     ))),
-    with_fit(&for_phd(&card(
+    with_fit(&for_supervisors(&card(
         "team-attention",
         "Team attention",
         "Team",
         &["supervision"],
         PANEL,
     ))),
-    for_phd(&card(
+    for_supervisors(&card(
         "supervisee-snapshot",
         "Student snapshot",
         "Team",
@@ -251,20 +250,12 @@ pub fn card_def(card_type: &str) -> Result<&'static CardDef, UnknownCardType> {
         .ok_or_else(|| UnknownCardType(card_type.to_owned()))
 }
 
-/// The cards a viewer with `role` may add. No role counts as rank 0; a role the rank table does
-/// not know sees only the cards with no role gate.
+/// The cards a viewer may add: the team cards only when `supervises` (someone is beneath them).
 #[must_use]
-pub fn cards_for_role(role: Option<&str>) -> Vec<&'static CardDef> {
-    let rank = match role {
-        Some(r) if !r.is_empty() => role_rank(r),
-        _ => Some(0),
-    };
+pub fn cards_for_viewer(supervises: bool) -> Vec<&'static CardDef> {
     CARD_REGISTRY
         .iter()
-        .filter(|c| match c.min_role {
-            None => true,
-            Some(min) => matches!((rank, role_rank(min)), (Some(r), Some(m)) if r >= m),
-        })
+        .filter(|c| supervises || !c.supervisor_only)
         .collect()
 }
 
@@ -378,22 +369,16 @@ mod tests {
     }
 
     #[test]
-    fn team_cards_need_a_phd_or_higher() {
-        let visible = |role: Option<&str>| {
-            cards_for_role(role)
+    fn team_cards_show_only_to_someone_with_people_beneath_them() {
+        let visible = |supervises: bool| {
+            cards_for_viewer(supervises)
                 .iter()
                 .any(|c| c.card_type == "team-roster")
         };
-        assert!(!visible(None));
-        assert!(!visible(Some("masters")));
-        assert!(visible(Some("phd")));
-        assert!(visible(Some("professor")));
-        assert!(
-            !visible(Some("admin")),
-            "an unknown role sees no gated card"
-        );
-        let ungated = cards_for_role(Some("admin"));
-        assert!(ungated.iter().any(|c| c.card_type == "reading-progress"));
+        assert!(!visible(false));
+        assert!(visible(true));
+        let everyone = cards_for_viewer(false);
+        assert!(everyone.iter().any(|c| c.card_type == "reading-progress"));
     }
 
     #[test]

@@ -22,7 +22,7 @@ import { ScreenHead } from "@/components/screen-head";
 import { sharedItemTypeLabel } from "@/features/sharing/ui/shared-item-routes";
 import { Modal } from "@/components/modal";
 import { ShareButton } from "@/features/sharing/ui/share-button";
-import { useProfile } from "@/features/org/profile";
+import { useSupervisees } from "@/features/org/profile";
 import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
@@ -78,8 +78,7 @@ function SharedWithMeList() {
   }, []);
 
   const { data, loading, error } = useScreenData("shared-with-me", loadScreen);
-  const { profile } = useProfile();
-  const canSupervise = !!profile && profile.role !== "masters";
+  const canSupervise = useSupervisees().length > 0;
   const [hubOpen, setHubOpen] = useState(false);
   const [shareType, setShareType] = useState<ShareableType | null>(null);
   const loaded = data?.items ?? emptyArray<LoadSharedWithMeScreenData["items"][number]>();
