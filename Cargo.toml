@@ -1,0 +1,55 @@
+[package]
+name = "wf-paste"
+description = "Clipboard paste cleanup: PDF line joins, tracking parameters, scholarly links, HTML to Markdown, typography, ported from a TypeScript twin. From WeaveForge."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Satwik-Miyyapuram/wf-paste"
+readme = "README.md"
+keywords = ["paste", "clipboard", "markdown", "pdf", "text"]
+categories = ["text-processing"]
+exclude = [".github/"]
+
+[dependencies]
+regex-lite = "=0.1.9"
+# Unicode normal forms, as String.prototype.normalize.
+unicode-normalization = "=0.1.26"
+# Letter/number classes, as the JS \p{L}/\p{N}.
+unicode-properties = { version = "=0.1.4", default-features = false, features = ["general-category"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+# Key order is kept (`preserve_order`), so written JSON matches the input and the TypeScript.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+# JS whitespace, trim, regex and Math rules.
+wf-js-parity = { version = "=0.1.0", git = "https://github.com/Satwik-Miyyapuram/wf-js-parity" }
+# TypeScript types for the IPC structs, behind the `specta` feature.
+specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
+
+[features]
+# Derives specta::Type on the IPC types.
+specta = ["dep:specta"]
+
+[lints.rust]
+unused_must_use = "deny"
+unused_results = "deny"
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+too_many_lines = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
+checked_conversions = "deny"
+must_use_candidate = "deny"
+needless_pass_by_value = "deny"
+redundant_closure_for_method_calls = "deny"
+semicolon_if_nothing_returned = "deny"
