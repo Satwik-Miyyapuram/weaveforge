@@ -37,6 +37,7 @@ import { FormError } from "@/components/form-error";
 import { Button, IconLink } from "@/components/button";
 import { experimentIdFromRoute } from "./route-id";
 import { Markdown } from "@/components/markdown/markdown";
+import { MarkdownField } from "@/components/markdown-field";
 
 
 export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
@@ -266,17 +267,19 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
             >
               {resultError && <FormError>{resultError}</FormError>}
               {resultDraft !== null ? (
-                <div className="exp-result-edit">
-                  <textarea
-                    autoFocus
-                    rows={5}
+                <div
+                  className="exp-result-edit"
+                  // Capture: the editor would take Ctrl+Enter as a new line first.
+                  onKeyDownCapture={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void saveResult(); }
+                    if (e.key === "Escape") setResultDraft(null);
+                  }}
+                >
+                  <MarkdownField
                     value={resultDraft}
                     placeholder="What came out of this run? Does it confirm the hypothesis?"
-                    onChange={(e) => setResultDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void saveResult();
-                      if (e.key === "Escape") setResultDraft(null);
-                    }}
+                    onChange={setResultDraft}
+                    className="md-field"
                   />
                   <div className="exp-result-actions">
                     <Button onClick={() => setResultDraft(null)}>Cancel</Button>

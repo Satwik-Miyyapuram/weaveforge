@@ -18,6 +18,7 @@ import { formatError } from "@/lib/format-error";
 import { logToApp } from "@/lib/error-report/app-log";
 import { statusLabel } from "@/components/status-select";
 import { Button } from "@/components/button";
+import { MarkdownField } from "@/components/markdown-field";
 import { readyCore } from "@/lib/rust-core";
 
 export interface DepDraft {
@@ -168,13 +169,13 @@ export function MilestoneForm({
         />
       </div>
       <div className="field">
-        <label htmlFor={`mdesc-${initial?.id ?? "new"}`}>Details</label>
-        <textarea
-          id={`mdesc-${initial?.id ?? "new"}`}
-          rows={2}
+        <label id={`mdesc-${initial?.id ?? "new"}`}>Details</label>
+        <MarkdownField
+          labelledBy={`mdesc-${initial?.id ?? "new"}`}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={setDescription}
           placeholder="What does done look like?"
+          className="md-field"
         />
       </div>
       <div className="field-row-equal">

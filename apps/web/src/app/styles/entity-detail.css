@@ -340,8 +340,9 @@ a.related-paper-url:hover { text-decoration: underline; }
   .log-day-mark strong { font-size: var(--fs-h2); }
 }
 .log-body { margin: 0; white-space: pre-wrap; font-size: var(--fs-lg); }
-/* A log entry's editor, new or edited: the note editor in a field's frame. */
-.log-body-editor {
+/* A log entry's editor, new or edited, and any other markdown field: the note editor in a field's frame. */
+.log-body-editor,
+.md-field {
   display: flex;
   flex-direction: column;
   min-height: 12rem;
@@ -350,8 +351,11 @@ a.related-paper-url:hover { text-decoration: underline; }
   background: var(--surface);
   overflow: hidden;
 }
-.log-body-editor > .cm-editor { flex: 1; }
-.log-body-editor:focus-within {
+.md-field { min-height: 6rem; }
+.log-body-editor > .cm-editor,
+.md-field > .cm-editor { flex: 1; }
+.log-body-editor:focus-within,
+.md-field:focus-within {
   outline: 3px solid var(--wf-focus, var(--accent));
   outline-offset: -3px;
 }

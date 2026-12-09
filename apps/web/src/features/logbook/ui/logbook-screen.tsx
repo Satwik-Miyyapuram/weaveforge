@@ -22,6 +22,7 @@ import { emptyArray } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
+import { MarkdownField } from "@/components/markdown-field";
 import { statusLabel } from "@/components/status-select";
 import { bestEffort, removeLogEntry } from "../application/log-side-effects";
 import { Button, IconButton } from "@/components/button";
@@ -185,15 +186,16 @@ function PublishLabSnapshotForm({ onPublished }: { onPublished: () => void }) {
           placeholder="Week 12 check-in"
         />
       </label>
-      <label>
-        Note to supervisor (optional)
-        <textarea
+      <div className="field">
+        <label id="checkin-note">Note to supervisor (optional)</label>
+        <MarkdownField
+          labelledBy="checkin-note"
           value={note}
-          onChange={(event) => setNote(event.target.value)}
-          rows={3}
+          onChange={setNote}
           placeholder="What should they focus on?"
+          className="md-field"
         />
-      </label>
+      </div>
       {error && <FormError>{error}</FormError>}
       <Button type="submit" variant="primary" disabled={busy || !title.trim()}>
         {busy ? "Sending…" : "Send check-in"}
