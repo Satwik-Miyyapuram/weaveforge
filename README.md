@@ -26,7 +26,7 @@ as `js_math` and `js_text`.
 
 ```toml
 [dependencies]
-wf-ink = { git = "https://github.com/Satwik-Miyyapuram/wf-ink" }
+wf-ink = "0.1"
 ```
 
 The `specta` feature derives `specta::Type` on the IPC structs so you can
