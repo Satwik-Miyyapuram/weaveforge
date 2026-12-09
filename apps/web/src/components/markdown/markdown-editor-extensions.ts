@@ -13,7 +13,7 @@ import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo } f
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { search, searchKeymap } from "@codemirror/search";
-import type { Compartment, Extension } from "@codemirror/state";
+import { Prec, type Compartment, type Extension } from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -54,6 +54,25 @@ export const markdownHistoryKeymap: readonly KeyBinding[] = [
   ...historyKeymap,
   { key: "Mod-Shift-z", run: redo, preventDefault: true },
 ];
+
+type ModKeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
+
+/** Ctrl+Shift+Z with Caps Lock on reports key "z", which CodeMirror reads as Ctrl-z and undoes. */
+export function isShiftedRedoKey(e: ModKeyPress): boolean {
+  return e.code === "KeyZ" && e.key === "z" && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey;
+}
+
+/** Redoes on that press before the keymap sees it. */
+const shiftedRedo = Prec.high(
+  EditorView.domEventHandlers({
+    keydown: (e, view) => {
+      if (!isShiftedRedoKey(e)) return false;
+      e.preventDefault();
+      redo(view);
+      return true;
+    },
+  }),
+);
 
 /** Characters that may precede `@` for cite autocomplete (not email local-parts). */
 const AT_BOUNDARY = /[^A-Za-z0-9._%+-]/;
@@ -331,6 +350,7 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     ]),
     markdownContextMenu(() => pasteSettings.current),
     spellcheck,
+    shiftedRedo,
     keymap.of([...markdownTabKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...markdownHistoryKeymap, ...searchKeymap]),
     drawSelection(),
     EditorView.lineWrapping,
