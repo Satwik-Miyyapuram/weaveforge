@@ -375,8 +375,12 @@ export class DesktopWorkspaceFs implements IWorkspaceFs {
     return wrote;
   }
 
-  async remove(path: string): Promise<void> {
+  // The shell's remove takes only files and empty folders, so a recursive one empties the folder first.
+  async remove(path: string, options?: { recursive?: boolean }): Promise<void> {
     const at = safeWorkspacePath(path);
+    if (options?.recursive && (await this.bridge.statVaultFile(at))?.kind === "dir") {
+      for (const entry of await this.bridge.listVaultFiles(at)) await this.remove(entry.path, options);
+    }
     await this.bridge.removeVaultFile(at);
     forgetVaultPaths([at]);
   }
