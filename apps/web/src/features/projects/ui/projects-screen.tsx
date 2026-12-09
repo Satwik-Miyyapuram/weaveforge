@@ -189,14 +189,16 @@ export function ProjectsScreen() {
 }
 
 /**
- * Move the project's workspace folder to the trash too; the row is already gone, so a failure only
- * warns.
+ * Move the project's workspace folder to the trash too and forget its workspace snapshot; the row is
+ * already gone, so a failure only warns.
  */
 async function removeLocalFolder(project: { id: string; name: string }): Promise<void> {
-  const [{ activeWorkspaceFs }, { removeProjectFolder }] = await Promise.all([
+  const [{ activeWorkspaceFs }, { removeProjectFolder }, { dropSnapshot }] = await Promise.all([
     import("@/features/workspace/application/workspace-folder"),
     import("@/features/workspace/application/parts"),
+    import("@/features/editor-workspace/ui/workspace-screen-support"),
   ]);
+  dropSnapshot(globalThis.localStorage, project.id);
   const fs = activeWorkspaceFs();
   if (!fs) return;
   await removeProjectFolder(fs, project).catch((e) => console.warn("project folder not removed", e));
