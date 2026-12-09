@@ -19,8 +19,8 @@ publish = false
 [workspace.dependencies]
 wf-core = { path = "crates/wf-core" }
 wf-ink = { path = "crates/wf-ink" }
-# Split-out crates (each its own repo and submodule). The version equals the
-# member's own pin, so a submodule and the root agree (workspace-pins test).
+# Split-out crates (each mirrored to its own repo and published on crates.io).
+# The version equals the member's own pin (workspace-pins test).
 wf-js-parity = { path = "crates/wf-js-parity", version = "=0.1.0" }
 wf-text-merge = { path = "crates/wf-text-merge", version = "=0.1.0" }
 wf-markdown-format = { path = "crates/wf-markdown-format", version = "=0.1.0" }
@@ -140,10 +140,8 @@ panic = "abort"
 # Not inherited from release: wasm-bindgen reads custom sections that stripping removes.
 strip = false
 
-# A split-out crate names its siblings by git URL (and version, for crates.io);
-# in this workspace each resolves to its submodule checkout.
-[patch."https://github.com/Satwik-Miyyapuram/wf-js-parity"]
+# A split-out crate names its siblings by crates.io version; in this
+# workspace each resolves to its folder under crates/.
+[patch.crates-io]
 wf-js-parity = { path = "crates/wf-js-parity" }
-
-[patch."https://github.com/Satwik-Miyyapuram/wf-text-merge"]
 wf-text-merge = { path = "crates/wf-text-merge" }

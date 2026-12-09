@@ -29,7 +29,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 ```
 
-WeaveForge pulls this repo in as a git submodule at `crates/wf-url-safety`.
+This repo is a read-only mirror of `crates/wf-url-safety` in [WeaveForge](https://github.com/Satwik-Miyyapuram/weaveforge); send issues and pull requests there.
 
 ## License
 

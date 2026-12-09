@@ -13,7 +13,7 @@ exclude = [".github/"]
 
 [dependencies]
 serde = { version = "=1.0.230", features = ["derive"] }
-wf-js-parity = { version = "=0.1.0", git = "https://github.com/Satwik-Miyyapuram/wf-js-parity" }
+wf-js-parity = "=0.1.0"
 # TypeScript types for the IPC structs, behind the `specta` feature.
 specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
 

@@ -16,7 +16,7 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # Key order is kept (`preserve_order`), so written JSON matches the input and the TypeScript.
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Three-way merge of text node bodies.
-wf-text-merge = { version = "=0.1.0", git = "https://github.com/Satwik-Miyyapuram/wf-text-merge" }
+wf-text-merge = "=0.1.0"
 # TypeScript types for the IPC structs, behind the `specta` feature.
 specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
 

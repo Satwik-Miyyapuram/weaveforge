@@ -20,7 +20,7 @@ unicode-properties = { version = "=0.1.4", default-features = false, features = 
 # fdlibm sin/cos/acos/pow, so ink outlines match V8's Math to the bit.
 libm = "=0.2.16"
 # JS `Math` and text rules, shared with the other WeaveForge crates.
-wf-js-parity = { version = "=0.1.0", git = "https://github.com/Satwik-Miyyapuram/wf-js-parity" }
+wf-js-parity = "=0.1.0"
 # TypeScript types for the IPC structs, behind the `specta` feature.
 specta = { version = "=2.0.0-rc.26", features = ["derive"], optional = true }
 
