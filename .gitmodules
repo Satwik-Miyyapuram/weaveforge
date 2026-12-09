@@ -6,33 +6,3 @@
 	path = third_party/codemirror-vim
 	url = https://github.com/overleaf/codemirror-vim.git
 	shallow = true
-[submodule "crates/wf-ink"]
-	path = crates/wf-ink
-	url = https://github.com/Satwik-Miyyapuram/wf-ink
-[submodule "crates/wf-markdown-format"]
-	path = crates/wf-markdown-format
-	url = https://github.com/Satwik-Miyyapuram/wf-markdown-format
-[submodule "crates/wf-url-safety"]
-	path = crates/wf-url-safety
-	url = https://github.com/Satwik-Miyyapuram/wf-url-safety
-[submodule "crates/wf-js-parity"]
-	path = crates/wf-js-parity
-	url = https://github.com/Satwik-Miyyapuram/wf-js-parity
-[submodule "crates/wf-text-merge"]
-	path = crates/wf-text-merge
-	url = https://github.com/Satwik-Miyyapuram/wf-text-merge
-[submodule "crates/wf-text-ot"]
-	path = crates/wf-text-ot
-	url = https://github.com/Satwik-Miyyapuram/wf-text-ot
-[submodule "crates/wf-canvas"]
-	path = crates/wf-canvas
-	url = https://github.com/Satwik-Miyyapuram/wf-canvas
-[submodule "crates/wf-reader-analysis"]
-	path = crates/wf-reader-analysis
-	url = https://github.com/Satwik-Miyyapuram/wf-reader-analysis
-[submodule "crates/wf-paste"]
-	path = crates/wf-paste
-	url = https://github.com/Satwik-Miyyapuram/wf-paste
-[submodule "crates/wf-graph"]
-	path = crates/wf-graph
-	url = https://github.com/Satwik-Miyyapuram/wf-graph
