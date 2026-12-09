@@ -36,6 +36,7 @@ import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
 import { Button, IconLink } from "@/components/button";
 import { experimentIdFromRoute } from "./route-id";
+import { Markdown } from "@/components/markdown/markdown";
 
 
 export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
@@ -49,7 +50,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { open: asideOpen, toggle: toggleAside } = useRecordAside();
-  const resultRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const paperTitle = usePaperTitle(exp?.relatedPaper);
 
   // Lets a late response for a previous experiment be dropped.
@@ -225,7 +226,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
 
         <header className="record-head">
           <h1 className="record-title">{exp.name}</h1>
-          {exp.hypothesis && <p className="record-by record-hypothesis">{exp.hypothesis}</p>}
+          {exp.hypothesis && <Markdown className="record-by record-hypothesis">{exp.hypothesis}</Markdown>}
           {meta && !asideOpen && <p className="record-mono record-meta">{meta}</p>}
         </header>
 
@@ -283,7 +284,9 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
                   </div>
                 </div>
               ) : exp.resultNote ? (
-                <p ref={resultRef} className="record-abstract">{exp.resultNote}</p>
+                <div ref={resultRef}>
+                  <Markdown className="record-abstract">{exp.resultNote}</Markdown>
+                </div>
               ) : (
                 <RecordEmpty>No result written yet. Write one here, or the SDK&apos;s <code>run.finish(note=…)</code> fills it in.</RecordEmpty>
               )}

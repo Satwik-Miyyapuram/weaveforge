@@ -1,6 +1,9 @@
 /* Long-form prose: `pretty` rather than `balance`, because what shows up in a
    paragraph is not an uneven first line but an orphaned last word. */
 .markdown { text-wrap: pretty; }
+/* A short field a person wrote (a comment, an abstract, a milestone summary) keeps the box's own spacing. */
+.markdown:is(.note-comment-body, .superv-body, .record-abstract, .record-hypothesis, .annotation-comment, .summary, .release-notice-body) > :first-child { margin-top: 0; }
+.markdown:is(.note-comment-body, .superv-body, .record-abstract, .record-hypothesis, .annotation-comment, .summary, .release-notice-body) > :last-child { margin-bottom: 0; }
 /* Google Docs' heading styles over its 11pt body: 20, 16, 14, 12, 11 and 11pt
    italic. Docs greys levels 3-6 (#434343, then #666666); here level 3 sits
    between the text and muted colours and 4-6 are muted, so dark themes work. */

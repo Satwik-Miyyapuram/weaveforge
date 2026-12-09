@@ -5,7 +5,7 @@
 .superv-item { padding: 12px 12px; border-radius: var(--r-control); background: var(--pill); }
 .superv-item-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .superv-item-title { font-weight: 600; }
-.superv-body { margin: 8px 0 0; white-space: pre-wrap; font-size: var(--fs); color: var(--muted); }
+.superv-body { margin: 8px 0 0; font-size: var(--fs); color: var(--muted); }
 .superv-status {
   font-size: var(--fs-xs); text-transform: capitalize;
   padding: 2px 8px; border-radius: var(--r-pill); background: var(--active-bg); color: var(--active-fg);

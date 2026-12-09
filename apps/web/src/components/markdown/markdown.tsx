@@ -628,7 +628,7 @@ export function Markdown({
   const markup = useMemo(() => {
     const chosen =
       options?.mathRenderer !== undefined ? options.mathRenderer : mathReady ? loadedMathRenderer() : null;
-    return { __html: renderProseMarkdown(children, { ...options, mathRenderer: chosen }) };
+    return { __html: renderFencedMarkdown(children, { ...options, mathRenderer: chosen }) };
   }, [children, options, mathReady]);
   return <div className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
 }
@@ -676,9 +676,14 @@ function fenceMatcher(): RegExp {
  * pass with no async highlight round trip, such as the ink sheet's text layer.
  */
 export function renderMarkdownPlain(md: string, options?: MarkdownRenderOptions): string {
+  return renderFencedMarkdown(md, { ...options, lineBlocks: true });
+}
+
+/** Prose through `renderProseMarkdown`, each fenced block as an escaped `<pre class="md-code">`. */
+function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): string {
   return splitFences(md)
     .map((segment) => {
-      if (segment.kind === "prose") return renderProseMarkdown(segment.text, { ...options, lineBlocks: true });
+      if (segment.kind === "prose") return renderProseMarkdown(segment.text, options);
       const lang = segment.info.trim().split(/\s+/)[0] ?? "";
       const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
       return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;

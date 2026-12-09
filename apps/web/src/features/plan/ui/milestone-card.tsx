@@ -22,6 +22,7 @@ import { MilestoneForm } from "./milestone-form";
 import { planChipTarget } from "./plan-chip";
 import { Chip } from "@/components/controls";
 import { readyCore } from "@/lib/rust-core";
+import { Markdown } from "@/components/markdown/markdown";
 
 /** Chip clicks stay on the chip: the card under them opens on click. */
 const stop = (e: SyntheticEvent) => e.stopPropagation();
@@ -180,7 +181,7 @@ export function MilestoneCard({
         />
       }
     >
-      {m.description && <p className="summary">{m.description}</p>}
+      {m.description && <Markdown className="summary">{m.description}</Markdown>}
       {m.dependencies.length > 0 && (
         <div className="plan-chips" onClick={stop} onKeyDown={stop}>
           <span className="plan-chips-label">Waits for:</span>

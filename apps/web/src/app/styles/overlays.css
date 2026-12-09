@@ -328,7 +328,7 @@
   box-shadow: var(--sh-card, var(--e3));
   font-size: var(--fs);
 }
-.release-notice-body { margin: 0; white-space: pre-wrap; max-height: 12rem; overflow: auto; }
+.release-notice-body { margin: 0; max-height: 12rem; overflow: auto; }
 .release-notice-banner > button { align-self: flex-end; }
 .session-expired-overlay {
   position: fixed;
@@ -449,7 +449,7 @@
 .note-comment { display: grid; gap: 2px; }
 .note-comment + .note-comment { padding-top: 8px; border-top: 1px dashed var(--border); }
 
-.note-comment-body { margin: 0; white-space: pre-wrap; font-size: var(--fs); overflow-wrap: anywhere; }
+.note-comment-body { margin: 0; font-size: var(--fs); overflow-wrap: anywhere; }
 .note-thread-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 
 .note-comments-body > .wf-fold { justify-self: start; }

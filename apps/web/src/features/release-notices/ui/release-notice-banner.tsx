@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
 import { Button } from "@/components/button";
 import type { ReleaseNotice } from "@/features/settings/infrastructure/parts";
+import { Markdown } from "@/components/markdown/markdown";
 
 /** The version this device dismissed. Device-local: the account is never read or written. */
 const SEEN_KEY = "wf.releaseNotice.seen";
@@ -25,7 +26,7 @@ function writeSeen(version: string): void {
 }
 
 /**
- * The newest release notice this device has not dismissed. Plain text only; dismissing
+ * The newest release notice this device has not dismissed, its body as markdown; dismissing
  * records the version in localStorage and hides the banner.
  */
 export function ReleaseNoticeBanner() {
@@ -48,7 +49,7 @@ export function ReleaseNoticeBanner() {
   return (
     <div className="release-notice-banner" role="status">
       <strong>{title}</strong>
-      <p className="release-notice-body">{body}</p>
+      <Markdown className="release-notice-body">{body}</Markdown>
       <Button
         size="sm"
         onClick={() => {

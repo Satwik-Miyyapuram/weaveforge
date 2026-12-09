@@ -16,6 +16,7 @@ import { Button, IconButton } from "@/components/button";
 import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
 import { FoldButton } from "@/components/controls";
 import { useDocumentComments } from "@/features/collab";
+import { Markdown } from "@/components/markdown/markdown";
 
 const commentKey = (id: string) => `comment:${id}`;
 
@@ -419,7 +420,7 @@ function CommentLine({ c, name, canDelete, onDelete }: { c: Comment; name: strin
           </IconButton>
         )}
       </div>
-      <p className="note-comment-body">{c.body}</p>
+      <Markdown className="note-comment-body">{c.body}</Markdown>
     </div>
   );
 }

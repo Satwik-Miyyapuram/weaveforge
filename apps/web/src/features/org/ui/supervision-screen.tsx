@@ -23,6 +23,7 @@ import { RowButton } from "@/components/controls";
 import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
 import { readyCore } from "@/lib/rust-core";
+import { Markdown } from "@/components/markdown/markdown";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -256,7 +257,7 @@ function SuperviseePanel({ member }: { member: Member }) {
                   <span className="muted superv-meta">Target date {m.targetDate}</span>
                 )}
                 {"description" in m && m.description && (
-                  <p className="superv-body">{m.description}</p>
+                  <Markdown className="superv-body">{m.description}</Markdown>
                 )}
               </li>
             ))}
@@ -283,7 +284,7 @@ function SuperviseePanel({ member }: { member: Member }) {
                 <time className="superv-log-date">{l.entryDate}</time>
                 <div>
                   <span className={`superv-status s-${l.kind}`}>{statusLabel(l.kind)}</span>
-                  <p className="superv-body">{l.body}</p>
+                  <Markdown className="superv-body">{l.body}</Markdown>
                 </div>
               </li>
             ))}
