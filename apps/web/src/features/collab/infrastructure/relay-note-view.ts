@@ -44,11 +44,30 @@ function isSync(data: unknown, kind: number): boolean {
 /** The first Markdown heading of a note, or null when it has none. */
 export function firstHeading(text: string): string | null {
   for (const line of text.split("\n")) {
-    // A template region marker (`<!-- wf:… -->`) can sit before the heading on its line.
-    const match = /^(?:\s*<!--.*?-->)*\s*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (match) return match[1]!.trim();
+    const match = /^\s*#{1,6}\s(.*)$/.exec(skipMarkers(line));
+    // The closing `#`s are trimmed in code: `(.+?)\s*#*\s*$` backtracks polynomially on long space runs.
+    let title = match?.[1]!.trim() ?? "";
+    let end = title.length;
+    while (end > 0 && title[end - 1] === "#") end--;
+    title = title.slice(0, end).trim();
+    if (title) return title;
   }
   return null;
+}
+
+/**
+ * `line` after the template region markers (`<!-- wf:… -->`) that can sit before a heading. A loop, not a
+ * regex: `(<!--.*?-->)*` backtracks exponentially on a line of repeated markers (CodeQL).
+ */
+function skipMarkers(line: string): string {
+  let rest = line;
+  for (;;) {
+    const trimmed = rest.trimStart();
+    if (!trimmed.startsWith("<!--")) return rest;
+    const end = trimmed.indexOf("-->", 4);
+    if (end < 0) return rest;
+    rest = trimmed.slice(end + 3);
+  }
 }
 
 export function openRelayNoteView(opts: {

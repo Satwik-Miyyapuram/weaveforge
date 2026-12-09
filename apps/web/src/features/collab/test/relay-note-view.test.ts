@@ -303,4 +303,29 @@ test("a paper summary's title heading sits behind its region marker", () => {
   const doc = "<!-- wf:generated:metadata --># MT Paper 2\n\n- Authors: A\n<!-- /wf:generated:metadata -->## Summary\n";
   assert.equal(firstHeading(doc), "MT Paper 2");
   assert.equal(firstHeading("<!-- a --> <!-- b -->## Plan"), "Plan");
+  assert.equal(firstHeading("<!-- a --> text ## Plan"), null);
+  assert.equal(firstHeading("<!-- open ## Plan"), null);
+});
+
+// CodeQL: `(<!--.*?-->)*` backtracked exponentially on a line of repeated markers that never reaches a heading.
+test("a line of many markers and no heading is read in linear time", () => {
+  const line = "<!--" + "--><!--".repeat(30) + "x";
+  const t0 = performance.now();
+  assert.equal(firstHeading(line), null);
+  assert.ok(performance.now() - t0 < 200, "firstHeading took too long");
+});
+
+test("a heading with a long run of spaces is read in linear time", () => {
+  const line = "# a" + " ".repeat(20000) + "x" + "#".repeat(20000) + " y";
+  const t0 = performance.now();
+  assert.equal(firstHeading(line)?.slice(-3), "# y");
+  assert.ok(performance.now() - t0 < 200, "firstHeading took too long");
+});
+
+test("a heading's closing hashes are dropped", () => {
+  assert.equal(firstHeading("## Plan ##"), "Plan");
+  assert.equal(firstHeading("# Plan#"), "Plan");
+  assert.equal(firstHeading("# ##"), null);
+  assert.equal(firstHeading("####### Seven"), null);
+  assert.equal(firstHeading("#NoSpace\n# Real"), "Real");
 });
