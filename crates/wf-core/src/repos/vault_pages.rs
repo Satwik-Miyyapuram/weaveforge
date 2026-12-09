@@ -12,7 +12,6 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::reader_analysis::lines::js_trim;
 use crate::repo_query::{RepoCall, RepoQuery, RepoStep, map_row, map_rows};
 use crate::vault::page::{
     NewVaultPageInput, VAULT_BODY_PREVIEW_CHARS, VaultPage, VaultPageSummary, build_page_tree,
@@ -22,6 +21,7 @@ use crate::vault::page_query::{
     is_missing_body_preview_column, title_like_pattern, title_or_body_filter,
 };
 use crate::vault::page_row::{VaultPageRow, to_domain, to_row, to_summary_domain};
+use wf_js_parity::js_text::js_trim;
 
 pub(super) const TABLE: &str = "vault_pages";
 

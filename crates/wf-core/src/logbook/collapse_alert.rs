@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// How many citing papers a citation alert shows before "Show n more".
 const ALERT_TOP: usize = 5;

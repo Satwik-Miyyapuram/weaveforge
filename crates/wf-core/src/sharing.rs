@@ -3,8 +3,8 @@
 
 use crate::overleaf_workshop::encode_uri_component;
 use crate::reader::zotero_projection::{ZoteroAnnotationInput, project_zotero_annotations};
-use crate::reader_analysis::lines::js_trim;
 use crate::sync::instant::format_instant;
+use wf_js_parity::js_text::js_trim;
 
 /// Days a new view link lives when the caller sets no expiry (TS `SHARE_LINK_DEFAULT_TTL_DAYS`).
 pub const SHARE_LINK_DEFAULT_TTL_DAYS: i64 = 7;

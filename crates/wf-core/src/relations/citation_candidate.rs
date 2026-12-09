@@ -10,7 +10,7 @@ use super::semantic_scholar_citation::{
     S2ExternalIds, citation_contexts, citation_intents, external_id_ref,
 };
 use crate::papers::paper_ref::PaperRef;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// One incoming citation as the citation source hands it to the app (TS `CitationCandidate`).
 #[derive(Debug, Clone, PartialEq, Serialize)]

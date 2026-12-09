@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::papers::paper_ref::{PaperRef, PaperRefKind};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Intents Semantic Scholar reports for a citing paper (TS `CITATION_INTENTS`).
 const CITATION_INTENTS: [&str; 3] = ["background", "method", "result"];

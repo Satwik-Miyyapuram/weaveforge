@@ -14,8 +14,8 @@ use serde_json::{Map, Value, json};
 use crate::experiment_rows::{ExperimentRow, to_domain, to_row};
 use crate::experiment_status::{self, ExperimentStatus, status_patch_for_experiment};
 use crate::experiments::{Experiment, NewExperimentInput, create_experiment};
-use crate::reader_analysis::lines::js_trim;
 use crate::repo_query::{RepoCall, RepoQuery, RepoStep, map_row};
+use wf_js_parity::js_text::js_trim;
 
 const TABLE: &str = "experiments";
 

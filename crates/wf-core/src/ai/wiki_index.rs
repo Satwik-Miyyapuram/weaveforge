@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::js_collate::locale_compare;
-use crate::reader_analysis::lines::{js_trim, js_trim_end};
+use wf_js_parity::js_text::{js_trim, js_trim_end};
 
 /// Marks the generated region so a rebuild never eats hand-written text.
 pub const INDEX_MARKER_START: &str = "<!-- weaveforge:wiki-index -->";

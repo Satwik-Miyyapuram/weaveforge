@@ -4,7 +4,7 @@
 //! current ISO 8601 time, so this module stays free of I/O.
 
 use crate::calendar_date::iso_date;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 use std::fmt;
 

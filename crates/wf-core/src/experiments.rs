@@ -4,7 +4,7 @@
 use serde_json::{Map, Value};
 
 use crate::experiment_status::{ExperimentStatus, TERMINAL_EXPERIMENT_STATUSES};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Below this step every point is kept, whatever the metric.
 pub const KEEP_ALL_BELOW_STEP: f64 = 10_000.0;

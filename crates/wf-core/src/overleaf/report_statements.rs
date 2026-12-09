@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{entry_file_error, external_url, is_valid_project_id, sanitize_section_targets};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Entry file used when the caller leaves it blank.
 const DEFAULT_ENTRY: &str = "main.tex";

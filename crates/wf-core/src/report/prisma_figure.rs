@@ -2,8 +2,8 @@
 //! `packages/core/src/features/report/domain/parts.ts`: `TikZ` rather than
 //! an image, so the figure recompiles at the report's own font and column width.
 
-use crate::reader_analysis::lines::js_trim;
 use crate::report::markdown_to_latex::escape_latex_text;
+use wf_js_parity::js_text::js_trim;
 
 /// The packages the figure needs, for a preamble that does not have them yet.
 pub const PRISMA_FIGURE_PACKAGES: &[&str] = &["tikz", "float"];

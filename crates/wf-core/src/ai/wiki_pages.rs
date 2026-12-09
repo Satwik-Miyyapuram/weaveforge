@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use crate::ai::wiki_lint::WikiPageRef;
 use crate::js_collate::locale_compare;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// The note that holds the wiki; generated pages are its children.
 const WIKI_ROOT_TITLE: &str = "Wiki";

@@ -12,7 +12,7 @@ pub mod excerpt_segments;
 pub mod fusion;
 pub mod hybrid_fusion;
 pub mod index_cache_policy;
-pub mod js_text;
+pub use wf_js_parity::js_text;
 pub mod library_index;
 pub mod minisearch_doc;
 pub mod pdf_text_prune;

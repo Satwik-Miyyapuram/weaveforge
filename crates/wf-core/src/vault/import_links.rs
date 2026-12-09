@@ -8,9 +8,9 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::compile;
-use crate::reader_analysis::lines::{js_trim, js_trim_end};
 use crate::sync::folder_layout::strip_kind_suffix;
 use crate::vault::page::{FENCE_RE, INLINE_CODE_RE, normalize_title_key, unique_title};
+use wf_js_parity::js_text::{js_trim, js_trim_end};
 
 /// `/\[\[([^\[\]\n]+?)\]\]/g`: a wikilink, with its inner text captured.
 static WIKILINK_RE: LazyLock<Option<Regex>> =

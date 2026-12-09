@@ -6,4 +6,4 @@ pub mod paste_content;
 pub mod redirect;
 pub mod semantic_scholar_relay;
 pub mod semantic_scholar_retry;
-pub mod url_safety;
+pub use wf_url_safety as url_safety;

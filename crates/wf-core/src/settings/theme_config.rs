@@ -15,8 +15,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::reader_analysis::lines::{is_js_space, js_trim};
 use crate::sync::frontmatter::js_number;
+use wf_js_parity::js_text::{is_js_whitespace as is_js_space, js_trim};
 
 /// Hard cap on an uploaded file, in UTF-8 bytes.
 pub const THEME_CONFIG_MAX_BYTES: usize = 64 * 1024;

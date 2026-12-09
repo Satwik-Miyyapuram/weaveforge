@@ -27,8 +27,8 @@ jobs:
         language: [actions, csharp, javascript-typescript, python, rust]
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}

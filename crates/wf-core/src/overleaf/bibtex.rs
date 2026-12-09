@@ -8,8 +8,8 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::compile;
-use crate::reader_analysis::lines::js_trim;
 use crate::report::cite_key::{self, CiteKeyPaper};
+use wf_js_parity::js_text::js_trim;
 
 /// The paper fields a `.bib` entry reads. The cite-key fields are the `metadata` keys the TS side
 /// flattens to the top.

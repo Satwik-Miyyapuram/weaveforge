@@ -11,7 +11,7 @@ use crate::overleaf::bibtex::{self, BibPaper};
 use crate::overleaf_export_package::{
     ExportFile, ExportImage, ManifestStats, OverleafManifest, escape_title, manifest_contents,
 };
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Packages loaded only when the body uses TikZ (a PRISMA figure).
 pub const PRISMA_FIGURE_PACKAGES: [&str; 2] = ["tikz", "float"];

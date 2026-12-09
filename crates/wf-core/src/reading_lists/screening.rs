@@ -9,8 +9,8 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::js_collate::locale_compare;
-use crate::reader_analysis::lines::js_trim;
 use crate::report::prisma_figure::{ExclusionReasonCount, PrismaCounts};
+use wf_js_parity::js_text::js_trim;
 
 /// The two passes of a screen. Full text is only reached by surviving the first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

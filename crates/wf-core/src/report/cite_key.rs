@@ -10,7 +10,7 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::{compile, space_class};
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// `/@\w+\{([^,\s]+)\s*,/`: the key of the first BibTeX entry.
 static BIBTEX_KEY: LazyLock<Option<Regex>> =

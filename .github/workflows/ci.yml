@@ -431,8 +431,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       # Install the toolchain pinned in rust-toolchain.toml before the cache
       # keys on `rustc -vV`.
@@ -469,8 +469,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -529,8 +529,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -576,8 +576,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -706,8 +706,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       - name: Install pinned Rust toolchain and Android target
         run: |

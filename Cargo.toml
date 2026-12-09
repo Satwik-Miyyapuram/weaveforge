@@ -19,8 +19,19 @@ publish = false
 [workspace.dependencies]
 wf-core = { path = "crates/wf-core" }
 wf-ink = { path = "crates/wf-ink" }
+# Split-out crates (each its own repo and submodule). The version equals the
+# member's own pin, so a submodule and the root agree (workspace-pins test).
+wf-js-parity = { path = "crates/wf-js-parity", version = "=0.1.0" }
+wf-text-merge = { path = "crates/wf-text-merge", version = "=0.1.0" }
+wf-markdown-format = { path = "crates/wf-markdown-format", version = "=0.1.0" }
+wf-text-ot = { path = "crates/wf-text-ot", version = "=0.1.0" }
+wf-url-safety = { path = "crates/wf-url-safety", version = "=0.1.0" }
+wf-canvas = { path = "crates/wf-canvas", version = "=0.1.0" }
+wf-reader-analysis = { path = "crates/wf-reader-analysis", version = "=0.1.0" }
+wf-paste = { path = "crates/wf-paste", version = "=0.1.0" }
+wf-graph = { path = "crates/wf-graph", version = "=0.1.0" }
 wf-store = { path = "crates/wf-store" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # preserve_order: rows and frontmatter keep key order, as JS objects do, so the
 # folder mirror writes the same bytes as the TypeScript (no churn between apps).
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
@@ -128,3 +139,11 @@ codegen-units = 1
 panic = "abort"
 # Not inherited from release: wasm-bindgen reads custom sections that stripping removes.
 strip = false
+
+# A split-out crate names its siblings by git URL (and version, for crates.io);
+# in this workspace each resolves to its submodule checkout.
+[patch."https://github.com/Satwik-Miyyapuram/wf-js-parity"]
+wf-js-parity = { path = "crates/wf-js-parity" }
+
+[patch."https://github.com/Satwik-Miyyapuram/wf-text-merge"]
+wf-text-merge = { path = "crates/wf-text-merge" }

@@ -1,6 +1,6 @@
 //! Overleaf link rules: project id and entry file validation, section target sanitizing, and project URLs.
 
-pub mod text_ot;
+pub use wf_text_ot as text_ot;
 
 use serde_json::{Map, Value};
 
@@ -42,7 +42,7 @@ pub fn entry_file_error(path: &str) -> Option<&'static str> {
 /// (`https://www.overleaf.com/project/<id>`) or the git URL (`https://git.overleaf.com/<id>`).
 #[must_use]
 pub fn parse_overleaf_project_id(raw: &str) -> Option<String> {
-    let text = crate::reader_analysis::lines::js_trim(raw);
+    let text = wf_js_parity::js_text::js_trim(raw);
     if is_valid_project_id(text) {
         return Some(text.to_owned());
     }

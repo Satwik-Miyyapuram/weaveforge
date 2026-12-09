@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::papers::js_regex::compile;
-use crate::reader_analysis::lines::{is_js_space, js_trim};
 use crate::vault::page::{extract_wikilinks, normalize_title_key};
+use wf_js_parity::js_text::{is_js_whitespace as is_js_space, js_trim};
 
 /// A page with nothing but frontmatter and headings has no content of its own.
 const MIN_CONTENT_CHARS: usize = 40;

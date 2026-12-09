@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::graph_settings::ColorGroup;
 use super::node_colouring;
 use crate::enum_label::enum_label;
-use crate::reader_analysis::lines::js_trim;
+use wf_js_parity::js_text::js_trim;
 
 /// Nodes the current mode says nothing about.
 const UNCOLOURED: &str = "#c7c1b6";

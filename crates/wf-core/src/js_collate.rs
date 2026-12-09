@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use unicode_normalization::UnicodeNormalization;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
-use crate::reader_analysis::lines::is_js_space;
+use wf_js_parity::js_text::is_js_whitespace as is_js_space;
 
 /// ASCII in ICU root collation order: whitespace (with the next-line, line and
 /// paragraph separators after CR) and punctuation, then symbols, digits, letters.

@@ -3,8 +3,9 @@
 //! A note's tags are the hashtags in its title and body, as
 //! [`extract_hashtags`](crate::papers::paper::extract_hashtags) reads them.
 
-use std::cmp::Ordering;
+// JS string order lives in wf-js-parity.
 use std::collections::{HashMap, HashSet};
+pub use wf_js_parity::js_text::utf16_cmp;
 
 use serde::Deserialize;
 
@@ -126,12 +127,6 @@ pub fn notes_tagged(notes: &[TaggedNote], tags: &[String]) -> Vec<usize> {
         .filter(|(_, note)| note_tags(note).iter().any(|t| wanted.contains(t.as_str())))
         .map(|(i, _)| i)
         .collect()
-}
-
-/// UTF-16 code unit order, as JavaScript compares strings.
-#[must_use]
-pub fn utf16_cmp(a: &str, b: &str) -> Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
 }
 
 #[cfg(test)]

@@ -19,8 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       # Same toolchain install and cache as the ci.yml rust job.
       - name: Install pinned Rust toolchain
@@ -57,8 +57,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Fetch the wf-ink submodule
-        run: git submodule update --init --depth 1 crates/wf-ink
+      - name: Fetch the crate submodules
+        run: git submodule update --init --depth 1 crates
 
       - name: Install nightly Rust toolchain
         run: rustup toolchain install nightly-2026-10-01 --profile minimal
