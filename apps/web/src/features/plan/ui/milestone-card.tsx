@@ -22,7 +22,7 @@ import { MilestoneForm } from "./milestone-form";
 import { planChipTarget } from "./plan-chip";
 import { Chip } from "@/components/controls";
 import { readyCore } from "@/lib/rust-core";
-import { Markdown } from "@/components/markdown/markdown";
+import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 
 /** Chip clicks stay on the chip: the card under them opens on click. */
 const stop = (e: SyntheticEvent) => e.stopPropagation();
@@ -224,7 +224,7 @@ export function MilestoneCard({
               {[c.count != null ? `×${c.count}` : null, c.hours != null ? `~${c.hours}h` : null]
                 .filter(Boolean)
                 .join(" ")}
-              {c.notes ? ` — ${c.notes}` : ""}
+              {c.notes ? <> — <MarkdownInline>{c.notes}</MarkdownInline></> : null}
             </span>
           ))}
         </div>

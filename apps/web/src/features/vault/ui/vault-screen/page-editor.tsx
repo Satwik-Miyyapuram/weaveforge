@@ -1,5 +1,6 @@
 "use client";
 
+import { MarkdownInline } from "@/components/markdown/markdown";
 import { InlineError } from "@/components/form-error";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -368,7 +369,7 @@ export function PageEditor({
             onFocus={(e) => { if (focusTitle) e.currentTarget.select(); }}
           />
         ) : (
-          <h1 className="record-title">{page.title}</h1>
+          <h1 className="record-title"><MarkdownInline>{page.title}</MarkdownInline></h1>
         )}
         <p className="record-mono record-meta">{meta}</p>
       </header>

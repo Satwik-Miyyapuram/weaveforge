@@ -4,6 +4,7 @@ import { useId, type KeyboardEvent, type MouseEvent, type ReactNode } from "reac
 import { readyCore } from "@/lib/rust-core";
 import { Button } from "./button";
 import { Chip } from "./controls";
+import { MarkdownInline } from "./markdown/markdown";
 
 /**
  * Shared entity list card chrome — papers, report sections, notes, experiments,
@@ -75,6 +76,11 @@ export function EntityCard({
     e.stopPropagation();
   }
 
+  // A link written in a markdown title opens the link, not the card.
+  function stopLink(e: MouseEvent) {
+    if ((e.target as Element).closest("a")) e.stopPropagation();
+  }
+
   // The card is a click surface, not a button. The title stays plain text, so it
   // wraps round the floated controls; keyboard and screen readers open the card
   // through an empty link button named by the title (invisible to the mouse).
@@ -98,7 +104,9 @@ export function EntityCard({
             {menu}
           </div>
         )}
-        <h3 className="entity-card-title" id={onActivate ? titleId : undefined}>{title}</h3>
+        <h3 className="entity-card-title" id={onActivate ? titleId : undefined} onClick={stopLink}>
+          {typeof title === "string" ? <MarkdownInline>{title}</MarkdownInline> : title}
+        </h3>
       </div>
       {onActivate && <Button variant="link" aria-labelledby={titleId} onClick={(e) => { stop(e); onActivate(); }} />}
 

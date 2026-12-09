@@ -13,7 +13,7 @@ import { relayNoteHref } from "@/features/sharing/domain/relay-share";
 import { OpenIcon } from "@/components/view-icons";
 import { IconLink } from "@/components/button";
 import { Chip } from "@/components/controls";
-import { Markdown } from "@/components/markdown/markdown";
+import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import type { SharedItemDetail } from "@/features/sharing/application/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
@@ -154,7 +154,7 @@ function SharedCard({
     <>
       <ShareTags kind={item.kind} canComment={canComment} relayAccess={item.relayAccess} />
       <div className="card-head">
-        <h3 className="card-title">{title}</h3>
+        <h3 className="card-title"><MarkdownInline>{title}</MarkdownInline></h3>
         <SharedBy ownerName={ownerName} />
       </div>
       {children}
@@ -208,7 +208,7 @@ function SharedPaperCard({
     <>
       <ShareTags kind="paper" canComment={canComment} />
       <div className="paper-card-head">
-        <h3 className="paper-card-title">{paper.title}</h3>
+        <h3 className="paper-card-title"><MarkdownInline>{paper.title}</MarkdownInline></h3>
         <SharedBy ownerName={ownerName} />
       </div>
       {paper.authors.length > 0 && (

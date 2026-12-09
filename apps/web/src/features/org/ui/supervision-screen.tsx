@@ -23,7 +23,7 @@ import { RowButton } from "@/components/controls";
 import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
 import { readyCore } from "@/lib/rust-core";
-import { Markdown } from "@/components/markdown/markdown";
+import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -250,7 +250,7 @@ function SuperviseePanel({ member }: { member: Member }) {
             {displayMilestones.map((m) => (
               <li key={m.id} className="superv-item">
                 <div className="superv-item-head">
-                  <span className="superv-item-title">{m.title}</span>
+                  <span className="superv-item-title"><MarkdownInline>{m.title}</MarkdownInline></span>
                   <span className={`superv-status s-${m.status}`}>{statusLabel(m.status)}</span>
                 </div>
                 {"targetDate" in m && m.targetDate && (
@@ -329,7 +329,7 @@ function SuperviseePanel({ member }: { member: Member }) {
               {selectedSnapshot.content.report.map((r) => (
                 <li key={r.id} className="superv-item">
                   <div className="superv-item-head">
-                    <span className="superv-item-title">{r.title}</span>
+                    <span className="superv-item-title"><MarkdownInline>{r.title}</MarkdownInline></span>
                     <span className={`superv-status s-${r.status}`}>{statusLabel(r.status)}</span>
                   </div>
                   <span className="muted superv-meta">{r.wordCount} words</span>
