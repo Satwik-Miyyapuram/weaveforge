@@ -1,0 +1,10 @@
+{
+  "id": "plain-text-export",
+  "name": "Plain text export",
+  "version": "1.0.0",
+  "minAppVersion": "0.9.14",
+  "description": "Adds Export as Plain text to a note's menu: the note without markdown marks.",
+  "permissions": [],
+  "platforms": ["desktop", "web", "phone"],
+  "entry": "main.js"
+}

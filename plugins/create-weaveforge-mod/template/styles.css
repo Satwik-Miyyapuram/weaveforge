@@ -1,0 +1,5 @@
+/* Loaded with the mod and removed when it stops. Use the app's colour tokens. */
+.my-mod {
+  padding: 16px;
+  color: var(--text);
+}

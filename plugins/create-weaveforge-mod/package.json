@@ -1,0 +1,14 @@
+{
+  "name": "create-weaveforge-mod",
+  "version": "0.1.0",
+  "description": "Start a WeaveForge mod from a template or an example.",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "create-weaveforge-mod": "bin/create.mjs"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/*.test.mjs\""
+  }
+}
