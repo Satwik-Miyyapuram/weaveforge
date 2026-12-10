@@ -11,6 +11,9 @@ import {
 } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { readyCore, typedCore } from "@/lib/rust-core";
+import { isOfflineBuild } from "@/deployment/build-target";
+import { recordOpened } from "@/features/dashboard/application/recent-opened";
+import { useProject } from "@/features/projects/ui/project-provider";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -45,6 +48,12 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   const params = useParams();
   const id = experimentIdFromRoute(idProp ?? (typeof params.id === "string" ? params.id : ""));
   const [exp, setExp] = useState<Experiment | null>(null);
+  const projectId = useProject().current?.id ?? null;
+  // Home's Continue strip: this run is the one last opened.
+  const openedId = exp?.id, openedName = exp?.name;
+  useEffect(() => {
+    if (openedId && openedName) recordOpened(projectId, { kind: "experiment", href: readyCore().experimentHref(openedId, isOfflineBuild()), title: openedName });
+  }, [projectId, openedId, openedName]);
   const [error, setError] = useState<string | null>(null);
   // Kept apart from `error`, which means "this experiment could not be loaded"
   // and replaces the whole screen. A failed upload must not do that.

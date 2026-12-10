@@ -6,6 +6,7 @@ import { getContainer } from "@/bootstrap";
 import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
+import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
 
@@ -343,6 +344,13 @@ export function WorkspaceScreen() {
 
   const active = readyCore().activeTabRef(layout);
   const activeKeyOf = active ? readyCore().tabKey(active) : undefined;
+
+  // Home's Continue strip: the note in front is the one last opened.
+  const frontDoc = activeKeyOf ? byKey.get(activeKeyOf) : undefined;
+  useEffect(() => {
+    if (frontDoc?.kind !== "vault_page" && frontDoc?.kind !== "ink_page") return;
+    recordOpened(projectId, { kind: "note", href: `/notes?page=${encodeURIComponent(frontDoc.id)}`, title: frontDoc.title });
+  }, [projectId, frontDoc?.kind, frontDoc?.id, frontDoc?.title]);
 
   const { links, tags } = useLinkTargets(documents);
 

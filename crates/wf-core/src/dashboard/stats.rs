@@ -149,28 +149,11 @@ fn target(m: &StatMilestone) -> Option<&str> {
     m.target_date.as_deref().filter(|t| !t.is_empty())
 }
 
-/// `""` for one, `"s"` otherwise.
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
-}
-
-/// Dashboard "needs attention" lines: unread papers, overdue and due-soon milestones, and
-/// running experiments.
+/// Dashboard "needs attention" lines: overdue and due-soon milestones. Unread papers and
+/// running experiments are not urgent; Home shows them under Progress.
 #[must_use]
-pub fn needs_attention(
-    papers: &[StatPaper],
-    milestones: &[StatMilestone],
-    experiments: &[StatExperiment],
-    today: &str,
-) -> Vec<AttentionItem> {
+pub fn needs_attention(milestones: &[StatMilestone], today: &str) -> Vec<AttentionItem> {
     let mut items = Vec::new();
-    let unread = papers.iter().filter(|p| p.status != "read").count();
-    if unread > 0 {
-        items.push(AttentionItem {
-            label: format!("{unread} paper{} unread", plural(unread)),
-            href: "/papers".into(),
-        });
-    }
     let horizon = horizon(today);
     for m in milestones {
         let Some(date) = target(m) else { continue };
@@ -188,13 +171,6 @@ pub fn needs_attention(
                 href: "/plan".into(),
             });
         }
-    }
-    let running = experiments.iter().filter(|e| e.status == "running").count();
-    if running > 0 {
-        items.push(AttentionItem {
-            label: format!("{running} experiment{} running", plural(running)),
-            href: "/experiments".into(),
-        });
     }
     items
 }
@@ -374,6 +350,8 @@ pub struct RecentLogItem {
     pub date: String,
     /// Plain-text preview of the body.
     pub preview: String,
+    /// The whole markdown body, for Home's rendered entries.
+    pub body: String,
     /// App route the line links to.
     pub href: String,
 }
@@ -463,6 +441,7 @@ fn recent_log_entries(entries: &[StatLogEntry], limit: usize) -> Vec<RecentLogIt
             date: e.entry_date.clone(),
             // The same plain-text preview the note and paper cards show.
             preview: crate::card_snippet::card_snippet(&e.body, 80),
+            body: e.body.clone(),
             href: "/log".into(),
         })
         .collect()
@@ -476,7 +455,7 @@ pub fn build_dashboard_stats(input: &StatsInput, today: &str) -> DashboardStats 
         report: progress_of(&input.sections, |s| s.status == "done"),
         plan: progress_of(&input.milestones, |m| m.status == "done"),
         experiments: experiments_summary(&input.experiments),
-        attention: needs_attention(&input.papers, &input.milestones, &input.experiments, today),
+        attention: needs_attention(&input.milestones, today),
         recent_log: recent_log_entries(&input.log_entries, 5),
         library: LibrarySnapshot {
             papers: input.papers.len(),
@@ -491,12 +470,6 @@ pub fn build_dashboard_stats(input: &StatsInput, today: &str) -> DashboardStats 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn paper(status: &str) -> StatPaper {
-        StatPaper {
-            status: status.into(),
-        }
-    }
 
     fn milestone(title: &str, status: &str, target: Option<&str>) -> StatMilestone {
         StatMilestone {
@@ -515,30 +488,40 @@ mod tests {
     }
 
     #[test]
-    fn needs_attention_lists_unread_overdue_due_and_running() {
+    fn needs_attention_lists_only_overdue_and_due_milestones() {
         let items = needs_attention(
-            &[paper("read"), paper("reading"), paper("unread")],
             &[
                 milestone("Draft", "todo", Some("2026-11-01")),
                 milestone("Review", "todo", Some("2026-11-20")),
                 milestone("Done", "done", Some("2026-11-01")),
                 milestone("Later", "todo", Some("2027-01-01")),
             ],
-            &[StatExperiment {
-                status: "running".into(),
-            }],
             "2026-11-10",
         );
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(
             labels,
             [
-                "2 papers unread",
                 "Milestone overdue (2026-11-01): Draft",
                 "Milestone due 2026-11-20: Review",
-                "1 experiment running",
             ]
         );
+    }
+
+    #[test]
+    fn recent_log_keeps_the_whole_markdown_body() {
+        let body = "Read [[Attention]] §3; **next** compare with ViT and write the long version of this up";
+        let items = recent_log_entries(
+            &[StatLogEntry {
+                id: "l".into(),
+                entry_date: "2026-12-07".into(),
+                created_at: String::new(),
+                body: body.into(),
+            }],
+            5,
+        );
+        assert_eq!(items[0].body, body);
+        assert!(items[0].preview.len() < body.len());
     }
 
     #[test]

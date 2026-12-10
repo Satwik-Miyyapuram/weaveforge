@@ -53,7 +53,7 @@ describe("build-dashboard-stats", () => {
     assert.ok(items.some((i) => i.label.includes("due")));
   });
 
-  it("attention lists unread, overdue, due soon, and running", () => {
+  it("attention lists only overdue and due-soon milestones; unread and running are not urgent", () => {
     const items = buildDashboardStats(
       {
         ...empty,
@@ -66,10 +66,11 @@ describe("build-dashboard-stats", () => {
       },
       "2026-07-11",
     ).attention;
-    assert.ok(items.some((i) => i.label.includes("unread")));
+    assert.ok(!items.some((i) => i.label.includes("unread")));
     assert.ok(items.some((i) => i.label.includes("Due")));
     assert.ok(items.some((i) => i.label.includes("overdue")));
-    assert.ok(items.some((i) => i.label.includes("running")));
+    assert.ok(!items.some((i) => i.label.includes("running")));
+    assert.equal(items.length, 2);
   });
 
   it("library snapshot carries the paper, edge and list counts", () => {
@@ -92,12 +93,14 @@ describe("build-dashboard-stats", () => {
     const stats = buildDashboardStats({
       ...empty,
       sections: [{ id: "s", title: "t", status: "done", sortOrder: 0, createdAt: "" } as ReportSection],
-      logEntries: [{ id: "l", entryDate: "2026-07-10", kind: "daily", body: "hello", links: [], createdAt: "" } as LogEntry],
+      logEntries: [{ id: "l", entryDate: "2026-07-10", kind: "daily", body: "Read [[Attention]] §3, then **compare** with ViT and write it all up properly", links: [], createdAt: "" } as LogEntry],
       listCount: 2,
       tags: [tag],
     });
     assert.equal(stats.report.done, 1);
     assert.equal(stats.recentLog.length, 1);
+    // Home renders the whole entry as markdown, so the raw body comes through untrimmed.
+    assert.equal(stats.recentLog[0]?.body, "Read [[Attention]] §3, then **compare** with ViT and write it all up properly");
     assert.equal(stats.library.lists, 2);
     assert.equal(stats.topTags[0]?.name, "nlp");
   });

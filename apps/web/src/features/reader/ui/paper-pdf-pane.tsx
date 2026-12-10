@@ -27,6 +27,7 @@ import { evictReaderPdfCache, fetchTypedPdfToCache, getReaderPdfByteCache, resol
 import { linkPdfSource, pdfProxyNeedsToken } from "../application/parts";
 import { AnnotationSidebar } from "./annotation-sidebar";
 import { readyCore } from "@/lib/rust-core";
+import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { relayUrl } from "@/lib/parts";
 import { PaperHtmlView } from "./paper-html-view";
 import { fetchServedPdf, routePdfHit, safeHostname } from "./pdf-hit-route";
@@ -168,6 +169,7 @@ export function PaperPdfPane({
           setError("Paper not found or inaccessible.");
           return;
         }
+        recordOpened(getContainer().projects.context.projectId, { kind: "paper", href: `/reader?paper=${encodeURIComponent(paperId)}`, title: paper.title ?? "" });
         openAccessIds.current = readyCore().openAccessIdsOf(paper);
         // Resolve the source first: the ladder is what knows the content hash,
         // and the projection needs it to stamp each Zotero rect with the file
