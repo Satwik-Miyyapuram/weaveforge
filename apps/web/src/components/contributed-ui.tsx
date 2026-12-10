@@ -22,7 +22,9 @@ import {
   type SidePanelContribution,
 } from "@/lib/contributions";
 
+import { Button } from "./button";
 import { ToolButton } from "./controls";
+import { ViewSwitch } from "./view-switch";
 
 export function useRegistry<T extends { id: string }>(registry: Registry<T>): readonly T[] {
   return useSyncExternalStore(registry.subscribe, registry.list, registry.list);
@@ -91,13 +93,7 @@ export function ContributedSidePanels({ where }: { where: SidePanelContribution[
   const active = panels.find((p) => p.id === picked) ?? panels[0]!;
   return (
     <section className="contributed-side-panels">
-      <div role="tablist" className="view-switch">
-        {panels.map((p) => (
-          <button key={p.id} type="button" role="tab" aria-selected={p === active} onClick={() => setPicked(p.id)}>
-            {p.label}
-          </button>
-        ))}
-      </div>
+      <ViewSwitch label="Panels from modules and mods" value={active.id} onChange={setPicked} options={panels.map((p) => ({ value: p.id, label: p.label }))} />
       <div role="tabpanel">
         <ContributionBoundary key={active.id} label={active.label}>
           {active.render()}
@@ -114,15 +110,9 @@ export function ContributedThemes({ current, onChange }: { current: ThemeConfig 
   return (
     <div className="appearance-row contributed-themes" role="group" aria-label="Themes from modules and mods">
       {themes.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          className="wf-btn"
-          aria-pressed={current?.name === t.config.name}
-          onClick={() => onChange(t.config)}
-        >
+        <Button key={t.id} aria-pressed={current?.name === t.config.name} onClick={() => onChange(t.config)}>
           {t.label}
-        </button>
+        </Button>
       ))}
     </div>
   );

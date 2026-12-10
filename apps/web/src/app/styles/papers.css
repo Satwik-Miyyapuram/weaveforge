@@ -7,7 +7,7 @@
   max-width: 52px;
   text-align: center;
   background: var(--surface);
-  box-shadow: -8px 0 12px -10px color-mix(in srgb, var(--ink) 28%, transparent);
+  box-shadow: -8px 0 12px -10px rgb(0 0 0 / 28%);
 }
 .papers-table thead .papers-col-open {
   background: var(--elev, var(--surface));

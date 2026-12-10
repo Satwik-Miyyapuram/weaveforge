@@ -345,7 +345,8 @@ body {
   --glass-saturate: 1.15;
   --glass-fill: color-mix(in srgb, var(--nav-bg) 72%, transparent);
   --glass-border: color-mix(in srgb, var(--line) 68%, transparent);
-  --glass-shadow: 0 8px 28px color-mix(in srgb, var(--ink) 12%, transparent);
+  /* Black in every mode: --ink is light in dark themes and would glow. */
+  --glass-shadow: 0 8px 28px rgb(0 0 0 / 12%);
 }
 
 /* Segmented sub-nav for grouped sections (Library, Experiments, Plan). */
