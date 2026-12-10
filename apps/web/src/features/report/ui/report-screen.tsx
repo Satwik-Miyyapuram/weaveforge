@@ -221,16 +221,16 @@ export function ReportScreen() {
     return <ScreenLoading status="Loading report…" />;
   }
 
-  const empty = !error && tree.length === 0 && pinnedSections.length === 0;
-
   return (
     <section className="screen report-screen">
       <ScreenHead title="Report" eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}>
-        {!empty && (
-          <Button variant="primary" onClick={() => setComposeOpen(true)}>
-            New section
-          </Button>
-        )}
+        <Button
+          variant="primary"
+         
+          onClick={() => setComposeOpen(true)}
+        >
+          New section
+        </Button>
       </ScreenHead>
 
       {composeOpen && (
@@ -261,7 +261,7 @@ export function ReportScreen() {
       )}
 
       {error && <FormError>{error}</FormError>}
-      {empty && (
+      {!error && tree.length === 0 && pinnedSections.length === 0 && (
         <EmptyState
           variant="first-run"
           icon={<NavIcon name="doc" />}
