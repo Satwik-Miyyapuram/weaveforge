@@ -10,6 +10,8 @@ export interface CommandContribution {
   label: string;
   /** Keys that run it from anywhere, e.g. "Mod+Shift+K" (Mod = Ctrl, or Cmd on a Mac). */
   shortcut?: string;
+  /** Keys shown next to it in the palette when another part of the app binds them. */
+  hint?: string;
   run: () => void;
 }
 
@@ -117,7 +119,7 @@ export function commandForKey(
 export function paletteCommands(
   commands: readonly CommandContribution[] = commandRegistry.list(),
 ): { key: string; label: string; shortcut?: string; run: () => void }[] {
-  return commands.map((c) => ({ key: `command:${c.id}`, label: c.label, shortcut: c.shortcut, run: c.run }));
+  return commands.map((c) => ({ key: `command:${c.id}`, label: c.label, shortcut: c.shortcut ?? c.hint, run: c.run }));
 }
 
 /**
