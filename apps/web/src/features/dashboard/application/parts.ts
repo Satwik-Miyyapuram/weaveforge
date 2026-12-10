@@ -37,8 +37,6 @@ interface RecentLogItem {
   id: string;
   date: string;
   preview: string;
-  /** The whole markdown body. */
-  body: string;
   href: string;
 }
 

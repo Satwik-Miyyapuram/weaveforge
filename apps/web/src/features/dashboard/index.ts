@@ -1,5 +1,5 @@
 /**
  * Public API of the dashboard feature module (web half).
  */
-export { HomeScreen as DashboardScreen } from "./ui/home-screen";
+export { DashboardScreen } from "./ui/dashboard-screen";
 export * from "./application";
