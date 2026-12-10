@@ -23,6 +23,7 @@
   "scripts": {
     "build:core": "npm run build --workspace @weaveforge/core",
     "test:core": "npm run test --workspace @weaveforge/core",
+    "test:mod-api": "npm run test --workspace @weaveforge/mod-api",
     "test:web": "npm run test --workspace @weaveforge/web",
     "lint": "npm run lint --workspace @weaveforge/web",
     "test:integration:web": "npm run test:integration --workspace @weaveforge/web",
