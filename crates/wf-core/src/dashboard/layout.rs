@@ -109,29 +109,24 @@ fn card(id: &str, card_type: &str, x: f64, y: f64, w: f64, h: f64) -> LayoutItem
 
 /// Student default, desktop (12 columns).
 fn student_default_lg() -> Vec<LayoutItem> {
+    // Mock B: report and experiments ride as chips on Progress, so they leave the grid.
     vec![
-        card("reading", "reading-progress", 0.0, 0.0, 3.0, 2.0),
-        card("report", "report-progress", 3.0, 0.0, 3.0, 2.0),
-        card("plan", "plan-progress", 6.0, 0.0, 3.0, 2.0),
-        card("experiments", "experiments-summary", 9.0, 0.0, 3.0, 2.0),
-        // Attention sits beside the library rather than across the whole row: a short
-        // list stretched over twelve columns read as mostly empty space.
-        card("attention", "needs-attention", 0.0, 2.0, 8.0, 3.0),
-        card("library", "library-snapshot", 8.0, 2.0, 4.0, 3.0),
-        card("log", "recent-log", 0.0, 5.0, 12.0, 3.0),
+        card("attention", "needs-attention", 0.0, 0.0, 6.0, 3.0),
+        card("plan", "plan-progress", 6.0, 0.0, 6.0, 3.0),
+        card("reading", "reading-progress", 0.0, 3.0, 3.0, 3.0),
+        card("library", "library-snapshot", 3.0, 3.0, 3.0, 3.0),
+        card("log", "recent-log", 6.0, 3.0, 6.0, 3.0),
     ]
 }
 
 /// Student default, mobile (4 columns, 2-column stat tiles).
 fn student_default_sm() -> Vec<LayoutItem> {
     vec![
-        card("reading", "reading-progress", 0.0, 0.0, 2.0, 2.0),
-        card("report", "report-progress", 2.0, 0.0, 2.0, 2.0),
-        card("plan", "plan-progress", 0.0, 2.0, 2.0, 2.0),
-        card("experiments", "experiments-summary", 2.0, 2.0, 2.0, 2.0),
-        card("attention", "needs-attention", 0.0, 4.0, 4.0, 3.0),
-        card("log", "recent-log", 0.0, 7.0, 4.0, 4.0),
-        card("library", "library-snapshot", 0.0, 11.0, 4.0, 2.0),
+        card("attention", "needs-attention", 0.0, 0.0, 4.0, 3.0),
+        card("plan", "plan-progress", 0.0, 3.0, 4.0, 3.0),
+        card("reading", "reading-progress", 0.0, 6.0, 2.0, 3.0),
+        card("library", "library-snapshot", 2.0, 6.0, 2.0, 3.0),
+        card("log", "recent-log", 0.0, 9.0, 4.0, 4.0),
     ]
 }
 
@@ -410,6 +405,38 @@ pub fn cache_key(project_id: &str, supervisor_layout: bool) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn spots(items: &[LayoutItem]) -> Vec<String> {
+        items
+            .iter()
+            .map(|c| format!("{} {},{},{},{}", c.card_type, c.x, c.y, c.w, c.h))
+            .collect()
+    }
+
+    #[test]
+    fn student_default_is_the_mock_b_home() {
+        let layout = default_layout(false);
+        assert_eq!(
+            spots(&layout.lg),
+            [
+                "needs-attention 0,0,6,3",
+                "plan-progress 6,0,6,3",
+                "reading-progress 0,3,3,3",
+                "library-snapshot 3,3,3,3",
+                "recent-log 6,3,6,3",
+            ]
+        );
+        assert_eq!(
+            spots(&layout.sm),
+            [
+                "needs-attention 0,0,4,3",
+                "plan-progress 0,3,4,3",
+                "reading-progress 0,6,2,3",
+                "library-snapshot 2,6,2,3",
+                "recent-log 0,9,4,4",
+            ]
+        );
+    }
 
     #[test]
     fn cache_key_separates_projects_and_roles() {

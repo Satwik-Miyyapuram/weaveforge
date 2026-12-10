@@ -450,11 +450,11 @@
 }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-card-heading {
   font-family: var(--font);
-  font-weight: 400;
-  font-size: 0.76rem;
+  font-weight: 600;
+  font-size: 14px;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--muted);
+  color: var(--text);
 }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-row {
   /* Beside the number, not under it: the grid's stat rows are too short

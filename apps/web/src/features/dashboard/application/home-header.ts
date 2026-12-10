@@ -1,6 +1,6 @@
 /** The Home header: today's date and the chips that count what needs doing. */
 
-export type ChipState = "problem" | "attention" | "active" | "idle";
+export type ChipState = "problem" | "attention" | "active" | "done" | "idle";
 
 export interface HomeChip {
   label: string;

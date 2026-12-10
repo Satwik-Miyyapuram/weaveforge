@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Layout, ResponsiveLayouts } from "react-grid-layout/legacy";
 import { Responsive } from "react-grid-layout/legacy";
@@ -22,6 +24,7 @@ import { getRglBreakpoint } from "@/lib/hooks/use-layout-breakpoint";
 import type { DashboardLayout, DashboardLayoutItem, Member } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { DashboardCardBody } from "./cards/dashboard-card-body";
+import { cardHead } from "./cards/card-renderers";
 import type { DashboardStats, SupervisionStats } from "../application/parts";
 import { GripIcon } from "@/components/view-icons";
 import { CardMenu } from "@/components/card-menu";
@@ -338,6 +341,7 @@ export function DashboardGrid({
       >
         {layout.lg.map((lgItem, cardIndex) => {
           const def = getCardDef(lgItem.type);
+          const head = cardHead(lgItem.type);
           const item: DashboardLayoutItem =
             breakpoint === "sm" ? (smById.get(lgItem.id) ?? lgItem) : lgItem;
           const body = (
@@ -357,6 +361,7 @@ export function DashboardGrid({
             <div
               key={item.id}
               className={`dashboard-card card${editing ? " dashboard-card--editing" : ""}${isStatCard(item.type) ? " dashboard-card--stat" : ""}`}
+              data-state={head.state}
               style={
                 {
                   "--card-i": cardIndex,
@@ -387,7 +392,14 @@ export function DashboardGrid({
                   </span>
                 </div>
               )}
-              <h3 className="dashboard-card-heading">{def.label}</h3>
+              <div className="dashboard-card-head">
+                <h3 className="dashboard-card-heading">{def.label}</h3>
+                {head.link && !editing && (
+                  <Link href={head.link.href} className="home-row-action">
+                    {head.link.label}
+                  </Link>
+                )}
+              </div>
               <div
                 className={`dashboard-card-content${
                   contentReady ? " dashboard-card-content--ready" : ""
