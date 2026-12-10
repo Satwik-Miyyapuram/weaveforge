@@ -32,7 +32,7 @@ export async function newNote(app: Page, name: string): Promise<void> {
 /** The Dev page, for hooks that only get the worker's browser. */
 export function devPage(dev: Browser): Page | undefined {
   for (const context of dev.contexts()) {
-    const found = context.pages().find((p) => p.url().startsWith("https://app.localhost"));
+    const found = context.pages().find((p) => new URL(p.url()).origin === "https://app.localhost");
     if (found) return found;
   }
   return undefined;
