@@ -84,6 +84,7 @@ const WorkspaceSettingsSync = dynamic(
   () => import("@/features/workspace/ui/workspace-settings-sync").then((m) => m.WorkspaceSettingsSync),
   { ssr: false },
 );
+const ModsRuntime = dynamic(() => import("@/lib/mods/mods-runtime").then((m) => m.ModsRuntime), { ssr: false });
 const FolderDraftInbox = dynamic(
   () => import("@/features/ai-assistant/ui/folder-draft-inbox").then((m) => m.FolderDraftInbox),
   { ssr: false },
@@ -166,6 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ProjectProvider key={sessionEpoch}>
                   <PdfTextFolderSync />
                   <FolderDraftInbox />
+                  <ModsRuntime />
                   <MattermostSignedOutHost />
                   <ProjectScopedShell>{children}</ProjectScopedShell>
                 </ProjectProvider>

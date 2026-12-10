@@ -1,0 +1,183 @@
+import {
+  MODS_DIR,
+  checkManifest,
+  createModApi,
+  findMods,
+  startMod,
+  type ModFiles,
+  type ModHost,
+  type ModManifest,
+  type ModModule,
+  type ModPermission,
+  type ModPlatform,
+} from "@weaveforge/mod-api";
+
+export interface ModSwitches {
+  allowCommunityMods: boolean;
+  enabled: readonly string[];
+}
+
+export interface ModRuntimeDeps {
+  /** The open workspace's files, or null when none is open. */
+  files: () => ModFiles | null;
+  appVersion: string;
+  platform: ModPlatform;
+  switches: () => ModSwitches;
+  /** The host one mod's API is built over; `report` puts an error on its row. */
+  host: (manifest: ModManifest, report: (error: unknown) => void) => ModHost;
+  /** Evaluates a bundle as an ES module and returns its namespace. */
+  importCode: (code: string) => Promise<unknown>;
+  /** Adds a mod's stylesheet; returns its remover. */
+  addStyle: (modId: string, css: string) => () => void;
+}
+
+/** One row in Settings → Mods. */
+export interface ModStatus {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  author?: string;
+  permissions: readonly ModPermission[];
+  state: "off" | "running" | "error";
+  errors: string[];
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The module's default export, or the namespace itself when it has the hooks. */
+function asModule(ns: unknown): ModModule | null {
+  const candidates = [(ns as { default?: unknown } | null)?.default, ns];
+  for (const c of candidates) {
+    if (c && typeof (c as ModModule).onload === "function") return c as ModModule;
+  }
+  return null;
+}
+
+/** The manifest of an installed mod, for its row while it is off. */
+async function describe(files: ModFiles, folder: string): Promise<ModStatus> {
+  const text = await files.readText(`${MODS_DIR}/${folder}/manifest.json`).catch(() => null);
+  let raw: unknown = null;
+  try {
+    raw = text === null ? null : JSON.parse(text);
+  } catch {
+    // The row stays a bare folder name; enabling it shows the real error.
+  }
+  const check = checkManifest(raw, folder);
+  if (!check.ok) return { id: folder, name: folder, permissions: [], state: "off", errors: [] };
+  return row(check.manifest, "off");
+}
+
+function row(m: ModManifest, state: ModStatus["state"], errors: string[] = []): ModStatus {
+  return {
+    id: m.id,
+    name: m.name,
+    version: m.version,
+    description: m.description,
+    author: m.author,
+    permissions: m.permissions,
+    state,
+    errors,
+  };
+}
+
+/**
+ * Runs the workspace's mods: `reload` stops every running mod, re-reads
+ * `.weaveforge/mods/` and starts the enabled ones. A mod that cannot start is
+ * an error row; nothing it does reaches the rest of the app.
+ */
+export function createModRuntime(deps: ModRuntimeDeps) {
+  let rows: ModStatus[] = [];
+  let stops: (() => void)[] = [];
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  const setRow = (id: string, next: ModStatus) => {
+    rows = rows.map((r) => (r.id === id ? next : r));
+    notify();
+  };
+
+  function stopAll(): void {
+    for (const stop of stops.splice(0)) {
+      try {
+        stop();
+      } catch {
+        // A mod that throws on the way out is still out.
+      }
+    }
+  }
+
+  async function start(files: ModFiles, m: ModManifest): Promise<ModStatus> {
+    const base = `${MODS_DIR}/${m.id}`;
+    const code = await files.readText(`${base}/${m.entry}`).catch(() => null);
+    if (code === null) return row(m, "error", [`${m.entry} is missing`]);
+    let mod: ModModule | null;
+    try {
+      mod = asModule(await deps.importCode(code));
+    } catch (error) {
+      return row(m, "error", [message(error)]);
+    }
+    if (!mod) return row(m, "error", [`${m.entry} exports no onload`]);
+
+    const report = (error: unknown) => {
+      const current = rows.find((r) => r.id === m.id);
+      if (current) setRow(m.id, { ...current, errors: [...current.errors, message(error)].slice(-5) });
+    };
+    const css = await files.readText(`${base}/styles.css`).catch(() => null);
+    const removeStyle = css ? deps.addStyle(m.id, css) : () => {};
+    const { api, disposeAll } = createModApi(m, deps.host(m, report));
+    const started = await startMod(mod, api);
+    if (!started.ok) {
+      disposeAll();
+      removeStyle();
+      return row(m, "error", [started.error]);
+    }
+    stops.push(() => {
+      try {
+        started.stop();
+      } finally {
+        disposeAll();
+        removeStyle();
+      }
+    });
+    return row(m, "running");
+  }
+
+  return {
+    list: (): readonly ModStatus[] => rows,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    stopAll,
+    async reload(): Promise<void> {
+      stopAll();
+      const files = deps.files();
+      if (!files) {
+        rows = [];
+        notify();
+        return;
+      }
+      const switches = deps.switches();
+      const folders = (await files.listDirs(MODS_DIR).catch(() => [] as string[])).sort();
+      rows = await Promise.all(folders.map((f) => describe(files, f)));
+      const found = await findMods(files, { appVersion: deps.appVersion, platform: deps.platform, ...switches });
+      for (const mod of found) {
+        if (mod.status === "error") {
+          const known = rows.find((r) => r.id === mod.folder);
+          setRow(mod.folder, { ...(known ?? { id: mod.folder, name: mod.folder, permissions: [] }), state: "error", errors: mod.errors });
+          continue;
+        }
+        // Rows go in as they start, so a report during onload finds its row.
+        setRow(mod.manifest.id, row(mod.manifest, "running"));
+        setRow(mod.manifest.id, await start(files, mod.manifest));
+      }
+      notify();
+    },
+  };
+}
+
+export type ModRuntime = ReturnType<typeof createModRuntime>;
