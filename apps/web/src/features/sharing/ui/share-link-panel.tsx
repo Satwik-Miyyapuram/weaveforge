@@ -26,7 +26,7 @@ export function ShareLinkPanel({
   const [error, setError] = useState<string | null>(null);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
 
-  const enabled = getContainer().sharing.shareLinksEnabled();
+  const enabled = getContainer().sharing.shareLinksEnabled(resourceType, resourceId);
 
   const reload = useCallback(async () => {
     if (!enabled) return;
@@ -104,7 +104,9 @@ export function ShareLinkPanel({
             {links.map((link) => (
               <li key={link.id} className="share-link-row">
                 <span className="muted">view-only link</span>
-                <span className="muted">{readyCore().formatDate(link.createdAt, localOffset(link.createdAt))}</span>
+                {link.createdAt ? (
+                  <span className="muted">{readyCore().formatDate(link.createdAt, localOffset(link.createdAt))}</span>
+                ) : null}
                 {link.expiresAt ? (
                   <span className="share-link-expiry-hint">expires {formatExpiry(link.expiresAt)}</span>
                 ) : null}
@@ -119,6 +121,11 @@ export function ShareLinkPanel({
               </li>
             ))}
           </ul>
+        )}
+        {links.length > 0 && (
+          <p className="share-link-expiry-hint">
+            Revoking stops new people opening a link. People who already opened it keep access; remove them above.
+          </p>
         )}
         <Button disabled={busy} onClick={() => void createLink()}>
           {busy ? "Creating…" : "Create view link"}

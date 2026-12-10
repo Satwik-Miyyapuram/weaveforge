@@ -12,6 +12,8 @@ import { formatAnnotationsMarkdown } from "../application/reader-copy-format";
 import type { AnnotationBacklinkTarget } from "@weaveforge/wasm";
 import { Select } from "@/components/select";
 import { Button, IconButton } from "@/components/button";
+import { MarkdownField } from "@/components/markdown-field";
+import { MarkdownInline } from "@/components/markdown/markdown";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { openContextMenu } from "@/components/context-menu-store";
 import type { MenuItem } from "@/components/menu";
@@ -214,7 +216,7 @@ export function AnnotationSidebar({
                   </span>
                   {a.text && <span className="pdf-reader-sidebar-text">{a.text}</span>}
                   {a.comment && editingId !== a.id && (
-                    <span className="muted">{a.comment}</span>
+                    <span className="muted"><MarkdownInline>{a.comment}</MarkdownInline></span>
                   )}
                 </span>
               </RowButton>
@@ -242,11 +244,12 @@ export function AnnotationSidebar({
               </div>
               {localEditable && editingId === a.id && (
                 <div className="pdf-reader-sidebar-edit">
-                  <textarea
-                    aria-label="Comment"
+                  <span id={`ann-comment-${a.id}`} className="sr-only">Comment</span>
+                  <MarkdownField
+                    labelledBy={`ann-comment-${a.id}`}
                     value={draftComment}
-                    onChange={(e) => setDraftComment(e.target.value)}
-                    rows={2}
+                    onChange={setDraftComment}
+                    className="md-field"
                   />
                   <input
                     aria-label="Tags"

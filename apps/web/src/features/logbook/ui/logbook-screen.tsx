@@ -22,11 +22,13 @@ import { emptyArray } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
+import { MarkdownField } from "@/components/markdown-field";
 import { statusLabel } from "@/components/status-select";
 import { bestEffort, removeLogEntry } from "../application/log-side-effects";
 import { Button, IconButton } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { PastCheckIns } from "./past-check-ins";
+import { PastCheckIns, checkInAudienceNote } from "./past-check-ins";
+import { useProfile } from "@/features/org/profile";
 import { readyCore } from "@/lib/rust-core";
 
 /**
@@ -107,6 +109,10 @@ export function LogbookScreen() {
           }
         />
       )}
+      {/* The overview panel sits beside entries; without any, sent check-ins show here. */}
+      {!error && entries.length === 0 && checkIns.length > 0 && (
+        <PastCheckIns snapshots={checkIns} error={checkInsError} />
+      )}
 
       {entries.length > 0 && days.length === 0 && (
         <EmptyState
@@ -148,6 +154,8 @@ function PublishLabSnapshotForm({ onPublished }: { onPublished: () => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { profile } = useProfile();
+  const audienceNote = checkInAudienceNote(profile);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -168,6 +176,7 @@ function PublishLabSnapshotForm({ onPublished }: { onPublished: () => void }) {
       <p className="muted">
         Freezes this project&rsquo;s current milestones and log entries for your supervisor.
       </p>
+      {audienceNote && <p className="muted">{audienceNote}</p>}
       <label>
         Title
         <input
@@ -177,15 +186,16 @@ function PublishLabSnapshotForm({ onPublished }: { onPublished: () => void }) {
           placeholder="Week 12 check-in"
         />
       </label>
-      <label>
-        Note to supervisor (optional)
-        <textarea
+      <div className="field">
+        <label id="checkin-note">Note to supervisor (optional)</label>
+        <MarkdownField
+          labelledBy="checkin-note"
           value={note}
-          onChange={(event) => setNote(event.target.value)}
-          rows={3}
+          onChange={setNote}
           placeholder="What should they focus on?"
+          className="md-field"
         />
-      </label>
+      </div>
       {error && <FormError>{error}</FormError>}
       <Button type="submit" variant="primary" disabled={busy || !title.trim()}>
         {busy ? "Sending…" : "Send check-in"}

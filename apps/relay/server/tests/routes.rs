@@ -10,7 +10,7 @@ use tower::ServiceExt;
 use wf_relay::relay::route::RelayConfig;
 use wf_relay_server::config::Config;
 use wf_relay_server::limiter::{PAGE_FETCH_LIMIT, PASTE_FETCH_LIMIT, RateLimiter};
-use wf_relay_server::routes::{AppState, app};
+use wf_relay_server::routes::{AppState, app, app_with};
 use wf_relay_server::settings::SettingsConfig;
 use wf_relay_server::storage::StorageConfig;
 use wf_relay_server::url_meta::MetaUpstreams;
@@ -269,6 +269,33 @@ async fn cors_preflight_allows_listed_origin() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         headers
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some(ORIGIN)
+    );
+}
+
+#[tokio::test]
+async fn cors_covers_routes_merged_in_after_the_app() {
+    // The collab routes (/grants, /shared-docs) are merged in by main; a browser
+    // share fails with "Failed to fetch" unless they get the same CORS layer.
+    let extra = axum::Router::new().route("/grants", axum::routing::post(|| async { "" }));
+    let mut request = preflight("/grants", ORIGIN);
+    let _ = request.headers_mut().insert(
+        "access-control-request-method",
+        HeaderValue::from_static("POST"),
+    );
+    let response = app_with(
+        state("http://127.0.0.1:1", "http://127.0.0.1:1/api/query"),
+        extra,
+    )
+    .oneshot(request)
+    .await
+    .expect("router is infallible");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
             .get("access-control-allow-origin")
             .and_then(|v| v.to_str().ok()),
         Some(ORIGIN)

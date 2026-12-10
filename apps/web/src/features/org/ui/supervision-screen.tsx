@@ -1,19 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   type LabSnapshot,
   type LogEntry,
   type Member,
   type Milestone,
-  ROLE_LABELS,
 } from "@weaveforge/core";
 import { ScreenHead } from "@/components/screen-head";
 import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { getContainer } from "@/bootstrap";
-import { useProfile } from "./profile-provider";
+import { useProfile, useSupervisees } from "./profile-provider";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { formatError } from "@/lib/format-error";
 import { Select } from "@/components/select";
@@ -22,7 +21,7 @@ import { statusLabel } from "@/components/status-select";
 import { RowButton } from "@/components/controls";
 import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
-import { readyCore } from "@/lib/rust-core";
+import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -30,12 +29,11 @@ import { readyCore } from "@/lib/rust-core";
  * from your own projects.
  */
 export function SupervisionScreen() {
-  const { profile, team, loading, error } = useProfile();
+  const { profile, loading, error } = useProfile();
   const searchParams = useSearchParams();
   const memberFromUrl = searchParams.get("member");
 
-  // The people I supervise, at any depth; not my own supervisor.
-  const supervisees = useMemo(() => readyCore().studentsOf(profile?.id, team), [team, profile]);
+  const supervisees = useSupervisees();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   useEffect(() => {
@@ -62,7 +60,7 @@ export function SupervisionScreen() {
     );
   }
 
-  if (!profile || profile.role === "masters") {
+  if (!profile) {
     return (
       <section className="screen">
         <p className="muted">You don&rsquo;t supervise anyone.</p>
@@ -89,7 +87,7 @@ export function SupervisionScreen() {
           variant="first-run"
           icon={<NavIcon name="flag" />}
           title="No students yet"
-          body="Ask your org admin to assign students to you."
+          body="Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org."
           action={
             <Button variant="primary" href="/shared">
               Open sharing
@@ -110,7 +108,6 @@ export function SupervisionScreen() {
                     <span className={`superv-avatar superv-avatar--${m.role}`} aria-hidden>{initials(m)}</span>
                     <span className="superv-team-info">
                       <span className="superv-team-name" title={m.fullName || m.email || "Unnamed"}>{m.fullName || m.email || "Unnamed"}</span>
-                      <span className="superv-team-role">{ROLE_LABELS[m.role]}</span>
                     </span>
                   </RowButton>
                 </li>
@@ -217,7 +214,7 @@ function SuperviseePanel({ member }: { member: Member }) {
             {selectedSnapshot?.note && (
               <div className="superv-note">
                 <span className="superv-note-label">Note from {member.fullName?.split(" ")[0] || "them"}</span>
-                <p className="superv-body">{selectedSnapshot.note}</p>
+                <Markdown className="superv-body">{selectedSnapshot.note}</Markdown>
               </div>
             )}
             {selectedSnapshot && (
@@ -249,14 +246,14 @@ function SuperviseePanel({ member }: { member: Member }) {
             {displayMilestones.map((m) => (
               <li key={m.id} className="superv-item">
                 <div className="superv-item-head">
-                  <span className="superv-item-title">{m.title}</span>
+                  <span className="superv-item-title"><MarkdownInline>{m.title}</MarkdownInline></span>
                   <span className={`superv-status s-${m.status}`}>{statusLabel(m.status)}</span>
                 </div>
                 {"targetDate" in m && m.targetDate && (
                   <span className="muted superv-meta">Target date {m.targetDate}</span>
                 )}
                 {"description" in m && m.description && (
-                  <p className="superv-body">{m.description}</p>
+                  <Markdown className="superv-body">{m.description}</Markdown>
                 )}
               </li>
             ))}
@@ -283,7 +280,7 @@ function SuperviseePanel({ member }: { member: Member }) {
                 <time className="superv-log-date">{l.entryDate}</time>
                 <div>
                   <span className={`superv-status s-${l.kind}`}>{statusLabel(l.kind)}</span>
-                  <p className="superv-body">{l.body}</p>
+                  <Markdown className="superv-body">{l.body}</Markdown>
                 </div>
               </li>
             ))}
@@ -307,7 +304,7 @@ function SuperviseePanel({ member }: { member: Member }) {
                     <span className="superv-item-title">{e.name}</span>
                     <span className={`superv-status s-${e.status}`}>{statusLabel(e.status)}</span>
                   </div>
-                  {e.resultNote && <p className="superv-body">{e.resultNote}</p>}
+                  {e.resultNote && <Markdown className="superv-body">{e.resultNote}</Markdown>}
                 </li>
               ))}
             </ul>
@@ -328,7 +325,7 @@ function SuperviseePanel({ member }: { member: Member }) {
               {selectedSnapshot.content.report.map((r) => (
                 <li key={r.id} className="superv-item">
                   <div className="superv-item-head">
-                    <span className="superv-item-title">{r.title}</span>
+                    <span className="superv-item-title"><MarkdownInline>{r.title}</MarkdownInline></span>
                     <span className={`superv-status s-${r.status}`}>{statusLabel(r.status)}</span>
                   </div>
                   <span className="muted superv-meta">{r.wordCount} words</span>

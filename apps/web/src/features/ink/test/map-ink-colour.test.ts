@@ -109,15 +109,30 @@ test("the output is always a valid sRGB hex, and the same every time", () => {
   );
 });
 
+/**
+ * A JND (0.02) plus slack for the two 8-bit roundings: CRT's low accent chroma
+ * stretches the mapped colour's rounding on the way back, and an exhaustive scan
+ * of the saturated dark blues found two colours at 0.0210, none above.
+ */
+const ROUND_TRIP_DE = 0.022;
+
 test("inverse(map(c)) is within a JND of c for in-gamut colours the map need not clamp", () => {
   fc.assert(
     fc.property(hex, theme, (c, to) => {
       fc.pre(unclamped(c, to) && insideGamut(c));
       const back = mapInkColour(mapInkColour(c, PAPER_INK_THEME, to), to, PAPER_INK_THEME);
-      assert.ok(deltaE(back, c) <= 0.02, `${c} -> ${back}: dE ${deltaE(back, c).toFixed(4)}`);
+      assert.ok(deltaE(back, c) <= ROUND_TRIP_DE, `${c} -> ${back}: dE ${deltaE(back, c).toFixed(4)}`);
     }),
     { numRuns: 3000 },
   );
+});
+
+test("the worst round trips found (saturated dark blues on CRT) stay within the bound", () => {
+  for (const c of ["#001cbd", "#0022db"]) {
+    assert.ok(unclamped(c, CRT) && insideGamut(c), `${c} is a case the property covers`);
+    const back = mapInkColour(mapInkColour(c, PAPER_INK_THEME, CRT), CRT, PAPER_INK_THEME);
+    assert.ok(deltaE(back, c) <= ROUND_TRIP_DE, `${c} -> ${back}: dE ${deltaE(back, c).toFixed(4)}`);
+  }
 });
 
 test("hue drifts at most 3 degrees where chroma is above 0.02", () => {

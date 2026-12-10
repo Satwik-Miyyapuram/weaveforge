@@ -1,9 +1,6 @@
 import type { DashboardCardType, DashboardLayoutItem, Member } from "@weaveforge/core";
 import type { DashboardStats, SupervisionStats } from "../../application/parts";
-import {
-  DashboardCardSkeleton,
-  renderDashboardCard,
-} from "./card-renderers";
+import { renderDashboardCard } from "./card-renderers";
 
 export function DashboardCardBody({
   type,
@@ -26,11 +23,8 @@ export function DashboardCardBody({
   showSkeleton?: boolean;
   contentReady?: boolean;
 }) {
-  if (!shellVisible) return null;
-  if (showSkeleton) {
-    return <DashboardCardSkeleton />;
-  }
-  if (!contentReady) return null;
+  // While stats load the grid shows one loader for every card (dashboard-grid).
+  if (!shellVisible || showSkeleton || !contentReady) return null;
   return renderDashboardCard(type, {
     stats,
     supervision,

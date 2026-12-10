@@ -70,7 +70,7 @@ import { DraftShapeOverlay, PageMargin, SafeExternalLink } from "./overlays";
 import { PdfInkPen } from "./pdf-ink-pen";
 import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
-import { pageScrollStep, type PageScrolled } from "./page-scroll-target";
+import { pageScrollStep, trackerFollows, type PageScrolled } from "./page-scroll-target";
 import { hasSidePanel } from "./side-panel";
 import { canvasSize } from "./canvas-size";
 import { layoutMarginNotes } from "../../application/parts-2";
@@ -1205,6 +1205,8 @@ export function PdfReader({
   // The pages the tracker set, not yet rendered: they follow the scroll, so the
   // page effect must not scroll to them.
   const trackedPages = useRef<number[]>([]);
+  // The page the reader's own smooth jump is heading to, until it is in view or the scroll stops.
+  const jumping = useRef<number | null>(null);
   const onVisibleChange = useCallback(
     (ratios: ReadonlyMap<number, number>) => {
       setVisibleRatios(new Map(ratios));
@@ -1216,7 +1218,10 @@ export function PdfReader({
           bestPage = n;
         }
       }
-      if (bestPage > 0 && bestRatio >= 0.35 && bestPage !== viewport.page) {
+      if (bestPage > 0 && bestRatio >= 0.35) {
+        if (!trackerFollows(jumping.current, bestPage)) return;
+        jumping.current = null;
+        if (bestPage === viewport.page) return;
         trackedPages.current = [...trackedPages.current, bestPage];
         viewport.setPage(bestPage);
       }
@@ -1246,9 +1251,19 @@ export function PdfReader({
     const host = step.scrollTo === null ? null : containerRef.current?.querySelector<HTMLElement>(
       `[data-page="${step.scrollTo}"]`,
     );
+    if (host) jumping.current = step.scrollTo;
     host?.scrollIntoView({ behavior: "smooth", block: "start" });
     void renderPage(viewport.page);
   }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    // A jump that needed no scroll gets no scrollend: the reader's own hand on the page ends it too.
+    const end = () => { jumping.current = null; };
+    const events = ["scrollend", "wheel", "touchstart", "pointerdown"] as const;
+    for (const e of events) el.addEventListener(e, end, { passive: true });
+    return () => { for (const e of events) el.removeEventListener(e, end); };
+  }, [containerRef, pdf]);
 
   useEffect(() => {
     // Read the ref, not the prop: a hidden reader unmounts its pdf, and a reopen

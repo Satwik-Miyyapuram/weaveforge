@@ -18,6 +18,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
 import { latestGate } from "@/lib/parts";
 import { loadProfileBundle } from "../application/profile-refresh";
+import { readyCore } from "@/lib/rust-core";
 
 const EMPTY_PROFILE_STATE = {
   profile: null as Member | null,
@@ -174,4 +175,10 @@ export function useProfile(): ProfileState {
   const c = useContext(Ctx);
   if (!c) throw new Error("useProfile must be used within a ProfileProvider.");
   return c;
+}
+
+/** The people beneath the signed-in member in the lab tree, at any depth. Whoever has any supervises. */
+export function useSupervisees(): Member[] {
+  const { profile, team } = useProfile();
+  return useMemo(() => readyCore().studentsOf(profile?.id, team), [team, profile]);
 }

@@ -7,16 +7,21 @@
  * takes `[A-Za-z0-9_-]` ids, and a rename must not break the share.
  */
 export type SharePermission = "view" | "comment" | "edit";
-export type ShareKind = "note" | "canvas" | "annotations";
+export type ShareKind = "note" | "canvas" | "annotations" | "feed";
 
 export interface RelayGrant {
   id: string;
   /** The sharer. Present on grants the caller received; the relay sends it on every grant row. */
   owner?: string;
+  /** The sharer's full name, when on file; the caller may not be able to read their profile. */
+  owner_name?: string | null;
+  /** The grantee's full name, when on file; sent on the owner's own grant list. */
+  grantee_name?: string | null;
   /** `item` or `project`; only item grants name a note. */
   scope?: string;
   target_id: string;
-  grantee_user: string;
+  /** Null for a share link: anyone signed in who opens it gets their own grant. */
+  grantee_user: string | null;
   permission: SharePermission;
   expires_at: string | null;
 }
@@ -96,6 +101,36 @@ export class RelayShareClient {
       permission: input.permission,
       expires_at: input.expiresAt ?? null,
     })) as RelayGrant;
+  }
+
+  /** A share link for the document (0.9.12). The token comes back once; the relay keeps only its hash. */
+  async createLink(input: { key: string; permission: SharePermission; expiresAt?: string | null }): Promise<{ grant: RelayGrant; token: string }> {
+    return (await this.call("POST", "/grants/link", {
+      scope: "item",
+      target_id: this.key(input.key),
+      permission: input.permission,
+      expires_at: input.expiresAt ?? null,
+    })) as { grant: RelayGrant; token: string };
+  }
+
+  /** Turns a link into the caller's own grant. `grant` is null when the caller owns the document. */
+  async redeemLink(token: string): Promise<{ grant: RelayGrant | null; scope: string; target_id: string; permission: SharePermission }> {
+    return (await this.call("POST", "/links/redeem", { token })) as {
+      grant: RelayGrant | null;
+      scope: string;
+      target_id: string;
+      permission: SharePermission;
+    };
+  }
+
+  /** Replaces a feed's JSON state (owner only). */
+  async putFeed(key: string, value: unknown): Promise<void> {
+    await this.call("POST", `/shared-docs/${this.key(key)}/state`, { kind: "feed", encoding: "json", state: value });
+  }
+
+  /** A feed's JSON state, for its owner and grantees. */
+  async readFeed(key: string): Promise<{ state: unknown; epoch: number }> {
+    return (await this.call("GET", `/shared-docs/${this.key(key)}/state`)) as { state: unknown; epoch: number };
   }
 
   async listGrants(key?: string): Promise<RelayGrant[]> {

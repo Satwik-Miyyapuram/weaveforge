@@ -116,7 +116,14 @@ export const ORIGIN = "https://app.localhost";
 /** Opens a route in Dev. Specs never assume the screen Dev was left on. */
 export async function openRoute(page: Page, route: string): Promise<void> {
   // The trailing slash goes on the path, never on a query (`/notes/?page=x`, not `?page=x/`).
-  await page.goto(ORIGIN + route.replace(/\/?(\?|$)/, "/$1"), { waitUntil: "load" });
+  const url = ORIGIN + route.replace(/\/?(\?|$)/, "/$1");
+  try {
+    await page.goto(url, { waitUntil: "load" });
+  } catch (e) {
+    // The app's router can start the same navigation mid-goto; that navigation still lands.
+    if (!String(e).includes(`interrupted by another navigation to "${url}"`)) throw e;
+    await page.waitForLoadState("load");
+  }
 }
 
 /**
@@ -187,7 +194,7 @@ export async function openInProject(page: Page, route: string): Promise<void> {
   await openRoute(page, "/dashboard");
   await expandNav(page);
   const switcher = page.getByRole("button", { name: /^Project: / });
-  const rows = page.locator("main li > button:first-child");
+  const rows = page.locator("main li .pj-open > button");
   await switcher.or(rows).first().waitFor({ timeout: 30_000 });
   if ((await switcher.count()) === 0) {
     const names = await rows.allInnerTexts();

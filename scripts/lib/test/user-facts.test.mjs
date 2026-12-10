@@ -29,7 +29,7 @@ pub static CARD_REGISTRY: [CardDef; 3] = [
         &["log"],
         PANEL,
     )),
-    with_fit(&for_phd(&card(
+    with_fit(&for_supervisors(&card(
         "team-roster",
         "Team roster",
         "Team",

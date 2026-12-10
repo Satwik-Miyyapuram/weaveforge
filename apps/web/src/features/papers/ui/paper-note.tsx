@@ -54,6 +54,7 @@ import { useRouter } from "next/navigation";
 import { isEditableTarget, openContextMenu } from "@/components/context-menu-store";
 import { paperNoteMenuItems } from "./paper-note-menu";
 import { copyPaperAs } from "./copy-paper";
+import { Markdown } from "@/components/markdown/markdown";
 
 /** The modes the switch offers, as the Editor's toolbar does. */
 const NOTE_MODES = ["edit", "ink"] as const;
@@ -599,7 +600,7 @@ export function PaperNote({
 
           <RecordSection label="Abstract" tag={paper.abstract ? null : "Unresolved"}>
             {paper.abstract ? (
-              <p className="record-abstract">{paper.abstract}</p>
+              <Markdown className="record-abstract">{paper.abstract}</Markdown>
             ) : (
               <RecordEmpty>
                 No abstract on file.{" "}

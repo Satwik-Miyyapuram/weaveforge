@@ -1,7 +1,8 @@
 ---
 covers:
   - apps/web/src/app/supervision
-checked: 2026-11-13
+  - apps/web/src/features/sharing/infrastructure/relay-supervision-feed.ts
+checked: 2026-12-07
 ---
 # Supervision
 
@@ -32,6 +33,16 @@ The Supervision screen shows a supervisor the work of the students below them in
 4. Choose **Send check-in**. The button reads "Sending…" while it sends.
 5. The check-in freezes your current milestones and log entries. It does not change after you send it.
 
+### What "Live" shows when your work is in files (0.9.12)
+
+When your plan and logbook are files in your workspace, the server holds no
+copy of them. Each check-in you send also puts your milestones and log entries
+from the open project on the sharing relay, where only the supervisors above
+you can read them. Your supervisors' **Live** cards show that copy, so they are
+as current as your last check-in. If the copy can't be put on the relay, the
+check-in is still sent. A supervisor whose student has sent no check-in since
+0.9.12, or who can't reach the relay, sees what the server has instead.
+
 ## Reference
 
 ### Who sees Supervision
@@ -58,7 +69,7 @@ Each milestone shows **Target date** when it has one.
 
 | Situation | What happens |
 | --- | --- |
-| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Ask your org admin to assign students to you.", and an **Open sharing** button. The header reads "You supervise 0 people". |
+| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org.", and an **Open sharing** button. The header reads "You supervise 0 people". |
 | Master's student, or no profile loaded yet | The screen shows only "You don’t supervise anyone." |
 | Profile cannot load | The screen shows "Could not load your profile:" and the error. |
 | Student's data cannot load | The panel shows the error in place of its cards. |

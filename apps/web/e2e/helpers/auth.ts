@@ -139,7 +139,7 @@ export async function ensureProjectSelected(page: Page) {
     .first()
     .waitFor({ timeout: 30000 });
 
-  const projectCard = page.locator(".project-row > .wf-row").first();
+  const projectCard = page.locator(".project-row .pj-open").first();
   if (await appeared(projectCard, 5000)) {
     await projectCard.click();
     await shell.waitFor({ timeout: 30000 });

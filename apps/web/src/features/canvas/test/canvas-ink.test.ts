@@ -2,8 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { decodeStroke, encodeStroke, type InkPoint, type InkStroke } from "../application/freeform-ink";
-import { inkFreedrawPath } from "../../ink/render/excalidraw-freedraw";
+import { readyCore, type RustCore } from "@/lib/rust-core";
 import { canvasStrokePath, settledCanvasPath, strokeClass } from "../ui/canvas-ink";
+
+const inkFreedrawPath = (...a: Parameters<RustCore["inkFreedrawPath"]>) => readyCore().inkFreedrawPath(...a);
 
 const pen: InkStroke = { id: "s1", x: 0, y: 0, w: 2, c: "#000000", t: "pen", p: [0, 0] };
 

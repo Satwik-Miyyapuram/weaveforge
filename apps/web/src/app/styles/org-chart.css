@@ -5,7 +5,7 @@
 .superv-item { padding: 12px 12px; border-radius: var(--r-control); background: var(--pill); }
 .superv-item-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .superv-item-title { font-weight: 600; }
-.superv-body { margin: 8px 0 0; white-space: pre-wrap; font-size: var(--fs); color: var(--muted); }
+.superv-body { margin: 8px 0 0; font-size: var(--fs); color: var(--muted); }
 .superv-status {
   font-size: var(--fs-xs); text-transform: capitalize;
   padding: 2px 8px; border-radius: var(--r-pill); background: var(--active-bg); color: var(--active-fg);
@@ -85,8 +85,6 @@
 }
 .superv-team-info { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
 .superv-team-name { font-weight: 600; font-size: var(--fs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.superv-team-role { font-size: var(--fs-micro); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.superv-team .wf-row[aria-current="true"] .superv-team-role { color: inherit; opacity: 0.85; }
 .superv-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .superv-source { font-size: var(--fs-micro); font-weight: 500; padding: 2px 8px; border-radius: var(--r-pill); background: var(--pill); }
 .superv-note { margin-top: 12px; padding: 12px 16px; border-radius: var(--r-control); background: var(--surface-alt); }

@@ -39,6 +39,7 @@ import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { singleFlight } from "@/lib/cache/parts";
 import { removeStored, writeStored } from "@/lib/safe-storage";
 import { readyCore } from "@/lib/rust-core";
+import { flushWhenHidden, holdCloseWhile } from "@/lib/desktop/close-flush";
 
 let hydrating = false;
 /** Set when the user changes appearance while the server copy is loading (P2-250). */
@@ -132,11 +133,28 @@ function scheduleAppearanceSave(appearance: UserAppearance): void {
   }
   pendingAppearance = appearance;
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const toSave = pendingAppearance;
-    pendingAppearance = null;
-    if (toSave) void saveAppearance(toSave);
-  }, 600);
+  saveTimer = setTimeout(flushAppearanceSave, 600);
+  flushOnClose();
+}
+
+/** Saves an appearance change still waiting on its debounce now; a no-op when none waits. */
+export function flushAppearanceSave(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  const toSave = pendingAppearance;
+  pendingAppearance = null;
+  if (toSave) void saveAppearance(toSave);
+}
+
+let flushRegistered = false;
+
+/** A close or reload inside the debounce would drop the change, and the stale stored copy wins on the next start. */
+function flushOnClose(): void {
+  if (flushRegistered || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  flushRegistered = true;
+  window.addEventListener("pagehide", flushAppearanceSave);
+  flushWhenHidden(flushAppearanceSave);
+  holdCloseWhile(() => saveTimer !== null);
 }
 
 /** Best-effort server copy: a failure is logged, never thrown into the timer. */

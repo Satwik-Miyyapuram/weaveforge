@@ -71,7 +71,8 @@ function byText(r: ReactTestRenderer, text: string) {
 }
 
 const resultBox = (r: ReactTestRenderer) =>
-  r.root.find((n) => n.type === "textarea" && String(n.props.placeholder ?? "").startsWith("What came out"));
+  // The note editor field; its lazy CodeMirror does not load under the test renderer.
+  r.root.findAll((n) => typeof n.type !== "string" && String(n.props.placeholder ?? "").startsWith("What came out"))[0]!;
 
 test("saving the result sends the text the draft opened with, not a reloaded one", async () => {
   let current = EXP;
@@ -97,7 +98,7 @@ test("saving the result sends the text the draft opened with, not a reloaded one
     await act(async () => { mock.timers.tick(5000); await tick(); });
     assert.equal(resultBox(r).props.value, "opened text", "the poll does not reset the open draft");
     const area = resultBox(r);
-    await act(async () => { area.props.onChange({ target: { value: "mine" } }); await tick(); });
+    await act(async () => { area.props.onChange("mine"); await tick(); });
     await act(async () => { byText(r, "Save result").props.onClick(); await tick(); });
     assert.deepEqual(bases, ["opened text"]);
   } finally {
@@ -131,7 +132,7 @@ test("after a conflict the draft shows the text on disk, and the next save never
     await act(async () => { r = create(screen()); await tick(); });
     await act(async () => { byText(r, "Edit").props.onClick(); await tick(); });
     current = { ...EXP, resultNote: "outside edit" };
-    await act(async () => { resultBox(r).props.onChange({ target: { value: "mine" } }); await tick(); });
+    await act(async () => { resultBox(r).props.onChange("mine"); await tick(); });
     await act(async () => { byText(r, "Save result").props.onClick(); await tick(); });
     // Mine is in the conflict copy; the box now shows the outside edit, as an editor remounts on disk text.
     assert.equal(resultBox(r).props.value, "outside edit", "the draft shows the text on disk after the conflict");

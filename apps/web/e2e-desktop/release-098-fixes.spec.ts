@@ -62,8 +62,9 @@ test.describe("0.9.8 fixes", () => {
     const card = app.locator("h3.entity-card-title").filter({ hasNotText: /^e2e-paper-/ }).first();
     await card.waitFor({ timeout: 30_000 }).catch(() => {});
     test.skip((await card.count()) === 0, "the open project has no paper to open");
-    // The card's own title button is a hidden overlay, so click the visible heading.
-    await card.click();
+    // The card's own title button is a hidden overlay, so click the visible heading. Its start: a long title wraps
+    // around the floated card controls, so the box centre can sit under the Reading status select.
+    await card.click({ position: { x: 4, y: 4 } });
     await app.waitForURL(/[?&]paper=/, { timeout: 20_000 });
     const paperUrl = app.url();
 

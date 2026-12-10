@@ -51,10 +51,14 @@ export function projectFolderName(raw: string): string {
 export class FileProjectRepository implements IProjectRepository, IProjectManager {
   private renamed: Promise<void> | null = null;
 
-  /** `onFolderMoved` re-keys records kept by folder (paper field definitions) when a 0.9.7 folder is renamed. */
+  /**
+   * `onFolderMoved` re-keys records kept by folder (paper field definitions) when a 0.9.7 folder is renamed;
+   * `onDeleted` drops them when a project is deleted.
+   */
   constructor(
     private readonly fs: IWorkspaceFs,
     private readonly onFolderMoved: (from: string, to: string) => Promise<void> = async () => {},
+    private readonly onDeleted: (id: string) => Promise<void> = async () => {},
   ) {}
 
   async getById(id: string): Promise<Project | null> {
@@ -98,8 +102,10 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
     return { ...project, id: target, name: target };
   }
 
-  /** The folder itself goes to the trash in `removeProjectFolder`; nothing else holds the project. */
-  async delete(_id: string): Promise<void> {}
+  /** The folder itself goes to the trash in `removeProjectFolder`; this drops what is kept by folder. */
+  async delete(id: string): Promise<void> {
+    await this.onDeleted(id);
+  }
 
   remove(id: string): Promise<void> {
     return this.delete(id);

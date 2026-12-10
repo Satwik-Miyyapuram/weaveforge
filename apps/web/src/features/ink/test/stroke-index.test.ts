@@ -1,6 +1,6 @@
 /**
- * The stroke index: the two assertions §6.2.4 makes, and why each one is a bug
- * report waiting to happen.
+ * The stroke index (Rust `stroke_index`, through wasm): the two assertions §6.2.4
+ * makes, and why each one is a bug report waiting to happen.
  *
  * The page is the plan's dense one — 5 000 strokes, which is the soft cap — laid
  * out the way the harness laid it out, because a "dense page" whose strokes are all
@@ -12,12 +12,22 @@ import assert from "node:assert/strict";
 import { INK_A4_HEIGHT, INK_A4_WIDTH, type InkPage } from "@weaveforge/core";
 
 import { InkPageBuffer } from "../application/parts-3";
-import {
-  ERASER_RADIUS,
-  InkStrokeIndex,
-  MAX_PICK_CANDIDATES,
-} from "../application/stroke-index";
-import { typedCore } from "@/lib/rust-core";
+import { ERASER_RADIUS, rebuildIndex } from "../worker/ink-page-logic";
+import { readyCore, typedCore } from "@/lib/rust-core";
+
+/**
+ * How many candidates a pick may return before the index is not doing its job.
+ * §6.2.4 asserts ≤ 50 on a 5 000-stroke page: a pick that returns a thousand
+ * strokes is one the eraser then hit-tests a thousand times per event.
+ */
+const MAX_PICK_CANDIDATES = 50;
+
+/** An index built over the buffer, as the worker builds it at a page load. */
+function indexOf(buffer: InkPageBuffer) {
+  const index = new (readyCore().InkStrokeIndex)();
+  rebuildIndex(index, buffer);
+  return index;
+}
 
 /** The plan's dense page: 5 000 short strokes over 125 rows. */
 function densePage(count = 5_000): InkPage {
@@ -52,8 +62,7 @@ function densePage(count = 5_000): InkPage {
 
 test("a pick on a dense page returns a handful of candidates, not hundreds", () => {
   const buffer = new InkPageBuffer(densePage());
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   assert.equal(index.size, 5_000);
 
   // Sample the page the way an eraser would: 200 positions along a swept diagonal.
@@ -62,7 +71,7 @@ test("a pick on a dense page returns a handful of candidates, not hundreds", () 
   for (let i = 0; i < 200; i += 1) {
     const x = (i / 200) * INK_A4_WIDTH;
     const y = (i / 200) * INK_A4_HEIGHT;
-    const found = index.nearPoint(x, y);
+    const found = index.nearPoint(x, y, ERASER_RADIUS, buffer.aliveFlags());
     worst = Math.max(worst, found.length);
     total += found.length;
   }
@@ -81,12 +90,11 @@ test("a pick on a dense page returns a handful of candidates, not hundreds", () 
 
 test("candidates are real candidates: the box filter is what the tree stored", () => {
   const buffer = new InkPageBuffer(densePage(400));
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   const stroke = buffer.stroke(10)!;
   const centreX = (stroke.bounds[0] + stroke.bounds[2]) / 2;
   const centreY = (stroke.bounds[1] + stroke.bounds[3]) / 2;
-  const found = index.nearPoint(centreX, centreY, 1);
+  const found = index.nearPoint(centreX, centreY, 1, buffer.aliveFlags());
   assert.ok(found.includes(10), "a point inside a stroke finds that stroke");
   for (const candidate of found) {
     const bounds = buffer.stroke(candidate)!.bounds;
@@ -104,15 +112,14 @@ test("a swept eraser across a dense page rebuilds the index zero times", () => {
   // The assertion §6.2.4 makes: a 200-event sweep must not rebuild a packed R-tree
   // per removal, which re-sorts every box and allocates two typed arrays a time.
   const buffer = new InkPageBuffer(densePage());
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   const buildsAfterLoad = index.rebuilds;
 
   let erased = 0;
   for (let i = 0; i < 200; i += 1) {
     const x = (i / 200) * INK_A4_WIDTH;
     const y = (i / 200) * INK_A4_HEIGHT;
-    for (const candidate of index.nearSegment(x, y, x + 20, y + 20)) {
+    for (const candidate of index.nearSegment(x, y, x + 20, y + 20, ERASER_RADIUS, buffer.aliveFlags())) {
       // The eraser hit-tests the path before erasing; here the bounds are enough
       // to prove the index is not being touched.
       if (buffer.erase(candidate)) erased += 1;
@@ -134,17 +141,16 @@ test("a swept eraser across a dense page rebuilds the index zero times", () => {
   assert.ok(firstErased < 5_000);
 
   // The rebuild is one deliberate pass at pointerup.
-  index.rebuild();
+  rebuildIndex(index, buffer);
   assert.equal(index.rebuilds, buildsAfterLoad + 1);
   assert.equal(index.size, 5_000 - erased, "and it no longer indexes the dead");
 });
 
 test("containment finds a stroke by a point inside its own box", () => {
   const buffer = new InkPageBuffer(densePage(200));
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   const stroke = buffer.stroke(3)!;
-  const found = index.containing(stroke.x[0]!, stroke.y[0]!);
+  const found = index.containing(stroke.x[0]!, stroke.y[0]!, 0, buffer.aliveFlags());
   assert.ok(
     found.includes(3),
     "the stroke whose own corner this is comes back",
@@ -163,7 +169,7 @@ test("containment finds a stroke by a point inside its own box", () => {
     );
   }
   assert.deepEqual(
-    index.containing(-100, -100),
+    Array.from(index.containing(-100, -100, 0, buffer.aliveFlags())),
     [],
     "and nothing for a point off the page",
   );
@@ -171,15 +177,14 @@ test("containment finds a stroke by a point inside its own box", () => {
 
 test("a stroke removed from the buffer is skipped by the next query", () => {
   const buffer = new InkPageBuffer(densePage(200));
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   const stroke = buffer.stroke(7)!;
   const x = stroke.x[0]!;
   const y = stroke.y[0]!;
-  assert.ok(index.containing(x, y).includes(7));
+  assert.ok(index.containing(x, y, 0, buffer.aliveFlags()).includes(7));
   buffer.erase(7);
   assert.ok(
-    !index.containing(x, y).includes(7),
+    !index.containing(x, y, 0, buffer.aliveFlags()).includes(7),
     "the tombstone is visible without a rebuild",
   );
 });
@@ -193,9 +198,12 @@ test("an index over an empty page answers nothing", () => {
     strokes: [],
     lines: [],
   });
-  const index = new InkStrokeIndex(buffer);
-  index.rebuild();
+  const index = indexOf(buffer);
   assert.equal(index.size, 0);
-  assert.deepEqual(index.nearPoint(100, 100, ERASER_RADIUS), []);
-  assert.deepEqual(index.nearBox([0, 0, 100, 100]), []);
+  assert.equal(index.ready, false);
+  assert.deepEqual(Array.from(index.nearPoint(100, 100, ERASER_RADIUS, buffer.aliveFlags())), []);
+  assert.deepEqual(
+    Array.from(index.nearBox(Float64Array.from([0, 0, 100, 100]), 0, buffer.aliveFlags())),
+    [],
+  );
 });

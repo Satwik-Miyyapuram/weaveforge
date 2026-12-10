@@ -57,6 +57,21 @@ test("the adapter round trips a file through the bridge", async () => {
   assert.equal((await fs.stat("notes/one.note.md"))?.kind, "file");
 });
 
+test("a recursive remove empties a folder before removing it; a plain one leaves a full folder", async () => {
+  const fs = adapter();
+  await fs.writeFile(".weaveforge/local/share-history/k/1.md", "one");
+  await fs.writeFile(".weaveforge/local/share-history/k/sub/2.md", "two");
+  await assert.rejects(() => fs.remove(".weaveforge/local/share-history/k"));
+  assert.equal(await fs.readText(".weaveforge/local/share-history/k/1.md"), "one");
+  await fs.remove(".weaveforge/local/share-history/k", { recursive: true });
+  assert.equal(await fs.stat(".weaveforge/local/share-history/k"), null);
+  assert.equal(await fs.stat(".weaveforge/local/share-history/k/sub/2.md"), null);
+  // A recursive remove of a file behaves like a plain one.
+  await fs.writeFile("notes/a.note.md", "a");
+  await fs.remove("notes/a.note.md", { recursive: true });
+  assert.equal(await fs.stat("notes/a.note.md"), null);
+});
+
 test("a checked write is passed to the shell when it has one", async () => {
   const calls: unknown[][] = [];
   const fs = new DesktopWorkspaceFs({

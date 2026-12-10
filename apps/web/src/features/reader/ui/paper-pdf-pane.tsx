@@ -585,7 +585,7 @@ export function PaperPdfPane({
       {!loading && !error && !pdfUrl && !htmlPage && !articlePlan && (
         <div className="card empty-state">
           <h2>Nothing to show</h2>
-          <p>No PDF was provided for this locus.</p>
+          <p>This paper has no PDF yet.</p>
           {freeCopy}
           {fetchForm}
           {loadButton}

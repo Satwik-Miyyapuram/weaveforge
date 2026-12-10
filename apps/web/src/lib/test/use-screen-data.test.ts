@@ -490,3 +490,56 @@ test("screen data: marks the screen shown once its data is on screen", async () 
   assert.equal(performance.getEntriesByName(`wf:screen:${SCREEN}:shown`, "mark").length, 1);
   await harness.unmount();
 });
+
+function withProjectState(state: () => { current: Project | null; loading: boolean }) {
+  return function WithProjectState(children: ReactNode) {
+    return createElement(
+      ProjectContext.Provider,
+      { value: { projects: [], ...state(), setProject: () => {}, refresh: async () => [] } },
+      children,
+    );
+  };
+}
+
+test("screen data: no fetch while the project list is still loading with no project; one once it lands", async () => {
+  clearAllScreenCaches();
+  const project = { id: PROJECT_ID, name: "Project" } as unknown as Project;
+  let state: { current: Project | null; loading: boolean } = { current: null, loading: true };
+  let loads = 0;
+  const harness = await renderHook(
+    () =>
+      useScreenData<Payload>(SCREEN, async () => {
+        loads += 1;
+        return { label: "fresh" };
+      }),
+    undefined,
+    { wrapper: withProjectState(() => state) },
+  );
+  await harness.flush();
+  assert.equal(loads, 0, "a load before the project is known is thrown away (the cache key changes)");
+  assert.equal(harness.current.loading, true);
+  state = { current: project, loading: false };
+  await harness.rerender(undefined);
+  await harness.flush();
+  assert.equal(loads, 1);
+  assert.equal(harness.current.data?.label, "fresh");
+  await harness.unmount();
+});
+
+test("screen data: with no project at all, the screen still loads once the list is in", async () => {
+  clearAllScreenCaches();
+  let loads = 0;
+  const harness = await renderHook(
+    () =>
+      useScreenData<Payload>(SCREEN, async () => {
+        loads += 1;
+        return { label: "fresh" };
+      }),
+    undefined,
+    { wrapper: withProjectState(() => ({ current: null, loading: false })) },
+  );
+  await harness.flush();
+  assert.equal(loads, 1);
+  assert.equal(harness.current.data?.label, "fresh");
+  await harness.unmount();
+});

@@ -36,6 +36,8 @@ import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
 import { Button, IconLink } from "@/components/button";
 import { experimentIdFromRoute } from "./route-id";
+import { Markdown } from "@/components/markdown/markdown";
+import { MarkdownField } from "@/components/markdown-field";
 
 
 export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
@@ -49,7 +51,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { open: asideOpen, toggle: toggleAside } = useRecordAside();
-  const resultRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const paperTitle = usePaperTitle(exp?.relatedPaper);
 
   // Lets a late response for a previous experiment be dropped.
@@ -225,7 +227,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
 
         <header className="record-head">
           <h1 className="record-title">{exp.name}</h1>
-          {exp.hypothesis && <p className="record-by record-hypothesis">{exp.hypothesis}</p>}
+          {exp.hypothesis && <Markdown className="record-by record-hypothesis">{exp.hypothesis}</Markdown>}
           {meta && !asideOpen && <p className="record-mono record-meta">{meta}</p>}
         </header>
 
@@ -265,17 +267,19 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
             >
               {resultError && <FormError>{resultError}</FormError>}
               {resultDraft !== null ? (
-                <div className="exp-result-edit">
-                  <textarea
-                    autoFocus
-                    rows={5}
+                <div
+                  className="exp-result-edit"
+                  // Capture: the editor would take Ctrl+Enter as a new line first.
+                  onKeyDownCapture={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void saveResult(); }
+                    if (e.key === "Escape") setResultDraft(null);
+                  }}
+                >
+                  <MarkdownField
                     value={resultDraft}
                     placeholder="What came out of this run? Does it confirm the hypothesis?"
-                    onChange={(e) => setResultDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void saveResult();
-                      if (e.key === "Escape") setResultDraft(null);
-                    }}
+                    onChange={setResultDraft}
+                    className="md-field"
                   />
                   <div className="exp-result-actions">
                     <Button onClick={() => setResultDraft(null)}>Cancel</Button>
@@ -283,7 +287,9 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
                   </div>
                 </div>
               ) : exp.resultNote ? (
-                <p ref={resultRef} className="record-abstract">{exp.resultNote}</p>
+                <div ref={resultRef}>
+                  <Markdown className="record-abstract">{exp.resultNote}</Markdown>
+                </div>
               ) : (
                 <RecordEmpty>No result written yet. Write one here, or the SDK&apos;s <code>run.finish(note=…)</code> fills it in.</RecordEmpty>
               )}

@@ -1,20 +1,20 @@
 "use client";
 
 import { Modal } from "@/components/modal";
-import { cardsForRole, type CardDef } from "../application/parts";
-import type { DashboardCardType, Role } from "@weaveforge/core";
+import { cardsFor, type CardDef } from "../application/parts";
+import type { DashboardCardType } from "@weaveforge/core";
 import { RowButton } from "@/components/controls";
 
 export function CardPickerSheet({
-  role,
+  supervises,
   onPick,
   onClose,
 }: {
-  role: Role | null | undefined;
+  supervises: boolean;
   onPick: (type: DashboardCardType) => void;
   onClose: () => void;
 }) {
-  const available = cardsForRole(role);
+  const available = cardsFor(supervises);
   const groups = ["Progress", "Activity", "Library", "Team"] as const;
 
   return (

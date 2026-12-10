@@ -26,7 +26,7 @@
 
 import type { InkColour, InkPage, InkStroke } from "@weaveforge/core";
 
-import type { FreedrawShape } from "../render/excalidraw-freedraw";
+import type { FreedrawShape } from "../render/freedraw-shape";
 import type { InkPalette } from "../render/parts-1";
 
 /** `x, y, pressure, t` per sample. */

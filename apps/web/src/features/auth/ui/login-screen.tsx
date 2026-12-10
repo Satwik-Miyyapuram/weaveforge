@@ -8,6 +8,7 @@ import { appOrigin, authRedirectTo, pastedSignInQuery } from "@/lib/desktop/desk
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { enterNoAccountOnDesktop } from "@/backend/providers/files/enter-no-account";
 import { runBusy } from "./run-busy";
+import { rememberSignInReturn } from "./sign-in-return";
 import { Button } from "@/components/button";
 
 /**
@@ -70,14 +71,25 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
     });
   }
 
+  /** A browser comes back from Google or the emailed link on home: keep this page to return to. */
+  function keepPage() {
+    try {
+      if (desktop() === null) rememberSignInReturn(window.localStorage, window.location);
+    } catch {
+      // Blocked storage only means sign-in lands on home.
+    }
+  }
+
   function google() {
     // Either the browser leaves for Google, or (Android) the account picker
     // signs in here or is closed; both of those leave the screen usable.
+    keepPage();
     return run(() => getLightContainer().auth.signInWithGoogle(redirectTo()));
   }
 
   function sendMagicLink() {
     return run(async () => {
+      keepPage();
       await getLightContainer().auth.sendMagicLink(email.trim(), redirectTo());
       setMagicLinkSent(true);
     });

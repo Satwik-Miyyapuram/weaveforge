@@ -23,7 +23,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
 import { freehandPathFromFlat } from "../render/freehand-stroke";
-import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/freedraw-shape";
 import { useInkTuning } from "../application/ink-tuning";
 
 const settledPaths = new WeakMap<

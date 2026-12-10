@@ -1,5 +1,7 @@
 import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import type { DashboardLayout, DashboardLayoutItem } from "@weaveforge/core";
 
@@ -187,6 +189,19 @@ describe("initialDashboardLayout (35-12)", () => {
   it("returns a saved layout's cards unchanged in count", () => {
     const saved = defaultLayout(false);
     assert.equal(initialDashboardLayout(saved, true).lg.length, saved.lg.length);
+  });
+
+  it("opens with its gaps closed, so Reset and a first open show the same layout", () => {
+    for (const supervisor of [false, true]) {
+      const opened = initialDashboardLayout(null, supervisor);
+      assert.deepEqual(closeLayoutGaps(opened.lg), opened.lg, `supervisor=${supervisor}`);
+    }
+  });
+
+  it("Reset and the load-error fallback use the same layout as a first open", () => {
+    const screen = readFileSync(fileURLToPath(new URL("../ui/dashboard-screen.tsx", import.meta.url)), "utf8");
+    assert.equal(screen.match(/dashboardDefaultLayout\(/g), null, "no second recipe for the default layout");
+    assert.equal(screen.match(/initialDashboardLayout\(null, /g)?.length, 2);
   });
 });
 

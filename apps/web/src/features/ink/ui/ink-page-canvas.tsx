@@ -6,7 +6,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { InkStroke } from "@weaveforge/core";
 import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
-import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/excalidraw-freedraw";
+import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/freedraw-shape";
 import { readInkTuning } from "../application/ink-tuning";
 import { perfEnd, perfStart } from "@/lib/parts-2";
 import { readyCore } from "@/lib/rust-core";

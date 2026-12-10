@@ -57,6 +57,7 @@ function useCase(sharedReader: ISharedReader) {
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [],
+    readSharedExperiment: async () => null,
   });
 }
 
@@ -110,6 +111,7 @@ test("a missing table outside the held-drop set (e.g. stale schema cache) is una
       vaultPages: noRows,
       readingLists: noRows,
       receivedRelayNotes: async () => [],
+      readSharedExperiment: async () => null,
     }).execute();
     assert.deepEqual(ids(data.items), ["vault_page:n1"]);
     assert.deepEqual(data.unavailable, ["experiment"]);
@@ -170,8 +172,9 @@ test("no shares (signed out or nothing shared): no directory or item reads, empt
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [],
+    readSharedExperiment: async () => null,
   }).execute();
-  assert.deepEqual(data, { items: [], members: [], unavailable: [], relayReached: true });
+  assert.deepEqual(data, { items: [], members: [], unavailable: [], relayReached: true, relayDown: false });
   assert.deepEqual(calls, []);
 });
 
@@ -189,7 +192,34 @@ test("every org source failing still shows the relay notes, with every type unav
     vaultPages: noRows,
     readingLists: noRows,
     receivedRelayNotes: async () => [{ ...share("vault_page", "relay-key"), id: "r1" }],
+    readSharedExperiment: async () => null,
   }).execute();
   assert.deepEqual(ids(data.items), ["vault_page:relay-key"]);
   assert.equal(data.unavailable.length, 6);
+});
+
+test("details that can't be read (no project open in files mode) leave the items listed without them", async () => {
+  const noProject = {
+    getById: async () => {
+      throw new Error("Open a project to write it.");
+    },
+    listByIds: async () => {
+      throw new Error("Open a project to write it.");
+    },
+  } as never;
+  const data = await new LoadSharedWithMeScreenUseCase({
+    sharing: { listSharedWithMe: async () => SHARES } as never,
+    members: { listDirectory: async () => [] } as never,
+    sharedReader: reader({}),
+    papers: noProject,
+    experiments: noProject,
+    vaultPages: noProject,
+    readingLists: noProject,
+    receivedRelayNotes: async () => [
+      { ...share("vault_page", "relay-key"), id: "relay:g1:relay-key" },
+    ],
+    readSharedExperiment: async () => null,
+  }).execute();
+  assert.deepEqual(ids(data.items), ["paper:p1", "vault_page:n1", "vault_page:relay-key"]);
+  assert.equal(data.items.find((i) => i.id === "p1")?.paper, undefined);
 });

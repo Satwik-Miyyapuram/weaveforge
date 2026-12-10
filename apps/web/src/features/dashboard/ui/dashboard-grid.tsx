@@ -25,6 +25,7 @@ import { DashboardCardBody } from "./cards/dashboard-card-body";
 import type { DashboardStats, SupervisionStats } from "../application/parts";
 import { GripIcon } from "@/components/view-icons";
 import { CloseButton } from "@/components/button";
+import { ScreenLoader } from "@/components/weaveforge-loader";
 
 const BREAKPOINTS = { lg: DESKTOP_BREAKPOINT_PX, sm: 0 };
 const COLS = { lg: 12, sm: 4 };
@@ -38,11 +39,6 @@ const CARD_ENTER_MS = 160;
 /** The layout as viewed: list cards take the rows they measured (Rust `dashboard::fit`). */
 function fitLayoutToContent(items: DashboardLayoutItem[], measured: ReadonlyMap<string, number>): DashboardLayoutItem[] {
   return readyCore().fitLayoutToContent(items, measured, fitMaxHeights()) as DashboardLayoutItem[];
-}
-
-/** Positions with each card's saved height put back, so a fitted height is never stored. */
-function withStoredHeights<T extends { i: string; h: number }>(rgl: readonly T[], stored: readonly DashboardLayoutItem[]): T[] {
-  return readyCore().withStoredHeights(rgl, stored);
 }
 
 function estimateGridHeight(
@@ -255,9 +251,10 @@ export function DashboardGrid({
   return (
     <div
       ref={wrapRef}
-      className={`dashboard-grid-wrap${layoutSettled ? " dashboard-grid-wrap--ready" : ""}${showEnter ? " dashboard-grid-wrap--enter" : ""} ${editing ? "dashboard-grid-wrap--editing" : ""}`}
+      className={`dashboard-grid-wrap${layoutSettled ? " dashboard-grid-wrap--ready" : ""}${showEnter ? " dashboard-grid-wrap--enter" : ""}${showSkeleton ? " dashboard-grid-wrap--loading" : ""} ${editing ? "dashboard-grid-wrap--editing" : ""}`}
       style={wrapStyle}
     >
+      {showSkeleton && <ScreenLoader status="" showTips={false} compact />}
       {gridReady && (
       <Responsive
         width={gridWidth}
@@ -299,14 +296,15 @@ export function DashboardGrid({
             return;
           }
           if (bpTransitionRef.current) return;
+          // Only a drag or resize moves a card; in view the grid's report lags our layout by a render.
+          if (!editing) return;
           const bp = breakpointRef.current;
           const bpCols = bp === "sm" ? COLS.sm : COLS.lg;
           const rgl = allLayouts[bp];
           if (!rgl) return;
 
           if (bp === "sm") {
-            const stored = editing ? rgl : withStoredHeights(rgl, itemsByBp.sm);
-            const merged = readyCore().dashboardMergeRglPositions(itemsByBp.sm, stored, cardLimits(), bpCols) as DashboardLayoutItem[];
+            const merged = readyCore().dashboardMergeRglPositions(itemsByBp.sm, rgl, cardLimits(), bpCols) as DashboardLayoutItem[];
             const packed = normalizeSmLayout(merged);
             const prevSig = readyCore().dashboardLayoutSignature(layout.sm);
             const nextSig = readyCore().dashboardLayoutSignature(packed);
@@ -316,7 +314,6 @@ export function DashboardGrid({
             return;
           }
 
-          if (!editing) return;
           const merged = readyCore().dashboardMergeRglPositions(itemsByBp.lg, rgl, cardLimits(), bpCols) as DashboardLayoutItem[];
           onLayoutChange("lg", compactLayoutVertical(merged, 12));
         }}

@@ -23,10 +23,27 @@ test("SharingLaterBody: files mode says sharing is coming back, names no past ve
   assert.ok(closed > 0);
 });
 
-test("ShareDialog: files mode shows the notice and never loads shares", () => {
+test("SharingLaterBody: with the relay up, it points to sharing one item at a time instead of saying sharing is missing", () => {
+  let renderer: ReturnType<typeof create> | undefined;
+  act(() => {
+    renderer = create(createElement(SharingLaterBody, { onClose: () => {}, oneAtATime: true }));
+  });
+  const text = JSON.stringify(renderer!.toJSON());
+  assert.doesNotMatch(text, /Sharing is not available yet/);
+  assert.match(text, /one note, paper or experiment at a time/);
+  assert.match(text, /Share/);
+});
+
+test("ShareDialog: the notice knows whether the relay is up", () => {
+  const src = readFileSync(new URL("../ui/share-dialog.tsx", import.meta.url), "utf8");
+  assert.match(src, /<SharingLaterNotice[^>]*oneAtATime=\{relay\}/);
+});
+
+test("ShareDialog: files mode asks the Rust core which items share, and never loads shares before it answers", () => {
   const src = readFileSync(new URL("../ui/share-dialog.tsx", import.meta.url), "utf8");
   const head = src.slice(src.indexOf("export function ShareDialog("), src.indexOf("function ManageShareDialog("));
   assert.match(head, /getContainer\(\)\.workspace\.filesMode/);
+  assert.match(head, /filesModeCanShare/);
   assert.match(head, /SharingLaterNotice/);
   assert.doesNotMatch(head, /manageSharing|useState|useEffect/);
 });

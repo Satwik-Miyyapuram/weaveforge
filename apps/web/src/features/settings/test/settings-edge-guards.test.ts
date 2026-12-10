@@ -32,3 +32,11 @@ test("AI access modal Cancel and Escape restore the settings snapshot taken on o
   assert.match(src, /onClose=\{\(\) => !busy && cancelAiAccess\(\)\}/);
   assert.match(src, /variant="cancel" onClick=\{\(\) => cancelAiAccess\(\)\}/);
 });
+
+test("the Search tab, which has no Save button, saves each change after a short pause", () => {
+  const src = readFileSync(new URL("../ui/settings-screen.tsx", import.meta.url), "utf8");
+  // The timer reads `submit` through a ref: `submit` is new each render, so a dep on it would save again after every save.
+  assert.match(src, /const submitRef = useRef\(submit\);\s*submitRef\.current = submit;/);
+  assert.match(src, /setTimeout\(\(\) => void submitRef\.current\(\), 300\);\s*return \(\) => clearTimeout\(timer\);\s*\}, \[searchEdits\]\);/);
+  assert.match(src, /setSettings\(\(prev\) => \(\{ \.\.\.prev, search \}\)\);\s*setSearchEdits\(\(n\) => n \+ 1\);/);
+});

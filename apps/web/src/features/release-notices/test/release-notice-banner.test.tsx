@@ -66,8 +66,12 @@ function stubContainer(latest: ReleaseNotice | null) {
   } as unknown as Parameters<typeof setContainerForTests>[0]);
 }
 
-const textOf = (node: ReactTestInstance): string =>
-  node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
+// The body renders as markdown HTML, so its text sits in dangerouslySetInnerHTML, not in children.
+const textOf = (node: ReactTestInstance): string => {
+  const html = (node.props as { dangerouslySetInnerHTML?: { __html: string } }).dangerouslySetInnerHTML?.__html;
+  if (html !== undefined) return html.replace(/<[^>]*>/g, "");
+  return node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
+};
 
 const banners = (tree: ReactTestRenderer) =>
   tree.root.findAll((n) => n.props.className === "release-notice-banner");

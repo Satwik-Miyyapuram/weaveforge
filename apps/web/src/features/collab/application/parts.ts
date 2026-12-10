@@ -1,7 +1,8 @@
 import { flushWhenHidden, holdCloseWhile } from "@/lib/desktop/close-flush";
 import { readyCore } from "@/lib/rust-core";
-import type { ICrdtUpdateStore } from "@weaveforge/core";
+import type { ICommentRepository, ICrdtUpdateStore } from "@weaveforge/core";
 import type { Peer } from "../domain/presence";
+import type { NoteBringIn } from "./bring-in";
 
 // --- body-saver ---
 /**
@@ -225,6 +226,8 @@ export interface CollabRelay {
   token: () => Promise<string | null>;
   /** The note's share key, or null when it is not shared (then nothing goes live). */
   shareKey: () => Promise<string | null>;
+  /** The owner's "Bring changes in": merges the shared copy into the note file (0.9.12). */
+  bringIn?: NoteBringIn;
 }
 
 export interface CollabSnapshotHelpers {
@@ -255,4 +258,33 @@ export function peersFor(docKey: string): readonly Peer[] {
 export function subscribePeers(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
+}
+
+// --- shared-copy comments (0.9.12) ---
+/** Comment threads kept in a shared copy's doc, with a hook for changes from anyone. */
+export interface DocumentComments extends ICommentRepository {
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * The comments of each open shared copy, keyed `<kind>:<id>` like presence.
+ * The collab editor publishes while it shows the copy; the pane's chrome reads it.
+ */
+const commentsByDoc = new Map<string, DocumentComments>();
+const commentListeners = new Set<() => void>();
+
+export function publishComments(docKey: string, comments: DocumentComments | null): void {
+  if (!comments && !commentsByDoc.has(docKey)) return;
+  if (comments) commentsByDoc.set(docKey, comments);
+  else commentsByDoc.delete(docKey);
+  for (const listener of [...commentListeners]) listener();
+}
+
+export function commentsFor(docKey: string): DocumentComments | null {
+  return commentsByDoc.get(docKey) ?? null;
+}
+
+export function subscribeComments(listener: () => void): () => void {
+  commentListeners.add(listener);
+  return () => void commentListeners.delete(listener);
 }

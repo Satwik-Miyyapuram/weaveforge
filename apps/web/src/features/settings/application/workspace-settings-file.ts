@@ -127,6 +127,8 @@ export class WorkspaceSettingsFile {
   private parkedOnDisk = false;
   private writing: Promise<void> = Promise.resolve();
   private flushing = 0;
+  /** Set by close(): the page is going away, so a later edit is written at once, not left on the timer. */
+  private closing = false;
   private listeners = new Set<() => void>();
   private readonly deps: SettingsDeps;
   private readonly delayMs: number;
@@ -138,6 +140,9 @@ export class WorkspaceSettingsFile {
   private reminder: unknown = null;
   /** The folder the last load() read; a different one is a new workspace, so lastText is stale. */
   private boundFs: IWorkspaceFs | null = null;
+  private markLoaded!: () => void;
+  /** Settles after the first load: a read before it sees an empty file, not the workspace's. */
+  private readonly firstLoad = new Promise<void>((resolve) => (this.markLoaded = resolve));
 
   constructor(deps: SettingsDeps) {
     this.deps = deps;
@@ -162,7 +167,7 @@ export class WorkspaceSettingsFile {
     this.pending.set(key.join("\u0000"), { key, value });
     this.generation += 1;
     this.notify();
-    this.scheduleWrite();
+    this.scheduleWrite(this.closing);
   }
 
   subscribe(listener: () => void): () => void {
@@ -181,12 +186,19 @@ export class WorkspaceSettingsFile {
     if (!fs) {
       this.boundFs = null;
       this.lastText = null;
+      // A folder still being restored loads again when it connects; only no folder at all settles on the defaults.
+      void (this.deps.restored?.() ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => {
+          if (!this.deps.fs()) this.markLoaded();
+        });
       return;
     }
     if (fs !== this.boundFs) {
       this.boundFs = fs;
       this.lastText = null;
     }
+    this.closing = false;
     this.warnedNoFolder = false;
     this.stopNoFolderReminder();
     const run = this.writing.then(async () => {
@@ -194,7 +206,16 @@ export class WorkspaceSettingsFile {
       await this.reload(fs);
     });
     this.writing = run.catch(() => undefined);
-    await run;
+    try {
+      await run;
+    } finally {
+      this.markLoaded();
+    }
+  }
+
+  /** Resolves once the first load has read the workspace file, or found no workspace to read. */
+  loaded(): Promise<void> {
+    return this.firstLoad;
   }
 
   async flush(): Promise<void> {
@@ -213,6 +234,7 @@ export class WorkspaceSettingsFile {
    * With no folder open nothing can be parked, so the unsaved keys are named in a warning.
    */
   async close(): Promise<void> {
+    this.closing = true;
     await this.flush();
     await this.park();
     this.stopNoFolderReminder();
@@ -267,12 +289,17 @@ export class WorkspaceSettingsFile {
     }
   }
 
-  private scheduleWrite(): void {
+  /** `now`: write at once, not on the timer; only a new edit after close asks for it, so retries never spin. */
+  private scheduleWrite(now = false): void {
     if (this.stateValue === "locked") return;
     if (!this.deps.fs()) {
       const restored = this.deps.restored?.();
       if (restored) void restored.then(() => this.warnNoFolder());
       else this.warnNoFolder();
+      return;
+    }
+    if (now) {
+      void this.flush();
       return;
     }
     this.clearTimer();

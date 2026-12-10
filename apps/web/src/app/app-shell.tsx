@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 
 import { useAuth } from "@/features/auth/ui/auth-provider";
 import { LoginScreen } from "@/features/auth/ui/login-screen";
+import { takeSignInReturn } from "@/features/auth/ui/sign-in-return";
 import { ThesisLoaderScreen } from "@/components/weaveforge-loader";
 import { ProjectProvider, ProjectSwitcher, ProjectsScreen, useProject } from "@/features/projects";
 import { ProfileProvider } from "@/features/org/ui/profile-provider";
@@ -113,6 +114,18 @@ if (typeof window !== "undefined") import("@/features/workspace/ui/workspace-fol
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading, expired, sessionEpoch } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
+  // Google and the emailed link land on home: go back to the page sign-in started on.
+  useEffect(() => {
+    if (!user) return;
+    let back: string | null = null;
+    try {
+      back = takeSignInReturn(window.localStorage);
+    } catch {
+      return;
+    }
+    if (back && window.location.pathname === "/") router.replace(back);
+  }, [user, router]);
   if (pathname === "/recover") return <CoreGate><EmailRecoveryScreen /></CoreGate>;
   if (pathname === "/reset-password") return <CoreGate><PasswordResetScreen /></CoreGate>;
   // The product pitch is public and renders its own chrome: no auth gate, no

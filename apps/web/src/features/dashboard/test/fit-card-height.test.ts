@@ -66,8 +66,10 @@ test("the grid measures list cards and never saves a fitted height", () => {
   const grid = readFileSync(fileURLToPath(new URL("../ui/dashboard-grid.tsx", import.meta.url)), "utf8");
   assert.match(grid, /fitLayoutToContent\(/);
   assert.match(grid, /className="dashboard-card-fit"/);
-  // The phone layout is written back in view mode, so its stored heights go back in first.
-  assert.match(grid, /withStoredHeights\(/);
+  // Grid moves are saved only while editing, on phone too: a view-mode write-back of the phone
+  // layout fought the packed layout every render and froze the dashboard on resize.
+  assert.match(grid, /if \(!editing\) return;\s*const bp = breakpointRef\.current;/);
+  assert.doesNotMatch(grid, /withStoredHeights\(/);
   const css = readFileSync(fileURLToPath(new URL("../../../app/styles/dashboard.css", import.meta.url)), "utf8");
   assert.match(css, /\.dashboard-card-fit \{[^}]*flex: none;/);
 });

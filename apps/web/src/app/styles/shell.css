@@ -188,11 +188,48 @@
 .desktop-only .org-switcher { margin-left: 0; margin-bottom: 12px; width: 100%; }
 .vault-pinned-label { margin: 16px 0 12px; font-size: var(--fs-xs); }
 .project-dot { width: 11px; height: 11px; border-radius: var(--r-pill); flex: none; display: inline-block; }
-.project-list { list-style: none; padding: 0; margin: 8px 0 16px; display: grid; gap: 12px; }
-/* A project row is a wf-row button beside its menu: the row is the target. */
-.project-row { display: flex; align-items: center; gap: 8px; }
-.project-row > .wf-row { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; text-align: start; }
-.project-name { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
+/* Projects page: card grid with a Recent activity panel; phone gets a Continue strip instead of the panel. */
+.pj-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--s5); align-items: start; margin-top: var(--s2); }
+.pj-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s3); }
+/* The tint (data-tag-tone) is the card's only colour mark; the last-open project gets the accent outline. */
+.pj-card { color: var(--status-ink, var(--text)); display: flex; flex-direction: column; gap: var(--s2); min-height: 150px; position: relative; }
+.pj-card[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pj-head { display: flex; align-items: flex-start; gap: var(--s2); }
+.pj-open { flex: 1; min-width: 0; }
+:root:root .pj-open > .wf-row { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: inherit; background: none; padding: 0; text-align: start; overflow-wrap: anywhere; }
+/* The title button covers the card, so a click anywhere opens it; the menu sits above. */
+.pj-open > .wf-row::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+:root:root .pj-open > .wf-row:focus-visible { outline: none; }
+.pj-card:has(.pj-open > .wf-row:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pj-head > :not(.pj-open) { position: relative; z-index: 1; }
+.pj-next { margin: 0; opacity: .85; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-prog { display: flex; gap: var(--s2); align-items: center; }
+.pj-prog .progress-bar { flex: 1; margin: 0; }
+.pj-prog small { opacity: .8; font-variant-numeric: tabular-nums; }
+.pj-counts { display: flex; gap: var(--s3); margin-top: auto; opacity: .8; font-size: var(--fs-sm); }
+.pj-counts span { display: inline-flex; gap: var(--s1); align-items: center; }
+.pj-counts svg, .pj-act svg { width: 14px; height: 14px; flex: none; }
+.pj-feed { padding: var(--s3); display: grid; gap: var(--s1); }
+.pj-feed-title { margin: 0 0 var(--s1); font-size: var(--fs-md, 1rem); }
+.pj-day { margin: var(--s2) 0 0; color: var(--muted); font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+/* An activity row's left rule is its project's colour. */
+.pj-act { border-left: 3px solid var(--status-chip, var(--line)); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+:root:root .pj-act > .wf-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--s2); text-align: start;
+  padding: var(--s1) var(--s2); border-radius: inherit; }
+.pj-act b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-act small { grid-column: 2 / 4; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-act time { color: var(--muted); font-size: var(--fs-sm); }
+.pj-strip { display: none; }
+@media (max-width: 767px) {
+  .pj-layout { grid-template-columns: 1fr; }
+  .pj-grid { grid-template-columns: 1fr; gap: var(--s2); }
+  .pj-card { min-height: 0; }
+  .pj-feed { display: none; }
+  .pj-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 78%; gap: var(--s3); margin: var(--s1) 0 var(--s4); overflow-x: auto; scroll-snap-type: x mandatory; }
+  .pj-strip > * { scroll-snap-align: start; }
+  .pj-strip .pj-act { border: 1px solid var(--line); border-left: 4px solid var(--status-chip, var(--line)); border-radius: var(--r-sm); background: var(--surface); }
+  :root:root .pj-strip .pj-act > .wf-row { padding: var(--s2) var(--s3); }
+}
 
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 

@@ -7,7 +7,6 @@
 
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::ink::page_buffer::{self, Bounds};
-use wf_core::ink::stroke_index;
 
 fn bounds_from(values: &[f64]) -> Option<Bounds> {
     match values {
@@ -21,6 +20,14 @@ fn bounds_from(values: &[f64]) -> Option<Bounds> {
 #[wasm_bindgen(js_name = inkBoundsOf)]
 pub fn ink_bounds_of_js(xs: &[f32], ys: &[f32]) -> Vec<f64> {
     page_buffer::bounds_of(xs, ys).to_vec()
+}
+
+/// [`translate`](page_buffer::translate): shifts a stroke's coordinate arrays in
+/// place (the JS arrays are written back) and returns their new box.
+#[must_use]
+#[wasm_bindgen(js_name = inkTranslateStroke)]
+pub fn ink_translate_stroke_js(xs: &mut [f32], ys: &mut [f32], dx: f64, dy: f64) -> Vec<f64> {
+    page_buffer::translate(xs, ys, dx, dy).to_vec()
 }
 
 /// [`bounds_intersect`](page_buffer::bounds_intersect): whether two boxes touch or overlap.
@@ -92,21 +99,4 @@ pub fn ink_stroke_pressures_js(pressures: &[f64], count: usize) -> Vec<u8> {
 #[wasm_bindgen(js_name = inkClampBackgroundIndex)]
 pub fn ink_clamp_background_index_js(index: f64) -> u8 {
     page_buffer::clamp_background_index(index)
-}
-
-/// [`pick_candidates`](stroke_index::pick_candidates): the R-tree candidates that are
-/// alive and meet the query box. `bounds` is four numbers per candidate, `alive` one
-/// byte per candidate, and `query` is `[minX, minY, maxX, maxY]`.
-#[must_use]
-#[wasm_bindgen(js_name = inkPickCandidates)]
-pub fn ink_pick_candidates_js(
-    indices: &[u32],
-    alive: &[u8],
-    bounds: &[f64],
-    query: &[f64],
-    slack: f64,
-) -> Vec<u32> {
-    let flags: Vec<bool> = alive.iter().map(|flag| *flag != 0).collect();
-    let query = bounds_from(query).unwrap_or(page_buffer::EMPTY_BOUNDS);
-    stroke_index::pick_candidates(indices, &flags, bounds, query, slack)
 }

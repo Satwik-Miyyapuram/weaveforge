@@ -33,7 +33,7 @@ const READ_LABELS: Record<AiReadCategory, string> = {
 
 const PROPOSAL_LABELS: Record<AiProposalKind, string> = {
   append_paper_note: "Append to paper notes",
-  create_vault_note: "Create a vault note",
+  create_vault_note: "Create a note",
   create_log_entry: "Create a log entry",
   paper_update: "Propose paper metadata updates",
   paper_field_value: "Propose extraction-table field values",

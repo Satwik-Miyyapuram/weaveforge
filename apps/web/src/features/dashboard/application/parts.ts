@@ -14,7 +14,6 @@ import {
   type PaperRelation,
   type ReadingListTreeNode,
   type ReportSection,
-  type Role,
   type TagWithPaperCount,
 } from "@weaveforge/core";
 
@@ -190,8 +189,8 @@ export interface CardDef {
   deps: readonly DashboardDataSource[];
   /** Compact stat tile layout (progress rings / counts). */
   isStat?: boolean;
-  /** Omit = all roles. */
-  minRole?: Role;
+  /** Shown only to someone with people beneath them in the lab tree. */
+  supervisorOnly?: boolean;
   defaultSize: GridSize;
   defaultSizeSm: GridSize;
   minSize: GridSize;
@@ -210,8 +209,9 @@ export function getCardDef(type: DashboardCardType): CardDef {
   return readyCore().dashboardCardDef(type) as CardDef;
 }
 
-export function cardsForRole(role: Role | null | undefined): CardDef[] {
-  return readyCore().dashboardCardsForRole(role || undefined) as CardDef[];
+/** The cards a viewer may add: the team cards only when `supervises`. */
+export function cardsFor(supervises: boolean): CardDef[] {
+  return readyCore().dashboardCardsForViewer(supervises) as CardDef[];
 }
 
 export function isStatCard(type: DashboardCardType): boolean {
@@ -339,18 +339,17 @@ export function mergeSupervisorCardsIfMissing(layout: DashboardLayout): Dashboar
 /**
  * The layout a dashboard opens with. A saved layout is the user's: a supervisor
  * card they removed stays removed (35-12). Only a fresh supervisor layout gets
- * the supervisor cards merged in.
+ * the supervisor cards merged in. Gaps are closed, so a first open, Reset and
+ * the load-error fallback all show the same grid.
  */
 export function initialDashboardLayout(
   stored: DashboardLayout | null,
   supervisor: boolean,
 ): DashboardLayout {
-  if (stored) return readyCore().dashboardFinalizeLayout(stored, cardLimits()) as DashboardLayout;
-  const base = readyCore().dashboardDefaultLayout(supervisor) as DashboardLayout;
-  return readyCore().dashboardFinalizeLayout(
-    supervisor ? mergeSupervisorCardsIfMissing(base) : base,
-    cardLimits(),
-  ) as DashboardLayout;
+  const base = stored ?? (readyCore().dashboardDefaultLayout(supervisor) as DashboardLayout);
+  const merged = !stored && supervisor ? mergeSupervisorCardsIfMissing(base) : base;
+  const layout = readyCore().dashboardFinalizeLayout(merged, cardLimits()) as DashboardLayout;
+  return { ...layout, lg: closeLayoutGaps(layout.lg) };
 }
 
 /** Append a card to both breakpoints with a shared id, then finalize. */

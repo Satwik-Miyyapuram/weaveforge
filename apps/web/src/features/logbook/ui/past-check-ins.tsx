@@ -1,8 +1,17 @@
 "use client";
 
-import type { LabSnapshot } from "@weaveforge/core";
+import type { LabSnapshot, Member } from "@weaveforge/core";
 import { CommentsToggle } from "@/features/sharing";
 import { readyCore } from "@/lib/rust-core";
+
+/**
+ * A check-in goes to the supervisors above the sender. With none, say so before
+ * sending; null while the profile is unknown.
+ */
+export function checkInAudienceNote(profile: Pick<Member, "supervisorId"> | null): string | null {
+  if (!profile || profile.supervisorId) return null;
+  return "You have no supervisor in this lab, so only you will see this check-in.";
+}
 
 /** Latest first, without touching the caller's list. */
 export function newestFirst(snapshots: readonly LabSnapshot[]): LabSnapshot[] {

@@ -294,3 +294,30 @@ test("park never writes a credential, even nested under a non-secret key or name
   assert.ok(!parked.includes("DASH-SECRET-VALUE"), "a dashed secret key is not parked");
 });
 
+
+test("an edit made after close (a later pagehide listener) is written at once, not left on the timer", async () => {
+  const files = new Map<string, string>();
+  const warnings: string[] = [];
+  const settings = open(files, { on: false }, warnings);
+  await settings.load();
+  await settings.close();
+  // The schedule never fires (as when the page is gone), so only an immediate write lands.
+  settings.set(["appearance"], { scanlines: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(files.get(SETTINGS_PATH) ?? "null")?.appearance, { scanlines: false });
+  assert.equal(settings.busy(), false);
+});
+
+test("after the next load, edits wait on the debounce again", async () => {
+  const files = new Map<string, string>();
+  const settings = open(files, { on: false }, []);
+  await settings.load();
+  await settings.close();
+  await settings.load();
+  settings.set(["appearance"], { scanlines: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(files.has(SETTINGS_PATH), false, "the write waits on the timer");
+  assert.equal(settings.busy(), true);
+  // The ref'd write timer would keep the test process alive.
+  await settings.close();
+});

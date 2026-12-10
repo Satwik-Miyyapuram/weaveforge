@@ -244,6 +244,17 @@ export function SettingsScreen() {
     void load();
   }, [load]);
 
+  // The Search tab has no Save button, so each change saves itself after a short pause (a weight slider fires per step).
+  // `submit` is new each render, so the timer reads it through a ref and re-arms only on a new edit.
+  const [searchEdits, setSearchEdits] = useState(0);
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!searchEdits) return;
+    const timer = setTimeout(() => void submitRef.current(), 300);
+    return () => clearTimeout(timer);
+  }, [searchEdits]);
+
   const loadCollections = useCallback(async () => {
     if (integrationConfig.bibliography === "none") return;
     try {
@@ -451,7 +462,10 @@ export function SettingsScreen() {
       {tab === "search" && (
         <SearchSettingsPanel
           value={settings.search}
-          onChange={(search) => setSettings((prev) => ({ ...prev, search }))}
+          onChange={(search) => {
+            setSettings((prev) => ({ ...prev, search }));
+            setSearchEdits((n) => n + 1);
+          }}
         />
       )}
 

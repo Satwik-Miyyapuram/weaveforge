@@ -4,6 +4,7 @@ import { useProject } from "./project-provider";
 import { showNewProject } from "./projects-screen";
 import { Popover } from "@/components/popover";
 import { MenuItemButton } from "@/components/controls";
+import { projectColour } from "../application/project-colour";
 
 const DOT_TITLE = "Project colour";
 
@@ -28,7 +29,7 @@ export function ProjectSwitcher() {
         ariaLabel={`Project: ${current.name}`}
         label={
           <>
-            <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: current.color ?? "#7c9885" }} />
+            <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: projectColour(current.color) ?? "var(--muted)" }} />
             <span title={current.name}>{current.name}</span>
           </>
         }
@@ -46,7 +47,7 @@ export function ProjectSwitcher() {
                   close();
                 }}
               >
-                <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: p.color ?? "#7c9885" }} />
+                <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: projectColour(p.color) ?? "var(--muted)" }} />
                 {p.name}
               </MenuItemButton>
             ))}

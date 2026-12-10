@@ -23,3 +23,8 @@ test("the Live and Snapshot badges say what they mean", () => {
   for (const badge of badges) assert.match(badge, /title=\{sourceTitle\(showFrozen\)\}/);
   assert.match(screen, /"Live: current data, not a published snapshot"/);
 });
+
+test("the team list shows the lab hierarchy, not role labels", () => {
+  assert.doesNotMatch(screen, /ROLE_LABELS|superv-team-role/);
+  assert.match(screen, /depthOf\(m, supervisees\)/);
+});

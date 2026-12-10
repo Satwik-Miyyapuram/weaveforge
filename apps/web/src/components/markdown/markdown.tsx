@@ -81,6 +81,7 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
     .replace(/\b_([^_]+)_\b/g, "<em>$1</em>")
+    .replace(/~~([^~]+)~~/g, "<del>$1</del>")
     .replace(
       // Every prefix an image reference may carry. `paperimg:` is a paper
       // note's figure and `reportimg:` a report section's; both were missing
@@ -587,16 +588,16 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
   return out.join("");
 }
 
-/** Simple synchronous renderer (logbook, paper summaries — no Shiki). */
-export function Markdown({
-  children,
-  className,
-  options,
-}: {
-  children: string;
-  className?: string;
-  options?: MarkdownRenderOptions;
-}) {
+/** One line of markdown (a title): bold, italics, code, links, maths; no blocks. */
+export function renderInlineMarkdown(md: string, options?: MarkdownRenderOptions): string {
+  return inline(md, options);
+}
+
+/**
+ * The maths renderer to hand the engine: the caller's, the loaded KaTeX, or null
+ * (placeholders) while it loads.
+ */
+function useMathRenderer(text: string, options?: MarkdownRenderOptions): MathRenderer | null {
   // Maths is rendered on the second pass: the first emits placeholders, this
   // effect fetches KaTeX — only if the text contains any — and the state change
   // re-renders with the real thing. That is what keeps 75 KB of KaTeX out of the
@@ -604,7 +605,7 @@ export function Markdown({
   const [mathReady, setMathReady] = useState(() => loadedMathRenderer() !== null);
 
   useEffect(() => {
-    if (mathReady || !readyCore().containsMath(children)) return;
+    if (mathReady || !readyCore().containsMath(text)) return;
     let cancelled = false;
     void loadMathRenderer()
       .then(() => {
@@ -616,21 +617,43 @@ export function Markdown({
     return () => {
       cancelled = true;
     };
-  }, [children, mathReady]);
+  }, [text, mathReady]);
 
-  // One object per text, for the reason `ShikiMarkdown` gives: a fresh object
-  // makes React rewrite the body, and a rewrite mid-click loses the click.
-  //
   // The renderer is chosen here rather than left to `renderMath`'s fallback, so
   // that `mathReady` is a dependency the render genuinely reads. Reaching for the
   // module-level cache inside the memo would behave the same and leave the
   // dependency invisible — to a reader and to the lint rule both.
-  const markup = useMemo(() => {
-    const chosen =
-      options?.mathRenderer !== undefined ? options.mathRenderer : mathReady ? loadedMathRenderer() : null;
-    return { __html: renderProseMarkdown(children, { ...options, mathRenderer: chosen }) };
-  }, [children, options, mathReady]);
+  return options?.mathRenderer !== undefined ? options.mathRenderer : mathReady ? loadedMathRenderer() : null;
+}
+
+/** Simple synchronous renderer (logbook, paper summaries — no Shiki). */
+export function Markdown({
+  children,
+  className,
+  options,
+}: {
+  children: string;
+  className?: string;
+  options?: MarkdownRenderOptions;
+}) {
+  const mathRenderer = useMathRenderer(children, options);
+  // One object per text, for the reason `ShikiMarkdown` gives: a fresh object
+  // makes React rewrite the body, and a rewrite mid-click loses the click.
+  const markup = useMemo(
+    () => ({ __html: renderFencedMarkdown(children, { ...options, mathRenderer }) }),
+    [children, options, mathRenderer],
+  );
   return <div className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
+}
+
+/** One line of user text (a title) through the same engine, as a span so it fits in a heading or a button. */
+export function MarkdownInline({ children, options }: { children: string; options?: MarkdownRenderOptions }) {
+  const mathRenderer = useMathRenderer(children, options);
+  const markup = useMemo(
+    () => ({ __html: renderInlineMarkdown(children, { ...options, mathRenderer }) }),
+    [children, options, mathRenderer],
+  );
+  return <span className="markdown-inline" dangerouslySetInnerHTML={markup} />;
 }
 
 const FENCE_RE = /```([^\n]*)\n([\s\S]*?)```/g;
@@ -676,9 +699,14 @@ function fenceMatcher(): RegExp {
  * pass with no async highlight round trip, such as the ink sheet's text layer.
  */
 export function renderMarkdownPlain(md: string, options?: MarkdownRenderOptions): string {
+  return renderFencedMarkdown(md, { ...options, lineBlocks: true });
+}
+
+/** Prose through `renderProseMarkdown`, each fenced block as an escaped `<pre class="md-code">`. */
+function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): string {
   return splitFences(md)
     .map((segment) => {
-      if (segment.kind === "prose") return renderProseMarkdown(segment.text, { ...options, lineBlocks: true });
+      if (segment.kind === "prose") return renderProseMarkdown(segment.text, options);
       const lang = segment.info.trim().split(/\s+/)[0] ?? "";
       const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
       return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;

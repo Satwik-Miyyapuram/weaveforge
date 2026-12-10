@@ -1,13 +1,11 @@
 // The handwriting-feel knobs of `ink.tuning` are wired: changing each one
-// changes what is drawn. Pure tests, no wasm.
+// changes what is drawn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  DEFAULT_FREEDRAW_SHAPE,
-  inkFreedrawPath,
-  type FreedrawShape,
-} from "../render/excalidraw-freedraw";
+import { readyCore } from "@/lib/rust-core";
+
+import { DEFAULT_FREEDRAW_SHAPE, type FreedrawShape } from "../render/freedraw-shape";
 import { InkInputFilter, inkInputFilter, liveForRenderer, type LiveStroke } from "../worker/live-stroke";
 import { predictedWithin } from "../application/pen-capture-session";
 import type { PenPointerEvent } from "../application/use-pen-capture";
@@ -27,7 +25,7 @@ for (let i = 0; i < 40; i += 1) {
   pressures.push(0.2 + 0.6 * Math.abs(Math.sin(i / 5)));
 }
 // Smoothing drops points closer than size * smoothing, so it shows on a wide pen.
-const penPath = (shape?: FreedrawShape, width = 12) => inkFreedrawPath(points, pressures, width, false, true, shape);
+const penPath = (shape?: FreedrawShape, width = 12) => readyCore().inkFreedrawPath(points, pressures, width, false, true, shape);
 
 test("the default shape draws exactly what no shape draws", () => {
   assert.equal(penPath(DEFAULT_FREEDRAW_SHAPE), penPath());

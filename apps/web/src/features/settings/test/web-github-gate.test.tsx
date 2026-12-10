@@ -4,6 +4,8 @@
  * no Skip, and a dropped token brings the gate back.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { createElement, type ReactNode } from "react";
 import ReactDOM from "react-dom";
@@ -20,7 +22,7 @@ import {
 } from "@/features/workspace/application/web-github";
 import { GithubConnect } from "../ui/github-connect";
 import { GithubOnboarding } from "../ui/github-onboarding";
-import { WebGithubGate } from "../ui/web-github-gate";
+import { WebGithubGate, gateSkipsRoute } from "../ui/web-github-gate";
 
 // The node runner has no DOM and the test renderer cannot portal, so the
 // portal is rendered in place.
@@ -231,4 +233,16 @@ test("while GitHub waits for the app install, the card links to the install page
     await settle();
   });
   assert.equal(tree.root.findAll((n) => n.type === "a" && textOf(n).includes("Install the app")).length, 0);
+});
+
+test("a shared link and the shared items open without GitHub: they live on the relay", () => {
+  // Someone with no GitHub opening a share link saw the gate over the link page.
+  assert.ok(gateSkipsRoute("/link"));
+  assert.ok(gateSkipsRoute("/shared"));
+  assert.ok(gateSkipsRoute("/shared/"));
+  for (const own of ["/", "/notes", "/papers", "/settings", "/sharedx", "/linked", null]) {
+    assert.ok(!gateSkipsRoute(own), String(own));
+  }
+  const onboarding = readFileSync(fileURLToPath(new URL("../ui/github-onboarding.tsx", import.meta.url)), "utf8");
+  assert.match(onboarding, /gateSkipsRoute\(usePathname\(\)\)/);
 });

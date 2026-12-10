@@ -32,6 +32,8 @@ export interface ProjectState {
   fromSnapshot?: boolean;
   setProject: (id: string | null) => void;
   refresh: () => Promise<Project[]>;
+  /** The project left when going back to the projects screen; outlined there. */
+  previousId?: string | null;
 }
 
 /**
@@ -108,6 +110,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(() => saved == null);
   const [fromSnapshot, setFromSnapshot] = useState(() => saved != null);
   const selectedRef = useRef<string | null>(currentId);
+  const [previousId, setPreviousId] = useState<string | null>(null);
 
   const apply = useCallback((id: string | null) => {
     // The background PDF run belongs to the project it started in (xstate-03).
@@ -120,6 +123,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     // Blocked storage must not stop the switch: the choice lasts this session.
     if (id) writeStored(STORAGE_KEY, id);
     else removeStored(STORAGE_KEY);
+    if (!id && selectedRef.current) setPreviousId(selectedRef.current);
     selectedRef.current = id;
     setCurrentId(id);
   }, []);
@@ -150,8 +154,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(() => {
     const current = projects.find((p) => p.id === currentId) ?? null;
-    return { projects, current, loading, fromSnapshot, setProject: apply, refresh };
-  }, [projects, currentId, loading, fromSnapshot, apply, refresh]);
+    return { projects, current, loading, fromSnapshot, setProject: apply, refresh, previousId };
+  }, [projects, currentId, loading, fromSnapshot, apply, refresh, previousId]);
 
   return (
     <ProjectContext.Provider value={value}>

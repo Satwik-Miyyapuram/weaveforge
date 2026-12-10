@@ -147,6 +147,25 @@ test("a lasso selects strokes mostly inside its loop, and the selection moves an
   );
 });
 
+test("a move shifts every point by the delta, rounded to the stroke's f32 precision", () => {
+  fresh();
+  draw(10, 50);
+  const before = last("page-state").ink[0]!.points;
+  send({ type: "lasso", polygon: [0, 0, 400, 0, 400, 100, 0, 100] });
+  send({ type: "move-selection", dx: 0.1, dy: -0.3 });
+  const after = last("page-state").ink[0]!.points;
+  assert.deepEqual(
+    after,
+    before.map((value, i) => Math.fround(value + (i % 2 === 0 ? 0.1 : -0.3))),
+  );
+  const [minX, minY] = [
+    Math.min(...after.filter((_, i) => i % 2 === 0)),
+    Math.min(...after.filter((_, i) => i % 2 === 1)),
+  ];
+  send({ type: "lasso", polygon: [minX - 1, minY - 1, 400, minY - 1, 400, 100, minX - 1, 100] });
+  assert.deepEqual(last("selected").bounds?.slice(0, 2), [minX, minY], "the box moved with it");
+});
+
 test("pasted strokes land as one undoable step and come back selected", () => {
   fresh();
   draw(10, 50);

@@ -97,18 +97,18 @@ test("only a trailing ⋯ pulls the controls into the card's edge; a text badge 
   assert.match(rule(".entity-card-controls--menu"), /margin-right: -8px/);
 });
 
-test("an openable card is not a fake button: its title stays plain text so it wraps round the controls", () => {
+test("an openable card is not a fake button: its title stays inline text so it wraps round the controls", () => {
   const open = renderToStaticMarkup(<EntityCard title="Thesis" onActivate={() => {}} />);
   assert.doesNotMatch(open, /role="button"|tabindex/);
   assert.match(open, /^<div class="card entity-card" role="presentation">/);
   // A <button> is one box and drops below the float, so the title is text and
   // the keyboard opens the card through an empty link button named by it.
-  const id = /<h3 class="entity-card-title" id="([^"]+)">Thesis<\/h3>/.exec(open)?.[1];
+  const id = /<h3 class="entity-card-title" id="([^"]+)"><span class="markdown-inline">Thesis<\/span><\/h3>/.exec(open)?.[1];
   assert.ok(id, open);
   assert.match(open, new RegExp(`<button type="button" aria-labelledby="${id}" class="wf-link"></button>`));
   // A card nobody opens keeps a plain title.
   const still = renderToStaticMarkup(<EntityCard title="Thesis" />);
-  assert.match(still, /<h3 class="entity-card-title">Thesis<\/h3>/);
+  assert.match(still, /<h3 class="entity-card-title"><span class="markdown-inline">Thesis<\/span><\/h3>/);
   assert.doesNotMatch(still, /role=/);
 });
 

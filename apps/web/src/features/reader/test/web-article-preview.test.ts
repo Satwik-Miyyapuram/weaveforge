@@ -112,3 +112,9 @@ test("a kept page still wins over sign-in, and no page address still has nothing
   assert.deepEqual(planWebArticle({ kept: true, pageUrl: ARTICLE, fetchFailed: true, needsSignIn: true }), { kind: "kept" });
   assert.deepEqual(planWebArticle({ kept: false, pageUrl: null, fetchFailed: true, needsSignIn: true }), { kind: "none" });
 });
+
+test("the empty reader speaks plainly, not in the code's word for a place in a PDF", () => {
+  const pane = readFileSync(new URL("../ui/paper-pdf-pane.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(pane, /for this locus/);
+  assert.match(pane, /<p>This paper has no PDF yet\.<\/p>/);
+});

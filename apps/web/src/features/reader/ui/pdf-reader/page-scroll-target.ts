@@ -23,3 +23,14 @@ export function pageScrollStep(
   if (at >= 0) return { scrollTo: null, tracked: tracked.slice(at + 1), clearHeld: false };
   return held ? { scrollTo: null, tracked: [...tracked], clearHeld: true } : { scrollTo: page, tracked: [], clearHeld: false };
 }
+
+/**
+ * Whether the page tracker may follow the scroll to `best`. While the
+ * reader's own jump to `jumping` is in flight, the pages it passes are not the
+ * page: the counter and Previous/Next stay on the target (typing 13 then
+ * Previous went to page 3, the page passing by, less one). The jump ends when
+ * its page is the one in view, or when the scroll stops.
+ */
+export function trackerFollows(jumping: number | null, best: number): boolean {
+  return jumping === null || jumping === best;
+}

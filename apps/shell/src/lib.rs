@@ -547,6 +547,8 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let builder =
         browser_args::with_browser_args(tauri::WebviewWindowBuilder::from_config(app, config)?)
             .initialization_script(script)
+            // Menu Paste reads the clipboard; without this WebView2 prompts and the read hangs.
+            .enable_clipboard_access()
             // Let file drops reach the page (Papers, Notes); Tauri's own handler swallows them.
             .disable_drag_drop_handler()
             .on_navigation(move |url| {

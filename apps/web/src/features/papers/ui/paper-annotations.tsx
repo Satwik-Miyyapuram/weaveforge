@@ -10,6 +10,7 @@ import { readyCore } from "@/lib/rust-core";
 import type { StoredZoteroAnnotation } from "../domain/zotero";
 import { Button } from "@/components/button";
 import { Chip } from "@/components/controls";
+import { Markdown } from "@/components/markdown/markdown";
 
 type StoredAnnotation = StoredZoteroAnnotation;
 
@@ -111,7 +112,7 @@ export function PaperAnnotations({ paper, readOnly }: { paper: Paper; readOnly: 
                     </span>
                   )}
                   {a.text && <p className="annotation-text">{a.text}</p>}
-                  {a.comment && <p className="annotation-comment">{a.comment}</p>}
+                  {a.comment && <Markdown className="annotation-comment">{a.comment}</Markdown>}
                   {a.page && <p className="muted">p.{a.page}</p>}
                   {a.tags && a.tags.length > 0 && (
                     <div className="tag-chips">
@@ -177,7 +178,7 @@ export function PaperAnnotations({ paper, readOnly }: { paper: Paper; readOnly: 
               <li key={a.key ?? `note-${i}`} className="annotation">
                 <div className="annotation-body">
                   {a.text && <p className="annotation-text">{a.text}</p>}
-                  {a.comment && <p className="annotation-comment">{a.comment}</p>}
+                  {a.comment && <Markdown className="annotation-comment">{a.comment}</Markdown>}
                   {a.tags && a.tags.length > 0 && (
                     <div className="tag-chips">
                       {a.tags.map((t) => (

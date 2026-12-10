@@ -1,6 +1,6 @@
 /**
  * Every message the worker has a handler for must get through the route
- * (crates/wf-core/src/ink/worker_route.rs). A kind the route does not know is
+ * (crates/wf-ink/src/worker_route.rs). A kind the route does not know is
  * dropped without a word: `seamless` was, so a flowing note's wet ink stayed
  * clipped to the merged page, and `dispose` was, so the worker never closed
  * itself and the host's backstop killed it five seconds later.

@@ -14,7 +14,7 @@ An ink note pairs with its strokes by file name, never by note id. `notes/foo.in
 
 ## What lives in Rust
 
-The module is `wf_core::ink`. Its `mod.rs` says it is "ink geometry: smoothing, curves, nib widths, zoom and the live stroke packer", a port of `packages/core/src/ink`.
+The engine is its own crate, `wf-ink`: smoothing, curves, nib widths, zoom, the live stroke packer, the stored chunk format and page layout, a port of `packages/core/src/ink` with no I/O. `wf_core::ink` re-exports it and adds the parts that need the rest of `wf-core`: note files, paths, figures, palette and print.
 
 Each file below owns one part:
 
@@ -53,7 +53,7 @@ Each file below owns one part:
 - `segment`: groups a page's strokes into the lines a recogniser reads.
 - `shape_snap`: fits a line, rect, ellipse or arrow to a freehand mark.
 - `smooth`: resampling and a binomial filter for stroke smoothing.
-- `stroke_index`: the candidate pick of the stroke index (`pickCandidates`, `inkPickCandidates`): keeps the R-tree hits that are alive and meet the query box. The Flatbush R-tree search and `containing()` stay in TypeScript (`application/stroke-index.ts`), so this is a THIN port.
+- `stroke_index`: the page's stroke index, a packed Hilbert R-tree over the live strokes' bounds (a port of `flatbush` 4.6.2, checked against it by `tests/stroke_index_golden.rs`). wasm `InkStrokeIndex` builds it (`rebuild(ids, boxes)`) and answers `nearBox`, `nearPoint`, `nearSegment` and `containing`, skipping strokes the page buffer's `aliveFlags()` marks erased. The worker builds it lazily through `readyIndex` in `worker/ink-page-logic.ts`; no code imports `flatbush` now (the package entry in `apps/web/package.json` still needs removing).
 - `gesture`: the pointer route picker (a question-driven state machine: sweep tip, admit, hit-selection, sweep tool, intercept, then the route) and `StrokeEdgeSplit` (cuts a stroke where it leaves the paper). The DOM, pointer events and the eraser cursor stay in TypeScript (`application/ink-gesture.ts`), so this is a THIN port.
 - `stroke_packer`: packs a stroke for storage while it is written.
 - `trail`: the diameter of the delegated ink trail, and `trail_alpha` (wasm `inkTrailAlpha`): a highlighter's trail is translucent (0.35), a pen's is opaque.
@@ -106,10 +106,11 @@ The app's ink worker, renderers and storage are in TypeScript too. These files t
 - `application/ink-chunk-codec.ts`: uses `CompressionStream` and `DecompressionStream`.
 - `application/ink-pending-writes.ts`: tracks in-flight save promises by note.
 - `application/load-in-order.ts`: runs async JavaScript loaders and collects their results.
-- `application/stroke-index.ts`: wraps a `flatbush` R-tree over the JavaScript page buffer.
 - `render/canvas-renderer.ts`: the only ink renderer. It fills freehand outlines on a Canvas 2D context.
 - `infrastructure/routed-ink-chunk-store.ts`: reads and writes chunks through storage I/O.
 - `worker/ink-background.ts`, `worker/ink-export.ts`, `worker/ink-paste.ts`: handle worker messages over fetch and storage.
+- `worker/ink-worker.ts`: the worker's message pump. It feeds the renderer, schedules frames, and copies a committed stroke into transferable arrays for `postMessage`.
+- `worker/ink-page-logic.ts`: keeps the page state (buffer, index, selection, undo history) that the worker's messages change. The maths it runs is in Rust: picking goes through `InkStrokeIndex`, a move through `inkTranslateStroke`.
 
 ## More ink modules
 
@@ -122,7 +123,8 @@ The app's ink worker, renderers and storage are in TypeScript too. These files t
 | `flow_blocks` | `markdown_blocks` | `inkMarkdownBlocks` | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
 | `flow_layout` | `column_blocks`, `ink_bottoms`, `merge_sheets`, `split_column` | `inkColumnBlocks`, `inkBlockInkBottoms`, `inkMergeSheets`, `inkSplitColumn` | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
 | `flow_page` | `anchor_page`, `place_page`, `reanchor_section` | `inkAnchorPage`, `inkPlacePage`, `inkReanchorSection` | `packages/core/src/ink/flow.ts` (flowing notes, flag `ink.flowingPages`) |
-| `page_buffer` | `bounds_of`, `bounds_intersect`, `bounds_union`, `bounds_contain`, `page_bounds`, `kept_indices`, `clamp_background_index`, `stroke_pressures` | `inkBoundsOf`, `inkBoundsIntersect`, `inkBoundsUnion`, `inkBoundsContain`, `inkPageBounds`, `inkKeptIndices`, `inkClampBackgroundIndex`, `inkStrokePressures` | `apps/web/src/features/ink/application/parts-3.ts` |
+| `freedraw` | `freedraw_path`, `ink_freedraw_path`, `get_free_draw_svg_path`, `is_simulated_pressure`, `densify_hermite`, `smooth_keeping_corners`, `turn_degrees` | `freedrawPath`, `inkFreedrawPath`, `isSimulatedPressure` | `render/canvas-renderer.ts`, `render/freehand-stroke.ts`, `canvas/ui/canvas-ink.tsx`, `worker/ink-worker.ts` |
+| `page_buffer` | `bounds_of`, `bounds_intersect`, `bounds_union`, `bounds_contain`, `page_bounds`, `kept_indices`, `clamp_background_index`, `stroke_pressures`, `translate` | `inkBoundsOf`, `inkBoundsIntersect`, `inkBoundsUnion`, `inkBoundsContain`, `inkPageBounds`, `inkKeptIndices`, `inkClampBackgroundIndex`, `inkStrokePressures`, `inkTranslateStroke` | `apps/web/src/features/ink/application/parts-3.ts`, `worker/ink-page-logic.ts` |
 | `stroke_history` | `stroke_history_step` | `inkStrokeHistoryStep` | `apps/web/src/features/ink/worker/ink-page-logic.ts` |
 | `worker_route` | `ink_worker_route`, `pen_pressure_byte` | `inkWorkerRoute`, `inkPenPressureByte` | `apps/web/src/features/ink/worker/ink-worker.ts` |
 
@@ -134,8 +136,9 @@ Rules:
 - `flow`: a stroke anchors to the last block whose top is at or above its first point, as `dx, dy` from that block's top-left; above the first block it anchors to the note's start. `match_blocks` pairs old and new blocks by text fingerprint (closest index wins), then lets an unmatched old block take the first free new block between its matched neighbours (an edited block). `reanchor` moves ink of a deleted block to the previous surviving block at its old position, or to the start; ink is never dropped. `paginate` is greedy: a new sheet starts before a block whose text or ink would cross the sheet; a block taller than a sheet splits between lines; a drawing taller than a sheet is clipped.
 - `flow_blocks`: blank lines separate blocks; a heading and each list item start their own block; a run of `>` lines is one quote; a fenced code block keeps its blank lines and runs to the end of the text when unclosed.
 - `flow_layout`: sheets stack edge to edge on one column, sheet `k` from `k x sheet_height`. A block that starts a sheet sits at the top margin; a block split between lines keeps its top on its first sheet. `split_column` puts a stroke on the sheet under its first point and drops a recognised line whose strokes land on different sheets.
-- `page_buffer`: `bounds_intersect` and `bounds_contain` grow the boxes by `slack`. `page_bounds` skips dead or empty strokes and returns `EMPTY_BOUNDS` when none are left. `clamp_background_index` gives 0 for a non-finite index, else rounds and clamps to 0 to 255. `stroke_pressures` stores 0 for a missing or `NaN` entry.
+- `freedraw`: the stroke outline as an SVG path, ported from the former TS modules (`excalidraw-freedraw.ts`, `corner-smoothing.ts`, `hermite-densify.ts`) and byte-identical to them; `crates/wf-ink/tests/freedraw_golden.rs` checks against outputs recorded from the TS. Maths goes through `libm` so it matches V8 bit for bit. A turn sharper than `CORNER_DEGREES` (50) is pinned; smoothing never moves the ends. Pressure counts as simulated when every sample is within 1/255 of 0.5. The shape knobs and `DEFAULT_FREEDRAW_SHAPE` the settings panel edits stay in `render/freedraw-shape.ts`.
+- `page_buffer`: `bounds_intersect` and `bounds_contain` grow the boxes by `slack`. `page_bounds` skips dead or empty strokes and returns `EMPTY_BOUNDS` when none are left. `clamp_background_index` gives 0 for a non-finite index, else rounds and clamps to 0 to 255. `stroke_pressures` stores 0 for a missing or `NaN` entry. `translate` adds the move in f64, stores f32 as a `Float32Array` write does, and returns the new box.
 - `stroke_history`: a `record` clears the redo stack. `undo` and `redo` return an action for the page, or none when there is nothing to take.
 - `worker_route`: `samples` and `stroke-end` run only for the live stroke with the same id. `replace-page` and `ink-shown` run only for the page on show. Pass-through types run unguarded; anything else, including `samples-returned`, is ignored. `pen_pressure_byte` is `round(p * 255)` clamped to 0 to 255, with `NaN` kept.
 
-Source: `crates/wf-core/src/ink/`
+Source: `crates/wf-ink/src/` (engine) and `crates/wf-core/src/ink/` (workspace glue)

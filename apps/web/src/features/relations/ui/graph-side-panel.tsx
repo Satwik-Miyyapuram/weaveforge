@@ -14,6 +14,7 @@ import { FormError } from "@/components/form-error";
 import { removeRelationLater } from "./remove-relation";
 import { relationPhrase } from "./relation-phrase";
 import { Chip } from "@/components/controls";
+import { Markdown } from "@/components/markdown/markdown";
 
 /** Related concepts shown per concept, most frequent first. */
 const RELATED_CONCEPT_LIMIT = 12;
@@ -452,7 +453,7 @@ function ConceptPanel({
                     {paperLabel(papers, p.id, 48)}
                   </Button>
                   {ann.text && <p className="annotation-text">{ann.text}</p>}
-                  {ann.comment && <p className="annotation-comment">{ann.comment}</p>}
+                  {ann.comment && <Markdown className="annotation-comment">{ann.comment}</Markdown>}
                 </div>
               </li>
             ))}
@@ -497,7 +498,7 @@ export function EdgeDetailPopover({
       <p className="muted graph-edge-popover-path">
         {paperLabel(papers, edge.fromPaper, 36)} → {paperLabel(papers, edge.toPaper, 36)}
       </p>
-      {edge.note && <p>{edge.note}</p>}
+      {edge.note && <Markdown>{edge.note}</Markdown>}
       <p className="muted">Source: {edge.source}</p>
       <Button onClick={remove}>Delete relation</Button>
     </div>

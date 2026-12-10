@@ -170,9 +170,8 @@
   .image-viewer-zoom, .image-viewer-bar a { display: none; }
 }
 
-.exp-result-edit textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; }
+.exp-result-edit .md-field { min-height: 110px; }
 .exp-result-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.exp-detail .record-abstract { white-space: pre-wrap; }
 
 .metric-grid { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .metric-grid-zoom { display: inline-flex; align-self: flex-end; align-items: center; gap: 4px; }

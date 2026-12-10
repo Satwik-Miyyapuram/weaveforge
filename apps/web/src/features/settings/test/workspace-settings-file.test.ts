@@ -430,3 +430,39 @@ test("a process with an unsaved edit and no folder open exits on its own (no-fol
   assert.equal(run.signal, null, `child was killed (still alive): ${run.stderr}`);
   assert.equal(run.status, 0, run.stderr);
 });
+
+test("loaded() waits for the first load, whatever it found", async () => {
+  const files = new Map<string, string>([[P, '{"version":1,"graph":{"p":{"x":1}}}']]);
+  const { s } = store(files, []);
+  let settled = false;
+  void s.loaded().then(() => (settled = true));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(settled, false);
+  await s.load();
+  await s.loaded();
+  assert.deepEqual(s.get(["graph", "p"]), { x: 1 });
+});
+
+test("loaded() with no folder waits for the folder restore, then settles on the defaults", async () => {
+  let restore!: () => void;
+  const restored = new Promise<void>((r) => (restore = r));
+  const s = new WorkspaceSettingsFile({ fs: () => null, warn: () => {}, restored: () => restored, schedule: () => 0, cancel: () => {} });
+  let settled = false;
+  void s.loaded().then(() => (settled = true));
+  await s.load();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(settled, false);
+  restore();
+  await s.loaded();
+});
+
+test("loaded() settles even when the first read fails", async () => {
+  const s = new WorkspaceSettingsFile({
+    fs: () => ({ stat: async () => { throw new Error("denied"); } }) as unknown as IWorkspaceFs,
+    warn: () => {},
+    schedule: () => 0,
+    cancel: () => {},
+  });
+  await s.load().catch(() => undefined);
+  await s.loaded();
+});
