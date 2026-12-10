@@ -13,6 +13,10 @@ import { ListPicker } from "@/features/reading-lists";
 import { isHydratedPage, noteBodyText } from "@/lib/parts";
 import { runNoteAction } from "./run-note-action";
 import { readyCore } from "@/lib/rust-core";
+import { useRegistry } from "@/components/contributed-ui";
+import { exporterMenuItems, exporterRegistry } from "@/lib/contributions";
+import { downloadBlob } from "@/lib/parts";
+import { formatError } from "@/lib/format-error";
 
 /**
  * Re-exported so the screens and panels that already imported them from here do
@@ -50,6 +54,7 @@ export const NoteCard = memo(function NoteCard({
   const preview = page.kind === "canvas" ? "" : noteBodyText(page);
   const excerpt = page.kind === "canvas" ? "Canvas" : readyCore().cardSnippet(readyCore().readableText(preview));
   const tags = useMemo(() => readyCore().extractHashtags(preview), [preview]);
+  const exporters = useRegistry(exporterRegistry);
 
   async function togglePin() {
     await runNoteAction(setBusy, setError, async () => {
@@ -105,6 +110,17 @@ export const NoteCard = memo(function NoteCard({
               extraItems={[
                 ...(readOnly ? [] : [{ id: "pin", label: page.pinned ? "Unpin" : "Pin", disabled: busy, onSelect: () => void togglePin() }]),
                 { id: "list", label: "Add to list", onSelect: () => {}, submenu: () => <ListPicker target={{ kind: "note", id: page.id }} /> },
+                // Mods' exporters: the full note is read only when one is picked.
+                ...exporterMenuItems(
+                  exporters,
+                  async () => {
+                    const full = await getContainer().vault.getPage(page.id);
+                    if (!full) throw new Error(`"${page.title}" could not be read.`);
+                    return full;
+                  },
+                  (name, text) => downloadBlob(new Blob([text], { type: "text/plain" }), name),
+                  (e) => setError(formatError(e)),
+                ),
               ]}
             />
           )

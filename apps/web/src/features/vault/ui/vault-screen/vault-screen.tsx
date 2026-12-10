@@ -41,6 +41,8 @@ import { FormError } from "@/components/form-error";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
 import { AddButton, MoreMenu } from "@/components/header-actions";
+import { useRegistry } from "@/components/contributed-ui";
+import { importerAccept, importerMenuItems, importerRegistry, type ImporterContribution } from "@/lib/contributions";
 
 export function VaultScreen() {
   const router = useRouter();
@@ -57,6 +59,9 @@ export function VaultScreen() {
   const importZipRef = useRef<HTMLInputElement | null>(null);
   const importFolderRef = useRef<HTMLInputElement | null>(null);
   const importOneNoteRef = useRef<HTMLInputElement | null>(null);
+  const modImportRef = useRef<HTMLInputElement | null>(null);
+  const modImporter = useRef<ImporterContribution | null>(null);
+  const importers = useRegistry(importerRegistry);
   // File inputs stay mounted outside the modal so pickers survive dialog close.
   // Filters name lists and tags of one project, so each project keeps its own.
   const projectId = useProject().current?.id;
@@ -283,6 +288,26 @@ export function VaultScreen() {
     }
   }
 
+  /** A mod's importer turns the picked file into one new note, opened. */
+  async function onModImport(file: File | null) {
+    const importer = modImporter.current;
+    if (!file || !importer) return;
+    setImporting(true);
+    setImportMsg(null);
+    setError(null);
+    try {
+      const note = await importer.import({ name: file.name, text: await file.text() });
+      const taken = new Set(flat.map((p) => readyCore().normalizeTitleKey(p.title)));
+      const page = await getContainer().vault.manageVaultPage.add({ title: readyCore().uniqueTitle(note.title || file.name, taken), body: note.body });
+      await load();
+      openPage(page.id);
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setImporting(false);
+    }
+  }
+
   /**
    * `![[Note]]` transclusion: resolve a note title to its body for inlining.
    *
@@ -397,6 +422,13 @@ export function VaultScreen() {
               title: "A OneNote .one section file: text, images and handwriting",
               onSelect: () => importOneNoteRef.current?.click(),
             },
+            ...importerMenuItems(importers, (importer) => {
+              modImporter.current = importer;
+              const input = modImportRef.current;
+              if (!input) return;
+              input.accept = importerAccept(importer);
+              input.click();
+            }).map((item) => ({ ...item, disabled: importing })),
             { id: "sep", label: "", kind: "separator" as const },
             { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
           ]}
@@ -408,6 +440,15 @@ export function VaultScreen() {
           accept=".zip,application/zip"
           onChange={(e) => {
             void onImportFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={modImportRef}
+          type="file"
+          hidden
+          onChange={(e) => {
+            void onModImport(e.target.files?.[0] ?? null);
             e.target.value = "";
           }}
         />

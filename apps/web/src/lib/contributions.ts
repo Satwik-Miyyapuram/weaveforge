@@ -180,3 +180,45 @@ export function contributedMenuItems(
   });
   return items.length > 0 ? [{ id: "contributions-separator", label: "", kind: "separator" }, ...items] : [];
 }
+
+/** The Notes menu rows for the mod importers; `pick` opens the file picker for one. */
+export function importerMenuItems(
+  importers: readonly ImporterContribution[],
+  pick: (importer: ImporterContribution) => void,
+): MenuItem[] {
+  return importers.map((i) => ({
+    id: `import-${i.id}`,
+    label: `Import ${i.label}…`,
+    title: i.extensions.join(", "),
+    onSelect: () => pick(i),
+  }));
+}
+
+/** The file picker's `accept` for an importer. */
+export function importerAccept(importer: ImporterContribution): string {
+  return importer.extensions.join(",");
+}
+
+/**
+ * A note's "Export as …" rows. `load` reads the full note when picked, as a
+ * card holds only a preview; a failing exporter goes to `fail`, not the menu.
+ */
+export function exporterMenuItems(
+  exporters: readonly ExporterContribution[],
+  load: () => Promise<{ title: string; body: string }>,
+  save: (name: string, text: string) => void,
+  fail: (error: unknown) => void,
+): MenuItem[] {
+  return exporters.map((e) => ({
+    id: `export-${e.id}`,
+    label: `Export as ${e.label}`,
+    onSelect: async () => {
+      try {
+        const note = await load();
+        save(`${note.title}${e.extension}`, await e.export(note));
+      } catch (error) {
+        fail(error);
+      }
+    },
+  }));
+}
