@@ -31,6 +31,7 @@ export const PageHeaderAccount = createContext<ReactNode>(null);
  */
 export function ScreenHead({
   title,
+  phoneTitle,
   eyebrow,
   note,
   search,
@@ -38,6 +39,8 @@ export function ScreenHead({
   children,
 }: {
   title?: string;
+  /** A shorter title for phones, e.g. Home's "Home" in place of the project name. */
+  phoneTitle?: string;
   /** The screen's count, e.g. "5 lists · 38 items"; shown beside the title. */
   eyebrow?: string;
   /** Status line under the actions, e.g. the result of a sync. */
@@ -60,7 +63,14 @@ export function ScreenHead({
         {title || hidden ? (
           <div className="screen-title-block">
             <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>
-              {title ?? hidden}
+              {title && phoneTitle ? (
+                <>
+                  <span className="screen-title-desk">{title}</span>
+                  <span className="screen-title-phone">{phoneTitle}</span>
+                </>
+              ) : (
+                title ?? hidden
+              )}
               <HeadCountInTitle line={eyebrow} />
             </h1>
           </div>

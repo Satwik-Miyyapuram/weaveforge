@@ -83,6 +83,9 @@
 :root:root .nav .nav-links .wf-nav .nav-icon { width: 16px; height: 16px; }
 :root:root .nav .nav-links .wf-nav[aria-current="page"] { background: var(--accent-soft) !important; box-shadow: none !important; color: var(--text) !important; }
 
+/* A screen's shorter phone title (ScreenHead phoneTitle) waits for a phone. */
+.screen-title-phone { display: none; }
+
 @media (max-width: 599px) {
   :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 44px !important; min-height: 44px; }
   :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 44px !important; min-width: 44px; }
@@ -99,6 +102,10 @@
   /* §2 on a phone the header keeps ⋯; + / +▾ floats over the bottom bar. */
   :root:root .screen-actions .wf-btn.wf-primary { position: fixed; right: var(--s4); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-nav); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
   :root:root .screen-actions .wf-btn.wf-primary :is(.add-split-rule, .popover-caret) { display: none; }
+  /* Home's + floats alone; its ▾ would land on top of it as an empty square. */
+  .home-quick-add > .popover { display: none; }
+  .screen-title-desk { display: none; }
+  .screen-title-phone { display: inline; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */

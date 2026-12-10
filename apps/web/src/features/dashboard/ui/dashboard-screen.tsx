@@ -300,7 +300,7 @@ export function DashboardScreen() {
 
   return (
     <section className="screen dashboard-screen">
-      <ScreenHead title={project?.name ?? "Home"}>
+      <ScreenHead title={project?.name ?? "Home"} phoneTitle="Home">
         <DashboardEditBar
           editing={editing}
           onCustomize={() => setEditing(true)}
