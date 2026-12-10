@@ -5,6 +5,7 @@ import {
   GENERATED_BUILTIN_SHELL_MODULES,
 } from "@/deployment/generated-registry";
 import { type IntegrationConfig, readIntegrationConfig } from "@/integrations/config";
+import { type ModulePrefs, switchedOnModules } from "@/lib/module-switches";
 import type { FeatureModule, NavItem } from "@weaveforge/core";
 
 // --- web-feature-module ---
@@ -51,16 +52,23 @@ export interface ModuleRegistry {
 /**
  * Build the feature module registry from deployment config (env + weaveforge.config.ts).
  */
-export function buildModuleRegistry(config: IntegrationConfig = readIntegrationConfig()): ModuleRegistry {
+export function buildModuleRegistry(
+  config: IntegrationConfig = readIntegrationConfig(),
+  prefs: ModulePrefs = { disabled: [] },
+): ModuleRegistry {
   const pluginModules = getAppConfig().pluginModules;
   const pluginMain = pluginModules.filter((m) => !m.shell);
   const pluginShell = pluginModules.filter((m) => m.shell);
-  const modules = [...BUILTIN_MODULES, ...pluginMain].filter((m) => moduleEnabled(m, config));
-  const shellModules = [...BUILTIN_SHELL_MODULES, ...pluginShell].filter((m) => {
+  const builtMain = [...BUILTIN_MODULES, ...pluginMain].filter((m) => moduleEnabled(m, config));
+  const builtShell = [...BUILTIN_SHELL_MODULES, ...pluginShell].filter((m) => {
     if (m.requiresNetwork && isOfflineBuild()) return false;
     const allowlist = getAppConfig().enabledBuiltinFeatureIds;
     return !allowlist || pluginShell.includes(m) || allowlist.includes(m.id);
   });
+  // The person's switches come last: they pick from what the build ships.
+  const switchedOn = new Set(switchedOnModules([...builtMain, ...builtShell], prefs));
+  const modules = builtMain.filter((m) => switchedOn.has(m));
+  const shellModules = builtShell.filter((m) => switchedOn.has(m));
   const allModules = [...modules, ...shellModules];
   const navItems = modules.flatMap((m) => m.navItems);
   const homeNavItem = modules.find((module) => module.id === "dashboard")?.navItems[0] ?? {

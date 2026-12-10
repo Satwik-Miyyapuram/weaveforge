@@ -22,7 +22,10 @@ import {
   cardLimits,
   clearLegacyLayoutStorage,
   initialDashboardLayout,
+  keepHiddenCards,
+  visibleLayout,
 } from "../application/parts";
+import { useModuleRegistry } from "@/lib/hooks/parts";
 import { DashboardGrid } from "./dashboard-grid";
 import { DashboardEditBar } from "./dashboard-edit-bar";
 import { CardPickerSheet } from "./card-picker-sheet";
@@ -75,9 +78,16 @@ export function DashboardScreen() {
   const snapshotFor = useRef<string | null>(null);
   const [layoutFromSnapshot, setLayoutFromSnapshot] = useState(false);
 
+  const { allModules } = useModuleRegistry();
+  const onIds = useMemo(() => new Set(allModules.map((m) => m.id)), [allModules]);
+
+  // Cards of a switched-off module stay saved but are not drawn.
   const syncLayouts = useMemo(
-    () => (layout ? (readyCore().dashboardSyncLayouts(layout, cardLimits()) as DashboardLayout) : null),
-    [layout],
+    () =>
+      layout
+        ? (readyCore().dashboardSyncLayouts(visibleLayout(layout, onIds), cardLimits()) as DashboardLayout)
+        : null,
+    [layout, onIds],
   );
 
   const cardTypes = useMemo(
@@ -217,9 +227,9 @@ export function DashboardScreen() {
   const handleLayoutChange = useCallback(
     (bp: "lg" | "sm", items: DashboardLayout["lg"]) => {
       markDirty();
-      setLayout((prev) => (prev ? { ...prev, [bp]: items } : prev));
+      setLayout((prev) => (prev ? { ...prev, [bp]: keepHiddenCards(prev[bp], items, onIds) } : prev));
     },
-    [markDirty],
+    [markDirty, onIds],
   );
 
   const handleRemove = useCallback(
@@ -347,6 +357,7 @@ export function DashboardScreen() {
       {pickerOpen && (
         <CardPickerSheet
           supervises={isSupervisor}
+          onIds={onIds}
           onPick={handleAdd}
           onClose={() => setPickerOpen(false)}
         />

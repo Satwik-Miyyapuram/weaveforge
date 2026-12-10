@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/settings
   - crates/wf-core/src/settings
   - apps/web/src/lib/theme
-checked: 2026-11-14
+checked: 2026-12-10
 ---
 # Settings
 
@@ -40,6 +40,12 @@ The tabs appear in this order.
 - **Editor**: preferences for how the editor behaves while you write.
 - **Workspace**: the folder your workspace uses on this computer, and **Bring changes
   back in** for edits the app held back, so you choose which version to keep.
+- **Modules**: a switch for each part of the app, such as Papers or Plan. A module
+  you switch off leaves the menus, the Home cards and the command list; its files
+  stay in your workspace. Home, Workspace and Settings are always on. Switching off
+  a module that others need asks first and names them; click **Turn off** to go
+  ahead. The switches are saved in the workspace, so every computer using it shows
+  the same modules.
 - **AI**: **AI provider**, where you choose the model and enter its **API key**, and
   **AI assistant access**, which lets an AI assistant read the sources you pick and
   propose changes. Every proposed change waits for your review. In the desktop app,
