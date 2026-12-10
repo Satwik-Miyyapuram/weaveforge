@@ -92,6 +92,7 @@ test("0.9.8: an Overleaf tab renders from its id alone, before its row loads", (
 test("a tab's suffix is the file's for a canvas or a legacy .ink.md note, else the kind's (E2)", () => {
   assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.ink.md" }, ".note.md"), ".ink.md");
   assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.canvas" }, ".note.md"), ".canvas");
+  assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/Reading.base" }, ".note.md"), ".base");
   assert.equal(documentSuffix({ kind: "vault_page", path: "p/notes/a.note.md" }, ".note.md"), ".note.md");
   assert.equal(documentSuffix(undefined, ".paper.md"), ".paper.md");
 });

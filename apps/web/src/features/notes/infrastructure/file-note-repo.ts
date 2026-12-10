@@ -37,10 +37,10 @@ import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { aliasItem, itemKey } from "@/backend/providers/files/legacy-item-ids";
 import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
+import { rawFileExtension } from "@/lib/file-views";
 
 const TYPE = "vault_page";
 const SUFFIX = ".note.md";
-const CANVAS = ".canvas";
 /** A note that was ink only before 0.9.7 stays its legacy `.ink.md` file, typed `ink_page` (see migration-097 keepLegacyInk). */
 const INK_TYPE = "ink_page";
 const INK_SUFFIX = ".ink.md";
@@ -99,14 +99,17 @@ function parse(path: string, text: string): Found | null {
   return relative ? { path, text, page, hops: relative[1]!.length / 3 } : { path, text, page };
 }
 
-/** A `<Title>.canvas` file: its whole text is the body, its file name the title. */
+/**
+ * A raw file (`<Title>.canvas`, `.base`, or an extension a mod's file view
+ * registered): its whole text is the body, its file name the title.
+ */
 function parseCanvas(path: string, text: string): Found {
   const page: VaultPage = { id: path, title: noteName(path), body: text, kind: "canvas", sortOrder: 0, createdAt: "", updatedAt: "" };
   return { path, text, page };
 }
 
 function parseAny(path: string, text: string): Found | null {
-  return path.endsWith(CANVAS) ? parseCanvas(path, text) : parse(path, text);
+  return rawFileExtension(path) ? parseCanvas(path, text) : parse(path, text);
 }
 
 /** The fields this repo owns, in a fixed order, so two pages compare by what the file stores. */
@@ -128,9 +131,11 @@ function changedSince(found: Found, seen: VaultPage | undefined, loadedText: str
 /** `[[Name]]`, `[[Name|alias]]` or `[[Name#heading]]`: Obsidian's link to a note by name. */
 const LINK = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/;
 
-/** The note file's name without `.note.md` (or a canvas's without `.canvas`): what a `[[Name]]` link names. */
+/** The note file's name without `.note.md` (or a raw file's without its extension): what a `[[Name]]` link names. */
 function noteName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(note\.md|canvas)$/, "");
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const raw = rawFileExtension(name);
+  return raw ? name.slice(0, -raw.length) : name.replace(/\.note\.md$/, "");
 }
 
 /** The one note a `[[Name]]` names: by file name, else by title, ignoring case; none when unclear. */
@@ -214,7 +219,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const found: Found[] = [];
     const paths: string[] = [];
     for await (const entry of this.fs.walk(this.dir)) {
-      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
+      if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || rawFileExtension(entry.path)) paths.push(entry.path);
     }
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.all(paths.map((path) => this.fs.readText(path)));

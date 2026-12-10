@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fenceHtml, mountCodeBlocks } from "@/lib/code-block-renderers";
 import { readyCore } from "@/lib/rust-core";
 import {
   loadedMathRenderer,
@@ -643,7 +644,18 @@ export function Markdown({
     () => ({ __html: renderFencedMarkdown(children, { ...options, mathRenderer }) }),
     [children, options, mathRenderer],
   );
-  return <div className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
+  const ref = useModCodeBlocks(markup);
+  return <div ref={ref} className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
+}
+
+/**
+ * Fills the mod code-block placeholders in the element after each new body;
+ * returns the ref to put on that element.
+ */
+export function useModCodeBlocks(body: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? mountCodeBlocks(ref.current) : undefined), [body]);
+  return ref;
 }
 
 /** One line of user text (a title) through the same engine, as a span so it fits in a heading or a button. */
@@ -707,9 +719,11 @@ function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): stri
   return splitFences(md)
     .map((segment) => {
       if (segment.kind === "prose") return renderProseMarkdown(segment.text, options);
-      const lang = segment.info.trim().split(/\s+/)[0] ?? "";
-      const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
-      return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;
+      return fenceHtml(segment.info, segment.code, () => {
+        const lang = segment.info.trim().split(/\s+/)[0] ?? "";
+        const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
+        return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;
+      });
     })
     .join("");
 }
@@ -734,7 +748,7 @@ export async function renderMarkdownWithShiki(
     parts.push(
       segment.kind === "prose"
         ? renderProseMarkdown(segment.text, options)
-        : await highlight(segment.code, segment.info, mode),
+        : await fenceHtml(segment.info, segment.code, () => highlight(segment.code, segment.info, mode)),
     );
   }
   return parts.join("");

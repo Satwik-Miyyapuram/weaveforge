@@ -2878,3 +2878,8 @@
   pointer-events: none;
   z-index: -1;
 }
+
+/* A `.base` file (`builtin-file-views.tsx`): a bar above its table or its text. */
+.base-view { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); min-height: 0; height: 100%; overflow: auto; }
+.base-view-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.base-view-source { flex: 1; min-height: 240px; font-family: var(--font-mono); }

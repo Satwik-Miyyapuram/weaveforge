@@ -28,8 +28,9 @@ import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type P
 import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
 import type { SaveBody } from "@/features/collab";
-import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
-import { CanvasDocument } from "./canvas-document";
+import { DocumentHost, rawDocumentExtension, type DocumentMetrics } from "./document-host";
+import { FileViewHost } from "./builtin-file-views";
+import { fileViewFor } from "@/lib/file-views";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
@@ -254,7 +255,7 @@ export function WorkspaceScreen() {
     setLayout(next);
     return next;
   }, [projectId]);
-  const openDoc = useCallback((doc: Document) => void apply(readyCore().openTab(layoutRef.current, openingTab(doc.kind, doc.id, doc.body))), [apply]);
+  const openDoc = useCallback((doc: Pick<Document, "kind" | "id" | "body">) => void apply(readyCore().openTab(layoutRef.current, openingTab(doc.kind, doc.id, doc.body))), [apply]);
   useReturnRefresh(reload, openDoc, setError);
 
   const byKey = useMemo(
@@ -546,8 +547,8 @@ export function WorkspaceScreen() {
           />
         );
       }
-      if (isCanvasDocument(doc)) {
-        return <CanvasDocument key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
+      if (rawDocumentExtension(doc)) {
+        return <FileViewHost key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
       }
       // A section, log entry or paper saves against the body its editor mounted with; the slot is also the
       // editor's key, so a refused save remounts it on the reloaded text.
@@ -688,15 +689,15 @@ export function WorkspaceScreen() {
   const core = readyCore();
   const stats = core.bodyStats(activeBody);
 
-  // A canvas body is JSON: counting its words would count the JSON.
-  const activeCanvas = activeDoc !== undefined && isCanvasDocument(activeDoc);
+  // A raw file's body (canvas JSON, base YAML) is not prose: counting its words would count the syntax.
+  const activeCanvas = activeDoc !== undefined && rawDocumentExtension(activeDoc) !== undefined;
   const values: Partial<Record<SegmentKey, string>> = activeDoc
     ? {
         words: activeCanvas ? undefined : core.formatWords(stats.words),
         chars: activeCanvas ? undefined : `${core.formatCount(stats.chars)} chars`,
         cursor: activeMetrics?.cursor ? core.formatCursor(activeMetrics.cursor) : undefined,
         encoding: "UTF-8",
-        language: activeCanvas ? "JSON Canvas" : "Markdown",
+        language: activeCanvas && activeDoc ? (fileViewFor(activeDoc)?.label ?? "Plain text") : "Markdown",
         branch: undefined,
       }
     : {};

@@ -4,7 +4,7 @@ import { readyCore } from "@/lib/rust-core";
 import type { TabRef, WorkspaceTreeNode } from "@weaveforge/wasm";
 import type { Document } from "../application/parts";
 import { crumbCache } from "./crumb-cache";
-import { isCanvasDocument } from "./document-host";
+import { documentSuffix, rawDocumentExtension } from "./document-host";
 import { documentIcon } from "./explorer-glyphs";
 
 /** A pane's breadcrumbs and file suffix for the tab it shows. */
@@ -25,18 +25,18 @@ export function usePaneChrome(
     },
     [crumbsOf, previewOf],
   );
-  // A canvas is a note kept as `.canvas`, so its suffix is the file's, not the note kind's.
+  // A raw file (`.canvas`, `.base`, a mod view's) shows its own extension, not the note kind's.
   const suffixFor = useCallback(
     (tab: TabRef) => {
       const doc = byKey.get(readyCore().tabKey(tab));
-      return doc && isCanvasDocument(doc) ? ".canvas" : readyCore().kindSuffix(tab.kind);
+      return documentSuffix(doc, readyCore().kindSuffix(tab.kind));
     },
     [byKey],
   );
   const iconFor = useCallback(
     (tab: TabRef) => {
       const doc = byKey.get(readyCore().tabKey(tab));
-      return documentIcon(tab.kind, Boolean(doc && isCanvasDocument(doc)));
+      return documentIcon(tab.kind, Boolean(doc && rawDocumentExtension(doc)));
     },
     [byKey],
   );

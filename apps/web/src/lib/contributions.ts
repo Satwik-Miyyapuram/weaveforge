@@ -54,12 +54,49 @@ export interface ThemeContribution {
   config: ThemeConfig;
 }
 
+/** Turns a file picked in "Import" into a new note. */
+export interface ImporterContribution {
+  id: string;
+  label: string;
+  /** Extensions it reads, e.g. [".bib"]. */
+  extensions: readonly string[];
+  import: (file: { name: string; text: string }) => Promise<{ title: string; body: string }>;
+}
+
+/** Turns a note into a file to save, offered on the note's right-click menu. */
+export interface ExporterContribution {
+  id: string;
+  label: string;
+  /** The saved file's extension, e.g. ".html". */
+  extension: string;
+  export: (note: { title: string; body: string }) => string | Promise<string>;
+}
+
+/** A page a mod shows at `/mods?id=<id>`; `mount` fills it and returns its cleanup. */
+export interface ModPageContribution {
+  id: string;
+  label: string;
+  mount: (el: HTMLElement) => void | (() => void);
+}
+
 export const commandRegistry = createRegistry<CommandContribution>();
 export const contextMenuRegistry = createRegistry<ContextMenuContribution>();
 export const toolbarButtonRegistry = createRegistry<ToolbarButtonContribution>();
 export const homeCardRegistry = createRegistry<HomeCardContribution>();
 export const sidePanelRegistry = createRegistry<SidePanelContribution>();
 export const themeRegistry = createRegistry<ThemeContribution>();
+export const importerRegistry = createRegistry<ImporterContribution>();
+export const exporterRegistry = createRegistry<ExporterContribution>();
+export const modPageRegistry = createRegistry<ModPageContribution>();
+
+/** The first importer that reads `fileName`'s extension. */
+export function importerFor(
+  fileName: string,
+  importers: readonly ImporterContribution[] = importerRegistry.list(),
+): ImporterContribution | undefined {
+  const name = fileName.toLowerCase();
+  return importers.find((i) => i.extensions.some((ext) => name.endsWith(ext.toLowerCase())));
+}
 
 export function toolbarButtons(
   toolbar: string,
