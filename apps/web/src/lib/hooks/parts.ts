@@ -10,6 +10,7 @@ import {
 import { formatError } from "@/lib/format-error";
 import { readStored, readStoredJson, writeStored, writeStoredJson } from "@/lib/safe-storage";
 import { MODULE_PREFS_KEY, type ModulePrefs, parseModulePrefs } from "@/lib/module-switches";
+import { COMBINED_VIEWS_KEY, type CombinedView, parseCombinedViews } from "@/lib/combined-views";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { buildModuleRegistry, type ModuleRegistry } from "@/registry";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -91,7 +92,8 @@ export function useIsDetailView(): boolean {
  */
 export function useModuleRegistry(): ModuleRegistry {
   const prefs = useModulePrefs();
-  return useMemo(() => buildModuleRegistry(getContainer().integrationConfig, prefs), [prefs]);
+  const views = useCombinedViews();
+  return useMemo(() => buildModuleRegistry(getContainer().integrationConfig, prefs, views), [prefs, views]);
 }
 
 /** Settings key of the switched-off module ids. */
@@ -110,6 +112,16 @@ export function useModulePrefs(): ModulePrefs {
     () => undefined,
   );
   return useMemo(() => parseModulePrefs({ disabled: rawDisabled }), [rawDisabled]);
+}
+
+/** The combined views in settings.json; same stored list, same array. */
+export function useCombinedViews(): CombinedView[] {
+  const raw = useSyncExternalStore(
+    (listener) => workspaceSettings.subscribe(listener),
+    () => workspaceSettings.get(COMBINED_VIEWS_KEY),
+    () => undefined,
+  );
+  return useMemo(() => parseCombinedViews(raw), [raw]);
 }
 
 /** The grouped nav items alone, for the components that only read those. */

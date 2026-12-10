@@ -3,8 +3,11 @@ import test from "node:test";
 import type { FeatureModule } from "@weaveforge/core";
 import {
   LOCKED_MODULE_IDS,
+  MODULE_PRESETS,
   goesOffWith,
   moduleSwitchRows,
+  presetOf,
+  presetPrefs,
   parseModulePrefs,
   switchModule,
   switchedOnModules,
@@ -78,4 +81,32 @@ test("goesOffWith lists the modules that switch off along with one, through a ch
   assert.deepEqual(ids(goesOffWith(mods, { disabled: [] }, "vault")), ["wiki", "graph"]);
   assert.deepEqual(ids(goesOffWith(mods, { disabled: ["graph"] }, "vault")), ["wiki"]);
   assert.deepEqual(ids(goesOffWith(mods, { disabled: [] }, "plan")), []);
+});
+
+const all = ["dashboard", "editor-workspace", "settings", "papers", "vault", "reading-lists", "wiki", "graph", "plan", "report", "experiments", "logbook", "org", "git", "sharing"].map((id) => mod(id));
+
+test("the Reader preset keeps papers and notes and switches the rest off", () => {
+  const on = ids(switchedOnModules(all, presetPrefs(all, "reader")));
+  assert.deepEqual(on, ["dashboard", "editor-workspace", "settings", "papers", "vault", "reading-lists", "wiki", "graph"]);
+});
+
+test("the Thesis preset switches off only the lab tools", () => {
+  assert.deepEqual([...presetPrefs(all, "thesis").disabled].sort(), ["experiments", "logbook", "org"]);
+});
+
+test("the Lab preset switches everything on", () => {
+  assert.deepEqual(presetPrefs(all, "lab").disabled, []);
+});
+
+test("a preset never switches off a locked module", () => {
+  for (const p of MODULE_PRESETS) {
+    for (const id of LOCKED_MODULE_IDS) assert.ok(!presetPrefs(all, p.id).disabled.includes(id), `${p.id} ${id}`);
+  }
+});
+
+test("presetOf names the preset the prefs match, ignoring order and unknown ids", () => {
+  assert.equal(presetOf(all, { disabled: [] }), "lab");
+  assert.equal(presetOf(all, { disabled: ["org", "logbook", "experiments", "gone"] }), "thesis");
+  assert.equal(presetOf(all, presetPrefs(all, "reader")), "reader");
+  assert.equal(presetOf(all, { disabled: ["plan"] }), undefined);
 });

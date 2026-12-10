@@ -22,3 +22,12 @@ test("switching off Home or Settings changes nothing", async () => {
     on.allModules.map((m) => m.id),
   );
 });
+
+test("a combined view replaces its members in the nav groups", async () => {
+  const { buildModuleRegistry } = await import("../registry");
+  const reg = buildModuleRegistry(undefined, { disabled: [] }, [{ id: "library", label: "Library", modules: ["papers", "vault"] }]);
+  const keys = reg.navGroups.flatMap((g) => g.items.map((i) => i.key));
+  assert.ok(keys.includes("view:library"));
+  assert.ok(!keys.includes("papers"));
+  assert.ok(reg.modules.some((m) => m.id === "papers"), "the members stay on; only their nav entries go");
+});

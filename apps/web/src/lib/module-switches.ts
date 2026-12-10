@@ -79,3 +79,32 @@ export function goesOffWith<T extends FeatureModule>(mods: readonly T[], prefs: 
   const after = new Set(switchedOnModules(mods, switchModule(prefs, id, false)).map((m) => m.id));
   return switchedOnModules(mods, prefs).filter((m) => m.id !== id && !after.has(m.id));
 }
+
+export type ModulePresetId = "reader" | "thesis" | "lab";
+
+/**
+ * One-click starting points on Settings → Modules. `keep` lists the modules
+ * a preset leaves on (locked ones always stay on); `off` the ones it turns
+ * off. Exactly one of the two is set.
+ */
+export const MODULE_PRESETS: readonly { id: ModulePresetId; label: string; keep?: readonly string[]; off?: readonly string[] }[] = [
+  { id: "reader", label: "Reader", keep: ["papers", "vault", "reading-lists", "wiki", "graph"] },
+  { id: "thesis", label: "Thesis", off: ["experiments", "logbook", "org"] },
+  { id: "lab", label: "Lab", off: [] },
+];
+
+/** The prefs a preset gives for these modules. */
+export function presetPrefs(mods: readonly FeatureModule[], preset: ModulePresetId): ModulePrefs {
+  const p = MODULE_PRESETS.find((x) => x.id === preset);
+  if (!p) return { disabled: [] };
+  const off = (id: string) => (p.keep ? !p.keep.includes(id) : (p.off ?? []).includes(id));
+  return { disabled: mods.map((m) => m.id).filter((id) => !LOCKED_MODULE_IDS.has(id) && off(id)) };
+}
+
+/** The preset these prefs match, if any. Ids of modules not in the build are ignored. */
+export function presetOf(mods: readonly FeatureModule[], prefs: ModulePrefs): ModulePresetId | undefined {
+  const known = new Set(mods.map((m) => m.id));
+  const key = (d: readonly string[]) => d.filter((id) => known.has(id) && !LOCKED_MODULE_IDS.has(id)).sort().join(",");
+  const mine = key(prefs.disabled);
+  return MODULE_PRESETS.find((p) => key(presetPrefs(mods, p.id).disabled) === mine)?.id;
+}

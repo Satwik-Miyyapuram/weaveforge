@@ -5,6 +5,7 @@ import {
   GENERATED_BUILTIN_SHELL_MODULES,
 } from "@/deployment/generated-registry";
 import { type IntegrationConfig, readIntegrationConfig } from "@/integrations/config";
+import { type CombinedView, applyCombinedViews } from "@/lib/combined-views";
 import { type ModulePrefs, switchedOnModules } from "@/lib/module-switches";
 import type { FeatureModule, NavItem } from "@weaveforge/core";
 
@@ -55,6 +56,7 @@ export interface ModuleRegistry {
 export function buildModuleRegistry(
   config: IntegrationConfig = readIntegrationConfig(),
   prefs: ModulePrefs = { disabled: [] },
+  views: readonly CombinedView[] = [],
 ): ModuleRegistry {
   const pluginModules = getAppConfig().pluginModules;
   const pluginMain = pluginModules.filter((m) => !m.shell);
@@ -81,7 +83,7 @@ export function buildModuleRegistry(
     .filter((m) => !m.navGroup)
     .flatMap((m) => m.navItems)
     .filter((item) => item.key !== homeNavItem.key);
-  const navGroups = buildNavGroupsFromModules(modules);
+  const navGroups = applyCombinedViews(buildNavGroupsFromModules(modules), views, modules);
   const webModules = [...modules, ...shellModules] as WebFeatureModule[];
   return { modules, shellModules, allModules, navItems, homeNavItem, topNavItems, navGroups, webModules };
 }

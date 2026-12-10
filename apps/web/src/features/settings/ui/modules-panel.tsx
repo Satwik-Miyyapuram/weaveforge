@@ -1,14 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { FeatureModule } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { Button } from "@/components/button";
 import { Modal, ModalActions } from "@/components/modal";
 import { MODULES_DISABLED_KEY, useModulePrefs } from "@/lib/hooks/parts";
-import { type ModulePrefs, goesOffWith, moduleSwitchRows, switchModule } from "@/lib/module-switches";
+import { MODULE_PRESETS, type ModulePrefs, goesOffWith, moduleSwitchRows, presetOf, presetPrefs, switchModule } from "@/lib/module-switches";
 import { buildModuleRegistry } from "@/registry";
 import { workspaceSettings } from "../application/workspace-settings";
+import { CombinedViewsSection } from "./combined-views-editor";
 
 /**
  * Settings → Modules: the parts of the app the person uses, each with a switch.
@@ -21,7 +22,9 @@ export function ModulesPanel() {
   const mods = useMemo(() => buildModuleRegistry(getContainer().integrationConfig, { disabled: [] }).allModules, []);
   const prefs = useModulePrefs();
   return (
-    <ModuleSwitchList mods={mods} prefs={prefs} onChange={(next) => workspaceSettings.set(MODULES_DISABLED_KEY, [...next.disabled])} />
+    <ModuleSwitchList mods={mods} prefs={prefs} onChange={(next) => workspaceSettings.set(MODULES_DISABLED_KEY, [...next.disabled])}>
+      <CombinedViewsSection mods={mods} />
+    </ModuleSwitchList>
   );
 }
 
@@ -30,13 +33,17 @@ export function ModuleSwitchList({
   mods,
   prefs,
   onChange,
+  children,
 }: {
   mods: readonly FeatureModule[];
   prefs: ModulePrefs;
   onChange: (next: ModulePrefs) => void;
+  /** Shown below the switches, inside the tab. */
+  children?: ReactNode;
 }) {
   const [asking, setAsking] = useState<{ id: string; title: string; others: string[] } | null>(null);
   const titleOf = new Map(mods.map((m) => [m.id, m.title]));
+  const current = presetOf(mods, prefs);
 
   function flip(id: string, on: boolean) {
     const others = on ? [] : goesOffWith(mods, prefs, id).map((m) => m.title);
@@ -51,6 +58,13 @@ export function ModuleSwitchList({
         Turn off the parts of WeaveForge you do not use. They leave the menus, Home and the command list; your
         files stay where they are. Home, Workspace and Settings are always on.
       </p>
+      <div className="module-presets" role="group" aria-label="Presets">
+        {MODULE_PRESETS.map((p) => (
+          <Button key={p.id} size="sm" aria-pressed={current === p.id} onClick={() => onChange(presetPrefs(mods, p.id))}>
+            {p.label}
+          </Button>
+        ))}
+      </div>
       <ul className="module-switches">
         {moduleSwitchRows(mods, prefs).map((row) => (
           <li key={row.id}>
@@ -71,6 +85,7 @@ export function ModuleSwitchList({
           </li>
         ))}
       </ul>
+      {children}
       {asking && (
         <Modal title={`Turn off ${asking.title}?`} onClose={() => setAsking(null)}>
           <p className="muted">These need it and turn off too: {asking.others.join(", ")}.</p>

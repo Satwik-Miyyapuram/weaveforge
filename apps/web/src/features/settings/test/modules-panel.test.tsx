@@ -39,3 +39,13 @@ test("a module kept off by a requirement keeps its own switch and names what it 
   assert.match(html, /aria-label="WIKI" checked=""/);
   assert.match(html, /Needs VAULT/);
 });
+
+test("the presets are buttons, the one the switches match pressed", () => {
+  const withLab = [...mods, mod("experiments")];
+  const html = (disabled: string[]) =>
+    renderToStaticMarkup(createElement(ModuleSwitchList, { mods: withLab, prefs: { disabled }, onChange: () => {} }));
+  for (const label of ["Reader", "Thesis", "Lab"]) assert.match(html([]), new RegExp(`aria-pressed="(true|false)"[^>]*>${label}<`));
+  assert.match(html([]), /aria-pressed="true"[^>]*>Lab</);
+  assert.match(html(["experiments"]), /aria-pressed="true"[^>]*>Thesis</);
+  assert.match(html(["plan"]), /aria-pressed="false"[^>]*>Lab</);
+});

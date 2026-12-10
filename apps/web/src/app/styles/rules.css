@@ -100,3 +100,6 @@
   :root:root .screen-actions .wf-btn.wf-primary { position: fixed; right: var(--s4); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-nav); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
   :root:root .screen-actions .wf-btn.wf-primary :is(.add-split-rule, .popover-caret) { display: none; }
 }
+
+/* A combined view (/view?id=): its modules as tabs above the picked screen. */
+.combined-view > .view-switch { margin: 12px 16px 0; align-self: flex-start; }
