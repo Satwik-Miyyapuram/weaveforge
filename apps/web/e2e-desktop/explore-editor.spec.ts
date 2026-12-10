@@ -77,6 +77,18 @@ async function setText(app: Page, text: string): Promise<void> {
   if (text) await app.keyboard.insertText(text);
 }
 
+/** Replaces the whole note with `text` as a Ctrl+V paste would. insertText of thousands of lines goes through
+ *  WebView2's own contenteditable editing, which is quadratic (76 s for 5000 lines); a paste is what users do. */
+async function pasteText(app: Page, text: string): Promise<void> {
+  await visibleEditor(app).click();
+  await app.keyboard.press("Control+a");
+  await visibleEditor(app).evaluate((el, t) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", t);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
 function contextMenu(app: Page) {
   return app.getByRole("menu", { name: "Context menu" });
 }
@@ -398,7 +410,7 @@ test.describe("markdown editor", () => {
   test("a 5000-line note saves, scrolls to its end and still takes typing", async ({ app }) => {
     const errors = watchErrors(app);
     const text = Array.from({ length: 5000 }, (_, i) => `line ${i + 1} ${"x".repeat(i % 40)}`).join("\n");
-    await setText(app, text);
+    await pasteText(app, text);
     const path = await notePath(app, note);
     await expect.poll(async () => body(await readNote(app, path)).includes("line 5000"), { timeout: 20_000 }).toBe(true);
     await app.keyboard.press("Control+End");

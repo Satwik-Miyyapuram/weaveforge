@@ -113,8 +113,10 @@ test.describe("Jump to palette explorer", () => {
     await expect.poll(() => selected(app)).toBe(1);
     await expect(palette(app), "Ctrl+K inside does not close or reopen").toBeVisible();
     await expect(input(app), "Ctrl+J/K type nothing").toHaveValue("");
-    for (let i = 0; i < total + 3; i++) await app.keyboard.press("ArrowDown");
-    await expect.poll(() => selected(app), { message: "Down at the bottom stays" }).toBe(total - 1);
+    // Recount: the list can grow after the first paint (recent items load async).
+    const rows = await options(app).count();
+    for (let i = 0; i < rows + 3; i++) await app.keyboard.press("ArrowDown");
+    await expect.poll(() => selected(app), { message: "Down at the bottom stays" }).toBe(rows - 1);
     await input(app).fill("j");
     await expect(input(app), "plain j types").toHaveValue("j");
     await closePalette(app);

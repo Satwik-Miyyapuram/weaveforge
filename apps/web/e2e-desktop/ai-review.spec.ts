@@ -52,7 +52,8 @@ test.describe("ai review", () => {
       try {
         // The draft is imported on folder change; a reload imports it too.
         const card = app.locator(".ai-review-card").filter({ hasText: title });
-        await expect(card.or(app.getByText("Nothing to review"))).toBeVisible({ timeout: 15_000 });
+        // The queue may already hold other suggestions, so any card counts as loaded.
+        await expect(card.or(app.getByText("Nothing to review")).or(app.locator(".ai-review-card").first())).toBeVisible({ timeout: 15_000 });
         if (!(await card.isVisible())) await app.reload();
         await expect(card, "draft is queued for review").toBeVisible({ timeout: 30_000 });
         await expect
