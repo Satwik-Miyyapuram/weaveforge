@@ -22,6 +22,8 @@ import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { FoldButton, NavButton, NavLink } from "@/components/controls";
 import { revealActiveNav } from "./reveal-active-nav";
 import dynamic from "next/dynamic";
+import { useRegistry } from "@/components/contributed-ui";
+import { modPageRegistry } from "@/lib/contributions";
 
 // Lazy: the indexing store pulls the PDF reader, which the nav must not wait for.
 const PdfIndexChip = dynamic(
@@ -62,7 +64,8 @@ export function TabBar({
   // What the AI and other people sent you, last in the sidebar (D-04). Built
   // here rather than in the registry because it depends on who is signed in.
   const inbox = useInbox().links;
-  const sideGroups = breakpoint === "desktop" ? sidebarGroups(navGroups, inbox) : navGroups;
+  const modPages = useRegistry(modPageRegistry);
+  const sideGroups = breakpoint === "desktop" ? sidebarGroups(navGroups, inbox, modPages) : navGroups;
   // The phone has no Inbox group, so Home carries what is waiting (mock B).
   const homeWaiting = readyCore().accountAttention({ conflicts: 0, inbox, inboxInMenu: true }).total;
 

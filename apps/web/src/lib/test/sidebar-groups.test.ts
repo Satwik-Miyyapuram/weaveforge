@@ -24,3 +24,12 @@ test("no Work group keeps Supervision in Inbox; an empty Inbox is no section", (
   assert.deepEqual(sidebarGroups([], [link("supervision")])[0]!.items.map((i) => i.key), ["supervision"]);
   assert.deepEqual(sidebarGroups([work], []).map((g) => g.key), ["work"]);
 });
+
+test("mod pages get their own Mods group after Inbox, linking to /mods?id=", () => {
+  const groups = sidebarGroups([work], [link("shared")], [{ id: "wc:main", label: "Word count" }]);
+  assert.deepEqual(groups.map((g) => g.key), ["work", "inbox", "mods"]);
+  const mods = groups[2]!;
+  assert.equal(mods.label, "Mods");
+  assert.deepEqual(mods.items, [{ key: "mod:wc:main", label: "Word count", path: "/mods?id=wc%3Amain", icon: "box" }]);
+  assert.deepEqual(sidebarGroups([work], [], []).map((g) => g.key), ["work"]);
+});
