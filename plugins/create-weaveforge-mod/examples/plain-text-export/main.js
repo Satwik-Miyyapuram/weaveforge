@@ -1,7 +1,17 @@
 // Example mod: an exporter. A note's right-click menu gets "Export as Plain text".
 
-/** `markdown` without its marks: headings, lists, quotes, emphasis, links and code. */
+/**
+ * `markdown` without its marks: headings, lists, quotes, emphasis, links and code.
+ * A fenced block keeps its code as written; only its fence lines go.
+ */
 export function toPlainText(markdown) {
+  return markdown
+    .split(/^(?:```|~~~).*\n?([\s\S]*?)^(?:```|~~~)[ \t]*$/m)
+    .map((part, i) => (i % 2 ? part.replace(/\n$/, "") : stripMarks(part)))
+    .join("");
+}
+
+function stripMarks(markdown) {
   return markdown
     .split("\n")
     .map((line) =>

@@ -80,3 +80,17 @@ test("plain-text-export strips markdown into a .txt", async () => {
   });
   assert.equal(text, "Notes\n\nHeading\n\nSome bold and italic with a link and Other note.\n\nitem\nquote\ncode\n");
 });
+
+test("plain-text-export keeps a fenced block's code as written and drops its fences", async () => {
+  const { added } = await load("examples/plain-text-export");
+  const exporter = added.find((a) => a.kind === "Exporter").item;
+  const text = await exporter.export({ title: "T", body: "Before **b**\n\n```py\n# a comment\nx = `y` * 2\n```\n\nAfter `c`" });
+  assert.equal(text, "T\n\nBefore b\n\n# a comment\nx = `y` * 2\n\nAfter c\n");
+});
+
+test("bar-chart's bars share one grid, labels and values only as wide as their text", async () => {
+  // Fixed 8em/3em columns left a ~90px bar in a split-view pane.
+  const css = await readFile(join(root, "examples/bar-chart/styles.css"), "utf8");
+  assert.match(css, /\.bar-chart \{[^}]*grid-template-columns: max-content 1fr max-content;/);
+  assert.match(css, /\.bar-row \{[^}]*display: contents;/);
+});
