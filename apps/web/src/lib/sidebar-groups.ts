@@ -21,3 +21,14 @@ export function sidebarGroups<N extends Link, I extends Link>(
   const mods = modPages.map((p) => ({ key: `mod:${p.id}`, label: p.label, path: `/mods?id=${encodeURIComponent(p.id)}`, icon: "box" }));
   return [...withInbox, { key: "mods", label: "Mods", icon: "box", items: mods }];
 }
+
+/**
+ * Every mod page lives at `/mods`, told apart only by `?id=`, so the sidebar
+ * matches against the shown page's own path. `id` is a page id, or a mod id
+ * (Settings → Mods opens those), which shows that mod's first page.
+ */
+export function modNavPath(pathname: string, id: string | null, modPages: readonly { id: string }[]): string {
+  if (pathname !== "/mods" && pathname !== "/mods/") return pathname;
+  const page = modPages.find((p) => p.id === id) ?? modPages.find((p) => id !== null && p.id.startsWith(`${id}:`));
+  return page ? `/mods?id=${encodeURIComponent(page.id)}` : pathname;
+}

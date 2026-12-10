@@ -1,7 +1,7 @@
 "use client";
 
 import { useNavPending } from "@/lib/nav-pending";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { activeNavItem } from "@/registry";
 import { prefetchScreenForPath } from "@/lib/cache/parts-1";
@@ -16,7 +16,8 @@ import { HeaderActions } from "./header-actions";
 import { useRailTip } from "./rail-tip";
 import { loadOpenGroups, saveOpenGroups } from "./nav-open-groups";
 import { readyCore } from "@/lib/rust-core";
-import { sidebarGroups } from "@/lib/sidebar-groups";
+import { modNavPath, sidebarGroups } from "@/lib/sidebar-groups";
+import { shownModPage } from "@/lib/mods/shown-page";
 import { useInbox } from "./use-inbox";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { FoldButton, NavButton, NavLink } from "@/components/controls";
@@ -58,13 +59,15 @@ export function TabBar({
    */
   breakpoint?: LayoutBreakpoint;
 } = {}) {
-  const { effectivePath: pathname } = useNavPending();
+  const { effectivePath } = useNavPending();
   const { homeNavItem, topNavItems, navGroups } = useModuleRegistry();
-  const homeActive = pathname === "/dashboard" || pathname?.startsWith("/dashboard/");
+  const homeActive = effectivePath === "/dashboard" || effectivePath?.startsWith("/dashboard/");
   // What the AI and other people sent you, last in the sidebar (D-04). Built
   // here rather than in the registry because it depends on who is signed in.
   const inbox = useInbox().links;
   const modPages = useRegistry(modPageRegistry);
+  const shownMod = useSyncExternalStore(shownModPage.subscribe, shownModPage.get, () => null);
+  const pathname = effectivePath && modNavPath(effectivePath, shownMod, modPages);
   const sideGroups = breakpoint === "desktop" ? sidebarGroups(navGroups, inbox, modPages) : navGroups;
   // The phone has no Inbox group, so Home carries what is waiting (mock B).
   const homeWaiting = readyCore().accountAttention({ conflicts: 0, inbox, inboxInMenu: true }).total;

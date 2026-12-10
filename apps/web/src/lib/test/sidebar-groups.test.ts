@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { sidebarGroups } from "../sidebar-groups";
+import { modNavPath, sidebarGroups } from "../sidebar-groups";
 
 const work = { key: "work", label: "Work", icon: "flask", items: [{ key: "plan", label: "Plan", path: "/plan", icon: "plan" }] };
 const link = (key: string) => ({ key, label: key, path: `/${key}`, icon: "x" });
@@ -32,4 +32,13 @@ test("mod pages get their own Mods group after Inbox, linking to /mods?id=", () 
   assert.equal(mods.label, "Mods");
   assert.deepEqual(mods.items, [{ key: "mod:wc:main", label: "Word count", path: "/mods?id=wc%3Amain", icon: "box" }]);
   assert.deepEqual(sidebarGroups([work], [], []).map((g) => g.key), ["work"]);
+});
+
+test("on /mods the sidebar marks the page shown, by page id or by its mod's id", () => {
+  const pages = [{ id: "wc:main", label: "Word count" }, { id: "bc:main", label: "Bars" }];
+  assert.equal(modNavPath("/mods", "bc:main", pages), "/mods?id=bc%3Amain");
+  assert.equal(modNavPath("/mods/", "wc", pages), "/mods?id=wc%3Amain");
+  assert.equal(modNavPath("/mods", "gone", pages), "/mods");
+  assert.equal(modNavPath("/mods", null, pages), "/mods");
+  assert.equal(modNavPath("/notes", "wc:main", pages), "/notes");
 });

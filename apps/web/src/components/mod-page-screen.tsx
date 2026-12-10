@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createElement, useSyncExternalStore } from "react";
+import { createElement, useEffect, useSyncExternalStore } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHead } from "@/components/screen-head";
@@ -9,6 +9,7 @@ import { type ModPageContribution, modPageRegistry } from "@/lib/contributions";
 import { appModRuntime } from "@/lib/mods/app-mods";
 import { ModMount } from "@/lib/mods/host";
 import type { ModStatus } from "@/lib/mods/runtime";
+import { shownModPage } from "@/lib/mods/shown-page";
 
 const SETTINGS_MODS = "/settings#settings-mods";
 
@@ -88,6 +89,10 @@ export function ModPageScreen({ id }: { id: string | null }) {
   const mods = useSyncExternalStore(runtime.subscribe, runtime.list, () => []);
   const pages = useSyncExternalStore(modPageRegistry.subscribe, modPageRegistry.list, () => []);
   const { mod } = resolveModPage(id, mods, pages);
+  useEffect(() => {
+    shownModPage.set(id);
+    return () => shownModPage.set(null);
+  }, [id]);
   return (
     <>
       <ScreenHead title={mod?.name ?? "Mods"} eyebrow={mod?.version ? `v${mod.version}` : undefined} />
