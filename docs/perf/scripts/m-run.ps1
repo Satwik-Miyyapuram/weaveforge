@@ -1,5 +1,5 @@
 param([int]$Runs = 5, [switch]$Screens)
-$out = "C:\Users\Satwik\Documents\MSc\wf-095-dev-out"
+$out = "C:\Users\Satwik\Documents\MSc\weaveforge\dev\out"
 $S = $PSScriptRoot
 function Tree($rootId) {
   $all = Get-CimInstance Win32_Process

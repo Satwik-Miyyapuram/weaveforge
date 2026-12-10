@@ -70,7 +70,7 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "--prefix",
-        "C:/Users/Satwik/Documents/MSc/wf-widget/apps/web",
+        "C:/Users/Satwik/Documents/MSc/weaveforge/worktrees/ui-0913/apps/web",
         "run",
         "dev",
         "--",
