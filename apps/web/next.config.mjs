@@ -197,7 +197,7 @@ const exportOnly = {
 
 const nextConfig = {
   reactStrictMode: true,
-  transpilePackages: ["@weaveforge/core", "@weaveforge/wasm"],
+  transpilePackages: ["@weaveforge/core", "@weaveforge/mod-api", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
   experimental: { externalDir: true },
   // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
