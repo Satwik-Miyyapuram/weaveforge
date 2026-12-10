@@ -286,6 +286,6 @@
 .git-remote-advanced { margin: 8px 0; }
 .git-remote-advanced > summary { cursor: pointer; color: var(--muted); }
 .github-onboarding-points { margin: 0; padding-left: 24px; font-size: var(--fs-sm); }
-.combined-view-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.combined-view-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: var(--s2); }
 .combined-view-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .combined-view-new { display: grid; gap: 8px; margin-top: 12px; }

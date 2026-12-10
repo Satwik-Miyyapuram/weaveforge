@@ -45,6 +45,12 @@ out what the reference points to, so you do not have to type the metadata.
    Entries with the same DOI or citation key as a paper already in the project are
    skipped.
 
+### Sort the list
+
+Pick an order in the sort menu at the end of the filter row: **Sort: Added**
+(newest first, the default), **Sort: Edited**, **Sort: Title** or **Sort: Year**
+(newest first; papers with no year go last). The choice stays when you come back.
+
 ### Check whether a paper is already in your project
 
 Two papers match when their title keys are equal. Titles too short to trust

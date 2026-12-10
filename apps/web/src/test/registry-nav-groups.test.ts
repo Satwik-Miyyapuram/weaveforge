@@ -72,3 +72,11 @@ test("on a phone, /wiki sits in Library as its own stop", async () => {
   assert.equal(activeNavItem(items, "/wiki")?.path, "/wiki");
   assert.equal(items.some((item) => item.mobile === false), false);
 });
+
+/** Mock B's sidebar: Library reads Papers, Notes, Graph, Wiki, Lists. */
+test("Library lists Graph before Wiki, as the mock does", async () => {
+  const { buildModuleRegistry } = await import("../registry");
+  const library = buildModuleRegistry().navGroups.find((group) => group.label === "Library");
+  const labels = (library?.items ?? []).map((item) => item.label);
+  assert.deepEqual(labels.filter((l) => ["Papers", "Notes", "Graph", "Wiki", "Lists"].includes(l)), ["Papers", "Notes", "Graph", "Wiki", "Lists"], labels.join(", "));
+});

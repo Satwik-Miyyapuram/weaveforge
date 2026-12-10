@@ -2,9 +2,9 @@
 import { dashboardModule } from "@/features/dashboard/module";
 import { papersModule } from "@/features/papers/module";
 import { vaultModule } from "@/features/vault/module";
+import { graphModule } from "@/features/relations/module";
 import { wikiModule } from "@/features/wiki/module";
 import { editorWorkspaceModule } from "@/features/editor-workspace/module";
-import { graphModule } from "@/features/relations/module";
 import { readingListsModule } from "@/features/reading-lists/module";
 import { experimentsModule } from "@/features/experiments/module";
 import { gitModule } from "@/features/sync/module";
@@ -21,9 +21,9 @@ import { gitlabLogSyncManifest } from "@/integrations/manifests/gitlab-log";
 import { githubGitReadManifest, gitlabGitReadManifest } from "@/integrations/manifests/git-read";
 import { createAiProposalExecutors } from "@/features/ai-assistant/application/parts";
 
-export const GENERATED_BUILTIN_FEATURE_IDS = ["dashboard", "papers", "vault", "wiki", "editor-workspace", "graph", "reading-lists", "experiments", "git", "plan", "logbook", "report", "settings", "sharing", "org"] as const;
+export const GENERATED_BUILTIN_FEATURE_IDS = ["dashboard", "papers", "vault", "graph", "wiki", "editor-workspace", "reading-lists", "experiments", "git", "plan", "logbook", "report", "settings", "sharing", "org"] as const;
 export const GENERATED_BUILTIN_INTEGRATION_IDS = ["zotero", "semantic-scholar", "mattermost", "gitlab-log-sync", "github", "gitlab"] as const;
-export const GENERATED_BUILTIN_MODULES = [dashboardModule, papersModule, vaultModule, wikiModule, editorWorkspaceModule, graphModule, readingListsModule, experimentsModule, gitModule, planModule, logbookModule, reportModule] as const;
+export const GENERATED_BUILTIN_MODULES = [dashboardModule, papersModule, vaultModule, graphModule, wikiModule, editorWorkspaceModule, readingListsModule, experimentsModule, gitModule, planModule, logbookModule, reportModule] as const;
 export const GENERATED_BUILTIN_SHELL_MODULES = [settingsModule, sharingModule, orgModule] as const;
 export const GENERATED_BUILTIN_INTEGRATION_MANIFESTS = [zoteroBibliographyManifest, semanticScholarCitationManifest, mattermostNotificationManifest, gitlabLogSyncManifest, githubGitReadManifest, gitlabGitReadManifest] as const;
 export const GENERATED_MCP_ENABLED = true as const;

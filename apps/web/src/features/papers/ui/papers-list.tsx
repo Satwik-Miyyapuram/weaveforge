@@ -38,6 +38,8 @@ import { Button } from "@/components/button";
 import { AddMenu, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { paperKey } from "./remove-paper";
+import { PAPER_SORTS, sanitizePaperSort, sortPapers } from "./card-sort";
+import { Select } from "@/components/select";
 import { PaperDropZone } from "./pdf-drop-zone";
 import { useWhileShown } from "@/app/keep-alive";
 import { papersCountLine } from "./papers-count-line";
@@ -80,6 +82,8 @@ export function PapersScreen() {
   const [listFilter, setListFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.list", projectId), []);
   const [tagFilter, setTagFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.tags", projectId), []);
   const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.papers.search", projectId), "");
+  const [storedSort, setSort] = usePersistedState<string>("thesis.papers.sort", "added");
+  const sort = sanitizePaperSort(storedSort);
   const [storedLayout, setLayout] = usePersistedState<PapersLayout>("thesis.papers.view", "cards");
   // A status board used to be a third layout; a reader who last left it on
   // gets the cards.
@@ -350,8 +354,9 @@ export function PapersScreen() {
     );
     // Now also matches on abstract, summary, venue, and identifiers — not just
     // title and author.
-    return match(scoped, (p) => p.id, (p) => `${p.title}\n${p.authors.join(" ")}`);
-  }, [papers, statusFilter, listFilter, tagFilter, membership, match, hiddenKeys]);
+    // Sorted first: a search keeps this order among equal ranks.
+    return match(sortPapers(scoped, sort), (p) => p.id, (p) => `${p.title}\n${p.authors.join(" ")}`);
+  }, [papers, statusFilter, listFilter, tagFilter, membership, match, hiddenKeys, sort]);
 
   /*
    * The open paper must be the hydrated row, never the list's summary.
@@ -513,6 +518,13 @@ export function PapersScreen() {
             },
           ]}
         >
+          <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {PAPER_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
           <ViewSwitch
             label="Papers layout"
             iconOnly

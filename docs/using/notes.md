@@ -44,9 +44,13 @@ same **More actions** menu. See [Import a OneNote section](onenote-import.md).
 ### Find a note
 
 1. Type in the **Search notes** box to search titles and text.
-2. Open the **Lists** or **Tags** filter beside the list and pick values. **Tags** appears
-   once a note has a tag. Click **Clear** to remove the chosen values.
-3. If nothing matches, click **Clear filters**.
+2. Open the **Type**, **Folder**, **Lists** or **Tags** filter beside the list and pick
+   values. **Type** keeps notes, canvases or folders; **Folder** keeps the notes directly
+   in a folder. **Folder** appears once a project has a folder, **Tags** once a note has a
+   tag. Click **Clear** to remove the chosen values.
+3. Pick an order in the sort menu at the end of the row: **Sort: Edited** (newest edit
+   first, the default), **Sort: Added** or **Sort: Title**.
+4. If nothing matches, click **Clear filters**.
 
 ### Rename a note
 
@@ -120,7 +124,8 @@ before you open it in WeaveForge.
 | **Import folder…** | **More actions** menu |
 | **Wiki** | **More actions** menu, and Library in the sidebar. Opens the wiki |
 | **Search notes** | Search box in the head |
-| **Lists**, **Tags** | Filter row beside the list. A filter with no values is hidden |
+| **Type**, **Folder**, **Lists**, **Tags** | Filter row beside the list. A filter with no values is hidden |
+| **Sort: Edited**, **Sort: Added**, **Sort: Title** | Sort menu at the end of the filter row |
 | **Clear** | Filter row, once a filter value is chosen |
 | **Clear filters** | Empty state after a filter matches nothing |
 | **Delete note** | Note bar, and the card action |

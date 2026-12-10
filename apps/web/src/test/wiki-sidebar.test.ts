@@ -9,7 +9,7 @@ import { activeNavItem } from "@/registry";
 test("Library lists Papers, Notes, Wiki, Graph, Lists", async () => {
   const { buildModuleRegistry } = await import("../registry");
   const library = buildModuleRegistry().navGroups.find((group) => group.key === "library");
-  assert.deepEqual(library?.items.map((item) => item.label), ["Papers", "Notes", "Wiki", "Graph", "Lists"]);
+  assert.deepEqual(library?.items.map((item) => item.label), ["Papers", "Notes", "Graph", "Wiki", "Lists"]);
 });
 
 test("on /wiki the sidebar and the phone strip light Wiki", async () => {

@@ -74,3 +74,10 @@ test("the phone shows the count line on its own row, the desktop beside the titl
   assert.match(phone, /\.head-count--desk \{ display: none/);
   assert.match(phone, /\.head-chips--phone \{ display: flex/);
 });
+
+test("the title's count keeps its gap: the chips row's zero margin skips it", () => {
+  // "Papers41 papers": `.head-chips { margin: 0 !important }` also hit the count in the <h1>.
+  for (const m of rules.matchAll(/([^{}]*\.head-chips[^{}]*)\{([^}]*)\}/g)) {
+    if (/margin:\s*0 !important/.test(m[2] ?? "")) assert.match(m[1] ?? "", /:not\(\.head-count\)/, m[1]);
+  }
+});

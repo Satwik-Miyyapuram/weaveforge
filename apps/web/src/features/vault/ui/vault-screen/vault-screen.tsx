@@ -34,6 +34,8 @@ import { noteToShow, openNoteBody } from "./open-note-body";
 import { PageEditor } from "./page-editor";
 import type { VaultViewData } from "./types";
 import { FilterRow } from "@/components/filter-row";
+import { Select } from "@/components/select";
+import { NOTE_SORTS, NOTE_TYPES, folderOptions, pickNoteFacets, sanitizeNoteSort, sortNotes } from "../note-facets";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { ScreenHead } from "@/components/screen-head";
@@ -67,6 +69,10 @@ export function VaultScreen() {
   const projectId = useProject().current?.id;
   const [listFilter, setListFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.list", projectId), []);
   const [tagFilter, setTagFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.tags", projectId), []);
+  const [typeFilter, setTypeFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.type", projectId), []);
+  const [folderFilter, setFolderFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.folder", projectId), []);
+  const [storedSort, setSort] = usePersistedState<string>("thesis.notes.sort", "edited");
+  const sort = sanitizeNoteSort(storedSort);
   const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.notes.search", projectId), "");
   const appliedPageFromUrl = useRef<string | null>(null);
   const { setPushed, consumePushed } = useDetailPushFlag();
@@ -363,10 +369,11 @@ export function VaultScreen() {
   const filterNotes = useCallback(
     (notes: (VaultPageSummary | VaultPage)[]) => {
       // List and tag filters first, so the ranked pass orders only what survives.
-      const scoped = scopeNotes(notes, { listFilter, tagFilter, membership });
-      return match(scoped, (p) => p.id, (p) => `${p.title}\n${noteBodyText(p)}`);
+      const scoped = pickNoteFacets(scopeNotes(notes, { listFilter, tagFilter, membership }), { types: typeFilter, folders: folderFilter });
+      // Sorted first: a search keeps this order among equal ranks.
+      return match(sortNotes(scoped, sort), (p) => p.id, (p) => `${p.title}\n${noteBodyText(p)}`);
     },
-    [listFilter, tagFilter, membership, match],
+    [listFilter, tagFilter, typeFilter, folderFilter, sort, membership, match],
   );
 
   const visibleOwned = useMemo(() => filterNotes(ownedNotes), [ownedNotes, filterNotes]);
@@ -491,6 +498,21 @@ export function VaultScreen() {
           helpId="notes-filters"
           facets={[
             {
+              id: "fntype",
+              label: "Type",
+              values: typeFilter,
+              onChange: setTypeFilter,
+              options: [...NOTE_TYPES],
+            },
+            {
+              id: "fnfolder",
+              label: "Folder",
+              chipPrefix: "In: ",
+              values: folderFilter,
+              onChange: setFolderFilter,
+              options: folderOptions(flat),
+            },
+            {
               id: "fnlist",
               label: "Lists",
               chipPrefix: "List: ",
@@ -506,7 +528,15 @@ export function VaultScreen() {
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
             },
           ]}
-        />
+        >
+          <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {NOTE_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        </FilterRow>
       )}
 
       {!error && (

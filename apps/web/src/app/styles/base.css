@@ -347,6 +347,8 @@ body {
   --glass-border: color-mix(in srgb, var(--line) 68%, transparent);
   /* Black in every mode: --ink is light in dark themes and would glow. */
   --glass-shadow: 0 8px 28px rgb(0 0 0 / 12%);
+  /* Black in every theme: an --ink shadow glows white in dark ones. */
+  --edge-shadow: -8px 0 12px -10px rgb(0 0 0 / 28%);
 }
 
 /* Segmented sub-nav for grouped sections (Library, Experiments, Plan). */
