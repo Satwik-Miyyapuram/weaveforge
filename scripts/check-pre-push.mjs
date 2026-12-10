@@ -78,9 +78,8 @@ if (existsSync(path.join(root, "apps/web/.next"))) {
 // 8. Memory budgets: local database RSS and ink page open/close leaks
 run("npm run test:memory", "Checking memory budgets");
 
-// 9. Design page guards: targets and clipped text on planted pages, then on the
-// real screens when the e2e account is configured (the screen spec skips itself
-// otherwise).
+// 9. Design page guards: targets and clipped text on planted pages. The real
+// screens are checked in the Dev app by test:e2e:desktop.
 run("npm run test:e2e:design --workspace @weaveforge/web", "Checking design page guards (D20 G5/G6)");
 
 // 10. Rust gates for crates/, the same script CI runs.
