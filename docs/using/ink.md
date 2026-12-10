@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-11-21
+checked: 2026-12-10
 ---
 # Handwriting
 

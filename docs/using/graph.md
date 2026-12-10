@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/relations
   - crates/wf-core/src/relations
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # Graph
 
@@ -14,7 +14,7 @@ WeaveForge find citations between them. Click a dot to see its details.
 
 ### Link two papers by hand
 
-1. Open **Graph**. Click **Link papers**. The dialog is titled "Link papers".
+1. Open **Graph**. Open the **More actions** menu (⋯) at the top right and click **Link papers**. The dialog is titled "Link papers".
 2. In **From**, pick a paper. The first option reads **Pick a paper…**.
 3. In **Relation**, pick a relation kind (see the table in Reference).
 4. In **To**, pick the other paper.
@@ -23,7 +23,7 @@ WeaveForge find citations between them. Click a dot to see its details.
 
 ### Find citations between your papers
 
-1. Open the **More actions** menu next to **Link papers**.
+1. Open **Graph**. Open the **More actions** menu (⋯) at the top right.
 2. Click **Auto-link citations**. The menu item has the tooltip "Create citation links from paper bibliographies".
 3. The page shows the result. It reads "Added N citation edge(s)." or "No new citation edges found among your papers."
 
@@ -109,7 +109,7 @@ A relation made by **Auto-link citations** is marked "(auto)" in the side panel 
 
 | Message | When |
 |---|---|
-| Add at least two papers to link them | the **Link papers** button tooltip, with fewer than two papers |
+| Add at least two papers to link them | the **Link papers** menu item tooltip, with fewer than two papers |
 | Add at least two papers before linking them. | the **Link papers** dialog, with fewer than two papers |
 | Pick both papers. | **Link** with a missing paper |
 | A paper can't relate to itself. | **From** and **To** are the same paper |

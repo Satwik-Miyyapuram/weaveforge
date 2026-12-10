@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
   - apps/web/src/backend/providers/files/experiment-share-keys.ts
   - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
-checked: 2026-12-07
+checked: 2026-12-10
 ---
 # Sharing
 
@@ -52,7 +52,9 @@ to read it. A paper shows **Open note** instead.
 If more than one type is shared, **Filter by type** appears. Pick **All** or one
 type.
 
-To share your own items in bulk, choose **Share my work**. It offers **All notes**,
+To share your own items in bulk, click **+** (**Share my work**) at the top right of
+**Shared with you**. The **Supervision** page is in its **More actions** menu (⋯)
+when you supervise someone. **Share my work** offers **All notes**,
 **All papers**, **All experiments**, **Whole report**, **Whole plan** and **All
 reading lists**.
 

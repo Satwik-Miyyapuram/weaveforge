@@ -5,7 +5,7 @@ covers:
   - crates/wf-core/src/overleaf
   - crates/wf-core/src/overleaf.rs
   - crates/wf-core/src/overleaf_export_package.rs
-checked: 2026-11-14
+checked: 2026-12-10
 ---
 # Using citations, excerpts, and Overleaf export
 
@@ -60,7 +60,8 @@ Relation fields pick other papers in the project. Rollups (`count` / `values` / 
 
 ## Overleaf / LaTeX export
 
-On **Report → Overleaf**, export a ZIP (`main.tex`, `references.bib`, figures):
+On **Report → Overleaf**, click **+** (**Export for Overleaf**) at the top right to
+export a ZIP (`main.tex`, `references.bib`, figures):
 
 - Section-note `[[Paper Title]]` becomes `\cite{key}` when bibliography is included.
 - Cite keys prefer, in order:

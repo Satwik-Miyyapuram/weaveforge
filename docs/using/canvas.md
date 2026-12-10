@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/editor-workspace/ui/canvas-document.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/canvas
-checked: 2026-11-16
+checked: 2026-12-10
 ---
 # Canvas
 
