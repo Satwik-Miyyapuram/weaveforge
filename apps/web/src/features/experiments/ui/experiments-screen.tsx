@@ -171,6 +171,8 @@ export function ExperimentsScreen() {
     return <ScreenLoading status="Loading experiments…" />;
   }
 
+  const empty = !error && items.length === 0;
+
   return (
     <section className="screen screen--wide">
       <ScreenHead
@@ -184,9 +186,11 @@ export function ExperimentsScreen() {
           // claimed a freshness this screen never had.
           <span className="live-dot" title="A run is in progress — this screen re-checks for updates in the background, at most once every 2 minutes">● live</span>
         )}
-        <Button variant="primary" onClick={() => setComposeOpen(true)}>
-          New experiment
-        </Button>
+        {!empty && (
+          <Button variant="primary" onClick={() => setComposeOpen(true)}>
+            New experiment
+          </Button>
+        )}
         {/* The SDK token and Share all are occasional: one click away rather
             than a chooser in front of New experiment (DA-71). */}
         {(desktop() || items.length > 0) && (
@@ -270,7 +274,7 @@ export function ExperimentsScreen() {
       )}
 
       {error && <FormError>{error}</FormError>}
-      {!error && items.length === 0 && (
+      {empty && (
         <EmptyState
           variant="first-run"
           icon={<NavIcon name="flask" />}

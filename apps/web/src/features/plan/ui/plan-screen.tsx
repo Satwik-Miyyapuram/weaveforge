@@ -190,6 +190,8 @@ export function PlanScreen() {
     );
   }
 
+  const empty = !error && items.length === 0;
+
   return (
     <section className="screen plan-screen">
       <ScreenHead
@@ -215,13 +217,11 @@ export function PlanScreen() {
             showLabel
           />
         )}
-        <Button
-          variant="primary"
-         
-          onClick={() => setComposeOpen(true)}
-        >
-          New milestone
-        </Button>
+        {!empty && (
+          <Button variant="primary" onClick={() => setComposeOpen(true)}>
+            New milestone
+          </Button>
+        )}
       </ScreenHead>
 
       {composeOpen && (
@@ -262,7 +262,7 @@ export function PlanScreen() {
       )}
 
       {error && <FormError>{error}</FormError>}
-      {!error && items.length === 0 && (
+      {empty && (
         <EmptyState
           variant="first-run"
           icon={<NavIcon name="flag" />}

@@ -220,13 +220,17 @@ export function ListsScreen() {
     return <ScreenLoading status="Loading reading lists…" />;
   }
 
+  const empty = !loadError && tree.length === 0 && pinnedLists.length === 0;
+
   return (
     <section className="screen lists-screen">
       <ScreenHead
         eyebrow={listsEyebrow(flat)}
         search={flat.length > 0 ? { value: search, onChange: setSearch, label: "Search lists" } : undefined}
       >
-        <Button variant="primary" onClick={() => setAddOpen(true)}>New list</Button>
+        {!empty && (
+          <Button variant="primary" onClick={() => setAddOpen(true)}>New list</Button>
+        )}
       </ScreenHead>
 
       {addOpen && (
@@ -248,7 +252,7 @@ export function ListsScreen() {
           {leftoverNoticeText(leftovers, (id) => allFlat.find((x) => x.id === id)?.name ?? id)}
         </p>
       )}
-      {!loadError && tree.length === 0 && pinnedLists.length === 0 && (
+      {empty && (
         <EmptyState
           variant="first-run"
           icon={<NavIcon name="list" />}
