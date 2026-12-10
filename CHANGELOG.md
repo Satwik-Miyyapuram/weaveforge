@@ -31,6 +31,19 @@ tracks at once.
 
 ### iOS
 
+## [0.9.12] - 2026-12-10
+
+### Desktop
+- **Added:** Share notes and papers from a files workspace. The other person gets a shared copy over the relay; you see their edits there and bring them in, with history. View-only links work too.
+- **Added:** Comments live in the shared copy. Experiments share as read-only snapshots.
+- **Added:** Project cards show progress and a recent activity feed.
+- **Changed:** Sync merges text into blocks three ways and lets you pick when both sides changed the same part.
+- **Changed:** Supervision follows the lab tree, not the role. The team list shows the hierarchy.
+- **Changed:** Titles, milestones, check-ins, run results and comments all render Markdown the same way.
+- **Changed:** Ink outlines, the stroke index and selection run in Rust.
+- **Fixed:** The dashboard no longer freezes when the window grows past phone width.
+- **Fixed:** The colour menu's wheel follows the theme.
+
 ## [0.9.11] - 2026-12-07
 
 ### Desktop
