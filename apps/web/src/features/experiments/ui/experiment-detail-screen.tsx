@@ -13,7 +13,7 @@ import { getContainer } from "@/bootstrap";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { isOfflineBuild } from "@/deployment/build-target";
 import { recordOpened } from "@/features/dashboard/application/recent-opened";
-import { useProject } from "@/features/projects/ui/project-provider";
+import { useProject } from "@/features/projects";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { ScreenLoader } from "@/components/weaveforge-loader";
