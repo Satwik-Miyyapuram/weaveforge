@@ -149,7 +149,7 @@ pub const ALL_DATA_SOURCES: [&str; 9] = [
 pub static CARD_REGISTRY: [CardDef; 11] = [
     stat(
         "reading-progress",
-        "Reading progress",
+        "Reading queue",
         "Progress",
         &["papers"],
     ),
@@ -161,7 +161,7 @@ pub static CARD_REGISTRY: [CardDef; 11] = [
     ),
     stat(
         "plan-progress",
-        "Plan progress",
+        "Progress",
         "Progress",
         &["milestones"],
     ),
@@ -193,7 +193,7 @@ pub static CARD_REGISTRY: [CardDef; 11] = [
     )),
     stat(
         "library-snapshot",
-        "Library snapshot",
+        "Library",
         "Library",
         &["papers", "relations", "lists"],
     ),
@@ -314,6 +314,14 @@ pub fn fit_max_heights() -> BTreeMap<&'static str, f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    // it: "Home cards carry the mock B names"
+    fn home_cards_carry_the_mock_b_names() {
+        assert_eq!(card_def("plan-progress").unwrap().label, "Progress");
+        assert_eq!(card_def("reading-progress").unwrap().label, "Reading queue");
+        assert_eq!(card_def("library-snapshot").unwrap().label, "Library");
+    }
 
     #[test]
     // it: "collects deps from visible cards only"

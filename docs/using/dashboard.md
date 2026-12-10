@@ -10,9 +10,9 @@ The dashboard (Home) is the front page of a project. Under its title you see
 today's date and a chip for each thing that needs you, such as overdue milestones
 or AI suggestions waiting for review; click a chip to go there. **Continue** shows
 the last three papers, notes and experiments you opened, so you can pick up where
-you stopped. Below it, each card shows your reading, report and plan progress,
-experiments, what needs attention, recent log entries and a snapshot of your
-library.
+you stopped. Below it, the default cards are **Needs attention**, **Progress**
+(with chips for the report and running experiments), **Reading queue**,
+**Library** and **Recent log**.
 
 ## How to
 
@@ -41,13 +41,13 @@ The dashboard has eleven card types:
 
 | Card | Group | What it shows |
 | --- | --- | --- |
-| **Reading progress** (`reading-progress`) | Progress | Papers read against the total |
+| **Reading queue** (`reading-progress`) | Progress | Papers read against the total |
 | **Report progress** (`report-progress`) | Progress | Report sections done against the total |
-| **Plan progress** (`plan-progress`) | Progress | Milestones done against the total |
+| **Progress** (`plan-progress`) | Progress | Milestones done against the total |
 | **Experiments** (`experiments-summary`) | Progress | Experiments done and running |
 | **Needs attention** (`needs-attention`) | Activity | Unread papers, milestones due soon or overdue, running experiments |
 | **Recent log** (`recent-log`) | Activity | The latest log entries |
-| **Library snapshot** (`library-snapshot`) | Library | Paper, relation and list counts |
+| **Library** (`library-snapshot`) | Library | Paper, relation and list counts |
 | **Top tags** (`top-tags`) | Library | The most used tags |
 | **Team roster** (`team-roster`) | Team | Supervisees and their milestone status (only if people sit beneath you in the lab tree) |
 | **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue (only if people sit beneath you in the lab tree) |

@@ -23,6 +23,7 @@ export function Popover({
   ariaLabel,
   trigger = "button",
   caret = true,
+  tone,
   colour,
   portal = false,
   disabled = false,
@@ -46,6 +47,8 @@ export function Popover({
    * it is named and tipped by `ariaLabel` instead.
    */
   caret?: boolean;
+  /** The `icon` trigger's tone, e.g. `primary` for a header's ▾. */
+  tone?: "default" | "primary";
   /** The swatch trigger's colour. */
   colour?: string;
   /** Greys the trigger; the panel cannot open. */
@@ -163,7 +166,7 @@ export function Popover({
   // An icon or swatch has no words of its own; the primitive gives it a tooltip from `ariaLabel`.
   const triggerButton =
     trigger === "icon" ? (
-      <IconButton {...opens} aria-expanded={open} label={ariaLabel ?? ""}>
+      <IconButton {...opens} aria-expanded={open} label={ariaLabel ?? ""} tone={tone}>
         {label}
         {badge}
       </IconButton>

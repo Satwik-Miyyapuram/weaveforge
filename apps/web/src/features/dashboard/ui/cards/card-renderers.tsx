@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type { DashboardCardType, DashboardLayoutItem, Member } from "@weaveforge/core";
 import { Select } from "@/components/select";
-import type { DashboardStats, SupervisionStats } from "../../application/parts";
 import { Button } from "@/components/button";
+import { NavIcon } from "@/app/nav-icon";
+import type { DashboardStats, SupervisionStats } from "../../application/parts";
+import type { ChipState } from "../../application/home-header";
+import { attentionRows, logDate, progressChips, type StateChip } from "../../application/home-cards";
+import { usePendingSuggestions } from "../use-pending-suggestions";
 
 export interface CardRenderProps {
   stats: DashboardStats;
@@ -64,32 +68,52 @@ function listItemLimit(height: number): number {
   return Math.max(1, height - 1);
 }
 
-function AttentionList({
-  items,
-  limit,
-}: {
-  items: DashboardStats["attention"];
-  limit: number;
-}) {
+function Chips({ chips }: { chips: readonly StateChip[] }) {
+  return (
+    <div className="hg-chips">
+      {chips.map((c) => (
+        <span key={c.label} className="state-chip" data-state={c.state}>
+          {c.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A big number, what it counts, and a chip under it (Reading queue, Library). */
+function BigStat({ href, value, caption, chip }: { href: string; value: number; caption: string; chip?: StateChip }) {
+  return (
+    <Link href={href} className="dashboard-stat-link hg-stat">
+      <strong className="hg-stat-n">{value}</strong>
+      <span className="muted">{caption}</span>
+      {chip && <Chips chips={[chip]} />}
+    </Link>
+  );
+}
+
+function NeedsAttention({ items, limit }: { items: DashboardStats["attention"]; limit: number }) {
   // The card's height sets how many rows fit; the rest wait behind "Show all",
   // which scrolls inside the card rather than growing it past a phone screen.
+  const rows = attentionRows(items, usePendingSuggestions());
   const [all, setAll] = useState(false);
-  const visible = all ? items : items.slice(0, limit);
-  const hidden = items.length - visible.length;
+  if (rows.length === 0) return <p className="muted dashboard-card-empty">Nothing needs attention.</p>;
+  const visible = all ? rows : rows.slice(0, limit);
+  const hidden = rows.length - visible.length;
   return (
-    <ul className={all ? "dashboard-list dashboard-list--all" : "dashboard-list"}>
-      {visible.map((a) => (
-        <li key={`${a.href}:${a.label}`}>
-          <Link href={a.href} className="dashboard-list-row">
-            <span title={a.label}>{a.label}</span>
-            <span className="dashboard-list-arrow" aria-hidden>→</span>
+    <ul className={all ? "hg-list dashboard-list--all" : "hg-list"}>
+      {visible.map((r) => (
+        <li key={`${r.href}:${r.label}`}>
+          <Link href={r.href} className="hg-row" data-state={r.state}>
+            <NavIcon name={r.icon} />
+            <span className="hg-t" title={r.label}>{r.label}</span>
+            <span className="hg-act">{r.action}</span>
           </Link>
         </li>
       ))}
       {hidden > 0 && (
         <li className="dashboard-list-more">
           <Button variant="link" onClick={() => setAll(true)}>
-            Show all ({items.length})
+            Show all ({rows.length})
           </Button>
         </li>
       )}
@@ -118,9 +142,24 @@ function progressRenderer(key: "reading" | "report" | "plan", href: string): Car
 
 /** OCP: new cards register one renderer entry + one CardDef. */
 const CARD_RENDERERS: Record<DashboardCardType, CardRenderer> = {
-  "reading-progress": progressRenderer("reading", "/papers"),
+  "reading-progress": ({ stats }) => (
+    <BigStat href="/papers" value={stats.reading.total - stats.reading.done} caption="unread" />
+  ),
   "report-progress": progressRenderer("report", "/report"),
-  "plan-progress": progressRenderer("plan", "/plan"),
+  "plan-progress": ({ stats }) => (
+    <Link href="/plan" className="dashboard-stat-link">
+      <div className="hg-prog">
+        <span className="hg-prog-l">
+          <span className="muted">Plan</span>
+          <strong>{`${stats.plan.done} of ${stats.plan.total}`}</strong>
+        </span>
+        <span className="progress-bar hg-prog-bar" aria-hidden>
+          <span style={{ width: `${stats.plan.pct}%` }} />
+        </span>
+      </div>
+      <Chips chips={progressChips(stats)} />
+    </Link>
+  ),
   // Reads like the other progress cards, and names what it counts (DA-127).
   "experiments-summary": ({ stats, item, contentReady }) => {
     const { done, total, pct, running } = stats.experiments;
@@ -141,36 +180,24 @@ const CARD_RENDERERS: Record<DashboardCardType, CardRenderer> = {
       />
     );
   },
-  "needs-attention": ({ stats, item }) =>
-    stats.attention.length === 0 ? (
-      <p className="muted dashboard-card-empty">Nothing needs attention.</p>
-    ) : (
-      <AttentionList items={stats.attention} limit={listItemLimit(item.h)} />
-    ),
-  "recent-log": ({ stats, item }) =>
-    stats.recentLog.length === 0 ? (
-      <p className="muted dashboard-card-empty">No log entries yet.</p>
-    ) : (
-      <ul className="dashboard-list">
-        {stats.recentLog.slice(0, listItemLimit(item.h)).map((e) => (
-          <li key={e.id}>
-            <Link href={e.href} className="dashboard-list-row dashboard-log-row">
-              <span className="dashboard-log-date">{e.date}</span>
-              <span className="dashboard-log-preview" title={e.preview}>{e.preview}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    ),
+  "needs-attention": ({ stats, item }) => <NeedsAttention items={stats.attention} limit={listItemLimit(item.h)} />,
+  "recent-log": ({ stats }) => {
+    const entry = stats.recentLog[0];
+    if (!entry) return <p className="muted dashboard-card-empty">No log entries yet.</p>;
+    return (
+      <Link href={entry.href} className="dashboard-stat-link hg-log">
+        <span className="muted">{logDate(entry.date)}</span>
+        <strong className="hg-log-t" title={entry.preview}>{entry.preview}</strong>
+      </Link>
+    );
+  },
   "library-snapshot": ({ stats }) => (
-    <Link href={stats.library.href} className="dashboard-stat-link">
-      <div className="dashboard-stat-pct dashboard-stat-pct--solo">
-        {stats.library.papers}
-      </div>
-      <span className="dashboard-stat-caption dashboard-stat-footer">
-        papers · {stats.library.edges} edges · {stats.library.lists} lists
-      </span>
-    </Link>
+    <BigStat
+      href={stats.library.href}
+      value={stats.library.papers}
+      caption="papers"
+      chip={{ label: `${stats.reading.done} read`, state: "done" }}
+    />
   ),
   "top-tags": ({ stats, item }) =>
     stats.topTags.length === 0 ? (
@@ -267,6 +294,22 @@ const CARD_RENDERERS: Record<DashboardCardType, CardRenderer> = {
     );
   },
 };
+
+/** What a card's head carries beyond its label: a tint, and a link to its page. */
+export interface CardHead {
+  state?: ChipState;
+  link?: { label: string; href: string };
+}
+
+const CARD_HEADS: Partial<Record<DashboardCardType, CardHead>> = {
+  "needs-attention": { state: "attention" },
+  "plan-progress": { link: { label: "Plan", href: "/plan" } },
+  "recent-log": { link: { label: "Log", href: "/log" } },
+};
+
+export function cardHead(type: DashboardCardType): CardHead {
+  return CARD_HEADS[type] ?? {};
+}
 
 export function renderDashboardCard(
   type: DashboardCardType,

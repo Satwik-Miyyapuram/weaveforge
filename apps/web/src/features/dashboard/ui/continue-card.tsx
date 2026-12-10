@@ -3,8 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { NavIcon } from "@/app/nav-icon";
+
 import { continueChip } from "../application/continue-tiles";
-import { listOpened } from "../application/recent-opened";
+import { listOpened, type OpenedItem } from "../application/recent-opened";
+
+const TILE_ICONS: Record<OpenedItem["kind"], string> = { paper: "book", note: "notes", experiment: "flask" };
 
 /** Home's pinned Continue card: the last three things opened in this project. */
 export function ContinueCard({ projectId }: { projectId: string }) {
@@ -21,9 +25,12 @@ export function ContinueCard({ projectId }: { projectId: string }) {
           const chip = continueChip(item, now);
           return (
             <Link key={item.href} href={item.href} className="hg-tile">
-              <span className="hg-tile-title">{item.title}</span>
-              <span className="state-chip" data-state={chip.state}>
-                {chip.label}
+              <NavIcon name={TILE_ICONS[item.kind]} />
+              <span className="hg-tile-body">
+                <span className="hg-tile-title">{item.title}</span>
+                <span className="state-chip" data-state={chip.state}>
+                  {chip.label}
+                </span>
               </span>
             </Link>
           );
