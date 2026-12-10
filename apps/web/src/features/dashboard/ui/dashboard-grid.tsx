@@ -41,11 +41,6 @@ function fitLayoutToContent(items: DashboardLayoutItem[], measured: ReadonlyMap<
   return readyCore().fitLayoutToContent(items, measured, fitMaxHeights()) as DashboardLayoutItem[];
 }
 
-/** Positions with each card's saved height put back, so a fitted height is never stored. */
-function withStoredHeights<T extends { i: string; h: number }>(rgl: readonly T[], stored: readonly DashboardLayoutItem[]): T[] {
-  return readyCore().withStoredHeights(rgl, stored);
-}
-
 function estimateGridHeight(
   items: readonly DashboardLayoutItem[],
   rowHeight: number,
@@ -301,14 +296,15 @@ export function DashboardGrid({
             return;
           }
           if (bpTransitionRef.current) return;
+          // Only a drag or resize moves a card; in view the grid's report lags our layout by a render.
+          if (!editing) return;
           const bp = breakpointRef.current;
           const bpCols = bp === "sm" ? COLS.sm : COLS.lg;
           const rgl = allLayouts[bp];
           if (!rgl) return;
 
           if (bp === "sm") {
-            const stored = editing ? rgl : withStoredHeights(rgl, itemsByBp.sm);
-            const merged = readyCore().dashboardMergeRglPositions(itemsByBp.sm, stored, cardLimits(), bpCols) as DashboardLayoutItem[];
+            const merged = readyCore().dashboardMergeRglPositions(itemsByBp.sm, rgl, cardLimits(), bpCols) as DashboardLayoutItem[];
             const packed = normalizeSmLayout(merged);
             const prevSig = readyCore().dashboardLayoutSignature(layout.sm);
             const nextSig = readyCore().dashboardLayoutSignature(packed);
@@ -318,7 +314,6 @@ export function DashboardGrid({
             return;
           }
 
-          if (!editing) return;
           const merged = readyCore().dashboardMergeRglPositions(itemsByBp.lg, rgl, cardLimits(), bpCols) as DashboardLayoutItem[];
           onLayoutChange("lg", compactLayoutVertical(merged, 12));
         }}
