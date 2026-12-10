@@ -1,9 +1,10 @@
 ---
 covers:
+  - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Experiments
 
@@ -61,6 +62,7 @@ or a training script can log it for you with the Python SDK.
 2. The first three runs are ticked. Tick or untick others with their checkboxes.
 3. Click a metric's column heading to sort by it. Click it again to reverse.
 4. To see fewer runs, use **Status** in the filter row, or type in **Search experiments**.
+   On a phone, **Status** is behind the **Filters** button.
 
 ### Delete an experiment
 

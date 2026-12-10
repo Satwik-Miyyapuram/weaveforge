@@ -1,8 +1,9 @@
 ---
 covers:
+  - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Notes
 
@@ -51,6 +52,9 @@ same **More actions** menu. See [Import a OneNote section](onenote-import.md).
 3. Pick an order in the sort menu at the end of the row: **Sort: Edited** (newest edit
    first, the default), **Sort: Added** or **Sort: Title**.
 4. If nothing matches, click **Clear filters**.
+
+On a phone, tap **Filters** under the search box to pick filters and the sort;
+**Reset** clears them.
 
 ### Rename a note
 

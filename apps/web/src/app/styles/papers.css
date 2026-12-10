@@ -34,6 +34,13 @@
 .filter-row .custom-select-container.filter-select { width: auto; flex: none; }
 .filter-row .filter-select .wf-select { padding: 8px 12px; min-width: 116px; }
 .view-switch { margin-left: auto; flex: none; }
+/* A phone's search + "Filters" pair; the sheet it opens holds the facets. */
+.filter-phone { display: none; }
+.filter-sheet-fields { display: grid; gap: 16px; }
+.filter-sheet-field { display: grid; gap: 4px; }
+.filter-sheet-label { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.filter-sheet-fields .custom-select-container { width: 100%; }
+.filter-sheet-fields > .view-switch { margin-left: 0; justify-self: start; }
 .view-switch button { display: inline-flex; align-items: center; gap: 8px; }
 
 @media (max-width: 899px) {
@@ -394,4 +401,13 @@
 .papers-screen {
   max-width: min(var(--app-max), 100%);
   width: 100%;
+}
+
+@media (max-width: 599px) {
+  /* Mock B: the header keeps the title; search and Filters share one row. */
+  .filter-row:has(> .filter-phone) > :not(.filter-phone) { display: none; }
+  .filter-phone { display: flex; flex: 1 1 auto !important; gap: 8px; min-width: 0; }
+  .filter-phone .search-input { flex: 1 1 auto; min-width: 0; width: auto; }
+  .filter-phone > .wf-btn { flex: none; margin-left: auto; }
+  .screen-head:has(~ .filter-row .filter-phone .search-input) .screen-actions .search-input { display: none; }
 }

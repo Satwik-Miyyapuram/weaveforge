@@ -495,6 +495,8 @@ export function VaultScreen() {
       {!error && !shownPage && hasNotes && (
         <FilterRow
           label="Filter notes"
+          search={{ value: search, onChange: setSearch, label: "Search notes" }}
+          resultsLabel={`Show ${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`}
           helpId="notes-filters"
           facets={[
             {

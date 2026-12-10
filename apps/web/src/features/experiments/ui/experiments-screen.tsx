@@ -231,6 +231,8 @@ export function ExperimentsScreen() {
       {items.length > 0 && (
         <FilterRow
           label="Filter experiments"
+          search={{ value: search, onChange: setSearch, label: "Search experiments" }}
+          resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "experiment" : "experiments"}`}
           facets={[
             {
               id: "fprogress",

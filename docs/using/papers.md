@@ -1,8 +1,9 @@
 ---
 covers:
+  - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Papers
 
@@ -50,6 +51,11 @@ out what the reference points to, so you do not have to type the metadata.
 Pick an order in the sort menu at the end of the filter row: **Sort: Added**
 (newest first, the default), **Sort: Edited**, **Sort: Title** or **Sort: Year**
 (newest first; papers with no year go last). The choice stays when you come back.
+
+On a phone the filter row folds into the search box and a **Filters** button, which
+shows how many values are picked. Tap it to open the filters, the sort menu and the
+layout switch. **Reset** clears the filters; the Show button at the bottom names
+how many papers match and closes the sheet.
 
 ### Check whether a paper is already in your project
 

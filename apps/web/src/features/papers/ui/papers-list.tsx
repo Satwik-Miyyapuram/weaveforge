@@ -492,6 +492,8 @@ export function PapersScreen() {
       {papers.length > 0 && (
         <FilterRow
           label="Filter papers"
+          search={{ value: search, onChange: setSearch, label: "Search papers" }}
+          resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "paper" : "papers"}`}
           facets={[
             {
               id: "fstatus",
