@@ -3,13 +3,15 @@ covers:
   - plugins
   - apps/web/src/integrations
   - weaveforge.config.ts
-checked: 2026-11-14
+checked: 2026-12-10
 ---
 # Extending WeaveForge
 
 WeaveForge is built as a **modular monolith**: domain logic lives in `@weaveforge/core`, infrastructure is swapped at the composition root, and the UI talks to **facades** — not supabase-js, not repositories, not third-party SDKs.
 
 That layering is the extension model. You extend the app by implementing a **port** (interface) and wiring it in one place — not by patching feature screens.
+
+> **Mods:** add-ons that live in a workspace and need no rebuild are covered in [Mods](mods.md). This page is about changing the app's own code.
 
 > **Deploy plugins (B–D):** register packages in [`weaveforge.config.ts`](../../weaveforge.config.ts) at the repo root. Integration manifests live in `apps/web/src/integrations/manifests/`. See [`plugins/README.md`](../../plugins/README.md).
 

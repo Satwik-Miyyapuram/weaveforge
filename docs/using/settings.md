@@ -52,6 +52,8 @@ The tabs appear in this order.
   views**, give a view a name, tick two or more modules and choose **Add view**: the
   sidebar then shows one entry with the modules as tabs. **Add Library (Papers +
   Notes)** makes the common one in one click; **Remove** takes a view away.
+- **Mods**: add-ons from other people, off until you tick **Allow community
+  mods**. See [Mods](mods.md).
 - **AI**: **AI provider**, where you choose the model and enter its **API key**, and
   **AI assistant access**, which lets an AI assistant read the sources you pick and
   propose changes. Every proposed change waits for your review. In the desktop app,
