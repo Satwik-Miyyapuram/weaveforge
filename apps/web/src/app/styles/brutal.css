@@ -23,6 +23,8 @@
 
 /* The window close button turns the platform's red on hover, in every theme. */
 :root { --window-close-bg: #c42b1c; --window-close-fg: #fff; }
+/* The colour menu's "other colour" wheel shows the same hues in every theme. */
+:root { --colour-wheel: conic-gradient(#e5484d, #f5a524, #30a46c, #0091ff, #8e4ec6, #e5484d); }
 
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) {
   --radius: 6px;

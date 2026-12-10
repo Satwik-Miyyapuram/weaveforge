@@ -218,7 +218,7 @@
 }
 .colour-menu-other {
   position: relative; display: inline-block; overflow: hidden;
-  background: conic-gradient(#e5484d, #f5a524, #30a46c, #0091ff, #8e4ec6, #e5484d);
+  background: var(--colour-wheel);
 }
 .colour-menu-other[data-selected] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 .colour-menu-other input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
