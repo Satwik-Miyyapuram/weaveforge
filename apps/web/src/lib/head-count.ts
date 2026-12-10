@@ -9,8 +9,8 @@ export type State = "active" | "done" | "attention" | "problem" | "idle";
 const STATE_OF: readonly [RegExp, State][] = [
   [/\b(overdue|failed|blocked|conflict|late)/i, "problem"],
   [/\b(waiting|skimmed|review|due|unsent|not sent|suggest)/i, "attention"],
-  [/\b(reading|running|active|new|open)/i, "active"],
-  [/\b(read|done|finished|accepted)/i, "done"],
+  [/\b(reading|running|active|new|open|ticked)/i, "active"],
+  [/\b(read|done|finished|accepted|best)/i, "done"],
 ];
 
 /** The state a word names; problem words win over the rest. */

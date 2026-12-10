@@ -107,5 +107,6 @@ test("dates go through one formatter (D-01)", () => {
     .filter((f) => /new Date\([^)]*\)\.toLocale(Date)?String\(|toLocaleDateString\(|dateStyle:/.test(readFileSync(f, "utf8")))
     .map((f) => relative(root, f).replace(/\\/g, "/"));
   // Calendar headers name a weekday or month on its own; "edited 3 Jul" is a short label.
-  assert.deepEqual(offenders.filter((f) => !/logbook-screen|report\/lib\/parts/.test(f)), []);
+  // Home's day headings ("Thursday 10 December", "Mon 21 Sept") are calendar headers too.
+  assert.deepEqual(offenders.filter((f) => !/logbook-screen|report\/lib\/parts|dashboard\/application\/home-(cards|header)/.test(f)), []);
 });

@@ -31,6 +31,8 @@ interface MetricChartProps {
   height?: number;
   /** Run toggles; default on when this chart overlays 2+ runs. */
   showLegend?: boolean;
+  /** A muted line after the title, e.g. "lower is better". */
+  note?: string;
 }
 
 function readCssVar(name: string, fallback: string): string {
@@ -51,7 +53,7 @@ interface Hover {
  * Canvas line chart (uPlot) in a card. Titles and series come from whatever
  * names the user logs via the SDK — no hard-coded accuracy/loss layout.
  */
-export function MetricChart({ metric, series, height: baseHeight = 240, showLegend }: MetricChartProps) {
+export function MetricChart({ metric, series, height: baseHeight = 240, showLegend, note }: MetricChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
   // Run id for each uPlot series after x; raw lines are not the run's "main" line.
@@ -258,12 +260,17 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
   return (
     <EntityCard
       className="metric-chart"
-      title={metric.split(/(?<=[/_])/).map((part, i) => (
-        <span key={i}>
-          {i > 0 && <wbr />}
-          {part}
-        </span>
-      ))}
+      title={
+        <>
+          {metric.split(/(?<=[/_])/).map((part, i) => (
+            <span key={i}>
+              {i > 0 && <wbr />}
+              {part}
+            </span>
+          ))}
+          {note ? <span className="muted metric-chart-note">{note}</span> : null}
+        </>
+      }
       menu={smoothing}
       meta={
         <span className="metric-chart-stats" ref={statsRef}>

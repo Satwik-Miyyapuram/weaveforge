@@ -40,3 +40,8 @@ test("a line that does not start with a count is no count line", () => {
   assert.equal(headCount(""), null);
   assert.equal(headCount(undefined), null);
 });
+
+test("the compare view's chips: ticked runs are active, the best run is done", () => {
+  assert.equal(stateOf("3 ticked"), "active");
+  assert.equal(stateOf("best NLL: exp-04"), "done");
+});

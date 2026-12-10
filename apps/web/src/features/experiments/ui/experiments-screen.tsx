@@ -12,7 +12,8 @@ import {
 import { getContainer } from "@/bootstrap";
 import { Modal } from "@/components/modal";
 import { ScreenLoading } from "@/components/screen-loading";
-import { CompareViewIcon, ListViewIcon } from "@/components/view-icons";
+import { CardsViewIcon, CompareViewIcon } from "@/components/view-icons";
+import { Select } from "@/components/select";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { CardColumns } from "@/components/card-columns";
@@ -35,6 +36,8 @@ import { FormError } from "@/components/form-error";
 import { AddExperimentForm } from "./add-experiment-form";
 import { ExperimentCard, experimentKey } from "./experiment-card";
 import { CompareView } from "./experiments-compare";
+import { compareChips } from "./compare-runs";
+import { EXPERIMENT_SORTS, sanitizeExperimentSort, sortExperiments } from "./experiment-sort";
 import { Button } from "@/components/button";
 import { AddButton, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
@@ -77,6 +80,10 @@ export function ExperimentsScreen() {
 
   const [statusFilter, setStatusFilter] = usePersistedState<string[]>("thesis.experiments.status", []);
   const [view, setView] = usePersistedState<string>("thesis.experiments.view", "list");
+  const [sortRaw, setSort] = usePersistedState<string>("thesis.experiments.sort", "updated");
+  const sort = sanitizeExperimentSort(sortRaw);
+  // The runs ticked in Compare; until the reader ticks one, the first three shown.
+  const [tickedRaw, setTicked] = useState<string[] | null>(null);
   const [search, setSearch] = useState("");
   const [composeOpen, setComposeOpen] = useState(false);
   const [shareAllOpen, setShareAllOpen] = useState(false);
@@ -156,8 +163,21 @@ export function ExperimentsScreen() {
     const set = new Set(statusFilter);
     const shown = items.filter((e) => !hiddenKeys.has(experimentKey(e.id)));
     const byStatus = set.size === 0 ? shown : shown.filter((e) => set.has(e.status));
-    return match(byStatus, (e) => e.id, (e) => [e.name, e.hypothesis, e.branch, e.resultNote].join(" "));
-  }, [items, statusFilter, match, hiddenKeys]);
+    const found = match(byStatus, (e) => e.id, (e) => [e.name, e.hypothesis, e.branch, e.resultNote].join(" "));
+    return sortExperiments(found, sort);
+  }, [items, statusFilter, match, hiddenKeys, sort]);
+
+  const ticked = useMemo(() => tickedRaw ?? visible.slice(0, 3).map((e) => e.id), [tickedRaw, visible]);
+  const toggleTicked = useCallback(
+    (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]),
+    [ticked],
+  );
+  const eyebrow = useMemo(() => {
+    const base = experimentsEyebrow(items);
+    if (view !== "compare" || !base) return base;
+    const runs = `${items.length} ${items.length === 1 ? "run" : "runs"}`;
+    return [runs, ...compareChips(visible, ticked, readyCore().metricKeysOf(visible))].join(" · ");
+  }, [items, view, visible, ticked]);
 
   // The static build has no page per experiment, so the list's own route stands
   // in for one: with `?experiment=` set it *is* the experiment's page, the way
@@ -173,8 +193,8 @@ export function ExperimentsScreen() {
   return (
     <section className="screen screen--wide">
       <ScreenHead
-        eyebrow={experimentsEyebrow(items)}
-        search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search experiments" } : undefined}
+        eyebrow={eyebrow}
+        search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search runs" } : undefined}
       >
         <AddButton label="New experiment" onClick={() => setComposeOpen(true)} />
         {/* The SDK token and Share all are occasional: one click away rather
@@ -231,8 +251,8 @@ export function ExperimentsScreen() {
       {items.length > 0 && (
         <FilterRow
           label="Filter experiments"
-          search={{ value: search, onChange: setSearch, label: "Search experiments" }}
-          resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "experiment" : "experiments"}`}
+          search={{ value: search, onChange: setSearch, label: "Search runs" }}
+          resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "run" : "runs"}`}
           facets={[
             {
               id: "fprogress",
@@ -244,13 +264,20 @@ export function ExperimentsScreen() {
             },
           ]}
         >
+          <Select className="filter-select" aria-label="Sort runs" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {EXPERIMENT_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
           <ViewSwitch
             label="Experiments view"
             iconOnly
             value={view}
             onChange={setView}
             options={[
-              { value: "list", label: "Cards", icon: <ListViewIcon /> },
+              { value: "list", label: "Cards", icon: <CardsViewIcon /> },
               { value: "compare", label: "Compare", icon: <CompareViewIcon /> },
             ]}
           />
@@ -284,7 +311,7 @@ export function ExperimentsScreen() {
 
       {visible.length > 0 &&
         (view === "compare" ? (
-          <CompareView experiments={visible} />
+          <CompareView experiments={visible} selected={ticked} onToggle={toggleTicked} />
         ) : (
           // Masonry like Papers and Notes, wider: a run card carries charts and chips.
           <CardColumns
@@ -311,11 +338,11 @@ export function ExperimentsScreen() {
   );
 }
 
-/** "5 experiments · 2 running": the count the brutal themes set over the title. */
+/** "5 runs · 2 running": the header count (design rules §3). */
 function experimentsEyebrow(experiments: Experiment[]): string | undefined {
   if (experiments.length === 0) return undefined;
   const running = experiments.filter((e) => e.status === "running").length;
-  const total = `${experiments.length} ${experiments.length === 1 ? "experiment" : "experiments"}`;
+  const total = `${experiments.length} ${experiments.length === 1 ? "run" : "runs"}`;
   return running > 0 ? `${total} · ${running} running` : total;
 }
 

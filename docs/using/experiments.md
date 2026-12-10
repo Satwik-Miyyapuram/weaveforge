@@ -60,9 +60,14 @@ or a training script can log it for you with the Python SDK.
 1. On the Experiments screen, the view switch has two views: **Cards** and
    **Compare**. Choose **Compare**.
 2. The first three runs are ticked. Tick or untick others with their checkboxes.
-3. Click a metric's column heading to sort by it. Click it again to reverse.
-4. To see fewer runs, use **Status** in the filter row, or type in **Search experiments**.
+   Each ticked run gets a colour; its row and its curve in the charts below use it.
+3. Each metric's column heading has an arrow: up means higher is better, down means
+   lower is better. The best value among the ticked runs is shown as a green chip.
+   Click a heading to sort by it. Click it again to reverse.
+4. To see fewer runs, use **Status** in the filter row, or type in **Search runs**.
    On a phone, **Status** is behind the **Filters** button.
+5. On a phone the table shows one metric at a time. Pick it with the **Metric** switch;
+   the chart below shows the same metric.
 
 ### Delete an experiment
 
@@ -102,7 +107,7 @@ or a training script can log it for you with the Python SDK.
 | No experiments match. | Experiments screen | Filters or search hide everything. Use **Clear filters**. |
 | No runs to compare yet. | Compare view | No experiments exist. |
 | "<name>" deleted | Toast, with **Undo** | You deleted an experiment. |
-| Selected runs have no logged curves to overlay yet. | Compare view | The ticked runs have no curve data. |
+| Ticked runs have no logged curves to overlay yet. | Compare view | The ticked runs have no curve data. |
 | No curve data yet — log metrics with a step via the Python SDK | Experiment page, Metrics | The run has no metrics with a step. |
 | Nothing attached yet. Runs log their own; add one here. | Experiment page, Figures & artifacts | No files or links. |
 | Missing required environment variables: … | Python SDK | `WEAVEFORGE_TOKEN` or `WEAVEFORGE_API_URL` is not set and no desktop connection is found. |
