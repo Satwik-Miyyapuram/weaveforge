@@ -42,3 +42,7 @@ test("Home titles itself Home on a phone", () => {
 test("on a phone only Quick add's + floats", () => {
   assert.match(phone(src("app/styles/rules.css")), /\.home-quick-add > \.popover \{ display: none; \}/);
 });
+
+test("on a phone Home's actions take only their width, so the title fits", () => {
+  assert.match(phone(src("app/styles/rules.css")), /\.dashboard-screen \.screen-actions \{ width: auto; \}/);
+});
