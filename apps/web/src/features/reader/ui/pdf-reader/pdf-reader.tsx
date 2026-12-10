@@ -72,6 +72,7 @@ import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
 import { pageScrollStep, trackerFollows, type PageScrolled } from "./page-scroll-target";
 import { hasSidePanel } from "./side-panel";
+import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
@@ -2200,6 +2201,7 @@ export function PdfReader({
                 }}
               />
             ) : null}
+            <ContributedSidePanels where="reader" />
           </div>
         )}
       </div>

@@ -58,3 +58,71 @@ test("palette commands keep their order and get a command: key", () => {
   rows[1]!.run();
   assert.equal(ran, "b");
 });
+
+test("toolbar buttons are picked by toolbar, in order", async () => {
+  const { toolbarButtons } = await import("../lib/contributions");
+  const run = () => {};
+  const rows = toolbarButtons("ink", [
+    { id: "a", toolbar: "ink", label: "A", run },
+    { id: "b", toolbar: "reader", label: "B", run },
+    { id: "c", toolbar: "ink", label: "C", run },
+  ]);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["a", "c"],
+  );
+});
+
+test("side panels are picked by where they go", async () => {
+  const { sidePanels } = await import("../lib/contributions");
+  const render = () => null;
+  const rows = sidePanels("reader", [
+    { id: "a", where: "reader", label: "A", render },
+    { id: "b", where: "notes", label: "B", render },
+  ]);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["a"],
+  );
+});
+
+test("a shortcut matches its keys and nothing else", async () => {
+  const { matchesShortcut } = await import("../lib/contributions");
+  const key = (k: string, mods: Partial<KeyboardEvent> = {}) =>
+    ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods }) as KeyboardEvent;
+  assert.equal(matchesShortcut(key("k", { ctrlKey: true, shiftKey: true }), "Mod+Shift+K"), true);
+  assert.equal(matchesShortcut(key("K", { metaKey: true, shiftKey: true }), "Mod+Shift+K"), true);
+  assert.equal(matchesShortcut(key("k", { ctrlKey: true }), "Mod+Shift+K"), false);
+  assert.equal(matchesShortcut(key("k", { ctrlKey: true, shiftKey: true, altKey: true }), "Mod+Shift+K"), false);
+  assert.equal(matchesShortcut(key("j", { ctrlKey: true, shiftKey: true }), "Mod+Shift+K"), false);
+  assert.equal(matchesShortcut(key("F2"), "F2"), true);
+  assert.equal(matchesShortcut(key("k", { ctrlKey: true, shiftKey: true }), ""), false);
+});
+
+test("a key runs the first command whose shortcut it matches", async () => {
+  const { commandForKey } = await import("../lib/contributions");
+  const event = { key: "y", ctrlKey: true, metaKey: false, shiftKey: true, altKey: false } as KeyboardEvent;
+  const run = () => {};
+  const hit = commandForKey(event, [
+    { id: "none", label: "None", run },
+    { id: "x", label: "X", shortcut: "Mod+Shift+X", run },
+    { id: "y", label: "Y", shortcut: "Mod+Shift+Y", run },
+  ]);
+  assert.equal(hit?.id, "y");
+  assert.equal(commandForKey({ ...event, key: "q" } as KeyboardEvent, [{ id: "y", label: "Y", shortcut: "Mod+Shift+Y", run }]), undefined);
+});
+
+test("palette rows show a command's shortcut", () => {
+  const rows = paletteCommands([{ id: "a", label: "A", shortcut: "Mod+Shift+A", run: () => {} }]);
+  assert.equal(rows[0]!.shortcut, "Mod+Shift+A");
+});
+
+test("contributed themes become options with a mod: value and resolve back", async () => {
+  const { themeOptions, contributedTheme } = await import("../lib/contributions");
+  const config = { name: "Sea", mode: "dark" as const, surfaces: "borderless" as const, reactiveMotion: false, motionScale: 1, vars: { "--bg": "#012" } };
+  const themes = [{ id: "sea", label: "Sea", config }];
+  assert.deepEqual(themeOptions(themes), [{ value: "mod:sea", label: "Sea" }]);
+  assert.equal(contributedTheme("mod:sea", themes), config);
+  assert.equal(contributedTheme("dark", themes), undefined);
+  assert.equal(contributedTheme("mod:gone", themes), undefined);
+});

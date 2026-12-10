@@ -1,10 +1,15 @@
+import type { ReactNode } from "react";
+
 import type { MenuItem } from "@/components/menu";
 import { createRegistry } from "@/lib/contribution-registry";
+import type { ThemeConfig } from "@/lib/theme/theme";
 
 /** A command a feature or mod adds to the command palette. */
 export interface CommandContribution {
   id: string;
   label: string;
+  /** Keys that run it from anywhere, e.g. "Mod+Shift+K" (Mod = Ctrl, or Cmd on a Mac). */
+  shortcut?: string;
   run: () => void;
 }
 
@@ -15,14 +20,104 @@ export interface ContextMenuContribution {
   items: (target: Element) => readonly MenuItem[];
 }
 
+/** A button a feature or mod adds to the end of a toolbar ("ink" is the ink bar). */
+export interface ToolbarButtonContribution {
+  id: string;
+  toolbar: string;
+  label: string;
+  /** One or two characters shown on the button; the label is the tooltip. */
+  icon?: string;
+  run: () => void;
+}
+
+/** A card a feature or mod adds to Home, below the built-in cards. */
+export interface HomeCardContribution {
+  id: string;
+  label: string;
+  render: () => ReactNode;
+}
+
+/** A tab a feature or mod adds to a right-hand side panel. */
+export interface SidePanelContribution {
+  id: string;
+  where: "reader" | "notes";
+  label: string;
+  render: () => ReactNode;
+}
+
+/** A colour theme a feature or mod adds to Settings → Appearance. */
+export interface ThemeContribution {
+  id: string;
+  label: string;
+  config: ThemeConfig;
+}
+
 export const commandRegistry = createRegistry<CommandContribution>();
 export const contextMenuRegistry = createRegistry<ContextMenuContribution>();
+export const toolbarButtonRegistry = createRegistry<ToolbarButtonContribution>();
+export const homeCardRegistry = createRegistry<HomeCardContribution>();
+export const sidePanelRegistry = createRegistry<SidePanelContribution>();
+export const themeRegistry = createRegistry<ThemeContribution>();
+
+export function toolbarButtons(
+  toolbar: string,
+  buttons: readonly ToolbarButtonContribution[] = toolbarButtonRegistry.list(),
+): ToolbarButtonContribution[] {
+  return buttons.filter((b) => b.toolbar === toolbar);
+}
+
+export function sidePanels(
+  where: SidePanelContribution["where"],
+  panels: readonly SidePanelContribution[] = sidePanelRegistry.list(),
+): SidePanelContribution[] {
+  return panels.filter((p) => p.where === where);
+}
+
+const THEME_PREFIX = "mod:";
+
+/** Theme picker options for the contributed themes. */
+export function themeOptions(themes: readonly ThemeContribution[] = themeRegistry.list()): { value: string; label: string }[] {
+  return themes.map((t) => ({ value: `${THEME_PREFIX}${t.id}`, label: t.label }));
+}
+
+/** The config behind a picked `mod:` theme value, or undefined for a built-in or a theme no longer there. */
+export function contributedTheme(
+  value: string,
+  themes: readonly ThemeContribution[] = themeRegistry.list(),
+): ThemeConfig | undefined {
+  if (!value.startsWith(THEME_PREFIX)) return undefined;
+  const id = value.slice(THEME_PREFIX.length);
+  return themes.find((t) => t.id === id)?.config;
+}
+
+/** Whether `event` is exactly the keys in `shortcut` ("Mod+Shift+K", "Alt+F2"). */
+export function matchesShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">, shortcut: string): boolean {
+  const parts = shortcut.split("+").map((p) => p.trim().toLowerCase());
+  const key = parts.pop();
+  if (!key) return false;
+  const want = new Set(parts);
+  const mod = event.ctrlKey || event.metaKey;
+  return (
+    event.key.toLowerCase() === key &&
+    mod === want.has("mod") &&
+    event.shiftKey === want.has("shift") &&
+    event.altKey === want.has("alt")
+  );
+}
+
+/** The first command whose shortcut `event` matches. */
+export function commandForKey(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+  commands: readonly CommandContribution[] = commandRegistry.list(),
+): CommandContribution | undefined {
+  return commands.find((c) => c.shortcut && matchesShortcut(event, c.shortcut));
+}
 
 /** The palette rows for the registered commands, keyed apart from the built-in actions. */
 export function paletteCommands(
   commands: readonly CommandContribution[] = commandRegistry.list(),
-): { key: string; label: string; run: () => void }[] {
-  return commands.map((c) => ({ key: `command:${c.id}`, label: c.label, run: c.run }));
+): { key: string; label: string; shortcut?: string; run: () => void }[] {
+  return commands.map((c) => ({ key: `command:${c.id}`, label: c.label, shortcut: c.shortcut, run: c.run }));
 }
 
 /**

@@ -22,6 +22,7 @@ import { DocumentModeSwitch } from "@/components/document-mode-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { DocumentToolbar } from "@/components/document-toolbar";
 import { InkFocusButton, InkFocusExit, useInkFocus } from "@/components/ink-focus";
+import { ContributedSidePanels } from "@/components/contributed-ui";
 import { RelatedPanel } from "@/components/related-panel";
 import { NoteComments, ShareButton, PinnedPaperBadge } from "@/features/sharing";
 import { formatError } from "@/lib/format-error";
@@ -487,6 +488,7 @@ export function PageEditor({
           {/* Backlinks are what points here; Related is what the graph, the
               wording and the meaning suggest is adjacent, linked or not. */}
           <RelatedPanel seedKind="note" seedId={page.id} variant="record" />
+          <ContributedSidePanels where="notes" />
           </>
           )}
         </aside>

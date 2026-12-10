@@ -422,7 +422,7 @@ export function JumpToPalette() {
       },
       ...fromMenu,
       ...docs,
-      ...paletteCommands(commands).map((c) => ({ ...c, run: leave(c.run) })),
+      ...paletteCommands(commands).map((c) => ({ key: c.key, label: c.label, hint: c.shortcut, run: leave(c.run) })),
       ...settingsPaletteActions(desktop()).map((row) => ({
         key: row.key,
         label: row.label,

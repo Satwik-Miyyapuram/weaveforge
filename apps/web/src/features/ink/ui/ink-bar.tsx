@@ -55,6 +55,7 @@ import { PaletteDockButton, PaletteFoldButton, usePaletteDock } from "@/componen
 import { Popover } from "@/components/popover";
 import { isMacPlatform } from "@/lib/parts";
 import { Button } from "@/components/button";
+import { ContributedToolbarButtons } from "@/components/contributed-ui";
 import { Swatch, ToolButton } from "@/components/controls";
 import { useRovingToolbar } from "@/lib/hooks/use-roving-toolbar";
 
@@ -471,6 +472,9 @@ export function InkBar({
         <RecogniseGlyph />
       </ToolButton>}
       </>)}
+
+      {/* 7. Buttons features and mods add (`lib/contributions.ts`) */}
+      <ContributedToolbarButtons toolbar="ink" />
 
       <span className="ink-bar-spacer" />
 

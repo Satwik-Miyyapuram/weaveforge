@@ -1,5 +1,6 @@
 "use client";
 
+import { useContributedShortcuts } from "@/components/contributed-ui";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -195,6 +196,7 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
   const { current } = useProject();
   const accountRoute = isAccountRoute(pathname);
   const registry = useModuleRegistry();
+  useContributedShortcuts();
   // The window title names the screen, so the taskbar, history and a screen
   // reader's page announcement say where you are rather than "WeaveForge".
   useEffect(() => {

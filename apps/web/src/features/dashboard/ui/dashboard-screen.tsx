@@ -26,6 +26,7 @@ import {
   visibleLayout,
 } from "../application/parts";
 import { useModuleRegistry } from "@/lib/hooks/parts";
+import { ContributedHomeCards } from "@/components/contributed-ui";
 import { DashboardGrid } from "./dashboard-grid";
 import { DashboardEditBar } from "./dashboard-edit-bar";
 import { CardPickerSheet } from "./card-picker-sheet";
@@ -353,6 +354,8 @@ export function DashboardScreen() {
           onSuperviseeConfig={handleSuperviseeConfig}
         />
       )}
+
+      {showGrid && <ContributedHomeCards />}
 
       {pickerOpen && (
         <CardPickerSheet

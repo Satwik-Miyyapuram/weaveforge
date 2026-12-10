@@ -7,6 +7,7 @@ import { ANIMATION_SPEED_OPTIONS, sanitizeAnimationSpeed, type AnimationSpeed, s
 import { persistThemeChange, readLocalAppearance } from "@/lib/theme/theme-persistence";
 import { showsScanlinesRow } from "../application/scanlines-row";
 import { CardTintPicker } from "./card-tint-picker";
+import { ContributedThemes } from "@/components/contributed-ui";
 import { ThemeConfigPanel } from "./theme-config-panel";
 import { ThemeCardPicker } from "./theme-card-picker";
 
@@ -145,6 +146,7 @@ export function AppearancePanel() {
           onChange={handleDarkThemeChange}
         />
         <CardTintPicker value={cardTint} onChange={handleCardTintChange} />
+        <ContributedThemes current={customTheme} onChange={handleCustomThemeChange} />
         <ThemeConfigPanel current={customTheme} onChange={handleCustomThemeChange} />
       </section>
 
