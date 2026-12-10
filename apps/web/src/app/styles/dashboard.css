@@ -162,12 +162,18 @@
 .dashboard-card-chrome {
   position: absolute;
   top: var(--s1);
+  left: var(--s1);
   right: var(--s1);
   z-index: 2;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--s1);
+  pointer-events: none;
 }
+.dashboard-card-chrome > * { pointer-events: auto; }
+/* The grip sits before the title, as in the mock's card head. */
+.dashboard-card--editing .dashboard-card-heading { padding-left: calc(var(--control-lg) - var(--s2)); }
 .dashboard-drag-handle {
   display: inline-flex; align-items: center; justify-content: center;
   width: var(--control-lg); height: var(--control-lg); flex: none;
@@ -175,10 +181,10 @@
 }
 .dashboard-edit-hint { margin: 0 0 8px; }
 
+/* Mock B card head: 32px tall, 14px/600 title. */
 .dashboard-card-heading {
-  font-size: var(--fs-micro); font-weight: 600; margin: 0 0 8px; color: var(--muted);
- letter-spacing: 0.06em;
-  flex-shrink: 0;
+  font-size: 14px; font-weight: 600; line-height: 32px; height: 32px; margin: 0 0 4px; color: var(--text);
+  flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dashboard-card--stat .dashboard-card-heading { margin-bottom: 4px; }
 .dashboard-card-content {
@@ -371,4 +377,26 @@
   .sub-nav { margin: 8px 0 2px; }
   .app-shell { padding-top: 12px; }
   .filter-row { margin-top: 8px; }
+}
+
+/* Mock B header subtitle: the date, then a chip per thing that needs doing. */
+.home-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); }
+.home-subtitle .state-chip { text-decoration: none; }
+
+/* Mock B Continue: a wide card of three tiles, pinned above the grid. */
+.hg-card { padding: 12px 16px; margin: 0 0 8px; }
+.hg-head { height: 32px; display: flex; align-items: center; }
+.hg-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.hg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+.hg-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0;
+  padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); text-decoration: none;
+}
+.hg-tile:hover { border-color: var(--accent); }
+.hg-tile-title { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 767px) {
+  /* Phone: the tiles scroll sideways instead of squeezing. */
+  .hg-tiles { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .hg-tile { flex: 0 0 72%; scroll-snap-align: start; }
 }

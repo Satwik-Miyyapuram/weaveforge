@@ -29,6 +29,8 @@ import { useModuleRegistry } from "@/lib/hooks/parts";
 import { ContributedHomeCards } from "@/components/contributed-ui";
 import { DashboardGrid } from "./dashboard-grid";
 import { DashboardEditBar } from "./dashboard-edit-bar";
+import { ContinueCard } from "./continue-card";
+import { HomeSubtitle } from "./home-subtitle";
 import { CardPickerSheet } from "./card-picker-sheet";
 import { useDashboardStats } from "./use-dashboard-stats";
 import { FormError } from "@/components/form-error";
@@ -308,11 +310,12 @@ export function DashboardScreen() {
           disabled={fromSnapshot}
         />
       </ScreenHead>
+      {!editing && <HomeSubtitle attention={stats.attention} />}
       {fromSnapshot && !editing && (
         <p className="muted dashboard-snapshot-note">Showing your last saved view. Updating…</p>
       )}
       {editing && (
-        <p className="muted dashboard-edit-hint">Drag a card to move it, drag its corner to resize, or remove it with ✕. Done saves.</p>
+        <p className="muted dashboard-edit-hint">Drag to move. Drag an edge to resize; it snaps to S, M, L or W.</p>
       )}
 
       {layoutLoading && <ScreenLoader status="Loading dashboard…" compact />}
@@ -336,6 +339,8 @@ export function DashboardScreen() {
           }
         />
       )}
+
+      {showGrid && project && !editing && <ContinueCard key={project.id} projectId={project.id} />}
 
       {showGrid && syncLayouts && project && (
         <DashboardGrid

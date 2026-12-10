@@ -24,7 +24,8 @@ import { readyCore } from "@/lib/rust-core";
 import { DashboardCardBody } from "./cards/dashboard-card-body";
 import type { DashboardStats, SupervisionStats } from "../application/parts";
 import { GripIcon } from "@/components/view-icons";
-import { CloseButton } from "@/components/button";
+import { CardMenu } from "@/components/card-menu";
+import { CARD_SIZES, snapWidth } from "../application/card-size";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 
 const BREAKPOINTS = { lg: DESKTOP_BREAKPOINT_PX, sm: 0 };
@@ -221,6 +222,18 @@ export function DashboardGrid({
 
   const smById = useMemo(() => new Map(layout.sm.map((it) => [it.id, it])), [layout.sm]);
   const itemsByBp = { lg: layout.lg, sm: layout.sm };
+
+  /** A size picked in a card's ⋯: its wide-screen width, kept inside the card's limits. */
+  function setSize(id: string, w: number) {
+    const lg = layoutRef.current.lg;
+    const next = lg.map((it) => {
+      if (it.id !== id) return it;
+      const { minW, maxW } = layoutFloors(getCardDef(it.type), COLS.lg);
+      const width = snapWidth(w, minW, maxW);
+      return normalizeLayoutItem({ ...it, w: width, x: Math.min(it.x, COLS.lg - width) }, COLS.lg);
+    });
+    onLayoutChange("lg", compactLayoutVertical(next, COLS.lg));
+  }
   const isMobile = breakpoint === "sm";
   const layoutItems = isMobile ? layout.sm : layout.lg;
   const reservedHeight = useMemo(
@@ -314,7 +327,12 @@ export function DashboardGrid({
             return;
           }
 
-          const merged = readyCore().dashboardMergeRglPositions(itemsByBp.lg, rgl, cardLimits(), bpCols) as DashboardLayoutItem[];
+          // A resized card snaps to the nearest of S, M, L and W.
+          const before = new Map(itemsByBp.lg.map((it) => [it.id, it.w]));
+          const snapped = rgl.map((it) =>
+            before.get(it.i) === it.w ? it : { ...it, w: snapWidth(it.w, it.minW ?? 1, it.maxW ?? bpCols) },
+          );
+          const merged = readyCore().dashboardMergeRglPositions(itemsByBp.lg, snapped, cardLimits(), bpCols) as DashboardLayoutItem[];
           onLayoutChange("lg", compactLayoutVertical(merged, 12));
         }}
       >
@@ -351,13 +369,22 @@ export function DashboardGrid({
                   <span className="dashboard-drag-handle" title="Drag to move" aria-hidden>
                     <GripIcon />
                   </span>
-                  <CloseButton
-                    size="sm"
-                    label={`Remove ${def.label}`}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                    onClick={() => onRemove(item.id)}
-                  />
+                  <span className="dashboard-card-menu" onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
+                    <CardMenu
+                      label={`${def.label} options`}
+                      items={[
+                        ...CARD_SIZES.map((s) => ({
+                          id: `size-${s.name}`,
+                          label: `${s.label} (${s.name})`,
+                          kind: "check" as const,
+                          checked: lgItem.w === s.w,
+                          onSelect: () => setSize(lgItem.id, s.w),
+                        })),
+                        { id: "sep", label: "", kind: "separator" as const },
+                        { id: "remove", label: "Remove card", danger: true, onSelect: () => onRemove(item.id) },
+                      ]}
+                    />
+                  </span>
                 </div>
               )}
               <h3 className="dashboard-card-heading">{def.label}</h3>

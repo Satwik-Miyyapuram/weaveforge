@@ -46,6 +46,12 @@ The tabs appear in this order.
   a module that others need asks first and names them; click **Turn off** to go
   ahead. The switches are saved in the workspace, so every computer using it shows
   the same modules.
+  Above the switches, **Reader**, **Thesis** and **Lab** set them all in one click:
+  Reader keeps Papers, Notes, Reading lists, Wiki and Graph; Thesis turns off
+  Experiments, Logbook and the lab tree; Lab turns everything on. Under **Combined
+  views**, give a view a name, tick two or more modules and choose **Add view**: the
+  sidebar then shows one entry with the modules as tabs. **Add Library (Papers +
+  Notes)** makes the common one in one click; **Remove** takes a view away.
 - **AI**: **AI provider**, where you choose the model and enter its **API key**, and
   **AI assistant access**, which lets an AI assistant read the sources you pick and
   propose changes. Every proposed change waits for your review. In the desktop app,

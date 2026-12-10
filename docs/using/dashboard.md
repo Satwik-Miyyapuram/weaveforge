@@ -2,27 +2,33 @@
 covers:
   - apps/web/src/features/dashboard
   - crates/wf-core/src/dashboard
-checked: 2026-11-14
+checked: 2026-12-10
 ---
 # The dashboard
 
-The dashboard is the front page of a project. It shows your reading progress,
-report and plan progress, experiments, what needs attention, recent log entries
-and a snapshot of your library. Each part is a card you can move and resize.
+The dashboard (Home) is the front page of a project. Under its title you see
+today's date and a chip for each thing that needs you, such as overdue milestones
+or AI suggestions waiting for review; click a chip to go there. **Continue** shows
+the last three papers, notes and experiments you opened, so you can pick up where
+you stopped. Below it, each card shows your reading, report and plan progress,
+experiments, what needs attention, recent log entries and a snapshot of your
+library.
 
 ## How to
 
 1. Open the dashboard. Each card shows its numbers and links to the page behind it.
-2. Choose **Customize dashboard**. Drag a card to move it, drag its corner to
-   resize it, or remove it with ✕.
-3. Choose **+ Add card** to open the **Add card** list, grouped as Progress,
+2. Choose **Quick add** to jump to Papers, Notes or the logbook and add something.
+3. Choose ⋯ then **Customize** to change the cards. Drag a card by its grip to move
+   it, or drag an edge to resize it; widths snap to S, M, L or W. Each card's ⋯
+   menu also picks a size, and **Remove card** takes it away.
+4. Choose **Add card** to open the **Add card** list, grouped as Progress,
    Activity, Library and Team. Pick a card to add it.
-4. Choose **Done** to save the layout to the project. **Reset layout** puts the
-   default cards back at once, without asking.
-5. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
+5. Choose **Done** to save the layout to the project. ⋯ then **Reset layout** puts
+   the default cards back at once, without asking.
+6. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
    listed only if people sit beneath you in the lab tree, and then they are also in
    the default layout.
-6. If a saved card type is no longer known to this version, only that card is
+7. If a saved card type is no longer known to this version, only that card is
    dropped. The rest of your layout still loads.
 
 ## Reference
