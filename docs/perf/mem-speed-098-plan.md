@@ -241,7 +241,7 @@ Desktop, in the app, project ai-stuff, all nav groups unfolded. Time = click →
 
 ## 7. Test: the workspace still works with no database
 
-**Setup done:** a copy of the real vault at `C:\Users\Satwik\Documents\MSc\wf-vault-dbtest-1130` (5075 files, 2.07 GB, 0 copy failures [M]). Its GitHub remote is removed (copy only). The real vault and the installed app are untouched. Dev prefs point at the copy; old prefs saved as `preferences.json.bak-dbtest-1130`.
+**Setup done:** a copy of the real vault at `C:\Users\Satwik\Documents\MSc\wf-vault-dbtest-1130` (removed in the 2026-12-10 folder move; the Dev vault is now `weaveforge\dev\vault-098-real2`) (5075 files, 2.07 GB, 0 copy failures [M]). Its GitHub remote is removed (copy only). The real vault and the installed app are untouched. Dev prefs point at the copy; old prefs saved as `preferences.json.bak-dbtest-1130`.
 
 **Baseline of the copy [M]:**
 
@@ -256,7 +256,7 @@ Desktop, in the app, project ai-stuff, all nav groups unfolded. Time = click →
 
 **Steps:**
 1. **DB present.** Start Dev on the copy. Record per-project counts; open a note (type, save), a paper (paint, highlight), the canvas (ink, save); search; dashboard; log/plan/experiments; error log lines. Then the full Dev e2e.
-2. **Remove the DB in the copy by moving it** (not deleting): `.weaveforge/db`, `db-backups*`, `db.bad-restore*`, `db-relocated`, `tables/` and Dev's `local-pg`, `local-db-backups`, `local-pg.lock` go to `C:\Users\Satwik\Documents\MSc\wf-dbtest-moved-1130\`.
+2. **Remove the DB in the copy by moving it** (not deleting): `.weaveforge/db`, `db-backups*`, `db.bad-restore*`, `db-relocated`, `tables/` and Dev's `local-pg`, `local-db-backups`, `local-pg.lock` go to `C:\Users\Satwik\Documents\MSc\wf-dbtest-moved-1130\` (removed in the 2026-12-10 move; put a new run under `weaveforge\dev\`).
 3. **Restart Dev, repeat step 1.** Also: no postgres process starts; no "database" errors; the 0.9.7 `--id6` folders open.
 4. **Pass:** counts identical, every action works, e2e as green as step 1, error lines not above step 1.
 5. **Restore** Dev prefs from the `.bak`. The copy stays for inspection.
