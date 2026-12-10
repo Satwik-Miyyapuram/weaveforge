@@ -113,6 +113,8 @@ const withSerwist = withSerwistInit({
  * supplies the headers itself, on its own protocol handler.
  */
 const DESKTOP = process.env.WEAVEFORGE_DESKTOP === "1";
+// The app's version is the shell's; mods check their `minAppVersion` against it.
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "shell", "tauri.conf.json"), "utf8")).version;
 
 /** Headers a server would send. The desktop shell sends its own; see `main.ts`. */
 const securityHeaders = [
@@ -206,6 +208,7 @@ const nextConfig = {
   // other build, CI and release included, still typechecks.
   typescript: { ignoreBuildErrors: process.env.WEAVEFORGE_DEV_REFRESH === "1" },
   ...(DESKTOP ? exportOnly : servedOnly),
+  env: { ...(DESKTOP ? exportOnly : servedOnly).env, NEXT_PUBLIC_APP_VERSION: APP_VERSION },
   webpack: (config, { isServer, dev, webpack }) => {
     // @weaveforge/core is consumed as TypeScript source with ESM ".js" import
     // specifiers (NodeNext style). Teach webpack to resolve ".js" -> ".ts".
