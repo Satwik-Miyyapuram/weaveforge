@@ -20,6 +20,7 @@ import { PasteSettingsPanel } from "./paste-settings-panel";
 import { EditorSettingsPanel } from "./editor-settings-panel";
 import { WorkspaceFolderPanel } from "./workspace-folder-panel";
 import { ModulesPanel } from "./modules-panel";
+import { ModsPanel } from "./mods-panel";
 import { AiProviderPanel } from "./ai-provider-panel";
 import { LocalApiPanel } from "./local-api-panel";
 import { AccountInfoPanel } from "./account-info-panel";
@@ -71,6 +72,7 @@ const SETTINGS_TABS = [
   { id: "editor", label: "Editor" },
   { id: "workspace", label: "Workspace" },
   { id: "modules", label: "Modules" },
+  { id: "mods", label: "Mods" },
   { id: "ai", label: "AI" },
   { id: "tokens", label: "Access tokens" },
   { id: "integrations", label: "Integrations" },
@@ -107,8 +109,8 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
   { id: "appearance", label: "Appearance", icon: "palette", tabs: ["appearance"], hints: [["appearance", "theme, tint, text"]] },
   {
     id: "editor", label: "Editor and writing", icon: "pen",
-    tabs: ["editor", "paste", "workspace", "modules"],
-    hints: [["editor", "editor"], ["paste", "paste"], ["workspace", "workspace"], ["modules", "modules"]],
+    tabs: ["editor", "paste", "workspace", "modules", "mods"],
+    hints: [["editor", "editor"], ["paste", "paste"], ["workspace", "workspace"], ["modules", "modules"], ["mods", "mods"]],
   },
   { id: "ai", label: "Search and AI", icon: "search", tabs: ["search", "ai"], hints: [["search", "search"], ["ai", "models, API keys"]] },
   {
@@ -460,6 +462,7 @@ export function SettingsScreen() {
 
       {tab === "workspace" && <WorkspaceFolderPanel />}
       {tab === "modules" && <ModulesPanel />}
+      {tab === "mods" && <ModsPanel />}
 
       {tab === "ai" && <AiProviderPanel />}
 
