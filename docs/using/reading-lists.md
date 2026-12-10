@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reading-lists
   - crates/wf-core/src/reading_lists
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # Reading lists
 
@@ -14,7 +14,7 @@ view over your papers: removing a paper from a list does not delete the paper.
 
 ### Create a list
 
-1. On the Lists screen, click **New list**. The dialog is titled "New list".
+1. On the Lists screen, click **New list** (the + at the top). The dialog is titled "New list".
 2. Type a name in **List name**. The placeholder is "Disentanglement".
 3. Pick a colour from the **Color** swatches. The first swatch is selected by default.
 4. Leave **Sublist of** at **None (top level)**, or choose a list to nest this one under it.

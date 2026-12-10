@@ -1,0 +1,26 @@
+/** The sidebar's sections (mock B): Supervision is work, so it sits under Work, not Inbox. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { sidebarGroups } from "../sidebar-groups";
+
+const work = { key: "work", label: "Work", icon: "flask", items: [{ key: "plan", label: "Plan", path: "/plan", icon: "plan" }] };
+const link = (key: string) => ({ key, label: key, path: `/${key}`, icon: "x" });
+
+test("Supervision leaves Inbox for the end of Work", () => {
+  const groups = sidebarGroups([work], [link("ai-review"), link("shared"), link("supervision")]);
+  assert.deepEqual(groups.map((g) => g.key), ["work", "inbox"]);
+  assert.deepEqual(groups[0]!.items.map((i) => i.key), ["plan", "supervision"]);
+  assert.deepEqual(groups[1]!.items.map((i) => i.key), ["ai-review", "shared"]);
+});
+
+test("no supervisees: Work as it was, Inbox last", () => {
+  const groups = sidebarGroups([work], [link("ai-review")]);
+  assert.deepEqual(groups[0]!.items.map((i) => i.key), ["plan"]);
+  assert.equal(groups[1]!.label, "Inbox");
+});
+
+test("no Work group keeps Supervision in Inbox; an empty Inbox is no section", () => {
+  assert.deepEqual(sidebarGroups([], [link("supervision")])[0]!.items.map((i) => i.key), ["supervision"]);
+  assert.deepEqual(sidebarGroups([work], []).map((g) => g.key), ["work"]);
+});

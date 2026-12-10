@@ -40,8 +40,7 @@ import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 
 export function VaultScreen() {
   const router = useRouter();
@@ -372,48 +371,36 @@ export function VaultScreen() {
         eyebrow={hasNotes ? `${ownedNotes.length} ${ownedNotes.length === 1 ? "note" : "notes"}` : undefined}
         search={hasNotes ? { value: search, onChange: setSearch, label: "Search notes", helpId: "notes-search" } : undefined}
       >
-        <Button
-          variant="primary"
-          data-help-id="notes-new"
-          disabled={importing}
-          onClick={() => void createUntitled()}
-        >
-          {importing ? "Importing…" : "New note"}
-        </Button>
+        <AddButton label={importing ? "Importing…" : "New note"} helpId="notes-new" disabled={importing} onClick={() => void createUntitled()} />
         {/* Imports and the wiki sit one click away, as on Papers: the wiki
             reads notes *and* papers, so neither screen owns it. */}
-        <Popover label="More" ariaLabel="More actions" align="right">
-          {(close) => (
-            <Menu
-              onClose={close}
-              items={[
-                {
-                  id: "import-zip",
-                  label: "Import zip…",
-                  disabled: importing,
-                  title: "A .zip of markdown notes (Obsidian vault, Notion export, …)",
-                  onSelect: () => importZipRef.current?.click(),
-                },
-                {
-                  id: "import-folder",
-                  label: "Import folder…",
-                  disabled: importing,
-                  title: "A local folder of markdown notes",
-                  onSelect: () => importFolderRef.current?.click(),
-                },
-                {
-                  id: "import-onenote",
-                  label: "Import OneNote section…",
-                  disabled: importing,
-                  title: "A OneNote .one section file: text, images and handwriting",
-                  onSelect: () => importOneNoteRef.current?.click(),
-                },
-                { id: "sep", label: "", kind: "separator" as const },
-                { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
-              ]}
-            />
-          )}
-        </Popover>
+        <MoreMenu
+          items={[
+            {
+              id: "import-zip",
+              label: "Import zip…",
+              disabled: importing,
+              title: "A .zip of markdown notes (Obsidian vault, Notion export, …)",
+              onSelect: () => importZipRef.current?.click(),
+            },
+            {
+              id: "import-folder",
+              label: "Import folder…",
+              disabled: importing,
+              title: "A local folder of markdown notes",
+              onSelect: () => importFolderRef.current?.click(),
+            },
+            {
+              id: "import-onenote",
+              label: "Import OneNote section…",
+              disabled: importing,
+              title: "A OneNote .one section file: text, images and handwriting",
+              onSelect: () => importOneNoteRef.current?.click(),
+            },
+            { id: "sep", label: "", kind: "separator" as const },
+            { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
+          ]}
+        />
         <input
           ref={importZipRef}
           type="file"

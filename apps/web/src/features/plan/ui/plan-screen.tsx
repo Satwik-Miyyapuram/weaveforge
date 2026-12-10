@@ -31,6 +31,7 @@ import { MilestoneCard } from "./milestone-card";
 import { loadLinkedMilestone } from "./plan-deep-link";
 import { Button } from "@/components/button";
 import { FoldButton } from "@/components/controls";
+import { AddButton } from "@/components/header-actions";
 
 type PlanViewData = PlanScreenData & { ownerNames: Map<string, string> };
 
@@ -212,16 +213,9 @@ export function PlanScreen() {
             resourceId={null}
             title="Share your whole plan"
             label="Share plan"
-            showLabel
           />
         )}
-        <Button
-          variant="primary"
-         
-          onClick={() => setComposeOpen(true)}
-        >
-          New milestone
-        </Button>
+        <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />
       </ScreenHead>
 
       {composeOpen && (

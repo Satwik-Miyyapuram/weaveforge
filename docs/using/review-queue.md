@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/ai-review
   - apps/web/src/features/ai-assistant/ui
-checked: 2026-11-14
+checked: 2026-12-10
 ---
 # AI review queue
 
@@ -14,7 +14,8 @@ is in [The AI assistant](ai-assistant.md).
 
 ### Open the queue
 
-1. Go to `/ai-review`. The page is titled **AI suggestions**.
+1. Open **AI suggestions** under Inbox in the sidebar, or go to `/ai-review`. The
+   page is titled **AI suggestions**.
 2. The wiki screen has an **Open review queue** button. The extraction table has
    an **Open AI review →** link. Both open the same page.
 

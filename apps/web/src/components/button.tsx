@@ -46,8 +46,8 @@ type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "t
   label: string;
   /** Replaces the hover text, e.g. to add the shortcut. */
   tip?: string;
-  /** `danger` tints it red, for closing and removing. */
-  tone?: "default" | "danger";
+  /** `danger` tints it red, for closing and removing; `primary` is the header's `+`. */
+  tone?: "default" | "danger" | "primary";
   size?: ButtonSize;
   ref?: Ref<HTMLButtonElement>;
 };
@@ -55,6 +55,7 @@ type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "t
 const ICON_CLASS = {
   default: { default: "wf-btn wf-icon", sm: "wf-btn wf-icon wf-sm" },
   danger: { default: "wf-btn wf-icon wf-danger-ghost", sm: "wf-btn wf-icon wf-danger-ghost wf-sm" },
+  primary: { default: "wf-btn wf-icon wf-primary", sm: "wf-btn wf-icon wf-primary wf-sm" },
 } as const;
 
 /** A square button with only an icon. */

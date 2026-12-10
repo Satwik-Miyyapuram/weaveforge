@@ -1,0 +1,102 @@
+/* Design rules layer (docs/design-rules §1–§8): state words as chips, one header
+   shape, one control height, an icon-only view switch, 40px sidebar links.
+   Loads last so it wins ties with the theme files. Light = no data-theme. */
+
+/* §1b palette: per hue a solid chip (dark ink #12110f) and a card tint. CRT ships these. */
+:root:not([data-theme]) { --chip-to-read: #f2a541; --chip-reading: #7fb6d6; --chip-read: #7cc48f; --chip-skimmed: #f0939b; --chip-danger: #e8776b; --chip-neutral: #d6d0c2; --tint-mix: 34%; }
+:root[data-theme="dark"] { --chip-to-read: #e0a050; --chip-reading: #6fb0d0; --chip-read: #6cbf85; --chip-skimmed: #e88a94; --chip-danger: #e07468; --chip-neutral: #a4adba; --tint-mix: 20%; }
+:root:is(:not([data-theme]), [data-theme="dark"]) {
+  --tint-to-read: color-mix(in oklab, var(--chip-to-read) var(--tint-mix), var(--surface));
+  --tint-reading: color-mix(in oklab, var(--chip-reading) var(--tint-mix), var(--surface));
+  --tint-read: color-mix(in oklab, var(--chip-read) var(--tint-mix), var(--surface));
+  --tint-skimmed: color-mix(in oklab, var(--chip-skimmed) var(--tint-mix), var(--surface));
+  --tint-danger: color-mix(in oklab, var(--chip-danger) var(--tint-mix), var(--surface));
+  --danger-soft: var(--tint-danger);
+}
+:root[data-theme="crt"] { --chip-danger: #e06a55; --chip-neutral: var(--s-neutral-bg); --tint-danger: #f1c2a8; }
+
+/* Status fills: solid chip + dark ink in every theme (before this, CRT/brutal only). */
+:root:root:is(:not([data-theme]), [data-theme="dark"]) :is(.status:is(.status-to_read, .status-planned, .status-reading, .status-running, .status-in_progress, .status-drafting, .status-weekly, .status-read, .status-done, .status-daily, .status-skimmed, .status-review, .status-failed, .status-blocked), .wf-select[data-status]:not([data-status="abandoned"], [data-status="not_started"])) { background: var(--status-chip) !important; color: var(--status-ink) !important; border-color: transparent !important; }
+:root:root:is(:not([data-theme]), [data-theme="dark"]) .wf-select[data-status] svg { color: inherit; }
+.state-chip[data-status] { background: var(--status-chip) !important; color: var(--status-ink) !important; }
+
+/* §1 states share the status hues: active = reading blue, done = read green, attention = to-read orange. */
+[data-state="active"] { --state-fg: var(--s-info); --state-bg: var(--chip-reading); --state-tint: var(--tint-reading); --state-on: #12110f; }
+[data-state="done"] { --state-fg: var(--s-good); --state-bg: var(--chip-read); --state-tint: var(--tint-read); --state-on: #12110f; }
+[data-state="attention"] { --state-fg: var(--s-warn); --state-bg: var(--chip-to-read); --state-tint: var(--tint-to-read); --state-on: #12110f; }
+[data-state="problem"] { --state-fg: var(--s-danger); --state-bg: var(--chip-danger); --state-tint: var(--tint-danger); --state-on: #12110f; }
+[data-state="primary"] { --state-fg: var(--accent); --state-bg: var(--accent); --state-tint: color-mix(in oklab, var(--accent) 16%, var(--surface)); --state-on: var(--bg); }
+[data-state="idle"] { --state-fg: var(--muted); --state-bg: var(--s-neutral-bg); --state-tint: var(--surface); --state-on: var(--text); }
+
+/* Muted text passes 4.5:1 on every card tint, not only on the page background. */
+:root:root:not([data-theme]) { --muted: #5c584d; }
+:root:root[data-theme="dark"] { --muted: #b0b8c6; }
+:root:root .card[data-state], :root:root [data-state].dashboard-card { background: var(--state-tint) !important; --card-tint: var(--state-tint); }
+
+/* §8 E4 chip: 24 tall, 12px, pill, the state's fill + ink pair. */
+.state-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--state-bg, var(--s-neutral-bg)); color: var(--state-on, var(--text)); }
+.head-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; height: 20px; margin: 0 !important; font-size: var(--fs); }
+.head-chips > span:first-child:not(.state-chip) { color: var(--muted); font-variant-numeric: tabular-nums; }
+.row-chips { display: inline-flex; align-items: center; gap: 8px; }
+
+/* §6 header: no eyebrow, title row 56, toolbar 40, content at +24. */
+:root:root .screen-head .screen-eyebrow { display: none !important; }
+:root:root .screen-head { margin: 0 0 24px !important; padding-top: 0 !important; min-height: 0; }
+:root:root .screen-head .head-row { min-height: 56px; margin: 0; align-items: center !important; flex-wrap: nowrap; }
+:root:root .screen-head .screen-title { font-size: 32px; line-height: 40px; margin: 0; }
+.head-count { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; margin-left: 12px; font-size: var(--fs); line-height: 20px; font-weight: 500; color: var(--muted); font-family: var(--font, system-ui); text-shadow: none; letter-spacing: 0; text-transform: none; }
+/* §3 the count sits beside the title on desktop; a phone shows a bare number there, chips on their own row. */
+.head-count--phone { display: none; }
+.head-chips--phone { display: none; }
+:root:root .screen-head :is(.home-subtitle, .head-chips) { min-height: 20px; line-height: 20px; margin: 0 !important; }
+:root:root .screen-head + .filter-row, :root:root .screen-head ~ .filter-row { margin: -8px 0 24px !important; }
+:root:root .screen-head .head-row, :root:root .screen-actions, :root:root .filter-row { align-items: center; }
+:root:root .screen-actions { gap: 8px !important; flex-wrap: nowrap !important; }
+
+/* §6 one control height: 40 desktop, 44 phone. Icon buttons square. */
+:root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 40px !important; min-height: 40px; box-sizing: border-box; }
+:root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 40px !important; min-width: 40px; padding: 0 !important; flex: none; justify-content: center; }
+:root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); --wf-bd: var(--wf-line); box-shadow: var(--wf-sh-up); }
+:root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: 100%; }
+:root:root .filter-row { flex-wrap: nowrap !important; gap: 8px; }
+:root:root .filter-row > .search-input { flex: 1 1 auto !important; min-width: 0; width: auto !important; order: 0 !important; }
+:root:root .filter-row > :not(.search-input, style) { flex: none !important; }
+.wf-menu .wf-item { display: flex; align-items: center; gap: var(--s2); }
+.wf-menu .wf-item .menu-row-value { margin-left: auto; }
+
+/* §2 view switch: icons only, one joined control, at the end of the filter row. */
+:root:root .filter-row .view-switch { margin-left: auto; }
+:root:root .view-switch--icons { display: inline-flex; gap: 0 !important; padding: 2px !important; border: 1px solid var(--border-strong, var(--muted)); border-radius: var(--radius-sm, 8px); background: var(--surface); }
+:root:root .view-switch--icons .wf-tab { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0 !important; border: 0 !important; border-radius: calc(var(--radius-sm, 8px) - 2px); color: var(--text); background: transparent; opacity: 1 !important; }
+:root:root .view-switch--icons .wf-tab[aria-selected="true"] { background: var(--accent) !important; color: var(--bg) !important; }
+:root:root .view-switch--icons .wf-tab .vicon { width: 18px; height: 18px; stroke-width: 2.25; }
+:root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):hover { background: var(--accent-soft) !important; }
+
+/* §8 E2 +▾: one primary button, + and caret split by a thin rule. */
+:root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 var(--s2) 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
+.add-split-rule { align-self: stretch; width: 1px; margin: 8px 0; background: currentColor; opacity: .4; }
+
+/* §6 sidebar: brand row = title row (56); links 40; current = accent-soft, no shadow. */
+:root:root .nav .nav-head { min-height: 56px; align-items: center; margin-bottom: 8px; }
+:root:root .nav .nav-head > .wf-nav { min-height: 56px; }
+:root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: var(--r-control); }
+:root:root .nav .nav-links .wf-nav .nav-icon { width: 16px; height: 16px; }
+:root:root .nav .nav-links .wf-nav[aria-current="page"] { background: var(--accent-soft) !important; box-shadow: none !important; color: var(--text) !important; }
+
+@media (max-width: 599px) {
+  :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 44px !important; min-height: 44px; }
+  :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 44px !important; min-width: 44px; }
+  :root:root .screen-head { margin: 0 0 12px !important; }
+  :root:root .screen-head .head-row { min-height: 44px; }
+  :root:root .screen-head .screen-title { font-size: 28px; line-height: 36px; }
+  .head-count { margin-left: 4px; font-size: var(--fs-lg); }
+  .head-count--desk { display: none; }
+  .head-count--phone { display: inline-flex; }
+  .head-chips--phone { display: flex; }
+  :root:root .screen-head ~ .filter-row { margin: 0 0 16px !important; }
+  :root:root .nav .nav-links .wf-nav { height: auto; min-height: 56px !important; }
+  .head-chips { height: auto; row-gap: 4px; }
+  /* §2 on a phone the header keeps ⋯; + / +▾ floats over the bottom bar. */
+  :root:root .screen-actions .wf-btn.wf-primary { position: fixed; right: var(--s4); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-nav); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
+  :root:root .screen-actions .wf-btn.wf-primary :is(.add-split-rule, .popover-caret) { display: none; }
+}

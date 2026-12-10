@@ -27,6 +27,7 @@ import { statusLabel } from "@/components/status-select";
 import { bestEffort, removeLogEntry } from "../application/log-side-effects";
 import { Button, IconButton } from "@/components/button";
 import { RowButton } from "@/components/controls";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 import { PastCheckIns, checkInAudienceNote } from "./past-check-ins";
 import { useProfile } from "@/features/org/profile";
 import { readyCore } from "@/lib/rust-core";
@@ -77,10 +78,8 @@ export function LogbookScreen() {
         eyebrow={logEyebrow(entries)}
         search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search the log" } : undefined}
       >
-        <span className="log-publish">
-          <Button onClick={() => setPublishOpen(true)}>Send check-in</Button>
-        </span>
-        <Button variant="primary" onClick={() => setAddOpen(true)}>New entry</Button>
+        <AddButton label="New entry" onClick={() => setAddOpen(true)} />
+        <MoreMenu items={[{ id: "check-in", label: "Send check-in", onSelect: () => setPublishOpen(true) }]} />
       </ScreenHead>
 
       {addOpen && (

@@ -36,8 +36,7 @@ import { AddExperimentForm } from "./add-experiment-form";
 import { ExperimentCard, experimentKey } from "./experiment-card";
 import { CompareView } from "./experiments-compare";
 import { Button } from "@/components/button";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { readyCore } from "@/lib/rust-core";
 
@@ -177,45 +176,31 @@ export function ExperimentsScreen() {
         eyebrow={experimentsEyebrow(items)}
         search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search experiments" } : undefined}
       >
-        {hasLiveRunning && (
-          // The tick is 5s, but a tick does not necessarily refresh anything:
-          // `useScreenData` serves the cached payload and only re-fetches once
-          // the screen cache is older than its 120s freshness window. "Every 5s"
-          // claimed a freshness this screen never had.
-          <span className="live-dot" title="A run is in progress — this screen re-checks for updates in the background, at most once every 2 minutes">● live</span>
-        )}
-        <Button variant="primary" onClick={() => setComposeOpen(true)}>
-          New experiment
-        </Button>
+        <AddButton label="New experiment" onClick={() => setComposeOpen(true)} />
         {/* The SDK token and Share all are occasional: one click away rather
             than a chooser in front of New experiment (DA-71). */}
         {(desktop() || items.length > 0) && (
-          <Popover label="More" ariaLabel="More actions" align="right">
-            {(close) => (
-              <Menu
-                onClose={close}
-                items={[
-                  ...(desktop()
-                    ? [{
-                        id: "sdk",
-                        label: "Python SDK token",
-                        title: "Make a token so training scripts log runs here",
-                        // One page holds every token (DA-132); its form starts on Experiments.
-                        onSelect: () => router.push("/settings#settings-tokens"),
-                      }]
-                    : []),
-                  ...(items.length > 0
-                    ? [{
-                        id: "share-all",
-                        label: "Share all",
-                        title: "Share every experiment in this project",
-                        onSelect: () => setShareAllOpen(true),
-                      }]
-                    : []),
-                ]}
-              />
-            )}
-          </Popover>
+          <MoreMenu
+            items={[
+              ...(desktop()
+                ? [{
+                    id: "sdk",
+                    label: "Python SDK token",
+                    title: "Make a token so training scripts log runs here",
+                    // One page holds every token (DA-132); its form starts on Experiments.
+                    onSelect: () => router.push("/settings#settings-tokens"),
+                  }]
+                : []),
+              ...(items.length > 0
+                ? [{
+                    id: "share-all",
+                    label: "Share all",
+                    title: "Share every experiment in this project",
+                    onSelect: () => setShareAllOpen(true),
+                  }]
+                : []),
+              ]}
+          />
         )}
       </ScreenHead>
 
@@ -259,6 +244,7 @@ export function ExperimentsScreen() {
         >
           <ViewSwitch
             label="Experiments view"
+            iconOnly
             value={view}
             onChange={setView}
             options={[

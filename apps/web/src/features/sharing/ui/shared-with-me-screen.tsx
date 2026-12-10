@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
@@ -27,6 +27,7 @@ import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
 import { SegmentedControl } from "@/components/segmented-control";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 
 /** Blanket shares: every item of a type you own, including later ones. */
 const SHARE_ALL: { type: ShareableType; title: string; desc: string }[] = [
@@ -66,6 +67,7 @@ export function SharedWithMeScreen() {
  * comment where the share grants it.
  */
 function SharedWithMeList() {
+  const router = useRouter();
   const loadScreen = useCallback(async (): Promise<SharedWithMeView> => {
     const data = await getContainer().sharing.loadSharedWithMeScreen();
     return {
@@ -143,14 +145,8 @@ function SharedWithMeList() {
             options={(["all", ...kinds] as const).map((k) => ({ value: k, label: k === "all" ? "All" : pluralLabel(k) }))}
           />
         )}
-        {canSupervise && (
-          <Button href="/supervision">
-            Supervision
-          </Button>
-        )}
-        <Button variant="primary" onClick={() => setHubOpen(true)}>
-          Share my work
-        </Button>
+        <AddButton label="Share my work" onClick={() => setHubOpen(true)} />
+        {canSupervise && <MoreMenu items={[{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }]} />}
       </ScreenHead>
 
       {hubOpen && (

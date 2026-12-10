@@ -29,8 +29,7 @@ import type { GraphScreenData } from "@/container/facades";
 import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button, IconButton } from "@/components/button";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
+import { MoreMenu } from "@/components/header-actions";
 import { readyCore } from "@/lib/rust-core";
 
 /** Graph screen — data loading, view-state, and child presentation components. */
@@ -236,32 +235,25 @@ export function GraphScreen() {
           : undefined
       }
     >
-      <Button
-        variant="primary"
-        disabled={linking || papers.length < 2}
-        title={papers.length < 2 ? "Add at least two papers to link them" : undefined}
-        onClick={() => setComposeOpen(true)}
-      >
-        {linking ? "Linking…" : "Link papers"}
-      </Button>
-      {/* Auto-link is occasional: one click away rather than a chooser in
-          front of Link papers (DA-71). */}
-      <Popover label="More" ariaLabel="More actions" align="right">
-        {(close) => (
-          <Menu
-            onClose={close}
-            items={[
-              {
-                id: "auto-link",
-                label: "Auto-link citations",
-                disabled: linking || papers.length === 0,
-                title: "Create citation links from paper bibliographies",
-                onSelect: () => void autoLink(),
-              },
-            ]}
-          />
-        )}
-      </Popover>
+      {/* The graph has no `+` (design rules §2): both ways to link sit in ⋯. */}
+      <MoreMenu
+        items={[
+          {
+            id: "link",
+            label: linking ? "Linking…" : "Link papers",
+            disabled: linking || papers.length < 2,
+            title: papers.length < 2 ? "Add at least two papers to link them" : undefined,
+            onSelect: () => setComposeOpen(true),
+          },
+          {
+            id: "auto-link",
+            label: "Auto-link citations",
+            disabled: linking || papers.length === 0,
+            title: "Create citation links from paper bibliographies",
+            onSelect: () => void autoLink(),
+          },
+        ]}
+      />
     </ScreenHead>
   );
 

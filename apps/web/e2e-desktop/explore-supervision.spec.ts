@@ -7,7 +7,7 @@
  * Selectors (apps/web/src/features/org/ui/supervision-screen.tsx):
  * - nav "Your team" with one RowButton per member (aria-current on the selected one).
  * - "Check-ins (n)", select "Reviewing", badges `.superv-source` reading "Live" or "Snapshot".
- * - ScreenHead button "Sharing" (team) or EmptyState button "Open sharing" (no students).
+ * - ScreenHead ⋯ item "Sharing" (team) or EmptyState button "Open sharing" (no students).
  *
  * Bugs are recorded with test.fail() and a one-line reason; a test that starts passing then fails the run.
  */
@@ -71,7 +71,8 @@ test.describe("supervision explorer", () => {
           await expect(badge).toHaveText("Snapshot");
         }
       }
-      await app.getByRole("button", { name: "Sharing", exact: true }).or(app.getByRole("link", { name: "Sharing", exact: true })).first().click();
+      await app.locator(".screen-head").getByRole("button", { name: "More actions" }).click();
+      await app.getByRole("menuitem", { name: "Sharing", exact: true }).click();
       await expect(app).toHaveURL(/\/shared\/?(\?|$)/, { timeout: 20_000 });
     } else if (await app.getByText("No students yet").count()) {
       await app.getByRole("button", { name: "Open sharing" }).or(app.getByRole("link", { name: "Open sharing" })).first().click();

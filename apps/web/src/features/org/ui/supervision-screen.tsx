@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   type LabSnapshot,
   type LogEntry,
@@ -22,6 +22,7 @@ import { RowButton } from "@/components/controls";
 import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
+import { MoreMenu } from "@/components/header-actions";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -29,6 +30,7 @@ import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
  * from your own projects.
  */
 export function SupervisionScreen() {
+  const router = useRouter();
   const { profile, loading, error } = useProfile();
   const searchParams = useSearchParams();
   const memberFromUrl = searchParams.get("member");
@@ -76,11 +78,7 @@ export function SupervisionScreen() {
         title="Supervision"
         eyebrow={`You supervise ${supervisees.length} ${supervisees.length === 1 ? "person" : "people"}`}
       >
-        {supervisees.length > 0 && (
-          <Button href="/shared">
-            Sharing
-          </Button>
-        )}
+        {supervisees.length > 0 && <MoreMenu items={[{ id: "sharing", label: "Sharing", onSelect: () => router.push("/shared") }]} />}
       </ScreenHead>
       {supervisees.length === 0 ? (
         <EmptyState

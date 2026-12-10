@@ -13,7 +13,7 @@ import { useProject } from "@/features/projects";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
 import { overleafPapers } from "./overleaf-papers";
-import { Button } from "@/components/button";
+import { AddButton } from "@/components/header-actions";
 import { isTauriShell } from "@/features/experiments/infrastructure/parts";
 
 /**
@@ -66,9 +66,7 @@ export function ReportOverleafScreen() {
   return (
     <section className="screen report-overleaf-screen">
       <ScreenHead title="Overleaf">
-        <Button onClick={() => setExportOpen(true)} title="Download this project's report as an Overleaf ZIP">
-          Export for Overleaf
-        </Button>
+        <AddButton label="Export for Overleaf" onClick={() => setExportOpen(true)} />
       </ScreenHead>
 
       {error && <FormError>{error}</FormError>}

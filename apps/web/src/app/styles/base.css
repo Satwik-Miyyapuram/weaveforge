@@ -17,6 +17,8 @@
   --sh-rest: var(--wf-sh-rest);
   --sh-raised: var(--wf-sh-up);
   --sh-overlay: var(--shadow);
+  /* The sidebar's edge: black in every mode (--ink is light in dark themes). */
+  --sh-nav: 10px 0 26px -14px rgb(0 0 0 / 34%);
   /* Spacing scale (R4.1): padding, margin and gap use these steps only. */
   --s1: 4px;
   --s2: 8px;

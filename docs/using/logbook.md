@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/logbook
   - crates/wf-core/src/logbook
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # Logbook
 
@@ -14,7 +14,7 @@ a count per kind beside the list.
 
 ### Add an entry
 
-1. Open **Logbook** and click **New entry**. The dialog is titled "New entry".
+1. Open **Logbook** and click **New entry** (the + at the top). The dialog is titled "New entry".
 2. Type in the field labelled **What did you do?**. It starts with the
    placeholder "Today I… (markdown supported)".
 3. Choose a kind in the **Kind** dropdown. It starts as **Daily**.

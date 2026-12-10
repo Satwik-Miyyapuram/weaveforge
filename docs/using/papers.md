@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2026-11-16
+checked: 2026-12-10
 ---
 # Papers
 
@@ -14,7 +14,7 @@ out what the reference points to, so you do not have to type the metadata.
 
 ### Add a paper by pasting its reference
 
-1. In the Papers list, click **Add paper**. The dialog is titled "Add paper".
+1. In the Papers list, click **Add paper** (the +▾ at the top), then **Add paper** in its menu. The dialog is titled "Add paper".
 2. In the **…or import from** dropdown, choose **DOI**, **arXiv id**, **URL** or
    **Zotero key**. The field next to it takes the value, and its label and
    placeholder follow the kind you chose.

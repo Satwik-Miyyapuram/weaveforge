@@ -28,8 +28,6 @@ import { PaperCard } from "./paper-card";
 import { LibraryTidyNotice } from "./library-tidy";
 import { PaperNote } from "./paper-note";
 import { PapersTable } from "./papers-table";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
 import { ScreenHead } from "@/components/screen-head";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
@@ -37,10 +35,12 @@ import { FormError } from "@/components/form-error";
 import { statusLabel } from "@/components/status-select";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { paperKey } from "./remove-paper";
 import { PaperDropZone } from "./pdf-drop-zone";
 import { useWhileShown } from "@/app/keep-alive";
+import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import {
   bibImportMessage,
@@ -325,7 +325,6 @@ export function PapersScreen() {
     [isSharedView, pinnedSharedBy],
   );
 
-  const readCount = papers.filter((p) => p.status === "read").length;
 
   // Every distinct tag across the library (for the tag filter dropdown).
   const allTags = useMemo(() => {
@@ -424,58 +423,47 @@ export function PapersScreen() {
       {/* Its listeners are document-wide, so only while Papers is on show. */}
       {!isSharedView && onScreen && <PaperDropZone onPdfs={onPdfsAdded} onBib={onBibImported} />}
       <ScreenHead
-        eyebrow={papers.length > 0 ? `${papers.length} ${papers.length === 1 ? "paper" : "papers"} · ${readCount} read` : undefined}
+        eyebrow={papersCountLine(papers)}
         search={papers.length > 0 ? { value: search, onChange: setSearch, label: "Search papers" } : undefined}
         note={syncMsg && <p className="muted">{syncMsg}</p>}
       >
-        <Button
-          variant="primary"
-         
-          disabled={syncing}
-          onClick={() => setComposeOpen(true)}
-        >
-          {syncing ? "Syncing…" : "Add paper"}
-        </Button>
-        {/* Zotero imports, the wiki (which reads papers and notes together)
-            and the citation check are occasional, so they sit one click away
-            rather than in a chooser in front of Add paper (DA-71). */}
-        <Popover label="More" ariaLabel="More actions" align="right">
-          {(close) => (
-            <Menu
-              onClose={close}
-              items={[
-                {
-                  id: "zotero-sync",
-                  label: syncing ? "Syncing…" : "Sync Zotero",
+        {/* Add paper and the imports are the ways to create (+▾); the wiki
+            (which reads papers and notes together) and the citation check
+            sit in ⋯ (design rules §2). */}
+        <AddMenu
+          label="Add paper"
+          items={[
+            { id: "add", label: "Add paper", disabled: syncing, onSelect: () => setComposeOpen(true) },
+            { id: "sep", label: "", kind: "separator" as const },
+            {
+              id: "zotero-sync",
+              label: syncing ? "Syncing…" : "Sync Zotero",
+              disabled: syncing,
+              title: "Pull papers from your linked Zotero library",
+              onSelect: () => void syncZotero(),
+            },
+            ...(hasShell
+              ? [{
+                  id: "zotero-local",
+                  label: "Read Zotero on this computer",
                   disabled: syncing,
-                  title: "Pull papers from your linked Zotero library",
-                  onSelect: () => void syncZotero(),
-                },
-                ...(hasShell
-                  ? [{
-                      id: "zotero-local",
-                      label: "Read Zotero on this computer",
-                      disabled: syncing,
-                      title: "Import annotations from the running Zotero. No API key, and nothing is written back.",
-                      onSelect: () => void importLocalZotero(),
-                    }]
-                  : []),
-                { id: "sep", label: "", kind: "separator" as const },
-                {
-                  id: "wiki",
-                  label: "Wiki",
-                  onSelect: () => router.push("/wiki"),
-                },
-                {
-                  id: "citations",
-                  label: checkingAlerts ? "Checking citations…" : "Check citations",
-                  disabled: checkingAlerts,
-                  onSelect: () => void checkCitationAlerts(),
-                },
-              ]}
-            />
-          )}
-        </Popover>
+                  title: "Import annotations from the running Zotero. No API key, and nothing is written back.",
+                  onSelect: () => void importLocalZotero(),
+                }]
+              : []),
+          ]}
+        />
+        <MoreMenu
+          items={[
+            { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
+            {
+              id: "citations",
+              label: checkingAlerts ? "Checking citations…" : "Check citations",
+              disabled: checkingAlerts,
+              onSelect: () => void checkCitationAlerts(),
+            },
+          ]}
+        />
       </ScreenHead>
 
       {composeOpen && (
@@ -527,6 +515,7 @@ export function PapersScreen() {
         >
           <ViewSwitch
             label="Papers layout"
+            iconOnly
             value={layout}
             onChange={setLayout}
             options={[

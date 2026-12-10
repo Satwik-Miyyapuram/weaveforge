@@ -35,3 +35,11 @@ test("extra classes join the strip; a tab may carry a hover title and an icon", 
   assert.match(out, /title="Table of contents"/);
   assert.match(out, /<svg><\/svg>Outline/);
 });
+
+test("an icon-only strip names each tab by its label, not by text (design rules §2)", () => {
+  const out = html(
+    <ViewSwitch label="Papers layout" value="cards" onChange={() => {}} iconOnly options={[{ value: "cards", label: "Cards", icon: <svg /> }]} />,
+  );
+  assert.match(out, /class="wf-seg view-switch view-switch--icons"/);
+  assert.match(out, /<button type="button" role="tab" aria-selected="true" aria-label="Cards" title="Cards" class="wf-tab"><svg><\/svg><\/button>/);
+});

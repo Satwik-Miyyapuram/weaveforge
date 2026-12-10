@@ -182,7 +182,7 @@
 @media (min-width: 900px) {
   :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .nav {
     border-right-color: transparent;
-    box-shadow: 10px 0 26px -14px color-mix(in srgb, var(--ink) 34%, transparent);
+    box-shadow: var(--sh-nav);
   }
 }
 

@@ -4,6 +4,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { readyCore } from "@/lib/rust-core";
+import { HeadCountInTitle, HeadCountRow } from "./head-count-view";
 
 /**
  * The account button, supplied by the shell only where no project is open
@@ -24,8 +25,9 @@ export const PageHeaderAccount = createContext<ReactNode>(null);
  *
  * It is the one page header (D11): every list screen opens on one visible
  * `<h1>`. A screen that names no title gets the route's name, so Library reads
- * the same as Wiki or Settings. The brutal themes draw it bigger, with the
- * optional `eyebrow` count above it.
+ * the same as Wiki or Settings. A count `eyebrow` ("41 papers · 17 read")
+ * sits beside the title as state chips (design rules §3); any other text is
+ * not shown.
  */
 export function ScreenHead({
   title,
@@ -36,8 +38,8 @@ export function ScreenHead({
   children,
 }: {
   title?: string;
-  /** A short mono count over the title, e.g. "5 lists · 38 items". */
-  eyebrow?: ReactNode;
+  /** The screen's count, e.g. "5 lists · 38 items"; shown beside the title. */
+  eyebrow?: string;
   /** Status line under the actions, e.g. the result of a sync. */
   note?: ReactNode;
   /** The screen's search box, first in the actions. */
@@ -57,8 +59,10 @@ export function ScreenHead({
       <div className="head-row">
         {title || hidden ? (
           <div className="screen-title-block">
-            {eyebrow ? <p className="screen-eyebrow">{eyebrow}</p> : null}
-            <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>{title ?? hidden}</h1>
+            <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>
+              {title ?? hidden}
+              <HeadCountInTitle line={eyebrow} />
+            </h1>
           </div>
         ) : null}
         <div className="screen-actions">
@@ -77,6 +81,7 @@ export function ScreenHead({
           {account && <div className="project-picker-bar desktop-only">{account}</div>}
         </div>
       </div>
+      <HeadCountRow line={eyebrow} />
       {note}
     </header>
   );

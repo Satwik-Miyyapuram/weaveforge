@@ -35,6 +35,7 @@ import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { FormError } from "@/components/form-error";
 import { useSubtreeItems } from "./use-subtree-items";
 import { Button } from "@/components/button";
+import { AddButton } from "@/components/header-actions";
 
 type ListsViewData = ReadingListsScreenData & { ownerNames: Map<string, string> };
 
@@ -226,7 +227,7 @@ export function ListsScreen() {
         eyebrow={listsEyebrow(flat)}
         search={flat.length > 0 ? { value: search, onChange: setSearch, label: "Search lists" } : undefined}
       >
-        <Button variant="primary" onClick={() => setAddOpen(true)}>New list</Button>
+        <AddButton label="New list" onClick={() => setAddOpen(true)} />
       </ScreenHead>
 
       {addOpen && (

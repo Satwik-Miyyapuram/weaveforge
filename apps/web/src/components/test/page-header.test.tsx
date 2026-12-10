@@ -60,7 +60,7 @@ test("AI review and Supervision use the shared empty state (DA-51)", () => {
   const superv = src("features/org/ui/supervision-screen.tsx");
   assert.match(superv, /<EmptyState[\s\S]{0,120}?title="No students yet"/);
   // The empty state's one action is the only way to Sharing then.
-  assert.match(superv, /supervisees\.length > 0 && \(\s*<Button href="\/shared">/);
+  assert.match(superv, /supervisees\.length > 0 && <MoreMenu items=\{\[\{ id: "sharing", label: "Sharing", onSelect: \(\) => router\.push\("\/shared"\)/);
 });
 
 test("No students yet points to how students get under you", () => {
@@ -79,7 +79,7 @@ test("the 404 has one primary and the rest as text links (DA-55)", () => {
 
 test("Git with no repository offers one way to settings (DA-56)", () => {
   const git = src("features/sync/ui/git-screen.tsx");
-  assert.match(git, /\{integration && \(\s*<Button href="\/settings">/);
+  assert.match(git, /\{integration && <MoreMenu items=\{\[\{ id: "settings", label: "Settings", onSelect: \(\) => router\.push\("\/settings"\)/);
 });
 
 test("Git reports a tracked branch as a notice, not an error", () => {

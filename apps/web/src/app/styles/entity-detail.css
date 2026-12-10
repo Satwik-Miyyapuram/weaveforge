@@ -416,7 +416,6 @@ a.related-paper-url:hover { text-decoration: underline; }
 }
 /* Phone Plan/Log: the calendar leads, past check-ins under it. */
 @media (max-width: 900px) {
-  .log-publish { display: none; }
   .log-kinds { display: none; }
 }
 /* 0.9.12 files sharing: "Bring changes in" above a shared note, and the per-block merge view. */

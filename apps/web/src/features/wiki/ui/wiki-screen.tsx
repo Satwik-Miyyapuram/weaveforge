@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { LintFinding, WikiPagePlan } from "@weaveforge/core";
@@ -24,6 +25,7 @@ import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
 import { WikiRecentlyApproved } from "./wiki-recent";
 import { Button } from "@/components/button";
+import { MoreMenu } from "@/components/header-actions";
 
 /**
  * Wiki: draft concept pages from what you have written, and keep them healthy.
@@ -33,6 +35,7 @@ import { Button } from "@/components/button";
  * proposes forty pages is a list you can read, not forty pages that appeared.
  */
 export function WikiScreen() {
+  const router = useRouter();
   const [preview, setPreview] = useState<WikiBuildPreview | null>(null);
   const [lint, setLint] = useState<Awaited<ReturnType<typeof runWikiLint>> | null>(null);
   const [busy, setBusy] = useState<"scan" | "queue" | "lint" | "index" | "fix" | null>(null);
@@ -153,9 +156,7 @@ export function WikiScreen() {
   return (
     <section className="screen wiki-screen">
       <ScreenHead title="Wiki">
-        <Button href="/ai-review">
-          Open review queue
-        </Button>
+        <MoreMenu items={[{ id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") }]} />
       </ScreenHead>
       <p className="muted wiki-lede">
         Concept pages drafted from your notes and papers. Nothing is written until you approve

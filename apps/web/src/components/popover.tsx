@@ -9,7 +9,7 @@ import { ComboboxButton, Swatch } from "./controls";
 import { focusFirstControl, focusFirstField } from "./modal";
 import { VIEWPORT_PAD } from "./viewport-pad";
 /** What the trigger is drawn as; each maps to one button primitive. */
-type Trigger = "button" | "icon" | "swatch" | "select";
+type Trigger = "button" | "icon" | "swatch" | "select" | "add";
 
 /**
  * A button that opens an anchored panel (used for filters that we don't want
@@ -37,7 +37,8 @@ export function Popover({
   /**
    * What the trigger is drawn as: a secondary `button` with a caret, a square
    * `icon` button, a colour `swatch` (painted with `colour`), or a `select`
-   * field. The icon and swatch take their name from `ariaLabel`.
+   * field, or the header's `add` split (`+`, rule, caret). The icon, swatch and
+   * add take their name from `ariaLabel`.
    */
   trigger?: Trigger;
   /**
@@ -171,6 +172,12 @@ export function Popover({
         {label}
         {badge}
       </Swatch>
+    ) : trigger === "add" ? (
+      <Button variant="primary" {...opens} aria-expanded={open} aria-label={ariaLabel} title={ariaLabel}>
+        {label}
+        <span className="add-split-rule" aria-hidden="true" />
+        <ChevronIcon open={open} className="popover-caret" />
+      </Button>
     ) : trigger === "select" ? (
       <ComboboxButton {...opens} expanded={open} aria-label={ariaLabel}>
         {label}

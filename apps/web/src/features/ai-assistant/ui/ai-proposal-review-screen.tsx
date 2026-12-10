@@ -2,6 +2,7 @@
 
 import { formatError } from "@/lib/format-error";
 import { localOffset } from "@/lib/parts-1";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { AiEvidence, AiWriteProposal } from "@weaveforge/core";
@@ -19,6 +20,7 @@ import { groupProposals, KIND_GROUP_PREFIX, runBulk, type ProposalGrouping } fro
 import { useUndoWindow } from "./use-undo-window";
 import { Button } from "@/components/button";
 import { Chip } from "@/components/controls";
+import { MoreMenu } from "@/components/header-actions";
 
 /** A proposal's text, rendered so its `[[links]]` are links, not brackets (E36). */
 function ProposalMarkdown({ text }: { text: string }) {
@@ -200,6 +202,7 @@ function EvidencePane({ evidence }: { evidence: AiEvidence }) {
 }
 
 export function AiProposalReviewScreen() {
+  const router = useRouter();
   const [items, setItems] = useState<AiWriteProposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -302,7 +305,7 @@ export function AiProposalReviewScreen() {
   }
   if (loading) return <ScreenLoader />;
   return <section className="screen ai-review-screen">
-    <ScreenHead title="AI suggestions" eyebrow="AI safety"><Button href="/settings">AI settings</Button></ScreenHead>
+    <ScreenHead title="AI suggestions" eyebrow="AI safety"><MoreMenu items={[{ id: "settings", label: "AI settings", onSelect: () => router.push("/settings") }]} /></ScreenHead>
     <p className="muted ai-review-lede">Nothing changes until you approve it.</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {created && <p className="muted" role="status">Created &ldquo;{created.title}&rdquo;. <Link href={`/notes?page=${encodeURIComponent(created.id)}`}>Open page &rarr;</Link></p>}

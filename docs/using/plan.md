@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/plan
   - crates/wf-core/src/plan
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # Plan
 
@@ -14,7 +14,7 @@ target date, a status, and optional dependencies and compute needs.
 
 ### Add a milestone
 
-1. Open the Plan screen and click **New milestone**. The dialog is titled "New milestone".
+1. Open the Plan screen and click **New milestone** (the + at the top). The dialog is titled "New milestone".
 2. In **Milestone**, type a title. The placeholder is "Ablation study finished". The title is required: a blank
    or spaces-only title shows "Milestone title is required."
 3. Optionally fill in **Details** and **Target date**. Click **Target date** to open a

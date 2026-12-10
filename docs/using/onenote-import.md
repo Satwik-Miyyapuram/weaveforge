@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/vault/application/onenote-import.ts
   - apps/web/src/features/vault/ui/vault-screen/vault-screen.tsx
   - crates/wf-core/src/onenote
-checked: 2026-11-17
+checked: 2026-12-10
 ---
 # Import a OneNote section
 
@@ -17,7 +17,7 @@ over.
 
 1. In OneNote, get the section's `.one` file. A section is one tab of a
    notebook. Export or copy the section file to your computer.
-2. In WeaveForge, open **Notes** and click **More** at the head of the list.
+2. In WeaveForge, open **Notes** and click **More actions** (⋯) at the head of the list.
 3. Click **Import OneNote section…** and pick the `.one` file.
 4. When the import ends, a line reads, for example,
    `Imported 3 pages, 2 images, 1 warning.`

@@ -2,7 +2,7 @@
 import { expect, openInProject, test } from "./dev-app";
 
 // Selectors, all found in apps/web/src/features/relations/ui:
-// - graph-screen.tsx: "Link papers", "More actions", "Focus" / "Exit focus", IconButton "Graph settings", header search "Search graph".
+// - graph-screen.tsx: ⋯ "More actions" holding "Link papers", "Focus" / "Exit focus", IconButton "Graph settings", header search "Search graph".
 // - graph-settings-drawer.tsx: aside "Graph settings", tabs Filters / Appearance / Physics / Actions, "Close settings".
 // - add-edge-form.tsx: the Link papers modal closes with "Cancel".
 
@@ -59,7 +59,8 @@ test.describe("graph", () => {
   });
 
   test("Link papers opens a dialog that Cancel closes", async ({ app }) => {
-    const link = app.getByRole("button", { name: "Link papers", exact: true });
+    await app.locator(".screen-head").getByRole("button", { name: "More actions" }).click();
+    const link = app.getByRole("menuitem", { name: "Link papers", exact: true });
     test.skip(await link.isDisabled(), "fewer than two papers");
     await link.click();
     const dialog = app.getByRole("dialog", { name: "Link papers" });

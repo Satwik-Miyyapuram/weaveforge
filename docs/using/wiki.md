@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/wiki
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # The wiki
 
@@ -13,7 +13,8 @@ same thing. Nothing in the wiki changes without your review.
 
 ### Draft new pages
 
-1. Open **Wiki** (`/wiki`).
+1. Open **Wiki** under Library in the sidebar (`/wiki`). On a phone, tap
+   Library, then Wiki in the strip at the top.
 2. Choose **Scan everything**, or **Choose what to scan…** to pick documents.
    The scan runs on this device unless a model is set in Settings.
 3. The result says how many documents were scanned and how many new pages it

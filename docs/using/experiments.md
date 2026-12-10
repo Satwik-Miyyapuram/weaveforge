@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-11-13
+checked: 2026-12-10
 ---
 # Experiments
 
@@ -15,7 +15,7 @@ or a training script can log it for you with the Python SDK.
 
 ### Create an experiment by hand
 
-1. On the Experiments screen, click **New experiment**. The dialog is titled
+1. On the Experiments screen, click **New experiment** (the + at the top). The dialog is titled
    "New experiment".
 2. Type a **Name**. It is required. The placeholder is `beta-vae sweep β=4`.
 3. Optionally fill **Branch** (placeholder `main`), **Commit** (placeholder
@@ -27,7 +27,7 @@ or a training script can log it for you with the Python SDK.
 
 ### Log a run from Python
 
-1. Make a token in the app. On the desktop app, click **More**, then **Python SDK
+1. Make a token in the app. On the desktop app, click **More actions** (⋯), then **Python SDK
    token**. It opens Settings → Access tokens. A new token starts with the
    Experiments permission.
 2. Give the script the token and the API address in its environment:

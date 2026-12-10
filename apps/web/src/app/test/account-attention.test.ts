@@ -55,3 +55,11 @@ test("the account icon carries the count and the menu lists the rows", () => {
 test("the sidebar has no sync dot of its own any more", () => {
   assert.doesNotMatch(read("../tabbar.tsx"), /SyncStatusIndicator/);
 });
+
+test("on a phone, Home in the bottom bar carries the same count (mock B)", () => {
+  const src = read("../tabbar.tsx");
+  assert.match(src, /accountAttention\(\{ conflicts: 0, inbox, inboxInMenu: true \}\)\.total/);
+  const home = src.slice(src.indexOf("href={homeNavItem.path}"), src.indexOf("</NavLink>", src.indexOf("href={homeNavItem.path}")));
+  assert.match(home, /breakpoint !== "desktop" && homeWaiting > 0/);
+  assert.match(home, /className="nav-badge"/);
+});

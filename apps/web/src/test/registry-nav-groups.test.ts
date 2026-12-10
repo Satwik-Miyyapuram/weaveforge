@@ -66,9 +66,9 @@ test("the editor sits at the top with Home and Search, not inside Library", asyn
   assert.equal(grouped.includes("editor-workspace"), false);
 });
 
-test("on a phone, /wiki sits in Library with Notes as its stop (DA-85)", async () => {
+test("on a phone, /wiki sits in Library as its own stop", async () => {
   const { activeNavItem, buildModuleRegistry, groupForPath, phoneItems } = await import("../registry");
   const items = phoneItems(groupForPath("/wiki", buildModuleRegistry().navGroups)?.items ?? []);
-  assert.equal(activeNavItem(items, "/wiki")?.path, "/notes");
+  assert.equal(activeNavItem(items, "/wiki")?.path, "/wiki");
   assert.equal(items.some((item) => item.mobile === false), false);
 });

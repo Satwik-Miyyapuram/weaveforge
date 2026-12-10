@@ -3,7 +3,7 @@
 import { useNavPending } from "@/lib/nav-pending";
 import { useEffect, useRef, useState } from "react";
 import { useModuleRegistry } from "@/lib/hooks/parts";
-import { activeNavItem, type NavGroup } from "@/registry";
+import { activeNavItem } from "@/registry";
 import { prefetchScreenForPath } from "@/lib/cache/parts-1";
 import type { LayoutBreakpoint, NavEnterAnim } from "@/lib/hooks/use-layout-breakpoint";
 import { NavIcon } from "./nav-icon";
@@ -13,10 +13,10 @@ import { AfterIdle } from "@/lib/hooks/after-idle";
 import { WeaveForgeLogo } from "@/components/weave-forge-logo";
 import { ProjectSwitcher } from "@/features/projects";
 import { HeaderActions } from "./header-actions";
-import type { InboxLink } from "@weaveforge/wasm";
 import { useRailTip } from "./rail-tip";
 import { loadOpenGroups, saveOpenGroups } from "./nav-open-groups";
 import { readyCore } from "@/lib/rust-core";
+import { sidebarGroups } from "@/lib/sidebar-groups";
 import { useInbox } from "./use-inbox";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { FoldButton, NavButton, NavLink } from "@/components/controls";
@@ -62,10 +62,9 @@ export function TabBar({
   // What the AI and other people sent you, last in the sidebar (D-04). Built
   // here rather than in the registry because it depends on who is signed in.
   const inbox = useInbox().links;
-  const sideGroups: (Omit<NavGroup, "items"> & { items: InboxLink[] | NavGroup["items"] })[] =
-    breakpoint === "desktop" && inbox.length
-      ? [...navGroups, { key: "inbox", label: "Inbox", icon: "sparkle", items: inbox }]
-      : navGroups;
+  const sideGroups = breakpoint === "desktop" ? sidebarGroups(navGroups, inbox) : navGroups;
+  // The phone has no Inbox group, so Home carries what is waiting (mock B).
+  const homeWaiting = readyCore().accountAttention({ conflicts: 0, inbox, inboxInMenu: true }).total;
 
   /**
    * Group headings fold, and the group you are in is always open.
@@ -149,6 +148,9 @@ export function TabBar({
         >
           <NavIcon name={homeNavItem.icon} />
           <span className="nav-label">{homeNavItem.label}</span>
+          {breakpoint !== "desktop" && homeWaiting > 0 && (
+            <b className="nav-badge" aria-label={`${homeWaiting} waiting`} title={`${homeWaiting} waiting for you`}>{homeWaiting}</b>
+          )}
         </NavLink>
         {/* Search had no visible entry point at all — Ctrl/Cmd+K only, which is
             undiscoverable and unreachable on a phone. It sits in the nav rather

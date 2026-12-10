@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-11-21
+checked: 2026-12-10
 ---
 # Notes
 
@@ -15,7 +15,7 @@ with `#hashtags`.
 
 ### Create a note
 
-1. On the Notes screen, click **New note**.
+1. On the Notes screen, click **New note** (the + at the head of the list).
 2. WeaveForge makes a note titled `Untitled`. If that title is taken, it picks
    a unique title.
 3. The note opens with its title selected, so you can type over it.
@@ -34,12 +34,12 @@ ink: it says so and shows an **Open folder** link to the workspace settings.
 
 ### Import notes
 
-1. Drag `.md` files or a `.zip` onto the list, or click **More**.
+1. Drag `.md` files or a `.zip` onto the list, or click **More actions** (⋯).
 2. Choose **Import zip…** or **Import folder…**.
 3. The result line reads, for example, `Imported 3 notes, 1 folder.`
 
 To bring in a OneNote section instead, choose **Import OneNote section…** in the
-same **More** menu. See [Import a OneNote section](onenote-import.md).
+same **More actions** menu. See [Import a OneNote section](onenote-import.md).
 
 ### Find a note
 
@@ -114,11 +114,11 @@ before you open it in WeaveForge.
 
 | Label | Where |
 |---|---|
-| **New note** | Head of the list, and the empty state |
-| **More** | Head of the list. Opens the import and wiki items |
-| **Import zip…** | **More** menu |
-| **Import folder…** | **More** menu |
-| **Wiki** | **More** menu. Opens the wiki |
+| **New note** | The + at the head of the list, and the empty state |
+| **More actions** | The ⋯ at the head of the list. Opens the import and wiki items |
+| **Import zip…** | **More actions** menu |
+| **Import folder…** | **More actions** menu |
+| **Wiki** | **More actions** menu, and Library in the sidebar. Opens the wiki |
 | **Search notes** | Search box in the head |
 | **Lists**, **Tags** | Filter row beside the list. A filter with no values is hidden |
 | **Clear** | Filter row, once a filter value is chosen |
