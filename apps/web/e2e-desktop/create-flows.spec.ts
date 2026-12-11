@@ -1,7 +1,7 @@
 /** Create flows in the running Dev app: each New… form writes a file, the item shows, and it survives a reload. */
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
-import { cardMenu, findFileWith } from "./scratch";
+import { cardMenu, findFileWith, openCreate, showCards } from "./scratch";
 
 // Selectors, all found in apps/web/src:
 // - "New entry" (features/logbook/ui/logbook-screen.tsx), AddLogEntryForm body is a MarkdownField labelled "What did you do?".
@@ -104,11 +104,11 @@ test.describe("create flows", () => {
     test(`${flow.route}: a new item is written, survives reload, and deletes for good`, async ({ app }) => {
       const name = `e2e-create-${flow.route.slice(1)}-${Date.now()}`;
       await openInProject(app, flow.route);
-      await app.getByRole("button", { name: flow.open, exact: true }).first().click();
+      await openCreate(app, flow.open);
       await flow.fill(app, name);
 
       let listLink: { project: string; stem: string } | null = null;
-      let restoreList = false;
+      let restoreView = async () => {};
       try {
         await expect(app.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
         await expect(app.getByText(name).first(), "new item is listed").toBeVisible({ timeout: 15_000 });
@@ -116,6 +116,8 @@ test.describe("create flows", () => {
 
         await app.reload();
         await expect(app.getByText(name).first(), "item still listed after reload").toBeVisible({ timeout: 30_000 });
+        // List rows and the compare view have no card menu or status pill; the cards do.
+        restoreView = await showCards(app, flow.route);
 
         if (flow.route === "/plan") {
           // Edit from the card menu (features/plan/ui/milestone-card.tsx) saves to the same file.
@@ -157,14 +159,6 @@ test.describe("create flows", () => {
           await expect(status(), "status survives reload").toHaveAttribute("data-status", "running", { timeout: 30_000 });
         }
 
-        if (flow.route === "/papers") {
-          // List rows have no delete (features/papers/ui/papers-table.tsx); the cards' menu does.
-          const layout = app.getByRole("tablist", { name: "Papers layout" });
-          const list = layout.getByRole("tab", { name: "List" });
-          restoreList = (await list.getAttribute("aria-selected")) === "true";
-          await layout.getByRole("tab", { name: "Cards" }).click();
-        }
-
         // Delete through the card's menu (components/entity-card-menu.tsx); the delete
         // commits when its undo toast closes (lib/toast/index.ts removeLater).
         await app.getByRole("button", { name: new RegExp(`More actions for .*${name}`) }).first().click();
@@ -178,8 +172,8 @@ test.describe("create flows", () => {
         // Deleting a list must not leave its link on the paper.
         if (listLink) expect(await papersLinking(app, listLink.project, listLink.stem), "paper still links the deleted list").toEqual([]);
       } finally {
-        // Put the papers layout back the way the Dev user left it.
-        if (restoreList) await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "List" }).click();
+        // Put the view back the way the Dev user left it.
+        await restoreView().catch(() => {});
         // A failed delete still must not leave the item in the Dev workspace.
         const left = await findFileWith(app, name, flow.papers);
         if (left) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), left);

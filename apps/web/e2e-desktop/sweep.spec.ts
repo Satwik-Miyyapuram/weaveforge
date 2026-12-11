@@ -134,7 +134,8 @@ test.describe("sweep", () => {
           const ms = await waitReady(app, t0);
           console.log(`tab ${href} (${pass}): ready ${ms} ms`);
           const at = new URL(app.url()).pathname;
-          if (at !== href) found.push({ where: `tab ${href} (${pass})`, kind: "no-switch", detail: `still on ${at}` });
+          // A mod tab links to /mods/?id=…; compare paths only.
+          if (at !== new URL(href, app.url()).pathname) found.push({ where: `tab ${href} (${pass})`, kind: "no-switch", detail: `still on ${at}` });
           found.push(...slowOpen(`tab ${href} (${pass})`, ms, budget), ...(await check(app, errors, `tab ${href} (${pass})`)));
           if (pass === "return") found.push(...(await overLayers(app, `tab ${href}`, at)));
         }

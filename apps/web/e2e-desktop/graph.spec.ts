@@ -45,7 +45,7 @@ test.describe("graph", () => {
   });
 
   test("a search with no match keeps the graph and the search box", async ({ app }) => {
-    const eyebrow = app.locator("main").getByText(/\d+ items? · \d+ links?/).first();
+    const eyebrow = app.locator("main h1 .head-count--desk").first();
     const counts = await eyebrow.textContent();
     const search = app.locator("main").getByRole("searchbox", { name: "Find node" }).or(app.locator("main").getByLabel("Find node")).first();
     try {
@@ -72,7 +72,7 @@ test.describe("graph", () => {
   });
 
   test("the Papers chip hides paper dots and the count follows", async ({ app }) => {
-    const eyebrow = app.locator("main").getByText(/\d+ items? · \d+ links?/).first();
+    const eyebrow = app.locator("main h1 .head-count--desk").first();
     const before = await eyebrow.textContent();
     const papers = app.locator(".graph-stage-bar").getByRole("button", { name: "Papers", exact: true });
     await expect(papers).toHaveAttribute("aria-pressed", "true");
