@@ -1,0 +1,28 @@
+/** Overleaf projects are a grid of tiles, preview on top; pinned ones are tinted blue (mock B). */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const css = readFileSync(fileURLToPath(new URL("../markdown.css", import.meta.url)), "utf8");
+
+test("the cards fill a grid of tiles, narrower on a phone", () => {
+  assert.match(css, /\.overleaf-project-list ul\.overleaf-cards \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(210px, 1fr\)\);/);
+  const phone = css.slice(css.indexOf("@media (max-width: 599px)"));
+  assert.match(phone, /ul\.overleaf-cards \{[^}]*minmax\(150px, 1fr\)/);
+});
+
+test("a tile is one column: preview first, then the title; no 48px side thumbnail", () => {
+  assert.doesNotMatch(css, /grid-template-columns: 48px/);
+  assert.match(css, /\.overleaf-card__page \{[^}]*order: -1;[^}]*height: 120px;/);
+  assert.match(css, /\.overleaf-card__page\.is-none \{[^}]*height: 0;/);
+});
+
+test("a pinned tile is tinted with the accent, and the legend shows the swatch", () => {
+  assert.match(css, /\.overleaf-card\.is-pinned \{[^}]*background: color-mix\(in srgb, var\(--accent\) 16%, var\(--surface\)\);[^}]*border-color: var\(--accent\);/);
+  assert.match(css, /\.overleaf-swatch \{[^}]*background: color-mix\(in srgb, var\(--accent\) 16%, var\(--surface\)\);/);
+});
+
+test("an open project hides the list header, wherever the header sits", () => {
+  assert.match(css, /\.report-overleaf-screen:has\(\.overleaf-detail\) \.screen-head \{ display: none; \}/);
+});

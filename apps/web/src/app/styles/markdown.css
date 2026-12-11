@@ -59,6 +59,7 @@
 .markdown .katex-display { margin: 0; }
 /* Overleaf tab: connect, one project list (Choose projects picks which show), one project's Write / PDF. */
 .overleaf-workspace { display: grid; gap: 16px; margin: 16px 0; }
+.report-overleaf-screen > .overleaf-workspace { margin-top: 0; }
 .overleaf-project-list__hint { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .overleaf-pick { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-alt); cursor: pointer; }
 .overleaf-pick:has(input:checked) { border-color: var(--accent); }
@@ -76,10 +77,23 @@
 .overleaf-project-list .wf-row small { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .overleaf-star { color: var(--accent); }
 /* Project cards are rows, like paper cards: a small first page of the PDF, then the name and meta. */
-.overleaf-project-list ul.overleaf-cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.overleaf-card { grid-template-columns: 48px minmax(0, 1fr); column-gap: 12px; align-content: start; }
-.overleaf-card > :not(.overleaf-card__page) { grid-column: 2; }
-.overleaf-card__page { grid-column: 1; grid-row: 1 / span 2; align-self: start; aspect-ratio: 210 / 297; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+/* Tiles (mock B): the first PDF page on top, then the title; a project with no PDF is a title-only tile. */
+.overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.overleaf-card { align-content: start; }
+.overleaf-card .entity-card-meta { display: none; }
+.overleaf-card__page { order: -1; height: 120px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.overleaf-card__page.is-none { height: 0; border: 0; }
+.overleaf-card.is-pinned { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); }
+.overleaf-pinned { display: grid; gap: 8px; }
+.overleaf-pinned > h2 { margin: 0; }
+.overleaf-legend { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); }
+.overleaf-swatch { width: 14px; height: 14px; border: 1px solid var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.overleaf-head { display: flex; align-items: center; gap: 8px; }
+.overleaf-head .overleaf-project-list__search { flex: 1; }
+@media (max-width: 599px) {
+  .overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .overleaf-card__page { height: 90px; }
+}
 .overleaf-pin { font-size: var(--fs-sm); line-height: 1; opacity: 0.35; filter: grayscale(1); }
 :hover > .overleaf-pin, :focus-visible > .overleaf-pin { opacity: 1; }
 .overleaf-pin.is-pinned { opacity: 1; filter: none; }
@@ -88,7 +102,6 @@
 .overleaf-card__empty.is-loading { animation: overleaf-card-pulse 1.4s ease-in-out infinite; }
 @keyframes overleaf-card-pulse { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .overleaf-card__empty.is-loading { animation: none; } }
-.overleaf-card .entity-card-meta { overflow-wrap: anywhere; }
 .overleaf-empty { display: grid; gap: 12px; justify-items: start; padding: 24px; border: 1px dashed var(--line); border-radius: var(--r-control); }
 .overleaf-empty h2 { margin: 0; }
 /* Full width from the first paint: shrinking to content made the page widen when the code loaded. */
@@ -96,7 +109,7 @@
 /* The panes fill the window, as Overleaf's do; the record's tall bottom padding made the page scroll. */
 .record.overleaf-detail { padding-bottom: 0; }
 /* An open project is its own record page, as a paper is: no list title above it. */
-.report-overleaf-screen:has(.overleaf-detail) > .screen-head { display: none; }
+.report-overleaf-screen:has(.overleaf-detail) .screen-head { display: none; }
 /* The record title block, tighter: the editor below is the content. */
 .overleaf-detail .overleaf-detail__head { margin-top: 4px; padding-bottom: 8px; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .overleaf-detail__head .record-title { flex: 0 1 auto; min-width: 0; max-width: none; font-size: var(--fs-h2); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -8,7 +8,7 @@ import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { emptyArray } from "@/lib/parts";
 import type { ReportScreenData } from "@/features/report/application/parts";
 import { ExportOverleafPackagePanel } from "./export-overleaf-package-panel";
-import { OverleafWorkspace } from "./overleaf-workspace";
+import { OverleafWorkspace, type OverleafHead } from "./overleaf-workspace";
 import { useProject } from "@/features/projects";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
@@ -63,14 +63,21 @@ export function ReportOverleafScreen() {
     return <ScreenLoading status="Loading Overleaf…" />;
   }
 
-  return (
-    <section className="screen report-overleaf-screen">
-      <ScreenHead title="Overleaf">
+  // The workspace owns the count line, search and ⋯ menu, so it places the header (mock B).
+  const head = ({ eyebrow, search, menu }: OverleafHead) => (
+    <>
+      <ScreenHead title="Overleaf" eyebrow={eyebrow} search={search}>
         <AddButton label="Export for Overleaf" onClick={() => setExportOpen(true)} />
+        {menu}
       </ScreenHead>
-
       {error && <FormError>{error}</FormError>}
       {data?.papersError && <FormError>{data.papersError}</FormError>}
+    </>
+  );
+
+  return (
+    <section className="screen report-overleaf-screen">
+      {!mounted && head({ eyebrow: undefined, search: undefined, menu: null })}
 
       <ExportOverleafPackagePanel
         tree={tree}
@@ -86,6 +93,7 @@ export function ReportOverleafScreen() {
           inShell={workshop?.shell ?? false}
           projectId={current?.id ?? null}
           onExport={() => setExportOpen(true)}
+          head={head}
         />
       )}
     </section>

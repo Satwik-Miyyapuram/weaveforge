@@ -2,10 +2,11 @@
 covers:
   - apps/web/src/features/overleaf
   - apps/web/src/features/export
+  - apps/web/src/features/report/ui/overleaf-workspace.tsx
   - crates/wf-core/src/overleaf
   - crates/wf-core/src/overleaf.rs
   - crates/wf-core/src/overleaf_export_package.rs
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Using citations, excerpts, and Overleaf export
 
@@ -71,6 +72,21 @@ export a ZIP (`main.tex`, `references.bib`, figures):
   4. DOI / arXiv / paper id fallback
 
 Compile in Overleaf with **biber** (biblatex is preconfigured in `main.tex`).
+
+## Your Overleaf projects
+
+Once signed in, **Report → Overleaf** shows your Overleaf projects as tiles. The
+line under the title counts them and says how many have a preview.
+
+1. Each tile shows the first page of the project's PDF on top and its name
+   below. A project with no PDF yet is just its name.
+2. Type in **Search projects** to narrow the tiles by name.
+3. Click the pin on a tile to keep it on top. Pinned projects sit in their own
+   **Pinned** group, tinted blue.
+4. Too many projects? Open **⋯** and pick **Choose projects**, tick the ones to
+   show, then **Done**. **Disconnect** in the same menu signs you out.
+
+On a phone the tiles are smaller, two or more to a row.
 
 ## Edit an Overleaf project in the vault (desktop)
 

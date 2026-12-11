@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { FormError } from "@/components/form-error";
 import { Menu, type MenuItem } from "@/components/menu";
@@ -12,11 +12,10 @@ import {
   filterOverleafProjects,
   mergeOverleafProjects,
   pickedOverleafProjects,
-  pinnedOverleafFirst,
   type OverleafProjectRow,
 } from "../lib/parts";
 import { OverleafConnect } from "./overleaf-connect";
-import { OverleafProjectCard } from "./overleaf-project-card";
+import { hasOverleafThumb, OverleafProjectCard } from "./overleaf-project-card";
 import { OverleafProjectDetail } from "./overleaf-project-detail";
 import { browserPicksStore, browserPinsStore, type ProjectPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway, useLinkedReports, type LinkedReportsGateway } from "./use-linked-reports";
@@ -28,6 +27,13 @@ function rowMeta(row: OverleafProjectRow, signedIn: boolean): string {
   if (signedIn && !row.inAccount) parts.push("not in the signed-in account");
   return parts.join(" · ");
 }
+
+/** What the screen header shows: the count line, the project search and the ⋯ menu. */
+export type OverleafHead = {
+  eyebrow: string | undefined;
+  search: { value: string; onChange: (value: string) => void; label: string } | undefined;
+  menu: ReactNode;
+};
 
 /**
  * The Overleaf tab: connect once, then one list of projects (the signed-in
@@ -52,6 +58,7 @@ export function OverleafWorkspace({
   pins = browserPinsStore,
   onExport,
   onlyProjectId,
+  head,
 }: {
   client?: WorkshopClientDeps;
   store?: WorkshopSessionStore;
@@ -73,6 +80,8 @@ export function OverleafWorkspace({
   onExport: () => void;
   /** Shows just this Overleaf project, as the editor's sidebar opens it: no list, no back. */
   onlyProjectId?: string;
+  /** Renders the screen header from the list's count, search and menu; without it a plain row shows them. */
+  head?: (h: OverleafHead) => ReactNode;
 }) {
   const session = useWorkshopSession({ client, store, signInWindow, enabled: workshop });
   const linked = useLinkedReports(projectId, gateway);
@@ -98,7 +107,9 @@ export function OverleafWorkspace({
 
   const rows = mergeOverleafProjects(session.projects, linked.reports);
   const visible = pickedOverleafProjects(rows, picked);
-  const shown = pinnedOverleafFirst(filterOverleafProjects(visible, query), pinned);
+  const shown = filterOverleafProjects(visible, query);
+  const shownPinned = shown.filter((row) => pinned.has(row.id));
+  const shownRest = shown.filter((row) => !pinned.has(row.id));
   const open = rows.find((row) => row.id === openId) ?? null;
   const signedIn = Boolean(session.sessionId);
   const loading = signedIn && session.projects === null && !session.loadFailed;
@@ -119,6 +130,9 @@ export function OverleafWorkspace({
   };
 
   const menuItems: MenuItem[] = [
+    ...(signedIn && accountIds.length > 0 && !choosing
+      ? [{ id: "choose", label: "Choose projects", onSelect: startChoosing }]
+      : []),
     ...(signedIn ? [{ id: "account", kind: "header" as const, label: "Signed in to Overleaf" }] : []),
     ...(signedIn ? [{ id: "disconnect", label: "Disconnect", danger: true, onSelect: () => void session.disconnect() }] : []),
   ];
@@ -126,6 +140,46 @@ export function OverleafWorkspace({
     <Popover trigger="icon" label="⋯" ariaLabel="Overleaf account" align="right">
       {(close) => <Menu onClose={close} ariaLabel="Overleaf account" items={menuItems} />}
     </Popover>
+  );
+
+  const listing = !open && rows.length > 0;
+  const withPreview = rows.filter((row) => hasOverleafThumb(row.id)).length;
+  const headParts: OverleafHead = {
+    eyebrow: listing ? `${rows.length} projects · ${withPreview} with preview` : undefined,
+    search: listing ? { value: query, onChange: setQuery, label: "Search projects" } : undefined,
+    menu: accountMenu || null,
+  };
+  const headRow = head ? head(headParts) : (headParts.search || headParts.menu) && (
+    <div className="overleaf-head">
+      {headParts.search && (
+        <input
+          className="overleaf-project-list__search"
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search projects"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      )}
+      {headParts.menu}
+    </div>
+  );
+
+  const cardList = (list: OverleafProjectRow[]) => (
+    <ul className="overleaf-cards">
+      {list.map((row) => (
+        <OverleafProjectCard
+          key={row.id}
+          row={row}
+          meta={rowMeta(row, signedIn)}
+          sessionId={session.sessionId}
+          authHeaders={client.authHeaders}
+          onOpen={() => setOpenId(row.id)}
+          pinned={pinned.has(row.id)}
+          onTogglePin={() => togglePin(row.id)}
+        />
+      ))}
+    </ul>
   );
 
   const connect = workshop && !signedIn && (
@@ -173,6 +227,7 @@ export function OverleafWorkspace({
 
   return (
     <section className="overleaf-workspace" aria-label="Overleaf projects">
+      {headRow}
       {status}
       {signedIn ? null : connect && linked.reports.length > 0 ? (
         <details className="overleaf-conn-details">
@@ -194,37 +249,19 @@ export function OverleafWorkspace({
           </p>
           <div className="linked-overleaf-form__actions">
             <Button variant="primary" onClick={onExport}>Export for Overleaf</Button>
-            {accountMenu}
           </div>
         </div>
       ) : rows.length > 0 ? (
         <div className="overleaf-project-list">
-          <div className="overleaf-project-list__head">
-            <h2>{choosing ? "Choose projects to show" : "Overleaf projects"}</h2>
-            {choosing ? (
-              <>
-                <Button size="sm" variant="ghost" onClick={() => setDraft(new Set(accountIds))}>All</Button>
-                <Button size="sm" variant="ghost" onClick={() => setDraft(new Set())}>None</Button>
-                <Button size="sm" variant="cancel" onClick={() => setDraft(null)}>Cancel</Button>
-                <Button size="sm" variant="primary" onClick={finishChoosing}>Done</Button>
-              </>
-            ) : (
-              <>
-                {signedIn && accountIds.length > 0 && (
-                  <Button size="sm" onClick={startChoosing} title="Pick which of your Overleaf projects show here">Choose projects</Button>
-                )}
-                {accountMenu}
-              </>
-            )}
-          </div>
-          <input
-            className="overleaf-project-list__search"
-            type="search"
-            aria-label="Search projects"
-            placeholder="Search projects"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          {choosing && (
+            <div className="overleaf-project-list__head">
+              <h2>Choose projects to show</h2>
+              <Button size="sm" variant="ghost" onClick={() => setDraft(new Set(accountIds))}>All</Button>
+              <Button size="sm" variant="ghost" onClick={() => setDraft(new Set())}>None</Button>
+              <Button size="sm" variant="cancel" onClick={() => setDraft(null)}>Cancel</Button>
+              <Button size="sm" variant="primary" onClick={finishChoosing}>Done</Button>
+            </div>
+          )}
           {choosing ? (
             <ul className="overleaf-picks">
               {filterOverleafProjects(rows, query).map((row) => (
@@ -253,20 +290,19 @@ export function OverleafWorkspace({
           ) : shown.length === 0 ? (
             <p className="muted">No projects match “{query.trim()}”.</p>
           ) : (
-            <ul className="overleaf-cards">
-              {shown.map((row) => (
-                <OverleafProjectCard
-                  key={row.id}
-                  row={row}
-                  meta={rowMeta(row, signedIn)}
-                  sessionId={session.sessionId}
-                  authHeaders={client.authHeaders}
-                  onOpen={() => setOpenId(row.id)}
-                  pinned={pinned.has(row.id)}
-                  onTogglePin={() => togglePin(row.id)}
-                />
-              ))}
-            </ul>
+            <>
+              {shownPinned.length > 0 && (
+                <section className="overleaf-pinned">
+                  <h2 className="dashboard-card-heading">Pinned</h2>
+                  {cardList(shownPinned)}
+                  <p className="muted overleaf-legend">
+                    <span className="overleaf-swatch" aria-hidden />
+                    Blue = pinned. Pin a project to keep it on top.
+                  </p>
+                </section>
+              )}
+              {shownRest.length > 0 && cardList(shownRest)}
+            </>
           )}
           {!choosing && visible.length > 0 && visible.length < rows.length && (
             <p className="muted overleaf-project-list__hint">{`${rows.length - visible.length} hidden`}</p>
