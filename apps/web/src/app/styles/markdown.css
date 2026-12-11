@@ -78,7 +78,8 @@
 .overleaf-star { color: var(--accent); }
 /* Project cards are rows, like paper cards: a small first page of the PDF, then the name and meta. */
 /* Tiles (mock B): the first PDF page on top, then the title; a project with no PDF is a title-only tile. */
-.overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-items: start; }
+.overleaf-card .entity-card-title { font-size: var(--fs-sm); font-weight: 600; }
 .overleaf-card { align-content: start; }
 .overleaf-card .entity-card-meta { display: none; }
 .overleaf-card__page { order: -1; height: 120px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
@@ -87,16 +88,16 @@
 .overleaf-pinned { display: grid; gap: 8px; }
 .overleaf-pinned > h2 { margin: 0; }
 .overleaf-legend { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); }
-.overleaf-swatch { width: 14px; height: 14px; border: 1px solid var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.overleaf-swatch { width: 14px; height: 14px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 .overleaf-head { display: flex; align-items: center; gap: 8px; }
 .overleaf-head .overleaf-project-list__search { flex: 1; }
 @media (max-width: 599px) {
   .overleaf-project-list ul.overleaf-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .overleaf-card__page { height: 90px; }
 }
-.overleaf-pin { font-size: var(--fs-sm); line-height: 1; opacity: 0.35; filter: grayscale(1); }
+.overleaf-pin { opacity: 0.45; }
 :hover > .overleaf-pin, :focus-visible > .overleaf-pin { opacity: 1; }
-.overleaf-pin.is-pinned { opacity: 1; filter: none; }
+.overleaf-pin.is-pinned { opacity: 1; color: var(--accent); fill: currentColor; }
 .overleaf-card__page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .overleaf-card__empty { display: grid; place-items: center; height: 100%; padding: 2px; color: var(--muted); font-size: var(--fs-micro); line-height: 1.1; text-align: center; background: var(--surface-alt); }
 .overleaf-card__empty.is-loading { animation: overleaf-card-pulse 1.4s ease-in-out infinite; }

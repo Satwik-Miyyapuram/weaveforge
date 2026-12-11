@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { IconButton } from "@/components/button";
 import { EntityCard } from "@/components/entity-card";
+import { PinIcon } from "@/components/view-icons";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { fetchWorkshopPdf, type WorkshopPdfDeps } from "@/features/overleaf/infrastructure/workshop-pdf-client";
 import {
@@ -136,7 +137,7 @@ export function OverleafProjectCard({
           tip={pinned ? "Unpin from the top" : "Pin to the top"}
           onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
         >
-          <span className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} aria-hidden>📌</span>
+          <PinIcon className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} />
         </IconButton>
       }
       title={
