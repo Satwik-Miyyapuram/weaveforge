@@ -50,9 +50,9 @@ export function shapeHalf(kind: string, r: number): number {
   return r;
 }
 
-/** Grows a node for the stamp: an outline eats into a small shape. */
+/** Grows a node by its stamp outline only, so a stamp keeps the size the node has in other themes. */
 export function stampRadius(r: number): number {
-  return r * 1.35 + 1.5;
+  return r + 1.5;
 }
 
 /**
