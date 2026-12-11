@@ -26,5 +26,5 @@ test("reload keeps current items on screen instead of showing a loader", () => {
 
 test("failed page refresh after approve is reported softly", () => {
   assert.match(src, /refreshFailed = true;/);
-  assert.match(src, /else if \(refreshFailed\) setError\("Approved, but the page list could not refresh\."\);/);
+  assert.match(src, /else if \(refreshFailed\) setError\("Accepted, but the page list could not refresh\."\);/);
 });

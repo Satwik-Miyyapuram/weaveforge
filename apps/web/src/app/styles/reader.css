@@ -653,7 +653,7 @@ body > canvas.hiddenCanvasElement { display: none; }
 }
 .pdf-reader-loading, .pdf-reader-error { padding: 24px; color: var(--muted); }
 .pdf-reader-error { display: grid; gap: 12px; justify-items: start; }
-@media (max-width: 640px) { .ai-review-screen .screen-header, .ai-review-actions { align-items: flex-start; flex-direction: column; } .ai-review-toolbar { align-items: stretch; flex-direction: column; } }
+@media (max-width: 640px) { .ai-review-screen .screen-header { align-items: flex-start; flex-direction: column; } }
 
 /* =====================================================================
  * DEPTH — borderless elevation

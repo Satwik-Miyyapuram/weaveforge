@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-11-23
+checked: 2026-12-11
 ---
 # Integrations
 
@@ -224,8 +224,8 @@ Add the WeaveForge MCP server to your AI client's configuration file (e.g. `clau
 
 AI assistants cannot write directly to your workspace. Any modification suggested by an
 AI assistant is saved as a proposal in **`/ai-review`**. Nothing changes until you
-click **Approve** or **Reject**. Some proposals show **Approve and append** or
-**Approve and write cell** instead of **Approve**. See
+click **Accept** or **Dismiss**. Some proposals show **Accept and append** or
+**Accept and write cell** instead of **Accept**. See
 [`../building/mcp.md`](../building/mcp.md) for tool specifications.
 
 ---
