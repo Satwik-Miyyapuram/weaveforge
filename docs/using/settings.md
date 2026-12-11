@@ -95,6 +95,10 @@ and the app follows your computer's light or dark setting.
 
 <!-- /generated:themes -->
 
+Amoled keeps the page and the side panel true black, with cards one grey step
+up. Its colours come from the Radix Colors dark scales, so every card, chip and
+button reads clearly.
+
 Every theme moves controls the same way; only the feel changes. A button, or
 a card you can open, rises a little when you point at it and sinks into its
 shadow when you press it. A ghost button, such as **More actions** (⋯), stays

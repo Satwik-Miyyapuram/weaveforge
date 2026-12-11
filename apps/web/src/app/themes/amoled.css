@@ -1,21 +1,31 @@
-/* Amoled — default dark */
+/* Amoled — default dark. Steps from the Radix Colors dark scales
+   (radix-ui.com/colors): gray 3-12, blue 3/8/11, and step 3 (card) /
+   step 9 (chip) / step 11 (text) of amber, cyan, green and red. */
 [data-theme="amoled"] {
   --bg: #000000;
-  --surface: #0a0a0a;
-  --surface2: #141414;
-  --elev: #101010;
-  --border: #1f1f1f;
-  --border-strong: #2e2e2e;
-  --text: #eaeaea;
-  --muted: #8a8a8a;
-  --faint: #5a5a5a;
-  --accent: #4c8dff;
-  --accent-fg: #000000;
-  --accent-soft: #10161f;
-  --s-neutral: #9a9a9a;  --s-neutral-bg: #161616;
-  --s-info: #5ab0d0;     --s-info-bg: #0d1c22;
-  --s-good: #5cc98a;     --s-good-bg: #0c1f14;
-  --s-warn: #c99a4a;     --s-warn-bg: #1f1808;
-  --s-danger: #d86a62;   --s-danger-bg: #20100e;
-  --s-mute: #7e7e7e;     --s-mute-bg: #141414;
+  --nav-bg: #000000;
+  --surface: #222222;
+  --surface2: #2a2a2a;
+  --elev: #313131;
+  --border: #3a3a3a;
+  --border-strong: #484848;
+  --text: #eeeeee;
+  --muted: #b4b4b4;
+  --faint: #7b7b7b;
+  --accent: #2870bd;
+  --accent-fg: #ffffff;
+  --accent-ink: #70b8ff;
+  --accent-soft: #0d2847;
+  --active-fg: #70b8ff;
+  --s-neutral: #b4b4b4;  --s-neutral-bg: #2a2a2a;
+  --s-info: #4ccce6;     --s-info-bg: #082c36;
+  --s-good: #3dd68c;     --s-good-bg: #132d21;
+  --s-warn: #ffca16;     --s-warn-bg: #302008;
+  --s-danger: #ff9592;   --s-danger-bg: #3b1219;
+  --s-mute: #b4b4b4;     --s-mute-bg: #191919;
+  --chip-to-read: #ffc53d;  --tint-to-read: #302008;
+  --chip-reading: #00a2c7;  --tint-reading: #082c36;
+  --chip-read: #30a46c;     --tint-read: #132d21;
+  --chip-skimmed: #ff9592;  --tint-skimmed: #3b1219;
+  --chip-danger: #e5484d;   --tint-danger: #500f1c;
 }
