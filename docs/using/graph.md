@@ -31,7 +31,9 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 ### Open a paper's relations
 
-1. Click a paper dot. The side panel opens with the title and authors.
+1. Click a paper dot. The side panel opens with the title and authors. On a
+   phone it slides up from the bottom over the graph; scroll inside it, and tap
+   the close button to put it away.
 2. The **Relations** list shows each link from that paper. The phrase on each row reads from this paper's side. For example, a paper that is cited shows **Cited by**.
 3. Click the other paper's name in a row to move to it.
 4. Click **Open in Papers** to open the paper on the **Papers** screen.
