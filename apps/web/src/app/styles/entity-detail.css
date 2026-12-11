@@ -296,7 +296,9 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-day-mark strong { font-size: 1.8rem; line-height: 1; }
 .log-day-mark span { color: var(--muted); font-size: var(--fs-xs); }
 .log-side { display: grid; gap: 16px; position: sticky; top: 16px; }
-.log-calendar h2, .log-kinds h2, .log-check-ins h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
+.log-calendar h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
+/* Mock B: the other side cards carry a small label, not a second title. */
+.log-kinds h2, .log-check-ins h2 { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
 .log-calendar-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .log-calendar-top h2 { flex: 1; margin: 0; text-align: center; }
 .log-calendar-top button:disabled { opacity: 0.35; cursor: default; }

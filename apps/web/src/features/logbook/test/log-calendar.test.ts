@@ -54,3 +54,9 @@ test("the calendar fits its 300px rail and a logged day fills its whole cell", (
   // The catalogue's :root:root .wf-row padding shrank the coloured box round the digits.
   assert.match(css, /:root:root \.log-calendar-grid > \.wf-row \{ display: grid; padding: 0; \}/);
 });
+
+test("the side cards' headings are small muted labels; the month stays the calendar's title", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../../app/styles/entity-detail.css", import.meta.url)), "utf8");
+  assert.match(css, /\.log-kinds h2, \.log-check-ins h2 \{[^}]*font-size: var\(--fs-sm\);[^}]*color: var\(--muted\)/);
+  assert.match(css, /\.log-calendar h2 \{[^}]*font-size: var\(--fs-h2\)/);
+});

@@ -34,7 +34,8 @@ test("each check-in has a title, a date and a comments button", () => {
   );
   assert.match(html, /<h2>Past check-ins<\/h2>/);
   assert.ok(html.indexOf("Check-in b") < html.indexOf("Check-in a"), "newest first");
-  assert.match(html, /<time datetime="2026-10-01T10:00:00Z"[^>]*>2026-10-01<\/time>/i);
+  // Mock B: the month and day fit beside the title; the year is in the tooltip.
+  assert.match(html, /<time datetime="2026-10-01T10:00:00Z"[^>]*title="2026-10-01"[^>]*>10-01<\/time>/i);
   assert.equal(html.match(/aria-label="Comments"/g)?.length, 2);
 });
 

@@ -115,6 +115,8 @@
   :root:root .screen-head .screen-actions:has(> .search-input) { display: contents; }
   :root:root .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
   :root:root .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
+  :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
+  :root:root .screen-actions > .popover:has(> .wf-icon) > button { width: auto; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */

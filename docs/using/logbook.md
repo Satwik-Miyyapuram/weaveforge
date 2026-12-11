@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/logbook
   - crates/wf-core/src/logbook
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Logbook
 
@@ -64,7 +64,7 @@ between months.
 2. Type a **Title**, for example "Week 12 check-in". It is required.
 3. Optionally, type a **Note to supervisor (optional)**.
 4. Click **Send check-in**. The button reads "Sending…" while it is sent.
-5. The check-in is listed under **Past check-ins**.
+5. The check-in is listed under **Past check-ins** with the month and day it was sent; hover the date for the year.
 
 ## Reference
 

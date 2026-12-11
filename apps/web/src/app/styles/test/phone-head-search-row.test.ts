@@ -16,3 +16,7 @@ test("the search drops to its own full row; words buttons go after it, icons sta
   assert.match(phone, /\.screen-actions:has\(> \.search-input\) > \.search-input \{[^}]*order: 1;[^}]*flex: 1 1 100%/);
   assert.match(phone, /\.screen-actions:has\(> \.search-input\) > :not\(\.wf-icon, \.search-input, \.popover:has\(> \.wf-icon\)\) \{[^}]*order: 2/);
 });
+
+test("a ⋯ menu keeps its own width at the row's end, not a share of it", () => {
+  assert.match(phone, /\.screen-actions > \.popover:has\(> \.wf-icon\) \{[^}]*flex: 0 0 auto/);
+});
