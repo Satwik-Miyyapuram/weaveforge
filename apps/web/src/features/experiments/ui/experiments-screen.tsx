@@ -253,6 +253,15 @@ export function ExperimentsScreen() {
           label="Filter experiments"
           search={{ value: search, onChange: setSearch, label: "Search runs" }}
           resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "run" : "runs"}`}
+          lead={
+            <Select className="filter-select" aria-label="Sort runs" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {EXPERIMENT_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          }
           facets={[
             {
               id: "fprogress",
@@ -264,13 +273,6 @@ export function ExperimentsScreen() {
             },
           ]}
         >
-          <Select className="filter-select" aria-label="Sort runs" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {EXPERIMENT_SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
           <ViewSwitch
             label="Experiments view"
             iconOnly
