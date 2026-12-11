@@ -284,3 +284,14 @@
 
 /* Icon + label (Make a copy, Image, library). */
 
+
+/* Mock B on a phone: the status drops to its own row under the title and the
+   ⋯ stays top-right, so a long title keeps the card's width. */
+@media (max-width: 599px) {
+  .entity-card-head:has(.entity-card-status) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0; row-gap: 8px; align-items: start; }
+  .entity-card-head:has(.entity-card-status) > .entity-card-lead { grid-column: 1; grid-row: 1 / span 2; float: none; }
+  .entity-card-head:has(.entity-card-status) > .entity-card-controls { display: contents; }
+  .entity-card-head:has(.entity-card-status) > .entity-card-title { grid-column: 2; grid-row: 1; }
+  .entity-card-head:has(.entity-card-status) .entity-card-status { grid-column: 2; grid-row: 2; justify-self: start; }
+  .entity-card-head:has(.entity-card-status) .entity-card-controls--menu > :last-child { grid-column: 3; grid-row: 1; margin-right: -8px; }
+}

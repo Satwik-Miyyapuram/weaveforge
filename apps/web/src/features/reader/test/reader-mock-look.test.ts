@@ -59,3 +59,8 @@ test("a phone shows the picked note in a sheet: Edit, Open in notes, Next pin", 
   assert.match(reader, /<NoteSheet/);
   assert.match(css, /@media \(min-width: 861px\) \{[^}]*\.pdf-reader-note-sheet \{ display: none; \}/);
 });
+
+test("the phone sheet floats above the tab bar and stands in for the ink pill", () => {
+  assert.match(css, /\.pdf-reader-note-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--nav-clear\);/);
+  assert.match(css, /\.pdf-reader:has\(\.pdf-reader-note-sheet\) \.pdf-reader-pill \{ display: none; \}/);
+});

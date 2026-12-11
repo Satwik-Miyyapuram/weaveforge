@@ -26,7 +26,7 @@ test("the row carries a phone search and a Filters button counting the active va
   const html = renderToStaticMarkup(<FilterRow label="Filter papers" facets={FACETS} search={search} />);
   assert.match(html, /<div class="filter-phone">/);
   assert.match(html, /class="filter-phone"><input class="search-input" type="search"[^>]*placeholder="Search papers"/);
-  assert.match(html, /aria-haspopup="dialog"[^>]*>Filters · 3<\/button>/);
+  assert.match(html, /aria-haspopup="dialog"[^>]*><svg[^]*?<\/svg>Filters · 3<\/button>/);
 });
 
 test("lead goes before the facets on the row and at the top of the sheet", () => {

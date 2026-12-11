@@ -5,6 +5,7 @@ import { MultiSelect } from "@/components/multi-select";
 import { Button } from "./button";
 import { Chip } from "./controls";
 import { Modal, ModalActions } from "./modal";
+import { FilterIcon } from "./view-icons";
 
 /** Chips drawn before the rest fold into "+N others", keeping the row short. */
 const SHOWN_CHIPS = 2;
@@ -97,6 +98,7 @@ export function FilterRow({
           />
         )}
         <Button aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+          <FilterIcon />
           {chips.length > 0 ? `Filters · ${chips.length}` : "Filters"}
         </Button>
       </div>

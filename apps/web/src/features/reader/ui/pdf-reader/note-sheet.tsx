@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReaderAnnotation } from "@weaveforge/core";
-import { Button } from "@/components/button";
+import { Button, IconButton } from "@/components/button";
 
 /**
  * Phones (mock B): the picked margin pin's note in a sheet over the page foot,
@@ -30,7 +30,11 @@ export function NoteSheet({
   const next = notes[(index + 1) % notes.length]!;
   return (
     <section className="pdf-reader-note-sheet" aria-label="Note">
-      <button type="button" className="pdf-reader-note-sheet-handle" aria-label="Hide the note" onClick={() => setHiddenFor(note.id)} />
+      <div className="pdf-reader-note-sheet-handle">
+        <IconButton label="Hide the note" size="sm" onClick={() => setHiddenFor(note.id)}>
+          <span className="pdf-reader-note-sheet-grip" />
+        </IconButton>
+      </div>
       <strong className="pdf-reader-note-sheet-title">
         {numbers.get(note.id)} · {note.text?.trim() || `Page ${(note.anchor.zoteroPosition?.pageIndex ?? 0) + 1}`}
       </strong>
