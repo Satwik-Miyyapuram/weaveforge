@@ -1,11 +1,7 @@
-import {
-  AI_PROPOSAL_KINDS,
-  AI_READ_CATEGORIES,
-  type AiAccessSettings,
-  type AiToolName,
-} from "@weaveforge/core";
+import type { AiAccessSettings, AiToolName } from "@weaveforge/core";
 
 import type { getContainer } from "@/bootstrap";
+import { typedCore } from "@/lib/rust-core";
 import type { McpToolHost, dispatchMcpTool } from "@/features/ai-assistant/infrastructure/mcp-browser-relay";
 
 type AiFacade = ReturnType<typeof getContainer>["aiAssistant"];
@@ -34,8 +30,8 @@ export function createModToolBridge(deps: ModToolBridgeDeps) {
   return (modId: string, { canWrite }: { canWrite: boolean }) => {
     const settings: AiAccessSettings = {
       enabled: true,
-      readCategories: AI_READ_CATEGORIES,
-      proposalKinds: canWrite ? AI_PROPOSAL_KINDS : [],
+      readCategories: [...typedCore().aiReadCategories()],
+      proposalKinds: canWrite ? [...typedCore().aiProposalKinds()] : [],
     };
     let session: { id: string; endsAt: number } | null = null;
 

@@ -228,9 +228,11 @@ export function ListsScreen() {
 
   return (
     <section className={detailOpen ? "screen lists-screen is-detail" : "screen lists-screen"}>
-      <button type="button" className="lists-phone-back" onClick={() => setDetailOpen(false)}>
-        ‹ Lists
-      </button>
+      <div className="lists-phone-back">
+        <Button variant="ghost" size="sm" onClick={() => setDetailOpen(false)}>
+          ‹ Lists
+        </Button>
+      </div>
       <ScreenHead
         title={detailOpen ? "Lists" : undefined}
         phoneTitle={detailOpen ? selectedNode?.list.name : undefined}

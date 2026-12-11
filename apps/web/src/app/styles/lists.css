@@ -221,8 +221,5 @@
 @media (max-width: 599px) {
   .lists-screen:not(.is-detail) .list-tree-panel { display: none; }
   .lists-screen.is-detail :is(.lists-rail, .screen-actions > .search-input, .head-count, .head-chips) { display: none; }
-  .lists-screen.is-detail .lists-phone-back {
-    display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
-    padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer;
-  }
+  .lists-screen.is-detail .lists-phone-back { display: inline-flex; align-self: flex-start; }
 }
