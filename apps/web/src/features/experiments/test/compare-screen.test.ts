@@ -32,7 +32,7 @@ test("compare is a Runs section, then Curves with one shared legend", () => {
 test("rows grid like the mock; a phone shows one metric at a time", () => {
   assert.match(css, /\.cx-row \{ display: grid;/);
   assert.match(css, /\.cx-row\.is-on \{ background: color-mix\(in srgb, var\(--run\) 14%, var\(--surface\)\);/);
-  const phone = css.slice(css.indexOf("@media (max-width: 599px)"));
+  const phone = css.slice(css.indexOf("@media (max-width: 899px)"));
   assert.match(phone, /\.cx-pick \{ display: block;/);
   assert.match(phone, /\.cx-v\[data-on\] \{ display: block;/);
   assert.match(phone, /\.cx-chart:not\(\[data-on\]\) \{ display: none; \}/);

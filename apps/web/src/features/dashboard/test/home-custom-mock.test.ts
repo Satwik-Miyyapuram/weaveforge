@@ -30,7 +30,7 @@ test("a phone gets the short hint; the long one is for wide screens", () => {
   const css = read("../../../app/styles/dashboard.css");
   assert.match(screen, /className="dashboard-edit-hint-phone">Drag the grip to move\. Size in ⋮\.<\/span>/);
   assert.match(css, /\.dashboard-edit-hint-phone \{ display: none; \}/);
-  assert.match(css, /@media \(max-width: 599px\) \{[^}]*\.dashboard-edit-hint-desk \{ display: none; \}\s*\.dashboard-edit-hint-phone \{ display: inline; \}/);
+  assert.match(css, /@media \(max-width: 899px\) \{[^}]*\.dashboard-edit-hint-desk \{ display: none; \}\s*\.dashboard-edit-hint-phone \{ display: inline; \}/);
 });
 
 test("while customizing, the head link stops short of the ⋮ menu", () => {

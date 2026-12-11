@@ -46,7 +46,7 @@ test("the legend is a row of chips inside the card", () => {
 });
 
 test("on a phone the picked item opens as a sheet over the graph, above the tab bar", () => {
-  const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const phone = css.match(/@media \(max-width: 899px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.match(phone, /\.graph-below \.graph-side-panel \{[^}]*position: fixed;[^}]*bottom: var\(--nav-clear\);/);
   assert.match(phone, /\.graph-below \.graph-side-panel \{[^}]*max-height: 45dvh;[^}]*overflow-y: auto;/);
 });
@@ -71,7 +71,7 @@ test("on a phone the card's bar is the chips and the sliders square; search is t
   assert.match(screen, /label: "Find node", phoneIcon: true \}/);
   assert.doesNotMatch(screen, /graph-find-row|graph-settings-label/);
   assert.match(screen, /id: "fit",\s*label: "Fit to screen"/);
-  const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const phone = css.match(/@media \(max-width: 899px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.match(phone, /\.graph-stage-bar > \.graph-depth-select, \.graph-legend-chips \{ display: none; \}/);
   assert.doesNotMatch(phone, /\.graph-kind-chips[^{]*\{ display: none/);
   assert.doesNotMatch(css, /graph-find-row|graph-settings-label/);

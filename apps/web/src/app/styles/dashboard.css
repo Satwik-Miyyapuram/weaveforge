@@ -183,7 +183,7 @@
 }
 .dashboard-edit-hint { margin: 0 0 8px; }
 .dashboard-edit-hint-phone { display: none; }
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   .dashboard-edit-hint-desk { display: none; }
   .dashboard-edit-hint-phone { display: inline; }
 }

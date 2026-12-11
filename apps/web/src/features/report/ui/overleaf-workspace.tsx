@@ -22,9 +22,10 @@ import { OverleafProjectDetail } from "./overleaf-project-detail";
 import { browserPicksStore, browserPinsStore, type ProjectPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway, useLinkedReports, type LinkedReportsGateway } from "./use-linked-reports";
 import { browserClient, browserStore, useWorkshopSession, type WorkshopSessionStore } from "./use-workshop-session";
+import { MoreIcon } from "@/components/view-icons";
 
-/** Mock B deals the tiles into 4 columns on a desk and 2 on a phone; the phone width matches the CSS's 599px. */
-const PHONE = "(max-width: 599px)";
+/** Mock B deals the tiles into 4 columns on a desk and 2 on a phone; the phone width matches the phone chrome (below 900px). */
+const PHONE = "(max-width: 899px)";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(PHONE).matches;
 function onPhoneChange(notify: () => void): () => void {
   if (typeof window === "undefined" || !window.matchMedia) return () => {};
@@ -150,7 +151,7 @@ export function OverleafWorkspace({
     ...(signedIn ? [{ id: "disconnect", label: "Disconnect", danger: true, onSelect: () => void session.disconnect() }] : []),
   ];
   const accountMenu = menuItems.length > 0 && (
-    <Popover trigger="icon" label="⋯" ariaLabel="Overleaf account" align="right">
+    <Popover trigger="icon" label={<MoreIcon />} ariaLabel="Overleaf account" align="right">
       {(close) => <Menu onClose={close} ariaLabel="Overleaf account" items={menuItems} />}
     </Popover>
   );

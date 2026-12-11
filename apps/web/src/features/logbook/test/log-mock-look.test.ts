@@ -39,10 +39,18 @@ test("the date column is narrow and left-aligned", () => {
 });
 
 test("a phone's calendar days are 34px tall, not square", () => {
-  assert.match(css, /@media \(max-width: 599px\) \{ \.log-calendar-day \{ aspect-ratio: auto; height: 34px; \} \}/);
+  assert.match(css, /@media \(max-width: 899px\) \{ \.log-calendar-day \{ aspect-ratio: auto; height: 34px; \} \}/);
 });
 
 // Mock B phone: a log entry keeps its time and kind beside the ⋯, top right, like the desk; only other cards drop them under the title.
+// The timeline's one column may shrink, so entries never run under the side island.
+test("the side panel is its own column; the timeline shrinks instead of overflowing", () => {
+  assert.match(css, /\.log-timeline \{[^}]*grid-template-columns: minmax\(0, 1fr\); min-width: 0;/);
+  assert.match(css, /\.log-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\) clamp\(240px, 26vw, 300px\);/);
+  assert.match(css, /@media \(max-width: 899px\) \{\s*\.log-layout \{ grid-template-columns: minmax\(0, 1fr\); \}\s*\.log-side \{ position: static; order: -1; \}/);
+  assert.doesNotMatch(css, /@media \(max-width: 1100px\) \{\s*\.log-layout/);
+});
+
 test("a phone log entry keeps its time and kind top right", () => {
   const cards = readFileSync(fileURLToPath(new URL("../../../app/styles/entity-cards.css", import.meta.url)), "utf8");
   const rows = [...cards.matchAll(/^\s*(:not\([^)]*\)) > \.entity-card-head:has\(\.entity-card-status\)/gm)].map((m) => m[1]);

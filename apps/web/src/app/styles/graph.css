@@ -234,7 +234,7 @@
 }
 /* Phones (mock B): a sheet over the graph's foot, above the tab bar. It scrolls
    inside and closes with ×, so the graph stays in view behind it. */
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   /* Mock B phone: the chip row and the sliders square only; search sits behind the head's icon. */
   .graph-stage-bar > .graph-depth-select, .graph-legend-chips { display: none; }
   .graph-stage-bar { flex-wrap: nowrap; gap: 8px; }

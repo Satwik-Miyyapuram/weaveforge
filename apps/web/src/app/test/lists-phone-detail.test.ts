@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
 const css = read("../styles/lists.css");
 const tsx = read("../../features/reading-lists/ui/lists-screen.tsx");
-const phone = css.slice(css.indexOf("@media (max-width: 599px)"));
+const phone = css.slice(css.indexOf("@media (max-width: 899px)"));
 
 test("picking a list opens it on its own view, with a back link and its name as the phone title", () => {
   assert.match(tsx, /is-detail/);
@@ -21,7 +21,7 @@ test("picking a list opens it on its own view, with a back link and its name as 
 
 test("the back link shows on phones only", () => {
   assert.match(css, /\.lists-phone-back \{[^}]*display:\s*none/);
-  assert.ok(css.includes("@media (max-width: 599px)"), "phone block exists");
+  assert.ok(css.includes("@media (max-width: 899px)"), "phone block exists");
   assert.match(phone, /\.lists-screen\.is-detail \.lists-phone-back \{[^}]*display:\s*inline-flex/);
 });
 

@@ -55,7 +55,7 @@ test("the sheet lists each facet under its label, then the extras, then Reset an
 });
 
 test("a phone hides the desktop controls and the header search, and shows the phone pair", () => {
-  const phone = css.slice(css.indexOf("@media (max-width: 599px)"));
+  const phone = css.slice(css.indexOf("@media (max-width: 899px)"));
   assert.match(css, /\.filter-phone \{ display: none; \}/);
   assert.match(phone, /\.filter-row:has\(> \.filter-phone\) > :not\(\.filter-phone\) \{ display: none; \}/);
   assert.match(phone, /\.filter-phone \{ display: flex;/);

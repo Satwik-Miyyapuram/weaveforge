@@ -14,7 +14,7 @@ const papers = read("app/styles/papers.css");
 const cards = read("app/styles/entity-cards.css");
 const filterRow = read("components/filter-row.tsx");
 
-const phone = (css: string) => css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+const phone = (css: string) => [...css.matchAll(/@media \(max-width: 899px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
 
 test("the phone hide outranks rules.css's `:root:root .view-switch--icons` display", () => {
   assert.match(phone(papers), /:root:root \.filter-row:has\(> \.filter-phone\) > :not\(\.filter-phone\) \{ display: none; \}/);

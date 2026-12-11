@@ -9,7 +9,7 @@ import { Select } from "@/components/select";
 import { ChevronIcon } from "@/components/chevron-icon";
 import { ArrowDownIcon, ArrowUpIcon, CompareViewIcon, FilterIcon, TreeViewIcon, UnlinkIcon } from "@/components/view-icons";
 import { EntityCardMenu } from "@/components/entity-card-menu";
-import { SegmentedControl } from "@/components/segmented-control";
+import { ViewSwitch } from "@/components/view-switch";
 import { usePersistedState } from "@/lib/hooks/parts";
 import { readyCore } from "@/lib/rust-core";
 import { ExtractionTable } from "./extraction-table";
@@ -234,12 +234,13 @@ export function ListNode(props: ListNodeProps) {
         <span className="list-color-dot" style={{ background: dotColor }} aria-hidden />
         <h3 className="list-row-title">{list.name}</h3>
         <span className="list-count">{countLabel}</span>
-        <SegmentedControl
+        <ViewSwitch
+          iconOnly
           label="List view"
           className="list-view-toggle"
           value={view}
           onChange={setView}
-          options={LIST_VIEWS.map(({ id, label, Icon }) => ({ value: id, label: <Icon />, ariaLabel: label, title: label }))}
+          options={LIST_VIEWS.map(({ id, label, Icon }) => ({ value: id, label, icon: <Icon /> }))}
         />
         {readOnly && <PinnedPaperBadge ownerName={sharedByName} />}
         {(!readOnly || isPinned) && (

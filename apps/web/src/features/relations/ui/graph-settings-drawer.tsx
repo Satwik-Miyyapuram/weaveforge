@@ -13,7 +13,8 @@ import { MultiSelect } from "@/components/multi-select";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Button, CloseButton } from "@/components/button";
 import { ColourSection } from "./graph-colour-section";
-import { Chip, TabButton } from "@/components/controls";
+import { Chip } from "@/components/controls";
+import { ViewSwitch } from "@/components/view-switch";
 import { readyCore } from "@/lib/rust-core";
 import { useEscapeToClear } from "./graph-canvas-hooks";
 
@@ -73,20 +74,18 @@ export function GraphSettingsDrawer({
             <span className="graph-drawer-close"><CloseButton label="Close settings" onClick={onClose} /></span>
           </div>
 
-          <div className="graph-drawer-tabs" role="tablist" aria-label="Settings categories">
-            <TabButton selected={tab === "filters"} onClick={() => setTab("filters")}>
-              Filters
-            </TabButton>
-            <TabButton selected={tab === "appearance"} onClick={() => setTab("appearance")}>
-              Appearance
-            </TabButton>
-            <TabButton selected={tab === "physics"} onClick={() => setTab("physics")}>
-              Physics
-            </TabButton>
-            <TabButton selected={tab === "actions"} onClick={() => setTab("actions")}>
-              Actions
-            </TabButton>
-          </div>
+          <ViewSwitch
+            label="Settings categories"
+            className="graph-drawer-tabs"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "filters", label: "Filters" },
+              { value: "appearance", label: "Appearance" },
+              { value: "physics", label: "Physics" },
+              { value: "actions", label: "Actions" },
+            ]}
+          />
 
           {tab === "filters" && (
             <div className="graph-tab-panel" role="tabpanel" aria-label="Filters">

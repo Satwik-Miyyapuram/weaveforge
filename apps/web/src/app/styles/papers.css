@@ -408,7 +408,7 @@
   width: 100%;
 }
 
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   /* Mock B: the header keeps the title; search and Filters share one row. */
   /* :root:root outranks rules.css's icon view switch, which set it back to inline-flex. */
   :root:root .filter-row:has(> .filter-phone) > :not(.filter-phone) { display: none; }

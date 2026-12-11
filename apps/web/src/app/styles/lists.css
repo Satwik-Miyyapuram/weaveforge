@@ -218,7 +218,9 @@
 
 /* Mock B on a phone: the rail with the picked list below it; an opened list is a view of its own. */
 .lists-phone-back { display: none; }
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   .lists-screen.is-detail :is(.lists-rail, .screen-actions > .search-input, .head-count, .head-chips) { display: none; }
   .lists-screen.is-detail .lists-phone-back { display: inline-flex; align-self: flex-start; }
+  /* The head already names the open list; its row does not repeat it. */
+  .lists-screen.is-detail .list-tree-root > .list-node > .list-row > .list-row-title { display: none; }
 }

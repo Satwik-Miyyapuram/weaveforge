@@ -35,6 +35,16 @@ test("option buttons in the drawer fill its width", () => {
   assert.match(rule(":root:root .graph-settings-drawer .wf-seg > button"), /flex:\s*1/);
 });
 
+test("the settings tabs use the shared ViewSwitch", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("../ui/graph-settings-drawer.tsx", import.meta.url)),
+    "utf8",
+  );
+  assert.match(source, /<ViewSwitch/);
+  assert.match(source, /className="graph-drawer-tabs"/);
+  assert.doesNotMatch(source, /role="tablist"/);
+});
+
 // Section heads are catalogue folds (states.css), sized like every fold.
 test("every label in the drawer uses one size", () => {
   const size = /font-size:\s*([^;]+);/;

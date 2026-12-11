@@ -36,6 +36,6 @@ test("a line that is no count renders nothing", () => {
 // Mock B phone papers: "41 papers" and only the first chip ("17 read") under the title.
 test("a phone's head row keeps only its first state chip", () => {
   const css = readFileSync(fileURLToPath(new URL("../../app/styles/rules.css", import.meta.url)), "utf8");
-  const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const phone = css.match(/@media \(max-width: 899px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.match(phone, /\.head-chips--phone > \.state-chip ~ \.state-chip \{ display: none; \}/);
 });

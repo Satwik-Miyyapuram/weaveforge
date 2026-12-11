@@ -20,7 +20,7 @@ function block(css: string, selector: RegExp): string {
   return "";
 }
 const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*([^;]+)`))?.[1]?.trim();
-const phone = rules.slice(rules.indexOf("@media (max-width: 599px)"));
+const phone = rules.slice(rules.indexOf("@media (max-width: 899px)"));
 
 test("rules.css is the last stylesheet", () => {
   const imports = [...read("styles/index.css").matchAll(/@import "\.\/([\w-]+)\.css"/g)].map((m) => m[1]);
@@ -65,7 +65,7 @@ test("the view switch sits at the end of the filter row, its pick on the accent"
 test("sidebar links are 40px and the current one is accent-soft with no shadow", () => {
   assert.match(block(rules, /\.nav \.nav-links \.wf-nav$/), /height:\s*40px/);
   // Mock B: nav items round 8px in every theme, not the light 10px control radius.
-  assert.match(block(rules, /\.nav \.nav-links \.wf-nav$/), /border-radius:\s*8px/);
+  assert.match(block(rules, /\.nav \.nav-links \.wf-nav$/), /border-radius:\s*var\(--r-nav\)/);
   const current = block(rules, /\.nav \.nav-links \.wf-nav\[aria-current="page"\]$/);
   assert.match(decl(current, "background") ?? "", /var\(--accent-soft\)/);
   assert.match(decl(current, "box-shadow") ?? "", /^none/);
@@ -86,5 +86,5 @@ test("the title's count keeps its gap: the chips row's zero margin skips it", ()
 
 // Mock B: the split "Add ▾" button pads 10px on the caret side, 12px on the label side.
 test("the split add button pads 12px left, 10px right", () => {
-  assert.match(rules, /\.screen-actions \.wf-btn:has\(> \.add-split-rule\) \{[^}]*padding: 0 10px 0 var\(--s3\) !important;/);
+  assert.match(rules, /\.screen-actions \.wf-btn:has\(> \.add-split-rule\) \{[^}]*padding: 0 calc\(var\(--s2\) \+ 2px\) 0 var\(--s3\) !important;/);
 });

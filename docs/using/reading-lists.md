@@ -25,7 +25,9 @@ view over your papers: removing a paper from a list does not delete the paper.
 
 On a phone the Lists screen shows the list of lists, with the picked list's
 papers and notes in a card below it. Tap a list to open it on its own page, with
-its name as the title. Tap "‹ Lists" at the top to go back.
+its name as the title (shown once, not again above its items). Tap "‹ Lists" at
+the top to go back. A narrow desktop window (under 900px wide) uses the same
+phone layout.
 
 ### Add a paper or note to a list
 

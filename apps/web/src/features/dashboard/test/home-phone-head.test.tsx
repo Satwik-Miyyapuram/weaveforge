@@ -14,7 +14,7 @@ import { ScreenHead } from "@/components/screen-head";
 
 const src = (rel: string) =>
   readFileSync(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const phone = (css: string) => css.slice(css.indexOf("@media (max-width: 599px)"));
+const phone = (css: string) => css.slice(css.indexOf("@media (max-width: 899px)"));
 
 test("a phone title shows on phones and the title elsewhere", () => {
   setContainerForTests({ integrationConfig: { gitRead: [] } } as never);
@@ -29,7 +29,7 @@ test("a phone title shows on phones and the title elsewhere", () => {
 
 test("rules.css swaps the two titles below 600px", () => {
   const rules = src("app/styles/rules.css");
-  const before = rules.slice(0, rules.indexOf("@media (max-width: 599px)"));
+  const before = rules.slice(0, rules.indexOf("@media (max-width: 899px)"));
   assert.match(before, /\.screen-title-phone \{ display: none; \}/);
   assert.match(phone(rules), /\.screen-title-desk \{ display: none; \}/);
   assert.match(phone(rules), /\.screen-title-phone \{ display: inline; \}/);

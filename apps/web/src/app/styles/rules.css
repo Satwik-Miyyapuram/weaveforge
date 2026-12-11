@@ -2,6 +2,9 @@
    shape, one control height, an icon-only view switch, 40px sidebar links.
    Loads last so it wins ties with the theme files. Light = no data-theme. */
 
+/* Mock B: nav links round 8px in every theme. */
+:root { --r-nav: 8px; }
+
 /* §1b palette: per hue a solid chip (dark ink #12110f) and a card tint. CRT ships these. */
 :root:not([data-theme]) { --chip-to-read: #f2a541; --chip-reading: #7fb6d6; --chip-read: #7cc48f; --chip-skimmed: #f0939b; --chip-danger: #e8776b; --chip-neutral: #d6d0c2; --tint-mix: 34%; }
 :root[data-theme="dark"] { --chip-to-read: #e0a050; --chip-reading: #6fb0d0; --chip-read: #6cbf85; --chip-skimmed: #e88a94; --chip-danger: #e07468; --chip-neutral: #a4adba; --tint-mix: 20%; }
@@ -75,13 +78,13 @@
 :root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):hover { background: var(--accent-soft) !important; }
 
 /* §8 E2 +▾: one primary button, + and caret split by a thin rule. */
-:root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 10px 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
+:root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 calc(var(--s2) + 2px) 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
 .add-split-rule { align-self: stretch; width: 1px; margin: 8px 0; background: currentColor; opacity: .4; }
 
 /* §6 sidebar: brand row = title row (56); links 40; current = accent-soft, no shadow. */
 :root:root .nav .nav-head { min-height: 56px; align-items: center; margin-bottom: 8px; }
 :root:root .nav .nav-head > .wf-nav { min-height: 56px; }
-:root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: 8px; }
+:root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: var(--r-nav); }
 :root:root .nav .nav-links .wf-nav .nav-icon { width: 16px; height: 16px; }
 :root:root .nav .nav-links .wf-nav[aria-current="page"] { background: var(--accent-soft) !important; box-shadow: none !important; color: var(--text) !important; }
 
@@ -90,7 +93,7 @@
 /* ScreenHead's phone search icon (search.phoneIcon) waits for a phone too. */
 :root:root .screen-search-toggle { display: none; }
 
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 44px !important; min-height: 44px; }
   :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 44px !important; min-width: 44px; }
   :root:root .screen-head { margin: 0 0 12px !important; }

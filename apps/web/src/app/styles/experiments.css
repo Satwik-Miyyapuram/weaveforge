@@ -208,7 +208,7 @@
 .cx-chart { min-width: 0; }
 .cx-chart .metric-chart { margin: 0; }
 .metric-chart-note { margin-left: 8px; font-size: var(--fs-xs); font-weight: 400; }
-@media (max-width: 599px) {
+@media (max-width: 899px) {
   .cx-wrap { display: flex; flex-direction: column; }
   .cx-pick { display: block; order: -2; margin: 0 0 16px; }
   .cx-curves { order: -1; margin-bottom: 24px; }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
 const css = read("../rules.css");
-const phone = css.slice(css.indexOf("@media (max-width: 599px) {"));
+const phone = css.slice(css.indexOf("@media (max-width: 899px) {"));
 const head = read("../../../components/screen-head.tsx");
 const log = read("../../../features/logbook/ui/logbook-screen.tsx");
 
