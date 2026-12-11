@@ -340,7 +340,7 @@ export function DashboardScreen() {
         />
       )}
 
-      {showGrid && project && !editing && <ContinueCard key={project.id} projectId={project.id} />}
+      {showGrid && project && <ContinueCard key={project.id} projectId={project.id} />}
 
       {showGrid && syncLayouts && project && (
         <DashboardGrid

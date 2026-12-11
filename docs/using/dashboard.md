@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/dashboard
   - crates/wf-core/src/dashboard
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # The dashboard
 
@@ -21,7 +21,8 @@ you stopped. Below it, the default cards are **Needs attention**, **Progress**
    the logbook. On a phone the + floats above the bottom bar and starts a note.
 3. Choose ⋯ then **Customize** to change the cards. Drag a card by its grip to move
    it, or drag an edge to resize it; widths snap to S, M, L or W. Each card's ⋯
-   menu also picks a size, and **Remove card** takes it away.
+   menu also picks a size, and **Remove card** takes it away. **Continue** and the
+   links on each card's head stay in view while you customize.
 4. Choose **Add card** to open the **Add card** list, grouped as Progress,
    Activity, Library and Team. Pick a card to add it.
 5. Choose **Done** to save the layout to the project. ⋯ then **Reset layout** puts

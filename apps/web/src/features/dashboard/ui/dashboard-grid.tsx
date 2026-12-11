@@ -394,7 +394,7 @@ export function DashboardGrid({
               )}
               <div className="dashboard-card-head">
                 <h3 className="dashboard-card-heading">{def.label}</h3>
-                {head.link && !editing && (
+                {head.link && (
                   <Link href={head.link.href} className="home-row-action">
                     {head.link.label}
                   </Link>

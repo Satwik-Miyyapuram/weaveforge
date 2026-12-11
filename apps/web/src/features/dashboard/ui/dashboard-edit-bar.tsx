@@ -61,7 +61,7 @@ export function DashboardEditBar({
 
   return (
     <div className="dashboard-edit-bar">
-      <Button variant="ghost" onClick={onAdd}>
+      <Button onClick={onAdd}>
         Add card
       </Button>
       <Button variant="primary" onClick={onDone}>
