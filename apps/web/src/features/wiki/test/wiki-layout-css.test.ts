@@ -1,10 +1,7 @@
 /**
- * The wiki screen has three cards: Draft, Health and Recently approved. In a
- * plain two-column grid Recently approved started below the taller Health
- * card, leaving a gap under Draft, and below 1000px all three stacked in one
- * column, so a tablet showed one wide card per row. Health now takes the right
- * column on its own while the other two stack tight on the left, from tablet
- * widths up.
+ * The wiki screen (mock B): Pages fills the left column at full height; Draft
+ * and Health stack on the right. A phone stacks Pages over Health and opens
+ * Draft from a button beside the search.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,20 +15,22 @@ const rule = (selector: string) => {
   return css.slice(at, css.indexOf("}", at));
 };
 
-test("health spans both rows so recent sits right under draft", () => {
+test("pages spans both rows; draft over health on the right", () => {
   const layout = rule(".wiki-layout");
-  assert.match(layout, /grid-template-areas:\s*"draft health"\s*"recent health"/);
-  // The second row takes the slack, so the first is only as tall as Draft.
+  assert.match(layout, /grid-template-areas:\s*"pages draft"\s*"pages health"/);
   assert.match(layout, /grid-template-rows:\s*auto 1fr/);
+  assert.match(rule(".wiki-pages"), /grid-area:\s*pages;[^}]*align-self:\s*stretch/);
   assert.match(rule(".wiki-draft"), /grid-area:\s*draft/);
   assert.match(rule(".wiki-health"), /grid-area:\s*health/);
-  assert.match(rule(".wiki-recent"), /grid-area:\s*recent/);
 });
 
-test("a tablet keeps two columns; only a phone stacks them", () => {
+test("a tablet keeps two columns; only a phone stacks them, Draft behind its button", () => {
   assert.doesNotMatch(css, /@media \(max-width: 1000px\) \{ \.wiki-layout/);
-  const m = /@media \(max-width: (\d+)px\) \{\s*\.wiki-layout \{([^}]*)\}/.exec(css);
+  const m = /@media \(max-width: (\d+)px\) \{\s*\.wiki-layout \{([^}]*)\}([^@]*)/.exec(css);
   assert.ok(m, "a stacking breakpoint");
   assert.ok(Number(m[1]) < 768, `stacks at ${m[1]}px`);
-  assert.match(m[2] ?? "", /grid-template-areas:\s*"draft"\s*"health"\s*"recent"/);
+  assert.match(m[2] ?? "", /grid-template-areas:\s*"draft"\s*"pages"\s*"health"/);
+  assert.match(m[3] ?? "", /\.wiki-draft:not\(\.is-open\) \{ display: none; \}/);
+  assert.match(m[3] ?? "", /\.wiki-draft-toggle \{ display: inline-flex; \}/);
+  assert.match(css, /\n\.wiki-draft-toggle \{ display: none; \}/);
 });

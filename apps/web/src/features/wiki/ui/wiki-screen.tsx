@@ -19,13 +19,24 @@ import {
   proposeWikiPages,
   regenerateWikiIndex,
   runWikiLint,
+  wikiPageList,
   type WikiBuildPreview,
 } from "../application/wiki-build";
 import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
-import { WikiRecentlyApproved } from "./wiki-recent";
+import { WikiPagesCard, type WikiPageRow } from "./wiki-pages";
 import { Button } from "@/components/button";
-import { MoreMenu } from "@/components/header-actions";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+import { usePendingSuggestions } from "@/features/dashboard/ui/use-pending-suggestions";
+
+/** Health rows count each fix step by what it finds. */
+const STEP_NOUN: Record<string, [string, string]> = {
+  duplicate: ["duplicate page", "duplicate pages"],
+  "near-duplicate": ["near-duplicate title", "near-duplicate titles"],
+  "dead-link": ["broken link", "broken links"],
+  empty: ["empty page", "empty pages"],
+  orphan: ["unlinked page", "unlinked pages"],
+};
 
 /**
  * Wiki: draft concept pages from what you have written, and keep them healthy.
@@ -47,7 +58,27 @@ export function WikiScreen() {
   const [indexed, setIndexed] = useState<string | null>(null);
   const [sources, setSources] = useState<{ id: string; title: string }[] | null>(null);
   const [scope, setScope] = useState<Set<string>>(new Set());
-  const [recentKey, setRecentKey] = useState(0);
+  const [pages, setPages] = useState<WikiPageRow[]>([]);
+  const [pagesKey, setPagesKey] = useState(0);
+  const [query, setQuery] = useState("");
+  // On a phone the draft card folds behind the header's "Draft new pages" button.
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [openStep, setOpenStep] = useState<string | null>(null);
+  const waiting = usePendingSuggestions();
+
+  useEffect(() => {
+    let current = true;
+    void wikiPageList()
+      .then((rows) => {
+        if (current) setPages(rows);
+      })
+      .catch(() => {
+        if (current) setPages([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [pagesKey]);
 
   // The provider is configured in Settings, which is a different tree; without
   // this the copy here would keep claiming the scan runs on-device after the
@@ -155,30 +186,38 @@ export function WikiScreen() {
 
   return (
     <section className="screen wiki-screen">
-      <ScreenHead title="Wiki">
+      <ScreenHead
+        title="Wiki"
+        eyebrow={`${pages.length} page${pages.length === 1 ? "" : "s"}`}
+        search={{ value: query, onChange: setQuery, label: "Search pages" }}
+      >
+        <span className="wiki-draft-toggle">
+          <Button aria-expanded={draftOpen} onClick={() => setDraftOpen((open) => !open)}>
+            Draft new pages
+          </Button>
+        </span>
+        <AddButton label="Choose what to scan" disabled={busy !== null} onClick={() => void chooseSources()} />
         <MoreMenu items={[{ id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") }]} />
       </ScreenHead>
-      <p className="muted wiki-lede">
-        Concept pages drafted from your notes and papers. Nothing is written until you approve
-        it in the review queue.
-      </p>
 
       {error && <FormError>{error}</FormError>}
 
       <div className="wiki-layout">
-      <div className="card add-form wiki-draft">
+      <WikiPagesCard pages={pages} query={query} />
+      <div
+        className={draftOpen || sources || preview ? "card add-form wiki-draft is-open" : "card add-form wiki-draft"}
+        data-state="done"
+      >
         <h3 className="settings-group">Draft new pages</h3>
         <p className="muted">
-          Scans your notes and papers for concepts that come up repeatedly and drafts a page for
-          each.{" "}
+          Finds repeated concepts in notes and papers.{" "}
           {provider ? (
             <>
-              Using <strong>{provider.label}</strong> · {provider.model}, called straight from this
-              browser.
+              Uses <strong>{provider.label}</strong> · {provider.model}.
             </>
           ) : (
             <>
-              Runs entirely on this device — no API key needed. Point at a model in{" "}
+              Runs on this device. Point at a model in{" "}
               <Link href="/settings#settings-provider">Settings</Link> for a closer read.
             </>
           )}
@@ -187,6 +226,7 @@ export function WikiScreen() {
           <Button variant="primary" disabled={busy !== null} onClick={() => void scan()}>
             {busy === "scan" && !sources ? "Scanning…" : "Scan everything"}
           </Button>
+          <Button onClick={() => router.push("/ai-review")}>Review queue ({waiting})</Button>
           {/* With a model configured a scan costs the user money per document,
               so narrowing it has to be reachable before running, not after. */}
           <Button variant={sources ? "cancel" : "secondary"}
@@ -308,35 +348,37 @@ export function WikiScreen() {
         )}
       </div>
 
-      <div className="card add-form wiki-health">
+      <div className="card add-form wiki-health" data-state="attention">
         <h3 className="settings-group">Health</h3>
-        <p className="muted">
-          Duplicates, links to pages that do not exist, and pages nothing connects to.
-        </p>
-        <div className="screen-actions">
-          <Button disabled={busy !== null} onClick={() => void refreshLint()}>
-            {busy === "lint" ? "Checking…" : "Re-check"}
-          </Button>
-          <Button disabled={busy !== null} onClick={() => void rebuildIndex()}>
-            {busy === "index" ? "Rebuilding…" : "Rebuild index page"}
-          </Button>
-        </div>
-        {indexed && <p className="muted">{indexed}</p>}
-
         {lint && lint.report.findings.length === 0 && (
           <p className="muted">Nothing to fix.</p>
         )}
-
         {lint && lint.steps.length > 0 && (
-          <>
-            <p className="muted">
-              Fix in this order — merging duplicates changes which links are broken, so it comes
-              first.
-            </p>
-            {lint.steps.map((step, stepIndex) => (
+          <ul className="wiki-health-rows">
+            {lint.steps.map((step) => {
+              const [one, many] = STEP_NOUN[step.kind] ?? [step.description, step.description];
+              return (
+                <li key={step.kind}>
+                  <span>
+                    {step.findings.length} {step.findings.length === 1 ? one : many}
+                  </span>
+                  <Button
+                    variant="link"
+                    aria-expanded={openStep === step.kind}
+                    onClick={() => setOpenStep((open) => (open === step.kind ? null : step.kind))}
+                  >
+                    Fix
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {lint?.steps
+          .filter((step) => step.kind === openStep)
+          .map((step) => (
               <div key={step.kind} className={`wiki-step wiki-step--${step.kind}`}>
                 <h4 className="settings-group wiki-step-head">
-                  <span className="wiki-step-no" aria-hidden="true">{stepIndex + 1}</span>
                   <span className="wiki-step-title">{step.description}</span>
                   <span className="wiki-step-count">{step.findings.length}</span>
                 </h4>
@@ -378,11 +420,17 @@ export function WikiScreen() {
                   <p className="muted jump-to-meta">…and {step.findings.length - 20} more.</p>
                 )}
               </div>
-            ))}
-          </>
-        )}
+          ))}
+        <div className="screen-actions">
+          <Button disabled={busy !== null} onClick={() => void refreshLint()}>
+            {busy === "lint" ? "Checking…" : "Re-check"}
+          </Button>
+          <Button disabled={busy !== null} onClick={() => void rebuildIndex()}>
+            {busy === "index" ? "Rebuilding…" : "Rebuild index page"}
+          </Button>
+        </div>
+        {indexed && <p className="muted">{indexed}</p>}
       </div>
-      <WikiRecentlyApproved refreshKey={recentKey} />
       </div>
       {merge && (
         <MergeDialog
@@ -391,7 +439,7 @@ export function WikiScreen() {
           onClose={() => setMerge(null)}
           onMerged={() => {
             setMerge(null);
-            setRecentKey((k) => k + 1);
+            setPagesKey((k) => k + 1);
             void refreshLint();
           }}
         />

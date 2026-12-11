@@ -3,28 +3,36 @@
 .related-panel-list a:hover { color: var(--accent-ink); text-decoration: underline; }
 
 /* ---- Wiki screen ---- */
-/* Wiki: drafting on the left, health on the right once there is room. */
-.wiki-lede { margin: -4px 0 16px; max-width: 70ch; }
-/* Health holds the right column alone; Draft and Recently approved stack on
-   the left. The slack goes to the second row, so Recently approved sits right
-   under Draft instead of below the taller Health card. */
+/* Wiki (mock B): Pages fills the left column at full height; Draft and
+   Health stack on the right. The slack goes to the second row, so Health sits
+   right under Draft. A phone stacks them and opens Draft from a button. */
 .wiki-layout {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  grid-template-areas: "draft health" "recent health";
+  grid-template-areas: "pages draft" "pages health";
   grid-template-rows: auto 1fr;
   gap: 24px; align-items: start;
 }
 .wiki-layout > .card { margin: 0; }
+.wiki-pages { grid-area: pages; align-self: stretch; }
 .wiki-draft { grid-area: draft; }
 .wiki-health { grid-area: health; }
-.wiki-recent { grid-area: recent; }
+.wiki-draft-toggle { display: none; }
 @media (max-width: 699px) {
   .wiki-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "draft" "health" "recent";
+    grid-template-areas: "draft" "pages" "health";
     grid-template-rows: none;
+    gap: 16px;
   }
+  .wiki-draft:not(.is-open) { display: none; }
+  .wiki-draft-toggle { display: inline-flex; }
 }
+.wiki-page-list, .wiki-health-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.wiki-page-list li, .wiki-health-rows li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 37px; }
+.wiki-page-list a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+.wiki-page-list a:hover { text-decoration: underline; }
+.wiki-page-list .muted { flex: none; font-variant-numeric: tabular-nums; }
+.wiki-health .screen-actions { justify-content: flex-end; }
 .wiki-step { margin-top: 12px; }
 .wiki-step-head { display: flex; align-items: center; gap: 12px; }
 .wiki-step-title { flex: 1; min-width: 0; }
@@ -403,10 +411,6 @@ a.related-paper-url:hover { text-decoration: underline; }
 }
 .plan-months { position: absolute; left: 0; right: 0; top: 38px; height: 1em; }
 .plan-months > span { position: absolute; transform: translateX(-50%); font-family: var(--font); font-size: var(--fs-xs); color: var(--muted); }
-.wiki-recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.wiki-recent-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.wiki-recent-list li:last-child { border-bottom: 0; }
-.wiki-recent-list a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Tablet Plan/Log: search and add share one row under the title. On a phone
    they follow every other screen, add full width under the search (DA-94). */
 @media (min-width: 480px) and (max-width: 900px) {
