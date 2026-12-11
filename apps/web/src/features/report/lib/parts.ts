@@ -75,6 +75,8 @@ export interface OverleafThumbDeps {
   fetchPdf: (sessionId: string, projectId: string) => Promise<Blob | null>;
   /** Page 1 of the PDF as a data URL. */
   render: (pdf: Blob) => Promise<string>;
+  /** Projects whose compile failed; skipped until the app restarts, so a broken project is not recompiled on every visit. */
+  failed?: Set<string>;
 }
 
 const keyOf = (projectId: string) => readyCore().thumbKey(projectId);
@@ -104,10 +106,13 @@ export async function loadOverleafThumb(
 ): Promise<string | null> {
   const kept = readOverleafThumb(deps.store, projectId);
   if (kept) return kept;
-  if (!sessionId) return null;
+  if (!sessionId || deps.failed?.has(projectId)) return null;
   try {
     const pdf = await deps.fetchPdf(sessionId, projectId);
-    if (!pdf) return null;
+    if (!pdf) {
+      deps.failed?.add(projectId);
+      return null;
+    }
     const dataUrl = await deps.render(pdf);
     saveOverleafThumb(deps.store, projectId, dataUrl);
     return dataUrl;

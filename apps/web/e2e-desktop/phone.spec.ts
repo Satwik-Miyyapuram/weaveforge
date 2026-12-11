@@ -187,8 +187,9 @@ test.describe.serial("phone mode", () => {
     // Each rail group, then each tab inside it; the same ids the settings explorer walks.
     await openRoute(app, "/settings");
     // evaluateAll does not wait, so wait for the rail first.
-    await expect(app.locator(".settings-rail-group .settings-rail-label").first()).toBeVisible({ timeout: 30_000 });
-    const groups = await app.locator(".settings-rail-group .settings-rail-label").evaluateAll((els) => [...new Set(els.map((e) => e.firstChild?.textContent?.trim() ?? "").filter(Boolean))]);
+    // Mock B phone hides the Account row (its card sits above the list), so walk the visible rows.
+    await expect(app.locator(".settings-rail-group .settings-rail-label:visible").first()).toBeVisible({ timeout: 30_000 });
+    const groups = await app.locator(".settings-rail-group .settings-rail-label:visible").evaluateAll((els) => [...new Set(els.map((e) => e.firstChild?.textContent?.trim() ?? "").filter(Boolean))]);
     expect(groups.length, "settings rail groups").toBeGreaterThan(2);
     for (const group of groups) {
       await openRoute(app, "/settings");

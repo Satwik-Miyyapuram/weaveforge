@@ -41,6 +41,8 @@ const FLOWS: Flow[] = [
     fill: async (page, name) => {
       const dialog = page.getByRole("dialog");
       await dialog.locator(".log-body-editor .cm-content, .log-body-editor textarea").first().click();
+      // The form keeps an unsent draft, so a run that failed earlier leaves its text here; replace it.
+      await page.keyboard.press("Control+a");
       await page.keyboard.type(name);
       const fresh = dialog.getByRole("button", { name: "Create new entry", exact: true });
       await (await fresh.isVisible() ? fresh : dialog.getByRole("button", { name: "Create", exact: true })).click();

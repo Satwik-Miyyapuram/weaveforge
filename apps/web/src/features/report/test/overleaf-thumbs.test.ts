@@ -48,6 +48,15 @@ test("a failed compile or render gives no picture and saves nothing", async () =
   assert.equal(await loadOverleafThumb(throws, "s1", "p1"), null);
 });
 
+test("a project whose compile failed is not compiled again this session", async () => {
+  const failed = new Set<string>();
+  const d = deps({ failed, fetchPdf: async (_s, project) => { d.compiles.push(project); return null; } });
+  assert.equal(await loadOverleafThumb(d, "s1", "p1"), null);
+  assert.equal(await loadOverleafThumb(d, "s1", "p1"), null);
+  assert.deepEqual(d.compiles, ["p1"]);
+  assert.ok(failed.has("p1"));
+});
+
 test("an oversized picture is not saved, so storage is not filled", () => {
   const store = memoryStore();
   saveOverleafThumb(store, "p1", `data:image/webp;base64,${"A".repeat(400_000)}`);

@@ -35,9 +35,13 @@ async function renderFirstPage(pdf: Blob): Promise<string> {
   });
 }
 
+// Lives as long as the app: a project Overleaf could not compile is not asked again on every visit.
+const failedThumbs = new Set<string>();
+
 function thumbDeps(authHeaders: AuthHeaders): OverleafThumbDeps {
   return {
     store,
+    failed: failedThumbs,
     fetchPdf: async (sessionId, projectId) => {
       let pdf: Blob | null = null;
       const result = await fetchWorkshopPdf(

@@ -8,7 +8,8 @@ export type Issue = { where: string; kind: string; detail: string };
 
 // Browser noise, not an app bug. A 410 from a live Overleaf call means Overleaf
 // closed the room; the IDE reconnects on it (apps/shell/src/overleaf_live.rs serve).
-export const IGNORE = [/ResizeObserver loop/, /status of 410 .*\/api\/overleaf\/workshop\/live\//];
+// A 502 on workshop/pdf is Overleaf failing to compile a project; its card shows no picture.
+export const IGNORE = [/ResizeObserver loop/, /status of 410 .*\/api\/overleaf\/workshop\/live\//, /status of 502 .*\/api\/overleaf\/workshop\/pdf/];
 
 /** Collects console errors and uncaught page errors until `take` drains them. */
 export function watchErrors(page: Page): { take(where: string): Issue[] } {
@@ -21,6 +22,8 @@ export function watchErrors(page: Page): { take(where: string): Issue[] } {
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const url = m.location().url;
+    // The webview asks for /favicon.ico on its own when a page answers 404; the app never does.
+    if (url?.endsWith("/favicon.ico")) return;
     if (url && m.text().startsWith("Failed to load resource")) return push("console-error", `${m.text()} ${url}`);
     push("console-error", m.text());
     const entry = pending[pending.length - 1];

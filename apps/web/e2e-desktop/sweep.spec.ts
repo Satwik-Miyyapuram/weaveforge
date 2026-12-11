@@ -136,7 +136,9 @@ test.describe("sweep", () => {
           const at = new URL(app.url()).pathname;
           // A mod tab links to /mods/?id=…; compare paths only.
           if (at !== new URL(href, app.url()).pathname) found.push({ where: `tab ${href} (${pass})`, kind: "no-switch", detail: `still on ${at}` });
-          found.push(...slowOpen(`tab ${href} (${pass})`, ms, budget), ...(await check(app, errors, `tab ${href} (${pass})`)));
+          // The Overleaf tab's first visit compiles project pictures on overleaf.com.
+          const tabBudget = pass === "first" && href.includes("overleaf") ? REMOTE_SLOW_MS : budget;
+          found.push(...slowOpen(`tab ${href} (${pass})`, ms, tabBudget), ...(await check(app, errors, `tab ${href} (${pass})`)));
           if (pass === "return") found.push(...(await overLayers(app, `tab ${href}`, at)));
         }
       }
