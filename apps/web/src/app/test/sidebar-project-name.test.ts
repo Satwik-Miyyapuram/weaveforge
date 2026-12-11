@@ -26,8 +26,15 @@ test("the expanded sidebar keeps the chip and account button in one row", () => 
 });
 
 test("a long project name stays on one line and ends in an ellipsis", () => {
-  const label = rules(".nav-account-row .proj-switcher .wf-btn > span:not(.project-dot)");
+  const label = rules(".nav-account-row .proj-switcher .wf-btn > span:not(.project-dot, .popover-caret)");
   assert.match(label, /white-space:\s*nowrap/);
   assert.match(label, /text-overflow:\s*ellipsis/);
   assert.doesNotMatch(label, /line-clamp/);
+});
+
+// The caret is Popover's `span.popover-caret`, not an svg: an `svg:last-child`
+// rule matched nothing and the caret sat right after the name.
+test("the chip's caret sits at the chip's right edge, not after the name", () => {
+  assert.match(nav, /\.desktop-only \.proj-switcher \.wf-btn > \.popover-caret \{ margin-left: auto; flex: none; \}/);
+  assert.doesNotMatch(nav, /\.proj-switcher \.wf-btn > svg:last-child/);
 });

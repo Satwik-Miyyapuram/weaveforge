@@ -121,7 +121,7 @@
   /* Project pill: full width like the other sidebar rows, with a pill fill. */
 
   :root:root .desktop-only .proj-switcher .wf-btn { width: 100%; justify-content: flex-start; }
-  .desktop-only .proj-switcher .wf-btn > svg:last-child { margin-left: auto; }
+  .desktop-only .proj-switcher .wf-btn > .popover-caret { margin-left: auto; flex: none; }
 
   /* Reset the sidebar bleed for the projects-screen top bar: its controls must
      stay compact and right-aligned, not stretch full-width like sidebar rows.
@@ -525,7 +525,7 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
   .layout:not(.nav-collapsed) .nav-account-row > .popover { align-self: stretch; display: flex; }
   :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn { height: 100%; width: auto; aspect-ratio: 1; justify-content: center; }
   /* One line, then an ellipsis; the full name is the label's tooltip. */
-  .nav-account-row .proj-switcher .wf-btn > span:not(.project-dot) {
+  .nav-account-row .proj-switcher .wf-btn > span:not(.project-dot, .popover-caret) {
     min-width: 0; overflow: hidden; text-align: left;
     white-space: nowrap; text-overflow: ellipsis;
   }
