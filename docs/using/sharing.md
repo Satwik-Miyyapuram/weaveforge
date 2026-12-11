@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
   - apps/web/src/backend/providers/files/experiment-share-keys.ts
   - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Sharing
 
@@ -44,17 +44,20 @@ shared copy (0.9.12); see [Comments on a shared copy](#comments-on-a-shared-copy
 ### See what others shared with you
 
 Go to `/shared` to see items other people shared with you. The heading is
-**Shared with you**. Items are grouped by the person who shared them.
+**Shared with you**, with the count of items beside it. Each card shows the
+item's type icon, its title and a line such as "Ada shared a note". Pick the
+cards or list view with the icons at the top right.
 
-Each item shows an access tag, **Can comment** or **Can view**. Select **Open**
+The chips at the bottom of each card show the item's status, such as **To
+read**, and its access, **Can comment** or **Can view**. Select **Open**
 to read it. A paper shows **Open note** instead.
 
 If more than one type is shared, **Filter by type** appears. Pick **All** or one
 type.
 
-To share your own items in bulk, click **+** (**Share my work**) at the top right of
+To share your own items in bulk, click **Share** at the top right of
 **Shared with you**. The **Supervision** page is in its **More actions** menu (⋯)
-when you supervise someone. **Share my work** offers **All notes**,
+when you supervise someone. **Share** opens **Share my work**, which offers **All notes**,
 **All papers**, **All experiments**, **Whole report**, **Whole plan** and **All
 reading lists**.
 
@@ -80,8 +83,8 @@ Rules the app enforces:
 
 The `/shared` screen shows **Loading shared items…** while it loads. With nothing
 shared, it shows **Nothing shared with you yet** and this text: "When someone
-shares a paper, a note or a reading list with you, it lands here grouped by who
-sent it. You can comment on what they share; the edits stay theirs." A
+shares a paper, a note or a reading list with you, it lands here with the name
+of who sent it. You can comment on what they share; the edits stay theirs." A
 **Go to your papers** button is shown too. A load failure shows the error text.
 
 The `/shared` screen has no **Remove** button. The owner removes a share in that

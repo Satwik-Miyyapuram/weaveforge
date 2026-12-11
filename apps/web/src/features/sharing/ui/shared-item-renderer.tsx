@@ -16,6 +16,7 @@ import { Chip } from "@/components/controls";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import type { SharedItemDetail } from "@/features/sharing/application/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
+import { NavIcon } from "@/app/nav-icon";
 
 /** Why an org share made before project files reads on its card only. */
 const STALE_NOTE = "Shared before project files: ask them to share it again to open it.";
@@ -112,14 +113,6 @@ export function SharedItemRenderer({
         )
       }
     >
-      {/* The kind pill above already says what it is; only the status adds. */}
-      {item.status && (
-        <div className="metric-chips">
-          <span className="metric-chip">
-            <em>status</em> {readyCore().enumLabel(STATUS_KIND[item.kind] ?? "", item.status)}
-          </span>
-        </div>
-      )}
       {item.kind === "paper" && <SharedPaperImages metadata={item.metadata} />}
       {staleNote}
     </SharedCard>
@@ -127,8 +120,8 @@ export function SharedItemRenderer({
 }
 
 /**
- * The card every non-paper share uses: tags, title with who shared it, the
- * kind's own body, and a foot of add-to-library and open around any extras.
+ * The card every non-paper share uses: type icon and title, who shared it, the
+ * kind's own body, and a foot of state chips, then add-to-library and open around any extras.
  */
 function SharedCard({
   item,
@@ -152,14 +145,13 @@ function SharedCard({
 }) {
   const body = (
     <>
-      <ShareTags kind={item.kind} canComment={canComment} relayAccess={item.relayAccess} />
-      <div className="card-head">
+      <SharedHead kind={item.kind} ownerName={ownerName}>
         <h3 className="card-title"><MarkdownInline>{title}</MarkdownInline></h3>
-        <SharedBy ownerName={ownerName} />
-      </div>
+      </SharedHead>
       {children}
     </>
   );
+  const status = item.status ? readyCore().enumLabel(STATUS_KIND[item.kind] ?? "", item.status) : null;
   return (
     <li className="card exp-item shared-item">
       {href === null ? (
@@ -170,6 +162,7 @@ function SharedCard({
         </Link>
       )}
       <div className="card-foot shared-item-foot">
+        <ShareChips status={status} access={sharedAccessLabel(canComment, item.relayAccess)} />
         {footStart}
         {/* A relay share's id is a share key, not a file, so a pin of it would never list. */}
         {href !== null && !item.relayKey && (
@@ -206,11 +199,9 @@ function SharedPaperCard({
 
   const body = (
     <>
-      <ShareTags kind="paper" canComment={canComment} />
-      <div className="paper-card-head">
+      <SharedHead kind="paper" ownerName={ownerName}>
         <h3 className="paper-card-title"><MarkdownInline>{paper.title}</MarkdownInline></h3>
-        <SharedBy ownerName={ownerName} />
-      </div>
+      </SharedHead>
       {paper.authors.length > 0 && (
         <p className="muted paper-card-authors">
           {paper.authors.slice(0, 4).join(", ")}
@@ -228,11 +219,6 @@ function SharedPaperCard({
           ))}
         </div>
       )}
-      <div className="metric-chips">
-        <span className="metric-chip">
-          <em>status</em> {readyCore().enumLabel("paperStatus", paper.status)}
-        </span>
-      </div>
       <SharedPaperImages metadata={paper.metadata} />
       <SharedPaperAnnotations metadata={paper.metadata} />
       {staleNote}
@@ -247,15 +233,18 @@ function SharedPaperCard({
           {body}
         </Link>
       )}
-      {href !== null && (
-        <div className="card-foot paper-card-foot shared-item-foot">
-          <AddToLibraryButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
-          <DuplicateCopyButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
-          <IconLink href={href} label="Open note">
-            <OpenIcon />
-          </IconLink>
-        </div>
-      )}
+      <div className="card-foot paper-card-foot shared-item-foot">
+        <ShareChips status={readyCore().enumLabel("paperStatus", paper.status)} access={sharedAccessLabel(canComment)} />
+        {href !== null && (
+          <>
+            <AddToLibraryButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
+            <DuplicateCopyButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
+            <IconLink href={href} label="Open note">
+              <OpenIcon />
+            </IconLink>
+          </>
+        )}
+      </div>
     </li>
   );
 }
@@ -267,24 +256,37 @@ const STATUS_KIND: Partial<Record<SharedItemDetail["kind"], string>> = {
   experiment: "experimentStatus",
 };
 
-/** What the item is and what the share lets me do with it, as two pills. */
-function ShareTags({
-  kind,
-  canComment,
-  relayAccess,
-}: {
-  kind: SharedItemDetail["kind"];
-  canComment: boolean;
-  relayAccess?: SharedItemDetail["relayAccess"];
-}) {
+/** Each kind's icon, the same glyph its sidebar entry uses. */
+const KIND_ICON: Record<SharedItemDetail["kind"], string> = {
+  paper: "book",
+  vault_page: "notes",
+  reading_list: "list",
+  experiment: "flask",
+  milestone: "flag",
+  report_section: "doc",
+};
+
+/** The card's head: what kind it is as an icon, the title, then who shared it. */
+function SharedHead({ kind, ownerName, children }: { kind: SharedItemDetail["kind"]; ownerName: string; children: ReactNode }) {
   const label = sharedItemTypeLabel(kind);
   return (
-    <div className="shared-tags">
-      <span className={`shared-kind shared-kind--${kind}`}>
-        {label.charAt(0).toUpperCase() + label.slice(1)}
-      </span>
-      <span className="shared-access">{sharedAccessLabel(canComment, relayAccess)}</span>
-    </div>
+    <>
+      <div className="card-head shared-card-head">
+        <span className="shared-type-icon" aria-hidden="true"><NavIcon name={KIND_ICON[kind]} /></span>
+        {children}
+      </div>
+      <p className="muted shared-line">{ownerName} shared {/^[aeiou]/.test(label) ? "an" : "a"} {label}</p>
+    </>
+  );
+}
+
+/** The item's status and what the share lets me do with it, as state chips at the foot's start. */
+function ShareChips({ status, access }: { status: string | null; access: string }) {
+  return (
+    <span className="shared-chips">
+      {status && <span className="state-chip" data-state="active">{status}</span>}
+      <span className="state-chip" data-state="idle">{access}</span>
+    </span>
   );
 }
 

@@ -98,7 +98,7 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 | `db/migrations` | 164 files | The schema, as an ordered sequence |
 | `docs` | 218 files | Documentation, this page included |
 
-**341,597 lines of code in all**, across 2,784 source files.
+**341,597 lines of code in all**, across 2,785 source files.
 
 <!-- /generated:code-map -->
 

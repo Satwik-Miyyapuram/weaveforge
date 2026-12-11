@@ -967,16 +967,7 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .superv-status:is(.s-blocked, .s-failed) { background: var(--danger-soft); color: var(--text); }
 
 /* ── Shared with me ────────────────────────────────────────────────────── */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-group-head { font-family: var(--display); font-weight: var(--display-weight); font-size: 1.2rem; color: var(--text); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-group-count { font-family: var(--font); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-screen .shared-by-chip { display: none; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-grid > .shared-item { box-shadow: var(--sh-card); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-access { font-family: var(--font); border: var(--bw) solid var(--bw-line); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-access { background: var(--surface2); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--paper { background: var(--chip-to-read); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--vault_page { background: var(--chip-reading); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--reading_list { background: var(--chip-read); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--experiment, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--milestone { background: var(--chip-skimmed); }
 
 /* ── Settings ──────────────────────────────────────────────────────────── */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-rail-icon { border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }

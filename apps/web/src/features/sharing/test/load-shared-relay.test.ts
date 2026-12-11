@@ -88,7 +88,7 @@ test("a relay share names its sharer when the relay knew the name (the directory
 test("the screen falls back to the relay's name before \"Member\"", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../ui/shared-with-me-screen.tsx", import.meta.url), "utf8");
-  assert.match(src, /nameOf\.get\(ownerId\) \?\? list\.find\(\(it\) => it\.ownerName\)\?\.ownerName \?\? "Member"/);
+  assert.match(src, /nameOf\.get\(it\.ownerId\) \?\? it\.ownerName \?\? "Member"/);
 });
 
 test("org vault pages still read through the org reader next to a relay note", async () => {

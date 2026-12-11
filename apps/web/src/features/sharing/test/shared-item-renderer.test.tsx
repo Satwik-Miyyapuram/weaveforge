@@ -10,9 +10,9 @@ import type { SharedItemDetail } from "../application/parts";
 import { SharedItemRenderer } from "../ui/shared-item-renderer";
 
 /**
- * The non-paper share cards share one shell (33-21): the card, the tags, the
- * title with its "Shared by" chip, and a foot that always ends in Open. What
- * differs per kind is the body and which foot buttons come first.
+ * The non-paper share cards share one shell (33-21, mock B): a type icon and
+ * the title, "<who> shared a <kind>", the kind's body, and a foot that opens
+ * with state chips and always ends in Open.
  */
 
 const base = { ownerId: "owner-1", canComment: false } as const;
@@ -53,8 +53,9 @@ for (const [name, item] of Object.entries(ITEMS)) {
   test(`${name} share card keeps the shared shell (33-21)`, () => {
     const html = render(item);
     assert.match(html, /^<li class="card exp-item shared-item">/);
-    assert.match(html, /<div class="card-head"><h3 class="card-title"><span class="markdown-inline">[^<]+<\/span><\/h3><span class="shared-by-chip"><span class="wf-chip">Shared by Ada<\/span><\/span><\/div>/);
-    assert.match(html, /<span class="shared-access">Can comment<\/span>/);
+    assert.match(html, /<div class="card-head shared-card-head"><span class="shared-type-icon" aria-hidden="true"><svg[^]*?<\/svg><\/span><h3 class="card-title"><span class="markdown-inline">[^<]+<\/span><\/h3><\/div><p class="muted shared-line">Ada shared an? (note|experiment|milestone)<\/p>/);
+    assert.match(html, /<div class="card-foot shared-item-foot"><span class="shared-chips">.*<span class="state-chip" data-state="idle">Can comment<\/span><\/span>/);
+    assert.doesNotMatch(html, /shared-tags|Shared by/);
     assert.match(html, /<div class="card-foot shared-item-foot">.*aria-label="Open".*<\/div><\/li>$/);
   });
 }
@@ -62,13 +63,13 @@ for (const [name, item] of Object.entries(ITEMS)) {
 test("each kind keeps its own body and foot buttons (33-21)", () => {
   assert.match(render(ITEMS.vault!), /<p class="muted">Some body text<\/p>/);
   assert.match(render(ITEMS.experiment!), /<div class="markdown muted"><p>It works<\/p><\/div>.*<em>acc<\/em>/);
-  assert.match(render(ITEMS.milestone!), /<em>status<\/em> Open/);
+  assert.match(render(ITEMS.milestone!), /<span class="state-chip" data-state="active">Open<\/span>/);
 });
 
-test("a plain share card names its status once, labelled: the kind pill already says what it is", () => {
+test("a plain share card names its status once, as a chip: the icon already says what it is", () => {
   const html = render({ ...ITEMS.milestone!, status: "in_progress" } as SharedItemDetail);
-  assert.doesNotMatch(html, /<em>type<\/em>/);
-  assert.match(html, /<em>status<\/em> In progress/);
+  assert.doesNotMatch(html, /<em>type<\/em>|<em>status<\/em>/);
+  assert.match(html, /<span class="state-chip" data-state="active">In progress<\/span>/);
   const paper = render({ ...ITEMS.milestone!, kind: "paper", status: "to_read" } as SharedItemDetail);
   assert.doesNotMatch(paper, /to_read/);
 });
@@ -135,4 +136,12 @@ test("shared note and paper cards preview like the library's cards: plain text, 
   const html = render({ ...paper, paper: { ...paper.paper, summary } } as SharedItemDetail);
   assert.doesNotMatch(html, /wf:generated|Authors:|Your notes stay here/);
   assert.match(html, /Read section 3 again\./);
+});
+
+test("a shared paper card has the same head: icon, title, who shared it, and its status as a chip", () => {
+  const html = render(paper);
+  assert.match(html, /<span class="shared-type-icon" aria-hidden="true"><svg/);
+  assert.match(html, /<p class="muted shared-line">Ada shared a paper<\/p>/);
+  assert.match(html, /<span class="state-chip" data-state="active">To read<\/span>/);
+  assert.doesNotMatch(html, /shared-tags|Shared by|<em>status<\/em>/);
 });
