@@ -85,7 +85,7 @@ export function CompareView({
         />
       </section>
       {chosen.length > 0 && (
-        <section className="sc-sec">
+        <section className="sc-sec cx-curves">
           <h2 className="sc-h">
             Curves <span className="sc-n">{chosen.length === 1 ? "1 run" : `${chosen.length} runs`}</span>
           </h2>

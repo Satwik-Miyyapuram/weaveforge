@@ -186,9 +186,8 @@
 .cx-row { display: grid; grid-template-columns: 28px minmax(200px, 1.6fr) 112px repeat(var(--cx-n, 4), minmax(80px, 1fr)); gap: 12px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); font-size: var(--fs); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cx-row.is-on { background: color-mix(in srgb, var(--run) 14%, var(--surface)); margin: 0 -16px; padding: 0 16px; }
 .cx-row.is-on + .cx-row.is-on { border-top-color: color-mix(in srgb, var(--run) 30%, var(--surface)); }
-.cx-head { min-height: 40px; border-top: 0; cursor: default; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
-.cx-head .wf-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; font: inherit; color: inherit; text-decoration: none; }
-.cx-head .wf-link[aria-sort] { color: var(--text); }
+.cx-row.cx-head { min-height: 40px; border-top: 0; cursor: default; font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.cx-row.cx-head .wf-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; font: inherit; color: inherit; text-decoration: none; }
 .cx-head .wf-link .vicon { width: 14px; height: 14px; }
 .cx-tick { display: grid; place-items: center; }
 /* Themed tick box, filled in the run's series colour when ticked. */
@@ -198,7 +197,7 @@
 .cx-tick input:checked::after { opacity: 1; }
 .cx-tick input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cx-run { display: flex; flex-direction: column; min-width: 0; line-height: 20px; }
-.cx-run b { font-weight: 600; }
+.cx-run b { font-weight: 600; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cx-run .muted { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cx-v.is-none { color: var(--muted); }
 .cx-pick { display: none; }
@@ -211,7 +210,8 @@
 .metric-chart-note { margin-left: 8px; font-size: var(--fs-xs); font-weight: 400; }
 @media (max-width: 599px) {
   .cx-wrap { display: flex; flex-direction: column; }
-  .cx-pick { display: block; margin: 0 0 16px; }
+  .cx-pick { display: block; order: -2; margin: 0 0 16px; }
+  .cx-curves { order: -1; margin-bottom: 24px; }
   .cx-pick .wf-seg { display: flex; width: 100%; }
   .cx-pick .wf-tab { flex: 1; min-height: 44px; }
   .cx-head { display: none; }

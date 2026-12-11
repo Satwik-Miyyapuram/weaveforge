@@ -68,7 +68,7 @@ or a training script can log it for you with the Python SDK.
    leads the row), or type in **Search runs**.
    On a phone, **Status** is behind the **Filters** button.
 5. On a phone the table shows one metric at a time. Pick it with the **Metric** switch;
-   the chart below shows the same metric.
+   the chart, which sits above the runs list on a phone, shows the same metric.
 
 ### Delete an experiment
 

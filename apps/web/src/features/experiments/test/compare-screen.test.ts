@@ -37,3 +37,16 @@ test("rows grid like the mock; a phone shows one metric at a time", () => {
   assert.match(phone, /\.cx-v\[data-on\] \{ display: block;/);
   assert.match(phone, /\.cx-chart:not\(\[data-on\]\) \{ display: none; \}/);
 });
+
+test("compare headers are dark text and run names stay on one line, as in the mock", () => {
+  assert.match(css, /\.cx-row\.cx-head \{[^}]*color:\s*var\(--text\)/);
+  assert.match(css, /\.cx-row\.cx-head \.wf-link \{[^}]*color:\s*inherit/);
+  assert.match(css, /\.cx-run b \{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
+});
+
+test("on a phone the metric chips come first, then Curves, then Runs", () => {
+  assert.match(compare, /<section className="sc-sec cx-curves">/);
+  const phone = css.slice(css.indexOf(".cx-wrap { display: flex"));
+  assert.match(phone, /\.cx-pick \{[^}]*order:\s*-2/);
+  assert.match(phone, /\.cx-curves \{[^}]*order:\s*-1/);
+});
