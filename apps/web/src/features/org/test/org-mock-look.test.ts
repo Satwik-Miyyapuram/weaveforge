@@ -12,20 +12,20 @@ const css = read("../../../app/styles/org.css");
 const chartCss = read("../../../app/styles/org-chart.css");
 const brutal = read("../../../app/styles/brutal.css");
 
-test("the lab opens with a purple card: an orange icon box, the lab name and how many members", () => {
-  assert.match(panel, /className="org-hero" data-tag-tone="2"/);
+test("the lab opens with a plain card: an icon box, the lab name and how many members", () => {
+  assert.match(panel, /className="org-hero">/);
   assert.match(panel, /<PeopleIcon \/>/);
   assert.match(panel, /"member" : "members"/);
-  assert.match(css, /\.org-hero \{[^}]*background: var\(--status-tint\)/);
+  assert.match(css, /\.org-hero \{[^}]*background: var\(--surface\)/);
   assert.match(css, /\.org-hero \{[^}]*border: var\(--bw, 1px\) solid var\(--bw-line, var\(--line\)\)/);
-  assert.match(css, /\.org-hero-icon \{[^}]*width: 70px; height: 70px;[^}]*background: var\(--chip-to-read\)/);
+  assert.match(css, /\.org-hero-icon \{[^}]*width: 70px; height: 70px;[^}]*background: var\(--surface2\)/);
 });
 
-test("members sit in a teal Members card, one row each, a role chip at the right", () => {
-  assert.match(list, /<section className="org-members" data-tag-tone="1">/);
+test("members sit in a plain Members card, one row each, a role chip at the right", () => {
+  assert.match(list, /<section className="org-members">/);
   assert.match(list, /<h2 className="org-members-title">Members<\/h2>/);
   assert.match(list, /className="state-chip" data-state=\{roleChipState\(/);
-  assert.match(css, /\.org-members \{[^}]*background: var\(--status-tint\)/);
+  assert.match(css, /\.org-members \{[^}]*background: var\(--surface\)/);
   assert.match(css, /\.org-member-row \{[^}]*justify-content: space-between/);
   // Mock B: the card's title is a small muted overline in light, a plain caption in CRT and brutal.
   assert.match(css, /\.org-members-title \{ margin: 0 0 var\(--s2\); font-size: var\(--fs-micro\); line-height: 18px; font-weight: 600; letter-spacing: 0\.06em; color: var\(--muted\); \}/);

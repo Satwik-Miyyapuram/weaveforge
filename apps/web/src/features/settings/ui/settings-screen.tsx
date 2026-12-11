@@ -406,7 +406,7 @@ export function SettingsScreen() {
           <AccountHero />
         </a>
       )}
-      <nav className="settings-rail" data-tag-tone="3" aria-label="Settings sections">
+      <nav className="settings-rail" aria-label="Settings sections">
         <SettingsFind
           query={findQuery}
           hits={findHits}

@@ -126,7 +126,7 @@ export function OrgPanel() {
       {!isInOrg ? (
         <OrgEmptyRow onAction={() => setLabOpen(true)} />
       ) : (
-        <div className="org-hero" data-tag-tone="2">
+        <div className="org-hero">
           <span className="org-hero-icon" aria-hidden="true"><PeopleIcon /></span>
           <div className="org-hero-text">
             <strong>{activeMembership?.orgName ?? "Your lab"}</strong>

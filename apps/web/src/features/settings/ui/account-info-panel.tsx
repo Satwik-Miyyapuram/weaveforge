@@ -51,7 +51,7 @@ export function AccountHero({ children }: { children?: ReactNode }) {
   const name = profile?.fullName ?? null;
   const email = user.email ?? profile?.email ?? null;
   return (
-    <div className="account-hero" data-tag-tone="1">
+    <div className="account-hero">
       <span className="account-avatar" aria-hidden="true">{initialsOf(name, email)}</span>
       <div className="account-hero-text">
         <strong>{name ?? email ?? "—"}</strong>
@@ -157,7 +157,7 @@ export function AccountInfoPanel() {
             ? "Signed-in identity — useful when switching between test accounts."
             : <>You are signed in. Labs and sharing are managed from the <a href={WEB_APP_URL} target="_blank" rel="noreferrer">web app</a>.</>}
       </p>
-      <section className="account-card" data-tag-tone="3" aria-label="This account">
+      <section className="account-card" aria-label="This account">
       <h4 className="account-card-title">This account</h4>
       <dl className="account-info-grid">
         {rows.map(({ label, value, copy }) => (

@@ -13,7 +13,7 @@ A lab is a shared group, usually a research group, with professors, PhD supervis
 ### See your lab
 
 1. Open **Settings → Organization**.
-2. The purple card at the top shows your lab's name and how many members it has.
+2. The card at the top shows your lab's name and how many members it has.
 3. The **Members** card lists everyone, each supervisor followed by the people they supervise, with a role chip on the right: red for a professor, green for a PhD supervisor, grey for a master's student.
 
 ### Create a lab
