@@ -11,12 +11,13 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.m
 const git = read("../styles/git.css");
 const forms = read("../styles/forms.css");
 const tokens = read("../../components/local-api-tokens.tsx");
-const compare = read("../../features/experiments/ui/experiments-compare.tsx");
+/** Mock B: compare is a grid of ticked runs, not a table; its own checks are below. */
+const compare = read("../../features/experiments/ui/compare-runs.tsx");
 const papers = read("../../features/papers/ui/papers-table.tsx");
 const lists = read("../../features/reading-lists/ui/extraction-table.tsx");
 
 test("every data table is the shared Table, with an empty row", () => {
-  for (const [name, src] of [["compare", compare], ["papers", papers], ["tokens", tokens], ["lists", lists]] as const) {
+  for (const [name, src] of [["papers", papers], ["tokens", tokens], ["lists", lists]] as const) {
     assert.match(src, /<Table\b[\s\S]*?\sempty="/, `${name} uses <Table empty=…>`);
     assert.doesNotMatch(src, /<table\b/, `${name} writes its own <table>`);
   }
@@ -29,7 +30,7 @@ test("table heads stay in view and a keyboard-focused row shows", () => {
 });
 
 test("sortable heads use the shared SortHeader, with no text arrows", () => {
-  for (const [name, src] of [["compare", compare], ["papers", papers]] as const) {
+  for (const [name, src] of [["papers", papers]] as const) {
     assert.match(src, /<SortHeader\b/, `${name} has its own sort header`);
     assert.doesNotMatch(src, /[▲▼↕]/, `${name} still draws text arrows`);
   }
@@ -39,6 +40,12 @@ test("no header cell is empty or named only by aria-label", () => {
   for (const [name, src] of [["compare", compare], ["papers", papers], ["tokens", tokens]] as const) {
     assert.doesNotMatch(src, /<th\b[^>]*\/>/, `${name} has an empty <th />`);
   }
+});
+
+test("the compare grid sorts with the shared link button and icon arrows", () => {
+  assert.match(compare, /<Button\b[^>]*variant="link"[\s\S]*?aria-sort=/);
+  assert.match(compare, /<ArrowDownIcon \/> : <ArrowUpIcon \/>/);
+  assert.doesNotMatch(compare, /[▲▼↕]/);
 });
 
 test("the compare table shows status words, not raw keys", () => {

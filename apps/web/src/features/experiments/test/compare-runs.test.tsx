@@ -68,8 +68,8 @@ test("a missing value is a muted dash; the phone's picked metric is marked", () 
 test("headers sort and say which way is better", () => {
   const out = html([], "NLL");
   assert.match(out, /<div class="cx-row cx-head"><span><\/span><span>Run<\/span><span>Status<\/span>/);
-  assert.match(out, /<button type="button" class="cx-sort" title="higher is better">MIG<svg/);
-  assert.match(out, /<button type="button" class="cx-sort" title="lower is better" aria-sort="ascending">NLL<svg/);
+  assert.match(out, /<button type="button" title="higher is better" class="wf-link">MIG<svg/);
+  assert.match(out, /<button type="button" title="lower is better" aria-sort="ascending" class="wf-link">NLL<svg/);
 });
 
 test("the header chips count ticked runs and name the best on the first metric", () => {

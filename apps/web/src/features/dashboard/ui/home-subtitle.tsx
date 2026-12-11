@@ -13,8 +13,8 @@ export function HomeSubtitle({ attention }: { attention: readonly { label: strin
     <p className="home-subtitle">
       <span className="muted">{homeDate(new Date())}</span>
       {chips.map((c) => (
-        <Link key={c.href} href={c.href} className="state-chip" data-state={c.state}>
-          {c.label}
+        <Link key={c.href} href={c.href}>
+          <span className="state-chip" data-state={c.state}>{c.label}</span>
         </Link>
       ))}
     </p>

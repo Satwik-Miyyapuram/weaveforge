@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Experiment } from "@weaveforge/core";
+import { Button } from "@/components/button";
 import { statusLabel } from "@/components/status-select";
 import { ArrowDownIcon, ArrowUpIcon } from "@/components/view-icons";
 import { stateOf } from "@/lib/head-count";
@@ -79,17 +80,16 @@ export function RunsTable({
         {metricKeys.map((k) => {
           const lower = core.metricLowerIsBetter(k);
           return (
-            <button
+            <Button
               key={k}
-              type="button"
-              className="cx-sort"
+              variant="link"
               title={lower ? "lower is better" : "higher is better"}
               aria-sort={sortKey === k ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
               onClick={() => onSort(k)}
             >
               {k}
               {lower ? <ArrowDownIcon /> : <ArrowUpIcon />}
-            </button>
+            </Button>
           );
         })}
       </div>

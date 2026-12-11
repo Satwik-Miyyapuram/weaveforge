@@ -382,7 +382,7 @@
 
 /* Mock B header subtitle: the date, then a chip per thing that needs doing. */
 .home-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); }
-.home-subtitle .state-chip { text-decoration: none; }
+.home-subtitle a { text-decoration: none; }
 
 /* Mock B Continue: a wide card of three tiles, pinned above the grid. */
 .hg-card { padding: 12px 16px; margin: 0 0 8px; }
