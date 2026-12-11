@@ -237,7 +237,8 @@
 @media (max-width: 899px) {
   /* Mock B phone: the chip row and the sliders square only; search sits behind the head's icon. */
   .graph-stage-bar > .graph-depth-select, .graph-legend-chips { display: none; }
-  .graph-stage-bar { flex-wrap: nowrap; gap: 8px; }
+  .graph-stage-bar { flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .graph-kind-chips { flex-wrap: nowrap; flex: none; gap: 4px; }
   .graph-below .graph-side-panel {
     position: fixed; left: 0; right: 0; top: auto; bottom: var(--nav-clear);
     z-index: var(--z-nav); width: auto; max-height: 45dvh; overflow-y: auto;

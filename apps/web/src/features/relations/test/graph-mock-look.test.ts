@@ -100,3 +100,10 @@ test("notes are rounded squares in the canvas and the legend; reports are diamon
   assert.match(read("../ui/graph-colours.ts"), /  note: "--accent",/);
   assert.match(css, /\.legend-key > \.legend-node--round \{ width: 12px; height: 12px; border-radius: var\(--r-sm\); \}/);
 });
+
+test("on a phone the graph chips stay on one row", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const phone = plain.slice(plain.indexOf("@media (max-width: 899px)"));
+  assert.match(phone, /\.graph-kind-chips \{[^}]*flex-wrap: nowrap;[^}]*flex: none;/);
+  assert.match(phone, /\.graph-stage-bar \{[^}]*overflow-x: auto;/);
+});
