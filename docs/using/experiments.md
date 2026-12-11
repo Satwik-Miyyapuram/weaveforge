@@ -64,7 +64,8 @@ or a training script can log it for you with the Python SDK.
 3. Each metric's column heading has an arrow: up means higher is better, down means
    lower is better. The best value among the ticked runs is shown as a green chip.
    Click a heading to sort by it. Click it again to reverse.
-4. To see fewer runs, use **Status** in the filter row, or type in **Search runs**.
+4. To see fewer runs, use **Status** in the filter row (after the sort menu, which
+   leads the row), or type in **Search runs**.
    On a phone, **Status** is behind the **Filters** button.
 5. On a phone the table shows one metric at a time. Pick it with the **Metric** switch;
    the chart below shows the same metric.

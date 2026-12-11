@@ -81,8 +81,9 @@ line under the title counts them and says how many have a preview.
 1. Each tile shows the first page of the project's PDF on top and its name
    below. A project with no PDF yet is just its name.
 2. Type in **Search projects** to narrow the tiles by name.
-3. Click the pin on a tile to keep it on top. Pinned projects sit in their own
-   **Pinned** group, tinted blue.
+3. Click the pin on a tile to keep it on top. A pinned tile's pin fills with the
+   theme's accent colour, and pinned projects sit in their own **Pinned** group,
+   tinted blue.
 4. Too many projects? Open **⋯** and pick **Choose projects**, tick the ones to
    show, then **Done**. **Disconnect** in the same menu signs you out.
 
