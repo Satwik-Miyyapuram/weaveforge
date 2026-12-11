@@ -103,6 +103,8 @@
   /* §2 on a phone the header keeps ⋯; + / +▾ floats over the bottom bar. A primary with words stays put. */
   :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) { position: fixed; right: var(--s4); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-nav); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
   :root:root .screen-actions .wf-btn.wf-primary :is(.add-split-rule, .popover-caret) { display: none; }
+  /* Its wrapper stays in the row; with the + floating it must take no room, or it squeezes the title. */
+  :root:root .screen-actions > .popover:is(:has(> .wf-primary.wf-icon), :has(> .wf-primary > .add-split-rule)) { flex: 0 0 0; }
   /* Home's + floats alone; its ▾ would land on top of it as an empty square. */
   .home-quick-add > .popover { display: none; }
   /* With the + floating, Home's actions are only ⋯; full width squeezed the title. */
