@@ -32,3 +32,8 @@ test("the Pinned heading is a small muted label over the tiles, not a card title
   const tsx = readFileSync(fileURLToPath(new URL("../../../features/report/ui/overleaf-workspace.tsx", import.meta.url)), "utf8");
   assert.match(tsx, /<h2>Pinned<\/h2>/);
 });
+
+test("a pinned tile keeps its accent edge when surfaces are borderless (mock B)", () => {
+  // surfaces.css clears card borders at (0,3,0); `:root:root` lifts this to (0,4,0).
+  assert.match(css, /:root:root \.overleaf-card\.is-pinned \{ border-color: var\(--accent\); \}/);
+});

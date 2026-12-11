@@ -85,6 +85,8 @@
 .overleaf-card__page { order: -1; height: 120px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
 .overleaf-card__page.is-none { height: 0; border: 0; }
 .overleaf-card.is-pinned { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); }
+/* Borderless surfaces clear card edges at (0,3,0); the pinned edge is the signal, so it outranks them. */
+:root:root .overleaf-card.is-pinned { border-color: var(--accent); }
 .overleaf-pinned { display: grid; gap: 8px; }
 .overleaf-pinned > h2 { margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .overleaf-legend { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); }
