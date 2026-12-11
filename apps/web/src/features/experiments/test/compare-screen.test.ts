@@ -50,3 +50,8 @@ test("on a phone the metric chips come first, then Curves, then Runs", () => {
   assert.match(phone, /\.cx-pick \{[^}]*order:\s*-2/);
   assert.match(phone, /\.cx-curves \{[^}]*order:\s*-1/);
 });
+
+test("the ⋯ menu items carry icons, as Papers' menu does", () => {
+  assert.match(screen, /id: "sdk",[\s\S]{0,80}icon: <NavIcon name="sync" \/>/);
+  assert.match(screen, /id: "share-all",[\s\S]{0,80}icon: <NavIcon name="share" \/>/);
+});

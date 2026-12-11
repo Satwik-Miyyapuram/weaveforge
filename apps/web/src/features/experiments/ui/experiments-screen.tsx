@@ -206,6 +206,7 @@ export function ExperimentsScreen() {
                 ? [{
                     id: "sdk",
                     label: "Python SDK token",
+                    icon: <NavIcon name="sync" />,
                     title: "Make a token so training scripts log runs here",
                     // One page holds every token (DA-132); its form starts on Experiments.
                     onSelect: () => router.push("/settings#settings-tokens"),
@@ -215,6 +216,7 @@ export function ExperimentsScreen() {
                 ? [{
                     id: "share-all",
                     label: "Share all",
+                    icon: <NavIcon name="share" />,
                     title: "Share every experiment in this project",
                     onSelect: () => setShareAllOpen(true),
                   }]
