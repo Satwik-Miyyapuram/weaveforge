@@ -181,6 +181,11 @@
   cursor: grab; user-select: none; color: var(--muted);
 }
 .dashboard-edit-hint { margin: 0 0 8px; }
+.dashboard-edit-hint-phone { display: none; }
+@media (max-width: 599px) {
+  .dashboard-edit-hint-desk { display: none; }
+  .dashboard-edit-hint-phone { display: inline; }
+}
 
 /* Mock B card head: 32px tall, 14px/600 title. */
 .dashboard-card-heading {

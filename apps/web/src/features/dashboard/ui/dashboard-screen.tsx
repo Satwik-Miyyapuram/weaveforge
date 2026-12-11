@@ -315,7 +315,7 @@ export function DashboardScreen() {
         <p className="muted dashboard-snapshot-note">Showing your last saved view. Updating…</p>
       )}
       {editing && (
-        <p className="muted dashboard-edit-hint">Drag to move. Drag an edge to resize; it snaps to S, M, L or W.</p>
+        <p className="muted dashboard-edit-hint"><span className="dashboard-edit-hint-desk">Drag to move. Drag an edge to resize; it snaps to S, M, L or W.</span><span className="dashboard-edit-hint-phone">Drag the grip to move. Size in ⋮.</span></p>
       )}
 
       {layoutLoading && <ScreenLoader status="Loading dashboard…" compact />}
