@@ -36,3 +36,23 @@
 .org-codes-panel { margin: 12px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 .org-code-row--static { grid-template-columns: 5.75rem minmax(0, 1fr); }
 
+/* Mock B: the lab card (green) and the Members card (blue), rows with role chips. */
+.org-hero {
+  display: flex; align-items: center; gap: 16px; padding: 16px 24px; margin: 8px 0 4px;
+  background: var(--tint-read); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.org-hero-icon {
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px;
+  border-radius: var(--r-control); background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+}
+.org-hero-text { display: grid; gap: 4px; min-width: 0; }
+.org-hero-text strong { font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.org-hero-text span { color: var(--muted); }
+.org-members {
+  margin-top: 12px; padding: 16px;
+  background: var(--tint-reading); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.org-members-title { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.org-member-list { list-style: none; margin: 0; padding: 0; }
+.org-member-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; min-width: 0; }
+.org-member-name { min-width: 0; overflow-wrap: anywhere; }

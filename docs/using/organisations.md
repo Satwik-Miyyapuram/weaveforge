@@ -2,13 +2,19 @@
 covers:
   - apps/web/src/features/org
   - crates/wf-core/src/org.rs
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Organisations (labs)
 
-A lab is a shared group, usually a research group, with professors, PhD supervisors and master's students. You create a lab or join one with an invite code. Each person sees the team below them in the supervisor tree, and the whole lab on the org chart.
+A lab is a shared group, usually a research group, with professors, PhD supervisors and master's students. You create a lab or join one with an invite code. Each person sees the team below them in the supervisor tree, and the whole lab in the Members card.
 
 ## How to
+
+### See your lab
+
+1. Open **Settings → Org**.
+2. The green card at the top shows your lab's name and how many members it has.
+3. The **Members** card lists everyone, each supervisor followed by the people they supervise, with a role chip on the right: red for a professor, green for a PhD supervisor, grey for a master's student.
 
 ### Create a lab
 
@@ -70,7 +76,7 @@ Error messages, with the cause:
 ## How it works
 
 - **Membership.** Only a lab you explicitly created or joined counts as your lab. Memberships the migration filled in for older accounts do not switch you into a lab. A lab is active when it is your selected lab and you joined it or own it.
-- **Who sees whom.** Your team view shows you and everyone below you in the supervisor tree, at any depth. The org chart shows the whole active lab, including supervisors above you. Without a lab you see only yourself.
+- **Who sees whom.** Your team view shows you and everyone below you in the supervisor tree, at any depth. The Members card shows the whole active lab, including supervisors above you. Without a lab you see only yourself.
 - **Setup and sync.** If your memberships cannot be read, the app does not treat that as no lab, and it does not reset your role to standalone. The setup screen shows only when your profile has loaded and setup is not finished.
 - **Supervisor.** Whoever creates an account becomes that account's supervisor. A supervisor value sent with the request is ignored.
 

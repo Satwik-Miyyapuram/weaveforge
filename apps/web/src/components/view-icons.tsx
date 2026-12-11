@@ -348,6 +348,17 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+/** People: a lab or a team. */
+export function PeopleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5" />
+      <path d="M15.5 5.3a3 3 0 0 1 0 5.4M17.5 14.8c1.4.6 2.4 2 3 4.2" />
+    </Svg>
+  );
+}
+
 /** Zoom out. */
 /** Six dots: something that can be dragged. */
 export function GripIcon(props: IconProps) {

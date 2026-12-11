@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { Select } from "@/components/select";
 import { useProfile } from "./profile-provider";
-import { OrgChart } from "./member-tree";
+import { MemberList } from "./member-tree";
 import { OrgCodesPanel, OrgLabModal } from "./org-setup-gate";
 import { OrgSwitcher } from "./org-switcher";
 import { fetchOwnedOrgs, leaveOrg } from "../infrastructure/parts";
@@ -16,6 +16,7 @@ import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { ownedOrgsOrError, type OwnedOrg } from "./owned-orgs";
 import { Button } from "@/components/button";
+import { PeopleIcon } from "@/components/view-icons";
 import { typedCore } from "@/lib/rust-core";
 
 /**
@@ -112,6 +113,13 @@ export function OrgPanel() {
         <OrgEmptyRow onAction={() => setLabOpen(true)} />
       ) : (
         <>
+          <div className="org-hero">
+            <span className="org-hero-icon" aria-hidden="true"><PeopleIcon /></span>
+            <div className="org-hero-text">
+              <strong>{activeMembership?.orgName ?? "Your lab"}</strong>
+              <span>{labMembers.length} {labMembers.length === 1 ? "member" : "members"}</span>
+            </div>
+          </div>
           <p className="muted">
             {isOrgHead
               ? "Share invite codes so others can join your lab."
@@ -185,7 +193,7 @@ export function OrgPanel() {
           {isInOrg ? "No teammates visible yet." : "Just you for now — join a lab to see your team here."}
         </p>
       ) : (
-        <OrgChart members={labMembers} meId={profile.id} inLab={isInOrg} />
+        <MemberList members={labMembers} meId={profile.id} inLab={isInOrg} />
       )}
     </div>
   );

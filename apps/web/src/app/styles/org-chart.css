@@ -16,54 +16,6 @@
 .superv-status.s-done { background: var(--st-positive-bg); color: var(--st-positive-fg); }
 .superv-status:is(.s-blocked, .s-failed) { background: var(--st-danger-bg); color: var(--st-danger-fg); }
 
-/* ---- Org chart (top-down tree graph) ---- */
-.org-chart {
-  display: flex;
-  justify-content: center;
-  overflow-x: hidden;
-  overflow-y: visible;
-  padding: 16px 0 4px;
-}
-.org-chart--scroll {
-  overflow-x: auto;
-}
-.org-tree { display: block; width: max-content; flex: none; text-align: center; }
-.org-tree ul {
-  display: flex; justify-content: center; padding-top: 24px;
-  position: relative; margin: 0; list-style: none;
-}
-.org-tree li {
-  list-style: none; position: relative; padding: 24px 8px 0;
-  display: flex; flex-direction: column; align-items: center;
-}
-/* connector: each node draws two half-bars up to a shared horizontal line */
-.org-tree li::before, .org-tree li::after {
-  content: ''; position: absolute; top: 0; right: 50%;
-  border-top: 1px solid var(--border); width: 50%; height: 20px;
-}
-.org-tree li::after { right: auto; left: 50%; border-left: 1px solid var(--border); }
-.org-tree li:only-child::before, .org-tree li:only-child::after { display: none; }
-.org-tree li:first-child::before, .org-tree li:last-child::after { border: 0 none; }
-.org-tree li:last-child::before { border-right: 1px solid var(--border); border-radius: 0 var(--r-sm) 0 0; }
-.org-tree li:first-child::after { border-radius: var(--r-sm) 0 0 0; }
-/* vertical stub dropping from a parent to its children row */
-.org-tree ul ul::before {
-  content: ''; position: absolute; top: 0; left: 50%;
-  border-left: 1px solid var(--border); width: 0; height: 20px;
-}
-/* roots: no connectors above the top level */
-.org-tree > ul { padding-top: 0; }
-.org-tree > ul > li { padding-top: 0; }
-.org-tree > ul > li::before, .org-tree > ul > li::after { display: none; }
-.org-node {
-  display: inline-flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 8px 16px; border-radius: var(--r-control); white-space: nowrap;
-  background: var(--pill); border: 1px solid var(--border); color: var(--ink);
-}
-.org-node.me { border-color: var(--accent); }
-.org-node-name { font-weight: 600; font-size: var(--fs); }
-.org-node-role { font-size: var(--fs-xs); }
-
 /* ---- Dashboard ---- */
 .dashboard-screen .head-row {
   justify-content: flex-start;
