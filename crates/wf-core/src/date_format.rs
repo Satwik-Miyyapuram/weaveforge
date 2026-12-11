@@ -194,9 +194,49 @@ pub fn format_relative(input: &str, now_iso: &str, offset_minutes: i32) -> Strin
     }
 }
 
+/// A card's age: "now", "5m", "2h", "3d", "2w", then "1y" once a year has passed.
+/// A clock a little ahead of `now_iso` also reads "now". `""` when either does not parse.
+#[must_use]
+pub fn format_age(input: &str, now_iso: &str, offset_minutes: i32) -> String {
+    let (Some(at), Some(now)) = (
+        parse_ms(input, offset_minutes),
+        parse_ms(now_iso, offset_minutes),
+    ) else {
+        return String::new();
+    };
+    let diff = now - at;
+    if diff < MINUTE_MS {
+        "now".to_owned()
+    } else if diff < HOUR_MS {
+        format!("{}m", diff / MINUTE_MS)
+    } else if diff < DAY_MS {
+        format!("{}h", diff / HOUR_MS)
+    } else if diff < 7 * DAY_MS {
+        format!("{}d", diff / DAY_MS)
+    } else if diff < 365 * DAY_MS {
+        format!("{}w", diff / (7 * DAY_MS))
+    } else {
+        format!("{}y", diff / (365 * DAY_MS))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{format_date, format_date_time, format_relative};
+    use super::{format_age, format_date, format_date_time, format_relative};
+
+    #[test]
+    fn a_card_age_is_one_short_unit() {
+        assert_eq!(format_age("2026-07-10T11:59:40", NOW, 0), "now");
+        assert_eq!(format_age("2026-07-10T12:02:00", NOW, 0), "now");
+        assert_eq!(format_age("2026-07-10T11:55:00", NOW, 0), "5m");
+        assert_eq!(format_age("2026-07-10T07:00:00", NOW, 0), "5h");
+        assert_eq!(format_age("2026-07-08T12:00:00", NOW, 0), "2d");
+        assert_eq!(format_age("2026-07-03T12:00:00", NOW, 0), "1w");
+        assert_eq!(format_age("2026-06-12T12:00:00", NOW, 0), "4w");
+        assert_eq!(format_age("2025-07-01T12:00:00", NOW, 0), "1y");
+        assert_eq!(format_age("not a date", NOW, 0), "");
+        assert_eq!(format_age("2026-07-10T11:00:00", "", 0), "");
+    }
 
     const NOW: &str = "2026-07-10T12:00:00";
 

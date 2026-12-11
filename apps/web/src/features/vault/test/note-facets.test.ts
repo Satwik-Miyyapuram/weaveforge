@@ -36,9 +36,13 @@ test("Type and Folder keep what is picked; nothing picked keeps all", () => {
   assert.deepEqual(folderOptions(notes), [{ value: "f", label: "Drafts" }]);
 });
 
-test("the notes filter row has Sort, Type and Folder, in the mock's order", () => {
+test("the notes filter row reads Sort, Type, Folder, Tag, in the mock's order", () => {
   const src = readFileSync(fileURLToPath(new URL("../ui/vault-screen/vault-screen.tsx", import.meta.url)), "utf8");
-  assert.match(src, /aria-label="Sort notes"/);
   const at = (s: string) => src.indexOf(s);
-  assert.ok(at('label: "Type"') > 0 && at('label: "Type"') < at('label: "Folder"') && at('label: "Folder"') < at('label: "Tags"'));
+  // The sort select leads the row, before any facet.
+  assert.ok(at("lead={") > 0 && at("lead={") < at('aria-label="Sort notes"') && at('aria-label="Sort notes"') < at("facets={["));
+  assert.ok(at('label: "Type"') > 0 && at('label: "Type"') < at('label: "Folder"') && at('label: "Folder"') < at('label: "Tag"'));
+  assert.doesNotMatch(src, /label: "Tags"/);
+  // Lists is not in the mock: it shows only while a list filter is on, so it can be cleared.
+  assert.match(src, /\.\.\.\(listFilter\.length > 0\s*\?\s*\[/);
 });

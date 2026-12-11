@@ -23,7 +23,8 @@ export type FilterFacet = {
 /**
  * The filter row Papers and Notes share: a dropdown per facet, the active
  * values as removable chips (the first few; the rest fold into "+N others"),
- * a clear link, then `children` (e.g. a layout switch).
+ * a clear link, then `children` (e.g. a layout switch). `lead` (a sort select)
+ * goes before the facets.
  * A facet with no options is left out.
  * A phone shows only `search` and a "Filters" button; the button opens a
  * sheet with the facets and `children`, closed by `resultsLabel`.
@@ -31,6 +32,7 @@ export type FilterFacet = {
 export function FilterRow({
   label,
   facets,
+  lead,
   children,
   helpId,
   search,
@@ -38,6 +40,7 @@ export function FilterRow({
 }: {
   label: string;
   facets: FilterFacet[];
+  lead?: ReactNode;
   children?: ReactNode;
   helpId?: string;
   search?: { value: string; onChange: (next: string) => void; label: string };
@@ -55,6 +58,7 @@ export function FilterRow({
   const hidden = chips.slice(SHOWN_CHIPS);
   return (
     <div className="filter-row" role="group" aria-label={label} data-help-id={helpId}>
+      {lead}
       {shown.map((f) => (
         <MultiSelect
           key={f.id}
@@ -98,7 +102,7 @@ export function FilterRow({
       </div>
       {sheetOpen && (
         <Modal title="Filters" onClose={() => setSheetOpen(false)} className="filter-sheet">
-          <FilterSheetBody facets={shown} resultsLabel={resultsLabel} onClose={() => setSheetOpen(false)}>
+          <FilterSheetBody facets={shown} resultsLabel={resultsLabel} onClose={() => setSheetOpen(false)} lead={lead}>
             {children}
           </FilterSheetBody>
         </Modal>
@@ -107,22 +111,25 @@ export function FilterRow({
   );
 }
 
-/** The phone sheet's contents: each facet under its label, `children`, then Reset and the results button. */
+/** The phone sheet's contents: `lead`, each facet under its label, `children`, then Reset and the results button. */
 export function FilterSheetBody({
   facets,
   resultsLabel,
   onClose,
+  lead,
   children,
 }: {
   facets: FilterFacet[];
   resultsLabel: string;
   onClose: () => void;
+  lead?: ReactNode;
   children?: ReactNode;
 }) {
   const shown = facets.filter((f) => f.options.length > 0);
   return (
     <>
       <div className="filter-sheet-fields">
+        {lead}
         {shown.map((f) => (
           <div key={f.id} className="filter-sheet-field">
             <label className="filter-sheet-label" htmlFor={`${f.id}-sheet`}>

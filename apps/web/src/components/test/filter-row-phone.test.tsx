@@ -29,6 +29,15 @@ test("the row carries a phone search and a Filters button counting the active va
   assert.match(html, /aria-haspopup="dialog"[^>]*>Filters · 3<\/button>/);
 });
 
+test("lead goes before the facets on the row and at the top of the sheet", () => {
+  const row = renderToStaticMarkup(<FilterRow label="Filter" facets={FACETS} lead={<span id="lead">sort</span>} />);
+  assert.ok(row.indexOf('id="lead"') >= 0 && row.indexOf('id="lead"') < row.indexOf("Filter by status"), row);
+  const sheet = renderToStaticMarkup(
+    <FilterSheetBody facets={FACETS} resultsLabel="Done" onClose={() => {}} lead={<span id="lead">sort</span>} />,
+  );
+  assert.ok(sheet.indexOf('id="lead"') >= 0 && sheet.indexOf('id="lead"') < sheet.indexOf("Status"), sheet);
+});
+
 test("with nothing picked the button reads just Filters", () => {
   const none = [facet("fstatus", "Status", [])];
   assert.match(renderToStaticMarkup(<FilterRow label="Filter" facets={none} />), />Filters<\/button>/);

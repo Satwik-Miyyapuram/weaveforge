@@ -17,6 +17,7 @@ import { useRegistry } from "@/components/contributed-ui";
 import { exporterMenuItems, exporterRegistry } from "@/lib/contributions";
 import { downloadBlob } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
+import { localOffset } from "@/lib/parts-1";
 
 /**
  * Re-exported so the screens and panels that already imported them from here do
@@ -92,6 +93,7 @@ export const NoteCard = memo(function NoteCard({
         className="paper-card"
         onActivate={open}
         title={page.title}
+        meta={page.updatedAt ? readyCore().formatAge(page.updatedAt, new Date().toISOString(), localOffset(page.updatedAt)) : undefined}
         badge={readOnly ? <PinnedPaperBadge ownerName={sharedByName} /> : undefined}
         tags={tags}
         tintTag={tags[0]}

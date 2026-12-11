@@ -498,6 +498,15 @@ export function VaultScreen() {
           search={{ value: search, onChange: setSearch, label: "Search notes" }}
           resultsLabel={`Show ${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`}
           helpId="notes-filters"
+          lead={
+            <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {NOTE_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          }
           facets={[
             {
               id: "fntype",
@@ -515,30 +524,27 @@ export function VaultScreen() {
               options: folderOptions(flat),
             },
             {
-              id: "fnlist",
-              label: "Lists",
-              chipPrefix: "List: ",
-              values: listFilter,
-              onChange: setListFilter,
-              options: lists.map((l) => ({ value: l.id, label: l.name })),
-            },
-            {
               id: "fntags",
-              label: "Tags",
+              label: "Tag",
               values: tagFilter,
               onChange: setTagFilter,
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
             },
+            // Lists come from the Lists screen; the facet shows only while one is on, so it can be cleared.
+            ...(listFilter.length > 0
+              ? [
+                  {
+                    id: "fnlist",
+                    label: "Lists",
+                    chipPrefix: "List: ",
+                    values: listFilter,
+                    onChange: setListFilter,
+                    options: lists.map((l) => ({ value: l.id, label: l.name })),
+                  },
+                ]
+              : []),
           ]}
-        >
-          <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {NOTE_SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-        </FilterRow>
+        />
       )}
 
       {!error && (
