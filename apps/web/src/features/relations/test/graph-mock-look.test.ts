@@ -58,8 +58,8 @@ test("on a wide screen the graph card fills the window's height", () => {
 
 test("the settings toggle is a bordered square, tinted while open", () => {
   // :root:root so it beats the ghost look .wf-icon gets in states.css.
-  assert.match(css, /:root:root \.graph-settings-toggle > \.wf-btn \{[^}]*--wf-bd: var\(--wf-line\);[^}]*--wf-bg: var\(--surface\);/);
-  assert.match(css, /:root:root \.graph-settings-toggle > \.wf-btn\[aria-pressed="true"\] \{[^}]*--wf-bg: var\(--active-bg\);/);
+  assert.match(css, /:root:root \.graph-settings-toggle > \.wf-btn\.wf-icon \{[^}]*--wf-bd: var\(--wf-line\);[^}]*--wf-bg: var\(--surface\);/);
+  assert.match(css, /:root:root \.graph-settings-toggle > \.wf-btn\.wf-icon\[aria-pressed="true"\] \{[^}]*--wf-bg: var\(--active-bg\);/);
 });
 
 test("the legend's status entries are filled chips in the node colour", () => {
@@ -106,4 +106,9 @@ test("on a phone the graph chips stay on one row", () => {
   const phone = plain.slice(plain.indexOf("@media (max-width: 899px)"));
   assert.match(phone, /\.graph-kind-chips \{[^}]*flex-wrap: nowrap;[^}]*flex: none;/);
   assert.match(phone, /\.graph-stage-bar \{[^}]*overflow-x: auto;/);
+});
+
+test("the settings toggle is a bordered 40px square that outranks the icon-button reset", () => {
+  assert.match(css, /:root:root \.graph-settings-toggle > \.wf-btn\.wf-icon \{[^}]*--wf-bd: var\(--wf-line\)[^}]*width: 40px/);
+  assert.match(css, /\.graph-settings-toggle > \.wf-btn\.wf-icon\[aria-pressed="true"\]/);
 });

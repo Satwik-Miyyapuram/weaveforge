@@ -14,8 +14,8 @@
 .graph-stage-bar > .graph-depth-select { width: 140px; flex: none; }
 .graph-stage-bar > .graph-settings-toggle { margin-left: auto; position: relative; flex: none; display: inline-flex; }
 /* Mock B: the toggle is a bordered square, tinted while the settings are open. */
-:root:root .graph-settings-toggle > .wf-btn { --wf-bd: var(--wf-line); --wf-bg: var(--surface); }
-:root:root .graph-settings-toggle > .wf-btn[aria-pressed="true"] { --wf-bg: var(--active-bg); color: var(--active-fg); }
+:root:root .graph-settings-toggle > .wf-btn.wf-icon { --wf-bd: var(--wf-line); --wf-bg: var(--surface); width: 40px; min-width: 40px; height: 40px; padding: 0; }
+:root:root .graph-settings-toggle > .wf-btn.wf-icon[aria-pressed="true"] { --wf-bg: var(--active-bg); color: var(--active-fg); }
 /* Phone-only: the label beside the sliders, and Find node + Fit in the card. */
 /* The legend is a strip of chips in the canvas's bottom-left corner. */
 .legend-chip { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; padding: 0 var(--s3); font-size: var(--fs-xs); border-radius: var(--r-pill); font-weight: 600; --legend-chip-ink: hsl(30, 10%, 12%); color: var(--legend-chip-ink); }
