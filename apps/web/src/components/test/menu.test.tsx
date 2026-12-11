@@ -237,3 +237,16 @@ test("Menu: a nested list keeps the keys it handles from reaching the parent lis
     if (!hadDocument) delete g.document;
   }
 });
+
+test("a phoneOnly item's row carries the phone-only class; others do not", () => {
+  const items: MenuItem[] = [
+    { id: "a", label: "Always" },
+    { id: "p", label: "Phone", phoneOnly: true },
+  ];
+  let renderer: ReturnType<typeof create>;
+  act(() => {
+    renderer = create(createElement(Menu, { items }));
+  });
+  const rows = renderer!.root.findAll((n) => n.type === "li" && String(n.props.className).includes("menu-row"));
+  assert.deepEqual(rows.map((r) => String(r.props.className).includes("menu-row--phone")), [false, true]);
+});

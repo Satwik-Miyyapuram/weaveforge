@@ -458,12 +458,32 @@ export function PapersScreen() {
               : []),
           ]}
         />
+        {/* A phone has no +▾, so its ⋯ sheet carries the Zotero imports too (mock B). */}
         <MoreMenu
           items={[
-            { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
+            {
+              id: "zotero-sync-more",
+              label: syncing ? "Syncing…" : "Sync Zotero",
+              icon: <NavIcon name="sync" />,
+              phoneOnly: true,
+              disabled: syncing,
+              onSelect: () => void syncZotero(),
+            },
+            ...(hasShell
+              ? [{
+                  id: "zotero-local-more",
+                  label: "Read Zotero on this computer",
+                  icon: <NavIcon name="book" />,
+                  phoneOnly: true,
+                  disabled: syncing,
+                  onSelect: () => void importLocalZotero(),
+                }]
+              : []),
+            { id: "wiki", label: "Wiki", icon: <NavIcon name="wiki" />, onSelect: () => router.push("/wiki") },
             {
               id: "citations",
               label: checkingAlerts ? "Checking citations…" : "Check citations",
+              icon: <NavIcon name="flag" />,
               disabled: checkingAlerts,
               onSelect: () => void checkCitationAlerts(),
             },

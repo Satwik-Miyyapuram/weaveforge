@@ -21,6 +21,11 @@ view over your papers: removing a paper from a list does not delete the paper.
 5. Click **Create**. The button reads "Creating…" while the list is saved.
 6. The dialog closes when the list is saved. The list appears in the left rail.
 
+### Open a list on a phone
+
+On a phone the Lists screen shows only the list of lists. Tap a list to open it
+on its own page, with its name as the title. Tap "‹ Lists" at the top to go back.
+
 ### Add a paper or note to a list
 
 1. Select the list in the left rail. Its items show on the right.

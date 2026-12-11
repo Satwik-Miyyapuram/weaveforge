@@ -32,6 +32,8 @@ export interface MenuItem {
   icon?: ReactNode;
   trailing?: ReactNode;
   title?: string;
+  /** Shown on a phone only (under 600px); the wide screen has it elsewhere. */
+  phoneOnly?: boolean;
 }
 
 export interface SubmenuPlacement {
@@ -321,7 +323,7 @@ function MenuItemRow({
   return (
     <li
       ref={rowRef}
-      className={`menu-row${hasSubmenu ? " card-menu-row" : ""}`}
+      className={`menu-row${hasSubmenu ? " card-menu-row" : ""}${item.phoneOnly ? " menu-row--phone" : ""}`}
       role="none"
     >
       <MenuItemButton kind={item.kind === "check" ? "checkbox" : "item"} checked={item.checked === true}

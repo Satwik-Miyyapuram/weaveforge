@@ -264,6 +264,7 @@
    so it is the containing block, and the flyout lands beside the menu rather
    than under it. */
 .card-menu-row, .menu-row { position: relative; }
+@media (min-width: 600px) { .menu-row--phone { display: none; } }
 
 .card-menu-more, .menu-more { margin-left: auto; opacity: 0.55; }
 .card-menu-flyout, .menu-flyout {

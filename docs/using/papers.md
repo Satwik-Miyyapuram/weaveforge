@@ -57,6 +57,9 @@ shows how many values are picked. Tap it to open the filters, the sort menu and 
 layout switch. **Reset** clears the filters; the Show button at the bottom names
 how many papers match and closes the sheet.
 
+On a phone the **More actions** menu (⋯) also holds **Sync Zotero** and, in the
+desktop app, **Read Zotero on this computer**, next to **Wiki** and **Check citations**.
+
 ### Check whether a paper is already in your project
 
 Two papers match when their title keys are equal. Titles too short to trust

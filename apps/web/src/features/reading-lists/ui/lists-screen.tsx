@@ -162,6 +162,9 @@ export function ListsScreen() {
   // A list id belongs to one project: each project remembers its own pick.
   const projectId = useProject().current?.id;
   const [storedSelected, setSelected] = usePersistedState<string>(projectScopedKey("thesis.lists.selected", projectId), "");
+  // A phone shows the rail or one opened list, never both (mock B).
+  const [detailOpen, setDetailOpen] = useState(false);
+  const openList = useCallback((id: string) => { setSelected(id); setDetailOpen(true); }, [setSelected]);
   const [search, setSearch] = useState("");
   const match = useScreenSearch(search, "list");
   const railTree = useMemo(() => {
@@ -224,8 +227,13 @@ export function ListsScreen() {
   }
 
   return (
-    <section className="screen lists-screen">
+    <section className={detailOpen ? "screen lists-screen is-detail" : "screen lists-screen"}>
+      <button type="button" className="lists-phone-back" onClick={() => setDetailOpen(false)}>
+        ‹ Lists
+      </button>
       <ScreenHead
+        title={detailOpen ? "Lists" : undefined}
+        phoneTitle={detailOpen ? selectedNode?.list.name : undefined}
         eyebrow={listsEyebrow(flat)}
         search={flat.length > 0 ? { value: search, onChange: setSearch, label: "Search lists" } : undefined}
       >
@@ -300,7 +308,7 @@ export function ListsScreen() {
             tree={railTree}
             pinned={railPinned}
             selectedId={selectedNode.list.id}
-            onSelect={setSelected}
+            onSelect={openList}
           />
           <div className="card list-tree-panel">
             {itemsError && (

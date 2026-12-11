@@ -407,8 +407,10 @@
   /* Mock B: the header keeps the title; search and Filters share one row. */
   /* :root:root outranks rules.css's icon view switch, which set it back to inline-flex. */
   :root:root .filter-row:has(> .filter-phone) > :not(.filter-phone) { display: none; }
-  .filter-phone { display: flex; flex: 1 1 auto !important; gap: 8px; min-width: 0; }
-  .filter-phone .search-input { flex: 1 1 auto; min-width: 0; width: auto; }
+  .filter-phone { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* Outweighs rules.css `.filter-row > :not(.search-input)` { flex: none }, so the row spans the width. */
+  :root:root:root .filter-row > .filter-phone { flex: 1 1 auto !important; }
+  .filter-phone .search-input { flex: 1 1 auto; min-width: 0; width: auto; margin: 0; }
   .filter-phone > .wf-btn { flex: none; margin-left: auto; }
   .screen-head:has(~ .filter-row .filter-phone .search-input) .screen-actions .search-input { display: none; }
 }
