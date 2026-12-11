@@ -569,9 +569,6 @@
 /* ---- Lists ----------------------------------------------------------------
    A list's head is a tinted, ruled bar; its items hang under it as rows split
    by a dashed rule, each with a mono kind pill. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-tree-toolbar {
-  border-bottom: 0;
-}
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-tree-root { gap: 16px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-row,
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-children .list-row {

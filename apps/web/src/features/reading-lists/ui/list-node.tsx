@@ -290,9 +290,8 @@ export function ListNode(props: ListNodeProps) {
                   }}
                 >
                   <span className="list-drag-handle" aria-hidden title="Drag to reorder">⋮⋮</span>
-                  <span className={`list-item-kind${i.vaultPageId ? " list-item-kind--note" : ""}`}>
-                    {i.vaultPageId ? "note" : "paper"}
-                  </span>
+                  {/* Lists hold papers by default; only a note says what it is. */}
+                  {i.vaultPageId && <span className="list-item-kind list-item-kind--note">note</span>}
                   <span className="list-paper-title">{listItemTitle(i, paperTitles, noteTitles)}</span>
                   {i.inheritedFromListId && (
                     <span className="list-via-badge">

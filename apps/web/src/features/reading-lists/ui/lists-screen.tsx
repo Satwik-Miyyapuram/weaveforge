@@ -35,7 +35,7 @@ import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { FormError } from "@/components/form-error";
 import { useSubtreeItems } from "./use-subtree-items";
 import { Button } from "@/components/button";
-import { AddButton } from "@/components/header-actions";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 
 type ListsViewData = ReadingListsScreenData & { ownerNames: Map<string, string> };
 
@@ -51,6 +51,8 @@ export function ListsScreen() {
   const searchParams = useWhileShown(useSearchParams());
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // The parent "New sublist" pre-picks; empty for a top-level list.
+  const [addParentId, setAddParentId] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
@@ -227,12 +229,40 @@ export function ListsScreen() {
         eyebrow={listsEyebrow(flat)}
         search={flat.length > 0 ? { value: search, onChange: setSearch, label: "Search lists" } : undefined}
       >
-        <AddButton label="New list" onClick={() => setAddOpen(true)} />
+        <AddMenu
+          label="New list"
+          items={[
+            { id: "list", label: "New list", onSelect: () => { setAddParentId(""); setAddOpen(true); } },
+            {
+              id: "sublist",
+              label: "New sublist",
+              // Only an own list can take a sublist; a shared one is read-only.
+              disabled: !selectedNode || !flat.some((l) => l.id === selectedNode.list.id),
+              onSelect: () => { setAddParentId(selectedNode?.list.id ?? ""); setAddOpen(true); },
+            },
+          ]}
+        />
+        <MoreMenu
+          items={[
+            {
+              id: "collapse",
+              label: "Collapse all",
+              disabled: !selectedNode?.children.length,
+              onSelect: () => selectedNode && setCollapsed(new Set(readyCore().collectListIds(selectedNode.children))),
+            },
+            {
+              id: "expand",
+              label: "Expand all",
+              disabled: !selectedNode?.children.length,
+              onSelect: () => setCollapsed(new Set()),
+            },
+          ]}
+        />
       </ScreenHead>
 
       {addOpen && (
         <Modal title="New list" onClose={() => setAddOpen(false)}>
-          <AddListForm parents={flat} onAdded={() => { setAddOpen(false); void load(); }} />
+          <AddListForm parents={flat} defaultParentId={addParentId} onAdded={() => { setAddOpen(false); void load(); }} />
         </Modal>
       )}
 
@@ -256,7 +286,7 @@ export function ListsScreen() {
           title="No reading lists yet"
           body="A reading list is how a pile of papers becomes an argument: group them by theme, nest the groups, and keep the reason each one is there. It is a view over your papers, not a second copy of them."
           action={
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
+            <Button variant="primary" onClick={() => { setAddParentId(""); setAddOpen(true); }}>
               New list
             </Button>
           }
@@ -273,18 +303,6 @@ export function ListsScreen() {
             onSelect={setSelected}
           />
           <div className="card list-tree-panel">
-            {selectedNode.children.length > 0 && (
-              <div className="list-tree-toolbar">
-                <Button variant="link"
-                  onClick={() => setCollapsed(new Set(readyCore().collectListIds(selectedNode.children)))}
-                >
-                  Collapse all
-                </Button>
-                <Button variant="link" onClick={() => setCollapsed(new Set())}>
-                  Expand all
-                </Button>
-              </div>
-            )}
             {itemsError && (
               <FormError>
                 Could not load this list&apos;s items: {itemsError}{" "}

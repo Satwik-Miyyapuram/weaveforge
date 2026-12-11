@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reading-lists
   - crates/wf-core/src/reading_lists
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Reading lists
 
@@ -14,7 +14,7 @@ view over your papers: removing a paper from a list does not delete the paper.
 
 ### Create a list
 
-1. On the Lists screen, click **New list** (the + at the top). The dialog is titled "New list".
+1. On the Lists screen, open the +▾ at the top and click **New list**. The dialog is titled "New list".
 2. Type a name in **List name**. The placeholder is "Disentanglement".
 3. Pick a colour from the **Color** swatches. The first swatch is selected by default.
 4. Leave **Sublist of** at **None (top level)**, or choose a list to nest this one under it.
@@ -37,10 +37,20 @@ or note twice.
 
 ### Nest a list as a sublist
 
-1. Click **New list**.
-2. In **Sublist of**, choose the parent list. Every list in the project is offered.
+1. Select the parent list in the left rail, open the +▾ at the top and click
+   **New sublist**. **Sublist of** is already set to that list. (Or click
+   **New list** and choose the parent in **Sublist of**; every list in the project
+   is offered.)
+2. **New sublist** is disabled while a list shared with you is selected.
 3. In the parent list, items from its sublists show with a `via` badge that names the
    sublist.
+
+### Fold sublists
+
+With a list that has sublists selected, open the ⋯ at the top and click
+**Collapse all** or **Expand all**. Both are disabled when the list has no sublists.
+
+In the items, a note shows a `note` tag; a paper shows just its title.
 
 ### Reorder or remove items
 
