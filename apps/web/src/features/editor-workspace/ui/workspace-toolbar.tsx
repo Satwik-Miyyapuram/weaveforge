@@ -5,7 +5,7 @@ import { useRef } from "react";
 
 import { IconButton } from "@/components/button";
 import { MenuItemButton, ToolButton } from "@/components/controls";
-import { DocumentModeSwitch, canSplit, type DocumentModeName } from "@/components/document-mode-switch";
+import { DocumentModeSwitch, DocumentViewToggles, canSplit, type DocumentModeName } from "@/components/document-mode-switch";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { PreviewIcon } from "@/components/view-icons";
@@ -149,14 +149,11 @@ function LayoutMenu({
 /** Text · Ink for a document, at the end of its path row; its Preview is the toolbar's. */
 export function PaneModeSwitch({ tab, onSetMode }: { tab: TabRef; onSetMode: (tab: TabRef, mode: DocumentMode) => void }) {
   const [visual, setVisual] = useMdVisualMode();
+  const mode = readyCore().tabMode(tab) as DocumentModeName;
   return (
-    <DocumentModeSwitch
-      modes={readyCore().modesFor(tab.kind) as readonly DocumentModeName[]}
-      mode={readyCore().tabMode(tab) as DocumentModeName}
-      onMode={(next) => onSetMode(tab, next)}
-      split={false}
-      visual={visual}
-      onVisual={setVisual}
-    />
+    <>
+      <DocumentModeSwitch modes={readyCore().modesFor(tab.kind) as readonly DocumentModeName[]} mode={mode} onMode={(next) => onSetMode(tab, next)} />
+      <DocumentViewToggles mode={mode} split={false} visual={visual} onVisual={setVisual} />
+    </>
   );
 }

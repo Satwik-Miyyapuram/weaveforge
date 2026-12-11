@@ -11,8 +11,9 @@
  *
  * Preview is the rendered Markdown beside the text. In the Editor it is a tab of
  * its own, toggled from the toolbar (the caller passes `split={false}`); on a
- * page it is inline, beside or below the editor, and which of the two lives in
- * the ⋯ next to it.
+ * page it is inline, beside or below the editor. The view toggles are their own
+ * group, at the far end of a page's bar, and the side lives in that bar's More
+ * (`usePreviewSideSection`), so the bar keeps one ⋯.
  *
  * Here rather than in the editor workspace because the Notes page uses it too,
  * and a feature reaching into another's `ui/` fails `check:solid`.
@@ -20,11 +21,11 @@
 
 import type { ReactNode } from "react";
 
+import type { InkMenuSection } from "@/features/ink/ui/ink-bar-menus";
 import { readyCore } from "@/lib/rust-core";
 import { isMacPlatform } from "@/lib/parts";
-import { readMdSplitSide, setMdSplitSide, useMdPreviewMode, type MdSplitSide } from "@/lib/hooks/use-md-preview-mode";
+import { readMdSplitSide, setMdSplitSide, useMdPreviewMode, type MdPreviewMode, type MdSplitSide } from "@/lib/hooks/use-md-preview-mode";
 import { IconButton } from "./button";
-import { CardMenu } from "./card-menu";
 import { HandwritingIcon, KeyboardIcon, SplitViewIcon } from "./view-icons";
 
 export type DocumentModeName = "edit" | "ink";
@@ -71,36 +72,16 @@ function VisualEditIcon() {
   );
 }
 
+/** Text · Ink. */
 export function DocumentModeSwitch<M extends DocumentModeName>({
   modes,
   mode,
   onMode,
-  split,
-  visual,
-  onVisual,
 }: {
   modes: readonly M[];
   mode: M;
   onMode: (mode: M) => void;
-  /** `false`: no Preview here (the Editor's toolbar has it). Otherwise Preview is inline on this page. */
-  split?: false;
-  /** Live Preview on/off; the button shows only in Text and only when the caller passes `onVisual`. */
-  visual?: boolean;
-  onVisual?: (on: boolean) => void;
 }) {
-  const [preview, setPreview] = useMdPreviewMode();
-  const inline = split === undefined;
-  const on = preview !== "off";
-  const toggle = () => setPreview(on ? "off" : readMdSplitSide());
-  // The icon shows where the preview opens: the open split's side, else the saved one.
-  const splitSide: MdSplitSide = preview === "off" ? readMdSplitSide() : preview;
-  const side = (each: MdSplitSide, label: string) => ({
-    id: each,
-    label,
-    kind: "check" as const,
-    checked: preview === each,
-    onSelect: () => setMdSplitSide(each),
-  });
   return (
     <span className="view-control">
       {/* Plain icons like the toolbar's; the current mode is the accent-coloured one. */}
@@ -119,6 +100,31 @@ export function DocumentModeSwitch<M extends DocumentModeName>({
           </IconButton>
         ))}
       </span>
+    </span>
+  );
+}
+
+/** Preview and Visual editing: how the text is shown, not which mode it is in. */
+export function DocumentViewToggles({
+  mode,
+  split,
+  visual,
+  onVisual,
+}: {
+  mode: DocumentModeName;
+  /** `false`: no Preview here (the Editor's toolbar has it). Otherwise Preview is inline on this page. */
+  split?: false;
+  /** Live Preview on/off; the button shows only in Text and only when the caller passes `onVisual`. */
+  visual?: boolean;
+  onVisual?: (on: boolean) => void;
+}) {
+  const [preview, setPreview] = useMdPreviewMode();
+  const on = preview !== "off";
+  const toggle = () => setPreview(on ? "off" : readMdSplitSide());
+  // The icon shows where the preview opens: the open split's side, else the saved one.
+  const splitSide: MdSplitSide = preview === "off" ? readMdSplitSide() : preview;
+  return (
+    <span className="view-control">
       {split !== false && (
         <IconButton
           size="sm"
@@ -136,9 +142,17 @@ export function DocumentModeSwitch<M extends DocumentModeName>({
           <VisualEditIcon />
         </IconButton>
       )}
-      {inline && on && canSplit(mode) && (
-        <CardMenu label="Split options" items={[side("side", "Preview beside"), side("below", "Preview below")]} />
-      )}
     </span>
   );
+}
+
+/** More → Preview: beside or below, while an inline Preview is open on the text. */
+export function previewSideSection(mode: DocumentModeName, preview: MdPreviewMode): InkMenuSection | undefined {
+  if (preview === "off" || !canSplit(mode)) return undefined;
+  const side = (each: MdSplitSide, label: string) => ({ label, checked: preview === each, onSelect: () => setMdSplitSide(each) });
+  return { label: "Preview", items: [side("side", "Preview beside"), side("below", "Preview below")] };
+}
+
+export function usePreviewSideSection(mode: DocumentModeName): InkMenuSection | undefined {
+  return previewSideSection(mode, useMdPreviewMode()[0]);
 }

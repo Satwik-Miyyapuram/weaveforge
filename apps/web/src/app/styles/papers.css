@@ -375,7 +375,6 @@
    status tint and the stamped shadow. Pointer only, as a tap left it stuck. */
 @media (hover: hover) {
 :root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card[role="presentation"]:hover {
-  box-shadow: none;
   background-color: color-mix(in srgb, var(--surface2) 55%, transparent);
   border-color: var(--border-strong);
 }

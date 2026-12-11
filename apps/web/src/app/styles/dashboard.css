@@ -204,7 +204,11 @@
   display: flex; flex-direction: column; flex: 1; min-height: 0;
   justify-content: flex-start; text-decoration: none; color: inherit;
   container-type: inline-size;
+  border-radius: var(--radius-sm); transition: background-color var(--wf-t) var(--wf-ease);
 }
+/* Flat: a stat's link tints, the card around it does not move. */
+.dashboard-stat-link:hover { background-color: var(--wf-hover); }
+.dashboard-stat-link:active { background-color: var(--wf-press-bg); transition-duration: var(--wf-t-press); }
 .dashboard-card--editing .dashboard-stat-link,
 .dashboard-card--editing .dashboard-list-row {
   pointer-events: none;
@@ -386,7 +390,7 @@
 .dashboard-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 .dashboard-card-head .dashboard-card-heading { min-width: 0; }
 .dashboard-card-head .home-row-action { font-size: var(--fs); color: var(--muted); text-decoration: none; }
-.dashboard-card-head .home-row-action:hover { color: var(--text); }
+.dashboard-card-head .home-row-action:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .hg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
 .hg-list.dashboard-list--all { overflow-y: auto; }
 .hg-row {

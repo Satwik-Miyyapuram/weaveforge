@@ -1236,6 +1236,8 @@
 .pane-mode { margin-inline-end: 4px; }
 /* The View control and, in Split, its ⋯ for the side. */
 .view-control { display: inline-flex; align-items: center; gap: 2px; }
+/* Ink: no view toggles, so no stray gap after the mode. */
+.view-control:empty { display: none; }
 
 /* The close shows on the active tab and the hovered one — the standard
    gesture, and it takes the permanent `×` off every other tab. */

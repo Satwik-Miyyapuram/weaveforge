@@ -28,7 +28,7 @@ import type { EditorHandle } from "@/components/editor-handle";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { DocumentBody } from "@/components/document-body";
-import { DocumentModeSwitch } from "@/components/document-mode-switch";
+import { DocumentModeSwitch, DocumentViewToggles, usePreviewSideSection } from "@/components/document-mode-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { InkFocusButton, InkFocusExit, useInkFocus } from "@/components/ink-focus";
 import { useCiteLinkCatalog } from "@/lib/hooks/use-cite-links";
@@ -139,6 +139,7 @@ export function PaperNote({
   const [editingIds, setEditingIds] = useState(false);
   const [copied, setCopied] = useState(false);
   const [visual, setVisual] = useMdVisualMode();
+  const previewSection = usePreviewSideSection(mode === "read" ? "edit" : mode);
   // Filled in while the editor is on screen, so the button can insert at the caret.
   const editorHandle = useRef<EditorHandle | null>(null);
   const noteTextRef = useRef<HTMLDivElement>(null);
@@ -539,16 +540,18 @@ export function PaperNote({
                   lead={
                     !readOnly ? (
                       <>
-                        <DocumentModeSwitch modes={NOTE_MODES} mode={mode === "read" ? "edit" : mode} onMode={chooseMode} visual={visual} onVisual={setVisual} />
+                        <DocumentModeSwitch modes={NOTE_MODES} mode={mode === "read" ? "edit" : mode} onMode={chooseMode} />
                         {mode === "ink" && <InkFocusButton onClick={inkFocus.toggle} />}
                       </>
                     ) : undefined
                   }
+                  end={!readOnly ? <DocumentViewToggles mode={mode === "read" ? "edit" : mode} visual={visual} onVisual={setVisual} /> : undefined}
                   editor={mode === "edit" ? editorHandle : undefined}
                   onError={setSaveError}
                   moreSections={
                     mode === "edit"
                       ? [
+                          ...(previewSection ? [previewSection] : []),
                           citeAsSection(citationFormat, setCitationFormat),
                           {
                             label: "Paper details",

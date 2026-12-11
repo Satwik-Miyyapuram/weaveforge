@@ -16,6 +16,23 @@
   --tint-danger: color-mix(in oklab, var(--chip-danger) var(--tint-mix), var(--surface));
   --danger-soft: var(--tint-danger);
 }
+/* Every other theme draws its chips from its own status hues, at zero specificity so a
+   palette above or in a theme file wins. Dark themes' hues are already bright enough
+   for the dark ink; light themes' hues are deep, so they are mixed toward white. */
+:where(:root) {
+  --chip-to-read: var(--s-warn); --chip-reading: var(--s-info); --chip-read: var(--s-good);
+  --chip-skimmed: color-mix(in srgb, var(--s-danger) 70%, #fff); --chip-danger: var(--s-danger); --tint-mix: 20%;
+  --tint-to-read: color-mix(in oklab, var(--chip-to-read) var(--tint-mix), var(--surface));
+  --tint-reading: color-mix(in oklab, var(--chip-reading) var(--tint-mix), var(--surface));
+  --tint-read: color-mix(in oklab, var(--chip-read) var(--tint-mix), var(--surface));
+  --tint-skimmed: color-mix(in oklab, var(--chip-skimmed) var(--tint-mix), var(--surface));
+  --tint-danger: color-mix(in oklab, var(--chip-danger) var(--tint-mix), var(--surface));
+}
+:where(:root[data-theme="confetti-light"], :root[data-theme="honey"], :root[data-theme="latte"], :root[data-theme="light"], :root[data-theme="pastel-light"], :root[data-theme="vivid-light"]) {
+  --chip-to-read: color-mix(in srgb, var(--s-warn) 45%, #fff); --chip-reading: color-mix(in srgb, var(--s-info) 45%, #fff);
+  --chip-read: color-mix(in srgb, var(--s-good) 45%, #fff); --chip-skimmed: color-mix(in srgb, var(--s-danger) 35%, #fff);
+  --chip-danger: color-mix(in srgb, var(--s-danger) 45%, #fff); --tint-mix: 34%;
+}
 :root[data-theme="crt"] { --chip-danger: #e06a55; --chip-neutral: var(--s-neutral-bg); --tint-danger: #f1c2a8; }
 
 /* Status fills: solid chip + dark ink in every theme (before this, CRT/brutal only). */
@@ -61,7 +78,6 @@
 /* §6 one control height: 40 desktop, 44 phone. Icon buttons square. */
 :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 40px !important; min-height: 40px; box-sizing: border-box; }
 :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 40px !important; min-width: 40px; padding: 0 !important; flex: none; justify-content: center; }
-:root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); --wf-bd: var(--wf-line); box-shadow: var(--wf-sh-up); }
 :root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: 100%; }
 :root:root .filter-row { flex-wrap: nowrap !important; gap: 8px; }
 :root:root .filter-row > .search-input { flex: 1 1 auto !important; min-width: 0; width: auto !important; order: 0 !important; }
@@ -76,6 +92,7 @@
 :root:root .view-switch--icons .wf-tab[aria-selected="true"] { background: var(--accent) !important; color: var(--bg) !important; }
 :root:root .view-switch--icons .wf-tab .vicon { width: 18px; height: 18px; stroke-width: 2.25; }
 :root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):hover { background: var(--accent-soft) !important; }
+:root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):is(:active, [data-force~="press"]) { background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft)) !important; transition-duration: var(--wf-t-press); }
 
 /* §8 E2 +▾: one primary button, + and caret split by a thin rule. */
 :root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 calc(var(--s2) + 2px) 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }

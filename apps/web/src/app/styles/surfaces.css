@@ -99,12 +99,13 @@
   border-color: transparent;
   background: var(--surface);
   box-shadow: var(--e2), var(--rim-strong);
-  transform: translateY(-1px);
+  translate: var(--wf-lift-x) var(--wf-lift);
 }
 
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):active {
-  box-shadow: var(--e1), var(--rim);
-  transform: translateY(0);
+  box-shadow: var(--rim);
+  translate: var(--wf-press) var(--wf-press);
+  transition-duration: var(--wf-t-press);
 }
 
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card--nested[role="button"]:hover {

@@ -44,12 +44,14 @@ export interface DocumentToolbarProps {
   onError: (message: string | null) => void;
   insertItems?: readonly InkMenuAction[];
   moreSections?: readonly InkMenuSection[];
+  /** At the far end: the view toggles. */
+  end?: ReactNode;
   /** Ink focus is on: the sheet keeps its bar, so no strip. */
   focus?: boolean;
   children: ReactNode;
 }
 
-export function DocumentToolbar({ lead, editor, onError, insertItems, moreSections, focus = false, children }: DocumentToolbarProps) {
+export function DocumentToolbar({ lead, editor, onError, insertItems, moreSections, end, focus = false, children }: DocumentToolbarProps) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   // Folds into More like the Editor's bar; never clips.
   const bar = useRef<HTMLDivElement>(null);
@@ -73,6 +75,7 @@ export function DocumentToolbar({ lead, editor, onError, insertItems, moreSectio
           {lead}
           <span className="workspace-toolbar-doc" ref={setSlot} />
           <LazyInkIdleBar onInsertImage={editor ? insertImage : undefined} insertItems={insertItems} moreSections={moreSections} />
+          {end && <span className="document-toolbar-end">{end}</span>}
         </div>
       )}
       <ToolbarSlotContext.Provider value={focus ? undefined : slot}>{children}</ToolbarSlotContext.Provider>

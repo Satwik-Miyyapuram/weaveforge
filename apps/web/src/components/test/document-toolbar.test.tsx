@@ -126,3 +126,13 @@ test("a too-narrow strip folds and wraps again after focus toggles off and on", 
     }
   }
 });
+
+test("the view toggles sit at the strip's far end, after the bar", () => {
+  const html = renderToStaticMarkup(
+    <DocumentToolbar lead={<b>mode</b>} end={<i>view</i>} onError={() => undefined}>
+      <p>body</p>
+    </DocumentToolbar>,
+  );
+  assert.match(html, /workspace-toolbar-idle">[\s\S]*<span class="document-toolbar-end"><i>view<\/i><\/span><\/div>/);
+  assert.match(src("../../app/styles/entity-detail.css"), /\.document-toolbar-end \{[^}]*margin-inline-start: auto;/);
+});

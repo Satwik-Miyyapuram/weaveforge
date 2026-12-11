@@ -3,6 +3,7 @@ covers:
   - apps/web/src/features/settings
   - crates/wf-core/src/settings
   - apps/web/src/lib/theme
+  - apps/web/src/app/styles/states.css
 checked: 2026-12-11
 ---
 # Settings
@@ -93,6 +94,14 @@ and the app follows your computer's light or dark setting.
 - Dark (9): Poster dark, Amoled, Slate, Mocha, Dracula, High Contrast, Vivid Dark, Pastel Dark, Confetti Dark
 
 <!-- /generated:themes -->
+
+Every theme moves controls the same way; only the feel changes. A button, or
+a card you can open, rises a little when you point at it and sinks into its
+shadow when you press it. A ghost button, such as **More actions** (⋯), stays
+clear until you point at it, then rises the same way. Rows, tabs, tools and the
+links in the side panel only tint. Text links underline. A card you cannot open
+stays still. Poster uses hard, offset shadows, CRT moves in small steps, and
+**Reactive animations** makes the same moves springier and tilts cards.
 
 ## API tokens
 

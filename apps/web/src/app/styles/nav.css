@@ -374,8 +374,12 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
 .nav-head { display: none; }
 @media (min-width: 900px) {
   .nav-head { display: flex; align-items: center; margin: 0 0 8px; padding: 0 16px; }
-  /* Stamped like a card (edge, radius, shadow), open or folded into the rail. */
-  :root:root .nav-head > .wf-nav { flex: 1; min-width: 0; font-weight: 600; background: var(--card-tint, var(--surface)); border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rcard); box-shadow: var(--wf-sh-card); }
+  /* Stamped like a card (edge, radius), open or folded into the rail, and it moves
+     like a button: a small rest shadow, lifted on hover, sunk into the shadow on press. */
+  :root:root .nav-head > .wf-nav { flex: 1; min-width: 0; font-weight: 600; background: var(--card-tint, var(--surface)); border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rcard); box-shadow: var(--wf-sh-rest); translate: 0 0;
+    transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease); }
+  :root:root .nav-head > .wf-nav:is(:hover, [data-force~="hover"]) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); background: var(--card-tint, var(--surface)); }
+  :root:root .nav-head > .wf-nav:is(:active, [data-force~="press"]) { translate: var(--wf-press) var(--wf-press); box-shadow: none; background: var(--card-tint, var(--surface)); transition-duration: var(--wf-t-press); }
   /* Sized against the icons optically, not literally. The mark is a full-bleed
      filled tile — its artwork fills the whole viewBox — while the nav icons are
      stroke glyphs inside a 24×24 box with margins. Equal boxes therefore read

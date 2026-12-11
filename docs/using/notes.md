@@ -135,6 +135,8 @@ before you open it in WeaveForge.
 | **Delete note** | Note bar, and the card action |
 | **Remove from library** | Card action on a note shared with you |
 | **Open in editor** | Note bar. Opens the full Editor |
+| **Preview**, **Visual editing** | Right end of the note bar, in Text. **Preview** shows the drawn note next to the text; **Visual editing** hides Markdown marks except where you type |
+| **Preview beside**, **Preview below** | The note bar's **More** menu, while **Preview** is on |
 | **Undo** | Delete toast |
 
 ### Messages

@@ -128,3 +128,17 @@ test("CRT's Normal button, back box and filter are cream with the ink shadow, no
   }
   assert.doesNotMatch(read("../themes/crt.css"), /--sh-btn-2|--btn-2\b/, "the orange tokens are gone");
 });
+
+test("a primary icon (the header's +) moves like the +▾ beside it: accent fill, rest shadow, lift and press", () => {
+  const rest = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-primary$/);
+  assert.equal(decl(rest, "--wf-bg"), "var(--accent)");
+  assert.equal(decl(rest, "box-shadow"), "var(--wf-sh-rest)", "raised at rest, it has nowhere to lift to");
+  const hover = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-primary:is\(:hover/);
+  assert.equal(decl(hover, "--wf-bg"), "var(--accent)", "the ghost hover swaps the accent for a grey");
+  const press = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-primary:is\(:active/);
+  assert.equal(decl(press, "--wf-bg"), "var(--accent)", "the ghost press swaps the accent for a grey");
+  const rules = read("rules.css");
+  for (const [, sel = "", body = ""] of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/\.wf-icon\.wf-primary(?![^,]*:has)/.test(sel)) assert.doesNotMatch(body, /box-shadow|--wf-bg/, `rules.css restyles the + : ${sel.trim()}`);
+  }
+});

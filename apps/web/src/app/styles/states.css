@@ -26,6 +26,7 @@
   --wf-sh-rest: var(--sh-sm, 0 1px 2px rgba(30, 30, 40, .08));
   --wf-sh-up: var(--sh-btn, 0 2px 4px rgba(30, 30, 40, .07), 0 10px 24px rgba(30, 30, 40, .07));
   --wf-sh-card: var(--sh-card, var(--wf-sh-rest));
+  --wf-sh-card-up: var(--sh-card-up, var(--wf-sh-up));
   --wf-tip-sh: none;
   --wf-font: var(--btn-font, var(--font-face-sans, var(--font-sans, system-ui)));
   --wf-fs: 14px; --wf-fs-sm: 13px; --wf-fs-ghost: var(--wf-fs); --wf-fw: 600;
@@ -82,6 +83,20 @@
   }
 }
 
+/* ---------- Motion types ----------
+   Every control moves by one of five types. A theme family (soft, brutal,
+   CRT, reactive) changes only the tokens above, never a control's type.
+   - raise: buttons, selects, the nav head, clickable cards and tiles. Hover
+     lifts by (--wf-lift-x, --wf-lift) and grows the shadow (--wf-sh-up,
+     --wf-sh-card-up); press sinks by --wf-press onto the shadow (none).
+   - ghost: icon and ghost buttons. Clear at rest; on hover a raise with the
+     line and --wf-hover tint; press sinks like a raise.
+   - flat: in-bar tools, rows, folds, menu items, tabs and nav links. Hover
+     tints (--wf-hover), press tints deeper (--wf-press-bg); never moves.
+   - link: text links. Hover underlines; press dims.
+   - static: a card that is not clickable does not move. Reactive motion's
+     tilt (motion.css) is the one opt-in extra on clickable cards. */
+
 /* ---------- Shared ---------- */
 :root:root :is(.wf-btn, .wf-tool, .wf-seg > button, .wf-tab, .wf-nav, .wf-chip, .wf-swatch, .wf-toggle, .wf-check, .wf-radio, .wf-item, .wf-select) {
   -webkit-tap-highlight-color: transparent;
@@ -128,6 +143,10 @@
   --wf-bg: var(--wf-press-bg); translate: var(--wf-press) var(--wf-press); box-shadow: none;
 }
 :root:root .wf-btn.wf-danger-ghost:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"]) { --wf-bg: var(--wf-danger-soft); }
+/* A primary icon (the header's +) is a primary button with an icon: accent fill, rest shadow, the same lift and press. */
+:root:root .wf-btn.wf-icon.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); --wf-bd: var(--wf-line); box-shadow: var(--wf-sh-rest); }
+:root:root .wf-btn.wf-icon.wf-primary:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); --wf-bd: var(--wf-line); }
+:root:root .wf-btn.wf-icon.wf-primary:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); transition-duration: var(--wf-t-press); }
 :root:root .wf-btn.wf-icon { width: 34px; height: 34px; padding: 5px; }
 :root:root .wf-btn.wf-icon svg { width: 18px; height: 18px; flex: none; }
 :root:root .wf-btn.wf-sm { padding: 5px 10px; font-size: var(--wf-fs-sm); }
@@ -141,6 +160,25 @@
   animation: wf-spin .7s linear infinite;
 }
 :root:root:root[data-theme="crt"] .wf-btn[aria-busy="true"]::after { border-radius: 2px; animation-timing-function: steps(8, end); }
+
+/* ---------- Clickable card (raise) ---------- */
+/* Reactive motion keeps its own springier transition (motion.css). */
+:root:root:not([data-motion="reactive"]) :is(:is(.entity-card, .paper-card):is([role="presentation"], [role="button"]), .hg-tile) {
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease),
+    background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease);
+}
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:hover, [data-force~="hover"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root .hg-tile:is(:hover, [data-force~="hover"]) {
+  translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
+}
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
+  translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press);
+}
+
+/* ---------- Card you cannot open (static) ---------- */
+/* Reactive motion tilts and lifts every card; one that does nothing on click stays still. */
+:root:root[data-motion="reactive"] :is(.entity-card, .paper-card, .dashboard-card, .artifact-card):not([role="presentation"], [role="button"], [data-reactive]):hover {
+  transform: none; translate: 0; --sh-card: inherit;
+}
 
 /* ---------- Link ---------- */
 :root:root .wf-link {

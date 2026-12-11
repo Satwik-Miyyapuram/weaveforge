@@ -349,9 +349,116 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
         out.push({ kind: "broken-image", detail: img.src.slice(0, 120) });
       }
     }
+
+    // Text reads against the first solid fill behind it at 3:1 or better. This caught dark ink on the
+    // amoled papers count chip and light ink on the light themes' status pills.
+    // A color-mix() fill computes to color(srgb 0-1 …); any other space is unknown (undefined).
+    const rgba = (s: string): number[] | undefined => {
+      const m = s.match(/^(rgba?|color)\((srgb )?([^)]+)\)$/);
+      if (!m || (m[1] === "color" && !m[2])) return undefined;
+      const p = m[3]!.split(/[ ,/]+/).filter(Boolean).map(Number);
+      const k = m[1] === "color" ? 255 : 1;
+      return [p[0]! * k, p[1]! * k, p[2]! * k, p[3] ?? 1];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!);
+    };
+    let faint = 0;
+    for (const el of document.querySelectorAll("body *")) {
+      if (faint >= 10) break;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())) continue;
+      if (!visible(el) || el.closest("[disabled],[aria-disabled=true],[aria-hidden=true],svg,canvas,.cm-editor,.pdf-page,.textLayer")) continue;
+      const fg = rgba(getComputedStyle(el).color);
+      if (!fg || fg[3]! < 0.5) continue;
+      let bg: number[] | null = null;
+      // A gradient, image or faded layer makes the fill unknowable from styles; skip rather than guess.
+      for (let p: Element | null = el; p; p = p.parentElement) {
+        const ps = getComputedStyle(p);
+        if (ps.backgroundImage !== "none" || +ps.opacity < 1) break;
+        const c = rgba(ps.backgroundColor);
+        if (!c) break;
+        if (c[3]! >= 0.9) { bg = c; break; }
+      }
+      if (!bg) continue;
+      const a = lum(fg), b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < 3) {
+        out.push({ kind: "low-contrast", detail: `${sel(el)} "${el.textContent!.trim().slice(0, 24)}" ${ratio.toFixed(2)}:1` });
+        faint++;
+      }
+    }
     return out;
   });
   return found.map((f) => ({ where, kind: f.kind, detail: f.detail }));
+}
+
+/**
+ * The motion types (states.css): a raise (a solid button, a clickable card or tile) lifts on hover
+ * and sinks with no shadow on press; a flat control (a tool, tab, nav link, menu item) never moves.
+ * Probes the first visible control of each kind with the real :hover and :active, transitions off.
+ */
+const MOTION: { kind: "raise" | "flat"; sel: string }[] = [
+  { kind: "raise", sel: ".wf-btn:not(.wf-ghost, .wf-icon, .wf-danger-ghost, :disabled, [aria-disabled=\"true\"])" },
+  { kind: "raise", sel: ":is(.entity-card, .paper-card)[role=\"presentation\"]" },
+  { kind: "raise", sel: ".hg-tile" },
+  { kind: "flat", sel: ":is(.wf-tool, .wf-tab, .wf-nav, .wf-item):not(:disabled)" },
+];
+
+export async function motionTypes(page: Page, where: string): Promise<Issue[]> {
+  const cdp = await page.context().newCDPSession(page);
+  const out: Issue[] = [];
+  const look = (i: number) =>
+    page.evaluate((n) => {
+      const el = document.querySelector(`[data-motion-probe="${n}"]`)!;
+      const c = getComputedStyle(el);
+      return { tr: c.translate, sh: c.boxShadow };
+    }, i);
+  try {
+    const tagged = await page.evaluate((list) => {
+      const off = document.createElement("style");
+      off.id = "motion-probe-off";
+      off.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+      document.head.append(off);
+      return list.map((m, i) => {
+        const el = [...document.querySelectorAll(m.sel)].find((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+        });
+        el?.setAttribute("data-motion-probe", String(i));
+        return el ? `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join(".")}` : null;
+      });
+    }, MOTION);
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+    await cdp.send("CSS.enable");
+    for (const [i, m] of MOTION.entries()) {
+      if (!tagged[i]) continue;
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: `[data-motion-probe="${i}"]` });
+      if (!nodeId) continue;
+      const rest = await look(i);
+      await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+      const hover = await look(i);
+      await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover", "active"] });
+      const press = await look(i);
+      await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+      const bad = (detail: string) => out.push({ where, kind: `motion-${m.kind}`, detail: `${tagged[i]} ${detail}` });
+      if (m.kind === "flat") {
+        if (hover.tr !== rest.tr || press.tr !== rest.tr) bad(`moves (rest ${rest.tr}, hover ${hover.tr}, press ${press.tr})`);
+        continue;
+      }
+      const still = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wf-lift").trim() === "0px");
+      if (!still && hover.tr === rest.tr) bad(`does not lift on hover (${rest.tr})`);
+      if (press.tr === hover.tr) bad(`does not sink on press (${press.tr})`);
+      if (press.sh !== "none") bad(`keeps a shadow on press (${press.sh.slice(0, 40)})`);
+    }
+  } finally {
+    await page.evaluate(() => {
+      document.getElementById("motion-probe-off")?.remove();
+      for (const el of document.querySelectorAll("[data-motion-probe]")) el.removeAttribute("data-motion-probe");
+    });
+    await cdp.detach();
+  }
+  return out;
 }
 
 /** One line per issue, `[kind] where: detail`. */
