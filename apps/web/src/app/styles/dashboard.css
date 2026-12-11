@@ -175,6 +175,8 @@
 .dashboard-card-chrome > * { pointer-events: auto; }
 /* The grip sits before the title, as in the mock's card head. */
 .dashboard-card--editing .dashboard-card-heading { padding-left: calc(var(--control-lg) - var(--s2)); }
+/* The ⋮ sits top right; keep the head link (Plan, Log) clear of it. */
+.dashboard-card--editing .dashboard-card-head { padding-right: var(--control-lg); }
 .dashboard-drag-handle {
   display: inline-flex; align-items: center; justify-content: center;
   width: var(--control-lg); height: var(--control-lg); flex: none;
