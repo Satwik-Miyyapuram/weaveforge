@@ -20,6 +20,16 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
 }
 
+/** Two letters for the avatar: first and last word of the name, else the email's start. */
+function initialsOf(name: string | null | undefined, email: string | null | undefined): string {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const first = words[0];
+  const last = words[words.length - 1];
+  if (first && last && words.length > 1) return (first.charAt(0) + last.charAt(0)).toUpperCase();
+  if (first) return first.slice(0, 2).toUpperCase();
+  return (email ?? "?").slice(0, 2).toUpperCase();
+}
+
 function labStatus(
   loading: boolean,
   orgSetupComplete: boolean | undefined,
@@ -34,7 +44,7 @@ function labStatus(
 
 /** Signed-in account summary for Settings (helps distinguish test accounts). */
 export function AccountInfoPanel() {
-  const { user, updatePassword } = useAuth();
+  const { user, updatePassword, signOut } = useAuth();
   const { profile, memberships, activeOrgId, loading } = useProfile();
   const hasOrgs = useCapability("org");
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -94,9 +104,10 @@ export function AccountInfoPanel() {
   // is not standalone *within* anything — the concept is absent, and printing
   // "Standalone — no lab" invites the reader to go looking for the lab screen
   // that this copy does not have either.
+  const name = profile?.fullName ?? null;
+  const email = user.email ?? profile?.email ?? null;
+  const initials = initialsOf(name, email);
   const rows: { label: string; value: string; copy?: () => void }[] = [
-    { label: "Name", value: profile?.fullName ?? "—" },
-    { label: "Email", value: user.email ?? profile?.email ?? "—" },
     // Shown short, copied whole: support asks for the full ID (DA-136).
     { label: "Account ID", value: shortId(user.id), copy: () => void copyId() },
     ...(hasOrgs
@@ -115,14 +126,28 @@ export function AccountInfoPanel() {
 
   return (
     <div id="settings-account" className="add-form account-info-panel settings-anchor" role="tabpanel" aria-labelledby="settings-tab-account" style={{ marginBottom: "24px" }}>
-      <h3 className="settings-group">Account</h3>
-      <p className="muted" style={{ margin: "4px 0 0" }}>
+      <h3 className="settings-group sr-only">Account</h3>
+      <div className="account-hero">
+        <span className="account-avatar" aria-hidden="true">{initials}</span>
+        <div className="account-hero-text">
+          <strong>{name ?? email ?? "—"}</strong>
+          {name && email && <span>{email}</span>}
+        </div>
+        {!user.providers.includes("local") && (
+          <Button size="sm" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        )}
+      </div>
+      <p className="muted" style={{ margin: "12px 0 0" }}>
         {user.providers.includes("local")
           ? "This copy is working on your computer, with no account. Sign in to add a lab, sharing and another device."
           : hasOrgs
             ? "Signed-in identity — useful when switching between test accounts."
             : <>You are signed in. Labs and sharing are managed from the <a href={WEB_APP_URL} target="_blank" rel="noreferrer">web app</a>.</>}
       </p>
+      <section className="account-card" aria-label="This account">
+      <h4 className="account-card-title">This account</h4>
       <dl className="account-info-grid">
         {rows.map(({ label, value, copy }) => (
           <div key={label} className="account-info-row">
@@ -153,6 +178,7 @@ export function AccountInfoPanel() {
           </div>
         )}
       </dl>
+      </section>
       {passwordOpen && hasEmailPassword && (
         <Modal title="Change login password" onClose={() => !passwordBusy && setPasswordOpen(false)}>
           <form className="crypto-recovery-modal-content" onSubmit={(event) => void changePassword(event)}>

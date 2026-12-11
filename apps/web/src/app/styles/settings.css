@@ -5,6 +5,26 @@
 .account-info-grid dt { margin: 0; color: var(--muted); font-size: var(--fs); }
 .account-info-grid dd { margin: 0; font-size: var(--fs-lg); word-break: break-word; }
 .account-id-copy { display: inline-flex; margin-left: 8px; }
+/* Mock B: the account is a tinted card with initials, then a card of rows. */
+.account-hero {
+  display: flex; align-items: center; gap: 16px; padding: 16px 24px;
+  background: var(--tint-reading); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.account-avatar {
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px;
+  border-radius: var(--r-control); background: var(--surface); border: 1px solid var(--line);
+  font-size: var(--fs-lg); font-weight: 700; color: var(--muted);
+}
+.account-hero-text { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.account-hero-text strong { font-size: var(--fs-lg); }
+.account-hero-text span { color: var(--muted); overflow-wrap: anywhere; }
+.account-card {
+  margin-top: 12px; padding: 16px; background: var(--tint-to-read);
+  border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.account-card-title { margin: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); }
+.account-card .account-info-grid { margin-top: 12px; grid-template-columns: minmax(0, 1fr) auto; }
+.account-card .account-info-grid dd { font-size: var(--fs); text-align: end; }
 .share-link-expiry-hint { font-size: var(--fs-xs); color: var(--muted); margin: 0; }
 .share-links-fold { margin-top: 16px; }
 .share-links-fold > summary { cursor: pointer; }

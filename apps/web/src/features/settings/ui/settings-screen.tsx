@@ -42,6 +42,7 @@ import { GENERATED_MCP_ENABLED } from "@/deployment/generated-registry";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import { RowButton, TabButton } from "@/components/controls";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/view-icons";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 // Only the Tokens tab paints it, so it stays out of the route's first load.
@@ -185,11 +186,14 @@ export function SettingsScreen() {
   const aiAccessSnapshot = useRef<UserSettings | null>(null);
   const [tab, setTab] = useState<SettingsTabId>("account");
   const [findQuery, setFindQuery] = useState("");
+  // Phone only: the groups are a list until one is opened (mock B). The CSS
+  // ignores it on a wide screen, where rail and section sit side by side.
+  const [drilled, setDrilled] = useState(false);
 
   // Read on mount and on real hash navigations (the sync badge); `selectTab`'s
   // replaceState fires no `hashchange`, so it never fights the click.
   useEffect(() => {
-    const read = () => { const fromHash = tabFromHash(window.location.hash); if (fromHash) setTab(fromHash); };
+    const read = () => { const fromHash = tabFromHash(window.location.hash); if (fromHash) { setTab(fromHash); setDrilled(true); } };
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
@@ -390,7 +394,7 @@ export function SettingsScreen() {
         title="Settings"
         eyebrow={hasAccount ? "Saved on this device and synced to your account" : "Saved on this device"}
       />
-      <div className="settings-layout">
+      <div className={`settings-layout${drilled ? " is-drilled" : ""}`}>
       <nav className="settings-rail" aria-label="Settings sections">
         <SettingsFind
           query={findQuery}
@@ -399,6 +403,7 @@ export function SettingsScreen() {
           onQuery={setFindQuery}
           onPick={(id) => {
             selectTab(id);
+            setDrilled(true);
             setFindQuery("");
           }}
         />
@@ -408,7 +413,7 @@ export function SettingsScreen() {
             <div key={g.id} className={`settings-rail-group${open ? " is-open" : ""}`}>
               <RowButton
                 current={open}
-                onClick={() => { if (!open) selectTab(g.tabs[0]!); }}
+                onClick={() => { setDrilled(true); if (!open) selectTab(g.tabs[0]!); }}
               >
                 <span className="settings-rail-icon" aria-hidden>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -424,6 +429,7 @@ export function SettingsScreen() {
                   </span>
                   <span className="settings-rail-hint">{g.hint}</span>
                 </span>
+                <span className="settings-rail-chevron" aria-hidden><ChevronRightIcon /></span>
               </RowButton>
               {open && g.tabs.length > 1 && (
                 <div className="settings-rail-tabs" role="tablist" aria-label={g.label}>
@@ -445,6 +451,11 @@ export function SettingsScreen() {
         })}
       </nav>
       <div className="settings-body">
+      <span className="settings-back">
+        <Button variant="link" onClick={() => setDrilled(false)}>
+          <ChevronLeftIcon /> All settings
+        </Button>
+      </span>
 
       {tab === "updates" && (
         <div id="settings-updates" className="settings-anchor" role="tabpanel" aria-labelledby="settings-tab-updates">

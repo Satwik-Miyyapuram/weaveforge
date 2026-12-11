@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/settings
   - crates/wf-core/src/settings
   - apps/web/src/lib/theme
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Settings
 
@@ -26,11 +26,16 @@ on the computer you are using.
 4. When the privacy disclaimer changes, you are asked to accept it again before
    the app opens.
 
+On a phone, Settings opens as a list of groups. Tap a group to open it, and tap
+**All settings** at the top to go back to the list.
+
 ## What is on each tab
 
 The tabs appear in this order.
 
-- **Account**: your account details, and a way to change your password.
+- **Account**: a card with your initials, name and email, and **Sign out**
+  (not shown for a local-only account). Below it, the **This account** card lists
+  your Account ID, role and org, and a way to change your password.
 - **Org**: the people in your lab or group, under **People**, with its invite codes.
 - **Appearance**: your light and dark themes, **Button size**, **Animation speed**
   and the **Theme file** described above.
