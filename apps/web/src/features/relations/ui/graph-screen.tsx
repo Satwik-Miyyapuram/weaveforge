@@ -13,10 +13,12 @@ import { AddEdgeForm } from "./add-edge-form";
 import { BraveGraphWarning } from "./brave-graph-warning";
 import { GraphCanvas } from "./graph-canvas";
 import type { GNode } from "@weaveforge/wasm";
-import { SettingsIcon } from "@/components/view-icons";
+import { SlidersIcon } from "@/components/view-icons";
+import { Chip } from "@/components/controls";
+import { Select } from "@/components/select";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
-import { GraphLegend } from "./graph-legend";
+import { GraphLegend, GraphLegendChips } from "./graph-legend";
 import { GraphSettingsDrawer } from "./graph-settings-drawer";
 import { GraphSidePanel } from "./graph-side-panel";
 import { useHiddenKeys } from "@/lib/toast/index";
@@ -78,6 +80,9 @@ export function GraphScreen() {
   const [linking, setLinking] = useState(false);
   const [linkMsg, setLinkMsg] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
+  // The bar's Papers / Notes chips: which kinds the canvas draws (view only, not saved).
+  const [showPapers, setShowPapers] = useState(true);
+  const [showNotes, setShowNotes] = useState(true);
   const [composeOpen, setComposeOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedPaperId, setSelectedPaperId] = useState<string | null>(null);
@@ -100,6 +105,7 @@ export function GraphScreen() {
   );
 
   const visiblePapers = useMemo(() => {
+    if (!showPapers) return emptyArray<Paper>();
     if (selectedLists.length === 0 && selectedTags.length === 0) return papers;
     const allowed = new Set<string>();
     for (const listId of selectedLists) membership.get(listId)?.forEach((pid) => allowed.add(pid));
@@ -108,7 +114,7 @@ export function GraphScreen() {
         (selectedLists.length === 0 || allowed.has(p.id)) &&
         (selectedTags.length === 0 || selectedTags.some((t) => p.tags.includes(t))),
     );
-  }, [papers, selectedLists, selectedTags, membership]);
+  }, [papers, selectedLists, selectedTags, membership, showPapers]);
 
   const visibleEdges = useMemo(() => {
     const shown = new Set(visiblePapers.map((p) => p.id));
@@ -116,8 +122,8 @@ export function GraphScreen() {
   }, [edges, visiblePapers]);
 
   const visibleNotes = useMemo(
-    () => (selectedTags.length === 0 ? notes : readyCore().notesTagged(notes, selectedTags).map((i) => notes[i]!)),
-    [notes, selectedTags],
+    () => (!showNotes ? emptyArray<VaultPage>() : selectedTags.length === 0 ? notes : readyCore().notesTagged(notes, selectedTags).map((i) => notes[i]!)),
+    [notes, selectedTags, showNotes],
   );
 
   const hasGraphItems = papers.length > 0 || notes.length > 0 || sections.length > 0;
@@ -225,38 +231,6 @@ export function GraphScreen() {
     URL.revokeObjectURL(url);
   }
 
-  const header = (
-    <ScreenHead
-      className={focus ? "graph-focus-head" : undefined}
-      eyebrow={`${visiblePapers.length} ${visiblePapers.length === 1 ? "paper" : "papers"} · ${visibleEdges.length} ${visibleEdges.length === 1 ? "link" : "links"}`}
-      search={
-        !loading && hasVisibleItems
-          ? { value: settings.searchQuery, onChange: (searchQuery) => patchSettings({ searchQuery }), label: "Search graph" }
-          : undefined
-      }
-    >
-      {/* The graph has no `+` (design rules §2): both ways to link sit in ⋯. */}
-      <MoreMenu
-        items={[
-          {
-            id: "link",
-            label: linking ? "Linking…" : "Link papers",
-            disabled: linking || papers.length < 2,
-            title: papers.length < 2 ? "Add at least two papers to link them" : undefined,
-            onSelect: () => setComposeOpen(true),
-          },
-          {
-            id: "auto-link",
-            label: "Auto-link citations",
-            disabled: linking || papers.length === 0,
-            title: "Create citation links from paper bibliographies",
-            onSelect: () => void autoLink(),
-          },
-        ]}
-      />
-    </ScreenHead>
-  );
-
   const canvas = !loading && hasVisibleItems ? (
     <GraphCanvas
       papers={visiblePapers}
@@ -280,6 +254,45 @@ export function GraphScreen() {
       onShowUnlinked={() => patchSettings({ hideOrphans: false })}
     />
   ) : null;
+
+  const itemCount = visiblePapers.length + visibleNotes.length;
+  const header = (
+    <ScreenHead
+      className={focus ? "graph-focus-head" : undefined}
+      eyebrow={`${itemCount} ${itemCount === 1 ? "item" : "items"} · ${visibleEdges.length} ${visibleEdges.length === 1 ? "link" : "links"}`}
+      search={
+        !loading && hasVisibleItems
+          ? { value: settings.searchQuery, onChange: (searchQuery) => patchSettings({ searchQuery }), label: "Find node" }
+          : undefined
+      }
+    >
+      {/* The graph has no `+` (design rules §2): both ways to link sit in ⋯. */}
+      <MoreMenu
+        items={[
+          {
+            id: "focus",
+            label: "Focus",
+            disabled: !canvas,
+            onSelect: () => setFocus(true),
+          },
+          {
+            id: "link",
+            label: linking ? "Linking…" : "Link papers",
+            disabled: linking || papers.length < 2,
+            title: papers.length < 2 ? "Add at least two papers to link them" : undefined,
+            onSelect: () => setComposeOpen(true),
+          },
+          {
+            id: "auto-link",
+            label: "Auto-link citations",
+            disabled: linking || papers.length === 0,
+            title: "Create citation links from paper bibliographies",
+            onSelect: () => void autoLink(),
+          },
+        ]}
+      />
+    </ScreenHead>
+  );
 
   const settingsDrawer = (
     <GraphSettingsDrawer
@@ -313,34 +326,49 @@ export function GraphScreen() {
   ) : null;
 
   const settingsButton = (
+    <span className="graph-settings-toggle">
     <IconButton
       label="Graph settings"
-      aria-expanded={drawerOpen}
-      onClick={() => setDrawerOpen(true)}
+      aria-pressed={drawerOpen}
+      onClick={() => setDrawerOpen((v) => !v)}
     >
-      <SettingsIcon />
+      <SlidersIcon />
       {activeFilters > 0 && (
         <span className="graph-settings-count" aria-hidden>
           {activeFilters}
         </span>
       )}
     </IconButton>
+    </span>
   );
 
   const graphView = hasGraphItems ? (
     <div className={`graph-stage${canvas ? "" : " graph-stage--empty"}`}>
       {!focus && (
         <div className="graph-stage-bar">
+          <div className="graph-kind-chips" role="group" aria-label="Show">
+            <Chip pressed={showPapers} onClick={() => setShowPapers((v) => !v)}>Papers</Chip>
+            <Chip pressed={showNotes} onClick={() => setShowNotes((v) => !v)}>Notes</Chip>
+            <Chip pressed={settings.showConcepts} onClick={() => patchSettings({ showConcepts: !settings.showConcepts })}>Tags</Chip>
+          </div>
+          <div className="graph-kind-chips" role="group" aria-label="Scope">
+            <Chip pressed={!!localSeed} disabled={!localSeed} onClick={() => undefined}>Local</Chip>
+            <Chip pressed={!localSeed} onClick={resetLocalGraph}>All</Chip>
+          </div>
+          <Select
+            className="graph-depth-select"
+            value={String(localDepth)}
+            onChange={(e) => setLocalDepth(Number(e.target.value))}
+            aria-label="Depth"
+          >
+            {[1, 2, 3].map((d) => <option key={d} value={d}>Depth {d}</option>)}
+          </Select>
           {settingsButton}
-          {canvas && (
-            <span className="graph-focus-btn">
-              <Button onClick={() => setFocus(true)}>Focus</Button>
-            </span>
-          )}
         </div>
       )}
       {localBanner}
       {canvas}
+      {canvas && !focus && <GraphLegendChips settings={settings} />}
     </div>
   ) : null;
 
@@ -365,9 +393,6 @@ export function GraphScreen() {
    */
   const graphBelow = canvas ? (
     <div className="graph-below">
-      <div className="graph-below-legend">
-        <GraphLegend settings={settings} />
-      </div>
       {settingsDrawer}
       {(selectedPaper || selectedNote || selectedSection || selectedConcept) && (
         <GraphSidePanel
@@ -450,6 +475,8 @@ export function GraphScreen() {
                   onClear={() => {
                     setSelectedLists([]);
                     setSelectedTags([]);
+                    setShowPapers(true);
+                    setShowNotes(true);
                   }}
                 />
               }
@@ -493,6 +520,8 @@ export function GraphScreen() {
               onClear={() => {
                 setSelectedLists([]);
                 setSelectedTags([]);
+                setShowPapers(true);
+                setShowNotes(true);
               }}
             />
           }

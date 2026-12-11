@@ -9,11 +9,12 @@
   pointer-events: none;
 }
 .graph-stage-bar > * { pointer-events: auto; }
-:root:root .graph-stage-bar > .wf-icon {
-  position: relative;
-  flex: none;
-  z-index: 6;
-}
+/* Kinds, scope and depth on the left; the sliders toggle at the right end. */
+.graph-kind-chips { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.graph-stage-bar > .graph-depth-select { width: auto; flex: none; }
+.graph-stage-bar > .graph-settings-toggle { margin-left: auto; position: relative; flex: none; display: inline-flex; }
+/* The legend is a strip of chips in the canvas's bottom-left corner. */
+.graph-legend-chips { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 12px; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
 .graph-settings-count {
   position: absolute;
   top: -4px;
@@ -29,7 +30,6 @@
   line-height: 16px;
   text-align: center;
 }
-.graph-focus-btn { display: inline-flex; flex: none; margin-left: auto; }
 .graph-local-banner {
   flex: 0 1 auto; min-width: 0;
   display: flex; align-items: center; gap: 12px;
@@ -277,6 +277,9 @@
 
 @media (min-width: 900px) {
   .graph-below { display: contents; }
+  /* Outside focus the settings are a card inside the graph, under the toggle. */
+  .graph-body > .graph-below .graph-settings-drawer { position: absolute; top: 56px; right: 10px; bottom: auto; width: 300px; max-height: calc(60vh - 64px); border: 1px solid var(--border); border-radius: var(--r-card); z-index: 9; }
+  .graph-body > .graph-below .graph-drawer-backdrop { display: none; }
   .graph-below .graph-side-panel {
     position: absolute; top: 48px; left: 10px; bottom: 10px;
     width: min(300px, 88vw);

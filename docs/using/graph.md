@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/relations
   - crates/wf-core/src/relations
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Graph
 
@@ -48,15 +48,23 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 1. Click a paper, a tag (`#tag`), a note or a report section.
 2. The graph shows only the items within a few links of it. The banner reads "Local graph · depth N".
-3. In **Graph settings**, move the **Depth** slider from 1 to 3.
-4. Click **Show all** on the banner, or **Show all papers** in the settings, to go back.
+3. Pick **Depth 1** to **Depth 3** in the select on the graph bar (or move the **Depth** slider in **Graph settings**).
+4. Click the **All** chip on the graph bar, or **Show all** on the banner, to go back. The **Local** chip is lit while a neighbourhood is shown.
 
 ### Filter the graph
 
-1. Click **Graph settings** (the gear icon on the graph bar).
-2. On the **Filters** tab, use the tag and list filters, or the **Search nodes…** box.
-3. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
-4. Click **Clear filters** if nothing matches.
+1. Use the chips on the graph bar: **Papers** and **Notes** show or hide those dots, **Tags** shows or hides tag dots.
+2. For more, click **Graph settings** (the sliders icon at the right of the graph bar; click again to close). On a wide screen the settings open as a card inside the graph.
+3. On the **Filters** tab, use the tag and list filters, or the **Search nodes…** box.
+4. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
+5. Click **Clear filters** if nothing matches. It also turns **Papers** and **Notes** back on.
+
+The count above the graph reads "N items · M links". The search box at the top reads **Find node**. The legend sits in the graph's bottom-left corner.
+
+### Focus on the graph
+
+1. Open the **More actions** menu (⋯) at the top right and click **Focus**.
+2. The graph fills the window. Click **Exit focus** to go back.
 
 ### Export the visible papers
 
