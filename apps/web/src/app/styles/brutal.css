@@ -776,13 +776,13 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-kinds-count { font-family: var(--font); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar, .log-kinds) { box-shadow: var(--sh-card); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar, .log-kinds) h2 { font-family: var(--display); font-weight: var(--display-weight); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-logged, .log-calendar-swatch[data-status], .log-calendar-swatch.is-mixed) {
   background: var(--status-chip);
   border: var(--bw) solid var(--bw-line);
   font-weight: 700;
   color: #111;
 }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-today {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-today, .log-calendar-swatch.is-today) {
   background: var(--accent);
   border: var(--bw) solid var(--bw-line);
   box-shadow: var(--sh-sm);
@@ -790,7 +790,7 @@
   color: var(--accent-fg);
 }
 /* A day with both kinds splits corner to corner; a logged today keeps its colour and wears the accent as a ring. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-mixed { background: linear-gradient(135deg, var(--chip-read) 50%, var(--chip-reading) 50%); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-mixed, .log-calendar-swatch.is-mixed) { background: linear-gradient(135deg, var(--chip-read) 50%, var(--chip-reading) 50%); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged.is-today { background-color: var(--status-chip); color: #111; outline: 3px solid var(--accent); outline-offset: 1px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged.is-mixed.is-today { background-color: transparent; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-count { border-radius: var(--radius-sm); font-family: var(--font-mono); }

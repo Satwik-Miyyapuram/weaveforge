@@ -59,6 +59,9 @@ Click a logged day in the calendar. The timeline scrolls to that day and
 highlights it for a moment. Use **Previous month** and **Next month** to move
 between months.
 
+A logged day takes its kind's colour, split corner to corner when it has both
+kinds. The key under the calendar lists only the marks the month shows.
+
 ### Send a check-in to your supervisor
 
 1. Click **Send check-in** at the top of the screen. The dialog is titled "Send check-in".

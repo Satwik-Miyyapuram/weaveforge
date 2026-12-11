@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { LogKind } from "@weaveforge/core";
+import { calendarLegend } from "../lib/calendar-legend";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), "utf8");
 const css = read("app/styles/entity-detail.css");
@@ -35,7 +37,32 @@ test("the count sits inside its day", () => {
 
 test("the calendar has a legend for its marks", () => {
   assert.match(screen, /className="log-calendar-legend"/);
-  for (const mark of ["Daily", "Weekly", "Today"]) assert.match(screen, new RegExp(`>${mark}<`));
+  assert.match(screen, /calendarLegend\(/, "the legend lists the marks the month shows");
+});
+
+// The legend said Daily, Weekly and an outlined Today on a month with no logged
+// day, while the theme drew today as a filled box: it named marks the reader
+// could not find and drew one they could not match.
+test("the legend names only the marks this month shows", () => {
+  const days = (...k: LogKind[][]) => new Map(k.map((kinds, i) => [`2026-12-0${i + 1}`, new Set(kinds)]));
+  assert.deepEqual(calendarLegend(new Map(), "2026-12", false), []);
+  assert.deepEqual(calendarLegend(new Map(), "2026-12", true), ["today"]);
+  assert.deepEqual(calendarLegend(days(["daily"]), "2026-12", false), ["daily"]);
+  assert.deepEqual(calendarLegend(days(["weekly"], ["daily"]), "2026-12", true), ["daily", "weekly", "today"]);
+  assert.deepEqual(calendarLegend(days(["daily", "weekly"]), "2026-12", false), ["both"]);
+  assert.deepEqual(calendarLegend(days(["weekly"]), "2026-11", false), [], "another month's days do not count");
+});
+
+test("the Today swatch looks like the today cell in every theme", () => {
+  // brutal, brutal-dark and CRT fill today with the accent; the swatch shares that rule.
+  const brutal = read("app/styles/brutal.css");
+  const filled = /([^{}\n]*\.log-calendar-swatch\.is-today[^{}\n]*)\{([^}]*)\}/.exec(brutal);
+  assert.match(filled?.[1] ?? "", /\.log-calendar-day\.is-today/, "one rule draws the today cell and its swatch");
+  assert.match(filled?.[2] ?? "", /background: var\(--accent\)/);
+  assert.match(brutal, /:is\(\.log-calendar-day\.is-logged, \.log-calendar-swatch\[data-status\], \.log-calendar-swatch\.is-mixed\) \{/, "kind swatches are filled like their days");
+  assert.match(brutal, /:is\(\.log-calendar-day\.is-mixed, \.log-calendar-swatch\.is-mixed\) \{/);
+  assert.match(rule(".log-calendar-swatch.is-today"), /var\(--accent\)/);
+  assert.match(css, /\.log-calendar-swatch\.is-mixed[^{]*\{[^}]*linear-gradient/, "a both-kinds swatch splits like its day");
 });
 
 test("Kinds are filter chips that narrow the timeline", () => {

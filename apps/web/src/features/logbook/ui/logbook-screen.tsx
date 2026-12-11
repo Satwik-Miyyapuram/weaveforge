@@ -29,6 +29,7 @@ import { Button, IconButton } from "@/components/button";
 import { RowButton } from "@/components/controls";
 import { AddButton, MoreMenu } from "@/components/header-actions";
 import { PastCheckIns, checkInAudienceNote } from "./past-check-ins";
+import { calendarLegend } from "../lib/calendar-legend";
 import { useProfile } from "@/features/org/profile";
 import { readyCore } from "@/lib/rust-core";
 
@@ -445,6 +446,8 @@ function DayMark({ date, showMonth }: { date: string; showMonth: boolean }) {
   );
 }
 
+const LEGEND_LABEL = { daily: "Daily", weekly: "Weekly", both: "Both", today: "Today" } as const;
+
 /**
  * A month, Monday first, with ‹ › to page through. A logged day wears its
  * kind's colour (split when a day has both), counts its entries when there is
@@ -463,6 +466,11 @@ function LogCalendar({ entries }: { entries: readonly LogEntry[] }) {
   const monthKey = ymdOf(month).slice(0, 7);
   const loggedThisMonth = [...byDay.keys()].filter((d) => d.startsWith(monthKey)).length;
   const isCurrent = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
+  const kindsByDay = useMemo(
+    () => new Map([...byDay].map(([ymd, list]) => [ymd, new Set(list.map((e) => e.kind))])),
+    [byDay],
+  );
+  const legend = calendarLegend(kindsByDay, monthKey, isCurrent);
   const step = (by: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + by, 1));
 
   function jump(ymd: string) {
@@ -507,11 +515,20 @@ function LogCalendar({ entries }: { entries: readonly LogEntry[] }) {
           );
         })}
       </div>
-      <ul className="log-calendar-legend">
-        <li><span className="log-calendar-swatch" data-status="daily" aria-hidden="true" />Daily</li>
-        <li><span className="log-calendar-swatch" data-status="weekly" aria-hidden="true" />Weekly</li>
-        <li><span className="log-calendar-swatch is-today" aria-hidden="true" />Today</li>
-      </ul>
+      {legend.length > 0 && (
+        <ul className="log-calendar-legend">
+          {legend.map((mark) => (
+            <li key={mark}>
+              <span
+                className={mark === "today" ? "log-calendar-swatch is-today" : mark === "both" ? "log-calendar-swatch is-mixed" : "log-calendar-swatch"}
+                data-status={mark === "daily" || mark === "weekly" ? mark : undefined}
+                aria-hidden="true"
+              />
+              {LEGEND_LABEL[mark]}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -332,6 +332,7 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-calendar-legend li { display: inline-flex; align-items: center; gap: 4px; }
 .log-calendar-swatch { width: 12px; height: 12px; border-radius: var(--r-sm); border: 1px solid transparent; }
 .log-calendar-swatch[data-status] { background: color-mix(in srgb, var(--status-chip) 45%, transparent); }
+.log-calendar-swatch.is-mixed { background: linear-gradient(135deg, var(--chip-read, var(--s-good)) 50%, var(--chip-reading, var(--s-info)) 50%); }
 .log-calendar-swatch.is-today { border-color: var(--accent); }
 .log-kinds ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 /* Each kind is a filter: the whole row toggles, pressed shows the filter is on. */
