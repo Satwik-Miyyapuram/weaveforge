@@ -60,6 +60,7 @@ export function GraphCanvas({
   membership,
   lists,
   fill = false,
+  fitRequest = 0,
   localSeed,
   localDepth,
   pinned,
@@ -81,6 +82,8 @@ export function GraphCanvas({
   membership: Map<string, Set<string>>;
   lists: ReadingList[];
   fill?: boolean;
+  /** Each bump re-frames the whole graph, taking the camera back from the user. */
+  fitRequest?: number;
   localSeed: string | null;
   localDepth: number;
   pinned: Map<string, { x: number; y: number }>;
@@ -136,6 +139,14 @@ export function GraphCanvas({
   // Keep the whole graph in view while the container resizes, until the user
   // takes over. Also fires once the lazy FG instance attaches (fgReady).
   useEffect(() => { autoFit(); }, [autoFit, fgReady]);
+
+  useEffect(() => {
+    if (!fitRequest) return;
+    autoFitRef.current = true;
+    autoFit(400);
+    // Only a new request re-frames; a resize already refits through the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitRequest]);
 
   // Manual pan/zoom/drag hands camera control to the user.
   const stopAutoFit = useCallback(() => { autoFitRef.current = false; }, []);

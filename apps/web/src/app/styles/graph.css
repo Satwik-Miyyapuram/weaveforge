@@ -13,7 +13,14 @@
 .graph-kind-chips { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .graph-stage-bar > .graph-depth-select { width: auto; flex: none; }
 .graph-stage-bar > .graph-settings-toggle { margin-left: auto; position: relative; flex: none; display: inline-flex; }
+/* Mock B: the toggle is a bordered square, tinted while the settings are open. */
+:root:root .graph-settings-toggle > .wf-btn { --wf-bd: var(--wf-line); --wf-bg: var(--surface); }
+:root:root .graph-settings-toggle > .wf-btn[aria-pressed="true"] { --wf-bg: var(--active-bg); color: var(--active-fg); }
+/* Phone-only: the label beside the sliders, and Find node + Fit in the card. */
+.graph-settings-label { display: none; }
+.graph-find-row { display: none; }
 /* The legend is a strip of chips in the canvas's bottom-left corner. */
+.legend-chip { padding: 4px 12px; border-radius: var(--r-pill); font-weight: 600; --legend-chip-ink: hsl(30, 10%, 12%); color: var(--legend-chip-ink); }
 .graph-legend-chips { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 12px; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
 .graph-settings-count {
   position: absolute;
@@ -230,6 +237,11 @@
 /* Phones (mock B): a sheet over the graph's foot, above the tab bar. It scrolls
    inside and closes with ×, so the graph stays in view behind it. */
 @media (max-width: 599px) {
+  .graph-stage-bar > .graph-kind-chips, .graph-stage-bar > .graph-depth-select, .graph-legend-chips, .graph-head .search-input { display: none; }
+  .graph-find-row { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; align-items: center; }
+  .graph-find-row > .search-input { flex: 1 1 auto; min-width: 0; margin: 0; }
+  .graph-settings-label { display: inline; }
+  :root:root .graph-settings-toggle > .wf-btn { width: auto; gap: 4px; padding: 0 12px; }
   .graph-below .graph-side-panel {
     position: fixed; left: 0; right: 0; top: auto; bottom: var(--nav-clear);
     z-index: var(--z-nav); width: auto; max-height: 45dvh; overflow-y: auto;
@@ -287,7 +299,7 @@
 @media (min-width: 900px) {
   .graph-below { display: contents; }
   /* Outside focus the settings are a card inside the graph, under the toggle. */
-  .graph-body > .graph-below .graph-settings-drawer { position: absolute; top: 56px; right: 10px; bottom: auto; width: 300px; max-height: calc(60vh - 64px); border: 1px solid var(--border); border-radius: var(--r-card); z-index: 9; }
+  .graph-body > .graph-below .graph-settings-drawer { position: absolute; top: 56px; right: 10px; bottom: auto; width: 300px; max-height: calc(max(420px, calc(100dvh - 176px)) - 64px); border: 1px solid var(--border); border-radius: var(--r-card); z-index: 9; }
   .graph-body > .graph-below .graph-drawer-backdrop { display: none; }
   .graph-below .graph-side-panel {
     position: absolute; top: 48px; left: 10px; bottom: 10px;
@@ -295,7 +307,7 @@
     max-height: none;
     overflow: auto;
   }
-  .graph-stage .graph-wrap { height: 60vh; }
+  .graph-stage .graph-wrap { height: max(420px, calc(100dvh - 176px)); }
 }
 
 .graph-legend-wrap { margin: 8px 0; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 8px; }

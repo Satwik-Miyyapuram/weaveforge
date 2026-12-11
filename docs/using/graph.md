@@ -63,6 +63,8 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 The count above the graph reads "N items · M links". The search box at the top reads **Find node**. The legend sits in the graph's bottom-left corner.
 
+On a phone the graph bar holds the **Find node** box, a **Fit** button that brings the whole graph back into view, and **Filters**, which opens the graph settings. The chips, the **Depth** select and the legend are on wider screens only; on a phone use **Filters** for them.
+
 ### Focus on the graph
 
 1. Open the **More actions** menu (⋯) at the top right and click **Focus**.

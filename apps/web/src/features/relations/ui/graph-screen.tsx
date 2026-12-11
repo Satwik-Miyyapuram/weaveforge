@@ -80,6 +80,8 @@ export function GraphScreen() {
   const [linking, setLinking] = useState(false);
   const [linkMsg, setLinkMsg] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
+  /** Bumped by the phone's Fit button; the canvas re-frames the whole graph. */
+  const [fitRequest, setFitRequest] = useState(0);
   // The bar's Papers / Notes chips: which kinds the canvas draws (view only, not saved).
   const [showPapers, setShowPapers] = useState(true);
   const [showNotes, setShowNotes] = useState(true);
@@ -242,6 +244,7 @@ export function GraphScreen() {
       membership={membership}
       lists={lists}
       fill={focus}
+      fitRequest={fitRequest}
       localSeed={localSeed}
       localDepth={localDepth}
       pinned={pinned}
@@ -258,7 +261,7 @@ export function GraphScreen() {
   const itemCount = visiblePapers.length + visibleNotes.length;
   const header = (
     <ScreenHead
-      className={focus ? "graph-focus-head" : undefined}
+      className={focus ? "graph-head graph-focus-head" : "graph-head"}
       eyebrow={`${itemCount} ${itemCount === 1 ? "item" : "items"} · ${visibleEdges.length} ${visibleEdges.length === 1 ? "link" : "links"}`}
       search={
         !loading && hasVisibleItems
@@ -333,6 +336,7 @@ export function GraphScreen() {
       onClick={() => setDrawerOpen((v) => !v)}
     >
       <SlidersIcon />
+      <span className="graph-settings-label">Filters</span>
       {activeFilters > 0 && (
         <span className="graph-settings-count" aria-hidden>
           {activeFilters}
@@ -363,6 +367,18 @@ export function GraphScreen() {
           >
             {[1, 2, 3].map((d) => <option key={d} value={d}>Depth {d}</option>)}
           </Select>
+          {/* Phones (mock B): Find node and Fit sit in the card instead of the chips. */}
+          <span className="graph-find-row">
+            <input
+              className="search-input"
+              type="search"
+              value={settings.searchQuery}
+              onChange={(e) => patchSettings({ searchQuery: e.target.value })}
+              placeholder="Find node"
+              aria-label="Find node"
+            />
+            <Button onClick={() => setFitRequest((n) => n + 1)}>Fit</Button>
+          </span>
           {settingsButton}
         </div>
       )}

@@ -21,7 +21,7 @@ function NodeSwatch({ shape, colour }: { shape: Shape; colour?: string }) {
   return <span className={`legend-node legend-node--${shape}`} style={colour ? { background: colour, color: colour } : undefined} />;
 }
 
-/** The mock's legend: a row of chips in the canvas's corner, one per node colour shown. */
+/** The mock's legend: a row of chips in the canvas's corner; status chips are filled in the node colour. */
 export function GraphLegendChips({
   settings,
 }: {
@@ -33,7 +33,7 @@ export function GraphLegendChips({
     <div className="graph-legend-chips" aria-label="Legend">
       {settings.colorBy === "status" ? (
         (["read", "reading", "to_read", "skimmed"] as const).map((k) => (
-          <span key={k} className="legend-item"><NodeSwatch shape="circle" colour={byKey[k]} /> {NODE_COLOR_LABELS[k]}</span>
+          <span key={k} className="legend-item legend-chip" style={{ background: byKey[k] }}>{NODE_COLOR_LABELS[k]}</span>
         ))
       ) : (
         <span className="legend-item"><NodeSwatch shape="circle" colour={wide ? undefined : byKey.paper} /> Paper</span>
