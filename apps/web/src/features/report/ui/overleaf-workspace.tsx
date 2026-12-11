@@ -293,7 +293,7 @@ export function OverleafWorkspace({
             <>
               {shownPinned.length > 0 && (
                 <section className="overleaf-pinned">
-                  <h2 className="dashboard-card-heading">Pinned</h2>
+                  <h2>Pinned</h2>
                   {cardList(shownPinned)}
                   <p className="muted overleaf-legend">
                     <span className="overleaf-swatch" aria-hidden />

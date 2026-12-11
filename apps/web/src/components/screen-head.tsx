@@ -73,6 +73,7 @@ export function ScreenHead({
               )}
               <HeadCountInTitle line={eyebrow} />
             </h1>
+            <HeadCountRow line={eyebrow} />
           </div>
         ) : null}
         <div className="screen-actions">
@@ -91,7 +92,6 @@ export function ScreenHead({
           {account && <div className="project-picker-bar desktop-only">{account}</div>}
         </div>
       </div>
-      <HeadCountRow line={eyebrow} />
       {note}
     </header>
   );

@@ -26,3 +26,9 @@ test("a pinned tile is tinted with the accent, and the legend shows the swatch",
 test("an open project hides the list header, wherever the header sits", () => {
   assert.match(css, /\.report-overleaf-screen:has\(\.overleaf-detail\) \.screen-head \{ display: none; \}/);
 });
+
+test("the Pinned heading is a small muted label over the tiles, not a card title", () => {
+  assert.match(css, /\.overleaf-pinned > h2 \{[^}]*font-size: var\(--fs-xs\);[^}]*font-weight: 600;[^}]*color: var\(--muted\);/);
+  const tsx = readFileSync(fileURLToPath(new URL("../../../features/report/ui/overleaf-workspace.tsx", import.meta.url)), "utf8");
+  assert.match(tsx, /<h2>Pinned<\/h2>/);
+});
