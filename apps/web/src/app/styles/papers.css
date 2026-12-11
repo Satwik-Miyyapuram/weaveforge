@@ -41,6 +41,11 @@
 .filter-sheet-label { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .filter-sheet-fields .custom-select-container { width: 100%; }
 .filter-sheet-fields > .view-switch { margin-left: 0; justify-self: start; }
+/* An extra under its own label in the sheet; on the row the wrapper and label vanish. */
+.filter-sheet-extra { display: contents; }
+.filter-sheet-extra > .filter-sheet-label { display: none; }
+.filter-sheet-fields .filter-sheet-extra.is-inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.filter-sheet-fields .filter-sheet-extra > .filter-sheet-label { display: block; }
 .view-switch button { display: inline-flex; align-items: center; gap: 8px; }
 
 @media (max-width: 899px) {

@@ -16,6 +16,8 @@ export type FilterFacet = {
   label: string;
   /** Put before an active value's chip, e.g. "List: ". */
   chipPrefix?: string;
+  /** The empty choice, e.g. "Any list"; defaults to "Any <label>". */
+  anyLabel?: string;
   values: string[];
   onChange: (next: string[]) => void;
   options: { value: string; label: string }[];
@@ -141,7 +143,7 @@ export function FilterSheetBody({
               id={`${f.id}-sheet`}
               values={f.values}
               onChange={f.onChange}
-              allLabel={`Any ${f.label.toLowerCase()}`}
+              allLabel={f.anyLabel ?? `Any ${f.label.toLowerCase()}`}
               ariaLabel={`Filter by ${f.label.toLowerCase()}`}
               options={f.options}
             />

@@ -526,6 +526,7 @@ export function PapersScreen() {
             {
               id: "flist",
               label: "Lists",
+              anyLabel: "Any list",
               chipPrefix: "List: ",
               values: listFilter,
               onChange: setListFilter,
@@ -534,6 +535,7 @@ export function PapersScreen() {
             {
               id: "ftags",
               label: "Tags",
+              anyLabel: "Any tag",
               values: tagFilter,
               onChange: setTagFilter,
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
@@ -547,16 +549,19 @@ export function PapersScreen() {
               </option>
             ))}
           </Select>
-          <ViewSwitch
-            label="Papers layout"
-            iconOnly
-            value={layout}
-            onChange={setLayout}
-            options={[
-              { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
-              { value: "list", label: "List", icon: <ListViewIcon /> },
-            ]}
-          />
+          <div className="filter-sheet-extra is-inline">
+            <span className="filter-sheet-label">Layout</span>
+            <ViewSwitch
+              label="Papers layout"
+              iconOnly
+              value={layout}
+              onChange={setLayout}
+              options={[
+                { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
+                { value: "list", label: "List", icon: <ListViewIcon /> },
+              ]}
+            />
+          </div>
         </FilterRow>
       )}
 
