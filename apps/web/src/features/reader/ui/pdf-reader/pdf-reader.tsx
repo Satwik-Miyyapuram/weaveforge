@@ -71,7 +71,7 @@ import { NoteSheet } from "./note-sheet";
 import { PdfInkPen } from "./pdf-ink-pen";
 import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
-import { pageScrollStep, trackerFollows, type PageScrolled } from "./page-scroll-target";
+import { pageScrollStep, scrollTopFor, trackerFollows, type PageScrolled } from "./page-scroll-target";
 import { hasSidePanel } from "./side-panel";
 import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
@@ -1109,7 +1109,7 @@ export function PdfReader({
           behavior: "smooth",
         });
       } else {
-        host.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollWithin(containerRef.current, host, "center");
       }
     }
     window.setTimeout(() => {
@@ -1257,7 +1257,7 @@ export function PdfReader({
       `[data-page="${step.scrollTo}"]`,
     );
     if (host) jumping.current = step.scrollTo;
-    host?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (host && containerRef.current) scrollWithin(containerRef.current, host, "start");
     void renderPage(viewport.page);
   }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
   useEffect(() => {
@@ -1330,7 +1330,7 @@ export function PdfReader({
           const host = containerRef.current?.querySelector<HTMLElement>(
             `[data-page="${match.pageNumber}"]`,
           );
-          host?.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (host && containerRef.current) scrollWithin(containerRef.current, host, "center");
           viewport.setPage(match.pageNumber);
           pendingLocus.current = undefined;
           appliedMatch.current = { locus: target, pageNumber: match.pageNumber, confidence };
@@ -2234,6 +2234,12 @@ export function PdfReader({
       />
     </div>
   );
+}
+
+/** Bring a page into view by scrolling only the reader's own scroller. */
+function scrollWithin(container: HTMLElement, host: HTMLElement, block: "start" | "center") {
+  const top = scrollTopFor(container.getBoundingClientRect(), container.scrollTop, host.getBoundingClientRect(), block);
+  container.scrollTo({ top, behavior: "smooth" });
 }
 
 /** Mirror the ink mode into `?pen=1` so a reload or a shared link lands in it. */
