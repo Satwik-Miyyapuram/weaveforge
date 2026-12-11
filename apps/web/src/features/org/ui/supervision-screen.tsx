@@ -23,6 +23,8 @@ import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import { MoreMenu } from "@/components/header-actions";
+import { PlusIcon } from "@/components/view-icons";
+import { recentCheckIns, weekDays, weekMarks } from "./supervision-week";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -45,6 +47,8 @@ export function SupervisionScreen() {
     }
     setSelectedId((prev) => prev ?? supervisees[0]?.id ?? null);
   }, [memberFromUrl, supervisees]);
+
+  const week = useTeamWeek(supervisees);
 
   if (loading) {
     return (
@@ -71,13 +75,19 @@ export function SupervisionScreen() {
   }
 
   const selected = supervisees.find((m) => m.id === selectedId) ?? null;
+  const n = supervisees.length;
+  const fresh = week.flatMap((w) => recentCheckIns(w.checkIns, new Date()).map((c) => ({ ...c, member: w.member })));
+  const k = fresh.length;
 
   return (
     <section className="screen superv-screen">
       <ScreenHead
         title="Supervision"
-        eyebrow={`You supervise ${supervisees.length} ${supervisees.length === 1 ? "person" : "people"}`}
+        eyebrow={`${n} ${n === 1 ? "student" : "students"}${k > 0 ? ` · ${k} new check-in${k === 1 ? "" : "s"}` : ""}`}
       >
+        <Button variant="primary" href="/settings#org">
+          <PlusIcon /> Invite
+        </Button>
         {supervisees.length > 0 && <MoreMenu items={[{ id: "sharing", label: "Sharing", onSelect: () => router.push("/shared") }]} />}
       </ScreenHead>
       {supervisees.length === 0 ? (
@@ -93,6 +103,8 @@ export function SupervisionScreen() {
           }
         />
       ) : (
+        <>
+        <SupervisionOverview week={week} fresh={fresh} onOpen={setSelectedId} />
         <div className="superv-layout">
           <nav className="card superv-team" aria-label="Your team">
             <h3 className="superv-team-head">Your team</h3>
@@ -114,8 +126,106 @@ export function SupervisionScreen() {
           </nav>
           {selected && <SuperviseePanel key={selected.id} member={selected} />}
         </div>
+        </>
       )}
     </section>
+  );
+}
+
+interface StudentWeek {
+  member: Member;
+  logs: LogEntry[];
+  checkIns: LabSnapshot[];
+}
+
+/** Every student's logs and check-ins, for the overview; a student that fails to load shows an empty row. */
+function useTeamWeek(supervisees: Member[]): StudentWeek[] {
+  const [week, setWeek] = useState<StudentWeek[]>([]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all(
+      supervisees.map(async (member) => {
+        try {
+          const [, logs, checkIns] = await getContainer().org.loadSupervisee(member.id);
+          return { member, logs, checkIns };
+        } catch {
+          return { member, logs: [], checkIns: [] };
+        }
+      }),
+    ).then((rows) => {
+      if (live) setWeek(rows);
+    });
+    return () => {
+      live = false;
+    };
+  }, [supervisees]);
+  return week;
+}
+
+/** Mock B's top half: this week's check-ins to read, then a Monday-to-Friday grid per student. */
+function SupervisionOverview({
+  week,
+  fresh,
+  onOpen,
+}: {
+  week: StudentWeek[];
+  fresh: (LabSnapshot & { member: Member })[];
+  onOpen: (id: string) => void;
+}) {
+  const days = weekDays(new Date());
+  const isos = days.map((d) => d.iso);
+  return (
+    <div className="superv-overview">
+      {fresh.length > 0 && (
+        <>
+          <h2 className="superv-section-title">
+            Check-ins this week <span className="muted">{fresh.length}</span>
+          </h2>
+          <ul className="superv-waiting">
+            {fresh.map((c) => (
+              <li key={c.id} className="superv-waiting-row">
+                <span className={`superv-avatar superv-avatar--${c.member.role}`} aria-hidden>{initials(c.member)}</span>
+                <span className="superv-team-info">
+                  <span className="superv-team-name">{c.title}</span>
+                  <span className="muted superv-meta">{c.member.fullName || c.member.email}</span>
+                </span>
+                <Button onClick={() => onOpen(c.member.id)}>Open</Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h2 className="superv-section-title">This week</h2>
+      <div className="card superv-week" role="table" aria-label="This week">
+        <span className="superv-week-head" role="columnheader" />
+        {days.map((d) => (
+          <span key={d.iso} className={`superv-week-head${d.today ? " is-today" : ""}`} role="columnheader">
+            {d.label}
+          </span>
+        ))}
+        {week.map((w) => {
+          const marks = weekMarks(w.logs, w.checkIns, isos);
+          return (
+            <div key={w.member.id} className="superv-week-row" role="row">
+              <span className="superv-week-who" role="rowheader">
+                <span className={`superv-avatar superv-avatar--${w.member.role}`} aria-hidden>{initials(w.member)}</span>
+                <span className="superv-team-info">
+                  <span className="superv-team-name">{w.member.fullName || w.member.email || "Unnamed"}</span>
+                  <span className="muted superv-meta">{w.member.role}</span>
+                </span>
+              </span>
+              {days.map((d) => (
+                <span key={d.iso} className={`superv-week-cell${d.today ? " is-today" : ""}`} role="cell">
+                  {marks.get(d.iso)?.map((m) => (
+                    <span key={m.label} className="state-chip" data-state={m.tone === "checkin" ? "done" : "idle"}>{m.label}</span>
+                  ))}
+                </span>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

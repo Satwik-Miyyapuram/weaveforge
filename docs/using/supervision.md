@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/supervision
   - apps/web/src/features/sharing/infrastructure/relay-supervision-feed.ts
-checked: 2026-12-07
+checked: 2026-12-11
 ---
 # Supervision
 
@@ -13,9 +13,12 @@ The Supervision screen shows a supervisor the work of the students below them in
 ### See your students
 
 1. Open **Supervision** in the sidebar. It is shown to professors and PhD supervisors.
-2. The heading reads **Supervision**. Under it, the line reads "You supervise N people" (or "1 person").
-3. The **Your team** list shows everyone below you, at any depth. Each row has the person's name and role.
-4. Choose a name to open their panel. The first student in the list opens by default.
+2. The heading reads **Supervision**. Beside it, a count reads "N students" (or "1 student"), plus "N new check-ins" when any were sent in the last seven days.
+3. **Invite** at the top right opens Settings → Org, where you add students.
+4. **Check-ins this week** lists each check-in sent in the last seven days, newest first, with its title and the student's name. Choose **Open** to open that student's panel. The card is hidden when there are none.
+5. **This week** is a grid of Monday to Friday, one row per student. A day shows **Log** or **Weekly log** for each log entry and **Check-in** for each check-in sent that day; several of one kind read "Log ×2". Today's column is shaded. On a weekend the grid shows the week just past.
+6. The **Your team** list shows everyone below you, at any depth. Each row has the person's name and role.
+7. Choose a name to open their panel. The first student in the list opens by default.
 
 ### Read a student's check-ins
 

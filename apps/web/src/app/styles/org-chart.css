@@ -93,6 +93,27 @@
 .superv-meta { font-size: var(--fs-xs); }
 .superv-log-item { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; }
 .superv-log-date { font-size: var(--fs-xs); color: var(--muted); padding-top: 2px; }
+/* Mock B overview: this week's check-ins on a tint, then a Monday-to-Friday grid per student. */
+.superv-overview { display: grid; gap: 16px; margin-bottom: 32px; }
+.superv-section-title { margin: 8px 0 0; font-size: var(--fs-lg); font-weight: 700; }
+.superv-waiting {
+  list-style: none; margin: 0; padding: 8px 16px;
+  background: var(--tint-skimmed); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.superv-waiting-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; min-width: 0; }
+.superv-waiting-row + .superv-waiting-row { border-top: 1px solid var(--line); }
+.superv-week {
+  display: grid; grid-template-columns: minmax(160px, 1.2fr) repeat(5, minmax(0, 1fr));
+  padding: 8px 16px; margin: 0; overflow-x: auto;
+}
+.superv-week-row { display: contents; }
+.superv-week-head { padding: 8px; font-size: var(--fs-xs); color: var(--muted); border-bottom: 1px solid var(--line); }
+.superv-week-head.is-today { color: var(--text); font-weight: 700; }
+.superv-week-who { display: flex; align-items: center; gap: 12px; padding: 8px 0; min-width: 0; }
+.superv-week-cell { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; padding: 8px; min-width: 0; }
+.superv-week-who, .superv-week-cell { border-top: 1px solid var(--line); }
+.superv-week-cell.is-today { background: var(--tint-reading); border-radius: var(--r-control); }
 @media (max-width: 900px) {
   .superv-layout { grid-template-columns: minmax(0, 1fr); }
+  .superv-week { grid-template-columns: 144px repeat(5, 112px); }
 }
