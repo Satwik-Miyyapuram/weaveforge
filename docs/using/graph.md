@@ -48,7 +48,7 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 1. Click a paper, a tag (`#tag`), a note or a report section.
 2. The graph shows only the items within a few links of it. The banner reads "Local graph · depth N".
-3. Pick **Depth 1** to **Depth 3** in the select on the graph bar (or move the **Depth** slider in **Graph settings**).
+3. Pick a depth from 1 to 3 in the **Depth** select on the graph bar (or move the **Depth** slider in **Graph settings**).
 4. Click the **All** chip on the graph bar, or **Show all** on the banner, to go back. The **Local** chip is lit while a neighbourhood is shown.
 
 ### Filter the graph
