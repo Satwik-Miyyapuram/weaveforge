@@ -207,13 +207,17 @@ pub struct ResultsTable {
 /// (accuracy, F1, MIG, reward) is better higher. Matched per word, case-insensitive.
 #[must_use]
 pub fn metric_lower_is_better(metric: &str) -> bool {
-    const EXACT: [&str; 9] = ["nll", "ppl", "elbo", "mse", "rmse", "mae", "wer", "cer", "fid"];
+    const EXACT: [&str; 9] = [
+        "nll", "ppl", "elbo", "mse", "rmse", "mae", "wer", "cer", "fid",
+    ];
     const PREFIX: [&str; 4] = ["loss", "err", "perplex", "latency"];
     let lower = metric.to_lowercase();
     lower
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .any(|w| EXACT.contains(&w) || PREFIX.iter().any(|p| w.starts_with(p)) || w.ends_with("loss"))
+        .any(|w| {
+            EXACT.contains(&w) || PREFIX.iter().any(|p| w.starts_with(p)) || w.ends_with("loss")
+        })
 }
 
 /// Every metric name any of the runs logged, sorted by UTF-16 code unit as JS `Array#sort` does.
@@ -825,10 +829,29 @@ mod href_tests {
 
     #[test]
     fn lower_is_better_for_losses_and_errors_only() {
-        for m in ["NLL", "ELBO", "Train loss", "val/loss", "train_loss", "valloss", "error_rate", "Perplexity", "rmse", "FID"] {
+        for m in [
+            "NLL",
+            "ELBO",
+            "Train loss",
+            "val/loss",
+            "train_loss",
+            "valloss",
+            "error_rate",
+            "Perplexity",
+            "rmse",
+            "FID",
+        ] {
             assert!(metric_lower_is_better(m), "{m}");
         }
-        for m in ["MIG", "accuracy", "val/acc", "F1", "reward", "power", "lower_bound"] {
+        for m in [
+            "MIG",
+            "accuracy",
+            "val/acc",
+            "F1",
+            "reward",
+            "power",
+            "lower_bound",
+        ] {
             assert!(!metric_lower_is_better(m), "{m}");
         }
     }

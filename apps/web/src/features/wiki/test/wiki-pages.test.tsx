@@ -13,9 +13,11 @@ const PAGES = [
 
 test("each page links to its note and shows its link count", () => {
   const html = renderToStaticMarkup(<WikiPagesCard pages={PAGES} query="" />);
-  assert.match(html, /<div class="card wiki-pages" data-state="active">/);
+  assert.match(html, /<div class="card wiki-pages" data-tag-tone="1">/);
   assert.match(html, /<h3 class="settings-group">Pages<\/h3>/);
-  assert.match(html, /href="\/notes\?page=a">Attention<\/a><span class="muted">3 links<\/span>/);
+  // Mock B rows: the dashboard's list rows, page name left and its link count right.
+  assert.match(html, /<ul class="dashboard-list">/);
+  assert.match(html, /<a class="dashboard-list-row home-row" href="\/notes\?page=a"><span class="home-row-text">Attention<\/span><span class="home-row-action">3 links<\/span><\/a>/);
   assert.match(html, />1 link<\/span>/);
   assert.match(html, />0 links<\/span>/);
 });

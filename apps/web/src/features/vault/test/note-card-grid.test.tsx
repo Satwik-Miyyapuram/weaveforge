@@ -38,7 +38,7 @@ test("nothing to show renders nothing (34-25)", () => {
   assert.deepEqual(headings(0, 0, 0), []);
 });
 
-test("a card shows how long ago it was edited, under the title", async () => {
+test("a card has no age line under the title, like mock B", async () => {
   const { NoteCard } = await import("../ui/vault-screen/note-card");
   const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600 * 1000 - 60_000).toISOString();
   const html = renderToStaticMarkup(
@@ -49,7 +49,7 @@ test("a card shows how long ago it was edited, under the title", async () => {
       onChanged: () => {},
     }),
   );
-  assert.match(html, /<p class="entity-card-meta">2d<\/p>/);
+  assert.doesNotMatch(html, /entity-card-meta/);
 });
 
 test("a canvas card says Canvas, never its JSON", async () => {

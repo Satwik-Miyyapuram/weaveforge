@@ -99,6 +99,8 @@ function memoryPicks(initial: string[] | null = null) {
 async function mount(h: ReturnType<typeof harness>, extra: Extra = {}): Promise<ReactTestRenderer> {
   // The PDF viewer, once shown, fetches with the real browser deps; keep that request pending.
   globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
+  // The card columns measure their host; one column is enough here.
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} disconnect() {} };
   let tree: ReactTestRenderer | undefined;
   await act(async () => {
     tree = create(createElement(OverleafWorkspace, {
@@ -113,7 +115,10 @@ async function mount(h: ReturnType<typeof harness>, extra: Extra = {}): Promise<
       pins: memoryPicks().picks,
       onExport: () => {},
       ...extra,
-    }));
+    }), {
+      // Only the card columns get a node: other refs stay null, as before.
+      createNodeMock: (el) => (String((el.props as { className?: string }).className).startsWith("card-columns ") ? { clientWidth: 0 } : null),
+    });
   });
   return tree!;
 }
@@ -132,7 +137,7 @@ const button = (tree: ReactTestRenderer, label: string) => {
 };
 /** The project list's cards. */
 const cards = (tree: ReactTestRenderer) =>
-  tree.root.findAll((n) => n.type === "li" && String(n.props.className).includes("overleaf-card"));
+  tree.root.findAll((n) => n.type === "div" && /(^| )overleaf-card( |$)/.test(String(n.props.className)));
 /** A card's title and meta line, as text. */
 const cardText = (card: ReactTestInstance) =>
   card.findAll((n) => n.type === "h3" || (n.type === "p" && n.props.className === "entity-card-meta")).map(textOf).join("");
@@ -462,29 +467,36 @@ test("a head renderer gets the count line, the search and the ⋯ menu", async (
   const last = seen.at(-1)!;
   assert.equal(last.eyebrow, "2 projects · 0 with preview");
   assert.equal(last.search?.label, "Search projects");
-  assert.equal(tree.root.findAll((n) => n.type === "input" && n.props.type === "search").length, 0, "the head owns the search");
+  assert.equal(tree.root.findAll((n) => n.type === "input" && n.props.type === "search" && n.props.className === "overleaf-project-list__search").length, 0, "the head owns the search");
   await act(async () => last.search!.onChange("abs"));
   assert.equal(rows(tree).length, 1);
   assert.ok(buttons(tree, "Overleaf account").length === 1, "the menu renders inside the head");
   await act(async () => tree.unmount());
 });
 
-test("pinned projects sit in their own Pinned section, tinted, above the rest", async () => {
+// Mock B: pinned tiles lead the one list, tinted; no Pinned heading or legend.
+test("pinned projects come first in the list, tinted, with no Pinned heading", async () => {
   const tree = await mount(harness(projectsOk, SESSION), { pins: memoryPicks(["p2"]).picks });
-  const section = tree.root.find((n) => n.type === "section" && n.props.className === "overleaf-pinned");
-  assert.equal(textOf(section.find((n) => n.type === "h2")), "Pinned");
-  const inside = section.findAll((n) => n.type === "li" && String(n.props.className).includes("overleaf-card"));
-  assert.deepEqual(inside.map(cardText).map((r) => r.split("In your")[0]), ["Thesis"]);
-  assert.ok(String(inside[0]!.props.className).includes("is-pinned"));
-  assert.match(textOf(section), /Blue = pinned/);
+  assert.equal(tree.root.findAll((n) => n.type === "section" && n.props.className === "overleaf-pinned").length, 0);
+  assert.doesNotMatch(text(tree), /Blue = pinned/);
+  assert.equal(tree.root.findAll((n) => n.type === "div" && n.props.className === "card-columns overleaf-cards").length, 1);
+  assert.ok(String(cards(tree)[0]!.props.className).includes("is-pinned"));
   assert.deepEqual(rows(tree).map((r) => r.split("In your")[0]), ["Thesis", "Abstract"]);
   assert.ok(!String(cards(tree)[1]!.props.className).includes("is-pinned"));
   await act(async () => tree.unmount());
 });
 
-test("with nothing pinned there is no Pinned section", async () => {
-  const tree = await mount(harness(projectsOk, SESSION));
-  assert.equal(tree.root.findAll((n) => n.type === "section" && n.props.className === "overleaf-pinned").length, 0);
+// Mock B phone: under the screen head, a row of Search projects and Filters, like the other lists.
+test("the list has a phone filter row whose search is the head's search", async () => {
+  const seen: OverleafHead[] = [];
+  const head = (h: OverleafHead) => { seen.push(h); return createElement("div", { className: "test-head" }, h.menu); };
+  const tree = await mount(harness(projectsOk, SESSION), { head });
+  const row = tree.root.find((n) => n.type === "div" && n.props.className === "filter-row");
+  const input = row.find((n) => n.type === "input" && n.props.type === "search");
+  assert.equal(input.props["aria-label"], "Search projects");
+  await act(async () => input.props.onChange({ target: { value: "abs" } }));
+  assert.equal(rows(tree).length, 1);
+  assert.equal(seen.at(-1)!.search?.value, "abs");
   await act(async () => tree.unmount());
 });
 

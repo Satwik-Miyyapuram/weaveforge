@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ROLE_LABELS, type Role } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { Modal } from "@/components/modal";
@@ -17,6 +18,8 @@ import { FormError } from "@/components/form-error";
 import { ownedOrgsOrError, type OwnedOrg } from "./owned-orgs";
 import { Button } from "@/components/button";
 import { PeopleIcon } from "@/components/view-icons";
+import { MoreMenu } from "@/components/header-actions";
+import type { MenuItem } from "@/components/menu";
 import { typedCore } from "@/lib/rust-core";
 
 /**
@@ -68,6 +71,16 @@ export function OrgPanel() {
 
   const allowedRoles = (profile ? typedCore().creatableRoles(profile.role) : []) as Role[];
   const [addOpen, setAddOpen] = useState(false);
+  // Settings puts an empty slot in its head while this tab is open; the lab's actions go there.
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeadSlot(document.getElementById("settings-head-slot")), []);
+  const headItems: MenuItem[] = [
+    ...(allowedRoles.length > 0 ? [{ id: "new-account", label: "New account", onSelect: () => setAddOpen(true) }] : []),
+    ...(isInOrg ? [{ id: "lab", label: "Create or join another lab", onSelect: () => setLabOpen(true) }] : []),
+    ...(canLeaveActiveOrg
+      ? [{ id: "leave", label: `Leave ${activeMembership?.orgName ?? "lab"}`, disabled: leaveBusy, onSelect: () => setLeaveAsk(true) }]
+      : []),
+  ];
 
   async function handleLeaveOrg() {
     if (!activeMembership) return;
@@ -87,7 +100,7 @@ export function OrgPanel() {
   if (loading) {
     return (
       <div className="add-form">
-        <h3 className="settings-group">People</h3>
+        <h3 className="settings-group sr-only">Organization</h3>
         <ScreenLoader status="Loading organization…" compact showTips={false} />
       </div>
     );
@@ -107,40 +120,19 @@ export function OrgPanel() {
 
   return (
     <div className="add-form">
-      <h3 className="settings-group">Organization</h3>
+      {headSlot && createPortal(<MoreMenu items={headItems} />, headSlot)}
+      <h3 className="settings-group sr-only">Organization</h3>
       <OrgSwitcher />
       {!isInOrg ? (
         <OrgEmptyRow onAction={() => setLabOpen(true)} />
       ) : (
-        <>
-          <div className="org-hero">
-            <span className="org-hero-icon" aria-hidden="true"><PeopleIcon /></span>
-            <div className="org-hero-text">
-              <strong>{activeMembership?.orgName ?? "Your lab"}</strong>
-              <span>{labMembers.length} {labMembers.length === 1 ? "member" : "members"}</span>
-            </div>
+        <div className="org-hero" data-tag-tone="2">
+          <span className="org-hero-icon" aria-hidden="true"><PeopleIcon /></span>
+          <div className="org-hero-text">
+            <strong>{activeMembership?.orgName ?? "Your lab"}</strong>
+            <span>{labMembers.length} {labMembers.length === 1 ? "member" : "members"}</span>
           </div>
-          <p className="muted">
-            {isOrgHead
-              ? "Share invite codes so others can join your lab."
-              : ownsActiveOrg
-                ? `You own ${activeMembership?.orgName ?? "this lab"}. Share invite codes below so others can join.`
-                : `You're in ${activeMembership?.orgName ?? "a lab"}. Your supervisor and teammates are listed below.`}
-          </p>
-          <div className="head-row org-panel-actions">
-            <Button onClick={() => setLabOpen(true)}>
-              Create / join another lab
-            </Button>
-            {canLeaveActiveOrg && (
-              <Button variant="cancel"
-                disabled={leaveBusy}
-                onClick={() => setLeaveAsk(true)}
-              >
-                {leaveBusy ? "Leaving…" : `Leave ${activeMembership?.orgName ?? "lab"}`}
-              </Button>
-            )}
-          </div>
-        </>
+        </div>
       )}
 
       {leaveError && <FormError>{leaveError}</FormError>}
@@ -155,15 +147,6 @@ export function OrgPanel() {
       )}
       {labOpen && (
         <OrgLabModal open={labOpen} onClose={() => { setLabOpen(false); void refresh(); }} />
-      )}
-
-      <h3 className="settings-group" style={{ marginTop: 20 }}>People</h3>
-      {allowedRoles.length > 0 && (
-        <div className="head-row">
-          <div className="screen-actions">
-            <Button onClick={() => setAddOpen(true)}>New account</Button>
-          </div>
-        </div>
       )}
 
       {addOpen && (

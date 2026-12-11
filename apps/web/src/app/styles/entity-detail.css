@@ -13,10 +13,14 @@
   gap: 24px; align-items: start;
 }
 .wiki-layout > .card { margin: 0; }
+/* Each card takes a tag tone and a small muted label, as in the mock. */
+:root:root .wiki-layout > .card[data-tag-tone] { background: var(--status-tint) !important; --card-tint: var(--status-tint); }
+:root:root .wiki-layout .settings-group { font: 600 var(--fs-micro)/1.5 var(--font); letter-spacing: 0.06em; text-transform: none; color: var(--muted); margin: 0 0 var(--s1); }
+:root:root .wiki-pages > .settings-group { margin-bottom: var(--s2); }
+.wiki-layout .screen-actions { flex-wrap: wrap; }
 .wiki-pages { grid-area: pages; align-self: stretch; }
 .wiki-draft { grid-area: draft; }
 .wiki-health { grid-area: health; }
-.wiki-draft-toggle { display: none; }
 @media (max-width: 699px) {
   .wiki-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -25,13 +29,11 @@
     gap: 16px;
   }
   .wiki-draft:not(.is-open) { display: none; }
-  .wiki-draft-toggle { display: inline-flex; }
+  .wiki-health-actions { display: none; }
 }
-.wiki-page-list, .wiki-health-rows { list-style: none; margin: 0; padding: 0; display: grid; }
-.wiki-page-list li, .wiki-health-rows li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 37px; }
-.wiki-page-list a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
-.wiki-page-list a:hover { text-decoration: underline; }
-.wiki-page-list .muted { flex: none; font-variant-numeric: tabular-nums; }
+/* Pages and Health rows are the dashboard's list rows (mock B); a Health row is a button that opens its fixes. */
+:root:root .wiki-health-rows .wf-row { justify-content: space-between; padding: var(--s1) 0; font-size: var(--fs); }
+.wiki-health-rows { margin-bottom: 12px; }
 .wiki-health .screen-actions { justify-content: flex-end; }
 .wiki-step { margin-top: 12px; }
 .wiki-step-head { display: flex; align-items: center; gap: 12px; }
@@ -283,16 +285,16 @@ a.related-paper-url:hover { text-decoration: underline; }
    day's entries, and the month and kinds beside it on a wide screen. */
 .log-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
 .log-timeline { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 16px; }
-.log-day { position: relative; scroll-margin-top: calc(var(--titlebar-h, 0px) + 16px); display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 32px; }
+.log-day { position: relative; scroll-margin-top: calc(var(--titlebar-h, 0px) + 16px); display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 32px; }
 .log-day::before {
-  content: ""; position: absolute; left: 92px; top: 0; bottom: -18px; width: 1px; background: var(--line);
+  content: ""; position: absolute; left: 80px; top: 0; bottom: -18px; width: 1px; background: var(--line);
 }
 .log-day:last-child::before { bottom: 0; }
 .log-day::after {
-  content: ""; position: absolute; left: 86px; top: 14px; width: 12px; height: 12px;
+  content: ""; position: absolute; left: 74px; top: 14px; width: 12px; height: 12px;
   border-radius: 50%; background: var(--accent); border: 1px solid var(--line);
 }
-.log-day-mark { display: flex; flex-direction: column; align-items: flex-end; text-align: right; padding-top: 4px; }
+.log-day-mark { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding-top: 4px; }
 .log-day-mark strong { font-size: 1.8rem; line-height: 1; }
 .log-day-mark span { color: var(--muted); font-size: var(--fs-xs); }
 .log-side { display: grid; gap: 16px; position: sticky; top: 16px; }
@@ -321,6 +323,8 @@ a.related-paper-url:hover { text-decoration: underline; }
   position: absolute; top: 2px; right: 3px; font-size: var(--fs-micro); font-weight: 700; line-height: 1;
 }
 .log-calendar-day.is-today { border-color: var(--accent); font-weight: 700; }
+/* Mock B phone: square cells would make 46px rows; the mock keeps them 34px tall. */
+@media (max-width: 599px) { .log-calendar-day { aspect-ratio: auto; height: 34px; } }
 .log-calendar-legend {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 0; padding: 0; list-style: none;
   color: var(--muted); font-size: var(--fs-xs);
@@ -350,6 +354,15 @@ a.related-paper-url:hover { text-decoration: underline; }
   .log-day-mark strong { font-size: var(--fs-h2); }
 }
 .log-body { margin: 0; white-space: pre-wrap; font-size: var(--fs-lg); }
+/* Mock B log: 16px titles, the body spaced like the mock's .log-md, pill kind chips. */
+:root:root .card.log-item .entity-card-title { font-size: var(--fs-lg); line-height: 24px; font-weight: 700; }
+:root:root .card.log-item .log-body { font-size: var(--fs); line-height: 22px; white-space: normal; }
+.log-body :is(p, ul, ol) { margin: 8px 0 0; }
+.log-body :is(ul, ol) { padding-left: var(--s5); }
+.log-body li + li { margin-top: 2px; }
+:root:root :is(.log-item, .log-kinds) .status { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--s3); border-radius: var(--radius-pill, 999px); border: 0; box-shadow: none; font-size: var(--fs-xs); font-weight: 600; line-height: 1; white-space: nowrap; }
+:root:root .card.log-kinds h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 500; opacity: .75; }
+.log-check-in-date { white-space: nowrap; }
 /* A log entry's editor, new or edited, and any other markdown field: the note editor in a field's frame. */
 .log-body-editor,
 .md-field {

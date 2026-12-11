@@ -64,3 +64,8 @@ test("the phone sheet floats above the tab bar and stands in for the ink pill", 
   assert.match(css, /\.pdf-reader-note-sheet \{[^}]*position: fixed;[^}]*bottom: var\(--nav-clear\);/);
   assert.match(css, /\.pdf-reader:has\(\.pdf-reader-note-sheet\) \.pdf-reader-pill \{ display: none; \}/);
 });
+
+test("the Notes / Outline tabs keep their own width instead of filling the pane", () => {
+  assert.match(css, /\.pdf-reader-side-seg \{\s*display: inline-flex; flex: none;\s*\}/);
+  assert.match(css, /\.pdf-reader-side-seg button \{\s*flex: none;/);
+});

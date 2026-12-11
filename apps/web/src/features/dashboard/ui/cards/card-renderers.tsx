@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { DashboardCardType, DashboardLayoutItem, Member } from "@weaveforge/core";
 import { Select } from "@/components/select";
 import { Button } from "@/components/button";
@@ -20,50 +20,6 @@ export interface CardRenderProps {
   contentReady?: boolean;
 }
 
-function ProgressTile({
-  done,
-  total,
-  pct,
-  href,
-  label,
-  short,
-  animateProgress,
-}: {
-  done: number;
-  total: number;
-  pct: number;
-  href: string;
-  /** Says what is counted, when "done / total" alone would not. */
-  label?: ReactNode;
-  short?: boolean;
-  animateProgress?: boolean;
-}) {
-  const [barWidth, setBarWidth] = useState(animateProgress ? 0 : pct);
-  useEffect(() => {
-    if (!animateProgress) {
-      setBarWidth(pct);
-      return;
-    }
-    setBarWidth(0);
-    const id = requestAnimationFrame(() => setBarWidth(pct));
-    return () => cancelAnimationFrame(id);
-  }, [animateProgress, pct]);
-
-  return (
-    <Link href={href} className="dashboard-stat-link">
-      <div className="dashboard-stat-row">
-        <span className="dashboard-stat-count">{label ?? `${done} / ${total}`}</span>
-        <strong className="dashboard-stat-pct">{pct}%</strong>
-      </div>
-      {!short && (
-        <div className="progress-bar dashboard-stat-bar" aria-hidden>
-          <span style={{ width: `${barWidth}%` }} />
-        </div>
-      )}
-    </Link>
-  );
-}
-
 function listItemLimit(height: number): number {
   return Math.max(1, height - 1);
 }
@@ -77,6 +33,31 @@ function Chips({ chips }: { chips: readonly StateChip[] }) {
         </span>
       ))}
     </div>
+  );
+}
+
+/** The mock's progress layout: label over "x of y", a bar, then chips (Plan, Report, Experiments). */
+function ProgressStat({ href, label, done, total, pct, chips }: {
+  href: string;
+  label: string;
+  done: number;
+  total: number;
+  pct: number;
+  chips?: readonly StateChip[];
+}) {
+  return (
+    <Link href={href} className="dashboard-stat-link">
+      <div className="hg-prog">
+        <span className="hg-prog-l">
+          <span className="muted">{label}</span>
+          <strong>{`${done} of ${total}`}</strong>
+        </span>
+        <span className="progress-bar dashboard-stat-bar hg-prog-bar" aria-hidden>
+          <span style={{ width: `${pct}%` }} />
+        </span>
+      </div>
+      {chips && chips.length > 0 && <Chips chips={chips} />}
+    </Link>
   );
 }
 
@@ -123,60 +104,23 @@ function NeedsAttention({ items, limit }: { items: DashboardStats["attention"]; 
 
 type CardRenderer = (props: CardRenderProps) => ReactNode;
 
-/** A progress tile for one of the stats' progress figures, linking to its page. */
-function progressRenderer(key: "reading" | "report" | "plan", href: string): CardRenderer {
-  return function ProgressCard({ stats, item, contentReady }) {
-    const { done, total, pct } = stats[key];
-    return (
-      <ProgressTile
-        done={done}
-        total={total}
-        pct={pct}
-        href={href}
-        short={item.h < 2}
-        animateProgress={contentReady}
-      />
-    );
-  };
-}
-
 /** OCP: new cards register one renderer entry + one CardDef. */
 const CARD_RENDERERS: Record<DashboardCardType, CardRenderer> = {
   "reading-progress": ({ stats }) => (
     <BigStat href="/papers" value={stats.reading.total - stats.reading.done} caption="unread" />
   ),
-  "report-progress": progressRenderer("report", "/report"),
+  "report-progress": ({ stats }) => <ProgressStat href="/report" label="Report" {...stats.report} />,
   "plan-progress": ({ stats }) => (
-    <Link href="/plan" className="dashboard-stat-link">
-      <div className="hg-prog">
-        <span className="hg-prog-l">
-          <span className="muted">Plan</span>
-          <strong>{`${stats.plan.done} of ${stats.plan.total}`}</strong>
-        </span>
-        <span className="progress-bar hg-prog-bar" aria-hidden>
-          <span style={{ width: `${stats.plan.pct}%` }} />
-        </span>
-      </div>
-      <Chips chips={progressChips(stats)} />
-    </Link>
+    <ProgressStat href="/plan" label="Plan" {...stats.plan} chips={progressChips(stats)} />
   ),
-  // Reads like the other progress cards, and names what it counts (DA-127).
-  "experiments-summary": ({ stats, item, contentReady }) => {
-    const { done, total, pct, running } = stats.experiments;
+  "experiments-summary": ({ stats }) => {
+    const { running, ...progress } = stats.experiments;
     return (
-      <ProgressTile
-        done={done}
-        total={total}
-        pct={pct}
+      <ProgressStat
         href="/experiments"
-        label={
-          <>
-            {`${done} of ${total} done`}
-            <span className="dashboard-stat-extra">{` · ${running} running`}</span>
-          </>
-        }
-        short={item.h < 2}
-        animateProgress={contentReady}
+        label="Experiments"
+        {...progress}
+        chips={[{ label: `${running} running`, state: running > 0 ? "active" : "idle" }]}
       />
     );
   },

@@ -12,7 +12,13 @@ test("the head counts items, with a grid/list switch and Share as the primary bu
   assert.match(screen, /"item" : "items"/);
   assert.doesNotMatch(screen, /"person" : "people"/);
   assert.match(screen, /<ViewSwitch\b[^>]*label="Shared layout"/);
-  assert.match(screen, /<Button variant="primary" onClick=\{\(\) => setHubOpen\(true\)\}>\s*<ShareIcon \/> Share\s*<\/Button>/);
+  assert.match(screen, /<AddButton label="Share my work" onClick=\{\(\) => setHubOpen\(true\)\} \/>/);
+});
+
+test("the type filter lives in ⋯, not as chips in the head, and ⋯ is always there", () => {
+  assert.doesNotMatch(screen, /<SegmentedControl/);
+  assert.match(screen, /label: k === "all" \? "Show all" : `Show \$\{pluralLabel\(k\)\.toLowerCase\(\)\}`/);
+  assert.doesNotMatch(screen, /\{canSupervise && <MoreMenu/);
 });
 
 test("cards sit in one grid, not grouped by who shared them; list view is one column", () => {
@@ -25,4 +31,15 @@ test("cards sit in one grid, not grouped by who shared them; list view is one co
 test("a card's head is its type icon and title; its chips sit at the foot's start", () => {
   assert.match(css, /\.shared-card-head \{[^}]*display: flex/);
   assert.match(css, /\.shared-chips \{[^}]*margin-right: auto/);
+});
+
+test("a phone titles the screen Shared, as the mock does", () => {
+  assert.match(screen, /title="Shared with you"\s+phoneTitle="Shared"/);
+});
+
+// Mock B deals shared cards into 3 columns of about 300px; the themed two-column experiments grid must not take them.
+test("the themed experiments grid leaves the shared grid alone", () => {
+  const brutal = read("../../../app/styles/brutal.css");
+  assert.match(brutal, /\.exp-list:not\(\.exp-list--timeline, \.plan-list, \.shared-grid\) \{/);
+  assert.match(css, /\.shared-grid \{ display: grid; grid-template-columns: repeat\(auto-fill, minmax\(260px, 1fr\)\); gap: 16px;/);
 });

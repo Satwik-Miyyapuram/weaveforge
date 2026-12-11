@@ -32,7 +32,7 @@ const THEME_VARS: Record<NodeColorKey, string> = {
   reading: "--chip-reading",
   read: "--chip-read",
   skimmed: "--chip-skimmed",
-  note: "--chip-skimmed",
+  note: "--accent",
   report: "--chip-to-read",
   experiment: "--chip-read",
 };

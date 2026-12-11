@@ -18,7 +18,7 @@ test("share link panel reloads after create in its own try, not the create try",
 
 test("shared-with-me falls back to all when the filtered kind disappears", () => {
   assert.match(shared, /const activeKind = kindFilter !== "all" && !kinds\.includes\(kindFilter\) \? "all" : kindFilter;/);
-  assert.match(shared, /value=\{activeKind\}/);
+  assert.match(shared, /\.filter\(\(k\) => k !== activeKind\)/);
 });
 
 test("shared-with-me cards and empty state use the filtered items", () => {

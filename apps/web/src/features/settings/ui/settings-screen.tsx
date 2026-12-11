@@ -23,7 +23,7 @@ import { ModulesPanel } from "./modules-panel";
 import { ModsPanel } from "./mods-panel";
 import { AiProviderPanel } from "./ai-provider-panel";
 import { LocalApiPanel } from "./local-api-panel";
-import { AccountInfoPanel } from "./account-info-panel";
+import { AccountHero, AccountInfoPanel } from "./account-info-panel";
 import { PrivacyNotice } from "./privacy-notice";
 import { ExportDataPanel } from "./export-data-panel";
 import { CoreVersion } from "./core-version";
@@ -66,7 +66,7 @@ const DeleteAccountPanel = dynamic(() => import("./delete-account-panel").then((
  */
 const SETTINGS_TABS = [
   { id: "account", label: "Account" },
-  { id: "org", label: "Org" },
+  { id: "org", label: "Organization" },
   { id: "appearance", label: "Appearance" },
   { id: "search", label: "Search" },
   { id: "paste", label: "Paste" },
@@ -95,7 +95,7 @@ type RailGroupWords = {
 };
 
 /**
- * The tabs, gathered into the six groups the side rail lists. Choosing a group
+ * The tabs, gathered into the seven groups the side rail lists. Choosing a group
  * opens its first tab; the group's other tabs sit under it while it is open.
  */
 const SETTINGS_GROUPS: readonly (RailGroupWords & {
@@ -104,9 +104,10 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
   tabs: readonly SettingsTabId[];
 })[] = [
   {
-    id: "account", label: "Account and lab", labelWithout: { tab: "org", label: "Account" }, icon: "person",
-    tabs: ["account", "org", "tokens"], hints: [["account", "profile, password"], ["org", "lab"], ["tokens", "tokens"]],
+    id: "account", label: "Account", icon: "person",
+    tabs: ["account", "tokens"], hints: [["account", "profile, password"], ["tokens", "tokens"]],
   },
+  { id: "org", label: "Organization", icon: "people", tabs: ["org"], hints: [["org", "lab, members, roles"]] },
   { id: "appearance", label: "Appearance", icon: "palette", tabs: ["appearance"], hints: [["appearance", "theme, tint, text"]] },
   {
     id: "editor", label: "Editor and writing", icon: "pen",
@@ -123,6 +124,7 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
 
 const GROUP_ICONS = {
   person: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5" /></>,
+  people: <><circle cx="9" cy="8" r="3" /><path d="M3 19c.9-3 3.1-4.6 6-4.6s5.1 1.6 6 4.6" /><circle cx="16.5" cy="9" r="2.5" /><path d="M16 14.4c2.4.1 4.2 1.6 5 4.1" /></>,
   palette: <><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.5-2.1-.6-1.2.2-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.5 8.5 0 0 0 12 3Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="14.5" cy="7" r="1" /></>,
   pen: <><path d="M4 20l1-4L16 5l3 3L8 19l-4 1Z" /><path d="M14 7l3 3" /></>,
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /><path d="M11 8v6M8 11h6" /></>,
@@ -391,11 +393,20 @@ export function SettingsScreen() {
   return (
     <section className="screen settings-screen">
       <ScreenHead
-        title="Settings"
-        eyebrow={hasAccount ? "Saved on this device and synced to your account" : "Saved on this device"}
-      />
+        title={tab === "org" ? "Organization" : "Settings"}
+        eyebrow={tab === "org" ? "Settings" : "App"}
+      >
+        {/* The Organization panel portals its ⋯ menu here (mock B). */}
+        {tab === "org" && <span id="settings-head-slot" className="settings-head-slot" />}
+      </ScreenHead>
       <div className={`settings-layout${drilled ? " is-drilled" : ""}`}>
-      <nav className="settings-rail" aria-label="Settings sections">
+      {/* Phone (mock B): the account card heads the list and opens Account. */}
+      {hasAccount && (
+        <a className="settings-account-link" href="#settings-account">
+          <AccountHero />
+        </a>
+      )}
+      <nav className="settings-rail" data-tag-tone="3" aria-label="Settings sections">
         <SettingsFind
           query={findQuery}
           hits={findHits}
@@ -410,7 +421,7 @@ export function SettingsScreen() {
         {!findHits && groups.map((g) => {
           const open = g.tabs.includes(tab);
           return (
-            <div key={g.id} className={`settings-rail-group${open ? " is-open" : ""}`}>
+            <div key={g.id} className={`settings-rail-group${open ? " is-open" : ""}`} data-group={g.id}>
               <RowButton
                 current={open}
                 onClick={() => { setDrilled(true); if (!open) selectTab(g.tabs[0]!); }}

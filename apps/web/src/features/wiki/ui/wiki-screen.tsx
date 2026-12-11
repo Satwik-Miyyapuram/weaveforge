@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { LintFinding, WikiPagePlan } from "@weaveforge/core";
 import { Modal, ModalActions } from "@/components/modal";
@@ -26,8 +26,8 @@ import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
 import { WikiPagesCard, type WikiPageRow } from "./wiki-pages";
 import { Button } from "@/components/button";
+import { RowButton } from "@/components/controls";
 import { AddButton, MoreMenu } from "@/components/header-actions";
-import { usePendingSuggestions } from "@/features/dashboard/ui/use-pending-suggestions";
 
 /** Health rows count each fix step by what it finds. */
 const STEP_NOUN: Record<string, [string, string]> = {
@@ -63,8 +63,8 @@ export function WikiScreen() {
   const [query, setQuery] = useState("");
   // On a phone the draft card folds behind the header's "Draft new pages" button.
   const [draftOpen, setDraftOpen] = useState(false);
+  const draftRef = useRef<HTMLDivElement>(null);
   const [openStep, setOpenStep] = useState<string | null>(null);
-  const waiting = usePendingSuggestions();
 
   useEffect(() => {
     let current = true;
@@ -175,6 +175,12 @@ export function WikiScreen() {
     }
   }
 
+  /** ⋯ Draft new pages: shows the Draft card (hidden on a phone until asked for) and brings it into view. */
+  function openDraft() {
+    setDraftOpen(true);
+    requestAnimationFrame(() => draftRef.current?.scrollIntoView({ block: "nearest" }));
+  }
+
   function toggle(plan: WikiPagePlan) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -191,13 +197,15 @@ export function WikiScreen() {
         eyebrow={`${pages.length} page${pages.length === 1 ? "" : "s"}`}
         search={{ value: query, onChange: setQuery, label: "Search pages" }}
       >
-        <span className="wiki-draft-toggle">
-          <Button aria-expanded={draftOpen} onClick={() => setDraftOpen((open) => !open)}>
-            Draft new pages
-          </Button>
-        </span>
         <AddButton label="Choose what to scan" disabled={busy !== null} onClick={() => void chooseSources()} />
-        <MoreMenu items={[{ id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") }]} />
+        <MoreMenu
+          items={[
+            { id: "draft", label: "Draft new pages", onSelect: openDraft },
+            { id: "recheck", label: "Re-check", disabled: busy !== null, onSelect: () => void refreshLint() },
+            { id: "rebuild", label: "Rebuild index page", disabled: busy !== null, onSelect: () => void rebuildIndex() },
+            { id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") },
+          ]}
+        />
       </ScreenHead>
 
       {error && <FormError>{error}</FormError>}
@@ -205,8 +213,9 @@ export function WikiScreen() {
       <div className="wiki-layout">
       <WikiPagesCard pages={pages} query={query} />
       <div
+        ref={draftRef}
         className={draftOpen || sources || preview ? "card add-form wiki-draft is-open" : "card add-form wiki-draft"}
-        data-state="done"
+        data-tag-tone="2"
       >
         <h3 className="settings-group">Draft new pages</h3>
         <p className="muted">
@@ -216,17 +225,13 @@ export function WikiScreen() {
               Uses <strong>{provider.label}</strong> · {provider.model}.
             </>
           ) : (
-            <>
-              Runs on this device. Point at a model in{" "}
-              <Link href="/settings#settings-provider">Settings</Link> for a closer read.
-            </>
+            <>Runs on this device.</>
           )}
         </p>
         <div className="screen-actions">
           <Button variant="primary" disabled={busy !== null} onClick={() => void scan()}>
             {busy === "scan" && !sources ? "Scanning…" : "Scan everything"}
           </Button>
-          <Button onClick={() => router.push("/ai-review")}>Review queue ({waiting})</Button>
           {/* With a model configured a scan costs the user money per document,
               so narrowing it has to be reachable before running, not after. */}
           <Button variant={sources ? "cancel" : "secondary"}
@@ -348,27 +353,26 @@ export function WikiScreen() {
         )}
       </div>
 
-      <div className="card add-form wiki-health" data-state="attention">
+      <div className="card add-form wiki-health" data-tag-tone="3">
         <h3 className="settings-group">Health</h3>
         {lint && lint.report.findings.length === 0 && (
           <p className="muted">Nothing to fix.</p>
         )}
         {lint && lint.steps.length > 0 && (
-          <ul className="wiki-health-rows">
+          <ul className="dashboard-list wiki-health-rows">
             {lint.steps.map((step) => {
               const [one, many] = STEP_NOUN[step.kind] ?? [step.description, step.description];
               return (
                 <li key={step.kind}>
-                  <span>
-                    {step.findings.length} {step.findings.length === 1 ? one : many}
-                  </span>
-                  <Button
-                    variant="link"
+                  <RowButton
                     aria-expanded={openStep === step.kind}
                     onClick={() => setOpenStep((open) => (open === step.kind ? null : step.kind))}
                   >
-                    Fix
-                  </Button>
+                    <span className="home-row-text">
+                      {step.findings.length} {step.findings.length === 1 ? one : many}
+                    </span>
+                    <span className="home-row-action">Fix</span>
+                  </RowButton>
                 </li>
               );
             })}
@@ -421,7 +425,7 @@ export function WikiScreen() {
                 )}
               </div>
           ))}
-        <div className="screen-actions">
+        <div className="screen-actions wiki-health-actions">
           <Button disabled={busy !== null} onClick={() => void refreshLint()}>
             {busy === "lint" ? "Checking…" : "Re-check"}
           </Button>

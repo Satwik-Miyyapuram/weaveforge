@@ -38,7 +38,7 @@ export function GraphLegendChips({
       ) : (
         <span className="legend-item"><NodeSwatch shape="circle" colour={wide ? undefined : byKey.paper} /> Paper</span>
       )}
-      <span className="legend-item"><NodeSwatch shape="diamond" colour={wide ? undefined : byKey.note} /> Note</span>
+      <span className="legend-item legend-key"><NodeSwatch shape="round" colour={wide ? undefined : byKey.note} /> Note</span>
     </div>
   );
 }
@@ -71,8 +71,8 @@ export function GraphLegend({
             ) : (
               <span className="legend-item"><NodeSwatch shape="circle" /> paper{wide ? "" : `, by ${settings.colorBy}`}</span>
             )}
-            <span className="legend-item"><NodeSwatch shape="diamond" colour={wide ? undefined : byKey.note} /> note</span>
-            <span className="legend-item"><NodeSwatch shape="round" colour={wide ? undefined : byKey.report} /> report</span>
+            <span className="legend-item"><NodeSwatch shape="round" colour={wide ? undefined : byKey.note} /> note</span>
+            <span className="legend-item"><NodeSwatch shape="diamond" colour={wide ? undefined : byKey.report} /> report</span>
             <span className="legend-item"><NodeSwatch shape="ring" colour={wide ? undefined : byKey.experiment} /> experiment</span>
           </div>
           {wide && (

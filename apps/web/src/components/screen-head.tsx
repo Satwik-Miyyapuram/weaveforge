@@ -1,9 +1,11 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { readyCore } from "@/lib/rust-core";
+import { NavIcon } from "@/app/nav-icon";
+import { IconButton } from "./button";
 import { HeadCountInTitle, HeadCountRow } from "./head-count-view";
 
 /**
@@ -45,8 +47,11 @@ export function ScreenHead({
   eyebrow?: string;
   /** Status line under the actions, e.g. the result of a sync. */
   note?: ReactNode;
-  /** The screen's search box, first in the actions. */
-  search?: { value: string; onChange: (value: string) => void; label: string; helpId?: string };
+  /**
+   * The screen's search box, first in the actions. A phone hides it (mock B);
+   * `phoneIcon` gives the phone head a search icon that opens it instead.
+   */
+  search?: { value: string; onChange: (value: string) => void; label: string; helpId?: string; phoneIcon?: boolean };
   /** Extra class on the header, e.g. the graph's focus-mode head. */
   className?: string;
   children?: ReactNode;
@@ -54,11 +59,12 @@ export function ScreenHead({
   const pathname = usePathname() ?? "/";
   const registry = useModuleRegistry();
   const account = useContext(PageHeaderAccount);
+  const [searchOpen, setSearchOpen] = useState(false);
   const hidden = title
     ? null
     : (readyCore().labelForPath(pathname, [registry.homeNavItem, ...registry.allModules.flatMap((m) => m.navItems)]) ?? null);
   return (
-    <header className={className ? `screen-head page-header ${className}` : "screen-head page-header"}>
+    <header className={["screen-head page-header", className, searchOpen && "is-searching"].filter(Boolean).join(" ")}>
       <div className="head-row">
         {title || hidden ? (
           <div className="screen-title-block">
@@ -86,7 +92,15 @@ export function ScreenHead({
               placeholder={search.label}
               aria-label={search.label}
               data-help-id={search.helpId}
+              autoFocus={searchOpen}
             />
+          )}
+          {search?.phoneIcon && (
+            <span className="screen-search-toggle">
+              <IconButton label={search.label} aria-expanded={searchOpen} onClick={() => setSearchOpen((open) => !open)}>
+                <NavIcon name="search" />
+              </IconButton>
+            </span>
           )}
           {children}
           {account && <div className="project-picker-bar desktop-only">{account}</div>}

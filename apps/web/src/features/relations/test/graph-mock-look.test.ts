@@ -16,8 +16,13 @@ test("the head counts items, not papers, and searches with Find node", () => {
 
 test("the card's bar has Papers, Notes, Tags, Local, All and a Depth select", () => {
   for (const name of ["Papers", "Notes", "Tags", "Local", "All"]) {
-    assert.match(screen, new RegExp(`<Chip\\b[^\\n]*>\\s*${name}\\s*</Chip>`), name);
+    assert.match(screen, new RegExp(`<ToggleButton\\b[^\\n]*>\\s*${name}\\s*</ToggleButton>`), name);
   }
+  // Mock B: two segmented groups of square tabs, and Local is never greyed out.
+  assert.match(screen, /className="graph-kind-chips wf-seg" role="group" aria-label="Show"/);
+  assert.match(screen, /className="graph-kind-chips wf-seg" role="group" aria-label="Scope"/);
+  assert.doesNotMatch(screen, /disabled=\{!localSeed\}/);
+  assert.match(css, /\.graph-stage-bar > \.graph-depth-select \{[^}]*width: 140px;/);
   assert.match(screen, /<Select\b[^<]*aria-label="Depth"/);
 });
 
@@ -62,22 +67,36 @@ test("the legend's status entries are filled chips in the node colour", () => {
   assert.match(css, /\.legend-chip \{[^}]*border-radius: var\(--r-pill\);/);
 });
 
-test("on a phone the card's bar is Find node, Fit and Filters; chips, depth and legend hide", () => {
-  assert.match(screen, /className="graph-find-row"/);
-  assert.match(screen, /aria-label="Find node"/);
-  assert.match(screen, /onClick=\{\(\) => setFitRequest\(\(n\) => n \+ 1\)\}>\s*Fit\s*<\/Button>/);
-  assert.match(screen, /<span className="graph-settings-label">Filters<\/span>/);
-  assert.match(css, /\.graph-find-row \{ display: none; \}/);
+test("on a phone the card's bar is the chips and the sliders square; search is the head's icon", () => {
+  assert.match(screen, /label: "Find node", phoneIcon: true \}/);
+  assert.doesNotMatch(screen, /graph-find-row|graph-settings-label/);
+  assert.match(screen, /id: "fit",\s*label: "Fit to screen"/);
   const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  assert.match(phone, /\.graph-find-row \{ display: flex;[^}]*align-items: center;/);
-  assert.match(phone, /\.graph-find-row > \.search-input \{[^}]*margin: 0;/);
-  assert.match(phone, /:root:root \.graph-settings-toggle > \.wf-btn \{[^}]*width: auto;/);
-  assert.match(phone, /\.graph-stage-bar > \.graph-kind-chips, \.graph-stage-bar > \.graph-depth-select, \.graph-legend-chips, \.graph-head \.search-input \{ display: none; \}/);
-  assert.match(phone, /\.graph-settings-label \{ display: inline; \}/);
+  assert.match(phone, /\.graph-stage-bar > \.graph-depth-select, \.graph-legend-chips \{ display: none; \}/);
+  assert.doesNotMatch(phone, /\.graph-kind-chips[^{]*\{ display: none/);
+  assert.doesNotMatch(css, /graph-find-row|graph-settings-label/);
 });
 
 test("Fit re-frames the whole graph even after the user panned", () => {
   const canvasSrc = read("../ui/graph-canvas.tsx");
   assert.match(screen, /fitRequest=\{fitRequest\}/);
   assert.match(canvasSrc, /if \(!fitRequest\) return;\s*autoFitRef\.current = true;\s*autoFit\(400\);/);
+});
+
+test("the legend is a small inset card of 24px chips like the mock", () => {
+  assert.match(css, /\.graph-legend-chips \{[^}]*left: 16px; bottom: 16px;[^}]*gap: 8px;[^}]*border-radius: var\(--radius-sm, 8px\);/);
+  assert.match(css, /\.legend-chip \{[^}]*height: 24px;[^}]*padding: 0 var\(--s3\);[^}]*font-size: var\(--fs-xs\);/);
+});
+
+// Mock B draws notes as rounded squares (rx 3) and keys them with a 12px accent square; reports take the diamond.
+test("notes are rounded squares in the canvas and the legend; reports are diamonds", () => {
+  const canvasSrc = read("../ui/graph-canvas.tsx");
+  assert.match(canvasSrc, /node\.kind === "note"\) \{\s*if \(typeof ctx\.roundRect === "function"\) \{\s*ctx\.roundRect\(x - r, y - r, r \* 2, r \* 2, 3\);/);
+  assert.match(canvasSrc, /node\.kind === "report"\) \{\s*ctx\.moveTo\(x, y - r\);/);
+  assert.match(legend, /<span className="legend-item legend-key"><NodeSwatch shape="round" colour=\{wide \? undefined : byKey\.note\} \/> Note<\/span>/);
+  assert.match(legend, /<NodeSwatch shape="round" colour=\{wide \? undefined : byKey\.note\} \/> note/);
+  assert.match(legend, /<NodeSwatch shape="diamond" colour=\{wide \? undefined : byKey\.report\} \/> report/);
+  assert.match(css, /\.legend-key \{ gap: var\(--s1\); font-size: var\(--fs-xs\); font-weight: 600; color: var\(--text\); \}/);
+  assert.match(read("../ui/graph-colours.ts"), /  note: "--accent",/);
+  assert.match(css, /\.legend-key > \.legend-node--round \{ width: 12px; height: 12px; border-radius: var\(--r-sm\); \}/);
 });

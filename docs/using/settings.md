@@ -26,8 +26,10 @@ on the computer you are using.
 4. When the privacy disclaimer changes, you are asked to accept it again before
    the app opens.
 
-On a phone, Settings opens as a list of groups. Tap a group to open it, and tap
-**All settings** at the top to go back to the list.
+On a phone, Settings opens with your account card (your initials, name and
+email) above a list of groups. Tap the card to open Account, or tap a group to
+open it. Tap **All settings** at the top to go back to the list. To search
+settings, use a wider screen: the phone list has no find field.
 
 ## What is on each tab
 
@@ -36,7 +38,7 @@ The tabs appear in this order.
 - **Account**: a card with your initials, name and email, and **Sign out**
   (not shown for a local-only account). Below it, the **This account** card lists
   your Account ID, role and org, and a way to change your password.
-- **Org**: the people in your lab or group, under **People**, with its invite codes.
+- **Organization**: a group of its own in the list. A card with your lab's name and member count, the **Members** card, and the invite codes. **New account**, **Create or join another lab** and **Leave** are in **More actions** (⋯) at the top right.
 - **Appearance**: your light and dark themes, **Button size**, **Animation speed**
   and the **Theme file** described above.
 - **Search**: how much each field counts in search results. **Push these down the

@@ -65,10 +65,12 @@ test("check-ins from the last seven days count, newest first; older or later one
 const screen = readFileSync(fileURLToPath(new URL("../ui/supervision-screen.tsx", import.meta.url)), "utf8");
 const css = readFileSync(fileURLToPath(new URL("../../../app/styles/org-chart.css", import.meta.url)), "utf8");
 
-test("the head counts students and new check-ins, with Invite beside the ⋯", () => {
+// Mock B: the head holds only ⋯; Invite is its first item.
+test("the head counts students and new check-ins, with Invite inside the ⋯", () => {
   assert.match(screen, /"student" : "students"/);
   assert.match(screen, /new check-in/);
-  assert.match(screen, /<Button variant="primary" href="\/settings#org">\s*<PlusIcon \/> Invite\s*<\/Button>/);
+  assert.match(screen, /\{ id: "invite", label: "Invite", onSelect: \(\) => router\.push\("\/settings#settings-org"\) \}/);
+  assert.doesNotMatch(screen, /<PlusIcon \/> Invite/);
 });
 
 test("the check-ins card is tinted and each row opens that student", () => {

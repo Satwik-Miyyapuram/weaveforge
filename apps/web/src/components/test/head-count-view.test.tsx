@@ -3,7 +3,9 @@
  * chips; on a phone a bare count shrinks to its number and chips get a row.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { HeadCountInTitle, HeadCountRow } from "../head-count-view";
@@ -29,4 +31,11 @@ test("a line that is no count renders nothing", () => {
     assert.equal(renderToStaticMarkup(<HeadCountInTitle line={line} />), "");
     assert.equal(renderToStaticMarkup(<HeadCountRow line={line} />), "");
   }
+});
+
+// Mock B phone papers: "41 papers" and only the first chip ("17 read") under the title.
+test("a phone's head row keeps only its first state chip", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../app/styles/rules.css", import.meta.url)), "utf8");
+  const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(phone, /\.head-chips--phone > \.state-chip ~ \.state-chip \{ display: none; \}/);
 });

@@ -135,11 +135,11 @@ fn supervisor_default_lg() -> Vec<LayoutItem> {
     vec![
         card("team", "team-roster", 0.0, 0.0, 12.0, 4.0),
         card("team-attn", "team-attention", 0.0, 4.0, 12.0, 3.0),
-        card("reading", "reading-progress", 0.0, 7.0, 3.0, 2.0),
-        card("report", "report-progress", 3.0, 7.0, 3.0, 2.0),
-        card("plan", "plan-progress", 6.0, 7.0, 3.0, 2.0),
-        card("experiments", "experiments-summary", 9.0, 7.0, 3.0, 2.0),
-        card("log", "recent-log", 0.0, 9.0, 12.0, 3.0),
+        card("reading", "reading-progress", 0.0, 7.0, 3.0, 3.0),
+        card("report", "report-progress", 3.0, 7.0, 3.0, 3.0),
+        card("plan", "plan-progress", 6.0, 7.0, 3.0, 3.0),
+        card("experiments", "experiments-summary", 9.0, 7.0, 3.0, 3.0),
+        card("log", "recent-log", 0.0, 10.0, 12.0, 3.0),
     ]
 }
 
@@ -148,11 +148,11 @@ fn supervisor_default_sm() -> Vec<LayoutItem> {
     vec![
         card("team", "team-roster", 0.0, 0.0, 4.0, 5.0),
         card("team-attn", "team-attention", 0.0, 5.0, 4.0, 4.0),
-        card("reading", "reading-progress", 0.0, 9.0, 2.0, 2.0),
-        card("report", "report-progress", 2.0, 9.0, 2.0, 2.0),
-        card("plan", "plan-progress", 0.0, 11.0, 2.0, 2.0),
-        card("experiments", "experiments-summary", 2.0, 11.0, 2.0, 2.0),
-        card("log", "recent-log", 0.0, 13.0, 4.0, 4.0),
+        card("reading", "reading-progress", 0.0, 9.0, 2.0, 3.0),
+        card("report", "report-progress", 2.0, 9.0, 2.0, 3.0),
+        card("plan", "plan-progress", 0.0, 12.0, 2.0, 3.0),
+        card("experiments", "experiments-summary", 2.0, 12.0, 2.0, 3.0),
+        card("log", "recent-log", 0.0, 15.0, 4.0, 4.0),
     ]
 }
 
@@ -434,6 +434,35 @@ mod tests {
                 "reading-progress 0,6,2,3",
                 "library-snapshot 2,6,2,3",
                 "recent-log 0,9,4,4",
+            ]
+        );
+    }
+
+    #[test]
+    fn supervisor_stat_tiles_are_three_rows() {
+        let layout = default_layout(true);
+        assert_eq!(
+            spots(&layout.lg),
+            [
+                "team-roster 0,0,12,4",
+                "team-attention 0,4,12,3",
+                "reading-progress 0,7,3,3",
+                "report-progress 3,7,3,3",
+                "plan-progress 6,7,3,3",
+                "experiments-summary 9,7,3,3",
+                "recent-log 0,10,12,3",
+            ]
+        );
+        assert_eq!(
+            spots(&layout.sm),
+            [
+                "team-roster 0,0,4,5",
+                "team-attention 0,5,4,4",
+                "reading-progress 0,9,2,3",
+                "report-progress 2,9,2,3",
+                "plan-progress 0,12,2,3",
+                "experiments-summary 2,12,2,3",
+                "recent-log 0,15,4,4",
             ]
         );
     }

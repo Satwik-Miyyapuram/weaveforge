@@ -17,8 +17,10 @@ you stopped. Below it, the default cards are **Needs attention**, **Progress**
 ## How to
 
 1. Open the dashboard. Each card shows its numbers and links to the page behind it.
-2. Choose **Quick add** (+) to start a note, or its ▾ to jump to Papers, Notes or
-   the logbook. On a phone the + floats above the bottom bar and starts a note.
+   The progress cards show "done of total" with a bar; **Experiments** adds a chip
+   for how many are running.
+2. Choose **Quick add** (+▾) and pick Note, Paper or Log entry to jump there. On a
+   phone the button floats above the bottom bar.
 3. Choose ⋯ then **Customize** to change the cards. Drag a card by its grip to move
    it, or drag an edge to resize it; widths snap to S, M, L or W. Each card's ⋯
    menu also picks a size, and **Remove card** takes it away. **Continue** and the

@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/button";
+import { CardColumns } from "@/components/card-columns";
+import { FilterRow } from "@/components/filter-row";
 import { FormError } from "@/components/form-error";
 import { Menu, type MenuItem } from "@/components/menu";
 import { Popover } from "@/components/popover";
@@ -20,6 +22,16 @@ import { OverleafProjectDetail } from "./overleaf-project-detail";
 import { browserPicksStore, browserPinsStore, type ProjectPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway, useLinkedReports, type LinkedReportsGateway } from "./use-linked-reports";
 import { browserClient, browserStore, useWorkshopSession, type WorkshopSessionStore } from "./use-workshop-session";
+
+/** Mock B deals the tiles into 4 columns on a desk and 2 on a phone; the phone width matches the CSS's 599px. */
+const PHONE = "(max-width: 599px)";
+const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(PHONE).matches;
+function onPhoneChange(notify: () => void): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mq = window.matchMedia(PHONE);
+  mq.addEventListener("change", notify);
+  return () => mq.removeEventListener("change", notify);
+}
 
 function rowMeta(row: OverleafProjectRow, signedIn: boolean): string {
   if (!row.report) return "In your Overleaf account";
@@ -85,6 +97,7 @@ export function OverleafWorkspace({
 }) {
   const session = useWorkshopSession({ client, store, signInWindow, enabled: workshop });
   const linked = useLinkedReports(projectId, gateway);
+  const narrow = useSyncExternalStore(onPhoneChange, isPhone, () => false);
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(onlyProjectId ?? null);
   /** The ticked ids while choosing which projects show; null when not choosing. */
@@ -166,10 +179,14 @@ export function OverleafWorkspace({
   );
 
   const cardList = (list: OverleafProjectRow[]) => (
-    <ul className="overleaf-cards">
-      {list.map((row) => (
+    <CardColumns
+      className="overleaf-cards"
+      items={list}
+      getKey={(row) => row.id}
+      gap={8}
+      minColumnWidth={narrow ? 150 : 210}
+      renderItem={(row) => (
         <OverleafProjectCard
-          key={row.id}
           row={row}
           meta={rowMeta(row, signedIn)}
           sessionId={session.sessionId}
@@ -178,8 +195,8 @@ export function OverleafWorkspace({
           pinned={pinned.has(row.id)}
           onTogglePin={() => togglePin(row.id)}
         />
-      ))}
-    </ul>
+      )}
+    />
   );
 
   const connect = workshop && !signedIn && (
@@ -238,6 +255,14 @@ export function OverleafWorkspace({
         connect
       )}
 
+      {head && listing && !choosing && (
+        <FilterRow
+          label="Filter projects"
+          search={{ value: query, onChange: setQuery, label: "Search projects" }}
+          resultsLabel={`Show ${shown.length} ${shown.length === 1 ? "project" : "projects"}`}
+          facets={[]}
+        />
+      )}
       {open ? (
         detail(open, () => setOpenId(null))
       ) : rows.length === 0 && !loading ? (
@@ -290,19 +315,7 @@ export function OverleafWorkspace({
           ) : shown.length === 0 ? (
             <p className="muted">No projects match “{query.trim()}”.</p>
           ) : (
-            <>
-              {shownPinned.length > 0 && (
-                <section className="overleaf-pinned">
-                  <h2>Pinned</h2>
-                  {cardList(shownPinned)}
-                  <p className="muted overleaf-legend">
-                    <span className="overleaf-swatch" aria-hidden />
-                    Blue = pinned. Pin a project to keep it on top.
-                  </p>
-                </section>
-              )}
-              {shownRest.length > 0 && cardList(shownRest)}
-            </>
+            cardList([...shownPinned, ...shownRest])
           )}
           {!choosing && visible.length > 0 && visible.length < rows.length && (
             <p className="muted overleaf-project-list__hint">{`${rows.length - visible.length} hidden`}</p>

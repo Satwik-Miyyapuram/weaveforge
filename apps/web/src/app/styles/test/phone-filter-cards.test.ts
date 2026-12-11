@@ -26,9 +26,14 @@ test("the phone Filters button carries the funnel icon", () => {
 });
 
 test("a phone card puts its status on its own row under the title; ⋯ stays top-right", () => {
-  const p = phone(cards);
+  const p = phone(cards).replaceAll(":not(.paper-card, .log-item) > ", "");
+  assert.match(phone(cards), /:not\(\.paper-card, \.log-item\) > \.entity-card-head:has\(\.entity-card-status\) \{[^}]*display: grid;/);
   assert.match(p, /\.entity-card-head:has\(\.entity-card-status\) \{[^}]*display: grid;/);
   assert.match(p, /\.entity-card-head:has\(\.entity-card-status\) > \.entity-card-controls \{ display: contents; \}/);
   assert.match(p, /\.entity-card-head:has\(\.entity-card-status\) \.entity-card-status \{[^}]*grid-row: 2;/);
   assert.match(p, /\.entity-card-head:has\(\.entity-card-status\) \.entity-card-controls--menu > :last-child \{[^}]*grid-row: 1;/);
+});
+
+test("a phone paper card keeps the mock's status and ⋮ beside the title", () => {
+  assert.doesNotMatch(phone(cards), /^\s*\.entity-card-head:has\(\.entity-card-status\)/m);
 });

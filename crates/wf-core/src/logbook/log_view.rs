@@ -52,7 +52,12 @@ pub fn group_by_day(entry_dates: &[String]) -> Vec<DayGroup> {
         .collect()
 }
 
+/// Longest first line still read as a title; a longer one is a paragraph.
+const HEADLINE_MAX: usize = 80;
+
 /// The first line becomes the headline, the rest the text. Heading marks and emphasis are dropped.
+/// A first line over [`HEADLINE_MAX`] characters is a paragraph: its first sentence becomes the
+/// headline, or its first words and "…" with the whole line kept in the text.
 #[must_use]
 pub fn split_headline(body: &str) -> HeadlineSplit {
     let trimmed = body.trim();
@@ -60,7 +65,11 @@ pub fn split_headline(body: &str) -> HeadlineSplit {
         Some((first, rest)) => (first, rest.trim()),
         None => (trimmed, ""),
     };
-    let headline = strip_emphasis(first.trim_start_matches('#').trim_start());
+    let first = first.trim_start_matches('#').trim_start();
+    if first.chars().count() > HEADLINE_MAX {
+        return split_paragraph(first, rest);
+    }
+    let headline = strip_emphasis(first);
     HeadlineSplit {
         headline: if headline.is_empty() {
             "Untitled entry".to_owned()
@@ -68,6 +77,31 @@ pub fn split_headline(body: &str) -> HeadlineSplit {
             headline
         },
         rest: rest.to_owned(),
+    }
+}
+
+/// [`split_headline`] for a first line too long to be a title.
+fn split_paragraph(first: &str, rest: &str) -> HeadlineSplit {
+    let join = |head: &str| {
+        if rest.is_empty() {
+            head.trim().to_owned()
+        } else {
+            format!("{}\n{rest}", head.trim())
+        }
+    };
+    if let Some(end) = first.find(". ") {
+        if first[..end].chars().count() <= HEADLINE_MAX {
+            return HeadlineSplit {
+                headline: strip_emphasis(&first[..end]),
+                rest: join(&first[end + 1..]),
+            };
+        }
+    }
+    let cut: String = first.chars().take(HEADLINE_MAX).collect();
+    let words = cut.rfind(' ').map_or(cut.as_str(), |space| &cut[..space]);
+    HeadlineSplit {
+        headline: format!("{}…", strip_emphasis(words.trim_end_matches([',', ':', ';']))),
+        rest: join(first),
     }
 }
 
@@ -260,6 +294,29 @@ mod tests {
             split_headline("`code` and __bold__").headline,
             "code and bold"
         );
+    }
+
+    #[test]
+    fn long_first_line_titles_by_its_first_sentence() {
+        let body = "Wrote the theory series. Order of work: survey, references moved to Zotero, then six papers and a Lean check.\nmore";
+        let split = split_headline(body);
+        assert_eq!(split.headline, "Wrote the theory series");
+        assert_eq!(
+            split.rest,
+            "Order of work: survey, references moved to Zotero, then six papers and a Lean check.\nmore"
+        );
+    }
+
+    #[test]
+    fn long_first_line_without_a_short_sentence_titles_by_its_first_words() {
+        let body = "Imported the series' 119 references through Zotero sync into this project and built the graph: ten theme notes.";
+        let split = split_headline(body);
+        assert_eq!(
+            split.headline,
+            "Imported the series' 119 references through Zotero sync into this project and…"
+        );
+        assert!(split.headline.chars().count() <= HEADLINE_MAX + 1);
+        assert_eq!(split.rest, body);
     }
 
     #[test]

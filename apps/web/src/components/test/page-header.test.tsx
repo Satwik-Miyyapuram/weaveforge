@@ -60,7 +60,7 @@ test("AI review and Supervision use the shared empty state (DA-51)", () => {
   const superv = src("features/org/ui/supervision-screen.tsx");
   assert.match(superv, /<EmptyState[\s\S]{0,120}?title="No students yet"/);
   // The empty state's one action is the only way to Sharing then.
-  assert.match(superv, /supervisees\.length > 0 && <MoreMenu items=\{\[\{ id: "sharing", label: "Sharing", onSelect: \(\) => router\.push\("\/shared"\)/);
+  assert.match(superv, /\.\.\.\(supervisees\.length > 0 \? \[\{ id: "sharing", label: "Sharing", onSelect: \(\) => router\.push\("\/shared"\)/);
 });
 
 test("No students yet points to how students get under you", () => {

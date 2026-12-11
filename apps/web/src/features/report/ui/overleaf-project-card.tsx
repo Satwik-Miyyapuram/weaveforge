@@ -126,7 +126,7 @@ export function OverleafProjectCard({
   const pulsing = thumb.kind === "loading" && seen;
   return (
     <EntityCard
-      as="li"
+      as="div"
       className={pinned ? "overleaf-card is-pinned" : "overleaf-card"}
       onActivate={onOpen}
       actions={

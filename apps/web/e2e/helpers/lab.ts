@@ -26,15 +26,22 @@ async function openOrgTab(page: Page): Promise<void> {
   // which reads in the dialog as a bad code. Wait for the signed-in shell: the
   // Account menu (where Sign out now lives) shows only once there is a user.
   await expect(page.getByRole("button", { name: "Account", exact: true })).toBeVisible({ timeout: 30_000 });
-  const tab = page.getByRole("tab", { name: "Org" });
-  if (await appeared(tab, 20_000)) await tab.click();
+  const group = page.getByRole("button", { name: /^Organization/ });
+  if (await appeared(group, 20_000)) await group.click();
+}
+
+/** "Create or join another lab" sits in the head's ⋯ menu once a lab is open. */
+async function openAnotherLab(page: Page): Promise<boolean> {
+  if (!(await appeared(page.locator(".org-hero"), 15_000))) return false;
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Create or join another lab" }).click();
+  return true;
 }
 
 /** The owner's lab, and a code someone can join it with. */
 export async function mintLabCode(owner: Page): Promise<string> {
   await openOrgTab(owner);
-  const another = owner.getByRole("button", { name: "Create / join another lab" });
-  if (!(await appeared(another, 15_000))) {
+  if (!(await appeared(owner.locator(".org-hero"), 15_000))) {
     await owner.getByRole("button", { name: "Create or join" }).first().click();
     await owner.getByRole("button", { name: "Create a lab" }).click();
     await owner.getByPlaceholder("Smith Lab").fill(LAB_NAME);
@@ -67,10 +74,7 @@ export async function mintLabCode(owner: Page): Promise<string> {
  */
 export async function joinLab(recipient: Page, code: string): Promise<void> {
   await openOrgTab(recipient);
-  const another = recipient.getByRole("button", { name: "Create / join another lab" });
-  if (await appeared(another, 15_000)) {
-    await another.click();
-  } else {
+  if (!(await openAnotherLab(recipient))) {
     await recipient.getByRole("button", { name: "Create or join" }).first().click();
   }
   await recipient.getByRole("button", { name: "Join with code" }).click();

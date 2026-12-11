@@ -23,7 +23,6 @@ import { Button } from "@/components/button";
 import { CommentsToggle } from "@/features/sharing";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import { MoreMenu } from "@/components/header-actions";
-import { PlusIcon } from "@/components/view-icons";
 import { recentCheckIns, weekDays, weekMarks } from "./supervision-week";
 
 /**
@@ -85,17 +84,17 @@ export function SupervisionScreen() {
         title="Supervision"
         eyebrow={`${n} ${n === 1 ? "student" : "students"}${k > 0 ? ` · ${k} new check-in${k === 1 ? "" : "s"}` : ""}`}
       >
-        <Button variant="primary" href="/settings#org">
-          <PlusIcon /> Invite
-        </Button>
-        {supervisees.length > 0 && <MoreMenu items={[{ id: "sharing", label: "Sharing", onSelect: () => router.push("/shared") }]} />}
+        <MoreMenu items={[
+          { id: "invite", label: "Invite", onSelect: () => router.push("/settings#settings-org") },
+          ...(supervisees.length > 0 ? [{ id: "sharing", label: "Sharing", onSelect: () => router.push("/shared") }] : []),
+        ]} />
       </ScreenHead>
       {supervisees.length === 0 ? (
         <EmptyState
           variant="first-run"
           icon={<NavIcon name="flag" />}
           title="No students yet"
-          body="Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org."
+          body="Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Organization."
           action={
             <Button variant="primary" href="/shared">
               Open sharing

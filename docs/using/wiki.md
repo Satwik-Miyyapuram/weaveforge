@@ -22,10 +22,10 @@ in Notes.
 1. Open **Wiki** under Library in the sidebar (`/wiki`). On a phone, tap
    Library, then Wiki in the strip at the top.
 2. In the **Draft new pages** card, choose **Scan everything**, or **Choose
-   what to scan…** (also the + at the top) to pick documents. On a phone, tap
-   **Draft new pages** beside the search to show the card first. The scan runs
-   on this device unless a model is set in Settings. **Review queue** shows how
-   many drafts wait for review and opens the queue.
+   what to scan…** (also the + at the top) to pick documents. ⋯ then **Draft
+   new pages** jumps to the card; on a phone it shows the card first. The scan runs
+   on this device unless a model is set in Settings. ⋯ then **Open review
+   queue** shows the drafts waiting for review.
 3. The result says how many documents were scanned and how many new pages it
    proposes. "Nothing new to add" means the wiki already covers every concept
    found; "No concept comes up often enough to need a page yet" means the scan
@@ -40,7 +40,8 @@ exist, empty pages, and unlinked pages nothing links to, one row each. **Fix**
 on a row lists what it found. **Re-check** runs the check again, and under
 broken links, **Queue a page for each missing link** sends a draft for every
 missing page to the review queue. **Rebuild index page** regenerates the index; on an empty
-wiki it says "There is no wiki yet — scan for concepts first."
+wiki it says "There is no wiki yet — scan for concepts first." Both are also
+in the ⋯ menu.
 
 ### Write and merge pages
 

@@ -26,10 +26,9 @@ import { useSupervisees } from "@/features/org/profile";
 import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { SegmentedControl } from "@/components/segmented-control";
-import { MoreMenu } from "@/components/header-actions";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 import { ViewSwitch } from "@/components/view-switch";
-import { CardsViewIcon, ListViewIcon, ShareIcon } from "@/components/view-icons";
+import { CardsViewIcon, ListViewIcon } from "@/components/view-icons";
 
 /** Blanket shares: every item of a type you own, including later ones. */
 const SHARE_ALL: { type: ShareableType; title: string; desc: string }[] = [
@@ -127,16 +126,9 @@ function SharedWithMeList() {
     <section className="screen shared-screen">
       <ScreenHead
         title="Shared with you"
+        phoneTitle="Shared"
         eyebrow={items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"}` : undefined}
       >
-        {kinds.length > 1 && (
-          <SegmentedControl
-            label="Filter by type"
-            value={activeKind}
-            onChange={setKindFilter}
-            options={(["all", ...kinds] as const).map((k) => ({ value: k, label: k === "all" ? "All" : pluralLabel(k) }))}
-          />
-        )}
         {items.length > 0 && (
           <ViewSwitch
             label="Shared layout"
@@ -149,10 +141,22 @@ function SharedWithMeList() {
             ]}
           />
         )}
-        <Button variant="primary" onClick={() => setHubOpen(true)}>
-          <ShareIcon /> Share
-        </Button>
-        {canSupervise && <MoreMenu items={[{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }]} />}
+        <AddButton label="Share my work" onClick={() => setHubOpen(true)} />
+        <MoreMenu
+          items={[
+            // Mock B: the type filter sits in ⋯, not as chips in the head.
+            ...(kinds.length > 1
+              ? (["all", ...kinds] as const)
+                  .filter((k) => k !== activeKind)
+                  .map((k) => ({
+                    id: `show-${k}`,
+                    label: k === "all" ? "Show all" : `Show ${pluralLabel(k).toLowerCase()}`,
+                    onSelect: () => setKindFilter(k),
+                  }))
+              : []),
+            ...(canSupervise ? [{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }] : []),
+          ]}
+        />
       </ScreenHead>
 
       {hubOpen && (

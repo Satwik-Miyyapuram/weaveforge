@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/vault/application/onenote-import.ts
   - apps/web/src/features/vault/ui/vault-screen/vault-screen.tsx
   - crates/wf-core/src/onenote
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Import a OneNote section
 

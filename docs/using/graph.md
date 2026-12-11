@@ -61,9 +61,9 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 4. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
 5. Click **Clear filters** if nothing matches. It also turns **Papers** and **Notes** back on.
 
-The count above the graph reads "N items · M links". The search box at the top reads **Find node**. The legend sits in the graph's bottom-left corner.
+The count above the graph reads "N items · M links". The search box at the top reads **Find node**. The legend sits in the graph's bottom-left corner. Papers are circles, notes rounded squares, reports diamonds and runs ringed circles.
 
-On a phone the graph bar holds the **Find node** box, a **Fit** button that brings the whole graph back into view, and **Filters**, which opens the graph settings. The chips, the **Depth** select and the legend are on wider screens only; on a phone use **Filters** for them.
+On a phone the graph bar holds the **Papers**, **Notes**, **Tags**, **Local** and **All** chips and the **Graph settings** button. **Find node** is the search icon at the top. **Fit to screen** in the **⋯** menu brings the whole graph back into view. The **Depth** select and the legend are on wider screens only.
 
 ### Focus on the graph
 

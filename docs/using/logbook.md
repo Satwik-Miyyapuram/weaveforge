@@ -46,7 +46,7 @@ a count per kind beside the list.
 
 ### Find an entry
 
-1. Type in the **Search the log** box at the top of the screen.
+1. Type in the **Search log** box at the top of the screen.
 2. To show one kind only, click its row under **Kinds**. Click the row again to
    show all kinds.
 3. If nothing matches, the screen says "No entries match." Use the clear
@@ -100,6 +100,9 @@ between months.
 - Editing an entry changes its text and kind only. Its date does not change.
 - The first line of the text is the card title. If the first line has no text
   once heading marks are removed, the card shows "Untitled entry".
+- A first line longer than 80 characters is a paragraph, not a title: its first
+  sentence becomes the title, or its first words followed by "…", and the rest
+  stays in the text.
 - The calendar and the "today" marker use your local calendar day.
 - The clock time on each card is shown in your local time.
 

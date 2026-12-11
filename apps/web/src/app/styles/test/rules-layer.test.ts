@@ -64,6 +64,8 @@ test("the view switch sits at the end of the filter row, its pick on the accent"
 
 test("sidebar links are 40px and the current one is accent-soft with no shadow", () => {
   assert.match(block(rules, /\.nav \.nav-links \.wf-nav$/), /height:\s*40px/);
+  // Mock B: nav items round 8px in every theme, not the light 10px control radius.
+  assert.match(block(rules, /\.nav \.nav-links \.wf-nav$/), /border-radius:\s*8px/);
   const current = block(rules, /\.nav \.nav-links \.wf-nav\[aria-current="page"\]$/);
   assert.match(decl(current, "background") ?? "", /var\(--accent-soft\)/);
   assert.match(decl(current, "box-shadow") ?? "", /^none/);
@@ -80,4 +82,9 @@ test("the title's count keeps its gap: the chips row's zero margin skips it", ()
   for (const m of rules.matchAll(/([^{}]*\.head-chips[^{}]*)\{([^}]*)\}/g)) {
     if (/margin:\s*0 !important/.test(m[2] ?? "")) assert.match(m[1] ?? "", /:not\(\.head-count\)/, m[1]);
   }
+});
+
+// Mock B: the split "Add ▾" button pads 10px on the caret side, 12px on the label side.
+test("the split add button pads 12px left, 10px right", () => {
+  assert.match(rules, /\.screen-actions \.wf-btn:has\(> \.add-split-rule\) \{[^}]*padding: 0 10px 0 var\(--s3\) !important;/);
 });

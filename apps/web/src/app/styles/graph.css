@@ -11,17 +11,15 @@
 .graph-stage-bar > * { pointer-events: auto; }
 /* Kinds, scope and depth on the left; the sliders toggle at the right end. */
 .graph-kind-chips { display: inline-flex; flex-wrap: wrap; gap: 8px; }
-.graph-stage-bar > .graph-depth-select { width: auto; flex: none; }
+.graph-stage-bar > .graph-depth-select { width: 140px; flex: none; }
 .graph-stage-bar > .graph-settings-toggle { margin-left: auto; position: relative; flex: none; display: inline-flex; }
 /* Mock B: the toggle is a bordered square, tinted while the settings are open. */
 :root:root .graph-settings-toggle > .wf-btn { --wf-bd: var(--wf-line); --wf-bg: var(--surface); }
 :root:root .graph-settings-toggle > .wf-btn[aria-pressed="true"] { --wf-bg: var(--active-bg); color: var(--active-fg); }
 /* Phone-only: the label beside the sliders, and Find node + Fit in the card. */
-.graph-settings-label { display: none; }
-.graph-find-row { display: none; }
 /* The legend is a strip of chips in the canvas's bottom-left corner. */
-.legend-chip { padding: 4px 12px; border-radius: var(--r-pill); font-weight: 600; --legend-chip-ink: hsl(30, 10%, 12%); color: var(--legend-chip-ink); }
-.graph-legend-chips { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 12px; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
+.legend-chip { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; padding: 0 var(--s3); font-size: var(--fs-xs); border-radius: var(--r-pill); font-weight: 600; --legend-chip-ink: hsl(30, 10%, 12%); color: var(--legend-chip-ink); }
+.graph-legend-chips { position: absolute; left: 16px; bottom: 16px; z-index: 6; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; font-size: var(--fs-xs); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); }
 .graph-settings-count {
   position: absolute;
   top: -4px;
@@ -237,11 +235,9 @@
 /* Phones (mock B): a sheet over the graph's foot, above the tab bar. It scrolls
    inside and closes with ×, so the graph stays in view behind it. */
 @media (max-width: 599px) {
-  .graph-stage-bar > .graph-kind-chips, .graph-stage-bar > .graph-depth-select, .graph-legend-chips, .graph-head .search-input { display: none; }
-  .graph-find-row { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; align-items: center; }
-  .graph-find-row > .search-input { flex: 1 1 auto; min-width: 0; margin: 0; }
-  .graph-settings-label { display: inline; }
-  :root:root .graph-settings-toggle > .wf-btn { width: auto; gap: 4px; padding: 0 12px; }
+  /* Mock B phone: the chip row and the sliders square only; search sits behind the head's icon. */
+  .graph-stage-bar > .graph-depth-select, .graph-legend-chips { display: none; }
+  .graph-stage-bar { flex-wrap: nowrap; gap: 8px; }
   .graph-below .graph-side-panel {
     position: fixed; left: 0; right: 0; top: auto; bottom: var(--nav-clear);
     z-index: var(--z-nav); width: auto; max-height: 45dvh; overflow-y: auto;
@@ -329,6 +325,9 @@
 .legend-node--square { border-radius: 1px; background: var(--node-square); }
 .legend-node--round { border-radius: var(--r-sm); }
 .legend-node--diamond { width: 8px; height: 8px; margin: 1px; transform: rotate(45deg); }
+/* Mock B's gc-key: the chips legend keys notes with a 12px rounded square. */
+.legend-key { gap: var(--s1); font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.legend-key > .legend-node--round { width: 12px; height: 12px; border-radius: var(--r-sm); }
 .legend-swatch.legend-dot { width: 9px; height: 9px; border-radius: 50%; }
 .legend-ramp { width: 64px; height: 8px; border-radius: 2px; display: inline-block; }
 

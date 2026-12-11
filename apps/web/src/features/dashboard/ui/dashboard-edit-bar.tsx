@@ -3,14 +3,11 @@
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/button";
-import { ChevronIcon } from "@/components/chevron-icon";
-import { AddButton, MoreMenu } from "@/components/header-actions";
-import { Menu } from "@/components/menu";
-import { Popover } from "@/components/popover";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 
 /**
- * Home's header actions (mock B): Quick add as + (a new note) and ▾ (the other
- * ways to add) side by side, and ⋯ holding Customize and Reset layout; while
+ * Home's header actions: Quick add as one +▾ button like every other page's,
+ * and ⋯ holding Customize and Reset layout; while
  * customizing, Add card and Done.
  */
 export function DashboardEditBar({
@@ -34,21 +31,14 @@ export function DashboardEditBar({
   if (!editing) {
     return (
       <div className="dashboard-edit-bar">
-        <div className="home-quick-add" role="group" aria-label="Quick add">
-          <AddButton label="Quick add" onClick={() => router.push("/notes")} />
-          <Popover trigger="icon" label={<ChevronIcon className="popover-caret" />} ariaLabel="More ways to add" tone="primary" align="right">
-            {(close) => (
-              <Menu
-                onClose={close}
-                items={[
-                  { id: "paper", label: "Paper", onSelect: () => router.push("/papers") },
-                  { id: "note", label: "Note", onSelect: () => router.push("/notes") },
-                  { id: "log", label: "Log entry", onSelect: () => router.push("/log") },
-                ]}
-              />
-            )}
-          </Popover>
-        </div>
+        <AddMenu
+          label="Quick add"
+          items={[
+            { id: "note", label: "Note", onSelect: () => router.push("/notes") },
+            { id: "paper", label: "Paper", onSelect: () => router.push("/papers") },
+            { id: "log", label: "Log entry", onSelect: () => router.push("/log") },
+          ]}
+        />
         <MoreMenu
           items={[
             { id: "customize", label: "Customize", disabled, onSelect: onCustomize },

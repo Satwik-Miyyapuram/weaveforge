@@ -123,9 +123,16 @@ export function groupForPath(
   return groups.find((g) => g.items.some((it) => pathname.startsWith(it.path)) || activeNavItem(g.items, pathname));
 }
 
+/** Mock B's phone strip order; it differs from the sidebar's. Unlisted keys keep their place at the end. */
+const PHONE_TAB_ORDER = ["papers", "vault", "wiki", "graph", "reading-lists", "experiments", "plan", "logbook", "git", "supervision"];
+
 /** The views a phone shows of a group: the strip's tabs and the swipe's stops. */
-export function phoneItems<T extends { mobile?: boolean }>(items: readonly T[]): T[] {
-  return items.filter((it) => it.mobile !== false);
+export function phoneItems<T extends { mobile?: boolean; key?: string }>(items: readonly T[]): T[] {
+  const rank = (it: T) => {
+    const i = PHONE_TAB_ORDER.indexOf(it.key ?? "");
+    return i < 0 ? PHONE_TAB_ORDER.length : i;
+  };
+  return items.filter((it) => it.mobile !== false).sort((a, b) => rank(a) - rank(b));
 }
 
 /** The item a path belongs to: exact or deepest `path/` prefix, so /report/overleaf is not also /report. */

@@ -51,6 +51,7 @@
 .head-chips--phone { display: none; }
 :root:root .screen-head :is(.home-subtitle, .head-chips:not(.head-count)) { min-height: 20px; line-height: 20px; margin: 0 !important; }
 :root:root .screen-head + .filter-row, :root:root .screen-head ~ .filter-row { margin: -8px 0 24px !important; }
+:root:root .screen-head + .home-subtitle { margin: -24px 0 24px !important; }
 :root:root .screen-head .head-row, :root:root .screen-actions, :root:root .filter-row { align-items: center; }
 :root:root .screen-actions { gap: 8px !important; flex-wrap: nowrap !important; }
 
@@ -74,18 +75,20 @@
 :root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):hover { background: var(--accent-soft) !important; }
 
 /* §8 E2 +▾: one primary button, + and caret split by a thin rule. */
-:root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 var(--s2) 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
+:root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 10px 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
 .add-split-rule { align-self: stretch; width: 1px; margin: 8px 0; background: currentColor; opacity: .4; }
 
 /* §6 sidebar: brand row = title row (56); links 40; current = accent-soft, no shadow. */
 :root:root .nav .nav-head { min-height: 56px; align-items: center; margin-bottom: 8px; }
 :root:root .nav .nav-head > .wf-nav { min-height: 56px; }
-:root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: var(--r-control); }
+:root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: 8px; }
 :root:root .nav .nav-links .wf-nav .nav-icon { width: 16px; height: 16px; }
 :root:root .nav .nav-links .wf-nav[aria-current="page"] { background: var(--accent-soft) !important; box-shadow: none !important; color: var(--text) !important; }
 
 /* A screen's shorter phone title (ScreenHead phoneTitle) waits for a phone. */
 .screen-title-phone { display: none; }
+/* ScreenHead's phone search icon (search.phoneIcon) waits for a phone too. */
+:root:root .screen-search-toggle { display: none; }
 
 @media (max-width: 599px) {
   :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 44px !important; min-height: 44px; }
@@ -97,6 +100,7 @@
   .head-count--desk { display: none; }
   .head-count--phone { display: inline-flex; }
   .head-chips--phone { display: flex; }
+  .head-chips--phone > .state-chip ~ .state-chip { display: none; }
   :root:root .screen-head ~ .filter-row { margin: 0 0 16px !important; }
   :root:root .nav .nav-links .wf-nav { height: auto; min-height: 56px !important; }
   .head-chips { height: auto; row-gap: 4px; }
@@ -106,17 +110,19 @@
   /* Its wrapper stays in the row; with the + floating it must take no room, or it squeezes the title. */
   :root:root .screen-actions > .popover:is(:has(> .wf-primary.wf-icon), :has(> .wf-primary > .add-split-rule)) { flex: 0 0 0; }
   /* Home's + floats alone; its ▾ would land on top of it as an empty square. */
-  .home-quick-add > .popover { display: none; }
   /* With the + floating, Home's actions are only ⋯; full width squeezed the title. */
-  .dashboard-screen .screen-actions { width: auto; }
+  :root:root .screen-actions { width: auto; }
   .screen-title-desk { display: none; }
   .screen-title-phone { display: inline; }
-  /* Mock B: title and icon buttons (⋯) share row one; the search owns the row under them, worded buttons the row after. */
-  :root:root .screen-head .head-row:has(> .screen-actions > .search-input) { flex-wrap: wrap; row-gap: 12px; }
-  :root:root .screen-head .head-row:has(> .screen-actions > .search-input) > .screen-title-block { flex: 1 1 0; min-width: 0; }
-  :root:root .screen-head .screen-actions:has(> .search-input) { display: contents; }
-  :root:root .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
-  :root:root .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
+  /* Mock B: a phone head has no search box (the bottom bar has Search); a screen's search icon opens it. */
+  :root:root .screen-head:not(.is-searching) .screen-actions > .search-input { display: none; }
+  :root:root .screen-search-toggle { display: inline-flex; }
+  /* Open, the search owns the row under the title and icon buttons, worded buttons the row after. */
+  :root:root .screen-head.is-searching .head-row:has(> .screen-actions > .search-input) { flex-wrap: wrap; row-gap: 12px; }
+  :root:root .screen-head.is-searching .head-row:has(> .screen-actions > .search-input) > .screen-title-block { flex: 1 1 0; min-width: 0; }
+  :root:root .screen-head.is-searching .screen-actions:has(> .search-input) { display: contents; }
+  :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
+  :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
   :root:root .screen-actions > .popover:has(> .wf-icon) > button { width: auto; }
 }

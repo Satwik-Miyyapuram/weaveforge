@@ -59,8 +59,8 @@ export function MemberList({
   const ordered = useMemo(() => membersInTreeOrder(members), [members]);
   if (ordered.length === 0) return null;
   return (
-    <div className="org-members">
-      <h4 className="org-members-title">Members</h4>
+    <section className="org-members" data-tag-tone="1">
+      <h2 className="org-members-title">Members</h2>
       <ul className="org-member-list">
         {ordered.map((m) => {
           const role = typedCore().memberRoleLabel(m, { inLab });
@@ -75,6 +75,6 @@ export function MemberList({
           );
         })}
       </ul>
-    </div>
+    </section>
   );
 }

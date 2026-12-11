@@ -30,11 +30,11 @@ struct Sizes {
     max: GridSize,
 }
 
-/// Every stat tile (progress rings and counts).
+/// Every stat tile (progress bars and counts): three rows, as in mock B.
 const STAT_TILE: Sizes = Sizes {
-    default: size(3.0, 2.0),
-    default_sm: size(2.0, 2.0),
-    min: size(2.0, 2.0),
+    default: size(3.0, 3.0),
+    default_sm: size(2.0, 3.0),
+    min: size(2.0, 3.0),
     max: size(6.0, 3.0),
 };
 
@@ -147,24 +147,14 @@ pub const ALL_DATA_SOURCES: [&str; 9] = [
 
 /// The catalog, in picker order.
 pub static CARD_REGISTRY: [CardDef; 11] = [
-    stat(
-        "reading-progress",
-        "Reading queue",
-        "Progress",
-        &["papers"],
-    ),
+    stat("reading-progress", "Reading queue", "Progress", &["papers"]),
     stat(
         "report-progress",
         "Report progress",
         "Progress",
         &["sections"],
     ),
-    stat(
-        "plan-progress",
-        "Progress",
-        "Progress",
-        &["milestones"],
-    ),
+    stat("plan-progress", "Progress", "Progress", &["milestones"]),
     stat(
         "experiments-summary",
         "Experiments",
@@ -357,6 +347,24 @@ mod tests {
         );
         assert!(is_stat_card("nope").is_err());
         assert!(data_sources_for_card_types(&["nope"]).is_err());
+    }
+
+    #[test]
+    fn stat_tiles_are_three_rows_like_the_mock() {
+        for t in [
+            "reading-progress",
+            "report-progress",
+            "plan-progress",
+            "experiments-summary",
+            "library-snapshot",
+        ] {
+            let def = card_def(t).unwrap();
+            assert_eq!(
+                (def.default_size.h, def.default_size_sm.h, def.min_size.h),
+                (3.0, 3.0, 3.0),
+                "{t}"
+            );
+        }
     }
 
     #[test]

@@ -80,3 +80,13 @@ test("Library lists Graph before Wiki, as the mock does", async () => {
   const labels = (library?.items ?? []).map((item) => item.label);
   assert.deepEqual(labels.filter((l) => ["Papers", "Notes", "Graph", "Wiki", "Lists"].includes(l)), ["Papers", "Notes", "Graph", "Wiki", "Lists"], labels.join(", "));
 });
+
+/** Mock B's phone strip runs Papers, Notes, Wiki, Graph, Lists and Experiments, Plan, Log, Git; the sidebar keeps its own order. */
+test("a phone's tabs follow the mock's strip order", async () => {
+  const { buildModuleRegistry, phoneItems } = await import("../registry");
+  const order = ["papers", "vault", "wiki", "graph", "reading-lists", "experiments", "plan", "logbook", "git", "supervision"];
+  for (const group of buildModuleRegistry().navGroups) {
+    const ranked = phoneItems(group.items).map((item) => order.indexOf(item.key)).filter((i) => i >= 0);
+    assert.deepEqual(ranked, [...ranked].sort((a, b) => a - b), group.label);
+  }
+});

@@ -78,16 +78,17 @@ Compile in Overleaf with **biber** (biblatex is preconfigured in `main.tex`).
 Once signed in, **Report → Overleaf** shows your Overleaf projects as tiles. The
 line under the title counts them and says how many have a preview.
 
-1. Each tile shows the first page of the project's PDF on top and its name
+1. Each tile shows the top of the first page of the project's PDF, with its name
    below. A project with no PDF yet is just its name.
 2. Type in **Search projects** to narrow the tiles by name.
-3. Click the pin on a tile to keep it on top. A pinned tile's pin fills with the
-   theme's accent colour, and pinned projects sit in their own **Pinned** group,
-   tinted blue.
+3. Click the pin on a tile to keep it on top. A pinned tile's pin turns red, and
+   pinned tiles come first, tinted in the theme's accent colour.
 4. Too many projects? Open **⋯** and pick **Choose projects**, tick the ones to
    show, then **Done**. **Disconnect** in the same menu signs you out.
 
-On a phone the tiles are smaller, two or more to a row.
+Tiles stack in columns: a project with no PDF is a short tile that sits right
+under its neighbour. On a phone the tiles are smaller, two or more to a row. **Search projects**
+sits under the title, next to **Filters**.
 
 ## Edit an Overleaf project in the vault (desktop)
 

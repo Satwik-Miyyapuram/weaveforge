@@ -4,6 +4,8 @@ import { useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { activeNavItem, groupForPath, phoneItems } from "@/registry";
 import { useNavGroups } from "@/lib/hooks/parts";
+import { phoneGroups } from "@/lib/sidebar-groups";
+import { useInbox } from "./use-inbox";
 import { useNavPending } from "@/lib/nav-pending";
 
 /**
@@ -39,7 +41,7 @@ export function SwipeViews({
   const { beginNavigation } = useNavPending();
   const start = useRef<{ x: number; y: number; t: number } | null>(null);
 
-  const navGroups = useNavGroups();
+  const navGroups = phoneGroups(useNavGroups(), useInbox().links);
   const group = groupForPath(pathname, navGroups);
   const items = phoneItems(group?.items ?? []);
   const current = activeNavItem(items, pathname);

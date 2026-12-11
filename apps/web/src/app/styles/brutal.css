@@ -180,6 +180,8 @@
    ink edge and small shadow, pressed in like the others. */
 
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .org-choice-title { font-weight: 700; color: var(--text); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.org-members-title, .account-card-title) { font-size: var(--fs-xs); font-weight: 400; letter-spacing: normal; }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]):root .wiki-layout .settings-group { font-size: var(--fs-xs); font-weight: 400; letter-spacing: normal; }
 /* Hover only where there is a pointer: on touch it sticks after the tap. */
 @media (hover: hover) {
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card, .paper-card)[role="button"]:hover {
@@ -455,24 +457,6 @@
   text-transform: none;
   color: var(--text);
 }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-row {
-  /* Beside the number, not under it: the grid's stat rows are too short
-     for three lines and a bar. On the last baseline, a count that wraps on
-     a phone rises beside the number instead of pushing the bar out. */
-  flex-direction: row-reverse;
-  align-items: last baseline;
-  justify-content: flex-end;
-  gap: 12px;
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-pct {
-  font-family: var(--display);
-  font-weight: var(--display-weight);
-  font-size: 1.9rem;
-  line-height: 1;
-  letter-spacing: -0.02em;
-}
-:root[data-theme="crt"] .dashboard-stat-pct { font-size: 2.3rem; letter-spacing: 0; }
-@media (hover: hover) { :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-link:hover .dashboard-stat-pct { color: inherit; } }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-bar.progress-bar {
   height: 14px;
   background: var(--surface2);
@@ -645,7 +629,7 @@
 /* ---- Experiments ----------------------------------------------------------
    Two columns of stamped cards, each washed in its run's state: running reads
    as reading, done as read, failed in the danger wash; planned stays paper. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .exp-list:not(.exp-list--timeline, .plan-list) {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .exp-list:not(.exp-list--timeline, .plan-list, .shared-grid) {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   gap: 16px;
   /* Each card keeps its own height; stretching a short one to its neighbour pulled its chips tall. */
@@ -871,13 +855,6 @@
    Each health step is its own inset box with a numbered stamp and a count
    pill; the source and concept lists are one ruled sheet. */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-screen .card.add-form { padding: 24px 24px; box-shadow: var(--sh-card); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-screen .card.add-form > h3.settings-group {
-  font-family: var(--display);
-  font-weight: var(--display-weight);
-  font-size: 1.25rem;
-  color: var(--text);
-  margin: 0 0 4px;
-}
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-step {
   padding: 12px 16px;
   background: var(--surface2);
@@ -955,7 +932,7 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .superv-status:is(.s-blocked, .s-failed) { background: var(--danger-soft); color: var(--text); }
 
 /* ── Shared with me ────────────────────────────────────────────────────── */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-grid > .shared-item { box-shadow: var(--sh-card); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-grid > .shared-item { box-shadow: var(--sh-card); gap: var(--s2); }
 
 /* ── Settings ──────────────────────────────────────────────────────────── */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-rail-icon { border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
@@ -1024,3 +1001,6 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] path { stroke-width: 34; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] line { stroke-width: 20; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] circle { r: 28px; }
+
+/* The avatar sits on the light pastel chip, so its initials stay dark in these themes. */
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .account-avatar { color: #12110f; }

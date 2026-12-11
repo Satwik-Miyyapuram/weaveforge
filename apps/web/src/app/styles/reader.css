@@ -222,10 +222,10 @@
 }
 .pdf-reader-side-header > .pdf-reader-side-collapse { position: static; display: inline-flex; flex: none; }
 .pdf-reader-side-seg {
-  display: inline-flex; flex: 1 1 auto;
+  display: inline-flex; flex: none;
 }
 .pdf-reader-side-seg button {
-  flex: 1 1 auto; text-align: center; padding: 0 8px; min-height: 28px; font-size: var(--fs-sm);
+  flex: none; text-align: center; padding: 0 8px; min-height: 28px; font-size: var(--fs-sm);
   white-space: nowrap;
 }
 /* One column that never grows with its content. A grid's auto track has a

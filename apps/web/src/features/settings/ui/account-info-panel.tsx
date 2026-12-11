@@ -4,7 +4,7 @@ import { ROLE_LABELS, type Role } from "@weaveforge/core";
 import { useAuth } from "@/features/auth";
 import { useProfile } from "@/features/org/profile";
 import { Modal } from "@/components/modal";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { formatError } from "@/lib/format-error";
 import { useCapability } from "@/deployment/capabilities";
 import { FormError } from "@/components/form-error";
@@ -43,6 +43,25 @@ function labStatus(
 }
 
 /** Signed-in account summary for Settings (helps distinguish test accounts). */
+/** Avatar, name and email: the Account section's head, and the phone's link into it. */
+export function AccountHero({ children }: { children?: ReactNode }) {
+  const { user } = useAuth();
+  const { profile } = useProfile();
+  if (!user) return null;
+  const name = profile?.fullName ?? null;
+  const email = user.email ?? profile?.email ?? null;
+  return (
+    <div className="account-hero" data-tag-tone="1">
+      <span className="account-avatar" aria-hidden="true">{initialsOf(name, email)}</span>
+      <div className="account-hero-text">
+        <strong>{name ?? email ?? "—"}</strong>
+        {name && email && <span>{email}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export function AccountInfoPanel() {
   const { user, updatePassword, signOut } = useAuth();
   const { profile, memberships, activeOrgId, loading } = useProfile();
@@ -104,9 +123,6 @@ export function AccountInfoPanel() {
   // is not standalone *within* anything — the concept is absent, and printing
   // "Standalone — no lab" invites the reader to go looking for the lab screen
   // that this copy does not have either.
-  const name = profile?.fullName ?? null;
-  const email = user.email ?? profile?.email ?? null;
-  const initials = initialsOf(name, email);
   const rows: { label: string; value: string; copy?: () => void }[] = [
     // Shown short, copied whole: support asks for the full ID (DA-136).
     { label: "Account ID", value: shortId(user.id), copy: () => void copyId() },
@@ -127,18 +143,13 @@ export function AccountInfoPanel() {
   return (
     <div id="settings-account" className="add-form account-info-panel settings-anchor" role="tabpanel" aria-labelledby="settings-tab-account" style={{ marginBottom: "24px" }}>
       <h3 className="settings-group sr-only">Account</h3>
-      <div className="account-hero">
-        <span className="account-avatar" aria-hidden="true">{initials}</span>
-        <div className="account-hero-text">
-          <strong>{name ?? email ?? "—"}</strong>
-          {name && email && <span>{email}</span>}
-        </div>
+      <AccountHero>
         {!user.providers.includes("local") && (
-          <Button size="sm" onClick={() => void signOut()}>
+          <Button onClick={() => void signOut()}>
             Sign out
           </Button>
         )}
-      </div>
+      </AccountHero>
       <p className="muted" style={{ margin: "12px 0 0" }}>
         {user.providers.includes("local")
           ? "This copy is working on your computer, with no account. Sign in to add a lab, sharing and another device."
@@ -146,7 +157,7 @@ export function AccountInfoPanel() {
             ? "Signed-in identity — useful when switching between test accounts."
             : <>You are signed in. Labs and sharing are managed from the <a href={WEB_APP_URL} target="_blank" rel="noreferrer">web app</a>.</>}
       </p>
-      <section className="account-card" aria-label="This account">
+      <section className="account-card" data-tag-tone="3" aria-label="This account">
       <h4 className="account-card-title">This account</h4>
       <dl className="account-info-grid">
         {rows.map(({ label, value, copy }) => (

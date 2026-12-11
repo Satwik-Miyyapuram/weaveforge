@@ -22,6 +22,12 @@ export function sidebarGroups<N extends Link, I extends Link>(
   return [...withInbox, { key: "mods", label: "Mods", icon: "box", items: mods }];
 }
 
+/** A phone's strips: the same groups with Supervision under Work, but no Inbox or Mods strip. */
+export function phoneGroups<N extends Link, I extends Link>(groups: readonly Group<N>[], inbox: readonly I[]): Group<N | I>[] {
+  const keys = new Set(groups.map((g) => g.key));
+  return sidebarGroups(groups, inbox).filter((g): g is Group<N | I> => keys.has(g.key));
+}
+
 /**
  * Every mod page lives at `/mods`, told apart only by `?id=`, so the sidebar
  * matches against the shown page's own path. `id` is a page id, or a mod id

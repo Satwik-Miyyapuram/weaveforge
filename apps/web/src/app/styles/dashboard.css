@@ -10,7 +10,6 @@
   min-width: 0;
 }
 .dashboard-edit-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.home-quick-add { display: inline-flex; gap: 4px; }
 /* `--danger` (the alias onto `--s-danger`), not `--error`: the latter is defined
    by no theme, so the literal fallback was the only value this ever painted. */
 .dashboard-inline-error {
@@ -150,7 +149,7 @@
   border-radius: var(--r-card);
   box-shadow: none;
 }
-.dashboard-card--stat { padding: 12px 12px 12px; }
+.dashboard-card--stat { padding: 12px 16px; }
 .dashboard-card--editing {
   border-style: dashed;
   cursor: grab;
@@ -189,12 +188,11 @@
   .dashboard-edit-hint-phone { display: inline; }
 }
 
-/* Mock B card head: 32px tall, 14px/600 title. */
+/* Mock B card head: a 21px line, 14px/600 title. */
 .dashboard-card-heading {
-  font-size: var(--fs); font-weight: 600; line-height: 32px; height: 32px; margin: 0 0 4px; color: var(--text);
+  font-size: var(--fs); font-weight: 600; line-height: 21px; margin: 0; color: var(--text);
   flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.dashboard-card--stat .dashboard-card-heading { margin-bottom: 4px; }
 .dashboard-card-content {
   flex: 1; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column; justify-content: flex-start;
@@ -211,26 +209,6 @@
 .dashboard-card--editing .dashboard-list-row {
   pointer-events: none;
 }
-.dashboard-stat-link:hover .dashboard-stat-pct { color: var(--accent-ink, var(--accent)); }
-/* Bottom-aligned, not on the first baseline: a count that wraps on a phone
-   tile then stays within the percentage's height instead of pushing the bar
-   out of the card. */
-.dashboard-stat-row {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
-  flex-shrink: 0;
-}
-/* The narrowest tiles (a 320px phone) have room for "3 of 9 done" only. */
-@container (max-width: 124px) {
-  .dashboard-stat-extra { display: none; }
-}
-.dashboard-stat-count { font-size: var(--fs-sm); color: var(--muted); }
-.dashboard-stat-pct {
-  font-size: var(--fs-h1); font-weight: 600; line-height: 1;
-  letter-spacing: -0.03em; color: var(--ink);
-  transition: color var(--dur-base);
-  flex-shrink: 0;
-}
-.dashboard-stat-pct--solo { font-size: var(--fs-h1); flex-shrink: 0; }
 .dashboard-stat-caption { font-size: var(--fs-xs); color: var(--muted); line-height: 1.25; }
 .dashboard-stat-bar,
 .dashboard-stat-footer { margin-top: auto; flex-shrink: 0; }
@@ -339,12 +317,6 @@
 
   .dashboard-screen .screen-title-block { flex: 1 1 auto; }
   .dashboard-screen .screen-actions { flex-wrap: wrap; row-gap: 8px; }
-  .dashboard-card { padding: 8px 12px; border-radius: var(--r-card); }
-  .dashboard-card--stat { padding: 8px 12px 12px; }
-  .dashboard-card-heading { margin-bottom: 2px; font-size: var(--fs-micro); }
-  .dashboard-stat-pct { font-size: var(--fs-h2); }
-  .dashboard-stat-pct--solo { font-size: var(--fs-h2); }
-  .dashboard-stat-count { font-size: var(--fs-xs); }
   .dashboard-stat-caption { font-size: var(--fs-micro); }
   .progress-bar { height: 6px; }
 
@@ -388,7 +360,7 @@
 }
 
 /* Mock B header subtitle: the date, then a chip per thing that needs doing. */
-.home-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); }
+.home-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); font-size: var(--fs); line-height: 20px; margin: 0 0 var(--s3); }
 .home-subtitle a { text-decoration: none; }
 
 /* Mock B Continue: a wide card of three tiles, pinned above the grid. */
@@ -426,7 +398,7 @@
 .hg-act {
   flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s3);
   font-size: var(--fs-xs); font-weight: 600; color: var(--text); background: var(--surface);
-  border: 1px solid var(--text); border-radius: var(--radius-sm);
+  border: 1px solid var(--text); border-radius: var(--wf-rc);
 }
 .hg-row:hover .hg-act { background: var(--text); color: var(--surface); }
 .hg-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -434,12 +406,14 @@
 .hg-prog-l { display: flex; flex-direction: column; }
 .hg-prog-l .muted { font-size: var(--fs-xs); line-height: 16px; }
 .hg-prog-l strong { font-size: var(--fs-lg); line-height: 24px; }
-.hg-prog-bar { flex: 1; height: 8px; margin: 0; }
+/* Beats the themes' 14px stat bar: the mock keeps this one at 8px. */
+:root:root:root .hg-prog-bar.progress-bar { flex: 1; height: 8px; margin: 0; }
+:root:root:root .hg-prog > .hg-prog-bar.progress-bar > span { background: var(--accent); }
 .hg-stat { gap: 4px; align-items: flex-start; }
 .hg-stat-n { font-size: 32px; line-height: 36px; font-weight: 700; }
 .hg-stat .muted { font-size: var(--fs); line-height: 20px; }
 .hg-stat .hg-chips { margin-top: 4px; }
-.hg-log { gap: var(--s2); }
+.hg-log { gap: 4px; font-size: var(--fs); }
 .hg-log-t {
   font-size: var(--fs-lg); line-height: 22px; font-weight: 600; overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;

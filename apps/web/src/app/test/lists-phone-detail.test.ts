@@ -25,7 +25,8 @@ test("the back link shows on phones only", () => {
   assert.match(phone, /\.lists-screen\.is-detail \.lists-phone-back \{[^}]*display:\s*inline-flex/);
 });
 
-test("a phone shows the rail or the opened list, never both", () => {
-  assert.match(phone, /\.lists-screen:not\(\.is-detail\) \.list-tree-panel \{[^}]*display:\s*none/);
+// Mock B (new-lists-phone): the rail, with the picked list in its card below; opening a list hides the rail.
+test("a phone stacks the picked list under the rail, and an opened list hides the rail", () => {
+  assert.doesNotMatch(css, /\.list-tree-panel \{[^}]*display:\s*none/);
   assert.match(phone, /\.lists-screen\.is-detail :is\([^)]*\.lists-rail[^)]*\) \{[^}]*display:\s*none/);
 });

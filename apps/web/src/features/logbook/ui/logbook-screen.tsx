@@ -75,8 +75,7 @@ export function LogbookScreen() {
   return (
     <section className="screen log-screen">
       <ScreenHead
-        eyebrow={logEyebrow(entries)}
-        search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search the log" } : undefined}
+        search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search log", phoneIcon: true } : undefined}
       >
         <AddButton label="New entry" onClick={() => setAddOpen(true)} />
         <MoreMenu items={[{ id: "check-in", label: "Send check-in", onSelect: () => setPublishOpen(true) }]} />
@@ -427,15 +426,6 @@ function timeOf(iso: string): string {
  */
 function splitHeadline(body: string): { headline: string; rest: string } {
   return readyCore().splitHeadline(body);
-}
-
-/** "62 entries · 9-day streak" above the title. */
-function logEyebrow(entries: readonly LogEntry[]): string | undefined {
-  // Rust returns Option::None as null; the screen has always taken undefined.
-  return readyCore().logEyebrow(
-    entries.map((e) => e.entryDate),
-    ymdOf(new Date()),
-  ) ?? undefined;
 }
 
 /** The timeline's gutter: the day of the month, big, and its weekday. */

@@ -39,10 +39,12 @@ test("Home titles itself Home on a phone", () => {
   assert.match(src("features/dashboard/ui/dashboard-screen.tsx"), /phoneTitle="Home"/);
 });
 
-test("on a phone only Quick add's + floats", () => {
-  assert.match(phone(src("app/styles/rules.css")), /\.home-quick-add > \.popover \{ display: none; \}/);
+test("Quick add is the one +▾ button every page uses, so a phone floats it like theirs", () => {
+  const bar = src("features/dashboard/ui/dashboard-edit-bar.tsx");
+  assert.match(bar, /<AddMenu\s+label="Quick add"/);
+  assert.doesNotMatch(bar, /home-quick-add|More ways to add/);
 });
 
-test("on a phone Home's actions take only their width, so the title fits", () => {
-  assert.match(phone(src("app/styles/rules.css")), /\.dashboard-screen \.screen-actions \{ width: auto; \}/);
+test("on a phone every head's actions take only their width, so the title fits", () => {
+  assert.match(phone(src("app/styles/rules.css")), /:root:root \.screen-actions \{ width: auto; \}/);
 });

@@ -16,24 +16,27 @@
 .ai-proposal-content.markdown { max-width: none; }
 .ai-proposal-content { overflow-wrap: anywhere; margin: 0; font: inherit; line-height: 1.55; }
 /* Mock B: one card of rows; each row is what, the change (Before/After), then Accept and Dismiss. */
-.ai-review-sub { display: flex; align-items: center; gap: 8px; margin: -8px 0 16px; color: var(--muted); font-size: var(--fs-sm); }
+.ai-review-sub { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 20px; line-height: 20px; color: var(--muted); font-size: var(--fs-sm); }
 .ai-review-rows { list-style: none; margin: 0; padding: 4px 16px; }
 .ai-review-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) auto; gap: 16px; align-items: start; padding: 16px 0; }
 .ai-review-row + .ai-review-row { border-top: 1px solid var(--line); }
 .ai-review-what { display: flex; gap: 12px; min-width: 0; }
 .ai-review-icon { display: inline-flex; flex: none; color: var(--muted); padding-top: 2px; }
-.ai-review-kind, .ai-review-meta { display: block; font-size: var(--fs-xs); color: var(--muted); }
-.ai-review-title { display: block; overflow-wrap: anywhere; }
-.ai-review-change { display: grid; gap: 8px; min-width: 0; }
-.ai-review-box { display: flex; gap: 12px; align-items: baseline; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-control); }
-.ai-review-box.is-before { background: var(--tint-danger); }
-.ai-review-box.is-after { background: var(--tint-read); }
-.ai-review-boxlabel { flex: none; width: 48px; font-size: var(--fs-xs); font-weight: 700; }
+.ai-review-kind { display: block; font-size: var(--fs-xs); color: var(--muted); }
+.ai-review-title { display: block; font-size: var(--fs); line-height: 20px; font-weight: 600; overflow-wrap: break-word; }
+.ai-review-change { display: grid; gap: 4px; min-width: 0; }
+/* Before/After boxes take their state colour, as the mock's sc-diff rows do. */
+.ai-review-box { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; font-size: var(--fs); line-height: 20px; border-radius: var(--r-control); background: color-mix(in srgb, var(--state-fg) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--state-fg) 35%, var(--surface)); }
+:root[data-theme="crt"] .ai-review-box { background: var(--state-bg); border-color: var(--state-fg); }
+.ai-review-box.is-before > :last-child { text-decoration: line-through; text-decoration-color: var(--muted); }
+.ai-review-boxlabel { flex: none; width: 48px; font-size: var(--fs-xs); line-height: 20px; font-weight: 700; color: var(--text); }
+:root:root .ai-review-box .ai-proposal-content { background: none; border: 0; border-radius: 0; padding: 0; }
+:root:root .ai-review-box :is(.ai-proposal-content, .ai-proposal-content :is(p, ul, ol)) { margin: 0; font: inherit; }
 .ai-review-box .wikilink-markdown-scope { min-width: 0; flex: 1; }
 .ai-review-actions > * { flex: none; }
 @media (max-width: 900px) {
   .ai-review-row { grid-template-columns: 1fr; }
-  .ai-review-actions { justify-content: flex-start; }
+  .ai-review-actions { justify-content: flex-end; }
 }
 
 /* "AI settings" is a two-word control, not a paragraph — it wrapped mid-label

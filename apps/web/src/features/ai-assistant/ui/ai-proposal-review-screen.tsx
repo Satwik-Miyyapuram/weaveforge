@@ -1,7 +1,6 @@
 "use client";
 
 import { formatError } from "@/lib/format-error";
-import { localOffset } from "@/lib/parts-1";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -333,8 +332,7 @@ export function AiProposalReviewScreen() {
     { id: "settings", label: "AI settings", onSelect: () => router.push("/settings") },
   ];
   return <section className="screen ai-review-screen">
-    <ScreenHead title="AI suggestions"><MoreMenu items={more} /></ScreenHead>
-    {visible.length > 0 && <p className="ai-review-sub">{grouping === "newest" ? "Newest first" : grouping === "kind" ? "By kind" : "By document"} <span className="state-chip" data-state="attention">{visible.length} waiting</span></p>}
+    <ScreenHead title="AI suggestions" note={visible.length > 0 && <p className="ai-review-sub">{grouping === "newest" ? "Newest first" : grouping === "kind" ? "By kind" : "By document"} <span className="state-chip" data-state="attention">{visible.length} waiting</span></p>}><MoreMenu items={more} /></ScreenHead>
     {error && <p className="form-error" role="alert">{error}</p>}
     {created && <p className="muted" role="status">Created &ldquo;{created.title}&rdquo;. <Link href={`/notes?page=${encodeURIComponent(created.id)}`}>Open page &rarr;</Link></p>}
     {undoWindow.scheduled && <div className="card ai-review-undo" role="status"><span>{undoWindow.scheduled.label}</span><Button variant="secondary" size="sm" onClick={undoWindow.undo}>Undo</Button></div>}
@@ -356,12 +354,11 @@ export function AiProposalReviewScreen() {
             <div>
               <span className="ai-review-kind">{label[item.kind]}</span>
               <strong className="ai-review-title">{title}</strong>
-              <span className="ai-review-meta"><time dateTime={item.createdAt}>{readyCore().formatDateTime(item.createdAt, localOffset(item.createdAt))}</time>{preview.why && <> · {preview.why}</>}</span>
             </div>
           </div>
           <div className="ai-review-change">
-            {CREATES.has(item.kind) && <div className="ai-review-box is-before"><span className="ai-review-boxlabel">Before</span><s>Nothing yet</s></div>}
-            {preview.body && <div className="ai-review-box is-after"><span className="ai-review-boxlabel">After</span><ProposalMarkdown text={preview.body} /></div>}
+            {CREATES.has(item.kind) && <div className="ai-review-box is-before" data-state="problem"><span className="ai-review-boxlabel">Before</span><s>Nothing yet</s></div>}
+            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">After</span><ProposalMarkdown text={preview.body} /></div>}
             {evidence.length > 0 && <div className="ai-review-evidence">
               <h4 className="ai-review-colhead">Evidence</h4>
               {evidence.map((ev, i) => <EvidencePane key={`${item.id}-${ev.sourceId}-${i}`} evidence={ev} />)}

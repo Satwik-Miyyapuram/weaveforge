@@ -327,18 +327,17 @@ export function GraphCanvas({
       if (node.kind === "tag") {
         ctx.rect(x - r, y - r, r * 2, r * 2);
       } else if (node.kind === "note") {
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(x - r, y - r, r * 2, r * 2, 3);
+        } else {
+          ctx.rect(x - r, y - r, r * 2, r * 2);
+        }
+      } else if (node.kind === "report") {
         ctx.moveTo(x, y - r);
         ctx.lineTo(x + r, y);
         ctx.lineTo(x, y + r);
         ctx.lineTo(x - r, y);
         ctx.closePath();
-      } else if (node.kind === "report") {
-        const rr = r * 0.9;
-        if (typeof ctx.roundRect === "function") {
-          ctx.roundRect(x - rr, y - rr, rr * 2, rr * 2, 3);
-        } else {
-          ctx.rect(x - rr, y - rr, rr * 2, rr * 2);
-        }
       } else {
         ctx.arc(x, y, r, 0, 2 * Math.PI);
       }
