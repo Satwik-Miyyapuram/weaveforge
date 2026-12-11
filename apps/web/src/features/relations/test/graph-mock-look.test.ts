@@ -39,3 +39,9 @@ test("the legend is a row of chips inside the card", () => {
   assert.match(screen, /<GraphLegendChips settings=\{settings\} \/>/);
   assert.match(css, /\.graph-legend-chips \{[^}]*position: absolute/);
 });
+
+test("on a phone the picked item opens as a sheet over the graph, above the tab bar", () => {
+  const phone = css.match(/@media \(max-width: 599px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(phone, /\.graph-below \.graph-side-panel \{[^}]*position: fixed;[^}]*bottom: var\(--nav-clear\);/);
+  assert.match(phone, /\.graph-below \.graph-side-panel \{[^}]*max-height: 45dvh;[^}]*overflow-y: auto;/);
+});
