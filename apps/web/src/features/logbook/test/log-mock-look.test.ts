@@ -47,7 +47,7 @@ test("a phone's calendar days are 34px tall, not square", () => {
 test("the side panel is its own column; the timeline shrinks instead of overflowing", () => {
   assert.match(css, /\.log-timeline \{[^}]*grid-template-columns: minmax\(0, 1fr\); min-width: 0;/);
   assert.match(css, /\.log-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\) clamp\(240px, 26vw, 300px\);/);
-  assert.match(css, /@media \(max-width: 899px\) \{\s*\.log-layout \{ grid-template-columns: minmax\(0, 1fr\); \}\s*\.log-side \{ position: static; order: -1; \}/);
+  assert.match(css, /@media \(max-width: 899px\) \{\s*\.log-layout \{ grid-template-columns: minmax\(0, 1fr\); \}\s*\.log-side \{ position: static; order: 1; \}/);
   assert.doesNotMatch(css, /@media \(max-width: 1100px\) \{\s*\.log-layout/);
 });
 

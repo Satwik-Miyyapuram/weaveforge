@@ -9,7 +9,8 @@ checked: 2026-12-11
 The logbook is your daily log. Each entry is a short note on what you did and
 what it told you. Entries are listed by day, newest first, with a calendar and
 a count per kind beside the list. On a phone, or a window under 900px wide, the
-calendar and Past check-ins sit above the list instead.
+list comes first under a bar with a search box, a month button that opens the
+calendar, and **Filters** (pick a kind); Kinds and Past check-ins follow the list.
 
 ## How to
 
@@ -57,7 +58,8 @@ calendar and Past check-ins sit above the list instead.
 
 Click a logged day in the calendar. The timeline scrolls to that day and
 highlights it for a moment. Use **Previous month** and **Next month** to move
-between months.
+between months. The calendar opens on the latest month that has an entry. On a
+phone, tap the month button above the list to open it.
 
 A logged day takes its kind's colour, split corner to corner when it has both
 kinds. The key under the calendar lists only the marks the month shows.

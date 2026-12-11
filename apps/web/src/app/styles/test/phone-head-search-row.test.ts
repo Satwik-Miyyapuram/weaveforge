@@ -21,12 +21,13 @@ test("an open search drops to its own full row under the title", () => {
   assert.match(phone, /\.is-searching \.screen-actions:has\(> \.search-input\) > \.search-input \{[^}]*order: 1;[^}]*flex: 1 1 100%/);
 });
 
-test("the search icon is opt-in, and Log opts in as the mock does", () => {
+test("the search icon is opt-in; Log searches from its phone bar instead", () => {
   assert.match(head, /phoneIcon\?: boolean/);
   assert.match(head, /<span className="screen-search-toggle">\s*<IconButton label=\{search\.label\} aria-expanded=\{searchOpen\}/);
   assert.match(head, /aria-expanded=\{searchOpen\}/);
   assert.match(head, /searchOpen && "is-searching"/);
-  assert.match(log, /label: "Search log", phoneIcon: true/);
+  assert.match(log, /label: "Search log" \}/);
+  assert.doesNotMatch(log, /phoneIcon/);
 });
 
 test("a ⋯ menu keeps its own width at the row's end, not a share of it", () => {

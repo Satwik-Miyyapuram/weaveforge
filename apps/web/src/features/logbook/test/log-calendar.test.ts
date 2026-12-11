@@ -9,7 +9,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { LogKind } from "@weaveforge/core";
-import { calendarLegend } from "../lib/calendar-legend";
+import { calendarLegend, calendarStartMonth } from "../lib/calendar-legend";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), "utf8");
 const css = read("app/styles/entity-detail.css");
@@ -86,4 +86,30 @@ test("the side cards' headings are small muted labels; the month stays the calen
   const css = readFileSync(fileURLToPath(new URL("../../../app/styles/entity-detail.css", import.meta.url)), "utf8");
   assert.match(css, /\.log-kinds h2, \.log-check-ins h2 \{[^}]*font-size: var\(--fs-sm\);[^}]*color: var\(--muted\)/);
   assert.match(css, /\.log-calendar h2 \{[^}]*font-size: var\(--fs-h2\)/);
+});
+
+// Mock B: the calendar opens on the latest month that has entries, not an
+// empty current month whose legend could only say "Today".
+test("the calendar opens on the latest month with entries", () => {
+  const now = new Date(2026, 11, 11);
+  assert.equal(calendarStartMonth([], now).getTime(), new Date(2026, 11, 1).getTime(), "no entries: this month");
+  assert.equal(calendarStartMonth(["2026-09-03", "2026-10-30", "2026-10-29"], now).getTime(), new Date(2026, 9, 1).getTime());
+  assert.equal(calendarStartMonth(["2026-12-02", "2026-10-30"], now).getTime(), new Date(2026, 11, 1).getTime());
+  assert.equal(calendarStartMonth(["2027-02-01", "2026-08-04"], now).getTime(), new Date(2026, 7, 1).getTime(), "a future-dated entry never opens a month past today");
+  assert.match(screen, /calendarStartMonth\(/);
+});
+
+// Mock B phone: entries first under one bar (Search log, <Month> ▾, Filters);
+// the calendar opens from the month button, Kinds and check-ins follow the timeline.
+test("the phone log leads with entries under a search, month and Filters bar", () => {
+  assert.match(screen, /<div className="filter-row log-phone-bar">\s*<div className="filter-phone">/);
+  assert.match(screen, /placeholder="Search log"/);
+  assert.match(screen, /<Popover[^>]*label=\{monthName\}/, "the month button opens the calendar");
+  assert.match(screen, /title="Filters" onClose=\{\(\) => setFiltersOpen\(false\)\} className="filter-sheet"/);
+  assert.match(screen, /<FilterSheetBody/);
+  assert.match(css, /\.log-phone-bar \{ display: none; \}/, "desk has no bar");
+  const phone = css.slice(css.indexOf("@media (max-width: 899px) {\n  .log-layout"));
+  assert.match(phone, /\.log-side \{ position: static; order: 1; \}/, "the overview follows the timeline");
+  assert.match(phone, /\.log-layout \.log-calendar \{ display: none; \}/, "the calendar lives behind the month button");
+  assert.match(phone, /\.log-phone-bar \{ display: flex;/);
 });

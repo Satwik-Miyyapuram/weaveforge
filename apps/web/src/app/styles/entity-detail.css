@@ -342,10 +342,15 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-check-in { display: flex; align-items: center; gap: 8px; min-height: var(--control-sm); }
 .log-check-in-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-check-in time { font-size: var(--fs-sm); }
-/* With the phone chrome (below 900px), the overview stacks above the timeline in one column. Past check-ins stay reachable (D24). */
+/* The phone bar (search, month, Filters) is phone-only; the desk has the side panel. */
+:root .log-phone-bar { display: none; }
+/* With the phone chrome (below 900px), mock B: entries first under the bar, the calendar behind the
+   month button, Kinds and past check-ins after the timeline. Past check-ins stay reachable (D24). */
 @media (max-width: 899px) {
   .log-layout { grid-template-columns: minmax(0, 1fr); }
-  .log-side { position: static; order: -1; }
+  .log-side { position: static; order: 1; }
+  .log-layout .log-calendar { display: none; }
+  :root .log-phone-bar { display: flex; }
 }
 @media (max-width: 640px) {
   .log-day { grid-template-columns: minmax(0, 1fr); gap: 8px; }

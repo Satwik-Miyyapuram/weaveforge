@@ -103,6 +103,6 @@ test("past check-ins stay on screen at every width", () => {
       }
     }
   }
-  // On the phone layout (below 900px) the overview leads the timeline instead of sitting beside it.
-  assert.match(css, /@media \(max-width: 899px\) \{[^}]*\}\s*\.log-side \{[^}]*position: static;[^}]*order: -1;/);
+  // On the phone layout (below 900px) the overview follows the timeline (mock B) instead of sitting beside it.
+  assert.match(css, /@media \(max-width: 899px\) \{[^}]*\}\s*\.log-side \{[^}]*position: static;[^}]*order: 1;/);
 });
