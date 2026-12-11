@@ -109,6 +109,12 @@
   .dashboard-screen .screen-actions { width: auto; }
   .screen-title-desk { display: none; }
   .screen-title-phone { display: inline; }
+  /* Mock B: title and icon buttons (⋯) share row one; the search owns the row under them, worded buttons the row after. */
+  :root:root .screen-head .head-row:has(> .screen-actions > .search-input) { flex-wrap: wrap; row-gap: 12px; }
+  :root:root .screen-head .head-row:has(> .screen-actions > .search-input) > .screen-title-block { flex: 1 1 0; min-width: 0; }
+  :root:root .screen-head .screen-actions:has(> .search-input) { display: contents; }
+  :root:root .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
+  :root:root .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */
