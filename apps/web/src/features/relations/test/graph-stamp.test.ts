@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textWidth } from "../ui/graph-stamp";
+import { shapeHalf, textWidth } from "../ui/graph-stamp";
 
 test("label widths are measured once per font and text", () => {
   let calls = 0;
@@ -10,4 +10,14 @@ test("label widths are measured once per font and text", () => {
   ctx.font = "700 12px serif";
   textWidth(ctx, "Attention");
   assert.equal(calls, 2, "a new font measures again");
+});
+
+// A square or diamond at the circle's radius looks a size bigger or smaller; equal area keeps kinds on one scale.
+test("a note's square and a report's diamond cover the same area as a paper's circle", () => {
+  const circle = Math.PI * 10 * 10;
+  const square = (2 * shapeHalf("note", 10)) ** 2;
+  const diamond = 2 * shapeHalf("report", 10) ** 2;
+  assert.ok(Math.abs(square - circle) < 0.01, `square ${square}`);
+  assert.ok(Math.abs(diamond - circle) < 0.01, `diamond ${diamond}`);
+  assert.equal(shapeHalf("paper", 10), 10);
 });

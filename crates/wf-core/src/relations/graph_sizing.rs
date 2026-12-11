@@ -53,6 +53,13 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     v.max(lo).min(hi)
 }
 
+/// A node's base radius from how many links it has: grows with the square root of the links,
+/// then stops at nine, so a hub draws at most 2.4x a loner and every kind shares one scale.
+#[must_use]
+pub fn link_radius(links: f64) -> f64 {
+    3.0 + links.max(0.0).sqrt().min(3.0) * 1.4
+}
+
 /// The node size for a base radius at `zoom`. A bounded node grows with the zoom but is capped;
 /// an unbounded one keeps its base radius in graph units.
 #[must_use]
@@ -150,5 +157,15 @@ mod tests {
         assert!(close(l.font, 4.5));
         assert!(close(l.line, 0.45));
         assert!(close(l.gap, 0.9));
+    }
+
+    #[test]
+    fn link_radius_grows_with_links_but_stays_in_a_narrow_band() {
+        assert!(close(link_radius(0.0), 3.0));
+        assert!(link_radius(1.0) > link_radius(0.0));
+        assert!(link_radius(4.0) > link_radius(1.0));
+        // A hub stops growing: 9 links and 400 links draw the same size, at most 2.4x a loner.
+        assert!(close(link_radius(9.0), link_radius(400.0)));
+        assert!(link_radius(400.0) / link_radius(0.0) <= 2.4 + 1e-9);
     }
 }

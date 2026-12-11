@@ -40,6 +40,16 @@ export function readStampStyle(): StampStyle | null {
   return { ink: v("--bw-line", "#12110f"), surface: v("--surface", "#fffdf6"), font: v("--font", "sans-serif") };
 }
 
+/**
+ * The half-width a kind's shape draws at for radius `r`, so a square (tag, note)
+ * and a diamond (report) cover the same area as a circle and every kind reads as one size.
+ */
+export function shapeHalf(kind: string, r: number): number {
+  if (kind === "tag" || kind === "note") return r * Math.sqrt(Math.PI) / 2;
+  if (kind === "report") return r * Math.sqrt(Math.PI / 2);
+  return r;
+}
+
 /** Grows a node for the stamp: an outline eats into a small shape. */
 export function stampRadius(r: number): number {
   return r * 1.35 + 1.5;

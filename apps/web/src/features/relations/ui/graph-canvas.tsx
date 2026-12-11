@@ -25,7 +25,7 @@ import {
 import { useGraphColours } from "./graph-colours";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { setGravity } from "./graph-gravity";
-import { paintStamp, paintStampLabel, stampRadius, textWidth } from "./graph-stamp";
+import { paintStamp, paintStampLabel, shapeHalf, stampRadius, textWidth } from "./graph-stamp";
 import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
@@ -320,8 +320,9 @@ export function GraphCanvas({
 
   /** Outlines a node's shape — the same per kind in every theme. */
   const traceShape = useCallback(
-    (node: GNode, ctx: CanvasRenderingContext2D, r: number, dx = 0, dy = 0) => {
+    (node: GNode, ctx: CanvasRenderingContext2D, radius: number, dx = 0, dy = 0) => {
       ctx.beginPath();
+      const r = shapeHalf(node.kind, radius);
       const x = (node.x ?? 0) + dx;
       const y = (node.y ?? 0) + dy;
       if (node.kind === "tag") {
