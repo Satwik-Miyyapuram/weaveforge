@@ -97,17 +97,21 @@ export function DraftShapeOverlay({
 /**
  * The writing margin beside a page while the pen is out: a page-wide blank
  * strip to the right that ink can run onto, with the page's comments laid
- * down it level with the marks they belong to. The strip itself lets the
- * pointer through so a stroke starting on it reaches the page host; only the
- * cards catch a tap.
+ * down it as numbered pins in the note's colour, level with the marks they
+ * belong to (mock B). The strip itself lets the pointer through so a stroke
+ * starting on it reaches the page host; only the pins catch a tap.
  */
+export const MARGIN_PIN_HEIGHT = 32;
+
 export function PageMargin({
   notes,
+  numbers,
   width,
   selectedId,
   onSelect,
 }: {
   notes: readonly MarginNote[];
+  numbers: ReadonlyMap<string, number>;
   width: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -118,14 +122,12 @@ export function PageMargin({
         <span key={note.annotation.id} className="pdf-reader-margin-note-slot" style={{ top: `${note.top}px` }}>
           <RowButton
             current={selectedId === note.annotation.id}
+            aria-label={note.annotation.comment}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => onSelect(note.annotation.id)}
           >
-            <span className="pdf-reader-margin-note" style={{ borderLeftColor: note.annotation.color }}>
-              {note.annotation.text && (
-                <span className="pdf-reader-margin-note-quote">{note.annotation.text}</span>
-              )}
-              <span className="pdf-reader-margin-note-comment">{note.annotation.comment}</span>
+            <span className="pdf-reader-margin-pin" style={{ ["--note-tint" as string]: note.annotation.color }}>
+              {numbers.get(note.annotation.id)}
             </span>
           </RowButton>
         </span>

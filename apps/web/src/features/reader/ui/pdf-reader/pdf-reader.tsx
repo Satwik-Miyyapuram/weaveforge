@@ -66,7 +66,8 @@ import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
-import { DraftShapeOverlay, PageMargin, SafeExternalLink } from "./overlays";
+import { DraftShapeOverlay, MARGIN_PIN_HEIGHT, PageMargin, SafeExternalLink } from "./overlays";
+import { NoteSheet } from "./note-sheet";
 import { PdfInkPen } from "./pdf-ink-pen";
 import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
@@ -138,7 +139,7 @@ export function PdfReader({
   // Remembered across papers and visits (P11): the tab the reader was left on.
   const [activeSideTab, setActiveSideTab] = usePersistedState<"outline" | "references" | "annotations">(
     "reader.sidebar.tab",
-    "outline",
+    "annotations",
   );
   const [searchOpen, setSearchOpen] = useState(false);
   /**
@@ -290,6 +291,9 @@ export function PdfReader({
   // every page's overlay on every zoom, scroll, and rotation.
   const annotationsByPage = useMemo(() => bucketAnnotationsByPage(annotations), [annotations]);
   const listed = useMemo(() => listedAnnotations(annotations), [annotations]);
+  // Mock B: each note with words is a numbered pin in the margin, numbered in list order.
+  const noted = useMemo(() => listed.filter((a) => a.comment.trim()), [listed]);
+  const pinNumbers = useMemo(() => new Map(noted.map((a, i) => [a.id, i + 1])), [noted]);
   const textAnnotationsCount = useMemo(
     () => annotations.filter((a) => Boolean(a.text?.trim())).length,
     [annotations],
@@ -1603,21 +1607,19 @@ export function PdfReader({
     );
   }
 
-  // The sidebar's tabs; both tab strips (narrow toolbar, wide sidebar) show these.
+  // The sidebar's tabs (mock B: Notes, then Outline); both tab strips
+  // (narrow toolbar, wide sidebar) show these. References opens from a link
+  // under the outline. A paper with no notes and no way to add one falls back to Outline.
+  const hasNotes = listed.length > 0 || canCreate;
+  const sideTab = activeSideTab === "annotations" && !hasNotes ? "outline" : activeSideTab;
+  const referencesLabel = refs.index.references.length
+    ? `References (${refs.index.references.length})`
+    : textAnnotationsCount > 0
+    ? `References (${textAnnotationsCount})`
+    : "References";
   const sideTabs = [
+    ...(hasNotes ? [{ value: "annotations" as const, label: "Notes", title: "Notes & highlights" }] : []),
     { value: "outline" as const, label: "Outline", title: "Table of contents / outline" },
-    {
-      value: "references" as const,
-      label: refs.index.references.length
-        ? `References (${refs.index.references.length})`
-        : textAnnotationsCount > 0
-        ? `References (${textAnnotationsCount})`
-        : "References",
-      title: "Document references & citations",
-    },
-    ...(listed.length > 0 || canCreate
-      ? [{ value: "annotations" as const, label: listed.length ? `Annotations (${listed.length})` : "Annotations", title: "Annotations & highlights" }]
-      : []),
   ];
 
   return (
@@ -1674,7 +1676,7 @@ export function PdfReader({
               <ViewSwitch
                 label="Sidebar view"
                 className="pdf-reader-side-seg pdf-reader-narrow-only"
-                value={sideCollapsed ? null : activeSideTab}
+                value={sideCollapsed ? null : sideTab}
                 onChange={selectSideTab}
                 options={sideTabs}
               />
@@ -1830,9 +1832,9 @@ export function PdfReader({
           </ToolButton>
           {!penOpen && (
             <ToolButton
-              pressed={!sideCollapsed && activeSideTab === "annotations"}
-              label={`Annotations${listed.length ? ` (${listed.length})` : ""}`}
-              tip="Annotations"
+              pressed={!sideCollapsed && sideTab === "annotations"}
+              label={`Notes${listed.length ? ` (${listed.length})` : ""}`}
+              tip="Notes"
               onClick={() => selectSideTab("annotations")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -2081,7 +2083,8 @@ export function PdfReader({
               )}
               {writingPage && pageSize && (
                 <PageMargin
-                  notes={layoutMarginNotes(pageAnnotations(n), pageProjection(n))}
+                  notes={layoutMarginNotes(pageAnnotations(n), pageProjection(n), MARGIN_PIN_HEIGHT)}
+                  numbers={pinNumbers}
                   width={marginWidth(n)}
                   selectedId={selectedAnnId}
                   onSelect={selectAnnotation}
@@ -2105,6 +2108,23 @@ export function PdfReader({
             </div>
           ))}
         </div>
+        {!viewOnly && (
+          <NoteSheet
+            notes={noted}
+            numbers={pinNumbers}
+            selectedId={selectedAnnId}
+            paperId={paperId}
+            onSelect={(id) => {
+              setSelectedAnnId(id);
+              const pageIdx = noted.find((a) => a.id === id)?.anchor.zoteroPosition?.pageIndex;
+              if (typeof pageIdx === "number") viewport.setPage(pageIdx + 1);
+            }}
+            onEdit={(id) => {
+              setSelectedAnnId(id);
+              selectSideTab("annotations");
+            }}
+          />
+        )}
         </div>
         {/* The side panel stays as the reader left it when the pen comes out:
             hiding it moved the page under the pen. Focus gives the full width. */}
@@ -2119,26 +2139,22 @@ export function PdfReader({
             onClick={toggleSide}
           >
             <span>
-              {activeSideTab === "outline"
+              {sideTab === "outline"
                 ? "Outline"
-                : activeSideTab === "references"
-                ? refs.index.references.length
-                  ? `References (${refs.index.references.length})`
-                  : textAnnotationsCount > 0
-                  ? `References (${textAnnotationsCount})`
-                  : "References"
-                : `Annotations ${listed.length ? `(${listed.length})` : ""}`}
+                : sideTab === "references"
+                ? referencesLabel
+                : `Notes ${listed.length ? `(${listed.length})` : ""}`}
             </span>
           </RowButton>
           </span>
         )}
         {!viewOnly && !sideCollapsed && sidePanel && (
-          <div className="pdf-reader-side is-list-open">
+          <div className={`pdf-reader-side is-list-open${sideTab === "annotations" ? " is-notes" : ""}`}>
             <div className="pdf-reader-side-header">
               <ViewSwitch
                 label="Sidebar view"
                 className="pdf-reader-side-seg"
-                value={activeSideTab}
+                value={sideTab}
                 onChange={setActiveSideTab}
                 options={sideTabs}
               />
@@ -2150,9 +2166,16 @@ export function PdfReader({
                 </IconButton>
               </span>
             </div>
-            {activeSideTab === "outline" ? (
-              <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
-            ) : activeSideTab === "references" ? (
+            {sideTab === "outline" ? (
+              <>
+                <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
+                <span className="pdf-reader-side-refs">
+                  <Button variant="link" onClick={() => setActiveSideTab("references")}>
+                    {referencesLabel}
+                  </Button>
+                </span>
+              </>
+            ) : sideTab === "references" ? (
               <ReferencesPanel
                 references={refs.index.references}
                 resolutions={refs.resolutions}
@@ -2178,7 +2201,7 @@ export function PdfReader({
                   onFigureTarget({ page: ref.page, x: ref.x, y: ref.y });
                 }}
               />
-            ) : (listed.length > 0 || canCreate) ? (
+            ) : hasNotes ? (
               <AnnotationSidebar
                 annotations={listed}
                 quotationTypes={quotationTypes}

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reader
   - crates/wf-core/src/reader
-checked: 2026-12-10
+checked: 2026-12-11
 ---
 # Reader
 
@@ -36,6 +36,28 @@ follow its citations to the reference list, and jump back to any mark you made.
 ### Show the side panel
 
 1. If the panel is hidden, click **Show the side panel**.
+2. The panel has two tabs, **Notes** and **Outline**. It opens on **Notes**. A
+   paper you cannot annotate and that has no notes shows only **Outline**.
+3. Under the outline, a link with the reference count opens the paper's
+   reference list.
+
+### Read your notes
+
+1. Each note is a card tinted in its colour. A small line on top shows the
+   page, the kind and where it is kept. The note's words sit under it.
+2. Click a card to jump to its page. Its actions and edit box show only on the
+   picked card.
+3. Search and kind filters show once a paper has more than 6 notes.
+4. The page margin shows a numbered pin in each note's colour. On a wide
+   screen the pins hide while the **Notes** tab is open, since the cards show
+   the same notes.
+
+### Read a note on a phone
+
+1. Tap a pin in the margin. A sheet at the foot of the page shows that note.
+2. Tap **Edit** to edit it in the **Notes** tab, or **Open in notes** to open
+   the paper's notes. "Next pin" moves to the next note.
+3. Tap the handle on top of the sheet to hide it until you pick another pin.
 
 The PDF in the demo beside this page is *Masked Autoencoders Are Scalable
 Vision Learners* by He et al. ([arXiv:2111.06377](https://arxiv.org/abs/2111.06377)),
