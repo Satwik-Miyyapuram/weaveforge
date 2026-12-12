@@ -493,6 +493,41 @@
   background: var(--surface); color: var(--text); box-shadow: var(--wf-sh-card); text-decoration: none;
 }
 
+/* ---------- Unified button motion ---------- */
+/* Every button moves the same way and its shadow stays glued to one spot; only the button moves.
+ * Raised buttons (default, primary, primary icon, chips, selects) rest on their shadow, lift off
+ * it on hover and sink onto it on press or while their menu is open. Flat buttons (ghost, icon,
+ * tool) rest borderless, lift like raised on hover, and do not move on press; touched, they get
+ * the dark outline, danger included. Press travels along the hover axis: soft themes move only
+ * up and down, hard themes diagonally. Hard themes draw the shadow as 1px layers so border and
+ * shadow read as one solid block. Registered lengths rounded to whole pixels keep CRT crisp. */
+@property --u-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --u-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --u-d { syntax: "<length>"; inherits: false; initial-value: 0px; }
+:root {
+  --u-px: 0px; --u-ease: var(--wf-ease-hover);
+  --u-rest: var(--wf-sh-rest); --u-up: var(--wf-sh-up); --u-press: var(--wf-sh-flat); --u-flat: 0 2px 4px transparent, 0 10px 24px transparent;
+}
+:root:root[data-theme="crt"] { --u-ease: cubic-bezier(.2, .7, .3, 1); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) { --u-ink: var(--wf-line); --u-px: var(--wf-press); }
+:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(:is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select), :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"]))) {
+  --u-rest: min(1px, round(var(--u-d), 1px)) min(1px, round(var(--u-d), 1px)) 0 var(--u-ink), min(2px, round(var(--u-d), 1px)) min(2px, round(var(--u-d), 1px)) 0 var(--u-ink), min(3px, round(var(--u-d), 1px)) min(3px, round(var(--u-d), 1px)) 0 var(--u-ink), min(4px, round(var(--u-d), 1px)) min(4px, round(var(--u-d), 1px)) 0 var(--u-ink), min(5px, round(var(--u-d), 1px)) min(5px, round(var(--u-d), 1px)) 0 var(--u-ink), min(6px, round(var(--u-d), 1px)) min(6px, round(var(--u-d), 1px)) 0 var(--u-ink);
+  --u-up: var(--u-rest); --u-press: var(--u-rest); --u-flat: var(--u-rest);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select) {
+  --u-x: 0px; --u-y: 0px; --u-d: var(--wf-depth); translate: round(var(--u-x), 1px) round(var(--u-y), 1px); box-shadow: var(--u-rest); border-color: var(--wf-line);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), box-shadow var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--wf-lift-x); --u-y: var(--wf-lift); --u-d: calc(var(--wf-depth) + var(--wf-rise)); box-shadow: var(--u-up); }
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--u-px); --u-y: var(--wf-press); --u-d: 0px; box-shadow: var(--u-press); transition-duration: var(--wf-t-press); }
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"])) {
+  --u-x: 0px; --u-y: 0px; --u-d: 0px; translate: round(var(--u-x), 1px) round(var(--u-y), 1px); box-shadow: var(--u-flat);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), box-shadow var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"])):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--wf-lift-x); --u-y: var(--wf-lift); --u-d: calc(var(--wf-depth) + var(--wf-rise)); box-shadow: var(--u-up); border-color: var(--wf-line); }
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"])):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: 0px; --u-y: 0px; --u-d: 0px; box-shadow: var(--u-flat); border-color: var(--wf-line); transition-duration: var(--wf-t-press); }
+
 /* ---------- Keyframes ---------- */
 @keyframes wf-spin { to { rotate: 1turn; } }
 @keyframes wf-item-in { from { opacity: 0; translate: 0 4px; } }
