@@ -2,7 +2,7 @@
 
 /* ---------- Tiers ---------- */
 :root {
-  --wf-bw: 1px; --wf-depth: 0px; --wf-rise: 1px; --wf-lift: calc(-1 * var(--wf-rise)); --wf-lift-x: 0px; --wf-press: 1px; --wf-press-card: var(--wf-press);
+  --wf-bw: 1px; --wf-depth: 0px; --wf-rise: 1px; --wf-lift: calc(-1 * var(--wf-rise)); --wf-lift-x: 0px; --wf-press: 1px; --wf-press-card: var(--wf-press); --wf-press-card-x: 0px;
   --wf-sh-flat: 0 0 0 transparent;
   --wf-rc: 8px; --wf-rp: 10px; --wf-rm: 6px; --wf-rcard: 14px;
   --wf-t: calc(120ms / var(--anim-speed, 1)); --wf-t-press: calc(60ms / var(--anim-speed, 1)); --wf-t-pop: calc(120ms / var(--anim-speed, 1)); --wf-t-exit: calc(80ms / var(--anim-speed, 1)); --wf-t-modal: calc(180ms / var(--anim-speed, 1));
@@ -71,7 +71,7 @@
 :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) {
   --wf-depth: 3px; --wf-depth-card: 5px; --wf-rise: 2px;
   --wf-lift-x: calc(-1 * var(--wf-rise)); --wf-lift: calc(-1 * var(--wf-rise));
-  --wf-press: var(--wf-depth); --wf-press-card: var(--wf-depth-card);
+  --wf-press: var(--wf-depth); --wf-press-card: var(--wf-depth-card); --wf-press-card-x: var(--wf-press-card);
   --wf-sh-rest: var(--wf-depth) var(--wf-depth) 0 var(--wf-sh-ink);
   --wf-sh-up: calc(var(--wf-depth) + var(--wf-rise)) calc(var(--wf-depth) + var(--wf-rise)) 0 var(--wf-sh-ink);
   --wf-sh-card: var(--wf-depth-card) var(--wf-depth-card) 0 var(--wf-sh-ink);
@@ -188,7 +188,7 @@
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
 }
 :root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
-  translate: var(--wf-press-card) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
+  translate: var(--wf-press-card-x) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
 }
 
 /* ---------- Card you cannot open (static) ---------- */

@@ -38,6 +38,7 @@ function hard(shadow: string | undefined) {
 
 test("the sideways lift is a token, zero by default and under reduced motion", () => {
   assert.equal(decl(block(states, /^:root$/), "--wf-lift-x"), "0px");
+  assert.equal(decl(block(states, /^:root$/), "--wf-press-card-x"), "0px", "soft cards press straight down");
   const reduced = states.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.match(reduced, /--wf-lift-x: 0px/);
   assert.match(reduced, /--wf-lift: 0px/);
@@ -59,6 +60,7 @@ test("hard themes: controls 3px deep, rise 2px; lift, press and shadows derive f
   assert.equal(decl(h, "--wf-lift"), "calc(-1 * var(--wf-rise))");
   assert.equal(decl(h, "--wf-press"), "var(--wf-depth)", "press lands the button on its shadow");
   assert.equal(decl(h, "--wf-press-card"), "var(--wf-depth-card)", "press lands the card on its shadow");
+  assert.equal(decl(h, "--wf-press-card-x"), "var(--wf-press-card)", "hard cards press diagonally onto the shadow");
   assert.equal(decl(h, "--wf-sh-rest"), "var(--wf-depth) var(--wf-depth) 0 var(--wf-sh-ink)");
   assert.equal(decl(h, "--wf-sh-up"), "calc(var(--wf-depth) + var(--wf-rise)) calc(var(--wf-depth) + var(--wf-rise)) 0 var(--wf-sh-ink)");
   assert.equal(decl(h, "--wf-sh-card"), "var(--wf-depth-card) var(--wf-depth-card) 0 var(--wf-sh-ink)");
