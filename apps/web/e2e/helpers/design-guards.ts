@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { COARSE_EXEMPT } from "./button-cells.mjs";
+
 /**
  * The two design guards that need a laid-out page (design D20, R9):
  *
@@ -32,9 +34,6 @@ const PRESSABLE = [
   "[role=option]",
 ].join(",");
 
-// Small by design, spaced apart instead (.agents/ui-buttons.md).
-const COARSE_EXEMPT = ".wf-chip-x, .wf-swatch, .wf-check, .wf-radio";
-
 // Surfaces that draw their own content: the text editor, canvases, the ink
 // layer and the PDF page. Their insides are not app chrome.
 const DRAWN = ".cm-editor, canvas, svg, [class*=ink-canvas], [class*=pdf-reader-page]";
@@ -58,8 +57,8 @@ export function smallTargets(page: Page): Promise<string[]> {
         // WCAG 2.5.8: a link in a line of text is exempt.
         if (el.tagName === "A" && style.display === "inline") continue;
         const reader = el.closest("[role=toolbar]")?.closest(".reader-screen, [class*=reader]");
-        const control = el.matches(".wf-btn, .wf-tool") && !el.matches(exempt);
-        const bar = coarse && (reader || control) ? readerMin : min;
+        const control = el.matches(".wf-btn, .wf-tool");
+        const bar = coarse && !el.matches(exempt) && (reader || control) ? readerMin : min;
         if (r.width + 0.5 < bar || r.height + 0.5 < bar) {
           const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().slice(0, 40);
           out.push(`${label} ${Math.round(r.width)}x${Math.round(r.height)} (min ${bar})`);

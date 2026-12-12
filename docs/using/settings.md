@@ -49,6 +49,7 @@ whatever you pick, so a finger can hit it. The x on a tag and the colour
 swatches stay small and are spaced apart instead. Themes change how buttons
 look, never how big they are.
 
+## What is on each tab
 
 The tabs appear in this order.
 

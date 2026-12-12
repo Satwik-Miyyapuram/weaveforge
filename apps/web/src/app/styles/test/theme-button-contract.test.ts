@@ -12,7 +12,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { THEME_COLOR_KEYS, THEME_FONT_KEYS, THEME_RADIUS_KEYS } from "@weaveforge/core";
+import { THEME_COLOR_KEYS, THEME_FONT_KEYS, THEME_RADIUS_KEYS, type ThemeConfig } from "@weaveforge/core";
+
+import { applyCustomTheme } from "@/lib/theme/theme";
 
 const app = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f: string) => readFileSync(path.join(app, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -58,7 +60,16 @@ test("no theme sets a button size token", () => {
   assert.deepEqual(hits, []);
 });
 
-test("a theme config cannot carry a size token either", () => {
-  const slots = [...THEME_COLOR_KEYS, ...THEME_FONT_KEYS.map((k) => `font-${k}`), ...THEME_RADIUS_KEYS.map((k) => `radius-${k}`)];
-  assert.deepEqual(slots.filter((s) => /^(control|touch)/.test(s)), []);
+test("a theme config that names a size token sets only its paint", () => {
+  const set = new Map<string, string>();
+  const style = { setProperty: (k: string, v: string) => set.set(k, v), removeProperty: (k: string) => set.delete(k) };
+  const g = globalThis as { document?: unknown };
+  const before = g.document;
+  g.document = { documentElement: { style, dataset: {} } };
+  try {
+    applyCustomTheme({ vars: { "--accent": "red", "--control-lg": "10px", "--touch-min": "1px" }, motionScale: 1 } as unknown as ThemeConfig);
+  } finally {
+    g.document = before;
+  }
+  assert.deepEqual([...set.keys()].sort(), ["--accent", "--motion-scale"]);
 });

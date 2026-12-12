@@ -59,10 +59,11 @@ test.describe("G5 reader toolbars under a finger", () => {
       <button class="wf-btn wf-sm" style="width:80px;height:32px">Save</button>
       <button class="wf-tool" aria-label="Pen" style="width:44px;height:44px"></button>
       <button class="wf-btn wf-chip-x" aria-label="Remove" style="width:24px;height:24px"></button>
-      <button class="wf-swatch" aria-label="Red" style="width:28px;height:28px"></button>
+      <button class="wf-btn wf-swatch" aria-label="Red" style="width:28px;height:28px"></button>
+      <button class="wf-btn" aria-label="Tiny" style="width:24px;height:24px"></button>
       <button aria-label="Plain" style="width:32px;height:32px"></button>
     `));
-    expect(await smallTargets(p)).toEqual(["Save 80x32 (min 44)"]);
+    expect(await smallTargets(p)).toEqual(["Save 80x32 (min 44)", "Tiny 24x24 (min 44)"]);
   });
 });
 

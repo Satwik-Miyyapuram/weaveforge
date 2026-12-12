@@ -21,7 +21,9 @@ seems to need a break from them, stop and ask. Do not "just add one class".
 | Toolbar tool | one size, no look | `.wf-tool` |
 
 A button is `.wf-btn` plus at most one look, one tone, one size and one shape.
-That gives 24 cells. Anything outside them is a bug. `classifyButton` in
+That gives 20 button cells (text: 3 looks × 2 tones × 2 sizes = 12; icon:
+ghost or primary × 2 tones × 2 sizes = 8) plus the tool. Anything outside them
+is a bug. `classifyButton` in
 `apps/web/e2e/helpers/button-cells.mjs` is the rule in code: it returns the
 cell, or `null` when the classes are off the system.
 
@@ -62,8 +64,10 @@ through a plan change.
 
 ## Touch
 
-Under a coarse pointer, every `.wf-btn` (any size), `.wf-icon` and `.wf-tool`
-is at least 44 × 44 px (`--touch-min`, `base.css`), visibly. No invisible
+Under a coarse pointer, every `.wf-btn` (any size) is at least 44px tall and a
+text button gets its width from label plus padding; `.wf-icon` and `.wf-tool`
+are at least 44 × 44 px (`--touch-min`, `base.css`), visibly. The G5 guard asks
+44 × 44 of every non-exempt `.wf-btn` and `.wf-tool` (2.5.5, Apple). No invisible
 `::after` hit boxes. The rule lives in `buttons.css` and is `!important`, so a
 screen's own `min-height` cannot shrink a target under a finger.
 
@@ -78,12 +82,16 @@ Why 44px:
 gap was accepted on 2026-12-12 (one set of sizes for desktop and phone), so do
 not raise `--touch-min` without a plan change.
 
-Exempt (`COARSE_EXEMPT` in `apps/web/e2e/helpers/design-guards.ts`): `.wf-chip-x`,
+Exempt (`COARSE_EXEMPT` in `apps/web/e2e/helpers/button-cells.mjs`): `.wf-chip-x`,
 `.wf-swatch`, `.wf-check`, `.wf-radio`. They skip the 44px floor only. G5
-still asks 24 × 24 of every pressable thing (2.5.8): a swatch is 26px; a check
-or radio is measured with its `<label>`; `.wf-chip-x` is 16px and relies on
-2.5.8's spacing exception (its 24px circle overlaps no other target), which G5
-does not model, so keep the chip's padding and gap. Extend the list only
+still asks 24 × 24 of every pressable thing (2.5.8), with these limits:
+
+- A swatch is 26px, but 22px inside menus and popovers (`states.css`), so
+  there it relies on 2.5.8's spacing exception: keep the gap between swatches.
+- A check or radio is measured with its `<label>`.
+- `.wf-chip-x` is a 16px box and relies on the spacing exception: a 24px
+  circle centred on it must overlap no other target. G5 does not model
+  spacing, so keep the chip's padding and gap. Extend the list only
 through a plan change.
 
 ## Sizes and density
@@ -113,10 +121,14 @@ Change a size only in `base.css`, never on a screen.
   must never leave a button var undefined.
 - Mod CSS (`styles.css`) may also set shadow, border width, button font size
   and the padding tokens, aimed only at the stable classes.
-- Neither a theme nor a mod may set `--control-*` or `--touch-min`.
+- Neither a theme nor a mod may set `--control-*` or `--touch-min`. For a
+  theme this is enforced: `applyCustomTheme` writes only the allowlisted slots
+  (plus `--motion-scale`), and the theme-file test checks it. For mod
+  `styles.css` it is a convention, unguarded; review mod CSS by hand.
 - **Stable class API** (frozen from 0.9.14): `.wf-btn`, `.wf-primary`,
   `.wf-ghost`, `.wf-icon`, `.wf-danger`, `.wf-sm`, `.wf-tool`. Renaming or
   removing one breaks user mods; it needs a plan change and a release note.
+  This and the `::after` ban are unguarded conventions, checked in review.
 
 ## Where things live
 
@@ -137,9 +149,9 @@ All unit guards are `node:test` files. Run them from `apps/web` with
 | --- | --- |
 | Only catalogue classes; one look; no look or `.wf-sm` on a tool; retired names gone from code and CSS | `apps/web/src/app/test/button-catalogue.test.ts` |
 | Every look, tone, size and shape is a cell; off-system classes return `null` | `apps/web/src/app/test/button-cells.test.ts` |
-| Every `variant`, `tone` and `size` of the primitives lands on one cell | `apps/web/src/components/test/button.test.tsx` |
+| Every `variant`, `tone` and `size` of the primitives lands on one cell (`variant="link"` renders `.wf-link`, a text link, not a button cell) | `apps/web/src/components/test/button.test.tsx` |
 | 44px floor on every size and on tools, `!important`; danger on every look; sizes from tokens; icons square | `apps/web/src/app/styles/test/button-motion.test.ts` |
-| A slot-only theme leaves no button var undefined; no theme sets a size token | `apps/web/src/app/styles/test/theme-button-contract.test.ts` |
+| A slot-only theme leaves no button var undefined; `applyCustomTheme` drops `--control-*` / `--touch-min` from a theme | `apps/web/src/app/styles/test/theme-button-contract.test.ts` |
 | No screen sets a button's height, width or padding (rules 2–4); the existing rules are a `BASELINE` that may only shrink | `apps/web/src/app/styles/test/button-screen-sizing.test.ts` |
 | 44px on real screens under touch, exempt list honoured | `smallTargets` in `apps/web/e2e/helpers/design-guards.ts`; its self-test in `apps/web/e2e/design-guards-self.spec.ts`; `npm run test:e2e:desktop` sweep |
 

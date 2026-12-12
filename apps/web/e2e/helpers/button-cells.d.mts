@@ -6,4 +6,6 @@ export type ButtonCell = {
   shape: "text" | "icon";
 };
 
+export const COARSE_EXEMPT: string;
+
 export function classifyButton(classList: string[]): ButtonCell | null;

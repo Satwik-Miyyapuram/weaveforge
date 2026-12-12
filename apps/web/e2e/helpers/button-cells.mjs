@@ -3,6 +3,9 @@
 // (.wf-icon); .wf-tool takes none of them. Plain .mjs so the Dev sweep, the
 // design guards and the lab script share one rule.
 
+// Small by design and spaced apart instead, so the 44px coarse floor skips them.
+export const COARSE_EXEMPT = ".wf-chip-x, .wf-swatch, .wf-check, .wf-radio";
+
 const BTN_PARTS = new Set(["wf-primary", "wf-ghost", "wf-danger", "wf-sm", "wf-icon"]);
 
 /**
