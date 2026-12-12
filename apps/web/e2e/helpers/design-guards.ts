@@ -66,11 +66,12 @@ export function smallTargets(page: Page): Promise<string[]> {
       const centre = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2] as const;
       // WCAG 2.5.8 spacing exception (24px bar only; 2.5.5's 44px has none):
       // a 24px circle on the target's centre touches no other target, and no
-      // other undersized target's circle (centres 24px apart).
+      // other undersized target's circle (centres 24px apart). A parent or
+      // child target counts too: 2.5.8 has no carve-out for nesting.
       const spaced = (t: (typeof all)[number]) => {
         const [x, y] = centre(t.r);
         return all.every((o) => {
-          if (o === t || o.box.contains(t.box) || t.box.contains(o.box)) return true;
+          if (o.box === t.box) return true;
           const dx = Math.max(o.r.left - x, 0, x - o.r.right), dy = Math.max(o.r.top - y, 0, y - o.r.bottom);
           if (Math.hypot(dx, dy) < min / 2) return false;
           const [ox, oy] = centre(o.r);

@@ -72,7 +72,7 @@ Under a coarse pointer, every `.wf-btn` (any size) is at least 44px tall and a
 text button gets its width from label plus padding; `.wf-icon` and `.wf-tool`
 are at least 44 × 44 px (`--touch-min`, `base.css`), visibly. The G5 guard asks
 44 × 44 of every non-exempt `.wf-btn` and `.wf-tool` visible on screen (2.5.5,
-Apple); it does not scroll to off-screen ones. No invisible `::after` hit boxes.
+Apple); it does not scroll to off-screen ones. No invisible `::after` hit boxes (review only, unguarded).
 The rule lives in `buttons.css` and is `!important`, so a screen's own
 `min-height` cannot shrink a target under a finger. It is the only `!important`
 min size on a button (rule 8).
@@ -98,8 +98,8 @@ still asks 24 × 24 of every pressable thing (2.5.8), with these limits:
 - `.wf-chip-x` is a 16px box and relies on the spacing exception.
 
 G5 models that exception for the 24px bar: an undersized target passes when a
-24px circle on its centre touches no other target (its own parent or child
-aside) and its centre is at least 24px from any other undersized target's
+24px circle on its centre touches no other target (a parent or child target
+counts) and its centre is at least 24px from any other undersized target's
 centre. The 44px bar (2.5.5) has no spacing exception. So keep the gap between
 swatches and the chip's padding. Extend the exempt list only through a plan
 change.
@@ -165,7 +165,7 @@ All unit guards are `node:test` files. Run them from `apps/web` with
 | 44px floor on every size and on tools, `!important`; danger on every look; sizes from tokens; icons square | `apps/web/src/app/styles/test/button-motion.test.ts` |
 | Primitives take no `className` or `style` (rules 2–4) | `apps/web/src/components/test/button.test.tsx` (type test) |
 | A slot-only theme leaves no button var undefined; `applyCustomTheme` drops the size tokens from a theme | `apps/web/src/app/styles/test/theme-button-contract.test.ts` |
-| No screen sets a button's height, width or padding (rules 2–4), checked on every look, tone, size and shape selector; logical props (`block-size`, `padding-inline-*`) included. The existing rules are a `BASELINE` of `file \| selector \| property` lines, counted, that may only shrink; their values are not checked, so never edit a baselined rule, delete it. Only the floor sets a button min size with `!important` (rule 8). In `states.css` only `.wf-icon` and `.wf-tool` set a fixed height (rule 4) | `apps/web/src/app/styles/test/button-screen-sizing.test.ts` |
+| No screen sets a button's height, width or padding (rules 2–4), checked on every look, tone, size and shape selector; logical props (`block-size`, `padding-inline-*`) included. The existing rules are a `BASELINE` of `file \| selector \| property` lines, counted, that may only shrink; their values are not checked, so never edit a baselined rule, delete it. Only the floor sets a button min size with `!important` (rule 8). In `states.css`, `buttons.css` and `base.css` only `.wf-icon` and `.wf-tool` set a fixed height (rule 4) | `apps/web/src/app/styles/test/button-screen-sizing.test.ts` |
 | 24px (with 2.5.8 spacing) everywhere, 44px on real screens under touch, exempt list honoured | `smallTargets` in `apps/web/e2e/helpers/design-guards.ts`; its self-test in `apps/web/e2e/design-guards-self.spec.ts`; `npm run test:e2e:desktop` sweep |
 
 If a rule here has no guard, add the guard before relying on the rule.

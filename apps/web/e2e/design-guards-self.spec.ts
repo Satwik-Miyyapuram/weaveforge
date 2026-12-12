@@ -49,8 +49,12 @@ test.describe("G5 targets", () => {
         <button aria-label="Pair A" style="width:16px;height:16px"></button>
         <button aria-label="Pair B" style="width:16px;height:16px"></button>
       </div>
+      <a href="#" aria-label="Row" style="display:block;padding:40px">
+        <button aria-label="Nested" style="width:16px;height:16px"></button>
+      </a>
     `));
-    expect(await smallTargets(p)).toEqual(["Near 16x16 (min 24)", "Pair A 16x16 (min 24)", "Pair B 16x16 (min 24)"]);
+    // 2.5.8 has no carve-out for a target inside another one.
+    expect(await smallTargets(p)).toEqual(["Near 16x16 (min 24)", "Pair A 16x16 (min 24)", "Pair B 16x16 (min 24)", "Nested 16x16 (min 24)"]);
   });
 
   test("a clean page has no hits", async ({ page: p }) => {

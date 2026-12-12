@@ -192,14 +192,39 @@ test("only the coarse floor sets a button's min size with !important", () => {
   ]);
 });
 
+/**
+ * Rule 4: fixed heights on a button that is not a square cell. The cell is read
+ * from the last compound with `(…)` arguments removed, so `:not(.wf-icon)`
+ * does not count as the icon. A pseudo-element (the busy spinner) is not the
+ * button's own box.
+ */
+export function fixedTextHeights(file: string, css: string): string[] {
+  return screenSizing(file, css).filter((h) => {
+    if (!/ \| (height|block-size)$/.test(h)) return false;
+    let last = h.split(" | ")[1]!;
+    while (/\([^()]*\)/.test(last)) last = last.replace(/\([^()]*\)/g, "");
+    last = last.split(/[ >+~]+/).pop()!;
+    return !/::?(before|after)$/.test(last) && !/\.wf-(icon|tool)(?![\w-])/.test(last);
+  });
+}
+
+test("fixedTextHeights reads the cell from the compound, not from :not()", () => {
+  const css = `:root:root .wf-btn:not(.wf-icon) { height: 30px }
+    .wf-btn.wf-icon { height: 32px } .wf-tool { block-size: 32px }
+    .wf-btn[aria-busy]::after { height: 1em } .wf-icon .wf-btn { height: 9px }`;
+  assert.deepEqual(fixedTextHeights("x.css", css), [
+    "x.css | :root:root .wf-btn:not(.wf-icon) | height",
+    "x.css | .wf-icon .wf-btn | height",
+  ]);
+});
+
 // Rule 4: only the square cells set a fixed height, so a bigger font grows a
-// text button instead of clipping it.
-test("states.css sets a fixed height only on .wf-icon and .wf-tool", () => {
-  const css = readFileSync(path.join(app, "styles", "states.css"), "utf8");
-  const fixed = screenSizing("states.css", css).filter((h) => / \| (height|block-size)$/.test(h));
-  // A pseudo-element (the busy spinner) is not the button's own box.
-  const text = fixed.map((h) => h.split(" | ")[1]!.split(/[ >+~]+/).pop()!)
-    .filter((last) => !/::?(before|after)$/.test(last) && !/\.wf-(icon|tool)(?![\w-])/.test(last));
+// text button instead of clipping it. Screen sheets are covered by BASELINE.
+test("the system sheets set a fixed height only on .wf-icon and .wf-tool", () => {
+  const fixed = [...SYSTEM_SHEETS].flatMap((f) => {
+    const css = readFileSync(path.join(app, "styles", f), "utf8");
+    return screenSizing(f, css).filter((h) => / \| (height|block-size)$/.test(h));
+  });
   assert.ok(fixed.length > 0, "scanner found no square cell heights");
-  assert.deepEqual(text, []);
+  assert.deepEqual([...SYSTEM_SHEETS].flatMap((f) => fixedTextHeights(f, readFileSync(path.join(app, "styles", f), "utf8"))), []);
 });
