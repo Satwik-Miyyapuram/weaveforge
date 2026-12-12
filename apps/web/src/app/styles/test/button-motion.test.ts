@@ -221,3 +221,9 @@ test("danger is a tone: red fill on primary, red ink on default, ghost and icon"
   assert.match(states, /--wf-danger-fg: var\(--danger-fg, var\(--accent-fg\)\)/);
   assert.doesNotMatch(states, /wf-danger-ghost/);
 });
+
+test("CRT's big pixel face does not make its buttons taller than the size tokens", () => {
+  const crt = block(states, /^:root:root\[data-theme="crt"\] \.wf-btn:not\(\.wf-icon\)$/);
+  assert.equal(decl(crt, "padding-block"), "0");
+  assert.equal(decl(crt, "line-height"), "1");
+});

@@ -166,6 +166,8 @@
 :root:root .wf-btn.wf-icon svg { width: 18px; height: 18px; flex: none; }
 :root:root .wf-btn.wf-sm { padding: var(--control-pad-sm); font-size: var(--wf-fs-sm); }
 :root:root .wf-btn.wf-icon.wf-sm { width: var(--control-sm); height: var(--control-sm); padding: 0; }
+/* CRT's pixel face is big; it fits inside the size tokens, so CRT buttons are as tall as every other theme's. */
+:root:root[data-theme="crt"] .wf-btn:not(.wf-icon) { padding-block: 0; line-height: 1; }
 :root:root .wf-btn:is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-rest); }
 :root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-flat); }
 :root:root .wf-btn[aria-busy="true"] { cursor: progress; color: transparent; }
