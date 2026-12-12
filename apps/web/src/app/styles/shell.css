@@ -57,6 +57,10 @@
 .keep-alive-host:not([data-shown]) {
   display: none;
 }
+/* A kept screen shown again: display:none restarts CSS animations, so skip the entrance ones. */
+:root:root .keep-alive-host[data-revisit] :is(.entity-card, .paper-card, .dashboard-card, .artifact-card, .dashboard-card-content--ready, .log-item, .exp-item, .section-node, .list-item, .commit-item, .graph-wrap, .progress-card, .empty, .wf-item) {
+  animation: none;
+}
 
 .layout.has-nav {
   padding-left: var(--nav-inset);
