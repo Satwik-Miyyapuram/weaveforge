@@ -122,7 +122,11 @@ shadow when you press it. A ghost button, such as **More actions** (⋯), stays
 clear until you point at it, then rises the same way. Rows, tabs, tools and the
 links in the side panel only tint. Text links underline. A card you cannot open
 stays still. Poster uses hard, offset shadows, CRT moves in small steps, and
-**Reactive animations** makes the same moves springier and tilts cards.
+**Reactive animations** makes the same moves springier and tilts cards. In
+Poster and CRT every control casts the same shadow depth, and cards a little
+deeper. The shadow stays where it is while the button moves onto it, and
+when your system asks for reduced motion, buttons no longer rise and a
+press happens at once instead of sliding.
 
 ## API tokens
 

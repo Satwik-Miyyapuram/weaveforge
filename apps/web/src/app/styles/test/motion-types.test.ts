@@ -36,8 +36,8 @@ test("raise: a clickable card or tile lifts on the button tokens and sinks into 
   assert.equal(decl(hover, "translate"), "var(--wf-lift-x) var(--wf-lift)");
   assert.equal(decl(hover, "box-shadow"), "var(--wf-sh-card-up)");
   const press = block(states, /^:root:root :is\(\.entity-card, \.paper-card\)\[role="presentation"\].*:active/);
-  assert.equal(decl(press, "translate"), "var(--wf-press) var(--wf-press)");
-  assert.equal(decl(press, "box-shadow"), "none");
+  assert.equal(decl(press, "translate"), "var(--wf-press-card) var(--wf-press-card)", "a card sinks its own depth");
+  assert.equal(decl(press, "box-shadow"), "var(--wf-sh-flat)");
 });
 
 test("no stylesheet moves a clickable card off the tokens, or drops its hover shadow", () => {

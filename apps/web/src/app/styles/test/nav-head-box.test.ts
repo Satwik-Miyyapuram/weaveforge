@@ -25,7 +25,7 @@ test("hover lifts the brand button onto a grown shadow; press sinks it into the 
   assert.match(hover, /box-shadow: var\(--wf-sh-up\)/);
   const press = css.match(/:root:root \.nav-head > \.wf-nav:is\(:active[^{]*\{([^}]*)\}/)?.[1] ?? "";
   assert.match(press, /translate: var\(--wf-press\) var\(--wf-press\)/);
-  assert.match(press, /box-shadow: none/);
+  assert.match(press, /box-shadow: var\(--wf-sh-flat\)/);
   const rule = css.match(/:root:root \.nav-head > \.wf-nav \{([^}]*)\}/)?.[1] ?? "";
   assert.match(rule, /transition:[^;]*translate[^;]*box-shadow/, "the move is animated");
 });

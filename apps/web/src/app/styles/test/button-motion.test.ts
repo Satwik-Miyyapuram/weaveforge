@@ -29,15 +29,12 @@ function block(css: string, selector: RegExp): string {
   return "";
 }
 const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*([^;]+)`))?.[1]?.trim();
-const px = (v: string | undefined) => Number(v?.match(/^(-?\d*\.?\d+)px$/)?.[1] ?? NaN);
 /** "3px 3px 0 #2b222b" -> { x: 3, y: 3, colour: "#2b222b" } */
 function hard(shadow: string | undefined) {
   const m = shadow?.match(/^(-?\d+)px (-?\d+)px 0 (.+)$/);
   assert.ok(m, `not a hard shadow: ${shadow}`);
   return { x: Number(m[1]), y: Number(m[2]), colour: m[3] };
 }
-/** CRT's rest shadow reads `var(--sh-sm, <fallback>)`; the fallback matches crt.css. */
-const unwrap = (v: string | undefined) => v?.replace(/^var\(--sh-sm, (.+)\)$/, "$1");
 
 test("the sideways lift is a token, zero by default and under reduced motion", () => {
   assert.equal(decl(block(states, /^:root$/), "--wf-lift-x"), "0px");
@@ -46,36 +43,75 @@ test("the sideways lift is a token, zero by default and under reduced motion", (
   assert.match(reduced, /--wf-lift: 0px/);
 });
 
-for (const [name, sel, lift, press] of [
-  ["CRT", /^:root:root\[data-theme="crt"\]$/, -2, 3],
-  ["Brutal", /^:root:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\]\)$/, -1, 3],
-] as const) {
-  test(`${name}: hover lifts ${-lift}px off a shadow that stays put; press lands on it`, () => {
-    const anchored = block(states, sel);
-    assert.equal(px(decl(anchored, "--wf-lift-x")), lift, "sideways lift");
-    assert.equal(px(decl(anchored, "--wf-lift")), lift, "upward lift");
-    const base = block(states, name === "CRT" ? /^:root\[data-theme="crt"\]$/ : /^:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\]\)$/);
-    const rest = hard(unwrap(decl(base, "--wf-sh-rest")));
-    const up = hard(decl(base, "--wf-sh-up"));
-    assert.equal(up.x, rest.x - lift, "shadow grows by the lift, sideways");
-    assert.equal(up.y, rest.y - lift, "shadow grows by the lift, down");
-    assert.equal(up.colour, rest.colour, "one shadow colour in every state");
-    assert.equal(px(decl(base, "--wf-press")), press);
-    assert.equal(press, rest.x, "press moves the button exactly onto its shadow");
-  });
-}
+// Brutal and CRT: one depth for controls, the theme's card depth for cards,
+// one rise for both. Lift, press and every shadow derive from those, so no
+// button sits at a different height and the travel is never a loose number.
+const HARD = /^:root:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\], \[data-theme="crt"\]\)$/;
+const POSTER = /^:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\]\)$/;
+const CRT = /^:root\[data-theme="crt"\]$/;
 
-test("the anchored lift beats reactive motion, which comes later and sets its own lift", () => {
-  const reactive = states.indexOf(':root[data-motion="reactive"] {');
-  assert.ok(reactive > 0);
-  // Two :root's outrank reactive's one, wherever the block sits.
-  assert.match(states, /:root:root\[data-theme="crt"\] \{[^}]*--wf-lift: -2px/);
+test("hard themes: controls 3px deep, rise 2px; lift, press and shadows derive from them", () => {
+  const h = block(states, HARD);
+  assert.equal(decl(h, "--wf-depth"), "3px");
+  assert.equal(decl(h, "--wf-depth-card"), "5px");
+  assert.equal(decl(h, "--wf-rise"), "2px");
+  assert.equal(decl(h, "--wf-lift-x"), "calc(-1 * var(--wf-rise))");
+  assert.equal(decl(h, "--wf-lift"), "calc(-1 * var(--wf-rise))");
+  assert.equal(decl(h, "--wf-press"), "var(--wf-depth)", "press lands the button on its shadow");
+  assert.equal(decl(h, "--wf-press-card"), "var(--wf-depth-card)", "press lands the card on its shadow");
+  assert.equal(decl(h, "--wf-sh-rest"), "var(--wf-depth) var(--wf-depth) 0 var(--wf-sh-ink)");
+  assert.equal(decl(h, "--wf-sh-up"), "calc(var(--wf-depth) + var(--wf-rise)) calc(var(--wf-depth) + var(--wf-rise)) 0 var(--wf-sh-ink)");
+  assert.equal(decl(h, "--wf-sh-card"), "var(--wf-depth-card) var(--wf-depth-card) 0 var(--wf-sh-ink)");
+  assert.equal(decl(h, "--wf-sh-card-up"), "calc(var(--wf-depth-card) + var(--wf-rise)) calc(var(--wf-depth-card) + var(--wf-rise)) 0 var(--wf-sh-ink)");
+  assert.equal(decl(h, "--wf-sh-flat"), "0 0 0 var(--wf-sh-ink)", "flat keeps the ink, so press never fades the shadow");
 });
 
-test("CRT's shadow is the ink colour, not the old blue", () => {
-  const crt = block(states, /^:root\[data-theme="crt"\]$/);
-  assert.equal(decl(crt, "--wf-sh-up"), "5px 5px 0 #2b222b");
-  assert.doesNotMatch(states, /#12466e/);
+test("card depth is the theme's own card shadow; the shadow ink is the theme's line", () => {
+  assert.equal(hard(decl(block(read("../themes/brutal.css"), /^\[data-theme="brutal"\]$/), "--sh-card")).x, 5);
+  assert.equal(hard(decl(block(read("../themes/crt.css"), /^\[data-theme="crt"\]$/), "--sh-card")).x, 6);
+  assert.equal(decl(block(states, /^:root:root\[data-theme="crt"\]$/), "--wf-depth-card"), "6px");
+  assert.equal(decl(block(states, POSTER), "--wf-sh-ink"), "var(--wf-line)");
+  assert.equal(decl(block(states, CRT), "--wf-sh-ink"), "#2b222b");
+  assert.doesNotMatch(states, /#12466e/, "not the old blue");
+  for (const sel of [POSTER, CRT]) {
+    const b = block(states, sel);
+    for (const t of ["--wf-press", "--wf-sh-rest", "--wf-sh-up", "--wf-lift"]) assert.equal(decl(b, t), undefined, `${sel}: ${t} is derived, not set`);
+  }
+});
+
+test("reactive motion raises the rise, not the lift, so it cannot undo the derived lift", () => {
+  const reactive = block(states, /^:root\[data-motion="reactive"\]$/);
+  assert.equal(decl(reactive, "--wf-rise"), "2px");
+  assert.equal(decl(reactive, "--wf-lift"), undefined);
+  assert.equal(decl(block(states, /^:root$/), "--wf-lift"), "calc(-1 * var(--wf-rise))");
+  const reduced = states.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(reduced, /--wf-rise: 0px/);
+});
+
+test("press and flat looks keep an ink shadow (no `none`), so nothing fades to the background", () => {
+  for (const f of ["states.css", "nav.css"]) {
+    for (const [, sel = "", body = ""] of read(f).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (/:active|\.wf-ghost|\.wf-icon|aria-expanded/.test(sel)) assert.doesNotMatch(body, /box-shadow: none/, `${f}: ${sel.trim().slice(0, 120)}`);
+    }
+  }
+});
+
+test("a raise moves and grows its shadow on one curve, so the shadow never drifts", () => {
+  for (const f of ["states.css", "nav.css"]) {
+    for (const [, t = ""] of read(f).matchAll(/transition:\s*([^;}]*translate [^;}]*)/g)) {
+      const ease = (p: string) => t.match(new RegExp(`${p} var\\(--wf-t[a-z-]*\\) (var\\([^)]+\\))`))?.[1];
+      if (!/box-shadow/.test(t)) continue;
+      assert.ok(ease("translate"), `${f}: no translate timing in ${t.slice(0, 80)}`);
+      assert.equal(ease("box-shadow"), ease("translate"), `${f}: ${t.slice(0, 120)}`);
+    }
+  }
+});
+
+test("a primary icon with the danger tone is red, at rest and on hover or press", () => {
+  const rest = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-primary\.wf-danger,/);
+  assert.equal(decl(rest, "--wf-bg"), "var(--wf-danger-fill)");
+  assert.equal(decl(rest, "--wf-bd"), "var(--wf-danger-fill)");
+  assert.match(states, /\.wf-btn\.wf-icon\.wf-primary\.wf-danger:is\(:hover, :active, \[data-force\]\)/);
 });
 
 test("every hover moves the button sideways too, and every press goes the full way", () => {

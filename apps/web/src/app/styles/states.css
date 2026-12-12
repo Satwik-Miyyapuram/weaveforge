@@ -2,7 +2,8 @@
 
 /* ---------- Tiers ---------- */
 :root {
-  --wf-bw: 1px; --wf-press: 1px; --wf-lift: -1px; --wf-lift-x: 0px;
+  --wf-bw: 1px; --wf-depth: 0px; --wf-rise: 1px; --wf-lift: calc(-1 * var(--wf-rise)); --wf-lift-x: 0px; --wf-press: 1px; --wf-press-card: var(--wf-press);
+  --wf-sh-flat: 0 0 0 transparent;
   --wf-rc: 8px; --wf-rp: 10px; --wf-rm: 6px; --wf-rcard: 14px;
   --wf-t: calc(120ms / var(--anim-speed, 1)); --wf-t-press: calc(60ms / var(--anim-speed, 1)); --wf-t-pop: calc(120ms / var(--anim-speed, 1)); --wf-t-exit: calc(80ms / var(--anim-speed, 1)); --wf-t-modal: calc(180ms / var(--anim-speed, 1));
   --wf-ease: cubic-bezier(.2, .7, .2, 1); --wf-ease-hover: var(--wf-ease); --wf-ease-pop: var(--wf-ease);
@@ -40,36 +41,44 @@
 }
 /* Poster */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) {
-  --wf-bw: 2px; --wf-press: 3px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%;
-  --wf-sh-rest: 3px 3px 0 var(--wf-line);
-  --wf-sh-up: 4px 4px 0 var(--wf-line);
+  --wf-bw: 2px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%;
+  --wf-sh-ink: var(--wf-line);
   --wf-tip-sh: var(--wf-sh-rest);
   --wf-field-t: translate(-2px, -2px);
 }
 :root[data-theme="brutal-dark"] { --wf-hover-pct: 10%; }
 /* CRT: thicker ink, hard steps, pixel face on controls */
 :root[data-theme="crt"] {
-  --wf-bw: 3px; --wf-press: 3px; --wf-rc: 8px; --wf-rm: 6px; --wf-rcard: 12px; --wf-hover-pct: 8%;
+  --wf-bw: 3px; --wf-rc: 8px; --wf-rm: 6px; --wf-rcard: 12px; --wf-hover-pct: 8%;
   --wf-ease: steps(3, end); --wf-ease-hover: steps(2, end); --wf-ease-pop: steps(4, end);
   --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px;
-  --wf-sh-rest: var(--sh-sm, 3px 3px 0 #2b222b);
-  --wf-sh-up: 5px 5px 0 #2b222b;
+  --wf-sh-ink: #2b222b;
   --wf-tip-sh: var(--wf-sh-rest);
   --wf-field-t: translateY(-2px);
   --wf-font: var(--btn-font, var(--font-face-pixel)); --wf-fs: 1.25rem; --wf-fs-sm: 1.1rem; --wf-fs-ghost: 1.15rem; --wf-fw: 400;
 }
 /* Reactive motion: longer, springier, further */
 :root[data-motion="reactive"] {
-  --wf-t: calc(200ms / var(--anim-speed, 1)); --wf-t-pop: calc(200ms / var(--anim-speed, 1)); --wf-t-modal: calc(260ms / var(--anim-speed, 1)); --wf-lift: -2px;
+  --wf-t: calc(200ms / var(--anim-speed, 1)); --wf-t-pop: calc(200ms / var(--anim-speed, 1)); --wf-t-modal: calc(260ms / var(--anim-speed, 1)); --wf-rise: 2px;
   --wf-ease-hover: cubic-bezier(.34, 1.56, .64, 1); --wf-ease-pop: cubic-bezier(.34, 1.56, .64, 1);
   --wf-pop-y: 10px; --wf-pop-s: .97; --wf-tip-y: 6px; --wf-toast-y: 16px; --wf-modal-y: 16px; --wf-modal-s: .94;
   --wf-stagger: calc(18ms / var(--anim-speed, 1)); --wf-item-anim: wf-item-in; --wf-sw-hover: 1.15; --wf-back-x: -4px;
 }
-/* Hard shadows: the button moves, its shadow never does. Hover lifts the button up and left
-   by as much as the raised shadow grows, so the shadow stays put; press (the rest offset)
-   lands the button on it. Two :root's so reactive motion's own lift does not win. */
-:root:root[data-theme="crt"] { --wf-lift-x: -2px; --wf-lift: -2px; }
-:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"]) { --wf-lift-x: -1px; --wf-lift: -1px; }
+/* Hard shadows: one depth for every control, one for cards, one rise. The button moves,
+   its shadow never does: hover lifts it up and left by the rise while the shadow grows by
+   the same rise; press moves it the full depth onto the shadow, which stays as a flat ink
+   shadow (never `none`, so nothing fades). Two :root's so reactive motion does not win. */
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) {
+  --wf-depth: 3px; --wf-depth-card: 5px; --wf-rise: 2px;
+  --wf-lift-x: calc(-1 * var(--wf-rise)); --wf-lift: calc(-1 * var(--wf-rise));
+  --wf-press: var(--wf-depth); --wf-press-card: var(--wf-depth-card);
+  --wf-sh-rest: var(--wf-depth) var(--wf-depth) 0 var(--wf-sh-ink);
+  --wf-sh-up: calc(var(--wf-depth) + var(--wf-rise)) calc(var(--wf-depth) + var(--wf-rise)) 0 var(--wf-sh-ink);
+  --wf-sh-card: var(--wf-depth-card) var(--wf-depth-card) 0 var(--wf-sh-ink);
+  --wf-sh-card-up: calc(var(--wf-depth-card) + var(--wf-rise)) calc(var(--wf-depth-card) + var(--wf-rise)) 0 var(--wf-sh-ink);
+  --wf-sh-flat: 0 0 0 var(--wf-sh-ink);
+}
+:root:root[data-theme="crt"] { --wf-depth-card: 6px; }
 /* CRT + Reactive: more steps, still no slide */
 :root[data-theme="crt"][data-motion="reactive"] {
   --wf-t: calc(160ms / var(--anim-speed, 1)); --wf-t-pop: calc(160ms / var(--anim-speed, 1)); --wf-t-modal: calc(220ms / var(--anim-speed, 1));
@@ -79,7 +88,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root:root:root:root {
     --wf-t: 0ms; --wf-t-press: 0ms; --wf-t-pop: 0ms; --wf-t-exit: 0ms; --wf-t-modal: 0ms;
-    --wf-lift: 0px; --wf-lift-x: 0px; --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px; --wf-toast-y: 0px; --wf-modal-y: 0px; --wf-modal-s: 1;
+    --wf-rise: 0px; --wf-lift: 0px; --wf-lift-x: 0px; --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px; --wf-toast-y: 0px; --wf-modal-y: 0px; --wf-modal-s: 1;
     --wf-stagger: 0ms; --wf-item-anim: none; --wf-sw-hover: 1; --wf-back-x: 0px;
   }
 }
@@ -89,7 +98,8 @@
    CRT, reactive) changes only the tokens above, never a control's type.
    - raise: buttons, selects, the nav head, clickable cards and tiles. Hover
      lifts by (--wf-lift-x, --wf-lift) and grows the shadow (--wf-sh-up,
-     --wf-sh-card-up); press sinks by --wf-press onto the shadow (none).
+     --wf-sh-card-up); press sinks by --wf-press onto the shadow, which goes flat
+     (--wf-sh-flat, an ink shadow of zero size, never `none`).
    - ghost: icon and ghost buttons. Clear at rest; on hover a raise with the
      line and --wf-hover tint; press sinks like a raise.
    - flat: in-bar tools, rows, folds, menu items, tabs and nav links. Hover
@@ -119,21 +129,21 @@
   padding: var(--control-pad); border: var(--wf-bw) solid var(--wf-bd); border-radius: var(--wf-rc);
   background: var(--wf-bg); color: var(--wf-fg); box-shadow: var(--wf-sh-rest);
   cursor: pointer; user-select: none; translate: 0 0; white-space: nowrap;
-  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease),
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
     background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
 }
 :root:root .wf-btn:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up);
 }
 :root:root .wf-btn:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-  translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press);
+  translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
 }
 :root:root .wf-btn.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); }
 /* Danger is a tone: red ink on default, ghost and icon; red fill on primary. */
 :root:root .wf-btn.wf-danger { --wf-fg: var(--wf-danger); }
 :root:root .wf-btn.wf-primary.wf-danger { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--wf-danger-fg); --wf-bd: var(--wf-danger-fill); }
 :root:root .wf-btn:is(.wf-ghost, .wf-icon) {
-  --wf-bg: transparent; --wf-bd: transparent; box-shadow: none; font-size: var(--wf-fs-ghost);
+  --wf-bg: transparent; --wf-bd: transparent; box-shadow: var(--wf-sh-flat); font-size: var(--wf-fs-ghost);
 }
 :root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   --wf-bd: var(--wf-line); --wf-bg: var(--wf-hover); box-shadow: var(--wf-sh-up);
@@ -142,19 +152,22 @@
   --wf-bd: var(--wf-danger); --wf-bg: var(--wf-danger-soft); box-shadow: var(--wf-sh-up);
 }
 :root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-  --wf-bg: var(--wf-press-bg); translate: var(--wf-press) var(--wf-press); box-shadow: none;
+  --wf-bg: var(--wf-press-bg); translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat);
 }
 :root:root .wf-btn.wf-danger:not(.wf-primary):is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bd: var(--wf-danger); --wf-bg: var(--wf-danger-soft); }
 /* A primary icon (the header's +) is a primary button with an icon: accent fill, rest shadow, the same lift and press. */
 :root:root .wf-btn.wf-icon.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); --wf-bd: var(--wf-line); box-shadow: var(--wf-sh-rest); }
 :root:root .wf-btn.wf-icon.wf-primary:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); --wf-bd: var(--wf-line); }
 :root:root .wf-btn.wf-icon.wf-primary:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); transition-duration: var(--wf-t-press); }
+/* Danger on a primary icon is the red fill, like a primary text button. */
+:root:root .wf-btn.wf-icon.wf-primary.wf-danger,
+:root:root .wf-btn.wf-icon.wf-primary.wf-danger:is(:hover, :active, [data-force]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--wf-danger-fg); --wf-bd: var(--wf-danger-fill); }
 :root:root .wf-btn.wf-icon { width: var(--control-lg); height: var(--control-lg); padding: 0; }
 :root:root .wf-btn.wf-icon svg { width: 18px; height: 18px; flex: none; }
 :root:root .wf-btn.wf-sm { padding: var(--control-pad-sm); font-size: var(--wf-fs-sm); }
 :root:root .wf-btn.wf-icon.wf-sm { width: var(--control-sm); height: var(--control-sm); padding: 0; }
 :root:root .wf-btn:is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-rest); }
-:root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:disabled, [aria-disabled="true"]) { box-shadow: none; }
+:root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-flat); }
 :root:root .wf-btn[aria-busy="true"] { cursor: progress; color: transparent; }
 :root:root .wf-btn[aria-busy="true"]::after {
   content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; box-sizing: border-box;
@@ -166,14 +179,14 @@
 /* ---------- Clickable card (raise) ---------- */
 /* Reactive motion keeps its own springier transition (motion.css). */
 :root:root:not([data-motion="reactive"]) :is(:is(.entity-card, .paper-card):is([role="presentation"], [role="button"]), .hg-tile) {
-  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease),
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
     background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease);
 }
 :root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:hover, [data-force~="hover"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root .hg-tile:is(:hover, [data-force~="hover"]) {
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
 }
 :root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
-  translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press);
+  translate: var(--wf-press-card) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
 }
 
 /* ---------- Card you cannot open (static) ---------- */
@@ -256,11 +269,11 @@
 }
 :root:root :is(a, button).wf-chip {
   cursor: pointer; box-shadow: var(--wf-sh-rest); translate: 0 0;
-  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover), background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
 }
 :root:root a.wf-chip[href]::after { content: "\2197"; }
 :root:root :is(a, button).wf-chip:is(:hover, [data-force~="hover"]):not(:disabled) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); }
-:root:root :is(a, button).wf-chip:is(:active, [data-force~="press"]):not(:disabled) { translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press); }
+:root:root :is(a, button).wf-chip:is(:active, [data-force~="press"]):not(:disabled) { translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press); }
 :root:root button.wf-chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 :root:root .wf-chip-x {
   display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; padding: 0; border: 0; border-radius: 50%;
@@ -365,9 +378,9 @@
 /* The select trigger sizes to its content; its ::after below is the one arrow. */
 :root:root .status-select .wf-select { padding: 4px 10px; }
 /* Drop-down triggers move like buttons: lift on hover, sink flat on press and while open. */
-:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select { transform: none; translate: 0 0; transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease); }
+:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select { transform: none; translate: 0 0; transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover), background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease); }
 :root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:hover:not(:disabled) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); }
-:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:is(:active, [aria-expanded="true"]):not(:disabled), :root:root:root .wf-btn[aria-expanded="true"] { translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press); }
+:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:is(:active, [aria-expanded="true"]):not(:disabled), :root:root:root .wf-btn[aria-expanded="true"] { translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press); }
 :root:root .wf-select::after {
   content: ""; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0;
   rotate: 45deg; transition: rotate var(--wf-t) var(--wf-ease-hover), margin var(--wf-t) var(--wf-ease-hover);
