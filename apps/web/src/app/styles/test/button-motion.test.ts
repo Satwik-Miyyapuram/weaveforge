@@ -143,11 +143,13 @@ test("a primary icon (the header's +) moves like the +▾ beside it: accent fill
   }
 });
 
+// !important so no later rule (a 24px pill, a 40px filter row) can undercut
+// it: WCAG 2.5.5 and Apple HIG ask 44pt, Material 48dp.
 test("a finger gets 44px on every button size and on tools, and a busy sm button still spins", () => {
   const buttons = read("buttons.css");
   const coarse = buttons.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  const height = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-height") === "var(--touch-min)");
-  const width = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-width") === "var(--touch-min)");
+  const height = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-height") === "var(--touch-min) !important");
+  const width = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-width") === "var(--touch-min) !important");
   for (const sel of [".wf-btn", ".wf-btn.wf-sm", ".wf-tool"]) {
     assert.ok(height?.[1]?.split(",").some((s) => s.trim().endsWith(sel) && !s.trim().endsWith(`${sel}.wf-sm`)), `min-height misses ${sel}`);
   }

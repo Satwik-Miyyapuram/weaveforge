@@ -14,7 +14,7 @@
   --wf-press-bg: color-mix(in srgb, var(--text) calc(var(--wf-hover-pct) + 8%), transparent);
   --wf-focus: var(--type-line, var(--accent));
   --wf-accent-ink: var(--accent-ink, var(--accent));
-  --wf-surface2: var(--surface2, var(--surface-2));
+  --wf-surface2: var(--surface2);
   --wf-danger: var(--danger-text, var(--s-danger));
   --wf-danger-soft: var(--danger-soft, var(--s-danger-bg));
   --wf-danger-fill: var(--danger-fill, var(--s-danger));
@@ -56,7 +56,7 @@
   --wf-sh-up: 5px 5px 0 #2b222b;
   --wf-tip-sh: var(--wf-sh-rest);
   --wf-field-t: translateY(-2px);
-  --wf-font: var(--btn-font, var(--font-pixel)); --wf-fs: 1.25rem; --wf-fs-sm: 1.1rem; --wf-fs-ghost: 1.15rem; --wf-fw: 400;
+  --wf-font: var(--btn-font, var(--font-face-pixel)); --wf-fs: 1.25rem; --wf-fs-sm: 1.1rem; --wf-fs-ghost: 1.15rem; --wf-fw: 400;
 }
 /* Reactive motion: longer, springier, further */
 :root[data-motion="reactive"] {

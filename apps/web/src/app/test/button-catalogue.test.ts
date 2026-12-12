@@ -19,6 +19,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+import { classifyButton } from "../../../e2e/helpers/button-cells.mjs";
+
 /** One kind per button. */
 export const KINDS = [
   "wf-btn", "wf-tool", "wf-tab", "wf-chip", "wf-chip-x", "wf-row", "wf-fold", "wf-item",
@@ -131,6 +133,14 @@ test("every button uses only catalogue class names; anything else is a new butto
 test("a button's classes are written out, never computed from a variable", () => {
   const errors = buttons().flatMap((b) =>
     b.computed.map((c) => `computed class '${c}' on <${b.tag}> at ${b.at}: write the catalogue kind out`));
+  assert.deepEqual(errors, []);
+});
+
+test("a .wf-btn or .wf-tool is one cell: one look at most, no .wf-sm or look on a tool", () => {
+  const errors = buttons()
+    .filter((b) => b.words.includes("wf-btn") || b.words.includes("wf-tool"))
+    .filter((b) => classifyButton(b.words) === null)
+    .map((b) => `'${b.words.join(" ")}' on <${b.tag}> at ${b.at} is off the system: see .agents/ui-buttons.md`);
   assert.deepEqual(errors, []);
 });
 

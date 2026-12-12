@@ -1,0 +1,9 @@
+export type ButtonCell = {
+  kind: "btn" | "tool";
+  look: "primary" | "default" | "ghost" | null;
+  tone: "normal" | "danger";
+  size: "sm" | "default";
+  shape: "text" | "icon";
+};
+
+export function classifyButton(classList: string[]): ButtonCell | null;

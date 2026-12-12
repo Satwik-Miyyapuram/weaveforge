@@ -4,7 +4,9 @@ covers:
   - crates/wf-core/src/settings
   - apps/web/src/lib/theme
   - apps/web/src/app/styles/states.css
-checked: 2026-12-11
+  - apps/web/src/app/styles/buttons.css
+  - apps/web/src/app/styles/base.css
+checked: 2026-12-12
 ---
 # Settings
 
@@ -32,7 +34,21 @@ email) above a list of groups. Tap the card to open Account, or tap a group to
 open it. Tap **All settings** at the top to go back to the list. To search
 settings, use a wider screen: the phone list has no find field.
 
-## What is on each tab
+## Button size
+
+**Button size** under **Appearance** sets how tall buttons are everywhere:
+
+| Button size | Small buttons | Other buttons |
+| --- | --- | --- |
+| **Compact** | 24 px | 32 px |
+| **Default** | 28 px | 36 px |
+| **Comfortable** | 36 px | 44 px |
+
+On a touch screen every button and toolbar tool is at least 44 px tall,
+whatever you pick, so a finger can hit it. The x on a tag and the colour
+swatches stay small and are spaced apart instead. Themes change how buttons
+look, never how big they are.
+
 
 The tabs appear in this order.
 

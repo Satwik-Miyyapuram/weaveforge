@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { classifyButton } from "../../../e2e/helpers/button-cells.mjs";
 import { Button, CloseButton, IconButton, MoreButton } from "../button";
 
 const css = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
@@ -17,6 +18,20 @@ test("each variant maps to its one class; default is secondary", () => {
   assert.match(html(<Button variant="ghost">Go</Button>), /class="wf-btn wf-ghost"/);
   assert.match(html(<Button variant="cancel">Cancel</Button>), /class="wf-btn wf-ghost wf-danger"/);
   assert.match(html(<Button variant="danger">Delete</Button>), /class="wf-btn wf-primary wf-danger"/);
+});
+
+test("every variant, tone and size lands on one button cell", () => {
+  const cls = (markup: string) => /class="([^"]*)"/.exec(markup)![1]!.split(" ");
+  const off: string[] = [];
+  for (const size of ["default", "sm"] as const) {
+    for (const variant of ["primary", "secondary", "ghost", "cancel", "danger"] as const) {
+      if (!classifyButton(cls(html(<Button variant={variant} size={size}>Go</Button>)))) off.push(`Button ${variant} ${size}`);
+    }
+    for (const tone of ["default", "danger", "primary"] as const) {
+      if (!classifyButton(cls(html(<IconButton label="Go" tone={tone} size={size}>+</IconButton>)))) off.push(`IconButton ${tone} ${size}`);
+    }
+  }
+  assert.deepEqual(off, []);
 });
 
 test("sm adds the dense size", () => {
@@ -88,7 +103,7 @@ test("buttons take their height from the control tokens (DA-10)", () => {
 });
 
 test("coarse pointers get a 44px target (DA-11, G5)", () => {
-  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:root \.wf-btn, [^{]*\{ min-height: var\(--touch-min\);/);
+  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:root \.wf-btn, [^{]*\{ min-height: var\(--touch-min\) !important;/);
 });
 
 test("disabled reads the same on every kind: one rule, opacity .5 (DA-13)", () => {

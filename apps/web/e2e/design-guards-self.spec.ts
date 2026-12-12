@@ -51,6 +51,19 @@ test.describe("G5 reader toolbars under a finger", () => {
     expect(await p.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     expect(await smallTargets(p)).toEqual(["Zoom 32x32 (min 44)"]);
   });
+
+  // WCAG 2.5.5 (AAA) and Apple HIG ask 44pt, Material 48dp: under a finger
+  // every .wf-btn and .wf-tool keeps the coarse floor (.agents/ui-buttons.md).
+  test("ask 44px of every .wf-btn and .wf-tool, not of a chip's x or a swatch", async ({ page: p }) => {
+    await p.setContent(page(`
+      <button class="wf-btn wf-sm" style="width:80px;height:32px">Save</button>
+      <button class="wf-tool" aria-label="Pen" style="width:44px;height:44px"></button>
+      <button class="wf-btn wf-chip-x" aria-label="Remove" style="width:24px;height:24px"></button>
+      <button class="wf-swatch" aria-label="Red" style="width:28px;height:28px"></button>
+      <button aria-label="Plain" style="width:32px;height:32px"></button>
+    `));
+    expect(await smallTargets(p)).toEqual(["Save 80x32 (min 44)"]);
+  });
 });
 
 test.describe("G6 overflow", () => {

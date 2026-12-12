@@ -3,9 +3,10 @@ import type { Page } from "@playwright/test";
 /**
  * The two design guards that need a laid-out page (design D20, R9):
  *
- * - G5, targets: anything you can press is at least 24px each way, and 44px in
- *   a reader toolbar under a finger. A link inside a sentence is exempt, as
- *   WCAG 2.5.8 exempts it.
+ * - G5, targets: anything you can press is at least 24px each way (WCAG
+ *   2.5.8). Under a finger, a reader toolbar button and every .wf-btn and
+ *   .wf-tool ask 44px (WCAG 2.5.5, Apple HIG), except the small kinds in
+ *   COARSE_EXEMPT. A link inside a sentence is exempt, as 2.5.8 exempts it.
  * - G6, overflow: no text is cut off without an ellipsis, and the page itself
  *   never scrolls sideways.
  *
@@ -31,6 +32,9 @@ const PRESSABLE = [
   "[role=option]",
 ].join(",");
 
+// Small by design, spaced apart instead (.agents/ui-buttons.md).
+const COARSE_EXEMPT = ".wf-chip-x, .wf-swatch, .wf-check, .wf-radio";
+
 // Surfaces that draw their own content: the text editor, canvases, the ink
 // layer and the PDF page. Their insides are not app chrome.
 const DRAWN = ".cm-editor, canvas, svg, [class*=ink-canvas], [class*=pdf-reader-page]";
@@ -38,7 +42,7 @@ const DRAWN = ".cm-editor, canvas, svg, [class*=ink-canvas], [class*=pdf-reader-
 /** G5: pressable things smaller than their bar, as "label WxH (min N)". */
 export function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(
-    ({ pressable, drawn, min, readerMin }) => {
+    ({ pressable, drawn, exempt, min, readerMin }) => {
       const coarse = matchMedia("(pointer: coarse)").matches;
       const out: string[] = [];
       for (const el of document.querySelectorAll<HTMLElement>(pressable)) {
@@ -53,8 +57,9 @@ export function smallTargets(page: Page): Promise<string[]> {
         if (r.top >= innerHeight || r.left >= innerWidth) continue;
         // WCAG 2.5.8: a link in a line of text is exempt.
         if (el.tagName === "A" && style.display === "inline") continue;
-        const reader = coarse && el.closest("[role=toolbar]")?.closest(".reader-screen, [class*=reader]");
-        const bar = reader ? readerMin : min;
+        const reader = el.closest("[role=toolbar]")?.closest(".reader-screen, [class*=reader]");
+        const control = el.matches(".wf-btn, .wf-tool") && !el.matches(exempt);
+        const bar = coarse && (reader || control) ? readerMin : min;
         if (r.width + 0.5 < bar || r.height + 0.5 < bar) {
           const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().slice(0, 40);
           out.push(`${label} ${Math.round(r.width)}x${Math.round(r.height)} (min ${bar})`);
@@ -62,7 +67,7 @@ export function smallTargets(page: Page): Promise<string[]> {
       }
       return out;
     },
-    { pressable: PRESSABLE, drawn: DRAWN, min: TARGET_MIN, readerMin: READER_TOOLBAR_MIN },
+    { pressable: PRESSABLE, drawn: DRAWN, exempt: COARSE_EXEMPT, min: TARGET_MIN, readerMin: READER_TOOLBAR_MIN },
   );
 }
 
