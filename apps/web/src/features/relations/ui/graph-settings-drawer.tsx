@@ -156,15 +156,13 @@ export function GraphSettingsDrawer({
               <div className="graph-drawer-section">
                 <div className="graph-chip-actions">
                   <span className="muted graph-drawer-label">Relation types</span>
-                  <div style={{ display: "flex", gap: "8px" }}>
+                  <div style={{ display: "flex", gap: "8px", fontSize: "0.72rem" }}>
                     <Button variant="link"
-                      style={{ fontSize: "0.72rem" }}
                       onClick={() => onChange({ relationTypes: [...readyCore().RELATION_TYPES] })}
                     >
                       All
                     </Button>
                     <Button variant="link"
-                      style={{ fontSize: "0.72rem" }}
                       onClick={() => onChange({ relationTypes: ["cites"] })}
                     >
                       Cites only

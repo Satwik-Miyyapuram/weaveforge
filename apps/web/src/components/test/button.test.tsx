@@ -220,3 +220,11 @@ test("Home in the sidebar has no divider line under it", () => {
   const nav = css("../../app/styles/nav.css");
   assert.doesNotMatch(nav, /\.nav-links > \.wf-nav:first-child \{[^}]*border-bottom: 1px/);
 });
+
+// Rules 2-4 (.agents/ui-buttons.md): a caller cannot size a button inline.
+test("the primitives take no style prop", () => {
+  // @ts-expect-error style is not a Button prop
+  void (<Button style={{ height: 20 }}>Go</Button>);
+  // @ts-expect-error style is not an IconButton prop
+  void (<IconButton label="Go" style={{ height: 20 }} />);
+});

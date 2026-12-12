@@ -26,8 +26,8 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 };
 
 type Common = { variant?: ButtonVariant; size?: ButtonSize; children?: ReactNode };
-type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { href?: undefined; ref?: Ref<HTMLButtonElement> };
-type AsLink = Common & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "className"> & { href: string };
+type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "style"> & { href?: undefined; ref?: Ref<HTMLButtonElement> };
+type AsLink = Common & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "className" | "style"> & { href: string };
 
 /** The app's one button. Pass `href` to get a link drawn as a button; it goes through next/link. */
 export function Button(props: AsButton | AsLink) {
@@ -41,7 +41,7 @@ export function Button(props: AsButton | AsLink) {
   return <button type={type} {...attrs} className={cls}>{children}</button>;
 }
 
-type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title" | "className"> & {
+type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title" | "className" | "style"> & {
   /** Names the button for screen readers and the hover tip. */
   label: string;
   /** Replaces the hover text, e.g. to add the shortcut. */

@@ -40,7 +40,7 @@ export function targetsButton(selector: string): boolean {
   return /\.wf-(btn|tool|primary|ghost|danger|sm|icon)(?![\w-])/.test(selector.slice(start));
 }
 
-const SIZE_PROP = /(?:^|[;{\s])((?:min-|max-)?(?:height|width)|padding(?:-[a-z]+)?)\s*:/g;
+const SIZE_PROP = /(?:^|[;{\s])((?:min-|max-)?(?:height|width|block-size|inline-size)|padding(?:-[a-z]+)*)\s*:/g;
 
 /** `file | selector | property` for every size declaration on a button in `css`. */
 export function screenSizing(file: string, css: string): string[] {
@@ -64,7 +64,7 @@ function sheets(dir: string, all = false): string[] {
 export function importantMinSize(file: string, css: string): string[] {
   const hits: string[] = [];
   for (const [, sels = "", body = ""] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const props = [...body.matchAll(/(?:^|[;{\s])(min-(?:height|width))\s*:[^;]*!important/g)].map((m) => m[1]!);
+    const props = [...body.matchAll(/(?:^|[;{\s])(min-(?:height|width|block-size|inline-size))\s*:[^;]*!important/g)].map((m) => m[1]!);
     for (const s of splitSelectors(sels)) if (targetsButton(s)) for (const p of props) hits.push(`${file} | ${s} | ${p}`);
   }
   return hits;
@@ -166,6 +166,7 @@ test("the scanner finds a sized button and skips its icon and other selectors", 
   assert.equal(targetsButton(".bar .wf-primary-note"), false);
   assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { padding: 0 } .bar .wf-btn svg { width: 1px } .bar .wf-btn { color: red }"), ["x.css | .bar .wf-btn | padding"]);
   assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { min-height: 0; width: 1px }"), ["x.css | .bar .wf-btn | min-height", "x.css | .bar .wf-btn | width"]);
+  assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { block-size: 0; padding-inline-start: 1px; max-inline-size: 2px }"), ["x.css | .bar .wf-btn | block-size", "x.css | .bar .wf-btn | padding-inline-start", "x.css | .bar .wf-btn | max-inline-size"]);
 });
 
 test("no screen sizes a button outside the baseline, and the baseline only shrinks", () => {
@@ -180,6 +181,7 @@ test("no screen sizes a button outside the baseline, and the baseline only shrin
 // so the floor must be the only one (.agents/ui-buttons.md, "Never do" 8).
 test("only the coarse floor sets a button's min size with !important", () => {
   assert.deepEqual(importantMinSize("x.css", ".a .wf-btn { min-height: 0 !important; min-width: 0 } .a .wf-btn svg { min-width: 0 !important }"), ["x.css | .a .wf-btn | min-height"]);
+  assert.deepEqual(importantMinSize("x.css", ".a .wf-btn { min-block-size: 0 !important; min-inline-size: 0 !important }"), ["x.css | .a .wf-btn | min-block-size", "x.css | .a .wf-btn | min-inline-size"]);
   const found = sheets(app, true).flatMap((f) => importantMinSize(path.relative(app, f).replaceAll("\\", "/"), readFileSync(f, "utf8")));
   assert.deepEqual(found.sort(), [
     "styles/buttons.css | :root:root .wf-btn | min-height",
@@ -188,4 +190,16 @@ test("only the coarse floor sets a button's min size with !important", () => {
     "styles/buttons.css | :root:root .wf-tool | min-height",
     "styles/buttons.css | :root:root .wf-tool | min-width",
   ]);
+});
+
+// Rule 4: only the square cells set a fixed height, so a bigger font grows a
+// text button instead of clipping it.
+test("states.css sets a fixed height only on .wf-icon and .wf-tool", () => {
+  const css = readFileSync(path.join(app, "styles", "states.css"), "utf8");
+  const fixed = screenSizing("states.css", css).filter((h) => / \| (height|block-size)$/.test(h));
+  // A pseudo-element (the busy spinner) is not the button's own box.
+  const text = fixed.map((h) => h.split(" | ")[1]!.split(/[ >+~]+/).pop()!)
+    .filter((last) => !/::?(before|after)$/.test(last) && !/\.wf-(icon|tool)(?![\w-])/.test(last));
+  assert.ok(fixed.length > 0, "scanner found no square cell heights");
+  assert.deepEqual(text, []);
 });

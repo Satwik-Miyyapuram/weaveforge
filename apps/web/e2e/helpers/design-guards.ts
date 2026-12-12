@@ -43,7 +43,7 @@ export function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(
     ({ pressable, drawn, exempt, min, readerMin }) => {
       const coarse = matchMedia("(pointer: coarse)").matches;
-      const out: string[] = [];
+      const all: { box: Element; r: DOMRect; bar: number; label: string }[] = [];
       for (const el of document.querySelectorAll<HTMLElement>(pressable)) {
         if (el.closest(drawn) && !el.closest("[role=toolbar]")) continue;
         const style = getComputedStyle(el);
@@ -59,12 +59,27 @@ export function smallTargets(page: Page): Promise<string[]> {
         const reader = el.closest("[role=toolbar]")?.closest(".reader-screen, [class*=reader]");
         const control = el.matches(".wf-btn, .wf-tool");
         const bar = coarse && !el.matches(exempt) && (reader || control) ? readerMin : min;
-        if (r.width + 0.5 < bar || r.height + 0.5 < bar) {
-          const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().slice(0, 40);
-          out.push(`${label} ${Math.round(r.width)}x${Math.round(r.height)} (min ${bar})`);
-        }
+        const label = (el.getAttribute("aria-label") || el.textContent || el.tagName).trim().slice(0, 40);
+        all.push({ box, r, bar, label });
       }
-      return out;
+      const small = (t: (typeof all)[number]) => t.r.width + 0.5 < t.bar || t.r.height + 0.5 < t.bar;
+      const centre = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2] as const;
+      // WCAG 2.5.8 spacing exception (24px bar only; 2.5.5's 44px has none):
+      // a 24px circle on the target's centre touches no other target, and no
+      // other undersized target's circle (centres 24px apart).
+      const spaced = (t: (typeof all)[number]) => {
+        const [x, y] = centre(t.r);
+        return all.every((o) => {
+          if (o === t || o.box.contains(t.box) || t.box.contains(o.box)) return true;
+          const dx = Math.max(o.r.left - x, 0, x - o.r.right), dy = Math.max(o.r.top - y, 0, y - o.r.bottom);
+          if (Math.hypot(dx, dy) < min / 2) return false;
+          const [ox, oy] = centre(o.r);
+          return !small(o) || Math.hypot(ox - x, oy - y) >= min;
+        });
+      };
+      return all
+        .filter((t) => small(t) && (t.bar !== min || !spaced(t)))
+        .map((t) => `${t.label} ${Math.round(t.r.width)}x${Math.round(t.r.height)} (min ${t.bar})`);
     },
     { pressable: PRESSABLE, drawn: DRAWN, exempt: COARSE_EXEMPT, min: TARGET_MIN, readerMin: READER_TOOLBAR_MIN },
   );
