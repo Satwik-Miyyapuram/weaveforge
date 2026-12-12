@@ -142,7 +142,9 @@ test.describe.serial("phone mode", () => {
     await openRoute(app, `/notes?page=${encodeURIComponent(path)}`);
     const bar = app.getByRole("toolbar", { name: "Canvas", exact: true }).first();
     await expect(bar).toBeVisible({ timeout: 30_000 });
-    expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(60);
+    // Tools are at least 44px on a touch screen, so a second row would make the bar twice a tool's height.
+    const tool = (await bar.getByRole("button").first().boundingBox())!.height;
+    expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(tool * 2);
     const surface = app.locator(".canvas-surface").first();
     const strokes = surface.locator("path.canvas-ink__stroke:not(.canvas-ink__stroke--draft)");
     const box = (await surface.boundingBox())!;

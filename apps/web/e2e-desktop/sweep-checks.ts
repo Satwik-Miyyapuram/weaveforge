@@ -369,11 +369,15 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       if (faint >= 10) break;
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())) continue;
       if (!visible(el) || el.closest("[disabled],[aria-disabled=true],[aria-hidden=true],svg,canvas,.cm-editor,.pdf-page,.textLayer")) continue;
+      // Mid-transition colours (a theme switch fading a card) are not the settled ones; skip rather than guess.
+      const moving = (e: Element) => e.getAnimations().some((a) => a.playState === "running");
+      if (moving(el)) continue;
       const fg = rgba(getComputedStyle(el).color);
       if (!fg || fg[3]! < 0.5) continue;
       let bg: number[] | null = null;
       // A gradient, image or faded layer makes the fill unknowable from styles; skip rather than guess.
       for (let p: Element | null = el; p; p = p.parentElement) {
+        if (moving(p)) break;
         const ps = getComputedStyle(p);
         if (ps.backgroundImage !== "none" || +ps.opacity < 1) break;
         const c = rgba(ps.backgroundColor);
@@ -449,7 +453,9 @@ export async function motionTypes(page: Page, where: string): Promise<Issue[]> {
       const still = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wf-lift").trim() === "0px");
       if (!still && hover.tr === rest.tr) bad(`does not lift on hover (${rest.tr})`);
       if (press.tr === hover.tr) bad(`does not sink on press (${press.tr})`);
-      if (press.sh !== "none") bad(`keeps a shadow on press (${press.sh.slice(0, 40)})`);
+      // An inset rim (top highlight) is part of the surface, not a cast shadow; a zero-offset, zero-blur layer draws nothing.
+      const cast = press.sh === "none" ? [] : press.sh.split(/,(?![^(]*\))/).filter((s) => !/\binset\b/.test(s)).filter((s) => (s.match(/-?[\d.]+px/g) ?? []).some((v) => parseFloat(v) !== 0));
+      if (cast.length) bad(`keeps a shadow on press (${cast.join(",").trim().slice(0, 40)})`);
     }
   } finally {
     await page.evaluate(() => {
@@ -459,6 +465,26 @@ export async function motionTypes(page: Page, where: string): Promise<Issue[]> {
     await cdp.detach();
   }
   return out;
+}
+
+/** Finite entrance animations still running inside a kept screen just shown again. */
+export async function revisitReplay(page: Page, where: string): Promise<Issue[]> {
+  // A kept screen shown again must appear as it was left, not animate in again.
+  const names = await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => "animationName" in a && a.playState === "running" && a.effect?.getTiming().iterations !== Infinity)
+      .filter((a) => {
+        const target = (a.effect as KeyframeEffect | null)?.target;
+        return target instanceof Element && target.closest(".keep-alive-host[data-shown]") !== null;
+      })
+      .slice(0, 3)
+      .map((a) => {
+        const el = (a.effect as KeyframeEffect).target as Element;
+        return `${(a as CSSAnimation).animationName} on ${el.tagName.toLowerCase()}.${el.getAttribute("class") ?? ""}`;
+      }),
+  );
+  return names.map((s) => ({ where, kind: "revisit-replay", detail: `revisit replays entrance animation (${s})` }));
 }
 
 /** One line per issue, `[kind] where: detail`. */

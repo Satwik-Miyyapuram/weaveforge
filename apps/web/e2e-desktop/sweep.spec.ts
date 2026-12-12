@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
-import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLayers, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
+import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLayers, revisitReplay, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 // What each test covers:
 // - every route: loads with no console/page errors, long tasks, overflow, stray scrollbars, error text, broken images,
@@ -141,6 +141,7 @@ test.describe("sweep", () => {
           const tabBudget = pass === "first" && href.includes("overleaf") ? REMOTE_SLOW_MS : budget;
           found.push(...slowOpen(`tab ${href} (${pass})`, ms, tabBudget), ...(await check(app, errors, `tab ${href} (${pass})`)));
           if (pass === "return") found.push(...(await overLayers(app, `tab ${href}`, at)));
+          if (pass === "return") found.push(...(await revisitReplay(app, `tab ${href}`)));
         }
       }
     } finally {
@@ -251,6 +252,13 @@ test.describe("sweep", () => {
             document.documentElement.dataset.mode = mode;
           }, [t, DARK.has(t) ? "dark" : "light"] as const);
           await app.waitForTimeout(400);
+          // Card backgrounds transition from the last theme; read contrast once they settle.
+          await app.evaluate(() => Promise.race([
+            Promise.all(document.getAnimations()
+              .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+              .map((a) => a.finished.catch(() => {}))),
+            new Promise((r) => setTimeout(r, 3000)),
+          ]));
           found.push(...(await check(app, errors, `theme ${t} ${route}`)));
           found.push(...(await motionTypes(app, `theme ${t} ${route}`)));
         }
