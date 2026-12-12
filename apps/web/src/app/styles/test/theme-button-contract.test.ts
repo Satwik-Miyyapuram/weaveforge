@@ -25,7 +25,8 @@ const BUTTON_SHEETS = ["styles/buttons.css", "styles/states.css"];
 const ALWAYS_LOADED = ["styles/base.css", "styles/states.css", "styles/buttons.css", "styles/brutal.css", "styles/card-tint.css", "themes/common.css"];
 /** Theme files: palettes, plus Poster's own stylesheet. */
 const THEME_SHEETS = [...readdirSync(path.join(app, "themes")).filter((f) => f.endsWith(".css")).map((f) => `themes/${f}`), "styles/brutal.css"];
-const SIZE_TOKEN = /(--control-(?:sm|lg|pad|pad-sm)|--touch-min)\s*:/g;
+/** Size tokens. `--control-radius*` is shape, which a theme may paint. */
+const SIZE_TOKEN = /(--control-(?:sm|md|lg|pad|pad-sm)|--touch-min)\s*:/g;
 
 /** Custom properties read with no fallback: `var(--x)`, not `var(--x, …)`. */
 export function bareVars(css: string): Set<string> {
@@ -39,7 +40,7 @@ export function definedVars(css: string): Set<string> {
 test("the scanners tell a bare read from a fallback and find definitions", () => {
   assert.deepEqual([...bareVars("a{color:var(--x);b:var(--y, red);c:var(--z )}")], ["--x", "--z"]);
   assert.deepEqual([...definedVars(":root{--a: 1px; --b:var(--a)}")], ["--a", "--b"]);
-  assert.deepEqual([..."x{--control-lg: 40px; --touch-min:44px; --control-x: 1}".matchAll(SIZE_TOKEN)].map((m) => m[1]), ["--control-lg", "--touch-min"]);
+  assert.deepEqual([..."x{--control-lg: 40px; --control-md:1px; --touch-min:44px; --control-radius: 1px}".matchAll(SIZE_TOKEN)].map((m) => m[1]), ["--control-lg", "--control-md", "--touch-min"]);
 });
 
 test("a theme that sets only its slots leaves no button property undefined", () => {

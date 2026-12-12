@@ -37,62 +37,121 @@ export function targetsButton(selector: string): boolean {
     else if (ch === ")") depth--;
     else if (depth === 0 && /[ >+~]/.test(ch)) start = i + 1;
   }
-  return /\.wf-(btn|tool)(?![\w-])/.test(selector.slice(start));
+  return /\.wf-(btn|tool|primary|ghost|danger|sm|icon)(?![\w-])/.test(selector.slice(start));
 }
 
 const SIZE_PROP = /(?:^|[;{\s])((?:min-|max-)?(?:height|width)|padding(?:-[a-z]+)?)\s*:/g;
 
-/** `file | selector` for every rule in `css` that sizes a button. */
+/** `file | selector | property` for every size declaration on a button in `css`. */
 export function screenSizing(file: string, css: string): string[] {
   const hits: string[] = [];
   for (const [, sels = "", body = ""] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (![...body.matchAll(SIZE_PROP)].length) continue;
-    for (const s of splitSelectors(sels)) if (targetsButton(s)) hits.push(`${file} | ${s}`);
+    const props = [...body.matchAll(SIZE_PROP)].map((m) => m[1]!);
+    for (const s of splitSelectors(sels)) if (targetsButton(s)) for (const p of props) hits.push(`${file} | ${s} | ${p}`);
   }
   return hits;
 }
 
-function sheets(dir: string): string[] {
+function sheets(dir: string, all = false): string[] {
   return readdirSync(dir).flatMap((f) => {
     const p = path.join(dir, f);
-    if (statSync(p).isDirectory()) return f === "test" ? [] : sheets(p);
-    return f.endsWith(".css") && !SYSTEM_SHEETS.has(f) ? [p] : [];
+    if (statSync(p).isDirectory()) return f === "test" ? [] : sheets(p, all);
+    return f.endsWith(".css") && (all || !SYSTEM_SHEETS.has(f)) ? [p] : [];
   });
 }
 
-/** Screen rules that size a button today. Remove a line when you fix its rule; never add one. */
+/** `file | selector | property` for every `!important` min size on a button. */
+export function importantMinSize(file: string, css: string): string[] {
+  const hits: string[] = [];
+  for (const [, sels = "", body = ""] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const props = [...body.matchAll(/(?:^|[;{\s])(min-(?:height|width))\s*:[^;]*!important/g)].map((m) => m[1]!);
+    for (const s of splitSelectors(sels)) if (targetsButton(s)) for (const p of props) hits.push(`${file} | ${s} | ${p}`);
+  }
+  return hits;
+}
+
+/**
+ * Screen size declarations on a button today, one line per declaration.
+ * Remove a line when you fix its rule; never add one. Lines were added only
+ * when the scanner itself widened (2026-12-12: look/tone/size/shape classes
+ * and one line per property), to record rules that already existed.
+ */
 const BASELINE: string[] = [
-  'styles/editor-workspace.css | .pane-tab-group > :is(.wf-tool, input)',
-  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .ink-menu-insert > .wf-tool',
-  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .ink-page-pill .wf-tool',
-  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .wf-tool',
-  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon',
-  'styles/editor-workspace.css | :root:root .ink-menu-insert > .wf-tool',
-  'styles/editor-workspace.css | :root:root .ink-page-pill .wf-tool',
-  'styles/editor-workspace.css | :root:root .ink-zoom-pill .wf-btn',
-  'styles/editor-workspace.css | :root:root .workspace-toolbar-layout > .wf-tool',
-  'styles/editor-workspace.css | :root:root:root .ink-bar .ink-zoom-pill .wf-btn',
-  'styles/editor-workspace.css | :root:root:root .ink-zoom-pill .wf-btn',
-  'styles/editor-workspace.css | :root:root:root :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-bar :is(.ink-page-count, .ink-zoom-pill .wf-btn)',
-  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="pages"] .ink-page-pill:not(.ink-zoom-pill) .wf-tool',
-  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-btn',
-  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-tool',
-  'styles/graph.css | :root:root .graph-settings-toggle > .wf-btn.wf-icon',
-  'styles/loading.css | :root:root :is(.auth-card, .auth-email, .auth-alt) > .wf-btn',
-  'styles/nav.css | :root:root .desktop-only .proj-switcher .wf-btn',
-  'styles/nav.css | :root:root .layout:not(.nav-collapsed) .nav-account-row .proj-switcher .wf-btn',
-  'styles/nav.css | :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn',
-  'styles/nav.css | :root:root .nav-account-row .org-switcher .wf-btn',
-  'styles/nav.css | :root:root .nav-account-row .proj-switcher .wf-btn',
-  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule))',
-  'styles/rules.css | :root:root .screen-actions .wf-btn:has(> .add-split-rule)',
-  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon',
-  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch)',
-  'styles/settings.css | .ai-mcp-token-control .wf-btn',
-  'styles/shell.css | .popover > .wf-btn:not(.wf-icon, :has(.popover-caret))',
-  'styles/shell.css | :root:root .brand.mobile-only .proj-switcher .wf-btn',
-  'styles/shell.css | :root:root .org-switcher .wf-btn',
-  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn',
+  'styles/editor-workspace.css | .pane-tab-group > :is(.wf-tool, input) | height',
+  'styles/editor-workspace.css | .pane-tab-group > :is(.wf-tool, input) | min-width',
+  'styles/editor-workspace.css | .pane-tab-group > :is(.wf-tool, input) | padding-block',
+  'styles/editor-workspace.css | .pane-tab-group > :is(.wf-tool, input) | padding-inline',
+  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .ink-menu-insert > .wf-tool | width',
+  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .ink-page-pill .wf-tool | height',
+  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .ink-page-pill .wf-tool | width',
+  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .wf-tool | height',
+  'styles/editor-workspace.css | :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-palette .wf-tool | width',
+  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon | height',
+  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon | min-height',
+  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon | min-width',
+  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon | padding',
+  'styles/editor-workspace.css | :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon | width',
+  'styles/editor-workspace.css | :root:root .ink-menu-insert > .wf-tool | padding',
+  'styles/editor-workspace.css | :root:root .ink-menu-insert > .wf-tool | width',
+  'styles/editor-workspace.css | :root:root .ink-page-pill .wf-tool | height',
+  'styles/editor-workspace.css | :root:root .ink-page-pill .wf-tool | padding',
+  'styles/editor-workspace.css | :root:root .ink-page-pill .wf-tool | width',
+  'styles/editor-workspace.css | :root:root .ink-zoom-pill .wf-btn | min-width',
+  'styles/editor-workspace.css | :root:root .workspace-toolbar-layout > .wf-tool | padding',
+  'styles/editor-workspace.css | :root:root .workspace-toolbar-layout > .wf-tool | width',
+  'styles/editor-workspace.css | :root:root:root .ink-bar .ink-zoom-pill .wf-btn | min-width',
+  'styles/editor-workspace.css | :root:root:root .ink-bar .ink-zoom-pill .wf-btn | width',
+  'styles/editor-workspace.css | :root:root:root .ink-zoom-pill .wf-btn | height',
+  'styles/editor-workspace.css | :root:root:root .ink-zoom-pill .wf-btn | min-height',
+  'styles/editor-workspace.css | :root:root:root .ink-zoom-pill .wf-btn | padding',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-shell, .record-ink-focus, .pdf-reader).is-focus .ink-bar :is(.ink-page-count, .ink-zoom-pill .wf-btn) | width',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="pages"] .ink-page-pill:not(.ink-zoom-pill) .wf-tool | min-width',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="pages"] .ink-page-pill:not(.ink-zoom-pill) .wf-tool | width',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-btn | min-width',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-btn | padding-inline',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-tool | min-width',
+  'styles/editor-workspace.css | :root:root:root :is(.workspace-toolbar, .document-toolbar)[data-fold~="zoom"] .ink-zoom-pill .wf-tool | width',
+  'styles/graph.css | :root:root .graph-settings-toggle > .wf-btn.wf-icon | height',
+  'styles/graph.css | :root:root .graph-settings-toggle > .wf-btn.wf-icon | min-width',
+  'styles/graph.css | :root:root .graph-settings-toggle > .wf-btn.wf-icon | padding',
+  'styles/graph.css | :root:root .graph-settings-toggle > .wf-btn.wf-icon | width',
+  'styles/loading.css | :root:root :is(.auth-card, .auth-email, .auth-alt) > .wf-btn | width',
+  'styles/nav.css | :root:root .desktop-only .proj-switcher .wf-btn | width',
+  'styles/nav.css | :root:root .layout:not(.nav-collapsed) .nav-account-row .proj-switcher .wf-btn | width',
+  'styles/nav.css | :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn | height',
+  'styles/nav.css | :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn | width',
+  'styles/nav.css | :root:root .nav-account-row .org-switcher .wf-btn | height',
+  'styles/nav.css | :root:root .nav-account-row .org-switcher .wf-btn | max-width',
+  'styles/nav.css | :root:root .nav-account-row .proj-switcher .wf-btn | height',
+  'styles/nav.css | :root:root .nav-account-row .proj-switcher .wf-btn | max-width',
+  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) | height',
+  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) | min-height',
+  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) | min-width',
+  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) | padding',
+  'styles/rules.css | :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) | width',
+  'styles/rules.css | :root:root .screen-actions .wf-btn:has(> .add-split-rule) | min-width',
+  'styles/rules.css | :root:root .screen-actions .wf-btn:has(> .add-split-rule) | padding',
+  'styles/rules.css | :root:root .screen-actions .wf-btn:has(> .add-split-rule) | width',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon | min-width',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon | min-width',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon | padding',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon | width',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon | width',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) | height',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) | height',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) | min-height',
+  'styles/rules.css | :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) | min-height',
+  'styles/settings.css | .ai-mcp-token-control .wf-btn | max-width',
+  'styles/settings.css | .ai-mcp-token-control .wf-btn | width',
+  'styles/shell.css | .popover > .wf-btn:not(.wf-icon, :has(.popover-caret)) | padding-inline',
+  'styles/shell.css | :root:root .brand.mobile-only .proj-switcher .wf-btn | max-width',
+  'styles/shell.css | :root:root .brand.mobile-only .proj-switcher .wf-btn | min-width',
+  'styles/shell.css | :root:root .org-switcher .wf-btn | width',
+  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn | height',
+  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn | min-height',
+  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn | min-width',
+  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn | padding',
+  'styles/title-bar.css | :root:root:root .title-bar-window > .wf-btn | width',
 ];
 
 test("the scanner finds a sized button and skips its icon and other selectors", () => {
@@ -102,12 +161,31 @@ test("the scanner finds a sized button and skips its icon and other selectors", 
   assert.equal(targetsButton(".bar .wf-btn svg"), false);
   assert.equal(targetsButton(".wf-btn-row"), false);
   assert.equal(targetsButton(".pop > .wf-btn:not(.wf-icon, :has(.caret))"), true);
-  assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { padding: 0 } .bar .wf-btn svg { width: 1px } .bar .wf-btn { color: red }"), ["x.css | .bar .wf-btn"]);
-  assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { min-height: 0 }"), ["x.css | .bar .wf-btn"]);
+  assert.equal(targetsButton(".add-form > .wf-primary"), true);
+  assert.equal(targetsButton(".bar .wf-sm"), true);
+  assert.equal(targetsButton(".bar .wf-primary-note"), false);
+  assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { padding: 0 } .bar .wf-btn svg { width: 1px } .bar .wf-btn { color: red }"), ["x.css | .bar .wf-btn | padding"]);
+  assert.deepEqual(screenSizing("x.css", ".bar .wf-btn { min-height: 0; width: 1px }"), ["x.css | .bar .wf-btn | min-height", "x.css | .bar .wf-btn | width"]);
 });
 
 test("no screen sizes a button outside the baseline, and the baseline only shrinks", () => {
   const found = sheets(app).flatMap((f) => screenSizing(path.relative(app, f).replaceAll("\\", "/"), readFileSync(f, "utf8")));
-  assert.deepEqual(found.filter((h) => !BASELINE.includes(h)), [], "new screen rule sizes a button; use a token or the cell");
-  assert.deepEqual(BASELINE.filter((h) => !found.includes(h)), [], "baseline line no longer matches; delete it");
+  // Counted, so a second declaration of a baselined property also fails.
+  const extra = (a: string[], b: string[]) => { const left = [...b]; return a.filter((h) => { const i = left.indexOf(h); if (i < 0) return true; left.splice(i, 1); return false; }); };
+  assert.deepEqual(extra(found, BASELINE), [], "new screen rule sizes a button; use a token or the cell");
+  assert.deepEqual(extra(BASELINE, found), [], "baseline line no longer matches; delete it");
+});
+
+// The coarse floor is !important. Only a later !important rule could beat it,
+// so the floor must be the only one (.agents/ui-buttons.md, "Never do" 8).
+test("only the coarse floor sets a button's min size with !important", () => {
+  assert.deepEqual(importantMinSize("x.css", ".a .wf-btn { min-height: 0 !important; min-width: 0 } .a .wf-btn svg { min-width: 0 !important }"), ["x.css | .a .wf-btn | min-height"]);
+  const found = sheets(app, true).flatMap((f) => importantMinSize(path.relative(app, f).replaceAll("\\", "/"), readFileSync(f, "utf8")));
+  assert.deepEqual(found.sort(), [
+    "styles/buttons.css | :root:root .wf-btn | min-height",
+    "styles/buttons.css | :root:root .wf-btn.wf-icon | min-width",
+    "styles/buttons.css | :root:root .wf-btn.wf-sm | min-height",
+    "styles/buttons.css | :root:root .wf-tool | min-height",
+    "styles/buttons.css | :root:root .wf-tool | min-width",
+  ]);
 });

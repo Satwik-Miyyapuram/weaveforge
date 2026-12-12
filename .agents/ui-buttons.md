@@ -58,8 +58,10 @@ through a plan change.
 6. Write a plain `<button>` with hand-made styles. Use a primitive.
 7. Add an alias for a retired class "for compatibility". Change the caller.
 8. Set `min-height: 0`, `min-width: 0` or a fixed size on a button or tool
-   inside `@media (pointer: coarse)`. The floor is `!important` so this cannot
-   win silently; do not fight it with a stronger selector.
+   inside `@media (pointer: coarse)`, or give a button or tool `min-height` /
+   `min-width` with `!important` anywhere. Only the floor in `buttons.css` may
+   do that; a second `!important` rule could beat it, so the guard fails on
+   any other. Do not fight the floor with a stronger selector.
 9. Turn off, skip or loosen a guard below to make a test pass.
 
 ## Touch
@@ -67,9 +69,11 @@ through a plan change.
 Under a coarse pointer, every `.wf-btn` (any size) is at least 44px tall and a
 text button gets its width from label plus padding; `.wf-icon` and `.wf-tool`
 are at least 44 × 44 px (`--touch-min`, `base.css`), visibly. The G5 guard asks
-44 × 44 of every non-exempt `.wf-btn` and `.wf-tool` (2.5.5, Apple). No invisible
-`::after` hit boxes. The rule lives in `buttons.css` and is `!important`, so a
-screen's own `min-height` cannot shrink a target under a finger.
+44 × 44 of every non-exempt `.wf-btn` and `.wf-tool` visible on screen (2.5.5,
+Apple); it does not scroll to off-screen ones. No invisible `::after` hit boxes.
+The rule lives in `buttons.css` and is `!important`, so a screen's own
+`min-height` cannot shrink a target under a finger. It is the only `!important`
+min size on a button (rule 8).
 
 Why 44px:
 
@@ -121,8 +125,10 @@ Change a size only in `base.css`, never on a screen.
   must never leave a button var undefined.
 - Mod CSS (`styles.css`) may also set shadow, border width, button font size
   and the padding tokens, aimed only at the stable classes.
-- Neither a theme nor a mod may set `--control-*` or `--touch-min`. For a
-  theme this is enforced: `applyCustomTheme` writes only the allowlisted slots
+- Neither a theme nor a mod may set the size tokens: `--control-sm`,
+  `--control-md`, `--control-lg`, `--control-pad`, `--control-pad-sm` and
+  `--touch-min`. `--control-radius` / `--control-radius-sm` are shape, which a
+  theme may paint. For a theme this is enforced: `applyCustomTheme` writes only the allowlisted slots
   (plus `--motion-scale`), and the theme-file test checks it. For mod
   `styles.css` it is a convention, unguarded; review mod CSS by hand.
 - **Stable class API** (frozen from 0.9.14): `.wf-btn`, `.wf-primary`,
@@ -151,8 +157,8 @@ All unit guards are `node:test` files. Run them from `apps/web` with
 | Every look, tone, size and shape is a cell; off-system classes return `null` | `apps/web/src/app/test/button-cells.test.ts` |
 | Every `variant`, `tone` and `size` of the primitives lands on one cell (`variant="link"` renders `.wf-link`, a text link, not a button cell) | `apps/web/src/components/test/button.test.tsx` |
 | 44px floor on every size and on tools, `!important`; danger on every look; sizes from tokens; icons square | `apps/web/src/app/styles/test/button-motion.test.ts` |
-| A slot-only theme leaves no button var undefined; `applyCustomTheme` drops `--control-*` / `--touch-min` from a theme | `apps/web/src/app/styles/test/theme-button-contract.test.ts` |
-| No screen sets a button's height, width or padding (rules 2–4); the existing rules are a `BASELINE` that may only shrink | `apps/web/src/app/styles/test/button-screen-sizing.test.ts` |
+| A slot-only theme leaves no button var undefined; `applyCustomTheme` drops the size tokens from a theme | `apps/web/src/app/styles/test/theme-button-contract.test.ts` |
+| No screen sets a button's height, width or padding (rules 2–4), checked on every look, tone, size and shape selector; the existing rules are a `BASELINE` of `file \| selector \| property` lines, counted, that may only shrink. Only the floor sets a button min size with `!important` (rule 8) | `apps/web/src/app/styles/test/button-screen-sizing.test.ts` |
 | 44px on real screens under touch, exempt list honoured | `smallTargets` in `apps/web/e2e/helpers/design-guards.ts`; its self-test in `apps/web/e2e/design-guards-self.spec.ts`; `npm run test:e2e:desktop` sweep |
 
 If a rule here has no guard, add the guard before relying on the rule.
