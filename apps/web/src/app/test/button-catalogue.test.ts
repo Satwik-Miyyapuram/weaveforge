@@ -25,7 +25,7 @@ export const KINDS = [
   "wf-select", "wf-swatch", "wf-nav", "wf-link", "wf-toggle",
 ];
 /** Looks a kind may add. */
-export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-danger-ghost", "wf-icon", "wf-sm"];
+export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-icon", "wf-sm"];
 const CATALOGUE = new Set([...KINDS, ...LOOKS]);
 /**
  * wf-* names that are not buttons: surfaces, containers and form fields. They
@@ -201,7 +201,7 @@ export const RETIRED = [
   "pdf-reader-search-step", "pdf-reader-search-trigger", "pdf-reader-sidebar-item", "picker-btn", "quick-open-result", "record-action",
   "record-aside-toggle", "record-focus-btn", "record-link-btn", "seg--sm", "session-expired-close", "session-expired-dismiss",
   "settings-find-hit", "sort-btn", "sort-btn--on", "superv-team-item", "tag-chip-btn", "title-bar-button", "toast-action", "toast-close",
-  "wf-back", "wf-back-box", "wf-current", "wf-ext", "wf-soft",
+  "wf-back", "wf-back-box", "wf-current", "wf-ext", "wf-soft", "wf-danger-ghost",
 ];
 
 test("the retired button names are gone from every className", () => {

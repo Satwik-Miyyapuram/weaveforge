@@ -15,13 +15,13 @@ test("each variant maps to its one class; default is secondary", () => {
   assert.match(html(<Button>Go</Button>), /^<button type="button" class="wf-btn">Go<\/button>$/);
   assert.match(html(<Button variant="primary">Go</Button>), /class="wf-btn wf-primary"/);
   assert.match(html(<Button variant="ghost">Go</Button>), /class="wf-btn wf-ghost"/);
-  assert.match(html(<Button variant="cancel">Cancel</Button>), /class="wf-btn wf-danger-ghost"/);
-  assert.match(html(<Button variant="danger">Delete</Button>), /class="wf-btn wf-danger"/);
+  assert.match(html(<Button variant="cancel">Cancel</Button>), /class="wf-btn wf-ghost wf-danger"/);
+  assert.match(html(<Button variant="danger">Delete</Button>), /class="wf-btn wf-primary wf-danger"/);
 });
 
 test("sm adds the dense size", () => {
   assert.match(html(<Button size="sm">Go</Button>), /class="wf-btn wf-sm"/);
-  assert.match(html(<Button size="sm" variant="cancel">Go</Button>), /class="wf-btn wf-danger-ghost wf-sm"/);
+  assert.match(html(<Button size="sm" variant="cancel">Go</Button>), /class="wf-btn wf-ghost wf-danger wf-sm"/);
 });
 
 test("a caller cannot add a class, so no screen invents its own button", () => {
@@ -54,9 +54,9 @@ test("IconButton names itself from label for screen readers and hover", () => {
 });
 
 test("IconButton's danger tone is red-tinted; sm is the dense size", () => {
-  assert.match(html(<IconButton label="x" tone="danger"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger-ghost"/);
+  assert.match(html(<IconButton label="x" tone="danger"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger"/);
   assert.match(html(<IconButton label="x" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-sm"/);
-  assert.match(html(<IconButton label="x" tone="danger" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger-ghost wf-sm"/);
+  assert.match(html(<IconButton label="x" tone="danger" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger wf-sm"/);
 });
 
 test("IconButton requires a label at the type level", () => {
@@ -66,10 +66,10 @@ test("IconButton requires a label at the type level", () => {
 
 test("CloseButton is the one red × and is named Close by default", () => {
   const out = html(<CloseButton onClick={() => {}} />);
-  assert.match(out, /class="wf-btn wf-icon wf-danger-ghost"/);
+  assert.match(out, /class="wf-btn wf-icon wf-danger"/);
   assert.match(out, /aria-label="Close"/);
   assert.match(out, /<path d="M6 6l12 12M18 6 6 18"/);
-  assert.match(html(<CloseButton label="Remove tag" size="sm" />), /aria-label="Remove tag"[^>]*class="wf-btn wf-icon wf-danger-ghost wf-sm"/);
+  assert.match(html(<CloseButton label="Remove tag" size="sm" />), /aria-label="Remove tag"[^>]*class="wf-btn wf-icon wf-danger wf-sm"/);
 });
 
 test("MoreButton is the one three-dot button", () => {
@@ -88,7 +88,7 @@ test("buttons take their height from the control tokens (DA-10)", () => {
 });
 
 test("coarse pointers get a 44px target (DA-11, G5)", () => {
-  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*\.wf-btn \{ min-height: var\(--touch-min\);/);
+  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:root \.wf-btn, [^{]*\{ min-height: var\(--touch-min\);/);
 });
 
 test("disabled reads the same on every kind: one rule, opacity .5 (DA-13)", () => {

@@ -39,10 +39,11 @@ code, pre, .commit-sha { font-family: var(--font-mono); }
 /* A toggled icon (the current mode, an open Preview) is accent-coloured, not
    boxed. :root:root to beat the button colour in states.css. */
 :root:root .wf-btn.wf-icon[aria-pressed="true"] { color: var(--accent); }
-/* A finger needs 44px whatever the density. */
+/* A finger needs 44px whatever the density or size (WCAG 2.5.5, Apple HIG 44pt).
+   :root:root so it beats the sm height above and the size rules in states.css. */
 @media (pointer: coarse) {
-  .wf-btn { min-height: var(--touch-min); }
-  .wf-btn.wf-icon { min-width: var(--touch-min); }
+  :root:root .wf-btn, :root:root .wf-btn.wf-sm, :root:root .wf-tool { min-height: var(--touch-min); }
+  :root:root .wf-btn.wf-icon, :root:root .wf-tool { min-width: var(--touch-min); }
 }
 .muted { color: var(--muted); margin: 2px 0; }
 .error { color: var(--danger); }

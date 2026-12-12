@@ -20,8 +20,8 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "wf-btn wf-primary",
   secondary: "wf-btn",
   ghost: "wf-btn wf-ghost",
-  cancel: "wf-btn wf-danger-ghost",
-  danger: "wf-btn wf-danger",
+  cancel: "wf-btn wf-ghost wf-danger",
+  danger: "wf-btn wf-primary wf-danger",
   link: "wf-link",
 };
 
@@ -54,7 +54,7 @@ type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "t
 
 const ICON_CLASS = {
   default: { default: "wf-btn wf-icon", sm: "wf-btn wf-icon wf-sm" },
-  danger: { default: "wf-btn wf-icon wf-danger-ghost", sm: "wf-btn wf-icon wf-danger-ghost wf-sm" },
+  danger: { default: "wf-btn wf-icon wf-danger", sm: "wf-btn wf-icon wf-danger wf-sm" },
   primary: { default: "wf-btn wf-icon wf-primary", sm: "wf-btn wf-icon wf-primary wf-sm" },
 } as const;
 

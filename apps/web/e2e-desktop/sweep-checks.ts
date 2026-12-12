@@ -399,7 +399,7 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
  * Probes the first visible control of each kind with the real :hover and :active, transitions off.
  */
 const MOTION: { kind: "raise" | "flat"; sel: string }[] = [
-  { kind: "raise", sel: ".wf-btn:not(.wf-ghost, .wf-icon, .wf-danger-ghost, :disabled, [aria-disabled=\"true\"])" },
+  { kind: "raise", sel: ".wf-btn:not(.wf-ghost, .wf-icon, :disabled, [aria-disabled=\"true\"])" },
   { kind: "raise", sel: ":is(.entity-card, .paper-card)[role=\"presentation\"]" },
   { kind: "raise", sel: ".hg-tile" },
   { kind: "flat", sel: ":is(.wf-tool, .wf-tab, .wf-nav, .wf-item):not(:disabled)" },

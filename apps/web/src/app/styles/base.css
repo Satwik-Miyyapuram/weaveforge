@@ -36,6 +36,9 @@
   --control-radius-sm: 8px;
   --control-radius: 9px;
   --touch-min: 44px;
+  /* Button padding per density; heights come from --control-*. */
+  --control-pad-sm: 5px 10px;
+  --control-pad: 7px 13px;
   /* Single source for stroke-icon dimensions (.vicon). */
   --icon-size: 16px;
   /* Primary nav glyphs track --icon-size (slightly larger for legibility). */
@@ -117,6 +120,8 @@
   --control-sm: 24px;
   --control-md: 28px;
   --control-lg: 32px;
+  --control-pad-sm: 4px 8px;
+  --control-pad: 6px 11px;
   --control-radius-sm: 7px;
   --control-radius: 8px;
   --icon-size: 14px;
@@ -126,6 +131,8 @@
   --control-sm: 36px;
   --control-md: 40px;
   --control-lg: 44px;
+  --control-pad-sm: 6px 12px;
+  --control-pad: 8px 15px;
   --control-radius-sm: 9px;
   --control-radius: 10px;
   --icon-size: 19px;

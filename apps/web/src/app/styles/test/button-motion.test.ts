@@ -142,3 +142,44 @@ test("a primary icon (the header's +) moves like the +▾ beside it: accent fill
     if (/\.wf-icon\.wf-primary(?![^,]*:has)/.test(sel)) assert.doesNotMatch(body, /box-shadow|--wf-bg/, `rules.css restyles the + : ${sel.trim()}`);
   }
 });
+
+test("a finger gets 44px on every button size and on tools, and a busy sm button still spins", () => {
+  const buttons = read("buttons.css");
+  const coarse = buttons.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const height = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-height") === "var(--touch-min)");
+  const width = [...coarse.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , b = ""]) => decl(b, "min-width") === "var(--touch-min)");
+  for (const sel of [".wf-btn", ".wf-btn.wf-sm", ".wf-tool"]) {
+    assert.ok(height?.[1]?.split(",").some((s) => s.trim().endsWith(sel) && !s.trim().endsWith(`${sel}.wf-sm`)), `min-height misses ${sel}`);
+  }
+  for (const sel of [".wf-btn.wf-icon", ".wf-tool"]) assert.ok(width?.[1]?.split(",").some((s) => s.trim().endsWith(sel)), `min-width misses ${sel}`);
+  assert.match(states, /\.wf-btn\[aria-busy="true"\]::after \{/);
+  assert.doesNotMatch(states, /\.wf-btn(?::not\([^)]*\))?:not\(\.wf-sm\)\[aria-busy/, "the spinner skips sm buttons");
+});
+
+test("button size and padding come from the control tokens, and icons are square", () => {
+  assert.equal(decl(block(states, /^:root:root \.wf-btn$/), "padding"), "var(--control-pad)");
+  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-sm$/), "padding"), "var(--control-pad-sm)");
+  const icon = block(states, /^:root:root \.wf-btn\.wf-icon$/);
+  assert.equal(decl(icon, "width"), "var(--control-lg)");
+  assert.equal(decl(icon, "height"), "var(--control-lg)");
+  assert.equal(decl(icon, "padding"), "0");
+  const iconSm = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-sm$/);
+  assert.equal(decl(iconSm, "width"), "var(--control-sm)");
+  assert.equal(decl(iconSm, "padding"), "0");
+  const base = read("base.css");
+  assert.match(base, /--control-pad-sm:\s*5px 10px/);
+  assert.match(base, /--control-pad:\s*7px 13px/);
+});
+
+test("danger is a tone: red fill on primary, red ink on default, ghost and icon", () => {
+  const primary = block(states, /^:root:root \.wf-btn\.wf-primary\.wf-danger$/);
+  assert.equal(decl(primary, "--wf-bg"), "var(--wf-danger-fill)");
+  assert.equal(decl(primary, "--wf-fg"), "var(--wf-danger-fg)");
+  assert.equal(decl(primary, "--wf-bd"), "var(--wf-danger-fill)");
+  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-danger$/), "--wf-fg"), "var(--wf-danger)");
+  const hover = block(states, /^:root:root \.wf-btn\.wf-danger:not\(\.wf-primary\):is\(:hover/);
+  assert.equal(decl(hover, "--wf-bg"), "var(--wf-danger-soft)");
+  assert.equal(decl(hover, "--wf-bd"), "var(--wf-danger)");
+  assert.match(states, /--wf-danger-fg: var\(--danger-fg, var\(--accent-fg\)\)/);
+  assert.doesNotMatch(states, /wf-danger-ghost/);
+});
