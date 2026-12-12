@@ -5,7 +5,7 @@ covers:
   - apps/web/src/components/mod-page-screen.tsx
   - packages/mod-api
   - plugins/create-weaveforge-mod
-checked: 2026-12-10
+checked: 2026-12-12
 ---
 # Mods
 
@@ -36,7 +36,7 @@ keeps working. **Open** goes to the mod's page.
 
 ## Install a mod
 
-In **Settings → Mods**, under **Install a mod**:
+In **Settings → Editor and writing → Mods**, under **Install a mod**:
 
 - **Install from GitHub**: type the repository as `owner/repo` or paste its
   address, then click the button. WeaveForge downloads the mod's files from the
@@ -54,7 +54,7 @@ To remove a mod, untick it, then delete its folder from `.weaveforge/mods/`.
 
 | A mod adds | You find it |
 | --- | --- |
-| A page | In the sidebar under **Mods** (desktop), and from **Open** in Settings → Mods |
+| A page | In the sidebar under **Mods** (desktop), and from **Open** in Settings → Editor and writing → Mods |
 | A command | In the search box (Ctrl+K, ⌘K on a Mac), and on its own keys if the mod gives it some |
 | A Home card | On Home, under the usual cards |
 | A side panel | Beside the reader or beside a note |
@@ -120,5 +120,5 @@ The full list of types is in `packages/mod-api/src/api.ts`.
 
 - Mods are not sandboxed; see the warning above.
 - The **Mods** group in the sidebar is on desktop only. On a phone, open a
-  mod's page from Settings → Mods.
+  mod's page from Settings → Editor and writing → Mods.
 - A theme cannot come from a mod yet.

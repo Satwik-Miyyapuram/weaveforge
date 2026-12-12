@@ -66,12 +66,20 @@ test("each kind keeps its own body and foot buttons (33-21)", () => {
   assert.match(render(ITEMS.milestone!), /<span class="state-chip" data-state="active">Open<\/span>/);
 });
 
+test("each status chip takes its own status token: Done, In progress and Planned differ", () => {
+  for (const [status, label] of [["done", "Done"], ["in_progress", "In progress"], ["planned", "Planned"]]) {
+    const html = render({ ...ITEMS.milestone!, status } as SharedItemDetail);
+    assert.match(html, new RegExp(`data-status="${status}">${label}<`));
+  }
+});
+
 test("a plain share card names its status once, as a chip: the icon already says what it is", () => {
   const html = render({ ...ITEMS.milestone!, status: "in_progress" } as SharedItemDetail);
   assert.doesNotMatch(html, /<em>type<\/em>|<em>status<\/em>/);
-  assert.match(html, /<span class="state-chip" data-state="active">In progress<\/span>/);
+  assert.match(html, /<span class="state-chip" data-state="active" data-status="in_progress">In progress<\/span>/);
   const paper = render({ ...ITEMS.milestone!, kind: "paper", status: "to_read" } as SharedItemDetail);
-  assert.doesNotMatch(paper, /to_read/);
+  assert.doesNotMatch(paper, />to_read</);
+  assert.match(paper, />To read</);
 });
 
 test("a relay experiment snapshot (0.9.12) reads on its card: no link, no copy to library", () => {
@@ -142,6 +150,6 @@ test("a shared paper card has the same head: icon, title, who shared it, and its
   const html = render(paper);
   assert.match(html, /<span class="shared-type-icon" aria-hidden="true"><svg/);
   assert.match(html, /<p class="muted shared-line">Ada shared a paper<\/p>/);
-  assert.match(html, /<span class="state-chip" data-state="active">To read<\/span>/);
+  assert.match(html, /<span class="state-chip" data-state="active" data-status="to_read">To read<\/span>/);
   assert.doesNotMatch(html, /shared-tags|Shared by|<em>status<\/em>/);
 });

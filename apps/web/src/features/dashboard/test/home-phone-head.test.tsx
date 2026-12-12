@@ -48,3 +48,8 @@ test("Quick add is the one +▾ button every page uses, so a phone floats it lik
 test("on a phone every head's actions take only their width, so the title fits", () => {
   assert.match(phone(src("app/styles/rules.css")), /:root:root \.screen-actions \{ width: auto; \}/);
 });
+
+test("on a phone, scrolling content pads past the floating + plus 16px", () => {
+  assert.match(src("app/styles/nav.css"), /--fab-clear: calc\(var\(--nav-clear\) \+ var\(--s1\) \+ 56px \+ 16px\);/);
+  assert.match(phone(src("app/styles/dashboard.css")), /\.app-shell \{\s*padding: 16px max\(16px, env\(safe-area-inset-right\)\) var\(--fab-clear\)/);
+});

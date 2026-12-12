@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NODE_COLOR_KEYS, type GraphViewSettings, type NodeColorKey } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
+import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { readStampStyle, type StampStyle } from "./graph-stamp";
 
 /**
@@ -55,6 +56,13 @@ export interface GraphColours {
   fills: Map<string, string>;
   /** Set in the brutal themes, where nodes are drawn as stamps. */
   stamp: StampStyle | null;
+  /** Labels and pin outlines: the theme's --text. */
+  text: string;
+}
+
+/** The theme's body text colour, read from the computed root style. */
+export function readGraphText(css: Pick<CSSStyleDeclaration, "getPropertyValue"> | null): string {
+  return css?.getPropertyValue("--text").trim() || "#2c2a26";
 }
 
 function resolve(settings: Pick<GraphViewSettings, "nodePalette" | "nodeColors">): GraphColours {
@@ -68,16 +76,22 @@ function resolve(settings: Pick<GraphViewSettings, "nodePalette" | "nodeColors">
     byKey[key] = colour;
     fills.set(classic[key], colour);
   }
-  return { byKey, fills, stamp: readStampStyle() };
+  return { byKey, fills, stamp: readStampStyle(), text: readGraphText(css) };
 }
 
 /** The graph's node colours, recomputed when the theme or the settings change. */
 export function useGraphColours(settings: Pick<GraphViewSettings, "nodePalette" | "nodeColors">): GraphColours {
   const [themeRev, setThemeRev] = useState(0);
   useEffect(() => {
-    const observer = new MutationObserver(() => setThemeRev((n) => n + 1));
+    const bump = () => setThemeRev((n) => n + 1);
+    const observer = new MutationObserver(bump);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
-    return () => observer.disconnect();
+    // A theme can land without an attribute change (a stylesheet swap), so the app's event counts too.
+    window.addEventListener(THEME_CHANGE_EVENT, bump);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener(THEME_CHANGE_EVENT, bump);
+    };
   }, []);
   const colorsKey = JSON.stringify(settings.nodeColors);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- colorsKey stands in for the object

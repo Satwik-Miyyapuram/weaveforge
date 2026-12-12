@@ -10,7 +10,7 @@ function Chips({ count }: { count: HeadCount }) {
     <>
       <span>{count.lead}</span>
       {count.chips.map((c) => (
-        <span key={c.text} className="state-chip" data-state={c.state}>
+        <span key={c.text} className="state-chip" data-state={c.state} data-status={c.status}>
           {c.text}
         </span>
       ))}

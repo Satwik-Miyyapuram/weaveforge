@@ -198,6 +198,16 @@ export function SubmenuFlyout({
   );
 }
 
+/** A divider above each destructive item, unless one is already there, it is first, or it follows another destructive item. */
+export function withDangerSeparators(items: readonly MenuItem[]): readonly MenuItem[] {
+  if (!items.some((i) => i.danger)) return items;
+  return items.flatMap((item, i) => {
+    const prev = items[i - 1];
+    const needs = item.danger && prev && prev.kind !== "separator" && !prev.danger;
+    return needs ? [{ id: `${item.id}-danger-sep`, label: "", kind: "separator" as const }, item] : [item];
+  });
+}
+
 export interface MenuProps {
   items: readonly MenuItem[];
   className?: string;
@@ -277,7 +287,7 @@ export function Menu({
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
     >
-      {items.map((item) => (
+      {withDangerSeparators(items).map((item) => (
         <MenuItemRow
           key={item.id}
           item={item}

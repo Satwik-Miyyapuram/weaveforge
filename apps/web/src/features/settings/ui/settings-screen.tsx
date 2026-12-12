@@ -77,7 +77,7 @@ const SETTINGS_TABS = [
   { id: "ai", label: "AI" },
   { id: "tokens", label: "Access tokens" },
   { id: "integrations", label: "Integrations" },
-  { id: "sync", label: "Sync" },
+  { id: "sync", label: "Connections" },
   { id: "calendar", label: "Calendar" },
   { id: "data", label: "Data" },
   { id: "updates", label: "Updates" },
@@ -543,7 +543,7 @@ export function SettingsScreen() {
           {userIntegrations.length > 0 ? (
             <div id="settings-integrations" className="add-form settings-anchor" role="tabpanel" aria-labelledby="settings-tab-integrations">
               <h3 className="settings-group">Integrations</h3>
-              <p className="muted">Metadata sources for your library. Tap one to configure it.</p>
+              <p className="muted">Metadata sources for your library. Choose one to configure it.</p>
               {isOfflineBuild() ? (
                 // The desktop keeps keys on this machine, signed in or not.
                 // Saying so is the whole point: a reader who has just signed in

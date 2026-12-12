@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { headCount, stateOf } from "../head-count";
+import { headCount, stateOf, statusKey } from "../head-count";
 
 test("state words map to the five states, problem first", () => {
   assert.equal(stateOf("1 overdue"), "problem");
@@ -22,8 +22,8 @@ test("a count line splits into a lead and state chips", () => {
   assert.deepEqual(headCount("41 papers · 17 read · 9 skimmed"), {
     lead: "41 papers",
     chips: [
-      { text: "17 read", state: "done" },
-      { text: "9 skimmed", state: "attention" },
+      { text: "17 read", state: "done", status: "read" },
+      { text: "9 skimmed", state: "attention", status: "skimmed" },
     ],
   });
   assert.deepEqual(headCount("5 lists • 38 items")?.chips, [{ text: "38 items", state: "idle" }]);
@@ -44,4 +44,15 @@ test("a line that does not start with a count is no count line", () => {
 test("the compare view's chips: ticked runs are active, the best run is done", () => {
   assert.equal(stateOf("3 ticked"), "active");
   assert.equal(stateOf("best NLL: exp-04"), "done");
+});
+
+test("a status word names its own colour token: skimmed is not to read (one status, one colour)", () => {
+  assert.equal(statusKey("117 skimmed"), "skimmed");
+  assert.equal(statusKey("12 to read"), "to_read");
+  assert.equal(statusKey("3 reading"), "reading");
+  assert.equal(statusKey("17 read"), "read");
+  assert.equal(statusKey("in_progress"), "in_progress");
+  assert.equal(statusKey("open"), undefined);
+  assert.equal(statusKey("38 items"), undefined);
+  assert.equal(statusKey(null), undefined);
 });

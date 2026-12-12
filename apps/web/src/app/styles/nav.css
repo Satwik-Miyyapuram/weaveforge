@@ -24,6 +24,8 @@
      the safe area. Screens pad by this so their last card scrolls clear of
      the bar (DA-95). The desktop sidebar does not float, so it is unused there. */
   --nav-clear: calc(82px + env(safe-area-inset-bottom));
+  /* Past the phone floating + too (56px, s1 above the bar) and 16px of air. */
+  --fab-clear: calc(var(--nav-clear) + var(--s1) + 56px + 16px);
 }
 .nav {
   position: fixed;

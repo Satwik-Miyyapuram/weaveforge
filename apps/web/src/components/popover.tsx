@@ -8,6 +8,18 @@ import { ChevronIcon } from "./chevron-icon";
 import { ComboboxButton, Swatch } from "./controls";
 import { focusFirstControl, focusFirstField } from "./modal";
 import { VIEWPORT_PAD } from "./viewport-pad";
+/**
+ * Where a panel `ph` tall opens for trigger box `tr`: below when it fits, else
+ * above when it fits there, else on the roomier side. `maxHeight` is the room on
+ * that side, so a panel taller than the window scrolls inside it.
+ */
+export function placePopover(tr: { top: number; bottom: number }, ph: number, vh: number, pad: number): { top: number; maxHeight: number } {
+  const below = vh - pad - (tr.bottom + 6);
+  const above = tr.top - 6 - pad;
+  if (ph <= below || above <= below) return { top: tr.bottom + 6, maxHeight: Math.max(0, below) };
+  return { top: Math.max(pad, tr.top - 6 - ph), maxHeight: above };
+}
+
 /** What the trigger is drawn as; each maps to one button primitive. */
 type Trigger = "button" | "icon" | "swatch" | "select" | "add";
 
@@ -92,24 +104,23 @@ export function Popover({
     const place = () => {
       const tr = trigger.getBoundingClientRect();
       const pw = panel.offsetWidth;
-      const ph = panel.offsetHeight;
+      // Full content height: offsetHeight is already capped once maxHeight is set.
+      const ph = panel.scrollHeight || panel.offsetHeight;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
       let left = align === "right" ? tr.right - pw : tr.left;
       left = Math.max(VIEWPORT_PAD, Math.min(left, vw - pw - VIEWPORT_PAD));
 
-      let top = tr.bottom + 6;
-      if (top + ph > vh - VIEWPORT_PAD) {
-        const above = tr.top - ph - 6;
-        if (above >= VIEWPORT_PAD) top = above;
-      }
+      const { top, maxHeight } = placePopover(tr, ph, vh, VIEWPORT_PAD);
 
       setPanelPos({
         position: "fixed",
         top,
         left,
         right: "auto",
+        // Only a panel taller than the room scrolls; others keep overflow for their flyouts.
+        ...(ph > maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
         // Portalled panels can open from inside a modal, so they stack above it.
         zIndex: portal ? "var(--z-menu)" : "var(--z-popover)",
         visibility: "visible",

@@ -73,7 +73,7 @@ export function VaultScreen() {
   const [folderFilter, setFolderFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.folder", projectId), []);
   const [storedSort, setSort] = usePersistedState<string>("thesis.notes.sort", "edited");
   const sort = sanitizeNoteSort(storedSort);
-  const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.notes.search", projectId), "");
+  const [search, setSearch] = useState("");
   const appliedPageFromUrl = useRef<string | null>(null);
   const { setPushed, consumePushed } = useDetailPushFlag();
   const goBackToList = useDetailBack("/notes", "page", consumePushed);

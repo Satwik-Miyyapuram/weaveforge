@@ -90,7 +90,7 @@ export function FileViewHost(props: FileViewProps) {
   const views = useSyncExternalStore(fileViewRegistry.subscribe, fileViewRegistry.list, fileViewRegistry.list);
   const view = fileViewFor(props.doc, views);
   if (!view) {
-    return <EmptyState variant="no-results" body="No view is on for this kind of file. Turn on the mod that opens it in Settings → Mods." />;
+    return <EmptyState variant="no-results" body="No view is on for this kind of file. Turn on the mod that opens it in Settings → Editor and writing → Mods." />;
   }
   const View = view.component;
   return <View {...props} />;

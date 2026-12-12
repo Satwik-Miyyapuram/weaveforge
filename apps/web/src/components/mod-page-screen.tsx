@@ -44,8 +44,8 @@ export function ModPageBody({
     return (
       <EmptyState
         variant="no-results"
-        body={id ? `No mod called “${id}” is installed.` : "Pick a mod in Settings → Mods."}
-        action={<Link href={SETTINGS_MODS}>Settings → Mods</Link>}
+        body={id ? `No mod called “${id}” is installed.` : "Pick a mod in Settings → Editor and writing → Mods."}
+        action={<Link href={SETTINGS_MODS}>Settings → Editor and writing → Mods</Link>}
       />
     );
   }
@@ -58,7 +58,7 @@ export function ModPageBody({
             <p key={i}>{e}</p>
           ))}
           <p>
-            Turn it off or reinstall it in <Link href={SETTINGS_MODS}>Settings → Mods</Link>.
+            Turn it off or reinstall it in <Link href={SETTINGS_MODS}>Settings → Editor and writing → Mods</Link>.
           </p>
         </div>
       )}
@@ -75,8 +75,8 @@ export function ModPageBody({
       {own.length === 0 && mod.errors.length === 0 && (
         <EmptyState
           variant="no-results"
-          body={mod.state === "off" ? "This mod is off. Turn it on in Settings → Mods." : "This mod has no page of its own."}
-          action={<Link href={SETTINGS_MODS}>Settings → Mods</Link>}
+          body={mod.state === "off" ? "This mod is off. Turn it on in Settings → Editor and writing → Mods." : "This mod has no page of its own."}
+          action={<Link href={SETTINGS_MODS}>Settings → Editor and writing → Mods</Link>}
         />
       )}
     </div>

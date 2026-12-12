@@ -24,6 +24,8 @@ import { CommentsToggle } from "@/features/sharing";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import { MoreMenu } from "@/components/header-actions";
 import { recentCheckIns, weekDays, weekMarks } from "./supervision-week";
+import { noStudentsBody } from "./supervision-copy";
+import { useCapability } from "@/deployment/capabilities";
 
 /**
  * Supervisor view: browse the people beneath you and follow their published
@@ -32,6 +34,7 @@ import { recentCheckIns, weekDays, weekMarks } from "./supervision-week";
  */
 export function SupervisionScreen() {
   const router = useRouter();
+  const hasOrgs = useCapability("org");
   const { profile, loading, error } = useProfile();
   const searchParams = useSearchParams();
   const memberFromUrl = searchParams.get("member");
@@ -85,7 +88,8 @@ export function SupervisionScreen() {
         eyebrow={`${n} ${n === 1 ? "student" : "students"}${k > 0 ? ` · ${k} new check-in${k === 1 ? "" : "s"}` : ""}`}
       >
         <MoreMenu items={[
-          { id: "invite", label: "Invite", onSelect: () => router.push("/settings#settings-org") },
+          // Invites live in Settings → Organization, which exists only with organizations.
+          ...(hasOrgs ? [{ id: "invite", label: "Invite", onSelect: () => router.push("/settings#settings-org") }] : []),
           ...(supervisees.length > 0 ? [{ id: "sharing", label: "Sharing", onSelect: () => router.push("/shared") }] : []),
         ]} />
       </ScreenHead>
@@ -94,7 +98,7 @@ export function SupervisionScreen() {
           variant="first-run"
           icon={<NavIcon name="flag" />}
           title="No students yet"
-          body="Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Organization."
+          body={noStudentsBody(hasOrgs)}
           action={
             <Button variant="primary" href="/shared">
               Open sharing

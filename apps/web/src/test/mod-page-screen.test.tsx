@@ -46,10 +46,12 @@ test("a failed mod shows its error and how to fix it", () => {
   assert.match(out, /href="\/settings#settings-mods"/);
 });
 
-test("an unknown id points to Settings → Mods", () => {
+test("an unknown id points to Settings → Editor and writing → Mods, where mods live", () => {
   for (const id of ["nope", null]) {
     const out = html(id);
     assert.match(out, /href="\/settings#settings-mods"/);
+    assert.match(out, /Settings → Editor and writing → Mods/);
+    assert.doesNotMatch(out, /Settings → Mods/);
     assert.doesNotMatch(out, /class="mod-mount"/);
   }
 });

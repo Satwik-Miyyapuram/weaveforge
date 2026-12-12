@@ -16,6 +16,7 @@ import { Chip } from "@/components/controls";
 import { Markdown, MarkdownInline } from "@/components/markdown/markdown";
 import type { SharedItemDetail } from "@/features/sharing/application/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
+import { statusKey } from "@/lib/head-count";
 import { NavIcon } from "@/app/nav-icon";
 
 /** Why an org share made before project files reads on its card only. */
@@ -162,7 +163,7 @@ function SharedCard({
         </Link>
       )}
       <div className="card-foot shared-item-foot">
-        <ShareChips status={status} access={sharedAccessLabel(canComment, item.relayAccess)} />
+        <ShareChips status={status} statusKey={statusKey(item.status)} access={sharedAccessLabel(canComment, item.relayAccess)} />
         {footStart}
         {/* A relay share's id is a share key, not a file, so a pin of it would never list. */}
         {href !== null && !item.relayKey && (
@@ -234,7 +235,7 @@ function SharedPaperCard({
         </Link>
       )}
       <div className="card-foot paper-card-foot shared-item-foot">
-        <ShareChips status={readyCore().enumLabel("paperStatus", paper.status)} access={sharedAccessLabel(canComment)} />
+        <ShareChips status={readyCore().enumLabel("paperStatus", paper.status)} statusKey={statusKey(paper.status)} access={sharedAccessLabel(canComment)} />
         {href !== null && (
           <>
             <AddToLibraryButton resourceType="paper" resourceId={paper.id} ownerId={ownerId} />
@@ -280,11 +281,18 @@ function SharedHead({ kind, ownerName, children }: { kind: SharedItemDetail["kin
   );
 }
 
-/** The item's status and what the share lets me do with it, as state chips at the foot's start. */
-function ShareChips({ status, access }: { status: string | null; access: string }) {
+/**
+ * The item's status and what the share lets me do with it, as state chips at the foot's start.
+ * The status chip takes its own status's colour token, so Done, In progress and Planned differ.
+ */
+function ShareChips({ status, statusKey, access }: { status: string | null; statusKey?: string; access: string }) {
   return (
     <span className="shared-chips">
-      {status && <span className="state-chip" data-state="active">{status}</span>}
+      {status && (
+        <span className="state-chip" data-state="active" data-status={statusKey}>
+          {status}
+        </span>
+      )}
       <span className="state-chip" data-state="idle">{access}</span>
     </span>
   );

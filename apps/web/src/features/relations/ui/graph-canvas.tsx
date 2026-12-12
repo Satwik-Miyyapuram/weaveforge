@@ -356,7 +356,6 @@ export function GraphCanvas({
   );
 
   const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
-  const inkColor = css?.getPropertyValue("--ink").trim() || "#2c2a26";
   const fontFamily = css?.getPropertyValue("--font").trim() || "sans-serif";
 
   const relationById = useMemo(() => new Map(relations.map((e) => [e.id, e])), [relations]);
@@ -565,7 +564,7 @@ export function GraphCanvas({
               if (colours.stamp) {
                 paintStampLabel(ctx, label, lx, ly, labelBox, colours.stamp);
               } else {
-                ctx.fillStyle = inkColor;
+                ctx.fillStyle = colours.text;
                 ctx.textAlign = "center";
                 ctx.fillText(label, lx, ly);
               }
@@ -573,7 +572,7 @@ export function GraphCanvas({
           }
           if (pinned.has(node.id)) {
             traceShape(node, ctx, r);
-            ctx.strokeStyle = inkColor;
+            ctx.strokeStyle = colours.text;
             ctx.lineWidth = size.line * 0.6;
             ctx.stroke();
           }
