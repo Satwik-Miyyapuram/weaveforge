@@ -21,9 +21,9 @@ function rule(selector: string): string {
   assert.fail(`no rule for ${selector}`);
 }
 
-test("the tab bar scrolls sideways instead of overflowing the drawer", () => {
-  assert.match(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
-  assert.match(rule(":root:root .graph-settings-drawer .graph-drawer-tabs > .wf-tab"), /flex:\s*1 0 auto/);
+test("the tabs sit in two rows of two instead of scrolling", () => {
+  assert.doesNotMatch(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
+  assert.match(rule(":root:root .graph-settings-drawer .graph-drawer-tabs"), /grid-template-columns:\s*1fr 1fr/);
 });
 
 test("the backdrop leaves the title bar undimmed", () => {

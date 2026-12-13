@@ -404,13 +404,14 @@ a.related-paper-url:hover { text-decoration: underline; }
 .progress-bar { height: 8px; background: var(--neutral); border-radius: var(--r-pill); overflow: hidden; }
 .progress-bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) ease; }
 .card.is-jumped, .log-day.is-jumped .card { outline: 3px solid var(--accent); outline-offset: 3px; }
-/* Plan rail: one line runs down the left; a dot per milestone sits on it,
-   filled when done, ringed on the next one, hollow ahead. */
-.plan-rail { list-style: none; margin: 0; padding: 0 0 0 32px; position: relative; display: grid; gap: 12px; }
-.plan-rail::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: 24px; width: 2px; background: var(--border-strong); }
+/* Plan rail: a line runs down the left from the first dot to the last; a dot
+   per milestone sits on it, filled when done, ringed on the next one, hollow
+   ahead. Each step draws the stretch down to the next dot (12px gap + 27px). */
+.exp-list.plan-rail { list-style: none; margin: 0; padding: 0 0 0 32px; position: relative; display: grid; gap: 12px; }
 .plan-step { position: relative; }
+.plan-step:not(:last-child)::after { content: ""; position: absolute; left: -23px; top: 27px; bottom: -39px; width: 2px; background: var(--border-strong); }
 .plan-step-dot {
-  position: absolute; left: -29px; top: 20px; width: 14px; height: 14px; box-sizing: border-box;
+  position: absolute; z-index: 1; left: -29px; top: 20px; width: 14px; height: 14px; box-sizing: border-box;
   border-radius: 50%; border: 2px solid var(--text); background: var(--surface);
 }
 .plan-step[data-state="done"] > .plan-step-dot { background: var(--text); }

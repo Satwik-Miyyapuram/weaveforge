@@ -24,6 +24,9 @@ test("no timeline bar, progress card or done fold", () => {
 });
 
 test("the rail and its dots are styled", () => {
-  assert.match(css, /\.plan-rail::before \{/);
+  assert.match(css, /\.plan-step:not\(:last-child\)::after \{/);
+  // git.css's `.exp-list { padding: 0 }` loads later; a bare .plan-rail lost to it
+  // and the line ran under the cards while the dots hung outside the list.
+  assert.match(css, /\.exp-list\.plan-rail \{[^}]*padding: 0 0 0 32px/);
   assert.match(css, /\.plan-step\[data-state="next"\] > \.plan-step-dot \{/);
 });

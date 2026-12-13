@@ -71,15 +71,15 @@
 .graph-drawer-tabs {
   display: flex;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
   gap: 4px;
   padding: 4px;
   background: var(--surface2);
   border-radius: var(--r-control);
   margin-bottom: 8px;
 }
-:root:root .graph-settings-drawer .graph-drawer-tabs > .wf-tab { flex: 1 0 auto; }
+/* Four tabs do not fit the drawer's width in any theme font: two rows of two, never a scroller. */
+:root:root .graph-settings-drawer .graph-drawer-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+:root:root .graph-settings-drawer .graph-drawer-tabs > .wf-tab { min-width: 0; }
 .graph-tab-panel {
   display: flex;
   flex-direction: column;
