@@ -710,7 +710,7 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked { background: var(--accent); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked::after {
   content: ""; position: static; inset: auto; width: 12px; height: 7px; translate: 0 -3px;
-  border: solid var(--surface); border-width: 0 0 3px 3px; transform: rotate(-45deg);
+  border: solid var(--surface); border-width: 0 0 3px 3px; rotate: -45deg;
 }
 /* ---- Empty states ----------------------------------------------------------
    As on the mock: a first run is a stamped card with the screen's icon in a

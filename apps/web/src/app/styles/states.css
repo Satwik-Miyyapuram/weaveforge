@@ -298,6 +298,7 @@
 :root:root .wf-tab:is(:active, [data-force~="press"]):not(:disabled) { background-color: var(--wf-press-bg); transition-duration: var(--wf-t-press); }
 :root:root .wf-tab:is([aria-selected="true"], [aria-current="page"]) { color: var(--text); }
 :root:root .wf-tab:is([aria-selected="true"], [aria-current="page"])::after { scale: 1 1; }
+:root:root .wf-seg > .wf-tab::after { content: none; }
 :root:root .wf-tab:is(:focus-visible, [data-force~="focus"]) { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 
 /* ---------- Nav item ---------- */

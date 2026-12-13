@@ -22,8 +22,9 @@ test("the card's bar has Papers, Notes, Tags, Local, All and a Depth select", ()
   assert.match(screen, /className="graph-kind-chips wf-seg" role="group" aria-label="Show"/);
   assert.match(screen, /className="graph-kind-chips wf-seg" role="group" aria-label="Scope"/);
   assert.doesNotMatch(screen, /disabled=\{!localSeed\}/);
-  assert.match(css, /\.graph-stage-bar > \.graph-depth-select \{[^}]*width: 140px;/);
-  assert.match(screen, /<Select\b[^<]*aria-label="Depth"/);
+  // Depth lives in Graph settings only, not on the bar.
+  assert.doesNotMatch(screen, /aria-label="Depth"/);
+  assert.doesNotMatch(css, /graph-depth-select/);
 });
 
 test("settings open from a sliders toggle at the bar's right; Focus moved to ⋯", () => {
@@ -72,7 +73,7 @@ test("on a phone the card's bar is the chips and the sliders square; search is t
   assert.doesNotMatch(screen, /graph-find-row|graph-settings-label/);
   assert.match(screen, /id: "fit",\s*label: "Fit to screen"/);
   const phone = css.match(/@media \(max-width: 899px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  assert.match(phone, /\.graph-stage-bar > \.graph-depth-select, \.graph-legend-chips \{ display: none; \}/);
+  assert.match(phone, /\.graph-legend-chips \{ display: none; \}/);
   assert.doesNotMatch(phone, /\.graph-kind-chips[^{]*\{ display: none/);
   assert.doesNotMatch(css, /graph-find-row|graph-settings-label/);
 });

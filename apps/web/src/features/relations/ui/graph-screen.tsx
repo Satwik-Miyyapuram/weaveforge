@@ -15,7 +15,6 @@ import { GraphCanvas } from "./graph-canvas";
 import type { GNode } from "@weaveforge/wasm";
 import { SlidersIcon } from "@/components/view-icons";
 import { ToggleButton } from "@/components/controls";
-import { Select } from "@/components/select";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { GraphLegend, GraphLegendChips } from "./graph-legend";
@@ -364,14 +363,6 @@ export function GraphScreen() {
             <ToggleButton pressed={!!localSeed} title={localSeed ? undefined : "Pick a node to see its local graph"} onClick={() => undefined}>Local</ToggleButton>
             <ToggleButton pressed={!localSeed} onClick={resetLocalGraph}>All</ToggleButton>
           </div>
-          <Select
-            className="graph-depth-select"
-            value={String(localDepth)}
-            onChange={(e) => setLocalDepth(Number(e.target.value))}
-            aria-label="Depth"
-          >
-            {[1, 2, 3].map((d) => <option key={d} value={d}>Depth {d}</option>)}
-          </Select>
           {settingsButton}
         </div>
       )}

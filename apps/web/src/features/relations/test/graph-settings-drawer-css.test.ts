@@ -23,7 +23,7 @@ function rule(selector: string): string {
 
 test("the tab bar scrolls sideways instead of overflowing the drawer", () => {
   assert.match(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
-  assert.match(rule(".graph-drawer-tabs > .wf-tab"), /flex:\s*1 0 auto/);
+  assert.match(rule(":root:root .graph-settings-drawer .graph-drawer-tabs > .wf-tab"), /flex:\s*1 0 auto/);
 });
 
 test("the backdrop leaves the title bar undimmed", () => {
