@@ -278,3 +278,43 @@ test("the switch is a 36x20 track with a white thumb; ink themes ring it", () =>
 test("tab focus is the 2px ring", () => {
   assert.equal(decl(block(states, /^:root:root \.wf-tab:is\(:focus-visible/), "outline"), "2px solid var(--wf-focus)");
 });
+
+const SOFT_ENTITY = ':root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card)';
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const CLICKABLE = ':is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item))';
+
+test("a soft entity card wears the std card bevel from its own tinted fill", () => {
+  const c = block(states, new RegExp(`^${esc(SOFT_ENTITY)}$`));
+  assert.equal(decl(c, "--wf-fill"), "var(--card-tint, var(--surface))");
+  assert.equal(decl(c, "--wf-sh"), "oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h)");
+  assert.match(decl(c, "--wf-card-rest") ?? "", /^inset 0 1px 0\.5px var\(--wf-hi\), inset 0 -1px 0\.5px var\(--wf-lo\), 0 1px 3px .*0 8px 20px -10px/);
+  assert.match(decl(c, "--wf-card-up") ?? "", /0 2px 5px .*0 14px 30px -14px .*calc\(var\(--wf-s2\) \* 2\)/);
+  assert.match(decl(c, "--wf-card-down") ?? "", /^inset 0 1px 1\.5px var\(--wf-lo\)/);
+  assert.equal(decl(c, "box-shadow"), "var(--wf-card-rest)");
+  // The outline goes, except where the status border is the tint.
+  const b = block(states, new RegExp(`^${esc(SOFT_ENTITY.replace('"crt"])', '"crt"], [data-tint="border"])'))}$`));
+  assert.equal(decl(b, "border-color"), "transparent");
+});
+
+test("a clickable soft entity card lifts 2px without changing fill and presses 1px down", () => {
+  const h = block(states, new RegExp(`^${esc(SOFT_ENTITY + CLICKABLE)}:is\\(:hover, \\[data-force~="hover"\\]\\)$`));
+  assert.equal(decl(h, "translate"), "0 -2px");
+  assert.equal(decl(h, "box-shadow"), "var(--wf-card-up)");
+  assert.equal(decl(h, "background-color"), "var(--wf-fill)");
+  const p = block(states, new RegExp(`^${esc(SOFT_ENTITY + CLICKABLE)}:is\\(:active, \\[data-force~="active"\\]\\)$`));
+  assert.equal(decl(p, "translate"), "0 1px");
+  assert.equal(decl(p, "box-shadow"), "var(--wf-card-down)");
+});
+
+test("a selected card wears the focus ring; ink themes clear the offset shadow", () => {
+  const s = block(states, /^:root:root \.entity-card:is\(\[aria-selected="true"\], \[aria-current="true"\]\)$/);
+  assert.equal(decl(s, "outline"), "2px solid var(--wf-focus)");
+  assert.equal(decl(s, "outline-offset"), "3px");
+  const ink = block(states, new RegExp(INK.source + / \.entity-card:is\(\[aria-selected="true"\], \[aria-current="true"\]\)$/.source));
+  assert.equal(decl(ink, "outline-offset"), "calc(var(--wf-depth) + 3px)");
+});
+
+test("a tag chip on a status card is a faint text wash", () => {
+  const t = block(states, /^:root:root \.card\.entity-card\[data-status\] \.wf-chip:not\(\[data-status\]\)$/);
+  assert.equal(decl(t, "background"), "color-mix(in oklab, var(--text) 8%, transparent)");
+});

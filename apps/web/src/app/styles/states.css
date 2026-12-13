@@ -617,6 +617,30 @@
   --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
   box-shadow: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent);
 }
+/* Entity cards are std cards: bevel and shadow from the card's own (tinted) fill, no outline.
+ * Papers and vault rows stay flat on purpose (papers.css). Private --wf-card-* tokens, so child
+ * buttons keep their own --wf-sh-flat and --wf-lift. Ink themes keep their offset shadows. */
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card) {
+  --wf-fill: var(--card-tint, var(--surface));
+  --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
+  --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
+  --wf-sh: oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h);
+  --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
+  --wf-card-rest: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent);
+  --wf-card-up: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 2px 5px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 14px 30px -14px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 2), transparent);
+  --wf-card-down: inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
+  box-shadow: var(--wf-card-rest);
+}
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:hover, [data-force~="hover"]) {
+  translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
+}
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:active, [data-force~="active"]) {
+  translate: 0 1px; box-shadow: var(--wf-card-down); transition-duration: var(--wf-t-press);
+}
+:root:root .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline: 2px solid var(--wf-focus); outline-offset: 3px; }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline-offset: calc(var(--wf-depth) + 3px); }
+:root:root .card.entity-card[data-status] .wf-chip:not([data-status]) { background: color-mix(in oklab, var(--text) 8%, transparent); }
 
 /* ---------- Keyframes ---------- */
 @keyframes wf-spin { to { rotate: 1turn; } }
