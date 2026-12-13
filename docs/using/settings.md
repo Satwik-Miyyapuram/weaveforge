@@ -6,7 +6,7 @@ covers:
   - apps/web/src/app/styles/states.css
   - apps/web/src/app/styles/buttons.css
   - apps/web/src/app/styles/base.css
-checked: 2026-12-12
+checked: 2026-12-13
 ---
 # Settings
 
@@ -127,6 +127,10 @@ Poster and CRT every control casts the same shadow depth, and cards a little
 deeper. The shadow stays where it is while the button moves onto it, and
 when your system asks for reduced motion, buttons no longer rise and a
 press happens at once instead of sliding.
+
+On a phone, dialogs and menus open as sheets from the bottom of the screen,
+with a small handle at the top. A page with nothing in it yet shows a large
+coloured tile, a big heading and a line on how to start.
 
 ## API tokens
 
