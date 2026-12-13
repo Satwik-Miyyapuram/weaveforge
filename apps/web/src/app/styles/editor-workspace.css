@@ -178,6 +178,13 @@
    Explorer header: title, filter and actions (§3.5)
    ---------------------------------------------------------------------- */
 
+/* The toolbar's height, shared with the explorer head. A coarse pointer's 44px
+   buttons make the toolbar 52px plus its border, so the token grows with them. */
+:root { --ws-bar-h: 46px; }
+@media (pointer: coarse) {
+  :root { --ws-bar-h: 53px; }
+}
+
 .explorer-head {
   display: flex;
   flex: none;
@@ -185,7 +192,7 @@
   gap: 1px;
   /* The toolbar's height, and the filter row below the tab strip's, so each
      row of the explorer ends where the Editor's row beside it ends. */
-  height: 46px;
+  height: var(--ws-bar-h);
   padding: 0 8px 0 12px;
 }
 
@@ -785,7 +792,7 @@
   align-items: center;
   gap: 8px;
   /* The ink bar's height and border, so switching Text and Ink does not move the page. */
-  min-height: 46px;
+  min-height: var(--ws-bar-h);
   /* More room at the start: the first tool sits right by the rail's border. */
   padding-inline: 16px 8px;
   border-block-end: 1px solid var(--border);

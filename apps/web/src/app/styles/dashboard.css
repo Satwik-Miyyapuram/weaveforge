@@ -197,7 +197,7 @@
   flex: 1; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column; justify-content: flex-start;
 }
-.dashboard-card--stat .dashboard-card-content { flex: 1; }
+.dashboard-card--stat .dashboard-card-content { flex: 1; padding: var(--s2) var(--s3); }
 /* A list card's natural height, measured to fit the card to it (DA-128). */
 .dashboard-card-fit { flex: none; display: flex; flex-direction: column; }
 .dashboard-stat-link {
@@ -205,6 +205,8 @@
   justify-content: flex-start; text-decoration: none; color: inherit;
   container-type: inline-size;
   border-radius: var(--radius-sm); transition: background-color var(--wf-t) var(--wf-ease);
+  /* Room round the text for the hover tint, pulled back into the content's padding. */
+  padding: var(--s2) var(--s3); margin: calc(-1 * var(--s2)) calc(-1 * var(--s3));
 }
 /* Flat: a stat's link tints, the card around it does not move. */
 .dashboard-stat-link:hover { background-color: var(--wf-hover); }

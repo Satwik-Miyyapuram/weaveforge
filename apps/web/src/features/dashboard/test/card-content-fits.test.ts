@@ -24,3 +24,12 @@ test("the old pixel-font percentage row is gone from every theme", () => {
   const brutal = readFileSync(fileURLToPath(new URL("../../../app/styles/brutal.css", import.meta.url)), "utf8");
   for (const sheet of [css, brutal]) assert.doesNotMatch(sheet, /dashboard-stat-(row|pct|count|extra)/);
 });
+
+test("a stat's hover tint leaves room round its text, which stays in line with the heading", () => {
+  // The tint once ran flush to the label and bar. The link pads its text and
+  // pulls back by the same amount, inside room the stat card's content leaves.
+  const link = rule(".dashboard-stat-link");
+  assert.match(link, /padding: var\(--s2\) var\(--s3\);/);
+  assert.match(link, /margin: calc\(-1 \* var\(--s2\)\) calc\(-1 \* var\(--s3\)\);/);
+  assert.match(rule(".dashboard-card--stat .dashboard-card-content"), /padding: var\(--s2\) var\(--s3\);/);
+});
