@@ -197,8 +197,8 @@ test("a finger gets 44px on every button size and on tools, and a busy sm button
 });
 
 test("button size and padding come from the size tokens, and icons are square", () => {
-  assert.equal(decl(block(states, /^:root:root \.wf-btn$/), "padding"), "0 var(--wf-px)");
-  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-sm$/), "padding"), "0 var(--wf-px-sm)");
+  assert.equal(decl(block(states, /^:root:root \.wf-btn$/), "padding"), "var(--control-pad)");
+  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-sm$/), "padding"), "var(--control-pad-sm)");
   const icon = block(states, /^:root:root \.wf-btn\.wf-icon$/);
   assert.equal(decl(icon, "width"), "var(--wf-h)");
   assert.equal(decl(icon, "height"), "var(--wf-h)");

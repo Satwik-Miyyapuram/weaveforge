@@ -453,8 +453,10 @@ export async function motionTypes(page: Page, where: string): Promise<Issue[]> {
       const still = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wf-lift").trim() === "0px");
       if (!still && hover.tr === rest.tr) bad(`does not lift on hover (${rest.tr})`);
       if (press.tr === hover.tr) bad(`does not sink on press (${press.tr})`);
-      // An inset rim (top highlight) is part of the surface, not a cast shadow; a zero-offset, zero-blur layer draws nothing.
-      const cast = press.sh === "none" ? [] : press.sh.split(/,(?![^(]*\))/).filter((s) => !/\binset\b/.test(s)).filter((s) => (s.match(/-?[\d.]+px/g) ?? []).some((v) => parseFloat(v) !== 0));
+      // An inset rim (top highlight) is part of the surface, not a cast shadow; so is the controls standard's
+      // zero-offset contact halo (blur up to 1px). Only an offset, a wider blur or a spread casts.
+      const casts = (s: string) => { const [x = 0, y = 0, blur = 0, spread = 0] = (s.match(/-?[\d.]+px/g) ?? []).map(parseFloat); return x !== 0 || y !== 0 || blur > 1 || spread > 0; };
+      const cast = press.sh === "none" ? [] : press.sh.split(/,(?![^(]*\))/).filter((s) => !/\binset\b/.test(s)).filter(casts);
       if (cast.length) bad(`keeps a shadow on press (${cast.join(",").trim().slice(0, 40)})`);
     }
   } finally {

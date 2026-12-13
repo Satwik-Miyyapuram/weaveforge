@@ -32,9 +32,9 @@
   --wf-tip-sh: none;
   --wf-font: var(--btn-font, var(--font-face-sans, var(--font-sans, system-ui)));
   --wf-fs: 14px; --wf-fs-sm: 13px; --wf-fs-lg: 16px; --wf-fs-ghost: var(--wf-fs); --wf-fw: 600;
-  /* Controls standard: 36/32/44 tall (the density token sets 36), no border on soft themes, a bevel drawn from the fill. */
-  --wf-h: var(--control-lg); --wf-h-sm: calc(var(--control-lg) - 4px); --wf-h-lg: calc(var(--control-lg) + 8px);
-  --wf-px: 14px; --wf-px-sm: 12px; --wf-px-lg: 18px;
+  /* Controls standard: 36/28/44 tall at default density (the tokens set 36 and 28), no border on soft themes, a bevel drawn from the fill. */
+  --wf-h: var(--control-lg); --wf-h-sm: var(--control-sm); --wf-h-lg: calc(var(--control-lg) + 8px);
+  --wf-px-lg: 18px;
   --wf-bw-btn: 0px;
   --wf-bev-hi: .035; --wf-bev-lo: .045; --wf-sh-k: 1;
   /* Chips, sunken tracks, fields and scrims. */
@@ -153,9 +153,9 @@
 /* ---------- Button ---------- */
 :root:root .wf-btn {
   --wf-bg: var(--surface); --wf-fg: var(--text); --wf-bd: var(--wf-line);
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--wf-h);
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--wf-h);
   font-family: var(--wf-font); font-size: var(--wf-fs); font-weight: var(--wf-fw); line-height: 1.15;
-  padding: 0 var(--wf-px); border: var(--wf-bw-btn) solid var(--wf-bd); border-radius: var(--wf-rc);
+  padding: var(--control-pad); border: var(--wf-bw-btn) solid var(--wf-bd); border-radius: var(--wf-rc);
   background: var(--wf-bg); color: var(--wf-fg); box-shadow: var(--wf-sh-rest);
   cursor: pointer; user-select: none; translate: 0 0; white-space: nowrap;
   transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
@@ -196,7 +196,7 @@
 :root:root .wf-btn[aria-pressed="true"]:not(.wf-primary, .wf-danger) { --wf-bg: var(--accent-soft); --wf-fg: var(--text); }
 :root:root .wf-btn.wf-icon { width: var(--wf-h); height: var(--wf-h); padding: 0; }
 :root:root .wf-btn.wf-icon svg { width: 16px; height: 16px; flex: none; }
-:root:root .wf-btn.wf-sm { min-height: var(--wf-h-sm); padding: 0 var(--wf-px-sm); font-size: var(--wf-fs-sm); gap: 6px; }
+:root:root .wf-btn.wf-sm { min-height: var(--wf-h-sm); padding: var(--control-pad-sm); font-size: var(--wf-fs-sm); gap: 6px; }
 :root:root .wf-btn.wf-lg { min-height: var(--wf-h-lg); padding: 0 var(--wf-px-lg); font-size: var(--wf-fs-lg); gap: 10px; }
 :root:root .wf-btn.wf-icon.wf-sm { width: var(--wf-h-sm); height: var(--wf-h-sm); padding: 0; }
 :root:root .wf-btn.wf-icon.wf-lg { width: var(--wf-h-lg); height: var(--wf-h-lg); padding: 0; }
@@ -264,7 +264,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
   height: calc(var(--wf-h) - 6px); min-width: calc(var(--wf-h) - 6px);
   font-family: var(--wf-font); font-size: var(--wf-fs-sm); font-weight: var(--wf-fw); line-height: 1;
-  padding: 0 12px; border: 0; border-radius: var(--wf-rc);
+  padding: 0 10px; border: 0; border-radius: var(--wf-rc);
   background: transparent; color: var(--muted); cursor: pointer;
   transition: background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease), box-shadow var(--wf-t) var(--wf-ease), filter var(--wf-t-press) linear;
 }

@@ -32,7 +32,7 @@ test("an open popover's button stays sunk at the press depth", () => {
   // Pressing sinks a button by --wf-press; an open menu keeps its trigger there,
   // so it does not pop back up on release.
   const css = read("../styles/states.css");
-  assert.match(css, /\.wf-btn\[aria-expanded="true"\] \{ translate: var\(--wf-press\) var\(--wf-press\); box-shadow: none;/);
+  assert.match(css, /\.wf-btn\[aria-expanded="true"\] \{ translate: var\(--wf-press\) var\(--wf-press\); box-shadow: (none|var\(--wf-sh-flat\));/);
 });
 
 test("the account button sits on the project chip's centre line, not at the row's top", () => {

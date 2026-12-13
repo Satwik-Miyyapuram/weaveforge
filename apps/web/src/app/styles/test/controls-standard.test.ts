@@ -1,13 +1,13 @@
 /**
  * Buttons follow the controls standard (Controls standard.html, std.css):
- * 36/32/44 heights with 14/12/18 side padding, a 10px soft radius, no border
+ * 36/28/44 heights and side padding from the density tokens, a 10px soft radius, no border
  * on soft themes, a bevel drawn from the button's own fill, a 2px focus ring 3px
  * out, and disabled at .45 with no shadow. Kept from the app, by choice: the
  * theme's button font, reactive motion, and the hard ink shadows on brutal,
  * brutal-dark and CRT.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,13 +32,11 @@ const HARD = /^:root:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark
 const SOFT_BTN = /^:root:root:root:not\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\], \[data-theme="crt"\]\) \.wf-btn$/;
 const SOFT_CARD = /^:root:root:root:not\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\], \[data-theme="crt"\]\) \.wf-card$/;
 
-test("sizes: 36/32/44 tall from the density token, 14/12/18 padding, 13/14/16 type", () => {
+test("sizes: 36/28/44 tall and padded from the density tokens (toolbars keep their width), 13/14/16 type", () => {
   const r = block(states, ROOT);
   assert.equal(decl(r, "--wf-h"), "var(--control-lg)");
-  assert.equal(decl(r, "--wf-h-sm"), "calc(var(--control-lg) - 4px)");
+  assert.equal(decl(r, "--wf-h-sm"), "var(--control-sm)");
   assert.equal(decl(r, "--wf-h-lg"), "calc(var(--control-lg) + 8px)");
-  assert.equal(decl(r, "--wf-px"), "14px");
-  assert.equal(decl(r, "--wf-px-sm"), "12px");
   assert.equal(decl(r, "--wf-px-lg"), "18px");
   assert.equal(decl(r, "--wf-fs-sm"), "13px");
   assert.equal(decl(r, "--wf-fs"), "14px");
@@ -49,12 +47,12 @@ test("sizes: 36/32/44 tall from the density token, 14/12/18 padding, 13/14/16 ty
 test("the button, sm and lg take height and padding from the size tokens", () => {
   const base = block(states, /^:root:root \.wf-btn$/);
   assert.equal(decl(base, "min-height"), "var(--wf-h)");
-  assert.equal(decl(base, "padding"), "0 var(--wf-px)");
-  assert.equal(decl(base, "gap"), "8px");
+  assert.equal(decl(base, "padding"), "var(--control-pad)");
+  assert.equal(decl(base, "gap"), "6px");
   assert.equal(decl(base, "border"), "var(--wf-bw-btn) solid var(--wf-bd)");
   const sm = block(states, /^:root:root \.wf-btn\.wf-sm$/);
   assert.equal(decl(sm, "min-height"), "var(--wf-h-sm)");
-  assert.equal(decl(sm, "padding"), "0 var(--wf-px-sm)");
+  assert.equal(decl(sm, "padding"), "var(--control-pad-sm)");
   assert.equal(decl(sm, "gap"), "6px");
   const lg = block(states, /^:root:root \.wf-btn\.wf-lg$/);
   assert.equal(decl(lg, "min-height"), "var(--wf-h-lg)");
@@ -225,7 +223,7 @@ test("segmented is one sunken track; the picked option is raised", () => {
   assert.equal(decl(t, "background"), "var(--wf-sunken)");
   const b = block(states, /^:root:root \.wf-seg > button$/);
   assert.equal(decl(b, "height"), "calc(var(--wf-h) - 6px)");
-  assert.equal(decl(b, "padding"), "0 12px");
+  assert.equal(decl(b, "padding"), "0 10px");
   assert.equal(decl(b, "border"), "0");
   assert.equal(decl(b, "color"), "var(--muted)");
   assert.equal(decl(b, "background"), "transparent");
@@ -382,4 +380,22 @@ test("a first-run empty state is the std focal state: accent tile, big heading, 
   assert.equal(decl(ink, "background"), "var(--accent-soft)");
   const crt = block(states, /^:root:root:root:root\[data-theme="crt"\] \.empty-title$/);
   assert.equal(decl(crt, "font-size"), "40px");
+});
+
+test("a filled danger button's text reads on its fill in every theme (3:1, the sweep's bar)", () => {
+  const themes = path.join(styles, "..", "themes");
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  for (const f of readdirSync(themes).filter((n) => n.endsWith(".css"))) {
+    const css = readFileSync(path.join(themes, f), "utf8");
+    const get = (prop: string) => css.match(new RegExp(`${prop}:\\s*(#[0-9a-fA-F]{6})\\b`))?.[1];
+    const fill = get("--danger-fill") ?? get("--s-danger");
+    const fg = get("--danger-fg") ?? get("--accent-fg");
+    if (!fill || !fg) continue;
+    const [a, b] = [lum(fill), lum(fg)];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    assert.ok(ratio >= 3, `${f}: ${fg} on ${fill} is ${ratio.toFixed(2)}:1`);
+  }
 });

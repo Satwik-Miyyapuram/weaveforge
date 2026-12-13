@@ -22,6 +22,8 @@
   --s-good: #3dd68c;     --s-good-bg: #132d21;
   --s-warn: #ffca16;     --s-warn-bg: #302008;
   --s-danger: #ff9592;   --s-danger-bg: #3b1219;
+  /* The danger fill is a light red, so a filled danger button takes black text. */
+  --danger-fg: #000000;
   --s-mute: #b4b4b4;     --s-mute-bg: #191919;
   --chip-to-read: #ffc53d;  --tint-to-read: #302008;
   --chip-reading: #00a2c7;  --tint-reading: #082c36;
