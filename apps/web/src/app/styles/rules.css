@@ -54,10 +54,10 @@
 :root:root .card[data-state], :root:root [data-state].dashboard-card { background: var(--state-tint) !important; --card-tint: var(--state-tint); }
 
 /* §8 E4 chip: 24 tall, 12px, pill, the state's fill + ink pair. */
-.state-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--state-bg, var(--s-neutral-bg)); color: var(--state-on, var(--text)); }
+.state-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; line-height: 1; white-space: nowrap; background: var(--state-bg, var(--s-neutral-bg)); color: var(--state-on, var(--text)); }
 .head-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; height: 20px; font-size: var(--fs); }
 .head-chips:not(.head-count) { margin: 0 !important; }
-.head-chips > span:first-child:not(.state-chip) { color: var(--muted); font-variant-numeric: tabular-nums; }
+.head-chips > span:first-child:not(.state-chip) { color: var(--muted); }
 .row-chips { display: inline-flex; align-items: center; gap: 8px; }
 
 /* §6 header: no eyebrow, title row 56, toolbar 40, content at +24. */
@@ -87,8 +87,8 @@
 
 /* §2 view switch: icons only, one joined control, at the end of the filter row. */
 :root:root .filter-row .view-switch { margin-left: auto; }
-:root:root .view-switch--icons { display: inline-flex; gap: 0 !important; padding: 2px !important; border: 1px solid var(--border-strong, var(--muted)); border-radius: var(--radius-sm, 8px); background: var(--surface); }
-:root:root .view-switch--icons .wf-tab { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0 !important; border: 0 !important; border-radius: calc(var(--radius-sm, 8px) - 2px); color: var(--text); background: transparent; opacity: 1 !important; }
+:root:root .view-switch--icons { display: inline-flex; }
+:root:root .view-switch--icons .wf-tab { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0 !important; border: 0 !important; border-radius: var(--wf-rc); color: var(--text); background: transparent; opacity: 1 !important; }
 :root:root .view-switch--icons .wf-tab[aria-selected="true"] { background: var(--accent) !important; color: var(--bg) !important; }
 :root:root .view-switch--icons .wf-tab .vicon { width: 18px; height: 18px; stroke-width: 2.25; }
 :root:root .view-switch--icons .wf-tab:not([aria-selected="true"]):hover { background: var(--accent-soft) !important; }

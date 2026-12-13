@@ -185,6 +185,14 @@
   :root { --ws-bar-h: 53px; }
 }
 
+/* Beside the explorer the sidebar's chip lines up with the explorer head, not a
+   page title: the column starts at the top and the chip fits the row, 4px clear. */
+@media (min-width: 900px) {
+  :root:root .layout:has(.workspace-shell) .nav { padding-top: 0; }
+  :root:root .layout:has(.workspace-shell) .nav .nav-head { min-height: 0; height: var(--ws-bar-h); }
+  :root:root .layout:has(.workspace-shell) .nav .nav-head > .wf-nav { min-height: 0; height: calc(var(--ws-bar-h) - var(--s2)); padding-block: 0; }
+}
+
 .explorer-head {
   display: flex;
   flex: none;
