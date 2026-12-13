@@ -642,6 +642,18 @@
 :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline-offset: calc(var(--wf-depth) + 3px); }
 :root:root .card.entity-card[data-status] .wf-chip:not([data-status]) { background: color-mix(in oklab, var(--text) 8%, transparent); }
 
+/* ---------- Editor toolbar ---------- */
+/* The ink bar is the std toolbar: flat groups of ghost tools split by short dividers. The divider
+ * sits in the gap, so nothing moves. The docked focus palette keeps its own boxes. */
+:root:root .ink-bar:not(.is-focus .ink-bar) { --wf-tgap: 8px; }
+:root:root .workspace-toolbar-doc > .ink-bar:not(.is-focus .ink-bar) { --wf-tgap: 4px; }
+:root:root .ink-bar:not(.is-focus .ink-bar) .ink-bar-group { position: relative; background: none; border-color: transparent; }
+:root:root .ink-bar:not(.is-focus .ink-bar) > * + .ink-bar-group::before {
+  content: ""; position: absolute; left: calc(var(--wf-tgap) / -2 - 0.5px); top: 50%; translate: 0 -50%;
+  width: 1px; height: 22px; background: var(--wf-edge); pointer-events: none;
+}
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ink-bar > * + .ink-bar-group::before { width: 2px; left: calc(var(--wf-tgap) / -2 - 1px); background: color-mix(in oklab, var(--wf-line) 35%, transparent); }
+
 /* ---------- Keyframes ---------- */
 @keyframes wf-spin { to { rotate: 1turn; } }
 @keyframes wf-item-in { from { opacity: 0; translate: 0 4px; } }

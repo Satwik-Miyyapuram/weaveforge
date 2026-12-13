@@ -318,3 +318,20 @@ test("a tag chip on a status card is a faint text wash", () => {
   const t = block(states, /^:root:root \.card\.entity-card\[data-status\] \.wf-chip:not\(\[data-status\]\)$/);
   assert.equal(decl(t, "background"), "color-mix(in oklab, var(--text) 8%, transparent)");
 });
+
+const BAR = ":root:root .ink-bar:not(.is-focus .ink-bar)";
+
+test("ink bar groups are flat, split by short std dividers that take no space", () => {
+  const g = block(states, new RegExp(`^${esc(BAR)} \\.ink-bar-group$`));
+  assert.equal(decl(g, "background"), "none");
+  assert.equal(decl(g, "border-color"), "transparent");
+  assert.equal(decl(g, "position"), "relative");
+  const d = block(states, new RegExp(`^${esc(BAR)} > \\* \\+ \\.ink-bar-group::before$`));
+  assert.equal(decl(d, "position"), "absolute");
+  assert.equal(decl(d, "width"), "1px");
+  assert.equal(decl(d, "height"), "22px");
+  assert.equal(decl(d, "background"), "var(--wf-edge)");
+  const ink = block(states, new RegExp(INK.source + ` ${esc(".ink-bar > * + .ink-bar-group::before")}$`));
+  assert.equal(decl(ink, "width"), "2px");
+  assert.equal(decl(ink, "background"), "color-mix(in oklab, var(--wf-line) 35%, transparent)");
+});
