@@ -335,3 +335,51 @@ test("ink bar groups are flat, split by short std dividers that take no space", 
   assert.equal(decl(ink, "width"), "2px");
   assert.equal(decl(ink, "background"), "color-mix(in oklab, var(--wf-line) 35%, transparent)");
 });
+
+const SHEET = ":root:root .modal:not(.modal--palette, .quick-open)";
+const SHEETS = ":root:root :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu), .pdf-reader-ref-popover, .graph-edge-popover)";
+
+test("a phone sheet takes the std radius, lift shadow, padding and handle; ink themes swap the shadow for an ink top edge", () => {
+  const s = block(states, new RegExp(`^${esc(SHEETS)}$`));
+  assert.equal(decl(s, "border-radius"), "var(--r-card) var(--r-card) 0 0");
+  assert.equal(decl(s, "box-shadow"), "0 -8px 30px color-mix(in oklab, #000 18%, transparent)");
+  const m = block(states, new RegExp(`^${esc(SHEET)}$`));
+  assert.equal(decl(m, "gap"), "16px");
+  assert.equal(decl(m, "padding"), "8px 20px calc(24px + env(safe-area-inset-bottom))");
+  const h = block(states, new RegExp(`^${esc(SHEET)}::before$`));
+  assert.equal(decl(h, "width"), "36px");
+  assert.equal(decl(h, "height"), "4px");
+  assert.equal(decl(h, "background"), "color-mix(in oklab, var(--text) 22%, transparent)");
+  const t = block(states, new RegExp(`^${esc(SHEET)} \\.modal-head h3$`));
+  assert.equal(decl(t, "font-size"), "var(--fs-h2)");
+  assert.equal(decl(t, "font-weight"), "700");
+  assert.equal(decl(t, "font-family"), undefined, "the theme font stays");
+  const ink = block(states, new RegExp(INK.source + ` ${esc(SHEETS.slice(":root:root ".length))}$`));
+  assert.equal(decl(ink, "box-shadow"), "none");
+  assert.equal(decl(ink, "border-top"), "var(--wf-bw) solid var(--wf-line)");
+});
+
+const MARK = ".empty-mark:not(:has(> .empty-logo))";
+
+test("a first-run empty state is the std focal state: accent tile, big heading, muted body", () => {
+  const tile = block(states, new RegExp(`^:root:root:root ${esc(MARK)}$`));
+  assert.equal(decl(tile, "width"), "72px");
+  assert.equal(decl(tile, "height"), "72px");
+  assert.equal(decl(tile, "border-radius"), "var(--r-card)");
+  assert.equal(decl(tile, "background"), "color-mix(in oklab, var(--accent) 16%, var(--surface))");
+  assert.equal(decl(tile, "color"), "var(--accent)");
+  const icon = block(states, /^:root:root:root \.empty-mark :is\(\.nav-icon, \.vicon, svg\)$/);
+  assert.equal(decl(icon, "width"), "32px");
+  const h = block(states, /^:root:root:root \.empty-title$/);
+  assert.equal(decl(h, "font-size"), "28px");
+  assert.equal(decl(h, "font-weight"), "700");
+  assert.equal(decl(h, "font-family"), undefined, "the theme font stays");
+  const p = block(states, /^:root:root:root \.empty--first-run \.empty-body$/);
+  assert.equal(decl(p, "font-size"), "var(--fs-lg)");
+  assert.equal(decl(p, "color"), "var(--muted)");
+  const ink = block(states, new RegExp(`^:root:root:root:is\\(\\[data-theme="brutal"\\], \\[data-theme="brutal-dark"\\], \\[data-theme="crt"\\]\\) ${esc(MARK)}$`));
+  assert.equal(decl(ink, "box-shadow"), "inset 0 0 0 var(--wf-bw) var(--wf-line)");
+  assert.equal(decl(ink, "background"), "var(--accent-soft)");
+  const crt = block(states, /^:root:root:root:root\[data-theme="crt"\] \.empty-title$/);
+  assert.equal(decl(crt, "font-size"), "40px");
+});
