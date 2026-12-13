@@ -98,17 +98,17 @@ const forms = css("../../app/styles/forms.css");
 const buttons = css("../../app/styles/buttons.css");
 
 test("buttons take their height from the control tokens (DA-10)", () => {
-  assert.match(buttons, /\.wf-btn \{[^}]*min-height: var\(--control-lg\);/);
-  assert.match(buttons, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--control-sm\);/);
+  assert.match(buttons, /\.wf-btn \{[^}]*min-height: var\(--wf-h\);/);
+  assert.match(buttons, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--wf-h-sm\);/);
 });
 
 test("coarse pointers get a 44px target (DA-11, G5)", () => {
   assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:root \.wf-btn, [^{]*\{ min-height: var\(--touch-min\) !important;/);
 });
 
-test("disabled reads the same on every kind: one rule, opacity .5 (DA-13)", () => {
+test("disabled reads the same on every kind: one rule, opacity .45 (DA-13)", () => {
   const states = css("../../app/styles/states.css");
-  assert.match(states, /:root:root :is\(\.wf-btn, [^{]*\):is\(:disabled, \[aria-disabled="true"\]\) \{\s*opacity: \.5; cursor: not-allowed;/);
+  assert.match(states, /:root:root :is\(\.wf-btn, [^{]*\):is\(:disabled, \[aria-disabled="true"\]\) \{\s*opacity: .45; cursor: not-allowed;/);
   // Form inputs (radios) are not buttons and keep their own dim.
   for (const sheet of [forms, buttons]) assert.doesNotMatch(sheet, /^(?!input)[^{}\n]*:disabled[^{]*\{[^}]*opacity/m);
 });

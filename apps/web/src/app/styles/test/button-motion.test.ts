@@ -137,7 +137,7 @@ test("tabs share the focus ring: 3px, 2px outside", () => {
 
 test("the chip's × is red, and its focus ring goes round the whole chip", () => {
   assert.equal(decl(block(states, /^:root:root \.wf-chip-x$/), "color"), "var(--wf-danger)");
-  assert.match(states, /\.wf-chip:has\(> \.wf-chip-x:is\(:focus-visible[^{]*\{[^}]*outline: 3px solid var\(--wf-focus\); outline-offset: 2px/);
+  assert.match(states, /\.wf-chip:has\(> \.wf-chip-x:is\(:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--wf-focus\); outline-offset: 2px/);
   assert.match(states, /\.wf-chip-x:is\(:focus-visible[^{]*\{[^}]*outline: none/);
 });
 
@@ -196,28 +196,28 @@ test("a finger gets 44px on every button size and on tools, and a busy sm button
   assert.doesNotMatch(states, /\.wf-btn(?::not\([^)]*\))?:not\(\.wf-sm\)\[aria-busy/, "the spinner skips sm buttons");
 });
 
-test("button size and padding come from the control tokens, and icons are square", () => {
-  assert.equal(decl(block(states, /^:root:root \.wf-btn$/), "padding"), "var(--control-pad)");
-  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-sm$/), "padding"), "var(--control-pad-sm)");
+test("button size and padding come from the size tokens, and icons are square", () => {
+  assert.equal(decl(block(states, /^:root:root \.wf-btn$/), "padding"), "0 var(--wf-px)");
+  assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-sm$/), "padding"), "0 var(--wf-px-sm)");
   const icon = block(states, /^:root:root \.wf-btn\.wf-icon$/);
-  assert.equal(decl(icon, "width"), "var(--control-lg)");
-  assert.equal(decl(icon, "height"), "var(--control-lg)");
+  assert.equal(decl(icon, "width"), "var(--wf-h)");
+  assert.equal(decl(icon, "height"), "var(--wf-h)");
   assert.equal(decl(icon, "padding"), "0");
   const iconSm = block(states, /^:root:root \.wf-btn\.wf-icon\.wf-sm$/);
-  assert.equal(decl(iconSm, "width"), "var(--control-sm)");
+  assert.equal(decl(iconSm, "width"), "var(--wf-h-sm)");
   assert.equal(decl(iconSm, "padding"), "0");
   const base = read("base.css");
   assert.match(base, /--control-pad-sm:\s*5px 10px/);
   assert.match(base, /--control-pad:\s*7px 13px/);
 });
 
-test("danger is a tone: red fill on primary, red ink on default, ghost and icon", () => {
+test("danger is a tone: red fill on raised buttons, red ink on ghost and icon", () => {
   const primary = block(states, /^:root:root \.wf-btn\.wf-primary\.wf-danger$/);
   assert.equal(decl(primary, "--wf-bg"), "var(--wf-danger-fill)");
   assert.equal(decl(primary, "--wf-fg"), "var(--wf-danger-fg)");
   assert.equal(decl(primary, "--wf-bd"), "var(--wf-danger-fill)");
   assert.equal(decl(block(states, /^:root:root \.wf-btn\.wf-danger$/), "--wf-fg"), "var(--wf-danger)");
-  const hover = block(states, /^:root:root \.wf-btn\.wf-danger:not\(\.wf-primary\):is\(:hover/);
+  const hover = block(states, /^:root:root \.wf-btn\.wf-danger:is\(\.wf-ghost, \.wf-icon\):not\(\.wf-primary\):is\(:hover/);
   assert.equal(decl(hover, "--wf-bg"), "var(--wf-danger-soft)");
   assert.equal(decl(hover, "--wf-bd"), "var(--wf-danger)");
   assert.match(states, /--wf-danger-fg: var\(--danger-fg, var\(--accent-fg\)\)/);

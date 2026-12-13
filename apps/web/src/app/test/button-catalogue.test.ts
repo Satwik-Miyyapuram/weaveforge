@@ -27,7 +27,7 @@ export const KINDS = [
   "wf-select", "wf-swatch", "wf-nav", "wf-link", "wf-toggle",
 ];
 /** Looks a kind may add. */
-export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-icon", "wf-sm"];
+export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-icon", "wf-sm", "wf-lg"];
 const CATALOGUE = new Set([...KINDS, ...LOOKS]);
 /**
  * wf-* names that are not buttons: surfaces, containers and form fields. They

@@ -22,6 +22,12 @@ test("an icon button is ghost unless it says primary", () => {
   assert.deepEqual(cell("wf-btn wf-icon wf-primary"), { kind: "btn", look: "primary", tone: "normal", size: "default", shape: "icon" });
 });
 
+test("a button is one size: sm, default or lg, never two", () => {
+  assert.deepEqual(cell("wf-btn wf-primary wf-lg"), { kind: "btn", look: "primary", tone: "normal", size: "lg", shape: "text" });
+  assert.equal(cell("wf-btn wf-sm wf-lg"), null);
+  assert.equal(cell("wf-tool wf-lg"), null);
+});
+
 test("a toolbar tool has one size and no look", () => {
   assert.deepEqual(cell("wf-tool"), { kind: "tool", look: null, tone: "normal", size: "default", shape: "icon" });
   assert.equal(cell("wf-tool wf-sm"), null);
@@ -32,7 +38,7 @@ test("a toolbar tool has one size and no look", () => {
 test("off the system: two looks, a retired class, an unknown wf-* class or no kind", () => {
   assert.equal(cell("wf-btn wf-primary wf-ghost"), null);
   assert.equal(cell("wf-btn wf-danger-ghost"), null);
-  assert.equal(cell("wf-btn wf-lg"), null);
+  assert.equal(cell("wf-btn wf-xl"), null);
   assert.equal(cell("wf-btn wf-btn-special"), null);
   assert.equal(cell("wf-btn wf-tool"), null);
   assert.equal(cell("wf-primary"), null);

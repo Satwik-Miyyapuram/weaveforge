@@ -2,7 +2,7 @@ export type ButtonCell = {
   kind: "btn" | "tool";
   look: "primary" | "default" | "ghost" | null;
   tone: "normal" | "danger";
-  size: "sm" | "default";
+  size: "sm" | "default" | "lg";
   shape: "text" | "icon";
 };
 

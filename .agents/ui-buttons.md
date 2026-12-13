@@ -16,7 +16,7 @@ seems to need a break from them, stop and ask. Do not "just add one class".
 | --- | --- | --- |
 | Look | primary, default, ghost | `.wf-primary`, none, `.wf-ghost` |
 | Tone | normal, danger | none, `.wf-danger` |
-| Size | sm, default | `.wf-sm`, none |
+| Size | sm, default, lg | `.wf-sm`, none, `.wf-lg` |
 | Shape | text, square icon | none, `.wf-icon` |
 | Toolbar tool | one size, no look | `.wf-tool` |
 
