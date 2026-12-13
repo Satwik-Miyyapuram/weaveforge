@@ -21,16 +21,14 @@ import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { PlanScreenData } from "@/features/plan/application/parts";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
-import { localIsoDay } from "@/features/plan/application/parts";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
-import { PlanTimelineBar } from "@/features/plan/ui/plan-timeline-bar";
 import { MilestoneForm } from "./milestone-form";
 import { MilestoneCard } from "./milestone-card";
 import { loadLinkedMilestone } from "./plan-deep-link";
+import { nextMilestone } from "./plan-next";
 import { Button } from "@/components/button";
-import { FoldButton } from "@/components/controls";
 import { AddButton } from "@/components/header-actions";
 
 type PlanViewData = PlanScreenData & { ownerNames: Map<string, string> };
@@ -45,7 +43,6 @@ export function PlanScreen() {
   const searchParams = useWhileShown(useSearchParams());
   const [error, setError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
-  const [showDone, setShowDone] = useState(false);
   const [search, setSearch] = useState("");
 
   const isSharedView = searchParams.get("shared") === "1";
@@ -83,7 +80,6 @@ export function PlanScreen() {
     const focused = items.find((m) => m.id === focusFromUrl);
     if (focused) {
       appliedFocus.current = focusFromUrl;
-      if (focused.status === "done") setShowDone(true);
       requestAnimationFrame(() => {
         document.getElementById(`milestone-${focusFromUrl}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       });
@@ -133,28 +129,21 @@ export function PlanScreen() {
     return map;
   }, [papers, experiments, items]);
 
-  const progressItems = useMemo(
+  const ownItems = useMemo(
     () => items.filter((m) => !pinnedSharedBy.has(m.id)),
     [items, pinnedSharedBy],
   );
-  const done = progressItems.filter((m) => m.status === "done").length;
-  const pct = progressItems.length ? Math.round((done / progressItems.length) * 100) : 0;
-  const timeline = useMemo(() => readyCore().planTimeline(progressItems, localIsoDay()), [progressItems]);
 
-  // Open milestones by due date first; finished ones fold away so a long plan
-  // stays about what is left.
+  // Every milestone in due order on one rail; the first open one is next.
   const match = useScreenSearch(search, "milestone");
   const ordered = useMemo(
     () => match(readyCore().sortByDue(items), (m) => m.id, (m) => `${m.title} ${m.description ?? ""}`),
     [items, match],
   );
-  const openItems = ordered.filter((m) => m.status !== "done");
-  const doneItems = ordered.filter((m) => m.status === "done");
-  const doneVisible = showDone || openItems.length === 0;
+  const next = nextMilestone(ordered);
 
   const jumpTo = useCallback(
     (id: string) => {
-      if (items.find((m) => m.id === id)?.status === "done") setShowDone(true);
       requestAnimationFrame(() => {
         const el = document.getElementById(`milestone-${id}`);
         if (!el) return;
@@ -163,38 +152,42 @@ export function PlanScreen() {
         window.setTimeout(() => el.classList.remove("is-jumped"), 1400);
       });
     },
-    [items],
+    [],
   );
 
   if (loading) {
     return <ScreenLoading status="Loading plan…" />;
   }
 
-  function renderCard(m: Milestone) {
+  function renderStep(m: Milestone) {
+    const state = m.status === "done" ? "done" : m === next ? "next" : "future";
     return (
-      <MilestoneCard
-        key={m.id}
-        milestone={m}
-        labels={labels}
-        papers={papers}
-        experiments={experiments}
-        milestones={items}
-        readOnly={isReadOnlyMilestone(m.id)}
-        isPinned={isPinnedMilestone(m.id)}
-        sharedByName={sharedOwnerName(m.id)}
-        canComment={milestoneCanComment.get(m.id) ?? false}
-        onReplace={replace}
-        onChanged={load}
-        onError={setError}
-        onJump={jumpTo}
-      />
+      <li key={m.id} className="plan-step" data-state={state}>
+        <span className="plan-step-dot" aria-hidden />
+        <MilestoneCard
+          milestone={m}
+          next={m === next}
+          labels={labels}
+          papers={papers}
+          experiments={experiments}
+          milestones={items}
+          readOnly={isReadOnlyMilestone(m.id)}
+          isPinned={isPinnedMilestone(m.id)}
+          sharedByName={sharedOwnerName(m.id)}
+          canComment={milestoneCanComment.get(m.id) ?? false}
+          onReplace={replace}
+          onChanged={load}
+          onError={setError}
+          onJump={jumpTo}
+        />
+      </li>
     );
   }
 
   return (
     <section className="screen plan-screen">
       <ScreenHead
-        eyebrow={readyCore().planEyebrow(progressItems.length, done)}
+        eyebrow={`${items.length} milestone${items.length === 1 ? "" : "s"}`}
         search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search milestones" } : undefined}
       >
         {/*
@@ -207,7 +200,7 @@ export function PlanScreen() {
          * the form one click further on. The chooser existed to carry the
          * blanket "Share plan" action, which belongs in the header beside it.
          */}
-        {progressItems.length > 0 && (
+        {ownItems.length > 0 && (
           <ShareButton
             resourceType="milestone"
             resourceId={null}
@@ -230,29 +223,6 @@ export function PlanScreen() {
             }}
           />
         </Modal>
-      )}
-
-      {progressItems.length > 0 && (
-        <div className="card progress-card">
-          <div className="progress-top">
-            <span>{done} of {progressItems.length} milestones done</span>
-            {timeline ? <small className="plan-pace">{readyCore().planPace(progressItems, localIsoDay())}</small> : <strong>{pct}%</strong>}
-          </div>
-          {timeline ? (
-            <PlanTimelineBar timeline={timeline} pct={pct} onJump={jumpTo} />
-          ) : (
-            <div
-              className="progress-bar"
-              role="progressbar"
-              aria-label="Plan progress"
-              aria-valuenow={pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <span style={{ width: `${pct}%` }} />
-            </div>
-          )}
-        </div>
       )}
 
       {error && <FormError>{error}</FormError>}
@@ -280,17 +250,7 @@ export function PlanScreen() {
           action={<ClearFiltersButton onClear={() => setSearch("")} />}
         />
       )}
-      <ul className="exp-list plan-list">{openItems.map(renderCard)}</ul>
-      {doneItems.length > 0 && openItems.length > 0 && (
-        <span className="plan-done-toggle">
-          <FoldButton expanded={doneVisible} onClick={() => setShowDone((v) => !v)}>
-            {doneVisible ? "Hide" : "Show"} {doneItems.length} done
-          </FoldButton>
-        </span>
-      )}
-      {doneVisible && doneItems.length > 0 && (
-        <ul className="exp-list plan-list">{doneItems.map(renderCard)}</ul>
-      )}
+      {ordered.length > 0 && <ol className="exp-list plan-list plan-rail">{ordered.map(renderStep)}</ol>}
     </section>
   );
 }

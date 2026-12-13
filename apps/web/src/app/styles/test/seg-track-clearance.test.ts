@@ -54,9 +54,3 @@ test("a tab in a segmented track draws no underline under its fill", () => {
   assert.match(read("states.css"), /:root:root \.wf-seg > \.wf-tab::after \{ content: none; \}/);
 });
 
-test("the ink milestone tick turns with `rotate`, which the base check also uses", () => {
-  // transform: rotate(-45deg) on top of the base rotate: 45deg cancelled out and drew an L.
-  const tick = block(read("brutal.css"), /\.milestone-item \.wf-check:checked::after$/);
-  assert.equal(decl(tick, "rotate"), "-45deg");
-  assert.equal(decl(tick, "transform"), undefined);
-});

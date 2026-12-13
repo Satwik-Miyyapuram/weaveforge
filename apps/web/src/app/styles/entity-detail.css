@@ -403,44 +403,35 @@ a.related-paper-url:hover { text-decoration: underline; }
 .progress-top { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs); }
 .progress-bar { height: 8px; background: var(--neutral); border-radius: var(--r-pill); overflow: hidden; }
 .progress-bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) ease; }
-/* Plan timeline: the track fills up to today, a mark per dated milestone sits
-   on it, and month ticks run underneath. Positions come in as inline `left`. */
-.plan-pace { color: var(--muted); font-family: var(--font); font-size: var(--fs-xs); }
-.plan-timeline { position: relative; height: 58px; margin: 24px 12px 0; }
-.plan-track { position: absolute; left: -11px; right: -11px; top: 7px; height: 10px; background: var(--surface2); border-radius: var(--r-pill); overflow: hidden; }
-.plan-track > span { display: block; height: 100%; background: var(--accent); }
-/* A mark is a row button around its stripes; the slot places it on the track. */
-.plan-mark-slot { position: absolute; top: 1px; translate: -50% 0; display: inline-flex; }
-/* Outranks the catalogue's row padding, which pushed each dot below the track. */
-:root:root .plan-mark-slot > .wf-row { display: flex; padding: 0; min-height: 0; }
-.plan-mark {
-  position: relative; box-sizing: border-box; width: 22px; height: 22px;
-  display: flex; align-items: stretch; overflow: visible;
-  border-radius: 50%; background: var(--surface); border: 2px solid var(--border-strong);
-}
-/* One stripe per milestone in the mark: a cluster shows every status it holds. */
-.plan-mark > span { flex: 1; min-width: 0; }
-.plan-mark > span:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
-.plan-mark > span:last-of-type { border-radius: 0 var(--r-pill) var(--r-pill) 0; }
-.plan-mark > span:only-of-type { border-radius: inherit; }
-.plan-mark-count {
-  position: absolute; top: -9px; right: -10px; min-width: 16px; padding: 0 4px;
-  border-radius: var(--r-pill); background: var(--text); color: var(--surface);
-  font: 600 var(--fs-micro)/16px var(--font); text-align: center;
-}
-.plan-done-toggle { display: flex; justify-content: center; margin: 12px auto; }
 .card.is-jumped, .log-day.is-jumped .card { outline: 3px solid var(--accent); outline-offset: 3px; }
-.plan-mark--done { background: var(--chip-read, var(--accent)); }
-.plan-mark--in_progress { background: var(--chip-reading, var(--accent)); }
-.plan-mark--blocked { background: var(--danger); }
-.plan-today { position: absolute; top: -8px; height: 40px; border-left: 2px dashed var(--text); }
-.plan-today > em {
-  position: absolute; bottom: 100%; left: 0; transform: translateX(-50%);
-  font-style: normal; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap;
-  padding: 1px 8px; border-radius: var(--r-sm); background: var(--text); color: var(--surface);
+/* Plan rail: one line runs down the left; a dot per milestone sits on it,
+   filled when done, ringed on the next one, hollow ahead. */
+.plan-rail { list-style: none; margin: 0; padding: 0 0 0 32px; position: relative; display: grid; gap: 12px; }
+.plan-rail::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: 24px; width: 2px; background: var(--border-strong); }
+.plan-step { position: relative; }
+.plan-step-dot {
+  position: absolute; left: -29px; top: 20px; width: 14px; height: 14px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--text); background: var(--surface);
 }
-.plan-months { position: absolute; left: 0; right: 0; top: 38px; height: 1em; }
-.plan-months > span { position: absolute; transform: translateX(-50%); font-family: var(--font); font-size: var(--fs-xs); color: var(--muted); }
+.plan-step[data-state="done"] > .plan-step-dot { background: var(--text); }
+.plan-step[data-state="next"] > .plan-step-dot { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+.milestone-date { display: inline-block; min-width: 64px; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
+/* The next milestone opens up: chip and date over a large title, progress, actions. */
+.milestone-next > .entity-card-head > .entity-card-lead { float: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.milestone-next-chip { padding: 2px 12px; border-radius: var(--r-pill); background: var(--status-chip); color: var(--status-ink, var(--text)); font-size: var(--fs-xs); font-weight: 700; }
+.milestone-next-date { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.milestone-next .entity-card-title { font-size: var(--fs-h2); }
+.milestone-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; font-size: var(--fs-xs); color: var(--muted); }
+.milestone-progress > .progress-bar { flex: 0 1 240px; }
+.milestone-next-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+/* Phone rows as in the design: date over the title, status right of it, ⋯ top right. */
+@media (max-width: 899px) {
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) > .entity-card-lead { grid-column: 1; grid-row: 1; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) > .entity-card-title { grid-column: 1; grid-row: 2; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) .entity-card-status { grid-column: 2; grid-row: 2; justify-self: end; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) .entity-card-controls--menu > :last-child { grid-column: 3; grid-row: 1 / span 2; }
+}
 /* Tablet Plan/Log: search and add share one row under the title. On a phone
    they follow every other screen, add full width under the search (DA-94). */
 @media (min-width: 480px) and (max-width: 900px) {

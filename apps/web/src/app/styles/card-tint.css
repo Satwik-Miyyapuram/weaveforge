@@ -67,7 +67,7 @@
   --status-tint: var(--tint-skimmed, color-mix(in srgb, var(--s-warn) 24%, var(--surface)));
   --status-ink: #12110f;
 }
-:is(.status-failed, [data-status="failed"], .status-blocked, [data-status="blocked"]) {
+:is(.status-failed, [data-status="failed"], .status-blocked, [data-status="blocked"], [data-status="next"]) {
   --status-chip: var(--chip-danger, var(--s-danger));
   --status-tint: var(--danger-soft, color-mix(in srgb, var(--s-danger) 24%, var(--surface)));
   --status-ink: #12110f;

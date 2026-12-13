@@ -670,48 +670,19 @@
   line-height: 1;
 }
 :root[data-theme="crt"] .progress-top > strong { font-size: 2.3rem; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .progress-card .progress-bar {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.progress-card, .milestone-progress) .progress-bar {
   height: 16px;
   background: var(--surface2);
   border: var(--bw) solid var(--bw-line);
   border-radius: 999px;
 }
-:root[data-theme="crt"] .progress-card .progress-bar { border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .progress-card .progress-bar > span {
+:root[data-theme="crt"] :is(.progress-card, .milestone-progress) .progress-bar { border-radius: var(--radius-sm); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.progress-card, .milestone-progress) .progress-bar > span {
   background: var(--chip-read);
   box-shadow: var(--bw) 0 0 var(--bw-line);
 }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-list { grid-template-columns: 1fr; gap: 12px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.milestone-item { min-height: 0; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.milestone-item[data-status="done"] .entity-card-title { text-decoration: line-through; text-decoration-thickness: 2px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .entity-card-meta { font-family: var(--font); font-size: 0.78rem; font-weight: 600; }
-/* The mock's timeline: an inked track filled to today in the done green,
-   square-ish stamped marks, and a checkbox that is a stamped box. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-track {
-  height: 16px; top: 4px; background: var(--surface2);
-  border: var(--bw) solid var(--bw-line);
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-track > span { background: color-mix(in srgb, var(--text) 28%, var(--surface2)); box-shadow: var(--bw) 0 0 var(--bw-line); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark { border: var(--bw) solid var(--bw-line); border-radius: 7px; box-shadow: var(--sh-sm); }
-:root[data-theme="crt"] :is(.plan-track, .plan-mark) { border-radius: var(--radius-sm); }
-/* Each stripe wears its status chip from the shared map, like the cards below. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > [data-status] { background: var(--status-chip); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:first-child { border-radius: 5px 0 0 5px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:last-of-type { border-radius: 0 5px 5px 0; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:only-of-type { border-radius: 5px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark-count { border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-today > em { font-family: var(--font); font-weight: 500; border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check {
-  appearance: none; -webkit-appearance: none; display: grid; place-content: center;
-  width: 30px; height: 30px;
-  background: var(--surface); border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm);
-  box-shadow: var(--sh-sm);
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked { background: var(--accent); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked::after {
-  content: ""; position: static; inset: auto; width: 12px; height: 7px; translate: 0 -3px;
-  border: solid var(--surface); border-width: 0 0 3px 3px; rotate: -45deg;
-}
 /* ---- Empty states ----------------------------------------------------------
    As on the mock: a first run is a stamped card with the screen's icon in a
    coloured tile, the heading in the display face, and the one action under it.
