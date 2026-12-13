@@ -30,11 +30,11 @@ const rule = (css: string, selector: string) => rules(css, selector)[0] ?? "";
 const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;\\s])${esc(prop)}\\s*:\\s*([^;]+)`))?.[1]?.trim();
 
 const ROOT_BRUTAL = `:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"])`;
-const EXTRUDE = `:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(:is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select), :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"])))`;
-const RAISED = `:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select)`;
+const EXTRUDE = `:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(:is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select), :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary)))`;
+const RAISED = `:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select)`;
 const RAISED_HOVER = `${RAISED}:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"])`;
 const RAISED_PRESS = `${RAISED}:is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"])`;
-const FLAT = `:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary), .wf-tool:not([aria-pressed="true"], [aria-checked="true"]))`;
+const FLAT = `:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary))`;
 const FLAT_REST = FLAT;
 const FLAT_HOVER = `${FLAT}:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"])`;
 const FLAT_PRESS = `${FLAT}:is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"])`;

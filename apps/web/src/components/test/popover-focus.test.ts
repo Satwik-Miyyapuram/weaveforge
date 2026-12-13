@@ -55,7 +55,7 @@ test("drop-down triggers share the button motion, and the select menu has no sec
 test("a segmented control is separate chips, with no second frame drawn around them", () => {
   const styles = (f: string) => readFileSync(fileURLToPath(new URL(`../../app/styles/${f}`, import.meta.url)), "utf8");
   assert.doesNotMatch(styles("brutal.css"), /\.(wf-)?seg \{/);
-  assert.match(styles("states.css"), /^:root:root \.wf-seg \{ display: inline-flex; gap: 4px; \}$/m);
+  assert.match(styles("states.css"), /^:root:root \.wf-seg \{\n  display: inline-flex; gap: 2px; padding: 3px;/m);
 });
 
 test("the title-bar menu drops from its button at every width and is fitted to the window", () => {

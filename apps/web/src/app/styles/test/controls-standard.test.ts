@@ -148,7 +148,7 @@ test("focus: one 2px ring 3px out, accent at 60%; ink themes ring in ink outside
 
 test("disabled: .45, no shadow; ink themes sit pressed onto the shadow spot", () => {
   assert.match(states, /:is\(:disabled, \[aria-disabled="true"\]\) \{\s*opacity: \.45; cursor: not-allowed;/);
-  const raised = ":is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, :is(a, button).wf-chip, .wf-select)";
+  const raised = ":is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select)";
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const soft = block(states, new RegExp(`^:root:root:root ${esc(raised)}:is\\(:disabled, \\[aria-disabled="true"\\]\\)$`));
   assert.equal(decl(soft, "--u-d"), "0px");
@@ -182,4 +182,99 @@ test("buttons.css floors heights at the size tokens", () => {
   const b = read("buttons.css");
   assert.match(b, /\.wf-btn \{[^}]*min-height: var\(--wf-h\);/);
   assert.match(b, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--wf-h-sm\);/);
+});
+
+const INK = /^:root:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\], \[data-theme="crt"\]\)/;
+
+test("phase 2 tokens: chip text lightness, sunken track, field fill, edge line", () => {
+  const r = block(states, ROOT);
+  assert.equal(decl(r, "--wf-chip-l"), ".38");
+  assert.equal(decl(r, "--wf-sunken"), "color-mix(in oklab, var(--text) 6%, var(--bg))");
+  assert.equal(decl(r, "--wf-field"), "var(--surface)");
+  assert.equal(decl(r, "--wf-edge"), "color-mix(in oklab, var(--text) 16%, transparent)");
+  for (const dark of [block(states, SLATE), block(states, /^:root\[data-theme="brutal-dark"\]$/)]) {
+    assert.equal(decl(dark, "--wf-chip-l"), ".88");
+    assert.equal(decl(dark, "--wf-sunken"), "color-mix(in oklab, #000 22%, var(--bg))");
+    assert.equal(decl(dark, "--wf-field"), "color-mix(in oklab, #000 18%, var(--surface))");
+  }
+});
+
+test("chips are flat: 24 tall, 9% text wash, no border, never raised", () => {
+  const c = block(states, /^:root:root \.wf-chip$/);
+  assert.equal(decl(c, "--chip-bg"), "color-mix(in oklab, var(--text) 9%, transparent)");
+  assert.equal(decl(c, "height"), "24px");
+  assert.equal(decl(c, "padding"), "0 10px");
+  assert.equal(decl(c, "border"), "0");
+  assert.equal(decl(c, "background"), "var(--chip-bg)");
+  assert.equal(decl(c, "font-size"), "var(--fs-xs)");
+  assert.doesNotMatch(states, /:is\(a, button\)\.wf-chip/);
+  assert.equal(decl(block(states, /^:root:root button\.wf-chip:is\(:hover/), "--chip-bg"), "color-mix(in oklab, var(--text) 14%, transparent)");
+  const on = block(states, /^:root:root button\.wf-chip\[aria-pressed="true"\]$/);
+  assert.equal(decl(on, "--chip-bg"), "var(--accent-soft)");
+  assert.equal(decl(on, "box-shadow"), "inset 0 0 0 1.5px var(--accent)");
+  assert.equal(decl(block(states, new RegExp(INK.source + / button\.wf-chip\[aria-pressed="true"\]$/.source)), "box-shadow"), "inset 0 0 0 2px var(--wf-line)");
+  const f = block(states, /^:root:root \.wf-chip:focus-visible$/);
+  assert.equal(decl(f, "outline"), "2px solid var(--wf-focus)");
+});
+
+test("segmented is one sunken track; the picked option is raised", () => {
+  const t = block(states, /^:root:root \.wf-seg$/);
+  assert.equal(decl(t, "gap"), "2px");
+  assert.equal(decl(t, "padding"), "3px");
+  assert.equal(decl(t, "border-radius"), "calc(var(--wf-rc) + 3px)");
+  assert.equal(decl(t, "background"), "var(--wf-sunken)");
+  const b = block(states, /^:root:root \.wf-seg > button$/);
+  assert.equal(decl(b, "height"), "calc(var(--wf-h) - 6px)");
+  assert.equal(decl(b, "padding"), "0 12px");
+  assert.equal(decl(b, "border"), "0");
+  assert.equal(decl(b, "color"), "var(--muted)");
+  assert.equal(decl(b, "background"), "transparent");
+  const on = block(states, /^:root:root \.wf-seg > button:is\(\[aria-pressed="true"\], \[aria-checked="true"\], \[aria-selected="true"\]\)$/);
+  assert.equal(decl(on, "background-color"), "var(--surface)");
+  assert.equal(decl(on, "color"), "var(--text)");
+  const ink = block(states, new RegExp(INK.source + / \.wf-seg$/.source));
+  assert.equal(decl(ink, "box-shadow"), "inset 0 0 0 var(--wf-bw) var(--wf-line)");
+  const inkOn = block(states, new RegExp(INK.source + / \.wf-seg > button:is\(\[aria-pressed/.source));
+  assert.equal(decl(inkOn, "background-color"), "var(--wf-line)");
+  assert.equal(decl(inkOn, "color"), "var(--surface)");
+});
+
+test("a picked tool wears the soft accent wash; CRT keeps the accent fill with ink", () => {
+  const on = block(states, /^:root:root \.wf-tool:is\(\[aria-pressed="true"\], \[aria-checked="true"\]\)$/);
+  assert.equal(decl(on, "background-color"), "var(--accent-soft)");
+  assert.equal(decl(on, "color"), "var(--text)");
+  const crt = block(states, /^:root:root\[data-theme="crt"\] \.wf-tool:is\(\[aria-pressed="true"\], \[aria-checked="true"\]\)$/);
+  assert.equal(decl(crt, "background-color"), "var(--accent)");
+  assert.equal(decl(crt, "color"), "var(--accent-fg)");
+});
+
+test("inputs are sunken: field fill, no border, a 1px edge, 2px focus outline", () => {
+  const i = block(states, /^:root:root :is\(\.wf-input, \.themed-input[^{]*\.pdf-reader-pop-input\)$/);
+  assert.equal(decl(i, "min-height"), "var(--wf-h)");
+  assert.equal(decl(i, "border"), "0");
+  assert.equal(decl(i, "background"), "var(--wf-field)");
+  assert.equal(decl(i, "box-shadow"), "var(--wf-field-rest)");
+  assert.equal(decl(block(states, ROOT), "--wf-field-rest"), "inset 0 0 0 1px var(--wf-edge), inset 0 1px 2px color-mix(in oklab, var(--text) 6%, transparent)");
+  assert.equal(decl(block(states, HARD), "--wf-field-rest"), "inset 0 0 0 var(--wf-bw) var(--wf-line)");
+  const f = block(states, /^:root:root :is\(\.wf-input[^{]*\):is\(:focus, \[data-force~="focus"\]\)$/);
+  assert.equal(decl(f, "outline"), "2px solid var(--wf-focus)");
+  assert.equal(decl(f, "outline-offset"), "1px");
+});
+
+test("the switch is a 36x20 track with a white thumb; ink themes ring it", () => {
+  const t = block(states, /^:root:root \.wf-toggle$/);
+  assert.equal(decl(t, "--wf-track"), "color-mix(in oklab, var(--text) 26%, var(--surface))");
+  assert.equal(decl(t, "border"), "0");
+  assert.equal(decl(t, "background"), "var(--wf-track)");
+  const th = block(states, /^:root:root \.wf-toggle::before$/);
+  assert.equal(decl(th, "width"), "16px");
+  assert.equal(decl(th, "background"), "#fff");
+  assert.equal(decl(block(states, /^:root:root \.wf-toggle:checked::before$/), "translate"), "16px 0");
+  const ink = block(states, new RegExp(INK.source + / \.wf-toggle$/.source));
+  assert.equal(decl(ink, "--wf-track"), "var(--surface2)");
+  assert.equal(decl(ink, "box-shadow"), "inset 0 0 0 var(--wf-bw) var(--wf-line)");
+});
+
+test("tab focus is the 2px ring", () => {
+  assert.equal(decl(block(states, /^:root:root \.wf-tab:is\(:focus-visible/), "outline"), "2px solid var(--wf-focus)");
 });
