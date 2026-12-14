@@ -71,10 +71,13 @@ test("PDFium renders the page at rotation 0", async () => {
   const doc = openPdfiumDocument(m, pdfBytes);
   assert.ok(doc);
   try {
-    const pixels = doc.renderPage(0, 100, 100, 0);
-    assert.equal(pixels.length, 40000);
-    assert.deepEqual(px(pixels, 10, 90), [0, 0, 0, 255]);
-    assert.deepEqual(px(pixels, 90, 10), [255, 255, 255, 255]);
+    let seen = 0;
+    doc.renderPage(0, 100, 100, 0, (pixels) => {
+      seen = pixels.length;
+      assert.deepEqual(px(pixels, 10, 90), [0, 0, 0, 255]);
+      assert.deepEqual(px(pixels, 90, 10), [255, 255, 255, 255]);
+    });
+    assert.equal(seen, 40000);
   } finally {
     doc.close();
   }
@@ -85,9 +88,13 @@ test("PDFium renders the page rotated 90 degrees", async () => {
   const doc = openPdfiumDocument(m, pdfBytes);
   assert.ok(doc);
   try {
-    const pixels = doc.renderPage(0, 100, 100, 90);
-    assert.deepEqual(px(pixels, 10, 10), [0, 0, 0, 255]);
-    assert.deepEqual(px(pixels, 90, 90), [255, 255, 255, 255]);
+    let painted = false;
+    doc.renderPage(0, 100, 100, 90, (pixels) => {
+      painted = true;
+      assert.deepEqual(px(pixels, 10, 10), [0, 0, 0, 255]);
+      assert.deepEqual(px(pixels, 90, 90), [255, 255, 255, 255]);
+    });
+    assert.ok(painted);
   } finally {
     doc.close();
   }
@@ -104,5 +111,16 @@ test("close is idempotent and renderPage after close throws", async () => {
   assert.ok(doc);
   doc.close();
   assert.doesNotThrow(() => doc.close());
-  assert.throws(() => doc.renderPage(0, 100, 100, 0), /closed/);
+  assert.throws(() => doc.renderPage(0, 100, 100, 0, () => {}), /closed/);
+});
+
+test("the WASM module is let go once its last document closes", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const a = openPdfiumDocument(m, pdfBytes);
+  const b = openPdfiumDocument(m, pdfBytes);
+  assert.ok(a && b);
+  a.close();
+  assert.equal(await loadPdfium(wasmLoader), m, "one document still open");
+  b.close();
+  assert.notEqual(await loadPdfium(wasmLoader), m);
 });
