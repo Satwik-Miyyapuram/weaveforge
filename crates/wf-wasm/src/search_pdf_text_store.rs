@@ -23,6 +23,14 @@ enum Op {
     Range { project_id: Option<String> },
     /// How many leading pages fit the storage budget.
     Budget { pages: Vec<PageText> },
+    /// The IndexedDB key of a paper's text hash.
+    #[serde(rename_all = "camelCase")]
+    HashKey {
+        project_id: Option<String>,
+        paper_id: String,
+    },
+    /// The hash of a title and its page texts.
+    Hash { title: String, pages: Vec<PageText> },
 }
 
 #[derive(Deserialize)]
@@ -42,6 +50,8 @@ struct KeyRange {
 /// - `{ op: "key", projectId, paperId }`: the key, a string.
 /// - `{ op: "range", projectId }`: `{ lower, upper }`, the inclusive key bounds of the project.
 /// - `{ op: "budget", pages: { text }[] }`: the number of leading pages to keep.
+/// - `{ op: "hashKey", projectId, paperId }`: the key of the text hash, a string.
+/// - `{ op: "hash", title, pages: { text }[] }`: the text hash, a string.
 ///
 /// # Errors
 ///
@@ -52,7 +62,7 @@ struct KeyRange {
 )]
 pub fn pdf_text_store_op(
     #[wasm_bindgen(
-        unchecked_param_type = "{ readonly op: \"key\"; readonly projectId: string | null; readonly paperId: string } | { readonly op: \"range\"; readonly projectId: string | null } | { readonly op: \"budget\"; readonly pages: readonly { readonly text: string }[] }"
+        unchecked_param_type = "{ readonly op: \"key\"; readonly projectId: string | null; readonly paperId: string } | { readonly op: \"range\"; readonly projectId: string | null } | { readonly op: \"budget\"; readonly pages: readonly { readonly text: string }[] } | { readonly op: \"hashKey\"; readonly projectId: string | null; readonly paperId: string } | { readonly op: \"hash\"; readonly title: string; readonly pages: readonly { readonly text: string }[] }"
     )]
     input: JsValue,
 ) -> Result<JsValue, JsValue> {
@@ -69,6 +79,14 @@ pub fn pdf_text_store_op(
         Op::Budget { pages } => {
             let lengths: Vec<usize> = pages.iter().map(|page| utf16_len(&page.text)).collect();
             to_js(&pdf_text_store::budget_page_count(&lengths))?
+        }
+        Op::HashKey {
+            project_id,
+            paper_id,
+        } => to_js(&pdf_text_store::hash_key(project_id.as_deref(), &paper_id))?,
+        Op::Hash { title, pages } => {
+            let texts: Vec<&str> = pages.iter().map(|page| page.text.as_str()).collect();
+            to_js(&pdf_text_store::text_hash(&title, &texts))?
         }
     };
     Ok(out)

@@ -188,23 +188,32 @@ function withinBudget(source: PdfIndexSource): PdfIndexSource {
   return kept === source.pages.length ? source : { ...source, pages: source.pages.slice(0, kept) };
 }
 
-/** Same title and page texts; the extraction time is ignored. */
-export function samePdfText(stored: PdfIndexSource | undefined, fresh: PdfIndexSource): boolean {
-  if (!stored || stored.title !== fresh.title || stored.pages.length !== fresh.pages.length) return false;
-  return stored.pages.every((page, i) => page.text === fresh.pages[i]?.text);
+/** Key of one paper's text hash, stored beside the text inside the project's range. */
+function hashKey(projectId: string | null, paperId: string): string {
+  return readyCore().pdfTextStoreOp({ op: "hashKey", projectId, paperId }) as string;
 }
 
-/** Whether the stored copy already holds this text, so a reopen need not save or reindex it. */
+/** Hash of the title and the page texts that fit the budget; the extraction time is ignored. */
+export function pdfTextHash(source: PdfIndexSource): string {
+  const { title, pages } = withinBudget(source);
+  return readyCore().pdfTextStoreOp({ op: "hash", title, pages }) as string;
+}
+
+/**
+ * Whether the stored copy already holds this text, so a reopen need not save or
+ * reindex it. Reads only the stored hash; a copy saved before hashes existed has
+ * none, so it is saved once more.
+ */
 export async function storedPdfTextMatches(projectId: string | null, source: PdfIndexSource): Promise<boolean> {
   if (typeof indexedDB === "undefined") return false;
   try {
     const db = await openAppDb();
-    const stored = await new Promise<PdfIndexSource | undefined>((resolve, reject) => {
-      const req = db.transaction(PDF_TEXT_STORE, "readonly").objectStore(PDF_TEXT_STORE).get(storeKey(projectId, source.paperId));
-      req.onsuccess = () => resolve(req.result as PdfIndexSource | undefined);
+    const stored = await new Promise<unknown>((resolve, reject) => {
+      const req = db.transaction(PDF_TEXT_STORE, "readonly").objectStore(PDF_TEXT_STORE).get(hashKey(projectId, source.paperId));
+      req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    return samePdfText(stored, withinBudget(source));
+    return stored === pdfTextHash(source);
   } catch {
     return false;
   }
@@ -216,7 +225,9 @@ export async function savePdfText(projectId: string | null, source: PdfIndexSour
     const db = await openAppDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PDF_TEXT_STORE, "readwrite");
-      tx.objectStore(PDF_TEXT_STORE).put(withinBudget(source), storeKey(projectId, source.paperId));
+      const kept = withinBudget(source);
+      tx.objectStore(PDF_TEXT_STORE).put(kept, storeKey(projectId, source.paperId));
+      tx.objectStore(PDF_TEXT_STORE).put(pdfTextHash(kept), hashKey(projectId, source.paperId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -239,7 +250,8 @@ export async function loadPdfTexts(projectId: string | null): Promise<PdfIndexSo
       req.onsuccess = () => {
         const cursor = req.result;
         if (!cursor) return;
-        out.push(cursor.value as PdfIndexSource);
+        // The text hashes share the range; they are strings, the texts are records.
+        if (typeof cursor.value !== "string") out.push(cursor.value as PdfIndexSource);
         cursor.continue();
       };
       tx.oncomplete = () => resolve(out);
@@ -267,7 +279,10 @@ export async function removePdfTexts(
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PDF_TEXT_STORE, "readwrite");
       const store = tx.objectStore(PDF_TEXT_STORE);
-      for (const paperId of paperIds) store.delete(storeKey(projectId, paperId));
+      for (const paperId of paperIds) {
+        store.delete(storeKey(projectId, paperId));
+        store.delete(hashKey(projectId, paperId));
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

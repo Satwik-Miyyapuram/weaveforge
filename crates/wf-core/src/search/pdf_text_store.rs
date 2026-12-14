@@ -19,6 +19,35 @@ pub fn project_range(project_id: Option<&str>) -> (String, String) {
     (prefix, upper)
 }
 
+/// The key of one paper's text hash: beside its text and inside its project's range, so
+/// clearing the project clears it too.
+#[must_use]
+pub fn hash_key(project_id: Option<&str>, paper_id: &str) -> String {
+    format!("{}\u{0}hash", store_key(project_id, paper_id))
+}
+
+/// A 64-bit FNV-1a hash of the title and page texts, as 16 hex digits. A reopen compares it
+/// with the stored one instead of reading the whole stored text back. `0xff` never occurs in
+/// UTF-8, so it separates the parts without ambiguity.
+#[must_use]
+pub fn text_hash(title: &str, pages: &[&str]) -> String {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = OFFSET;
+    let mut feed = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
+        }
+    };
+    feed(title.as_bytes());
+    for page in pages {
+        feed(&[0xff]);
+        feed(page.as_bytes());
+    }
+    format!("{hash:016x}")
+}
+
 /// How many leading pages fit the budget. A page that takes the running total past
 /// [`MAX_STORED_CHARS`] ends the kept run, and it and every later page are dropped.
 ///
@@ -57,6 +86,26 @@ mod tests {
         assert!(store_key(Some("p2"), "d") > upper);
         let (none_lower, _) = project_range(None);
         assert_eq!(none_lower, "-|");
+    }
+
+    #[test]
+    fn hash_key_sits_beside_the_text_inside_the_project() {
+        let (lower, upper) = project_range(Some("p1"));
+        let key = hash_key(Some("p1"), "a");
+        assert_ne!(key, store_key(Some("p1"), "a"));
+        assert!(key >= lower && key <= upper);
+    }
+
+    #[test]
+    fn text_hash_changes_with_title_pages_and_page_breaks() {
+        let base = text_hash("A", &["one", "two"]);
+        assert_eq!(base.len(), 16);
+        assert_eq!(base, text_hash("A", &["one", "two"]));
+        assert_ne!(base, text_hash("A", &["one", "TWO"]));
+        assert_ne!(base, text_hash("A", &["one", "two", ""]));
+        assert_ne!(base, text_hash("B", &["one", "two"]));
+        assert_ne!(base, text_hash("A", &["onetwo"]));
+        assert_ne!(text_hash("A", &[]), text_hash("", &["A"]));
     }
 
     #[test]
