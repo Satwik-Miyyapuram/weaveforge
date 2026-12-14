@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { useFollowSeed } from "../ui/graph-canvas-hooks";
+import { usePauseWhileHidden, useFollowSeed } from "../ui/graph-canvas-hooks";
+import { ScreenActiveContext } from "@/lib/hooks/use-screen-active";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,5 +56,22 @@ test("the seed's position is read when the timer fires, not when it was set", as
   await act(async () => { r.update(createElement(Probe, { nodes: [{ id: "a", x: 5, y: 6 }] })); });
   await wait(40);
   assert.deepEqual(centred, [[5, 6]]);
+  await act(async () => { r.unmount(); });
+});
+test("a graph on a hidden screen stops its draw loop and starts again on show", async () => {
+  const calls: string[] = [];
+  const fgRef = { current: { pauseAnimation: () => calls.push("pause"), resumeAnimation: () => calls.push("resume") } };
+  function Probe() {
+    usePauseWhileHidden(fgRef, 1);
+    return null;
+  }
+  const at = (active: boolean) => createElement(ScreenActiveContext.Provider, { value: active }, createElement(Probe));
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(at(true)); });
+  assert.deepEqual(calls, [], "a shown graph is left running");
+  await act(async () => { r.update(at(false)); });
+  assert.deepEqual(calls, ["pause"]);
+  await act(async () => { r.update(at(true)); });
+  assert.deepEqual(calls, ["pause", "resume"]);
   await act(async () => { r.unmount(); });
 });

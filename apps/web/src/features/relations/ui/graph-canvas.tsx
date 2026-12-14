@@ -21,6 +21,7 @@ import {
   mergeSimNodes,
   useEscapeToClear,
   useFollowSeed,
+  usePauseWhileHidden,
 } from "./graph-canvas-hooks";
 import { useGraphColours } from "./graph-colours";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
@@ -456,6 +457,7 @@ export function GraphCanvas({
   }, [searchHits, centerOnSearch]);
 
   useFollowSeed(localSeed, data.nodes, fgRef, autoFitRef);
+  usePauseWhileHidden(fgRef, fgReady);
 
   // warmupTicks stays 0: the library would otherwise run its ticks synchronously
   // before the first paint. Its own animation frames run the layout after it.

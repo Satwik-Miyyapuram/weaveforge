@@ -82,8 +82,30 @@ export function useEscapeToClear(active: boolean, onEscape: () => void): void {
   }, [active, screenActive, onEscape]);
 }
 
+/**
+ * Stop the graph's draw loop while its screen is kept but hidden; it redraws
+ * every frame (`autoPauseRedraw={false}`), which is wasted on a screen no one
+ * sees. `ready` re-runs this once the lazy-loaded handle attaches.
+ */
+export function usePauseWhileHidden(
+  fgRef: { current: Pick<FgHandle, "pauseAnimation" | "resumeAnimation"> | null },
+  ready: number,
+): void {
+  const screenActive = useScreenActive();
+  const paused = useRef(false);
+  useEffect(() => {
+    const fg = fgRef.current;
+    if (!fg || paused.current === !screenActive) return;
+    paused.current = !screenActive;
+    if (screenActive) fg.resumeAnimation?.();
+    else fg.pauseAnimation?.();
+  }, [fgRef, ready, screenActive]);
+}
+
 export interface FgHandle {
   refresh?: () => void;
+  pauseAnimation?: () => void;
+  resumeAnimation?: () => void;
   zoomToFit?: (ms?: number, padding?: number) => void;
   getGraphBbox?: () => { x: [number, number]; y: [number, number] } | null;
   centerAt?: (x?: number, y?: number, ms?: number) => void;
