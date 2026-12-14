@@ -50,6 +50,26 @@ function getWorker(): Worker | null {
   }
 }
 
+let workerHolders = 0;
+
+/** Holds the worker for one reader; the worker lives while any reader holds it. */
+export function acquireAnalysisWorker(): Worker | null {
+  workerHolders += 1;
+  return getWorker();
+}
+
+/**
+ * Lets go of the worker. The last reader to let go stops it, so the wasm core
+ * it loaded does not stay in memory on screens without a reader.
+ */
+export function releaseAnalysisWorker(): void {
+  if (workerHolders === 0) return;
+  workerHolders -= 1;
+  if (workerHolders > 0) return;
+  workerInstance?.terminate();
+  workerInstance = null;
+}
+
 export interface UseDocumentAnalyzerInput {
   pages: readonly ReaderInputPage[];
   outline: readonly ReaderOutlineItem[];
@@ -108,7 +128,8 @@ export function useDocumentAnalyzer({
   // Start the worker while the PDF is still being read, so the first
   // analysis does not also pay for spawning it and loading its bundle.
   useEffect(() => {
-    getWorker();
+    acquireAnalysisWorker();
+    return releaseAnalysisWorker;
   }, []);
 
   useEffect(() => {

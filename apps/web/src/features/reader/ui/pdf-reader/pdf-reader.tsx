@@ -91,6 +91,7 @@ import { useReaderReferences } from "./use-reader-references";
 import { ReferencePopoverHost } from "./reference-popover-host";
 import { CitationTextLayer } from "./citation-text-layer";
 import { FindMarks, FindOverlay } from "../find-overlay";
+import { findMarkPages } from "./find-mark-pages";
 import { TargetHighlightOverlay } from "./target-highlight-overlay";
 import { ownsReaderFocus, pointerFocusTarget } from "./reader-focus";
 import { readerPasteImage } from "./reader-paste";
@@ -1865,15 +1866,19 @@ export function PdfReader({
             they stay put while the pages move. */}
         <div className="pdf-reader-scroll-wrap">
         <FindMarks
-          marks={readyCore().findMarks(
-            find.matches,
-            numPages,
-            Array.from({ length: numPages }, (_, i) => ({
-              pageIndex: i,
-              items: pageItems.get(i + 1),
-              height: pageGeometries.current.get(i + 1)?.pageHeight ?? pageSize?.height ?? 0,
-            })),
-          )}
+          marks={
+            find.matches.length
+              ? readyCore().findMarks(
+                  find.matches,
+                  numPages,
+                  findMarkPages(
+                    find.matches,
+                    pageItems,
+                    (page) => pageGeometries.current.get(page)?.pageHeight ?? pageSize?.height ?? 0,
+                  ),
+                )
+              : []
+          }
           active={find.active}
         />
         <div
