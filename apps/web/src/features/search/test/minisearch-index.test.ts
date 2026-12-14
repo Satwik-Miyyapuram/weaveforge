@@ -359,14 +359,25 @@ test("modified:Nd keeps only documents updated within N days", () => {
   assert.deepEqual(index.search("modified:7d").map((hit) => hit.entityId), ["fresh"]);
 });
 
-test("a schema-4 cache is rebuilt", () => {
+test("a schema-5 cache is rebuilt", () => {
   const docs = corpus();
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
-  payload.schemaVersion = 4;
+  payload.schemaVersion = 5;
+  payload.index = JSON.stringify(payload.index);
 
   assert.equal(createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision), null);
-  assert.equal(SEARCH_SCHEMA_VERSION, 5);
+  assert.equal(SEARCH_SCHEMA_VERSION, 6);
+});
+
+test("the engine is stored as an object, not a JSON string inside JSON", () => {
+  const docs = corpus();
+  const revision = searchRevision(docs);
+  const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
+
+  assert.equal(typeof payload.index, "object");
+  const restored = createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision)!;
+  assert.equal(restored.search("message passing")[0]?.entityId, "n2");
 });
 
 test("the text is kept once, in the store, not again in the MiniSearch engine", () => {
@@ -374,7 +385,7 @@ test("the text is kept once, in the store, not again in the MiniSearch engine", 
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
 
-  assert.ok(!payload.index.includes("Message passing over graphs."));
+  assert.ok(!JSON.stringify(payload.index).includes("Message passing over graphs."));
   assert.ok(JSON.stringify(payload.docs).includes("Message passing over graphs."));
   const restored = createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision)!;
   const hit = restored.search("message passing", { excerpts: true })[0]!;

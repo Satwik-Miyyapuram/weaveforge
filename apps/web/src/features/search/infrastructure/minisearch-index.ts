@@ -1,4 +1,4 @@
-import MiniSearch, { type Options, type SearchResult } from "minisearch";
+import MiniSearch, { type AsPlainObject, type Options, type SearchResult } from "minisearch";
 import { type IWorkspaceSearchIndex, type IWorkspaceSearchIndexFactory, type SearchDoc, type SearchHit, type SearchSettings, type SearchKind, type SearchQueryOptions } from "@weaveforge/core";
 import type { MiniSearchDocs, ParsedQuery } from "@weaveforge/wasm";
 import { type RustCore, readyCore, typedCore } from "@/lib/rust-core";
@@ -20,13 +20,14 @@ type SearchCore = Pick<RustCore, "parseQuery" | "planFuzzyRetry" | "MiniSearchDo
  *
  * 4: terms come from the Rust tokenizer (P1.8).
  * 5: the engine stores no fields; the text is kept once, in the Rust store.
+ * 6: the engine is an object in the payload, so a load parses the JSON once.
  */
-export const SEARCH_SCHEMA_VERSION = 5;
+export const SEARCH_SCHEMA_VERSION = 6;
 
 interface PersistedIndex {
   schemaVersion: number;
   revision: string;
-  index: string;
+  index: AsPlainObject;
   /** Stored alongside so document boosts survive a reload. */
   docs: Record<string, StoredFields>;
 }
@@ -219,7 +220,7 @@ class MiniSearchWorkspaceIndex implements IWorkspaceSearchIndex {
     const payload: PersistedIndex = {
       schemaVersion: SEARCH_SCHEMA_VERSION,
       revision: this.revision,
-      index: JSON.stringify(this.engine),
+      index: this.engine.toJSON(),
       docs: Object.fromEntries(this.store.entries() as [string, StoredFields][]),
     };
     return JSON.stringify(payload);
@@ -248,7 +249,7 @@ export function createMiniSearchIndexFactory(core: SearchCore): IWorkspaceSearch
         if (payload.schemaVersion !== SEARCH_SCHEMA_VERSION) return null;
         if (payload.revision !== revision) return null;
 
-        const engine = MiniSearch.loadJSON<SearchDoc>(payload.index, miniSearchOptions());
+        const engine = MiniSearch.loadJS<SearchDoc>(payload.index, miniSearchOptions());
         const store = new core.MiniSearchDocs();
         store.put(Object.entries(payload.docs ?? {}).map(([id, fields]) => recordOf(id, fields)));
         return new MiniSearchWorkspaceIndex(core, engine, store, payload.revision);
