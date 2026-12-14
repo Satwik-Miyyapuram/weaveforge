@@ -4,7 +4,7 @@
  * one finger draws on a freeform page while two fingers pan it, and a paper paints in the reader.
  */
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, openInProject, openRoute, test } from "./dev-app";
+import { expect, openInProject, openRoute as navigate, test } from "./dev-app";
 import { formatIssues, scanPage, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
@@ -23,9 +23,19 @@ async function phone(app: Page) {
   cdp = await app.context().newCDPSession(app);
   await cdp.send("Emulation.setDeviceMetricsOverride", PHONE);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  // A phone is not the desktop app: drop its mark so the touch floor applies.
-  await app.evaluate(() => document.documentElement.removeAttribute("data-desktop"));
+  await dropDesktopMark(app);
   await expect.poll(() => app.evaluate(() => matchMedia("(pointer: coarse)").matches && innerWidth === 390)).toBe(true);
+}
+
+/** A phone is not the desktop app: drop its mark so the touch floor applies. */
+function dropDesktopMark(app: Page) {
+  return app.evaluate(() => document.documentElement.removeAttribute("data-desktop"));
+}
+
+/** Every load reruns the boot script, which marks the desktop app again. */
+async function openRoute(app: Page, route: string) {
+  await navigate(app, route);
+  await dropDesktopMark(app);
 }
 
 type Point = { x: number; y: number; id?: number };

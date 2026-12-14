@@ -314,7 +314,8 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" ? r : null;
     };
     for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"]')) {
-      if (!visible(bar)) continue;
+      // A tree's group is its child rows, and every row carries its own Rename.
+      if (!visible(bar) || bar.closest('[role="tree"]')) continue;
       const controls = [...bar.querySelectorAll("button, a[href], [role='button']")]
         .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))
         .filter((c) => c.r);
