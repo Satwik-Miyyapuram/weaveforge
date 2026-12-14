@@ -359,12 +359,25 @@ test("modified:Nd keeps only documents updated within N days", () => {
   assert.deepEqual(index.search("modified:7d").map((hit) => hit.entityId), ["fresh"]);
 });
 
-test("a schema-3 cache is rebuilt", () => {
+test("a schema-4 cache is rebuilt", () => {
   const docs = corpus();
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
-  payload.schemaVersion = 3;
+  payload.schemaVersion = 4;
 
   assert.equal(createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision), null);
-  assert.equal(SEARCH_SCHEMA_VERSION, 4);
+  assert.equal(SEARCH_SCHEMA_VERSION, 5);
+});
+
+test("the text is kept once, in the store, not again in the MiniSearch engine", () => {
+  const docs = corpus();
+  const revision = searchRevision(docs);
+  const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
+
+  assert.ok(!payload.index.includes("Message passing over graphs."));
+  assert.ok(JSON.stringify(payload.docs).includes("Message passing over graphs."));
+  const restored = createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision)!;
+  const hit = restored.search("message passing", { excerpts: true })[0]!;
+  assert.equal(hit.entityId, "n2");
+  assert.ok(hit.excerpt!.highlights.length > 0);
 });

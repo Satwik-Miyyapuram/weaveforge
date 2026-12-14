@@ -19,8 +19,9 @@ type SearchCore = Pick<RustCore, "parseQuery" | "planFuzzyRetry" | "MiniSearchDo
  * indefinitely with no visible symptom.
  *
  * 4: terms come from the Rust tokenizer (P1.8).
+ * 5: the engine stores no fields; the text is kept once, in the Rust store.
  */
-export const SEARCH_SCHEMA_VERSION = 4;
+export const SEARCH_SCHEMA_VERSION = 5;
 
 interface PersistedIndex {
   schemaVersion: number;
@@ -69,9 +70,9 @@ function miniSearchOptions(): Options<SearchDoc> {
   return {
     idField: "id",
     fields: [...typedCore().SEARCH_FIELDS],
-    // `path`, `tags`, and `body` are stored so field filters and excerpting can
-    // work against the same text the ranker saw.
-    storeFields: [...STORED_FIELDS],
+    // Nothing stored here: the Rust store keeps the fields that filters and
+    // excerpts read, so a second copy of every body would only cost memory.
+    storeFields: [],
     // Arrays would otherwise stringify with commas glued to terms.
     extractField: (doc, field) => {
       const value = (doc as unknown as Record<string, unknown>)[field];
