@@ -1237,11 +1237,12 @@ export function PdfReader({
   );
 
   const tabShown = usePaneTabShown();
+  const released = !(screenActive && tabShown);
   usePdfPageWindow({
     rootRef: containerRef,
     pdf,
     numPages,
-    released: !(screenActive && tabShown),
+    released,
     renderPage,
     evictPage,
     evictCanvas,
@@ -1261,8 +1262,9 @@ export function PdfReader({
     );
     if (host) jumping.current = step.scrollTo;
     if (host && containerRef.current) scrollWithin(containerRef.current, host, "start");
-    void renderPage(viewport.page);
-  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
+    // A reader behind another tab reopens its document too; it paints on return.
+    if (!released) void renderPage(viewport.page);
+  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll, released]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
