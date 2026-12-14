@@ -21,6 +21,7 @@ function Probe(props: {
   pdf: PdfDocument;
   numPages: number;
   evicted: number[];
+  canvasEvicted?: number[];
   released?: boolean;
   renderCalls?: number[];
   root?: HTMLElement;
@@ -35,6 +36,7 @@ function Probe(props: {
       props.renderCalls?.push(n);
     },
     evictPage: (n) => props.evicted.push(n),
+    evictCanvas: (n) => props.canvasEvicted?.push(n),
     onVisibleChange: () => {},
   });
   return null;
@@ -110,6 +112,41 @@ test("a render requested while cleanup is still running waits for it to settle",
       await cleanup.promise;
     });
     assert.deepEqual(renderCalls, [1]);
+  } finally {
+    globalThis.IntersectionObserver = previous;
+  }
+});
+
+test("pages one past the window keep their text layer but drop their canvas", async () => {
+  const evicted: number[] = [];
+  const canvasEvicted: number[] = [];
+  const observerCallbacks: Array<(entries: unknown[]) => void> = [];
+  class FakeIntersectionObserver {
+    constructor(cb: (entries: unknown[]) => void) {
+      observerCallbacks.push(cb);
+    }
+    observe() {}
+    disconnect() {}
+  }
+  const previous = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+  try {
+    const root = {
+      querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ top: 0, bottom: 100 }),
+    } as unknown as HTMLElement;
+    const pdf = fakePdf(async () => {});
+    await act(async () => {
+      create(createElement(Probe, { pdf, numPages: 10, evicted, canvasEvicted, root, released: false }));
+    });
+    await act(async () => {
+      observerCallbacks[0]!([
+        { target: { dataset: { page: "5" } }, isIntersecting: true, boundingClientRect: { top: 0, bottom: 10 } },
+      ]);
+    });
+    // Beyond three pages: everything goes. Two or three away: only the bitmap.
+    assert.deepEqual(evicted, [1, 9, 10]);
+    assert.deepEqual(canvasEvicted, [2, 3, 7, 8]);
   } finally {
     globalThis.IntersectionObserver = previous;
   }

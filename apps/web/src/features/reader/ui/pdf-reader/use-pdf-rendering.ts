@@ -32,6 +32,7 @@ import {
 import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import { useReadingPlace } from "./use-reading-place";
 
 export interface PdfRenderingDeps {
@@ -85,6 +86,8 @@ export interface PdfRendering {
   viewport: ReaderViewportApi;
   renderPage: (pageNumber: number) => Promise<void>;
   evictPage: (pageNumber: number) => void;
+  /** Frees a page's bitmap and keeps its text layer. */
+  evictCanvas: (pageNumber: number) => void;
   clearHighlights: () => void;
   pendingLocus: { current: PdfReaderProps["locus"] };
 }
@@ -114,9 +117,11 @@ export function usePdfRendering({
   pageShare = 1,
 }: PdfRenderingDeps): PdfRendering {
   const containerRef = useRef<HTMLDivElement>(null);
-  // The reader stays mounted behind other screens; while it is hidden the
-  // document is released (see the open effect) and reopened on show.
+  // The reader stays mounted behind other screens. Hidden, it drops its
+  // bitmaps and PDFium copy at once and the pdf.js document after a while
+  // (see the open effect), so a quick hop away does not reopen the file.
   const screenActive = useScreenActive();
+  const keepDoc = useHeldWhileHidden();
   // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
@@ -184,8 +189,8 @@ const cancelRenderTasks = useCallback(() => {
 }, []);
 
 useEffect(() => {
-  // Hidden: nothing is open (the cleanup of the last show released it).
-  if (!screenActive) return;
+  // Released: nothing is open (the cleanup of the last show closed it).
+  if (!keepDoc) return;
   let cancelled = false;
   let task: ReturnType<PdfLib["getDocument"]> | null = null;
   renderGeneration.current += 1;
@@ -433,8 +438,11 @@ useEffect(() => {
   })();
   const proxies = pageProxies.current;
   const painted = paintedPages.current;
+  const layers = textLayers.current;
   return () => {
     cancelled = true;
+    // Pages whose bitmap went but whose text layer stayed are held too.
+    const held = new Set([...painted, ...layers.keys()]);
     cancelRenderTasks();
     for (const page of proxies.values()) {
       try {
@@ -449,10 +457,10 @@ useEffect(() => {
     } catch {
       /* ignore */
     }
-    // Leaving the reader (unmount or another screen on show) releases the
-    // document and its bitmaps. Dropping `pdf` closes the PDFium copy too.
+    // Unmount or a long hide releases the document and its bitmaps.
+    // Dropping `pdf` closes the PDFium copy too.
     setPdf(null);
-    for (const page of [...painted]) evictPage(page);
+    for (const page of held) evictPage(page);
     if (scratchCanvasRef.current) {
       scratchCanvasRef.current.width = 0;
       scratchCanvasRef.current.height = 0;
@@ -460,7 +468,7 @@ useEffect(() => {
   };
   // locus intentionally omitted — jump effect owns locus changes
   // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [safeUrl, cancelRenderTasks, screenActive]);
+}, [safeUrl, cancelRenderTasks, keepDoc]);
 
 useEffect(() => {
   pendingLocus.current = locus;
@@ -481,7 +489,7 @@ useEffect(() => {
 }, [scale, rotation, clearHighlights, cancelRenderTasks]);
 
 useEffect(() => {
-  if (!pdf || readPdfEngine() !== "pdfium") return;
+  if (!pdf || !screenActive || readPdfEngine() !== "pdfium") return;
   const ready = Promise.all([loadPdfium(), pdf.getData()])
     .then(([m, bytes]) => openPdfiumDocument(m, bytes))
     .catch((err: unknown) => {
@@ -493,9 +501,9 @@ useEffect(() => {
     pdfiumReady.current = Promise.resolve(null);
     void ready.then((doc) => doc?.close());
   };
-}, [pdf]);
+}, [pdf, screenActive]);
 
-  const evictPage = useCallback((pageNumber: number) => {
+  const evictCanvas = useCallback((pageNumber: number) => {
     const task = renderTasks.current.get(pageNumber);
     if (task) {
       try {
@@ -504,15 +512,6 @@ useEffect(() => {
         /* ignore */
       }
       renderTasks.current.delete(pageNumber);
-    }
-    const layer = textLayers.current.get(pageNumber);
-    if (layer) {
-      try {
-        layer.cancel();
-      } catch {
-        /* ignore */
-      }
-      textLayers.current.delete(pageNumber);
     }
     const pdfPage = pageProxies.current.get(pageNumber);
     if (pdfPage) {
@@ -528,18 +527,30 @@ useEffect(() => {
     paintedPages.current.delete(pageNumber);
     evicted.current.set(pageNumber, (evicted.current.get(pageNumber) ?? 0) + 1);
 
-    const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
-    if (host) {
-      const canvas = host.querySelector("canvas");
-      if (canvas) {
-        canvas.width = 0;
-        canvas.height = 0;
-      }
-      const textLayer = host.querySelector<HTMLElement>(".pdf-reader-textlayer");
-      if (textLayer) clearTextLayerBuilt(textLayer);
-      textLayer?.replaceChildren();
+    const canvas = containerRef.current?.querySelector(`[data-page="${pageNumber}"] canvas`);
+    if (canvas instanceof HTMLCanvasElement) {
+      canvas.width = 0;
+      canvas.height = 0;
     }
   }, []);
+
+  const evictPage = useCallback((pageNumber: number) => {
+    evictCanvas(pageNumber);
+    const layer = textLayers.current.get(pageNumber);
+    if (layer) {
+      try {
+        layer.cancel();
+      } catch {
+        /* ignore */
+      }
+      textLayers.current.delete(pageNumber);
+    }
+    const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
+    if (textLayer) {
+      clearTextLayerBuilt(textLayer);
+      textLayer.replaceChildren();
+    }
+  }, [evictCanvas]);
 
   const renderPage = useCallback(
     async (pageNumber: number) => {
@@ -766,6 +777,7 @@ useEffect(() => {
     suppressPageScroll,
     renderPage,
     evictPage,
+    evictCanvas,
     clearHighlights,
     pendingLocus,
   };

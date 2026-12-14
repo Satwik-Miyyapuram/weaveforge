@@ -5,20 +5,25 @@ import { readyCore } from "@/lib/rust-core";
 import { nearestFirst, type PageExtent } from "./render-order";
 import type { PdfDocument } from "./types";
 
+/** Pages farther than this from the window lose their bitmap; text layers keep the core's wider radius. */
+const CANVAS_KEEP_RADIUS = 1;
+
 export interface UsePdfPageWindowOpts {
   rootRef: RefObject<HTMLElement | null>;
   pdf: PdfDocument | null;
   numPages: number;
-  /** The screen has been hidden a while (`useReleasedWhileHidden`): hold no painted pages. */
+  /** The screen is hidden: hold no painted pages. */
   released: boolean;
   renderPage: (n: number) => Promise<void>;
   evictPage: (n: number) => void;
+  /** Frees a page's bitmap and keeps its text layer. */
+  evictCanvas: (n: number) => void;
   onVisibleChange: (ratios: ReadonlyMap<number, number>) => void;
 }
 
 /** Renders pages one viewport ahead, frees pages beyond the keep radius, reports on-screen ratios. */
 export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
-  const { rootRef, pdf, numPages, released, renderPage, evictPage, onVisibleChange } = opts;
+  const { rootRef, pdf, numPages, released, renderPage, evictPage, evictCanvas, onVisibleChange } = opts;
   const onVisibleChangeRef = useRef(onVisibleChange);
   useEffect(() => {
     onVisibleChangeRef.current = onVisibleChange;
@@ -55,6 +60,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
     const near = new Set<number>();
     // Every page counts as held, so one painted under an earlier observer is freed too.
     const held = new Set<number>(Array.from({ length: numPages }, (_, i) => i + 1));
+    const painted = new Set<number>(held);
     const pageOf = (el: Element) => Number((el as HTMLElement).dataset.page);
 
     const windowObserver = new IntersectionObserver(
@@ -66,6 +72,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
           if (entry.isIntersecting) {
             near.add(n);
             held.add(n);
+            painted.add(n);
             entering.push({ page: n, top: entry.boundingClientRect.top, bottom: entry.boundingClientRect.bottom });
           } else {
             near.delete(n);
@@ -77,6 +84,11 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
         for (const p of readyCore().pagesToEvict([...held], [...near])) {
           evictPage(p);
           held.delete(p);
+          painted.delete(p);
+        }
+        for (const p of readyCore().pagesToEvict([...painted], [...near], CANVAS_KEEP_RADIUS)) {
+          evictCanvas(p);
+          painted.delete(p);
         }
       },
       { root, rootMargin: "100% 0px", threshold: 0 },
@@ -103,5 +115,5 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
       windowObserver.disconnect();
       visibleObserver.disconnect();
     };
-  }, [rootRef, pdf, numPages, released, renderAfterCleanup, evictPage]);
+  }, [rootRef, pdf, numPages, released, renderAfterCleanup, evictPage, evictCanvas]);
 }

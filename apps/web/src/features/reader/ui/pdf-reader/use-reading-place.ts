@@ -36,12 +36,13 @@ export function useReadingPlace({
     return () => host.removeEventListener("scroll", onScroll);
   }, [containerRef, screenActive, safeUrl]);
 
-  // After the reopen lays the pages out, put the person back where they were.
+  // After the reopen lays the pages out, or on show after a short hide that
+  // kept the document, put the person back where they were.
   // Skipped while a cited locus is pending: that jump owns the position.
   useEffect(() => {
     const host = containerRef.current;
     const saved = scrollAnchor.current;
-    if (!pdf || !host || !saved || saved.url !== (safeUrl ?? "") || pendingLocus.current) return;
+    if (!pdf || !screenActive || !host || !saved || saved.url !== (safeUrl ?? "") || pendingLocus.current) return;
     // The page boxes can land a few frames after the pdf, so look again each frame.
     let frame = 0;
     let tries = 0;
@@ -56,5 +57,5 @@ export function useReadingPlace({
     };
     frame = requestAnimationFrame(restore);
     return () => cancelAnimationFrame(frame);
-  }, [containerRef, pendingLocus, pdf, safeUrl]);
+  }, [containerRef, pendingLocus, pdf, safeUrl, screenActive]);
 }
