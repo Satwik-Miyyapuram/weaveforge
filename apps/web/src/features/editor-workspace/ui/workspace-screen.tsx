@@ -266,7 +266,11 @@ export function WorkspaceScreen() {
   // The preview pane shows the last document focused outside it, so it keeps
   // its page while the person clicks into it.
   const previewOfRef = useRef<TabRef | undefined>(undefined);
-  const previewOf = readyCore().previewSource(layout, previewOfRef.current);
+  // The core hands back a fresh object every render; the last one is kept
+  // while equal, so the tab callbacks below keep their identity.
+  const nextPreviewOf = readyCore().previewSource(layout, previewOfRef.current);
+  const previewOf =
+    JSON.stringify(nextPreviewOf) === JSON.stringify(previewOfRef.current) ? previewOfRef.current : nextPreviewOf;
   previewOfRef.current = previewOf;
 
   const labelFor = useCallback(
