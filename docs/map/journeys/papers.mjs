@@ -64,7 +64,7 @@ export default {
         { title: "Annotations both ways", text: "Zotero annotations come in; annotations you made in WeaveForge go back to Zotero.", hops: [10, 11, 12] },
       ],
       chain: [
-        { n: 1, layer: "ui", fn: "PapersList More menu", path: LIST, sym: "<Popover label=\"More\" ariaLabel=\"More actions\"" },
+        { n: 1, layer: "ui", fn: "PapersList More menu", path: LIST, sym: "<MoreMenu" },
         { n: 2, by: 1, layer: "ui", fn: "Sync Zotero item", path: LIST, sym: "onSelect: () => void syncZotero()," },
         { n: 3, by: 2, layer: "ui", fn: "syncZotero", path: LIST, sym: "const syncZotero = useCallback(" },
         { n: 4, by: 3, layer: "service", fn: "ZoteroFacade.syncBibliography", path: ZFAC, sym: "async syncBibliography() {" },
