@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 import type { InkStroke } from "@weaveforge/core";
 
-import { reachesPastBottom, seamOverflowInto, sheetStrokesWithOverflow, withSeamOverflow } from "../ui/ink-seam-overflow";
+import { printedSheetCount, seamOverflowInto, wantsSheetAfter, sheetStrokesWithOverflow, withSeamOverflow } from "../ui/ink-seam-overflow";
 
 const H = 2970;
 
@@ -77,10 +77,19 @@ test("the overflow goes after a sheet's own strokes, so hidden positions still m
   assert.deepEqual(ys([all[1]!]), [[30]]);
 });
 
-test("a stroke past the last sheet's bottom asks for one more sheet", () => {
-  assert.equal(reachesPastBottom([stroke(400, 2900, 400, 3100)], H), true);
-  assert.equal(reachesPastBottom([stroke(400, -100, 400, 2970)], H), false, "the top and the edge itself do not");
-  assert.equal(reachesPastBottom(undefined, H), false);
+test("any ink on the last sheet asks for a blank sheet after it, so the note never needs a page added", () => {
+  assert.equal(wantsSheetAfter([stroke(400, 100, 400, 200)]), true, "a stroke at the top");
+  assert.equal(wantsSheetAfter([stroke(400, 2900, 400, 3100)]), true, "a stroke past the bottom");
+  assert.equal(wantsSheetAfter([]), false);
+  assert.equal(wantsSheetAfter(undefined), false);
+});
+
+test("the print leaves out the blank sheets kept at the end to write on, never the first", () => {
+  const sheets = [{ strokes: [stroke(1, 1)] }, { strokes: [] }, { strokes: [] }];
+  assert.equal(printedSheetCount(sheets, ["a", "", ""], H), 1);
+  assert.equal(printedSheetCount(sheets, ["a", "", "text"], H), 3, "a sheet with text prints");
+  assert.equal(printedSheetCount([{ strokes: [stroke(400, 2900, 400, 3100)] }, { strokes: [] }], ["", ""], H), 2, "ink over the seam prints");
+  assert.equal(printedSheetCount([{ strokes: [] }], [""], H), 1);
 });
 
 test("an exported sheet carries what crosses its seams, as the print does", () => {

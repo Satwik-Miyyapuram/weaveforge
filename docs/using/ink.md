@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-12-10
+checked: 2026-12-14
 ---
 # Handwriting
 
@@ -21,6 +21,10 @@ Every note can hold handwriting; there is no separate kind of note for it.
    the **Pen (P)** tool.
 
 A note that already has handwriting opens on its page.
+
+The note grows as you write: once there is ink on the last page, a blank page
+appears under it, so you can keep scrolling down and writing without adding
+pages yourself. That blank page at the end is left out when you print.
 
 ## Where your ink is kept
 

@@ -14,7 +14,7 @@ import type { InkPalette } from "../render/parts-1";
 import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "./ink-sheet-underlay";
 import { readyCore, toWasmInkPage, typedCore } from "@/lib/rust-core";
 import { exportBaseName } from "./export-name";
-import { sheetStrokesWithOverflow } from "./ink-seam-overflow";
+import { printedSheetCount, sheetStrokesWithOverflow } from "./ink-seam-overflow";
 import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
@@ -344,7 +344,11 @@ export function usePageExport(deps: PageExportDeps) {
     // A flowing note's sheets all come from the worker's merged page; a paged
     // note's current page from the worker, the rest from their saved strokes.
     const currentStrokes = sheets ? [] : (await requestModel()).strokes;
-    for (let index = 0; index < count; index += 1) {
+    // The blank sheets a flowing note keeps at its end to write on do not print.
+    const printed = sheets
+      ? Math.min(count, printedSheetCount(sheets, sheets.map((_, i) => `${texts[i] ?? ""}${textPages.current[i] ?? ""}`), pageSize.height))
+      : count;
+    for (let index = 0; index < printed; index += 1) {
       const layer = textPages.current[index] ?? "";
       // The figures are in the page's own text layer, not in the flowed prose.
       // A missing attachment is a figure the page does not draw.
