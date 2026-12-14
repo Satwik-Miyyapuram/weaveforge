@@ -99,7 +99,7 @@ export function RunsTable({
         return (
           <label key={e.id} className={color ? "cx-row is-on" : "cx-row"} style={color ? ({ "--run": color } as CSSProperties) : undefined}>
             <span className="cx-tick">
-              <input type="checkbox" checked={color !== null} onChange={() => onToggle(e.id)} aria-label={`Compare ${e.name}`} />
+              <input className="wf-check" type="checkbox" checked={color !== null} onChange={() => onToggle(e.id)} aria-label={`Compare ${e.name}`} />
             </span>
             <span className="cx-run">
               <b>{e.name}</b>

@@ -40,8 +40,8 @@ function html(selected: string[], sortKey: string | null = null) {
 
 test("a ticked run's row carries its series colour and a checked tick", () => {
   const out = html(["exp-04", "exp-02"]);
-  assert.match(out, /<label class="cx-row is-on" style="--run:#[0-9a-f]{6}"><span class="cx-tick"><input type="checkbox" aria-label="Compare exp-04" checked=""/);
-  assert.match(out, /<label class="cx-row"><span class="cx-tick"><input type="checkbox" aria-label="Compare exp-06"/);
+  assert.match(out, /<label class="cx-row is-on" style="--run:#[0-9a-f]{6}"><span class="cx-tick"><input class="wf-check" type="checkbox" aria-label="Compare exp-04" checked=""/);
+  assert.match(out, /<label class="cx-row"><span class="cx-tick"><input class="wf-check" type="checkbox" aria-label="Compare exp-06"/);
   assert.match(out, /<span class="cx-run"><b>exp-04<\/b><span class="muted">Graph-prior v1, seed 2<\/span><\/span>/);
 });
 
