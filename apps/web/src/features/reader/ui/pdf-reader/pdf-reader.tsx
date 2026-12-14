@@ -64,6 +64,7 @@ import { MarkPopover } from "../mark-popover";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { usePaneTabShown } from "@/lib/hooks/use-pane-focused";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { DraftShapeOverlay, MARGIN_PIN_HEIGHT, PageMargin, SafeExternalLink } from "./overlays";
@@ -1235,11 +1236,12 @@ export function PdfReader({
     [viewport],
   );
 
+  const tabShown = usePaneTabShown();
   usePdfPageWindow({
     rootRef: containerRef,
     pdf,
     numPages,
-    released: !screenActive,
+    released: !(screenActive && tabShown),
     renderPage,
     evictPage,
     evictCanvas,

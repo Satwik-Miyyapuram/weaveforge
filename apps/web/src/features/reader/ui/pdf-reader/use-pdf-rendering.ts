@@ -33,6 +33,7 @@ import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
+import { usePaneTabShown } from "@/lib/hooks/use-pane-focused";
 import { useReadingPlace } from "./use-reading-place";
 
 export interface PdfRenderingDeps {
@@ -117,10 +118,12 @@ export function usePdfRendering({
   pageShare = 1,
 }: PdfRenderingDeps): PdfRendering {
   const containerRef = useRef<HTMLDivElement>(null);
-  // The reader stays mounted behind other screens. Hidden, it drops its
-  // bitmaps and PDFium copy at once and the pdf.js document after a while
-  // (see the open effect), so a quick hop away does not reopen the file.
-  const screenActive = useScreenActive();
+  // The reader stays mounted behind other screens and tabs. Hidden, it drops
+  // its bitmaps and PDFium copy at once; behind another screen it also drops
+  // the pdf.js document after a while (see the open effect), so a quick hop
+  // away does not reopen the file.
+  const tabShown = usePaneTabShown();
+  const onShow = useScreenActive() && tabShown;
   const keepDoc = useHeldWhileHidden();
   // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
@@ -474,7 +477,7 @@ useEffect(() => {
   pendingLocus.current = locus;
 }, [locus]);
 
-useReadingPlace({ containerRef, screenActive, safeUrl, pdf, pendingLocus });
+useReadingPlace({ containerRef, screenActive: onShow, safeUrl, pdf, pendingLocus });
 
 const clearHighlights = useCallback(() => {
   containerRef.current?.querySelectorAll(".pdf-reader-hl").forEach((el) => el.remove());
@@ -489,7 +492,7 @@ useEffect(() => {
 }, [scale, rotation, clearHighlights, cancelRenderTasks]);
 
 useEffect(() => {
-  if (!pdf || !screenActive || readPdfEngine() !== "pdfium") return;
+  if (!pdf || !onShow || readPdfEngine() !== "pdfium") return;
   const ready = Promise.all([loadPdfium(), pdf.getData()])
     .then(([m, bytes]) => openPdfiumDocument(m, bytes))
     .catch((err: unknown) => {
@@ -501,7 +504,7 @@ useEffect(() => {
     pdfiumReady.current = Promise.resolve(null);
     void ready.then((doc) => doc?.close());
   };
-}, [pdf, screenActive]);
+}, [pdf, onShow]);
 
   const evictCanvas = useCallback((pageNumber: number) => {
     const task = renderTasks.current.get(pageNumber);
