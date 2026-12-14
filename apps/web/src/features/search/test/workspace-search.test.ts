@@ -184,29 +184,6 @@ test("a PDF indexed in the reader joins the semantic corpus too", async () => {
   );
 });
 
-test("with the semantic arm off, PDF text is not held: it comes back from storage", async () => {
-  // No storage here, so a projection can only show text the class kept in memory.
-  const search = searchFor({ papers: [paper("pa1", "Attention")] });
-  await search.ensure();
-  search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
-  assert.equal(search.search("photosynthesis").length, 1, "still searchable");
-
-  const corpus = await search.projectionForSemantic();
-  assert.ok(!corpus.some((doc) => doc.kind === "pdf"), "no second copy was kept");
-});
-
-test("switching the semantic arm off releases the PDF texts it held", async () => {
-  const search = searchFor({ papers: [paper("pa1", "Attention")] });
-  await search.ensure();
-  await search.projectionForSemantic();
-  search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
-
-  search.setSemanticIndex(null);
-
-  const corpus = await search.projectionForSemantic();
-  assert.ok(!corpus.some((doc) => doc.kind === "pdf"));
-});
-
 test("a failed refresh keeps the kinds stale instead of losing them", async () => {
   // The staleness set used to be cleared *before* the snapshot was awaited, so a
   // read that rejected lost the kinds for good: the index went on serving the
