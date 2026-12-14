@@ -642,7 +642,6 @@ body > canvas.hiddenCanvasElement { display: none; }
 .pdf-reader-hl {
   position: absolute; pointer-events: none; border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 34%, transparent);
-  mix-blend-mode: multiply;
 }
 .pdf-reader-loading, .pdf-reader-error { padding: 24px; color: var(--muted); }
 .pdf-reader-error { display: grid; gap: 12px; justify-items: start; }
@@ -768,7 +767,6 @@ body > canvas.hiddenCanvasElement { display: none; }
 .pdf-reader-find-hit {
   position: absolute; display: block; border-radius: 2px;
   background: color-mix(in srgb, var(--pdf-find) 45%, transparent);
-  mix-blend-mode: multiply;
 }
 .pdf-reader-find-hit.is-current {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
