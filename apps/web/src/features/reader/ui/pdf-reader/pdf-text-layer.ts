@@ -19,6 +19,7 @@ import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import type { PdfLink } from "@weaveforge/core";
 import type { PdfLib } from "@/lib/parts";
 import type { PageTextItem } from "@weaveforge/wasm";
+import { glyphsInBox } from "./glyph-search";
 
 /**
  * `lib` is the loaded pdf.js, passed in rather than imported: the bundle is a
@@ -69,16 +70,6 @@ function intersects(a: Box, b: Box): boolean {
     Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
 }
 
-function containsCharacter(link: Box, glyph: Box): boolean {
-  if (!intersects(link, glyph)) return false;
-  const width = glyph.right - glyph.left;
-  const height = glyph.bottom - glyph.top;
-  if (width <= 0 || height <= 0) return false;
-  const x = (glyph.left + glyph.right) / 2;
-  const y = (glyph.top + glyph.bottom) / 2;
-  return x >= link.left && x <= link.right && y >= link.top && y <= link.bottom;
-}
-
 // Measure character boundaries in PDF.js's actual DOM layout. Never infer an
 // individual character's width by dividing the total run width by its length.
 export function measureLinkTextRanges(
@@ -96,7 +87,10 @@ export function measureLinkTextRanges(
     const node = textDivs[index]?.firstChild;
     return { item, start, node, box: textDivs[index]?.getBoundingClientRect() };
   });
-  const glyphCache = new Map<number, { start: number; end: number; box: DOMRect }[]>();
+  // Each glyph's rect is read only when a search needs it: a link usually
+  // touches a few glyphs of a long run.
+  const glyphCache = new Map<number, { offsets: number[]; boxes: (DOMRect | undefined)[] }>();
+  const range = document.createRange();
   return links.map((link) => {
     if (!link.url && !link.dest && !link.destName) return link;
     const projected = viewport.convertToViewportRectangle(link.rect);
@@ -108,29 +102,35 @@ export function measureLinkTextRanges(
     };
     const ranges: { start: number; end: number }[] = [];
     runs.forEach((run, index) => {
-      if (!run.node || run.node.nodeType !== Node.TEXT_NODE || !run.item.str.trim() || !run.box || !intersects(box, run.box)) return;
+      const node = run.node;
+      if (!node || node.nodeType !== Node.TEXT_NODE || !run.item.str.trim() || !run.box || !intersects(box, run.box)) return;
       let glyphs = glyphCache.get(index);
       if (!glyphs) {
-        glyphs = [];
-        const range = document.createRange();
-        let offset = 0;
-        for (const character of run.item.str) {
-          range.setStart(run.node, offset);
-          range.setEnd(run.node, offset + character.length);
-          glyphs.push({ start: offset, end: offset + character.length, box: range.getBoundingClientRect() });
-          offset += character.length;
-        }
+        const offsets = [0];
+        for (const character of run.item.str) offsets.push(offsets[offsets.length - 1]! + character.length);
+        glyphs = { offsets, boxes: [] };
         glyphCache.set(index, glyphs);
       }
+      const { offsets, boxes } = glyphs;
+      const measure = (i: number) => {
+        let glyph = boxes[i];
+        if (!glyph) {
+          range.setStart(node, offsets[i]!);
+          range.setEnd(node, offsets[i + 1]!);
+          glyph = range.getBoundingClientRect();
+          boxes[i] = glyph;
+        }
+        return glyph;
+      };
       let active: { start: number; end: number } | null = null;
-      for (const glyph of glyphs) {
-        if (containsCharacter(box, glyph.box)) {
-          if (active && active.end === run.start + glyph.start) active.end = run.start + glyph.end;
-          else {
-            active = { start: run.start + glyph.start, end: run.start + glyph.end };
-            ranges.push(active);
-          }
-        } else active = null;
+      for (const i of glyphsInBox(offsets.length - 1, measure, box)) {
+        const start = run.start + offsets[i]!;
+        const end = run.start + offsets[i + 1]!;
+        if (active && active.end === start) active.end = end;
+        else {
+          active = { start, end };
+          ranges.push(active);
+        }
       }
     });
     return { ...link, textRanges: ranges };
