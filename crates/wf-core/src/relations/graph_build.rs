@@ -1088,7 +1088,11 @@ mod tests {
     fn every_kind_with_the_same_links_draws_the_same_size() {
         let mut data = input(vec![paper("a", "read")]);
         data.settings.hide_orphans = false;
-        data.notes = vec![GraphBuildNote { id: "n".to_owned(), title: "Note".to_owned(), body: None }];
+        data.notes = vec![GraphBuildNote {
+            id: "n".to_owned(),
+            title: "Note".to_owned(),
+            body: None,
+        }];
         let result = build_graph_data(&data);
         let vals: Vec<f64> = result.data.nodes.iter().map(|n| n.val).collect();
         assert_eq!(vals.len(), 2, "{vals:?}");

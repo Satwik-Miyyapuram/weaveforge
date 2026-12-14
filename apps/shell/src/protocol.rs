@@ -684,7 +684,10 @@ mod tests {
         assert!(csp_tokens("script-src ").contains(&"blob:"));
         assert!(phone_tokens("script-src ").contains(&"blob:"));
         // Install from GitHub reads the repo's files (`lib/mods/install.ts`).
-        for host in ["https://api.github.com", "https://raw.githubusercontent.com"] {
+        for host in [
+            "https://api.github.com",
+            "https://raw.githubusercontent.com",
+        ] {
             assert!(phone_tokens("connect-src ").contains(&host), "{host}");
         }
     }

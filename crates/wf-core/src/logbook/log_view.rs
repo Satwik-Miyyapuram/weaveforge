@@ -89,18 +89,21 @@ fn split_paragraph(first: &str, rest: &str) -> HeadlineSplit {
             format!("{}\n{rest}", head.trim())
         }
     };
-    if let Some(end) = first.find(". ") {
-        if first[..end].chars().count() <= HEADLINE_MAX {
-            return HeadlineSplit {
-                headline: strip_emphasis(&first[..end]),
-                rest: join(&first[end + 1..]),
-            };
-        }
+    if let Some(end) = first.find(". ")
+        && first[..end].chars().count() <= HEADLINE_MAX
+    {
+        return HeadlineSplit {
+            headline: strip_emphasis(&first[..end]),
+            rest: join(&first[end + 1..]),
+        };
     }
     let cut: String = first.chars().take(HEADLINE_MAX).collect();
     let words = cut.rfind(' ').map_or(cut.as_str(), |space| &cut[..space]);
     HeadlineSplit {
-        headline: format!("{}…", strip_emphasis(words.trim_end_matches([',', ':', ';']))),
+        headline: format!(
+            "{}…",
+            strip_emphasis(words.trim_end_matches([',', ':', ';']))
+        ),
         rest: join(first),
     }
 }
