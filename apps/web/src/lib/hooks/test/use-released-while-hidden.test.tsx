@@ -3,7 +3,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 import { ScreenActiveContext } from "../use-screen-active";
-import { HIDDEN_RELEASE_MS, useReleasedWhileHidden } from "../use-released-while-hidden";
+import { HIDDEN_RELEASE_MS, useHeldWhileHidden, useReleasedWhileHidden } from "../use-released-while-hidden";
 
 let released: boolean[] = [];
 
@@ -79,4 +79,39 @@ test("outside the workspace host (no provider) the screen counts as shown", asyn
   await act(async () => { create(createElement(Probe, { delayMs: 10 })); });
   await act(async () => mock.timers.tick(100));
   assert.equal(last(), false);
+});
+
+let held: boolean[] = [];
+
+function HeldProbe() {
+  held.push(useHeldWhileHidden(1000));
+  return null;
+}
+
+function heldScreen(active: boolean) {
+  return createElement(ScreenActiveContext.Provider, { value: active }, createElement(HeldProbe));
+}
+
+const lastHeld = () => held[held.length - 1];
+
+test("held: a screen first mounted hidden holds nothing until shown", async () => {
+  held = [];
+  let tree!: ReturnType<typeof create>;
+  await act(async () => { tree = create(heldScreen(false)); });
+  assert.equal(lastHeld(), false);
+  await act(async () => tree.update(heldScreen(true)));
+  assert.equal(lastHeld(), true);
+});
+
+test("held: kept through a short hide, let go after the delay, taken back on show", async () => {
+  held = [];
+  let tree!: ReturnType<typeof create>;
+  await act(async () => { tree = create(heldScreen(true)); });
+  await act(async () => tree.update(heldScreen(false)));
+  await act(async () => mock.timers.tick(999));
+  assert.equal(lastHeld(), true);
+  await act(async () => mock.timers.tick(1));
+  assert.equal(lastHeld(), false);
+  await act(async () => tree.update(heldScreen(true)));
+  assert.equal(lastHeld(), true);
 });
