@@ -201,8 +201,8 @@ a.related-paper-url:hover { text-decoration: underline; }
   overflow: hidden;
 }
 
-/* Preview and Visual editing: the view, not the document, so at the far end
-   as in the Editor's bar. */
+/* Preview and Visual editing, then the mode switch and Focus: the view, not
+   the document, so at the far end as in the Editor's bar. */
 .document-toolbar-end {
   display: inline-flex;
   flex: none;

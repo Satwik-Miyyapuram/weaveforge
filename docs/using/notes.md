@@ -1,9 +1,10 @@
 ---
 covers:
   - apps/web/src/components/filter-row.tsx
+  - apps/web/src/components/document-toolbar.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-12-11
+checked: 2026-12-14
 ---
 # Notes
 
@@ -136,6 +137,7 @@ before you open it in WeaveForge.
 | **Remove from library** | Card action on a note shared with you |
 | **Open in editor** | Note bar. Opens the full Editor |
 | **Preview**, **Visual editing** | Right end of the note bar, in Text. **Preview** shows the drawn note next to the text; **Visual editing** hides Markdown marks except where you type |
+| **Text**, **Ink**, **Focus** | Right end of the note bar, after **Preview**. **Text** and **Ink** switch the mode; **Focus**, in Ink, shows only the page |
 | **Preview beside**, **Preview below** | The note bar's **More** menu, while **Preview** is on |
 | **Undo** | Delete toast |
 

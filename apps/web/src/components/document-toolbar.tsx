@@ -2,8 +2,9 @@
 
 /**
  * The one bar for a document outside the Editor (a vault note, a paper note, a
- * report section): its mode switch, then the same bar the Editor's toolbar
- * shows, in one strip that sticks to the top while the document scrolls.
+ * report section): the same bar the Editor's toolbar shows, then its mode
+ * switch at the far end, in one strip that sticks to the top while the
+ * document scrolls.
  *
  * A live ink sheet portals its bar into the slot, as it does in the Editor, and
  * the greyed bar after it gives way (editor-workspace.css). In ink focus the
@@ -36,7 +37,7 @@ const LazyInkIdleBar = dynamic(
 );
 
 export interface DocumentToolbarProps {
-  /** Before the bar: the mode switch and the focus button. */
+  /** At the far end, after `end`: the mode switch and the focus button. */
   lead?: ReactNode;
   /** The text editor a picture goes into; absent, Insert offers no picture. */
   editor?: EditorHandleRef;
@@ -72,10 +73,14 @@ export function DocumentToolbar({ lead, editor, onError, insertItems, moreSectio
     <>
       {!focus && (
         <div ref={bar} className="document-toolbar" role="toolbar" aria-label="Document">
-          {lead}
           <span className="workspace-toolbar-doc" ref={setSlot} />
           <LazyInkIdleBar onInsertImage={editor ? insertImage : undefined} insertItems={insertItems} moreSections={moreSections} />
-          {end && <span className="document-toolbar-end">{end}</span>}
+          {(end || lead) && (
+            <span className="document-toolbar-end">
+              {end}
+              {lead}
+            </span>
+          )}
         </div>
       )}
       <ToolbarSlotContext.Provider value={focus ? undefined : slot}>{children}</ToolbarSlotContext.Provider>

@@ -41,7 +41,7 @@ test("the paper note's citation format and refresh go in More", () => {
   assert.match(code, /moreSections=\{[\s\S]*?citeAsSection\([\s\S]*?Refresh paper details/);
 });
 
-test("the strip is lead, the slot a live bar portals into, then the greyed bar", () => {
+test("the strip is the slot a live bar portals into, the greyed bar, then the mode switch at the far end", () => {
   const html = renderToStaticMarkup(
     <DocumentToolbar lead={<b>mode</b>} editor={{ current: null }} onError={() => undefined}>
       <p>body</p>
@@ -49,8 +49,9 @@ test("the strip is lead, the slot a live bar portals into, then the greyed bar",
   );
   assert.match(
     html,
-    /^<div class="document-toolbar"[^>]*><b>mode<\/b><span class="workspace-toolbar-doc"><\/span><span class="workspace-toolbar-doc workspace-toolbar-idle">/,
+    /^<div class="document-toolbar"[^>]*><span class="workspace-toolbar-doc"><\/span><span class="workspace-toolbar-doc workspace-toolbar-idle">/,
   );
+  assert.match(html, /<span class="document-toolbar-end"><b>mode<\/b><\/span><\/div>/);
   assert.match(html, /<p>body<\/p>$/);
   assert.doesNotMatch(html.match(/<button[^>]*aria-label="Insert"[^>]*>/)?.[0] ?? "", /disabled=""/, "Insert takes a picture");
 });
@@ -127,12 +128,12 @@ test("a too-narrow strip folds and wraps again after focus toggles off and on", 
   }
 });
 
-test("the view toggles sit at the strip's far end, after the bar", () => {
+test("the view toggles, then the mode switch and focus, sit at the strip's far end", () => {
   const html = renderToStaticMarkup(
     <DocumentToolbar lead={<b>mode</b>} end={<i>view</i>} onError={() => undefined}>
       <p>body</p>
     </DocumentToolbar>,
   );
-  assert.match(html, /workspace-toolbar-idle">[\s\S]*<span class="document-toolbar-end"><i>view<\/i><\/span><\/div>/);
+  assert.match(html, /workspace-toolbar-idle">[\s\S]*<span class="document-toolbar-end"><i>view<\/i><b>mode<\/b><\/span><\/div>/);
   assert.match(src("../../app/styles/entity-detail.css"), /\.document-toolbar-end \{[^}]*margin-inline-start: auto;/);
 });
