@@ -2706,6 +2706,8 @@
 .ink-sheet-text-underlay .md-table { margin: 0; }
 .ink-sheet-text-underlay .md-code code { background: none; padding: 0; font-size: inherit; }
 
+/* Whole words in cells; a table wider than the sheet is zoomed to fit (tableFitZoom). */
+.ink-sheet-text-underlay .md-table :is(td, th) { word-break: normal; overflow-wrap: break-word; }
 /* -------------------------------------------------------------------------
  * Print preview: the page's print document in a frame, before the dialog.
  * ------------------------------------------------------------------------- */
