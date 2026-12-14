@@ -172,6 +172,8 @@ test("the semantic corpus is projected again after the arm is switched off", asy
 test("a PDF indexed in the reader joins the semantic corpus too", async () => {
   const search = searchFor({ papers: [paper("pa1", "Attention")] });
   await search.ensure();
+  // The arm projects once when it is turned on; the PDF arrives after that.
+  await search.projectionForSemantic();
   search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
 
   const corpus = await search.projectionForSemantic();
@@ -180,6 +182,29 @@ test("a PDF indexed in the reader joins the semantic corpus too", async () => {
     corpus.some((doc) => doc.kind === "pdf"),
     "text indexed after the build must be reproducible from the projection",
   );
+});
+
+test("with the semantic arm off, PDF text is not held: it comes back from storage", async () => {
+  // No storage here, so a projection can only show text the class kept in memory.
+  const search = searchFor({ papers: [paper("pa1", "Attention")] });
+  await search.ensure();
+  search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
+  assert.equal(search.search("photosynthesis").length, 1, "still searchable");
+
+  const corpus = await search.projectionForSemantic();
+  assert.ok(!corpus.some((doc) => doc.kind === "pdf"), "no second copy was kept");
+});
+
+test("switching the semantic arm off releases the PDF texts it held", async () => {
+  const search = searchFor({ papers: [paper("pa1", "Attention")] });
+  await search.ensure();
+  await search.projectionForSemantic();
+  search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
+
+  search.setSemanticIndex(null);
+
+  const corpus = await search.projectionForSemantic();
+  assert.ok(!corpus.some((doc) => doc.kind === "pdf"));
 });
 
 test("a failed refresh keeps the kinds stale instead of losing them", async () => {
