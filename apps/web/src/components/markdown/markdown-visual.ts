@@ -59,7 +59,7 @@ export function inlineMathSpans(text: string): { from: number; to: number }[] {
       const end = text.slice(i).search(/\s/);
       if (end === -1) break;
       i += end;
-    } else if (text.startsWith("\\(", i)) {
+    } else if (text.startsWith("\\(", i) && /[\s([{]/.test(text[i - 1] ?? " ")) {
       const end = text.indexOf("\\)", i + 2);
       if (end > i + 2) {
         out.push({ from: i, to: end + 2 });

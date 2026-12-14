@@ -205,10 +205,15 @@ function displayInline(source: string, options?: MarkdownRenderOptions): string 
   return `<span class="math-display-inline">${renderMath(source, true, options?.mathRenderer)}</span>`;
 }
 
+/** A private-use character standing in for one backslash-escaped character. */
+const ESCAPED = String.fromCharCode(0xe000);
+
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
   const out: string[] = [];
+  // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
+  const escaped: string[] = [];
   let text = "";
   const flush = () => {
     if (text) out.push(formatText(text, options));
@@ -216,8 +221,27 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   };
 
   for (let index = 0; index < s.length; index += 1) {
-    if (s[index] === "\\" && s[index + 1] === "$") {
-      text += "$";
+    // `\(…\)` is inline maths; `\[…\]` is display maths kept within the line.
+    // Only after a space or an opening bracket: glued to text, as in a Google
+    // Docs export's `}\[`, it is an escaped bracket.
+    if (s[index] === "\\" && (s[index + 1] === "(" || s[index + 1] === "[") && /[\s([{]/.test(s[index - 1] ?? " ")) {
+      const close = s[index + 1] === "(" ? "\\)" : "\\]";
+      const end = s.indexOf(close, index + 2);
+      const source = end === -1 ? "" : s.slice(index + 2, end);
+      if (source.trim()) {
+        flush();
+        out.push(
+          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
+        );
+        index = end + close.length - 1;
+        continue;
+      }
+    }
+
+    // A backslash before ASCII punctuation is that character, literally (CommonMark).
+    if (s[index] === "\\" && /[!-/:-@[-`{-~]/.test(s[index + 1] ?? "")) {
+      escaped.push(s[index + 1] ?? "");
+      text += ESCAPED;
       index += 1;
       continue;
     }
@@ -253,21 +277,6 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       continue;
     }
 
-    // `\(…\)` is inline maths; `\[…\]` is display maths kept within the line.
-    if (s[index] === "\\" && (s[index + 1] === "(" || s[index + 1] === "[")) {
-      const close = s[index + 1] === "(" ? "\\)" : "\\]";
-      const end = s.indexOf(close, index + 2);
-      const source = end === -1 ? "" : s.slice(index + 2, end);
-      if (source.trim()) {
-        flush();
-        out.push(
-          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
-        );
-        index = end + close.length - 1;
-        continue;
-      }
-    }
-
     // `$$…$$` in the middle of a paragraph: display maths, one line.
     if (s.startsWith("$$", index)) {
       const end = s.indexOf("$$", index + 2);
@@ -295,7 +304,8 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     text += s[index];
   }
   flush();
-  return out.join("");
+  let next = 0;
+  return out.join("").replaceAll(ESCAPED, () => escapeHtml(escaped[next++] ?? ""));
 }
 
 /** Split one table row into cells, honouring `\|` as a literal pipe. */
