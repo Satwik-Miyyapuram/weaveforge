@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement, useRef } from "react";
+import { createElement, useCallback, useRef } from "react";
 import { act, create } from "react-test-renderer";
 import type { PdfDocument } from "../types";
 import { usePdfPageWindow } from "../use-pdf-page-window";
@@ -25,18 +25,26 @@ function Probe(props: {
   released?: boolean;
   renderCalls?: number[];
   root?: HTMLElement;
+  renderPage?: (n: number) => Promise<void>;
 }) {
   const rootRef = useRef<HTMLElement>(props.root ?? ({} as HTMLElement));
+  // Stable, as the reader's own evict callbacks are.
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const evictPage = useCallback((n: number) => propsRef.current.evicted.push(n), []);
+  const evictCanvas = useCallback((n: number) => propsRef.current.canvasEvicted?.push(n), []);
   usePdfPageWindow({
     rootRef,
     pdf: props.pdf,
     numPages: props.numPages,
     released: props.released ?? true,
-    renderPage: async (n) => {
-      props.renderCalls?.push(n);
-    },
-    evictPage: (n) => props.evicted.push(n),
-    evictCanvas: (n) => props.canvasEvicted?.push(n),
+    renderPage:
+      props.renderPage ??
+      (async (n) => {
+        props.renderCalls?.push(n);
+      }),
+    evictPage,
+    evictCanvas,
     onVisibleChange: () => {},
   });
   return null;
@@ -147,6 +155,62 @@ test("pages one past the window keep their text layer but drop their canvas", as
     // Beyond three pages: everything goes. Two or three away: only the bitmap.
     assert.deepEqual(evicted, [1, 9, 10]);
     assert.deepEqual(canvasEvicted, [2, 3, 7, 8]);
+  } finally {
+    globalThis.IntersectionObserver = previous;
+  }
+});
+
+test("a zoom repaints the pages in the window without observing every page again", async () => {
+  const observed: unknown[] = [];
+  const observerCallbacks: Array<(entries: unknown[]) => void> = [];
+  class FakeIntersectionObserver {
+    constructor(cb: (entries: unknown[]) => void) {
+      observerCallbacks.push(cb);
+    }
+    observe(el: unknown) {
+      observed.push(el);
+    }
+    disconnect() {}
+  }
+  const previous = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+  try {
+    const pages = Array.from({ length: 10 }, (_, i) => ({
+      dataset: { page: String(i + 1) },
+      getBoundingClientRect: () => ({ top: (i - 4) * 100, bottom: (i - 3) * 100 }),
+    }));
+    const root = {
+      querySelectorAll: () => pages,
+      querySelector: (selector: string) => pages.find((p) => selector === `[data-page="${p.dataset.page}"]`) ?? null,
+      getBoundingClientRect: () => ({ top: 0, bottom: 100 }),
+    } as unknown as HTMLElement;
+    const pdf = fakePdf(async () => {});
+    const calls: string[] = [];
+    const at = (zoom: string) => async (n: number) => {
+      calls.push(`${zoom}:${n}`);
+    };
+    const props = { pdf, numPages: 10, evicted: [], root, released: false };
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(createElement(Probe, { ...props, renderPage: at("1x") }));
+    });
+    await act(async () => {
+      observerCallbacks[0]!([
+        { target: pages[3], isIntersecting: true, boundingClientRect: { top: -100, bottom: 0 } },
+        { target: pages[4], isIntersecting: true, boundingClientRect: { top: 0, bottom: 100 } },
+        { target: pages[5], isIntersecting: true, boundingClientRect: { top: 100, bottom: 200 } },
+      ]);
+    });
+    const observers = observerCallbacks.length;
+    const observations = observed.length;
+    calls.length = 0;
+    await act(async () => {
+      renderer.update(createElement(Probe, { ...props, renderPage: at("2x") }));
+    });
+    assert.equal(observerCallbacks.length, observers, "no new observers");
+    assert.equal(observed.length, observations, "no page observed again");
+    // The page in view first, then its neighbours.
+    assert.deepEqual(calls, ["2x:5", "2x:4", "2x:6"]);
   } finally {
     globalThis.IntersectionObserver = previous;
   }

@@ -28,15 +28,19 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
   useEffect(() => {
     onVisibleChangeRef.current = onVisibleChange;
   });
+  // A zoom brings a new renderPage; the observers stay and only the pages
+  // already near the view paint again (the effect at the bottom).
+  const renderPageRef = useRef(renderPage);
+  useEffect(() => {
+    renderPageRef.current = renderPage;
+  });
   // PDF.js rejects getPage/render while its worker-side cleanup is still running.
   const cleanupRef = useRef<Promise<void> | null>(null);
-  const renderAfterCleanup = useCallback(
-    async (n: number) => {
-      if (cleanupRef.current) await cleanupRef.current;
-      return renderPage(n);
-    },
-    [renderPage],
-  );
+  const renderAfterCleanup = useCallback(async (n: number) => {
+    if (cleanupRef.current) await cleanupRef.current;
+    return renderPageRef.current(n);
+  }, []);
+  const nearRef = useRef<ReadonlySet<number>>(new Set());
 
   useEffect(() => {
     const root = rootRef.current;
@@ -58,6 +62,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
     }
 
     const near = new Set<number>();
+    nearRef.current = near;
     // Every page counts as held, so one painted under an earlier observer is freed too.
     const held = new Set<number>(Array.from({ length: numPages }, (_, i) => i + 1));
     const painted = new Set<number>(held);
@@ -78,9 +83,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
             near.delete(n);
           }
         }
-        // Repaints after a zoom run one at a time, so the page in view goes first.
-        const box = root.getBoundingClientRect();
-        for (const n of nearestFirst(entering, (box.top + box.bottom) / 2)) void renderAfterCleanup(n);
+        paintNearestFirst(root, entering, renderAfterCleanup);
         for (const p of readyCore().pagesToEvict([...held], [...near])) {
           evictPage(p);
           held.delete(p);
@@ -112,8 +115,33 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
       visibleObserver.observe(el);
     });
     return () => {
+      nearRef.current = new Set();
       windowObserver.disconnect();
       visibleObserver.disconnect();
     };
   }, [rootRef, pdf, numPages, released, renderAfterCleanup, evictPage, evictCanvas]);
+
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const root = rootRef.current;
+    if (!root || released) return;
+    const entering: PageExtent[] = [];
+    for (const n of nearRef.current) {
+      const el = root.querySelector(`[data-page="${n}"]`);
+      if (!el) continue;
+      const box = el.getBoundingClientRect();
+      entering.push({ page: n, top: box.top, bottom: box.bottom });
+    }
+    paintNearestFirst(root, entering, renderAfterCleanup);
+  }, [renderPage, rootRef, released, renderAfterCleanup]);
+}
+
+/** Repaints after a zoom run one at a time, so the page in view goes first. */
+function paintNearestFirst(root: HTMLElement, pages: PageExtent[], paint: (n: number) => Promise<void>): void {
+  const box = root.getBoundingClientRect();
+  for (const n of nearestFirst(pages, (box.top + box.bottom) / 2)) void paint(n);
 }
