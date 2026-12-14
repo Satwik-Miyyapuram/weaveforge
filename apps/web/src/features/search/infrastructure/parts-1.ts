@@ -127,6 +127,7 @@ export function supportsIndexWorker(): boolean {
 
 let worker: Worker | null = null;
 let nextId = 1;
+let pending = 0;
 
 function ensureWorker(): Worker {
   worker ??= new Worker(new URL("./search-index-worker.ts", import.meta.url));
@@ -146,12 +147,17 @@ export function buildIndexInWorker(
 ): Promise<BuildResult> {
   const instance = ensureWorker();
   const id = nextId++;
+  pending += 1;
 
   return new Promise<BuildResult>((resolve, reject) => {
     const onMessage = (event: MessageEvent<BuildIndexResponse>) => {
       if (event.data.id !== id) return;
       instance.removeEventListener("message", onMessage);
       instance.removeEventListener("error", onError);
+      // The worker's heap holds the wasm core and the index it built; stop it
+      // once no build is waiting, and the next build spawns a fresh one.
+      pending -= 1;
+      if (pending === 0 && worker === instance) disposeIndexWorker();
       if (event.data.type === "error") reject(new Error(event.data.message));
       else resolve(event.data);
     };
@@ -160,6 +166,7 @@ export function buildIndexInWorker(
       instance.removeEventListener("error", onError);
       // A worker that failed to start will fail again; drop it so the next
       // build takes the in-thread path rather than retrying a dead one.
+      pending = 0;
       disposeIndexWorker();
       reject(new Error(event.message || "The index worker failed."));
     };
