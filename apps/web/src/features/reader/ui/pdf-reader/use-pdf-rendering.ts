@@ -11,6 +11,7 @@ import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
+import { pageTextContent } from "./text-content-cache";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
@@ -302,7 +303,7 @@ useEffect(() => {
           const extractPage = async (n: number) => {
             const p = await doc.getPage(n);
             if (cancelled) return;
-            const content = await p.getTextContent();
+            const content = await pageTextContent(doc, n);
             if (cancelled) return;
             const items = textItemsFromContent(content);
             texts[n - 1] = { pageIndex: n - 1, text: buildPageText(items).text };
@@ -399,7 +400,7 @@ useEffect(() => {
             pause: () => idle(cancelSignal),
             load: async (n) => {
               const page = await doc.getPage(n);
-              return { content: await page.getTextContent(), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
+              return { content: await pageTextContent(doc, n), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
             },
             measure: async (content, viewport, items, found) => {
               const measureStart = perfStart();
@@ -699,7 +700,7 @@ useEffect(() => {
           textLayers.current.get(pageNumber)?.cancel();
           textLayers.current.delete(pageNumber);
           textLayer.replaceChildren();
-          const content = await pdfPage.getTextContent();
+          const content = await pageTextContent(pdf, pageNumber);
           if (isStale()) return;
           const lib = await loadPdfLib();
           if (isStale()) return;

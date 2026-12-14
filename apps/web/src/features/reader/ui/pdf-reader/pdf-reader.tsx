@@ -76,6 +76,7 @@ import { pageScrollStep, scrollTopFor, trackerFollows, type PageScrolled } from 
 import { hasSidePanel } from "./side-panel";
 import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
+import { pageTextContent } from "./text-content-cache";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
 import { useAnnotationActions } from "./use-annotation-actions";
@@ -1156,8 +1157,7 @@ export function PdfReader({
   const matchOnPage = useCallback(
     async (pageNumber: number): Promise<AnchorConfidence | null> => {
       if (!pdf || !locus) return null;
-      const pdfPage = await pdf.getPage(pageNumber);
-      const content = await pdfPage.getTextContent();
+      const content = await pageTextContent(pdf, pageNumber);
       const items = textItemsFromContent(content);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
@@ -1172,7 +1172,7 @@ export function PdfReader({
       const lib = await loadPdfLib();
       const pdfPage = await pdf.getPage(pageNumber);
       const pageViewport = pdfPage.getViewport({ scale, rotation });
-      const content = await pdfPage.getTextContent();
+      const content = await pageTextContent(pdf, pageNumber);
       const items = textItemsFromContent(content);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
