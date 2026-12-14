@@ -99,6 +99,8 @@ import {
 } from "@/features/workspace/application/workspace-folder";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { startInputIdleWatch } from "@/lib/desktop/input-idle";
+import { clearBlobFetchCache } from "@/lib/cache/parts-1";
+import { forgetVaultTexts } from "@/features/workspace/infrastructure/vault-read-cache";
 import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
@@ -182,11 +184,17 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   // old user with data still on the server is stopped earlier by the Install 0.9.7 gate.
   // No account wires its own folder inside `wireBackend`, so OPFS is not opened for it.
   const shell = desktop();
-  // Desktop only: after 30 s without input the shell drops WebView2 to its lower memory level.
+  // Desktop only: after 30 s without input the shell drops WebView2 to its lower memory level,
+  // and the fetched-blob and folder-text caches are let go; both refill on the next read.
   // One watch per page: a second container (HMR) must not stack another.
   if (shell && !inputIdleWatched) {
     inputIdleWatched = true;
-    startInputIdleWatch((idle) => shell.setInputIdle?.(idle));
+    startInputIdleWatch((idle) => {
+      shell.setInputIdle?.(idle);
+      if (!idle) return;
+      clearBlobFetchCache();
+      forgetVaultTexts();
+    });
   }
   const personal = shell
     ? wireDesktopFileBackend(shell, workspaceSettings)
