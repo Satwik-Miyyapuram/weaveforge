@@ -65,10 +65,10 @@ test("AI review and Supervision use the shared empty state (DA-51)", () => {
 
 test("No students yet points to how students get under you", () => {
   // There is no "assign" in the app: students come under you when you create
-  // their account or they join with an invite code, both in Settings → Org.
+  // their account or they join with an invite code (copy in supervision-copy.ts).
   const superv = src("features/org/ui/supervision-screen.tsx");
   assert.doesNotMatch(superv, /assign students/);
-  assert.match(superv, /body="[^"]*Settings → Org[^"]*"/);
+  assert.match(superv, /body=\{noStudentsBody\(hasOrgs\)\}/);
 });
 
 test("the 404 has one primary and the rest as text links (DA-55)", () => {

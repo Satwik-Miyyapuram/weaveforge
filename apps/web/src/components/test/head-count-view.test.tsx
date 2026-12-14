@@ -13,8 +13,8 @@ import { HeadCountInTitle, HeadCountRow } from "../head-count-view";
 test("a count with chips sits beside the title as lead + state chips", () => {
   const html = renderToStaticMarkup(<HeadCountInTitle line="41 papers · 17 read · 9 skimmed" />);
   assert.match(html, /^<span class="head-count head-chips head-count--desk"><span>41 papers<\/span>/);
-  assert.match(html, /<span class="state-chip" data-state="done">17 read<\/span>/);
-  assert.match(html, /<span class="state-chip" data-state="attention">9 skimmed<\/span>/);
+  assert.match(html, /<span class="state-chip" data-state="done" data-status="read">17 read<\/span>/);
+  assert.match(html, /<span class="state-chip" data-state="attention" data-status="skimmed">9 skimmed<\/span>/);
   assert.doesNotMatch(html, /head-count--phone/);
   assert.match(renderToStaticMarkup(<HeadCountRow line="41 papers · 17 read · 9 skimmed" />), /^<p class="head-chips head-chips--phone"><span>41 papers<\/span><span class="state-chip"/);
 });
