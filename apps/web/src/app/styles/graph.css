@@ -78,8 +78,8 @@
   margin-bottom: 8px;
 }
 /* Four tabs do not fit the drawer's width in any theme font: two rows of two, never a scroller. */
-:root:root .graph-settings-drawer .graph-drawer-tabs { display: grid; grid-template-columns: 1fr 1fr; }
-:root:root .graph-settings-drawer .graph-drawer-tabs > .wf-tab { min-width: 0; }
+:root:root .graph-settings-drawer .wf-seg.graph-drawer-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+:root:root .graph-settings-drawer .wf-seg.graph-drawer-tabs > .wf-tab { min-width: 0; }
 .graph-tab-panel {
   display: flex;
   flex-direction: column;

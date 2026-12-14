@@ -23,7 +23,10 @@ function rule(selector: string): string {
 
 test("the tabs sit in two rows of two instead of scrolling", () => {
   assert.doesNotMatch(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
-  assert.match(rule(":root:root .graph-settings-drawer .graph-drawer-tabs"), /grid-template-columns:\s*1fr 1fr/);
+  // One class more than the drawer's `.wf-seg { display: flex }` below it, or flex wins and the tabs overlap.
+  const grid = rule(":root:root .graph-settings-drawer .wf-seg.graph-drawer-tabs");
+  assert.match(grid, /display:\s*grid/);
+  assert.match(grid, /grid-template-columns:\s*1fr 1fr/);
 });
 
 test("the backdrop leaves the title bar undimmed", () => {
