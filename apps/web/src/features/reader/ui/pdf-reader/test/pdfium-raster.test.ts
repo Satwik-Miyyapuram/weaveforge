@@ -124,3 +124,34 @@ test("the WASM module is let go once its last document closes", async () => {
   b.close();
   assert.notEqual(await loadPdfium(wasmLoader), m);
 });
+
+test("loading leaves no global accessors behind that would pin the module's heap", async () => {
+  const m = await loadPdfium(wasmLoader);
+  // The debug build hooks these on globalThis; their getters close over the module.
+  for (const k of ["asm", "buffer"]) assert.equal(Object.getOwnPropertyDescriptor(globalThis, k), undefined, k);
+  openPdfiumDocument(m, pdfBytes)?.close();
+});
+
+test("only accessors the init added are removed; other globals stay", async () => {
+  const g = globalThis as Record<string, unknown>;
+  g.wfKeptValue = 1;
+  Object.defineProperty(globalThis, "wfKeptGetter", { configurable: true, get: () => 2 });
+  const fakeLib = async () =>
+    ({
+      init: async () => {
+        Object.defineProperty(globalThis, "wfDebugHook", { configurable: true, get: () => undefined });
+        g.wfAddedValue = 3;
+        return { PDFiumExt_Init() {} };
+      },
+    }) as unknown as typeof import("@embedpdf/pdfium");
+  const m = await loadPdfium(wasmLoader, fakeLib);
+  try {
+    assert.equal(Object.getOwnPropertyDescriptor(globalThis, "wfDebugHook"), undefined);
+    assert.equal(g.wfKeptValue, 1);
+    assert.equal(g.wfKeptGetter, 2);
+    assert.equal(g.wfAddedValue, 3);
+  } finally {
+    for (const k of ["wfKeptValue", "wfKeptGetter", "wfAddedValue"]) delete g[k];
+  }
+  assert.ok(m);
+});

@@ -41,6 +41,19 @@ let modulePromise: Promise<WrappedPdfiumModule> | null = null;
 /** Documents open on the module; at zero its heap (which never shrinks) is let go. */
 let openDocuments = 0;
 
+/**
+ * The debug build hooks warning getters (`asm`, `buffer`, library symbols) on
+ * globalThis. Their closures hold the module's scope, so its heap would outlive
+ * the module; only accessors this init added are removed.
+ */
+function dropAddedGlobalAccessors(before: Set<string>): void {
+  for (const key of Object.getOwnPropertyNames(globalThis)) {
+    if (before.has(key)) continue;
+    const d = Object.getOwnPropertyDescriptor(globalThis, key);
+    if (d?.get && d.configurable) delete (globalThis as Record<string, unknown>)[key];
+  }
+}
+
 /** The 4.6 MB WASM is fetched on the first PDFium open, and again after the last document closed. */
 export function loadPdfium(
   loadWasm: () => Promise<ArrayBuffer> = () => fetch("/pdfium.wasm").then((r) => r.arrayBuffer()),
@@ -49,7 +62,9 @@ export function loadPdfium(
   if (!modulePromise) {
     modulePromise = (async () => {
       const [{ init }, wasmBinary] = await Promise.all([importLib(), loadWasm()]);
+      const before = new Set(Object.getOwnPropertyNames(globalThis));
       const m = await init({ wasmBinary });
+      dropAddedGlobalAccessors(before);
       m.PDFiumExt_Init();
       return m;
     })();
