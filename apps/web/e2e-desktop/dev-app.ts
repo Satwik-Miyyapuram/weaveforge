@@ -1,11 +1,28 @@
 /** Attaches to the running WeaveForge Dev over CDP and counts its calls into the shell. */
 import { chromium, expect, test as base, type Browser, type Page } from "@playwright/test";
+import { playwrightWorlds, staleWorldsWarning } from "../../../scripts/lib/stale-worlds.mjs";
 
 export { expect };
 
 export type ShellCall = { cmd: string; t: number; ms?: number };
 
 const CDP_PORT = process.env.CDP_PORT ?? "9223";
+
+let worldsChecked = false;
+
+/** Warns once per worker when earlier runs left so many Playwright worlds in Dev that it runs slow and heavy. */
+async function warnStaleWorlds(page: Page) {
+  if (worldsChecked) return;
+  worldsChecked = true;
+  const session = await page.context().newCDPSession(page);
+  const contexts: { name?: string }[] = [];
+  session.on("Runtime.executionContextCreated", ({ context }) => contexts.push(context));
+  await session.send("Runtime.enable");
+  await session.send("Runtime.disable");
+  await session.detach();
+  const warning = staleWorldsWarning(playwrightWorlds(contexts));
+  if (warning) console.warn(warning);
+}
 
 // Wrapper injected before page scripts: logs every weaveforge bridge call.
 const WRAPPER_SOURCE = `
@@ -66,6 +83,7 @@ export const test = base.extend<{ app: Page }, { dev: Browser }>({
     if (size.w < 320 || size.h < 300) {
       throw new Error(`Dev window is ${size.w}x${size.h}: restore it (not minimized) before running the suite`);
     }
+    await warnStaleWorlds(found);
     await provide(found);
   },
 });

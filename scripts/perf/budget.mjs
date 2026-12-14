@@ -24,6 +24,7 @@ close();
 const memory = fileURLToPath(new URL("./memory.mjs", import.meta.url));
 const report = JSON.parse(execFileSync(process.execPath, [memory, "--json", "--dump"], { encoding: "utf8", env: process.env }));
 const failures = checkUiBudget({ path, dpr, layerCount: layers.length, report, idle: process.argv.includes("--idle") });
+if (report.staleWorlds) console.log(`WARNING ${report.staleWorlds}`);
 console.log(`${path}: ${layers.length} layers, dpr ${dpr}`);
 for (const f of failures) console.log(`OVER ${f}`);
 console.log(failures.length ? `${failures.length} budget(s) broken` : "all budgets hold");

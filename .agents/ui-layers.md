@@ -17,6 +17,8 @@ Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets b
 
 Measured again 2026-12-02 on the 1.0.0 Dev build (fresh start, CRT theme, dpr 1.5). Dashboard: 5 layers, 48–50 MB tiles, idle 277–293 MB minimized. With `data-scanlines="off"` every budget holds: the CRT `body::after` glass breaks the overlay rule below and squashes with the title bar into a 2160×1350 layer (~12 MB). A note with ink open: 26 layers and 110 MB tiles with scanlines, 22 and 78 MB without; the CRT glass strips around the ink canvas add 3–4 layers. The rest is overlap promotion over the accelerated ink canvas plus scroller-owned layers, which the sweep leaves out. A long-running session (40 ink pages, 7 canvases mounted) idled at 453 MB, so measure idle on a fresh start.
 
+Every Playwright attach (the desktop e2e, ink and CDP scripts) leaves an isolated world in Dev's page, and Chromium rebuilds each one on every navigation until the WebView restarts. 2026-12-14: a Dev driven by days of test runs held ~150 of them, 1.36 GB working set and ~350 MB of JS heap, against 491 MB fresh and 767 MB after two sweep runs; navigation slowed enough to fail the sweep's slow-open check. `memory.mjs`, `budget.mjs` and the e2e fixture print a `restart WeaveForge Dev` warning past 20 worlds (`scripts/lib/stale-worlds.mjs`).
+
 Per-screen sweep 2026-12-03 (1.0.0 Dev, CRT on, dpr 1.5). approxMB is width × height × 4 per layer, so it overstates tall scrollers, where Chrome rasterises only visible tiles. Every screen carries the same base set: root scroller, `nav.nav` and its scroller, the title bar, and the CRT glass strips. The CRT overlay stays by choice, so the strips stay too.
 
 | Screen | Layers | approxMB | Beyond the base set |
