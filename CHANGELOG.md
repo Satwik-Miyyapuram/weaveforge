@@ -31,6 +31,20 @@ tracks at once.
 
 ### iOS
 
+## [0.9.13] - 2026-12-14
+
+### Desktop
+- **Added:** Turn modules on and off in Settings, pick a preset, and combine views.
+- **Added:** Mods. Settings → Mods installs one from a folder or GitHub; community mods run only after you allow them. Mods can add pages, toolbar buttons, Home cards, side panels, themes, shortcuts, importers and exporters.
+- **Changed:** New look across Home, the header and nav, Lists, Papers, Notes, Graph, Experiments, Plan, Wiki, Log, Overleaf and AI review, on desktop and phone.
+- **Changed:** Every button follows one standard: three sizes, one focus ring, one motion, danger as a red tone, and at least 44px under a finger.
+- **Changed:** Flowing ink notes grow as you write.
+- **Fixed:** CRT scanlines show over menus and popovers opened over an ink page.
+- **Fixed:** Icons stay inside their buttons at every button size.
+- **Fixed:** The note bar's mode switch and Focus sit at its right end.
+- **Fixed:** Reader page jumps scroll only the reader, not the window.
+- **Fixed:** Markdown reads backslash escapes literally, as Obsidian does.
+
 ## [0.9.12] - 2026-12-10
 
 ### Desktop
