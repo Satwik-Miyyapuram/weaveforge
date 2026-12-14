@@ -87,7 +87,11 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // container wires, scoped and written workspace fs, the no-account session) put
 // /reset-password at 446 KB locally: plus 2. Every route grew ~2 KB; no dependency
 // arrived, and the 0.9.7 upgrade gate and exporter moved behind dynamic imports.
-const ROUTE_BUDGET_KB = 436;
+// The 0.9.13 UI and module registries (sidebar groups, module switches, header
+// actions, contributed UI and file views the shell reads) put /reset-password at
+// 452 KB locally: plus 2. Every route grew 1-6 KB; no dependency arrived, and the
+// mods runtime and @weaveforge/mod-api load behind a dynamic import.
+const ROUTE_BUDGET_KB = 442;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
@@ -122,7 +126,8 @@ const ENVIRONMENT_ALLOWANCE_KB = 12;
 const ROUTE_ALLOWANCES_KB = {
   "/papers": 485,
   "/report": 452,
-  "/notes": 471,
+  // 0.9.13 UI (see the default): measured 492 KB plus 2.
+  "/notes": 482,
   // the AI review panel and the proposal executors it configures live in the
   // container every route boots, so every route carries their code: +1 KB.
   // Settings houses workspace folder mirror, git 3-way conflict resolution, and sync issues:
@@ -157,7 +162,8 @@ const ROUTE_ALLOWANCES_KB = {
   "/experiments": 461,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
-  "/ai-review": 437,
+  // 0.9.13 UI (see the default): measured 453 KB plus 2.
+  "/ai-review": 443,
   // The 0.9.8 text-layer rescale on zoom (pdf-text-layer.ts) measured 441 KB locally: plus 2.
   // The 0.9.8 relay "Shared with me" listing (relay client and the container's
   // received-notes wiring, which every route boots): +1. The 0.9.8 Cache Storage
@@ -166,7 +172,8 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.12 sharing fixes (share cards, grantee names, re-keying old paper
   // shares in the container every route boots): measured 452 KB plus 2. No
   // dependency arrived; perfect-freehand and flatbush left in the same release.
-  "/reader": 442,
+  // 0.9.13 UI (see the default): measured 460 KB plus 2.
+  "/reader": 450,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so
@@ -182,7 +189,8 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 one markdown engine (titles and user text render through it, so the
   // dashboard's widgets pull the inline renderer): measured 477 KB plus 2.
   // No dependency arrived.
-  "/dashboard": 467,
+  // 0.9.13 UI (see the default): measured 486 KB plus 2.
+  "/dashboard": 476,
   // Lists screen carries reading lists, membership management, and EntityCardMenu:
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 memory branch (see the default): measured 446 KB plus 2.
@@ -204,7 +212,8 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 files-mode sharing (relay share wiring, bring-in, share history and the
   // supervision feed in the container every route boots): measured 460 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
-  "/log": 450,
+  // 0.9.13 UI (see the default): measured 464 KB plus 2.
+  "/log": 454,
   // The 0.9.8 memory branch (see the default): measured 442 KB plus 2.
   // The 0.9.8 UI-layer lane (see the default): measured 445 KB plus 2.
   // The 0.9.8 stack (see the default): measured 450 KB plus 2.
@@ -214,7 +223,8 @@ const ROUTE_ALLOWANCES_KB = {
   // No dependency arrived; Yjs was already reachable from the desktop backend.
   // A clean `npm run build` on 12-09 measured 461 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
-  "/plan": 451,
+  // 0.9.13 UI (see the default): measured 465 KB plus 2.
+  "/plan": 455,
   // The pitch page itself did not change; it sits on the shell, and the 0.9
   // shell (Rust port wasm loading, release-notice banner) put it at 423 KB on
   // CI, 1 KB over the default. Measured plus 2 KB. No dependency arrived.
@@ -229,7 +239,8 @@ const ROUTE_ALLOWANCES_KB = {
   // supervision feed in the container every route boots): measured 449 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
   // The 0.9.12 sharing fixes (see /reader): measured 452 KB plus 2.
-  "/supervision": 442,
+  // 0.9.13 UI (see the default): measured 467 KB plus 2.
+  "/supervision": 457,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
