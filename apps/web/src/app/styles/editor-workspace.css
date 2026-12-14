@@ -749,9 +749,11 @@
 /* A draft row or a rename: the label is a text box, in the row's own type. */
 .explorer-row.is-draft { cursor: default; }
 
-.explorer-inline-title {
+/* Two classes: forms.css sizes every input through `input:not(...)`, which a single class loses to. */
+.explorer-row .explorer-inline-title {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   height: 21px;
   padding: 0 4px;
   border: 1px solid var(--accent);
@@ -2704,10 +2706,10 @@
    re-flowed the text beside it. Same zoom as the diagram: it is page content. */
 .ink-sheet-text-underlay img { zoom: var(--ink-diagram-zoom, 1); }
 .ink-sheet-text-underlay .md-table { margin: 0; }
-.ink-sheet-text-underlay .md-code code { background: none; padding: 0; font-size: inherit; }
-
 /* Whole words in cells; a table wider than the sheet is zoomed to fit (tableFitZoom). */
 .ink-sheet-text-underlay .md-table :is(td, th) { word-break: normal; overflow-wrap: break-word; }
+.ink-sheet-text-underlay .md-code code { background: none; padding: 0; font-size: inherit; }
+
 /* -------------------------------------------------------------------------
  * Print preview: the page's print document in a frame, before the dialog.
  * ------------------------------------------------------------------------- */
