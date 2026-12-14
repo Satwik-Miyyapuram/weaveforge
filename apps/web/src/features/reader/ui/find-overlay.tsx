@@ -241,7 +241,26 @@ function FindOverlayInner({ matches, active, pageIndex, items, projection }: Fin
   );
 }
 
-export const FindOverlay = memo(FindOverlayInner);
+/**
+ * The reader builds each page's projection fresh on every render; equal
+ * numbers count as the same, so scrolling does not re-place every match.
+ */
+export function sameFindOverlayProps(prev: FindOverlayProps, next: FindOverlayProps): boolean {
+  const a = prev.projection;
+  const b = next.projection;
+  return (
+    prev.matches === next.matches &&
+    prev.active === next.active &&
+    prev.pageIndex === next.pageIndex &&
+    prev.items === next.items &&
+    a.pageWidth === b.pageWidth &&
+    a.pageHeight === b.pageHeight &&
+    a.scale === b.scale &&
+    a.rotation === b.rotation
+  );
+}
+
+export const FindOverlay = memo(FindOverlayInner, sameFindOverlayProps);
 
 /** Ticks beside the scrollbar, one per match, the current one in the accent. */
 export function FindMarks({ marks, active }: { marks: readonly { index: number; fraction: number }[]; active: number }) {
