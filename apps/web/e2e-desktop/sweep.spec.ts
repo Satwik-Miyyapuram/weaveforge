@@ -1,5 +1,5 @@
 /** The sweep: walks every route, explorer item, theme, window size and safe control of the running Dev app and reports anything wrong. */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
 import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLayers, revisitReplay, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
@@ -216,6 +216,9 @@ test.describe("sweep", () => {
           ALL.push(...slow);
           found.push(...slow);
         } catch (err) {
+          // An earlier spec trashed this file after the scan, so its row is gone.
+          const file = /^vault_\w+:(.+)$/.exec(key)?.[1];
+          if (root && file && !existsSync(`${root}/${file}`)) continue;
           const issue: Issue = { where: "item " + key, kind: "click-failed", detail: String(err).replace(/\x1b\[[0-9;]*m/g, "").slice(0, 600) };
           ALL.push(issue);
           found.push(issue);
