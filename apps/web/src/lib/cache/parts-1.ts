@@ -28,9 +28,11 @@ export const PDF_TEXT_STORE = "pdftext";
 export const VECTOR_STORE = "vectors";
 /** Reference-lookup results per document text fingerprint; see reference-lookup-cache.ts. */
 export const REFERENCE_STORE = "references";
+/** First-page previews of saved PDFs; see first-page-thumbs.ts. */
+export const THUMB_STORE = "thumbs";
 
-/** v1: screens. v2: search index. v3: PDF page text. v4: passage vectors. */
-const APP_DB_VERSION = 5;
+/** v1: screens. v2: search index. v3: PDF page text. v4: passage vectors. v5: references. v6: first-page previews. */
+const APP_DB_VERSION = 6;
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -49,6 +51,7 @@ export function openAppDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(PDF_TEXT_STORE)) db.createObjectStore(PDF_TEXT_STORE);
       if (!db.objectStoreNames.contains(VECTOR_STORE)) db.createObjectStore(VECTOR_STORE);
       if (!db.objectStoreNames.contains(REFERENCE_STORE)) db.createObjectStore(REFERENCE_STORE);
+      if (!db.objectStoreNames.contains(THUMB_STORE)) db.createObjectStore(THUMB_STORE);
     };
     req.onsuccess = () => {
       const db = req.result;
