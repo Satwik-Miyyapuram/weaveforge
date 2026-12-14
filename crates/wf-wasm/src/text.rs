@@ -17,3 +17,13 @@ pub fn count_words_js(text: &str) -> usize {
 pub fn escape_html_js(value: &str) -> String {
     text::escape_html(value)
 }
+
+/// [`escape_html`](text::escape_html) for many strings in one crossing.
+#[wasm_bindgen(js_name = escapeHtmlAll)]
+#[must_use]
+pub fn escape_html_all_js(values: Vec<String>) -> Vec<String> {
+    values
+        .iter()
+        .map(|value| text::escape_html(value))
+        .collect()
+}

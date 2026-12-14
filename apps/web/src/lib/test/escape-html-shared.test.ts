@@ -16,6 +16,12 @@ test("escapeHtml escapes the four markup characters", () => {
   assert.equal(readyCore().escapeHtml("&amp;"), "&amp;amp;");
 });
 
+test("escapeHtmlAll escapes each string as escapeHtml does, in one call", () => {
+  const values = [nasty, "plain", "", "&amp;"];
+  assert.deepEqual(readyCore().escapeHtmlAll(values), values.map((v) => readyCore().escapeHtml(v)));
+  assert.deepEqual(readyCore().escapeHtmlAll([]), []);
+});
+
 test("print escaping is unchanged: title, quote and comment", () => {
   const html = readyCore().readerPrintDocument({
     title: nasty,

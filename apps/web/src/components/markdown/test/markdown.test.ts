@@ -345,3 +345,8 @@ test("levels four, five and six each look different", () => {
   const looks = ["h4", "h5", "h6"].map((level) => headingLook(`.markdown ${level}`));
   assert.equal(new Set(looks).size, 3, `looks must differ: ${looks.join(", ")}`);
 });
+
+test("code spans and backslash escapes keep their order and are escaped once", () => {
+  const html = renderProseMarkdown("a \\* `<a>` \\_ `b & c` \\<");
+  assert.match(html, /a \* <code>&lt;a&gt;<\/code> _ <code>b &amp; c<\/code> &lt;/);
+});

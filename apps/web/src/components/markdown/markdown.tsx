@@ -205,7 +205,7 @@ function displayInline(source: string, options?: MarkdownRenderOptions): string 
   return `<span class="math-display-inline">${renderMath(source, true, options?.mathRenderer)}</span>`;
 }
 
-/** A private-use character standing in for one backslash-escaped character. */
+/** A private-use character standing in for one backslash-escaped character or code span. */
 const ESCAPED = String.fromCharCode(0xe000);
 
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
@@ -213,6 +213,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
   const out: string[] = [];
   // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
+  // Code spans wait there too, so the whole run is escaped in one Rust call.
   const escaped: string[] = [];
   let text = "";
   const flush = () => {
@@ -261,7 +262,9 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf("`", index + 1);
       if (end !== -1) {
         flush();
-        out.push(`<code>${escapeHtml(s.slice(index + 1, end))}</code>`);
+        // Escaped with the backslash escapes below, in the same one call.
+        escaped.push(s.slice(index + 1, end));
+        out.push(`<code>${ESCAPED}</code>`);
         index = end;
         continue;
       }
@@ -305,7 +308,8 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   }
   flush();
   let next = 0;
-  return out.join("").replaceAll(ESCAPED, () => escapeHtml(escaped[next++] ?? ""));
+  const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
+  return out.join("").replaceAll(ESCAPED, () => safe[next++] ?? "");
 }
 
 /** Split one table row into cells, honouring `\|` as a literal pipe. */

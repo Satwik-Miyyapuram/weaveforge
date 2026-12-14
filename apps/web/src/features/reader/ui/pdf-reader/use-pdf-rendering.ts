@@ -337,14 +337,17 @@ useEffect(() => {
             } catch {
               /* a page whose annotations will not load simply has none */
             }
-            outlinePages[n - 1] = items.map((item) => ({
+            const rotated = readyCore().rotatedTextFlags(
+              Float64Array.from(items.flatMap((item) => [item.transform[0] ?? 0, item.transform[1] ?? 0])),
+            );
+            outlinePages[n - 1] = items.map((item, i) => ({
               str: item.str,
               fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
               fontName: item.fontName ? content.styles[item.fontName]?.fontFamily ?? item.fontName : undefined,
               x: item.transform[4] ?? 0,
               y: item.transform[5] ?? 0,
               page: n,
-              ...(readyCore().isRotatedText(item.transform) ? { rotated: true } : {}),
+              ...(rotated[i] ? { rotated: true } : {}),
             }));
           };
 

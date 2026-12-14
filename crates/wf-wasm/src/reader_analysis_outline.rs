@@ -23,6 +23,14 @@ pub fn is_rotated_text_js(
     analysis_outline::is_rotated_text(transform)
 }
 
+/// [`rotated_text_flags`](analysis_outline::rotated_text_flags): one crossing per
+/// page instead of one per text item.
+#[wasm_bindgen(js_name = rotatedTextFlags)]
+#[must_use]
+pub fn rotated_text_flags_js(pairs: &[f64]) -> Vec<u8> {
+    analysis_outline::rotated_text_flags(pairs)
+}
+
 #[wasm_bindgen(typescript_custom_section)]
 const GROUP_RECURRING_LINES_TS: &str = r"
 /** Lines grouped by (near-)identical text; the members are the caller's own line objects. */
