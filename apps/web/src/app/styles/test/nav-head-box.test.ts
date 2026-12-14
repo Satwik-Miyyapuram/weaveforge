@@ -29,3 +29,13 @@ test("hover lifts the brand button onto a grown shadow; press sinks it into the 
   const rule = css.match(/:root:root \.nav-head > \.wf-nav \{([^}]*)\}/)?.[1] ?? "";
   assert.match(rule, /transition:[^;]*translate[^;]*box-shadow/, "the move is animated");
 });
+
+test("in the rail the mark and the chevron fit the 44px button at every button size", () => {
+  const nav = readFileSync(fileURLToPath(new URL("../nav.css", import.meta.url)), "utf8");
+  assert.match(nav, /nav-collapsed \.nav-head > \.wf-nav \{ flex: none; width: 44px; \}/);
+  // 28px mark + 16px chevron = 44px; Comfortable's 19px icons would make the mark 34px and spill out.
+  assert.match(
+    nav,
+    /\.layout\.nav-collapsed \.nav-head \.app-logo \{ width: min\(calc\(var\(--icon-size\) \* 1\.8\), 28px\); height: min\(calc\(var\(--icon-size\) \* 1\.8\), 28px\); \}/,
+  );
+});

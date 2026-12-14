@@ -402,11 +402,12 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
      cap and the stroke identical to the tree rows above. */
   .nav-head > .wf-nav > .chev { flex: none; opacity: 0.7; transform: rotate(90deg); }
   .nav-head > .wf-nav[aria-expanded="false"] > .chev { transform: rotate(-90deg); }
-  /* In the rail: the mark and the chevron side by side, in the one button.
-     The mark's box has blank margins, so it gives some back. */
+  /* In the rail: the mark and the chevron side by side, in the one 44px button.
+     The mark stops growing at 28px, so with the 16px chevron it fits at every
+     button size (Comfortable's icons once made it 34px and spill out). */
   .layout.nav-collapsed .nav-head { padding: 0; }
   :root:root .layout.nav-collapsed .nav-head > .wf-nav { flex: none; width: 44px; }
-  .layout.nav-collapsed .nav-head .app-logo { margin-inline: calc(var(--s1) * -1); }
+  .layout.nav-collapsed .nav-head .app-logo { width: min(calc(var(--icon-size) * 1.8), 28px); height: min(calc(var(--icon-size) * 1.8), 28px); }
 
   /* Rail groups have no headings, so a short rule marks where one ends (DA-87). */
   .layout.nav-collapsed .nav-group::before {

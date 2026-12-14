@@ -342,6 +342,28 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       }
     }
 
+    // No icon spills out of its button, at any button size: layout is read synchronously at each size, then the
+    // size is put back. This caught the rail's logo outgrowing its 44px button at Comfortable.
+    const sizeWas = d.dataset.controlSize;
+    for (const size of [sizeWas, "compact", "comfortable"]) {
+      if (size === undefined) delete d.dataset.controlSize;
+      else d.dataset.controlSize = size;
+      for (const button of document.querySelectorAll("button, [role='button']")) {
+        const b = visible(button);
+        if (!b) continue;
+        const over = [...button.querySelectorAll("svg, img")].some((icon) => {
+          const r = visible(icon);
+          return r && Math.max(b.left - r.left, r.right - b.right, b.top - r.top, r.bottom - b.bottom) > 1;
+        });
+        if (over) {
+          out.push({ kind: "icon-overflow", detail: `${size ?? "default"} ${sel(button)} "${(button.getAttribute("aria-label") ?? "").slice(0, 30)}"` });
+          break;
+        }
+      }
+    }
+    if (sizeWas === undefined) delete d.dataset.controlSize;
+    else d.dataset.controlSize = sizeWas;
+
     const m = document.body.innerText.match(/^.*(Could not load|Something went wrong|Application error|Unhandled Runtime Error|Failed to load).*$/m);
     if (m) out.push({ kind: "error-text", detail: m[0].slice(0, 160) });
 
