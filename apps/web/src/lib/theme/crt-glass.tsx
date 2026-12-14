@@ -12,7 +12,10 @@
  * their canvas mounted at 0x0; those are not holes. With every canvas hidden,
  * the first one draws the whole window. A canvas under an open modal that
  * does not hold it (the print preview) is covered, so it is no hole either:
- * its own lines sit under the modal. The strips are styled only under the
+ * its own lines sit under the modal. A menu, popover or tooltip open over a
+ * canvas is opaque DOM in the hole, so the lines under the canvas cannot show
+ * through it: the glass covers that part of the hole too (no new DOM over the
+ * canvas, only over what the menu already covers). The strips are styled only under the
  * CRT theme with scanlines on, so elsewhere they are inert.
  */
 
@@ -57,6 +60,35 @@ export function stripsAround(holes: Rect[], viewWidth: number, viewHeight: numbe
   return strips;
 }
 
+/**
+ * The holes minus the parts under the floating surfaces, so the strips cover
+ * those parts too. Each hole is snapped to whole pixels first.
+ */
+export function holesUnder(holes: Rect[], surfaces: Rect[]): Rect[] {
+  return holes.flatMap((hole) => {
+    const left = Math.floor(hole.left);
+    const top = Math.floor(hole.top);
+    const width = Math.ceil(hole.left + hole.width) - left;
+    const height = Math.ceil(hole.top + hole.height) - top;
+    const over = surfaces.filter(
+      (s) => s.left < left + width && left < s.left + s.width && s.top < top + height && top < s.top + s.height,
+    );
+    if (over.length === 0) return [hole];
+    // Named sides, not a spread: a DOMRect keeps them as getters, so a spread copies nothing.
+    const local = over.map((s) => ({ left: s.left - left, top: s.top - top, width: s.width, height: s.height }));
+    return stripsAround(local, width, height).map((piece) => ({ ...piece, left: piece.left + left, top: piece.top + top }));
+  });
+}
+
+// What floats over a canvas without holding it: menus, popovers, tooltips.
+const SURFACES = '[role="menu"], [role="listbox"], [role="tooltip"], [role="dialog"]:not([aria-modal="true"])';
+
+function surfaces(): Rect[] {
+  return [...document.querySelectorAll<HTMLElement>(SURFACES)]
+    .map((element) => element.getBoundingClientRect())
+    .filter(visible);
+}
+
 const visible = (rect: Rect) => rect.width > 0 && rect.height > 0;
 
 /**
@@ -80,7 +112,8 @@ function covered(element: HTMLElement) {
 const mounted = new Map<HTMLElement, (strips: Rect[]) => void>();
 let frame = 0;
 let observer: ResizeObserver | null = null;
-// Modals portal into the body, so opening one adds a child there.
+// Modals portal into the body, so opening one adds a child there; a bar menu
+// opens from a button that flips its aria-expanded.
 let modals: MutationObserver | null = null;
 
 function measureAll() {
@@ -91,7 +124,8 @@ function measureAll() {
     elements.map(covered),
   );
   elements.forEach((element, index) => {
-    const strips = plan && index === plan.owner ? stripsAround(plan.holes, window.innerWidth, window.innerHeight) : [];
+    const strips =
+      plan && index === plan.owner ? stripsAround(holesUnder(plan.holes, surfaces()), window.innerWidth, window.innerHeight) : [];
     mounted.get(element)!(strips);
   });
 }
@@ -106,6 +140,8 @@ function mount(element: HTMLElement, setStrips: (strips: Rect[]) => void) {
     observer.observe(document.body);
     modals = new MutationObserver(schedule);
     modals.observe(document.body, { childList: true });
+    // A second target, since observing the body again would replace its options.
+    modals.observe(document.documentElement, { subtree: true, attributeFilter: ["aria-expanded"] });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
   }
