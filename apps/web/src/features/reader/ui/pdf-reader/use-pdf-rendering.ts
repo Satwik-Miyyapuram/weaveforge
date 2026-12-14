@@ -12,6 +12,7 @@ import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 import { pageTextContent } from "./text-content-cache";
+import { outlineOffThread } from "./use-document-analyzer";
 
 import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
@@ -369,7 +370,8 @@ useEffect(() => {
           await idle(cancelSignal);
           if (cancelled) return;
 
-          detected = readyCore().outlineFromText(outlinePages);
+          detected = await outlineOffThread(outlinePages);
+          if (cancelled) return;
           // The outline is built; its per-page copies of every text item are not needed again.
           outlinePages.length = 0;
           publishOutline();
