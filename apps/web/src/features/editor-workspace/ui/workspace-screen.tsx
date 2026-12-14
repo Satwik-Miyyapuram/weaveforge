@@ -29,8 +29,8 @@ import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
 import type { SaveBody } from "@/features/collab";
 import { DocumentHost, rawDocumentExtension, type DocumentMetrics } from "./document-host";
+import { statusValues } from "./status-values";
 import { FileViewHost } from "./builtin-file-views";
-import { fileViewFor } from "@/lib/file-views";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
@@ -53,7 +53,7 @@ import { useInkSaveStatus } from "./use-ink-save-status";
 import { handBackRenamedBody } from "../application/rename-hand-back";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
-import { StatusBar, saveState, type SegmentKey } from "./status-bar";
+import { StatusBar, saveState } from "./status-bar";
 import { FormError } from "@/components/form-error";
 import { isMacPlatform } from "@/lib/parts";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -685,22 +685,7 @@ export function WorkspaceScreen() {
   const activeTab = readyCore().activeTabRef(layout);
   const activeMode = activeTab ? readyCore().tabMode(activeTab) : undefined;
   const activeMetrics = activeKeyOf ? metrics[activeKeyOf] : undefined;
-  const activeBody = activeMetrics?.text ?? activeDoc?.body ?? "";
-  const core = readyCore();
-  const stats = core.bodyStats(activeBody);
-
-  // A raw file's body (canvas JSON, base YAML) is not prose: counting its words would count the syntax.
-  const activeCanvas = activeDoc !== undefined && rawDocumentExtension(activeDoc) !== undefined;
-  const values: Partial<Record<SegmentKey, string>> = activeDoc
-    ? {
-        words: activeCanvas ? undefined : core.formatWords(stats.words),
-        chars: activeCanvas ? undefined : `${core.formatCount(stats.chars)} chars`,
-        cursor: activeMetrics?.cursor ? core.formatCursor(activeMetrics.cursor) : undefined,
-        encoding: "UTF-8",
-        language: activeCanvas && activeDoc ? (fileViewFor(activeDoc)?.label ?? "Plain text") : "Markdown",
-        branch: undefined,
-      }
-    : {};
+  const values = statusValues(activeDoc, activeMetrics);
 
   return (
     <div
