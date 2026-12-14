@@ -102,8 +102,9 @@ test("buttons take their height from the control tokens (DA-10)", () => {
   assert.match(buttons, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--wf-h-sm\);/);
 });
 
-test("coarse pointers get a 44px target (DA-11, G5)", () => {
-  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:root \.wf-btn, [^{]*\{ min-height: var\(--touch-min\) !important;/);
+test("coarse pointers get a 44px target (DA-11, G5), except in the desktop app", () => {
+  // A pen laptop's WebView reports only a coarse pointer; its toolbar keeps desktop sizes.
+  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:not\(\[data-desktop\]\) \.wf-btn, [^{]*\{ min-height: var\(--touch-min\) !important;/);
 });
 
 test("disabled reads the same on every kind: one rule, opacity .45 (DA-13)", () => {

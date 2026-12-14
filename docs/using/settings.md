@@ -6,7 +6,7 @@ covers:
   - apps/web/src/app/styles/states.css
   - apps/web/src/app/styles/buttons.css
   - apps/web/src/app/styles/base.css
-checked: 2026-12-13
+checked: 2026-12-14
 ---
 # Settings
 
@@ -44,8 +44,9 @@ settings, use a wider screen: the phone list has no find field.
 | **Default** | 28 px | 36 px |
 | **Comfortable** | 36 px | 44 px |
 
-On a touch screen every button and toolbar tool is at least 44 px tall,
-whatever you pick, so a finger can hit it. The x on a tag and the colour
+On a phone or tablet every button and toolbar tool is at least 44 px tall,
+whatever you pick, so a finger can hit it. The desktop app keeps the sizes
+above, even on a laptop with a pen or touch screen. The x on a tag and the colour
 swatches stay small and are spaced apart instead. Themes change how buttons
 look, never how big they are.
 

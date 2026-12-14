@@ -400,7 +400,7 @@ body {
 }
 /* Touch sizing follows the pointer, not the window, so a landscape iPad gets the 44px floor too. */
 @media (pointer: coarse) {
-  .sub-nav > .wf-nav { min-height: 44px; }
+  :root:not([data-desktop]) .sub-nav > .wf-nav { min-height: 44px; }
 }
 /* Library's six tabs must fit 360px, bold themes included. */
 @media (max-width: 480px) {

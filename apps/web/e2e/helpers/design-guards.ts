@@ -42,7 +42,8 @@ const DRAWN = ".cm-editor, canvas, svg, [class*=ink-canvas], [class*=pdf-reader-
 export function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(
     ({ pressable, drawn, exempt, min, readerMin }) => {
-      const coarse = matchMedia("(pointer: coarse)").matches;
+      // The desktop app keeps desktop sizes under a coarse pointer (a pen laptop).
+      const coarse = matchMedia("(pointer: coarse)").matches && !document.documentElement.hasAttribute("data-desktop");
       const all: { box: Element; r: DOMRect; bar: number; label: string }[] = [];
       for (const el of document.querySelectorAll<HTMLElement>(pressable)) {
         if (el.closest(drawn) && !el.closest("[role=toolbar]")) continue;

@@ -40,10 +40,11 @@ code, pre, .commit-sha { font-family: var(--font-mono); }
    boxed. :root:root to beat the button colour in states.css. */
 :root:root .wf-btn.wf-icon[aria-pressed="true"] { color: var(--accent); }
 /* A finger needs 44px whatever the density or size (WCAG 2.5.5, Apple HIG 44pt).
-   !important so no screen rule (a 24px zoom pill, a 40px filter row) undercuts it. */
+   !important so no screen rule (a 24px zoom pill, a 40px filter row) undercuts it.
+   Not in the desktop app: a pen laptop reports only a coarse pointer, yet keeps desktop sizes. */
 @media (pointer: coarse) {
-  :root:root .wf-btn, :root:root .wf-btn.wf-sm, :root:root .wf-tool { min-height: var(--touch-min) !important; }
-  :root:root .wf-btn.wf-icon, :root:root .wf-tool { min-width: var(--touch-min) !important; }
+  :root:not([data-desktop]) .wf-btn, :root:not([data-desktop]) .wf-btn.wf-sm, :root:not([data-desktop]) .wf-tool { min-height: var(--touch-min) !important; }
+  :root:not([data-desktop]) .wf-btn.wf-icon, :root:not([data-desktop]) .wf-tool { min-width: var(--touch-min) !important; }
 }
 .muted { color: var(--muted); margin: 2px 0; }
 .error { color: var(--danger); }

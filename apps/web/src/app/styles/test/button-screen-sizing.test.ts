@@ -184,11 +184,11 @@ test("only the coarse floor sets a button's min size with !important", () => {
   assert.deepEqual(importantMinSize("x.css", ".a .wf-btn { min-block-size: 0 !important; min-inline-size: 0 !important }"), ["x.css | .a .wf-btn | min-block-size", "x.css | .a .wf-btn | min-inline-size"]);
   const found = sheets(app, true).flatMap((f) => importantMinSize(path.relative(app, f).replaceAll("\\", "/"), readFileSync(f, "utf8")));
   assert.deepEqual(found.sort(), [
-    "styles/buttons.css | :root:root .wf-btn | min-height",
-    "styles/buttons.css | :root:root .wf-btn.wf-icon | min-width",
-    "styles/buttons.css | :root:root .wf-btn.wf-sm | min-height",
-    "styles/buttons.css | :root:root .wf-tool | min-height",
-    "styles/buttons.css | :root:root .wf-tool | min-width",
+    "styles/buttons.css | :root:not([data-desktop]) .wf-btn | min-height",
+    "styles/buttons.css | :root:not([data-desktop]) .wf-btn.wf-icon | min-width",
+    "styles/buttons.css | :root:not([data-desktop]) .wf-btn.wf-sm | min-height",
+    "styles/buttons.css | :root:not([data-desktop]) .wf-tool | min-height",
+    "styles/buttons.css | :root:not([data-desktop]) .wf-tool | min-width",
   ]);
 });
 

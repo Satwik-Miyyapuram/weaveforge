@@ -23,6 +23,8 @@ async function phone(app: Page) {
   cdp = await app.context().newCDPSession(app);
   await cdp.send("Emulation.setDeviceMetricsOverride", PHONE);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  // A phone is not the desktop app: drop its mark so the touch floor applies.
+  await app.evaluate(() => document.documentElement.removeAttribute("data-desktop"));
   await expect.poll(() => app.evaluate(() => matchMedia("(pointer: coarse)").matches && innerWidth === 390)).toBe(true);
 }
 
@@ -67,6 +69,7 @@ test.describe.serial("phone mode", () => {
   test.afterEach(async ({ app }) => {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => undefined);
     await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await app.evaluate(() => document.documentElement.setAttribute("data-desktop", "")).catch(() => undefined);
     await cdp.detach().catch(() => undefined);
     for (const path of made.splice(0)) await trash(app, path);
   });

@@ -182,7 +182,7 @@
    buttons make the toolbar 52px plus its border, so the token grows with them. */
 :root { --ws-bar-h: 46px; }
 @media (pointer: coarse) {
-  :root { --ws-bar-h: 53px; }
+  :root:not([data-desktop]) { --ws-bar-h: 53px; }
 }
 
 /* Beside the explorer the sidebar's chip lines up with the explorer head, not a
@@ -2785,6 +2785,8 @@
   margin-top: 4px; padding-top: 8px;
   border-top: 1px solid var(--border);
 }
+/* The nibs are tool buttons, wider than a swatch's 24px column: a row of their own size, so none sits on the next. */
+.colour-menu-row.ink-bar-widths { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* Quick colours: five swatches in the bar's own row, with room for the
    selected one's ring between them. */

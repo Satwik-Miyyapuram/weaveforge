@@ -9,7 +9,7 @@ import { ThemeColorMeta } from "./theme-color-meta";
 import { WindowScrollbar } from "@/components/window-scrollbar";
 import { MemoryMeter } from "@/components/memory-meter";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
-import { TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop-title-bar-boot";
+import { DESKTOP_BOOT_SCRIPT, TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop-title-bar-boot";
 import { DesktopWindowIcon } from "@/features/desktop-window-icon";
 import { PlanWidgetTheme } from "@/components/plan-widget-theme";
 import { ReactiveMotion } from "./reactive-motion";
@@ -73,6 +73,7 @@ export default function RootLayout({
           }}
         />
         <script dangerouslySetInnerHTML={{ __html: TITLE_BAR_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: DESKTOP_BOOT_SCRIPT }} />
       </head>
       <body>
         {/* First focusable thing on the page, ahead of the desktop title bar

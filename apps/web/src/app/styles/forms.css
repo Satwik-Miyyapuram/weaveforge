@@ -28,8 +28,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [ty
   min-height: var(--control-lg); padding-block: 0; box-sizing: border-box;
 }
 @media (pointer: coarse) {
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):where(:not(.ol-ide *)),
-  .wf-select { min-height: var(--touch-min); }
+  :root:not([data-desktop]) input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]):where(:not(.ol-ide *)),
+  :root:not([data-desktop]) .wf-select { min-height: var(--touch-min); }
 }
 
 /* Number fields drop the native spinner. It is a UA widget: it ignores the

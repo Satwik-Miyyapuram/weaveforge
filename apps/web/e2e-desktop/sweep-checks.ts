@@ -307,12 +307,13 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
     }
 
     // Each toolbar shows a control once, and no two of its controls sit on top of each other. This caught two
-    // open Overleaf editors putting both their top bars into the one workspace toolbar row.
+    // open Overleaf editors putting both their top bars into the one workspace toolbar row. A button group in an
+    // open menu is checked the same way: the pen menu's nib buttons once outgrew their 24px grid columns.
     const visible = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" ? r : null;
     };
-    for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+    for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"]')) {
       if (!visible(bar)) continue;
       const controls = [...bar.querySelectorAll("button, a[href], [role='button']")]
         .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))

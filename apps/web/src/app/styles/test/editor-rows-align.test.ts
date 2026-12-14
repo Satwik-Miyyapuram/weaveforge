@@ -19,7 +19,7 @@ test("the explorer head and the toolbar share one height token", () => {
 
 test("the token is 46px, and on a coarse pointer room for 44px buttons and the border", () => {
   assert.match(css, /:root \{ --ws-bar-h: 46px; \}/);
-  assert.match(css, /@media \(pointer: coarse\) \{\s*:root \{ --ws-bar-h: 53px; \}/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*:root:not\(\[data-desktop\]\) \{ --ws-bar-h: 53px; \}/);
 });
 
 test("beside the explorer, the sidebar's chip sits centred in the explorer head's row", () => {

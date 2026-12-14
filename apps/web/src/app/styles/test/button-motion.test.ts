@@ -192,6 +192,7 @@ test("a finger gets 44px on every button size and on tools, and a busy sm button
     assert.ok(height?.[1]?.split(",").some((s) => s.trim().endsWith(sel) && !s.trim().endsWith(`${sel}.wf-sm`)), `min-height misses ${sel}`);
   }
   for (const sel of [".wf-btn.wf-icon", ".wf-tool"]) assert.ok(width?.[1]?.split(",").some((s) => s.trim().endsWith(sel)), `min-width misses ${sel}`);
+  for (const rule of [height, width]) assert.ok(rule?.[1]?.split(",").every((s) => s.trim().startsWith(":root:not([data-desktop]) ")), "the desktop app keeps desktop sizes");
   assert.match(states, /\.wf-btn\[aria-busy="true"\]::after \{/);
   assert.doesNotMatch(states, /\.wf-btn(?::not\([^)]*\))?:not\(\.wf-sm\)\[aria-busy/, "the spinner skips sm buttons");
 });
