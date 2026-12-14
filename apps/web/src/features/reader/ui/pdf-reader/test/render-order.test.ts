@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { nearestFirst } from "../render-order";
+import { nearestFirst, sameOnScreen } from "../render-order";
 
 test("the page under the viewport centre goes first, then outward", () => {
   // Viewport 1000..2000; pages 1000 tall, document order 1..4.
@@ -37,4 +37,13 @@ test("ties keep document order", () => {
 
 test("no pages gives no order", () => {
   assert.deepEqual(nearestFirst([], 0), []);
+});
+
+test("the pages on screen are the same when only how much of each shows changes", () => {
+  const a = new Map([[3, 0.2], [4, 1], [5, 0]]);
+  assert.equal(sameOnScreen(a, new Map([[3, 0.5], [4, 0.6], [5, 0]])), true);
+  assert.equal(sameOnScreen(a, new Map([[3, 0.5], [4, 0.6]])), true);
+  assert.equal(sameOnScreen(a, new Map([[3, 0], [4, 1]])), false);
+  assert.equal(sameOnScreen(a, new Map([[3, 0.2], [4, 1], [5, 0.1]])), false);
+  assert.equal(sameOnScreen(new Map(), new Map([[1, 0]])), true);
 });

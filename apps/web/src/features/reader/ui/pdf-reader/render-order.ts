@@ -17,3 +17,15 @@ export function nearestFirst(pages: readonly PageExtent[], centre: number): numb
     .sort((a, b) => a.away - b.away || a.index - b.index)
     .map(({ page }) => page);
 }
+
+/** Whether the same pages show at all (ratio above 0); how much of each shows is ignored. */
+export function sameOnScreen(a: ReadonlyMap<number, number>, b: ReadonlyMap<number, number>): boolean {
+  let shown = 0;
+  for (const [page, ratio] of a) {
+    if (ratio <= 0) continue;
+    if (!((b.get(page) ?? 0) > 0)) return false;
+    shown++;
+  }
+  for (const ratio of b.values()) if (ratio > 0) shown--;
+  return shown === 0;
+}

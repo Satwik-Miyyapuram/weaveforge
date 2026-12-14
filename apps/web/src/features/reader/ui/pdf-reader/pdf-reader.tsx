@@ -76,6 +76,7 @@ import { pageScrollStep, scrollTopFor, trackerFollows, type PageScrolled } from 
 import { hasSidePanel } from "./side-panel";
 import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
+import { sameOnScreen } from "./render-order";
 import { pageTextContent } from "./text-content-cache";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
@@ -1216,7 +1217,9 @@ export function PdfReader({
   const jumping = useRef<number | null>(null);
   const onVisibleChange = useCallback(
     (ratios: ReadonlyMap<number, number>) => {
-      setVisibleRatios(new Map(ratios));
+      // Only which pages show matters to the pen; a ratio crossing a threshold
+      // must not re-render every page row.
+      setVisibleRatios((prev) => (sameOnScreen(prev, ratios) ? prev : new Map(ratios)));
       let bestPage = 0;
       let bestRatio = 0;
       for (const [n, ratio] of ratios) {
