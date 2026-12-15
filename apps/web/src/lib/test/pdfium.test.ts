@@ -12,7 +12,7 @@ import {
   openPdfiumDocument,
   pdfiumRotate,
   readPdfEngine,
-} from "../pdfium-raster";
+} from "../pdfium";
 
 const wasmLoader = async () => {
   const b = readFileSync(createRequire(import.meta.url).resolve("@embedpdf/pdfium/pdfium.wasm"));
@@ -130,6 +130,111 @@ test("loading leaves no global accessors behind that would pin the module's heap
   // The debug build hooks these on globalThis; their getters close over the module.
   for (const k of ["asm", "buffer"]) assert.equal(Object.getOwnPropertyDescriptor(globalThis, k), undefined, k);
   openPdfiumDocument(m, pdfBytes)?.close();
+});
+
+const textContent = "BT /F1 12 Tf 10 80 Td (Hello world) Tj 0 -20 Td (Second line) Tj ET";
+const textPdf = new TextEncoder().encode(
+  `%PDF-1.4\n` +
+    `1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n` +
+    `2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n` +
+    `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R` +
+    `/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
+    `4 0 obj<</Length ${textContent.length}>>stream\n${textContent}\nendstream endobj\n` +
+    `5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n` +
+    `6 0 obj<</Title(My Paper)>>endobj\n` +
+    `trailer<</Root 1 0 R/Info 6 0 R/Size 7>>\n%%EOF\n`,
+);
+
+test("PDFium reads the page count, each page's text and the title", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, textPdf);
+  assert.ok(doc);
+  try {
+    assert.equal(doc.pageCount(), 1);
+    assert.equal(doc.pageText(0), "Hello world\nSecond line");
+    assert.equal(doc.title(), "My Paper");
+  } finally {
+    doc.close();
+  }
+});
+
+test("a page without text reads as empty and a document without a title has none", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, pdfBytes);
+  assert.ok(doc);
+  try {
+    assert.equal(doc.pageText(0), "");
+    assert.equal(doc.title(), undefined);
+    assert.throws(() => doc.pageText(5), /page 6/);
+  } finally {
+    doc.close();
+  }
+  assert.throws(() => doc.pageText(0), /closed/);
+});
+
+// Two pages. Page 1 holds four links: a web link, a named destination
+// (hyperref's `/Dest (cite.a)`), a GoTo action to a name, and an explicit
+// destination; plus a `javascript:` URI and a name nothing defines, which are
+// dropped. The outline has a chapter with one section.
+const linkPdf = new TextEncoder().encode(
+  `%PDF-1.4\n` +
+    `1 0 obj<</Type/Catalog/Pages 2 0 R/Outlines 20 0 R` +
+    `/Names<</Dests 30 0 R>>>>endobj\n` +
+    `2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n` +
+    `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Annots[5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 13 0 R]>>endobj\n` +
+    `4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n` +
+    `5 0 obj<</Type/Annot/Subtype/Link/Rect[10 10 50 20]/A<</S/URI/URI(https://example.com/a)>>>>endobj\n` +
+    `6 0 obj<</Type/Annot/Subtype/Link/Rect[60 30 70 20]/Dest(cite.a)>>endobj\n` +
+    `7 0 obj<</Type/Annot/Subtype/Link/Rect[80 10 90 20]/A<</S/GoTo/D(cite.b)>>>>endobj\n` +
+    `8 0 obj<</Type/Annot/Subtype/Link/Rect[100 10 110 20]/Dest[4 0 R/Fit]>>endobj\n` +
+    `9 0 obj<</Type/Annot/Subtype/Link/Rect[120 10 130 20]/A<</S/URI/URI(javascript:alert)>>>>endobj\n` +
+    `13 0 obj<</Type/Annot/Subtype/Link/Rect[140 10 150 20]/Dest(nowhere)>>endobj\n` +
+    `10 0 obj[4 0 R/XYZ 20 70 0]endobj\n` +
+    `20 0 obj<</Type/Outlines/First 21 0 R/Last 21 0 R/Count 2>>endobj\n` +
+    `21 0 obj<</Title(Chapter)/Parent 20 0 R/Dest[3 0 R/Fit]/First 22 0 R/Last 22 0 R/Count 1>>endobj\n` +
+    `22 0 obj<</Title(  )/Parent 21 0 R/A<</S/GoTo/D(cite.a)>>>>endobj\n` +
+    `30 0 obj<</Names[(cite.a) 10 0 R (cite.b)[4 0 R/XYZ 5 6 0]]>>endobj\n` +
+    `trailer<</Root 1 0 R/Size 31>>\n%%EOF\n`,
+);
+
+test("PDFium reads a page's links: web, named, GoTo and explicit destinations", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, linkPdf);
+  assert.ok(doc);
+  try {
+    assert.deepEqual(doc.pageLinks(0), [
+      { rect: [10, 10, 50, 20], url: "https://example.com/a" },
+      { rect: [60, 20, 70, 30], dest: { page: 2, x: 20, y: 70 }, destName: "cite.a" },
+      { rect: [80, 10, 90, 20], dest: { page: 2, x: 5, y: 6 }, destName: "cite.b" },
+      { rect: [100, 10, 110, 20], dest: { page: 2 } },
+    ]);
+    assert.deepEqual(doc.pageLinks(1), []);
+    assert.throws(() => doc.pageLinks(2), /page 3/);
+  } finally {
+    doc.close();
+  }
+  assert.throws(() => doc.pageLinks(0), /closed/);
+});
+
+test("PDFium reads the outline; a blank title reads as Untitled", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, linkPdf);
+  assert.ok(doc);
+  try {
+    assert.deepEqual(doc.outline(), [
+      { title: "Chapter", pageNumber: 1, items: [{ title: "Untitled", pageNumber: 2 }] },
+    ]);
+  } finally {
+    doc.close();
+  }
+  const plain = openPdfiumDocument(m, pdfBytes);
+  assert.ok(plain);
+  try {
+    assert.deepEqual(plain.outline(), []);
+    assert.deepEqual(plain.pageLinks(0), []);
+  } finally {
+    plain.close();
+  }
 });
 
 test("only accessors the init added are removed; other globals stay", async () => {

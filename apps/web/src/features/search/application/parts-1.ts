@@ -164,7 +164,7 @@ export async function reconcilePdfTextFolder(
  * has it switched on (the default in the desktop app; see
  * `auto-index-library.ts`), and otherwise from the button with a count shown.
  *
- * Everything else about it is local: parsing is pdf.js in the browser, and the
+ * Everything else about it is local: parsing is PDFium (WASM) in the browser, and the
  * extracted text goes to IndexedDB, never to a server.
  */
 
@@ -245,21 +245,12 @@ async function keptHtmlPage(paperId: string): Promise<PaperHtmlPage | null> {
 }
 
 async function extractPages(bytes: ArrayBuffer): Promise<DocumentPageText[]> {
-  const lib = await import("pdfjs-dist");
-  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-  const doc = await lib.getDocument({ data: bytes }).promise;
-  try {
-    const pages: DocumentPageText[] = [];
-    for (let n = 1; n <= doc.numPages; n += 1) {
-      const page = await doc.getPage(n);
-      const content = await page.getTextContent();
-      pages.push({ pageIndex: n - 1, text: readyCore().pdfPageText(content.items) });
-    }
-    return pages;
-  } finally {
-    // Release the worker even when a page fails; a few hundred documents otherwise accumulate.
-    await doc.destroy();
-  }
+  const { readWithPdfium } = await import("@/lib/pdfium");
+  const pages = await readWithPdfium(new Uint8Array(bytes), (doc) =>
+    Array.from({ length: doc.pageCount() }, (_, pageIndex) => ({ pageIndex, text: doc.pageText(pageIndex) })),
+  );
+  if (!pages) throw new Error("PDFium could not read the file");
+  return pages;
 }
 
 /**

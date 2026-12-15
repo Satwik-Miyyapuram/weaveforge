@@ -9,7 +9,7 @@ import { idle } from "./pdf-page-window";
 import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
-import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
+import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "@/lib/pdfium";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 import { pageTextContent } from "./text-content-cache";
 import { outlineOffThread } from "./use-document-analyzer";
@@ -27,8 +27,6 @@ import type { JumpState, PdfDocument, PdfLib, PdfReaderProps, RenderTask, TextIt
 import {
   buildPageText,
   loadPdfLib,
-  mapOutline,
-  resolveDestination,
   textItemsFromContent,
 } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
@@ -148,7 +146,9 @@ export function usePdfRendering({
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Resolves to the PDFium copy of `pdf` when readPdfEngine() picks PDFium, else null (pdf.js paints).
+  // The PDFium copy of `pdf`, which reads its links and bookmarks; null when it would not open.
+  const pdfiumOpen = useRef<Promise<PdfiumDocument | null>>(Promise.resolve(null));
+  // That copy when readPdfEngine() picks PDFium to paint, else null (pdf.js paints).
   const pdfiumReady = useRef<Promise<PdfiumDocument | null>>(Promise.resolve(null));
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
@@ -198,6 +198,7 @@ useEffect(() => {
   if (!keepDoc) return;
   let cancelled = false;
   let task: ReturnType<PdfLib["getDocument"]> | null = null;
+  let reader: Promise<PdfiumDocument | null> | null = null;
   renderGeneration.current += 1;
   renderedPages.current.clear();
   renderingPages.current.clear();
@@ -271,6 +272,13 @@ useEffect(() => {
       if (cancelled) return;
       const base = first.getViewport({ scale: 1, rotation: 0 });
       setPageSize({ width: base.width, height: base.height });
+      reader = Promise.all([loadPdfium(), doc.getData()])
+        .then(([m, bytes]) => openPdfiumDocument(m, bytes))
+        .catch((err: unknown) => {
+          console.warn("[pdfium] could not open this PDF; it has no links or bookmarks", err);
+          return null;
+        });
+      pdfiumOpen.current = reader;
       setPdf(doc);
       setNumPages(doc.numPages);
 
@@ -288,22 +296,7 @@ useEffect(() => {
           const unmeasuredLinks = new Map<number, PdfLink[]>();
           // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
           const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
-          // Named destinations recur: every `[13]` in a paper points at the
-          // same `cite.smith2013`, and each resolution is a round trip to the
-          // pdf.js worker. Resolve each name once.
-          const destinations = new Map<string, Promise<{ page: number; x?: number; y?: number } | null>>();
-          const resolveNamed = (dest: unknown) => {
-            if (typeof dest !== "string") return resolveDestination(doc, dest);
-            let pending = destinations.get(dest);
-            if (!pending) {
-              pending = resolveDestination(doc, dest);
-              destinations.set(dest, pending);
-            }
-            return pending;
-          };
           const extractPage = async (n: number) => {
-            const p = await doc.getPage(n);
-            if (cancelled) return;
             const content = await pageTextContent(doc, n);
             if (cancelled) return;
             const items = textItemsFromContent(content);
@@ -314,22 +307,12 @@ useEffect(() => {
             // what hyperref writes over every `[13]` on an arXiv PDF, naming
             // the entry it cites, so its destination is resolved here to a
             // page and point and becomes the citation itself — exact where a
-            // regex over the text layer guesses.
+            // regex over the text layer guesses. Its name comes too:
+            // `cite.kingma2014` says what the link is even when the point it
+            // resolves to lands nowhere in the list.
             try {
-              const found: PdfLink[] = [];
-              for (const a of await p.getAnnotations()) {
-                if (a.subtype !== "Link" || !Array.isArray(a.rect) || a.rect.length < 4) continue;
-                const rect = a.rect.slice(0, 4) as [number, number, number, number];
-                if (typeof a.url === "string" && a.url) {
-                  found.push({ rect, url: a.url });
-                  continue;
-                }
-                const dest = await resolveNamed(a.dest);
-                // The name too: `cite.kingma2014` says what the link is even
-                // when the point it resolves to lands nowhere in the list.
-                const destName = typeof a.dest === "string" ? a.dest : undefined;
-                if (dest || destName) found.push({ rect, ...(dest ? { dest } : {}), ...(destName ? { destName } : {}) });
-              }
+              const found = (await reader)?.pageLinks(n - 1) ?? [];
+              if (cancelled) return;
               if (found.length && !cancelled) {
                 unmeasuredLinks.set(n, found);
                 linksToMeasure.push({ pageNumber: n, items, found });
@@ -424,9 +407,9 @@ useEffect(() => {
       })();
       void (async () => {
         try {
-          const raw = await doc.getOutline();
+          const read = await reader;
           if (cancelled) return;
-          bookmarks = await mapOutline(doc, raw ?? []);
+          bookmarks = read?.outline() ?? [];
           publishOutline();
         } catch {
           bookmarks = [];
@@ -450,6 +433,8 @@ useEffect(() => {
   const layers = textLayers.current;
   return () => {
     cancelled = true;
+    pdfiumOpen.current = Promise.resolve(null);
+    void reader?.then((doc) => doc?.close());
     // Pages whose bitmap went but whose text layer stayed are held too.
     const held = new Set([...painted, ...layers.keys()]);
     cancelRenderTasks();
@@ -467,7 +452,6 @@ useEffect(() => {
       /* ignore */
     }
     // Unmount or a long hide releases the document and its bitmaps.
-    // Dropping `pdf` closes the PDFium copy too.
     setPdf(null);
     for (const page of held) evictPage(page);
     if (scratchCanvasRef.current) {
@@ -499,16 +483,10 @@ useEffect(() => {
 
 useEffect(() => {
   if (!pdf || !onShow || readPdfEngine() !== "pdfium") return;
-  const ready = Promise.all([loadPdfium(), pdf.getData()])
-    .then(([m, bytes]) => openPdfiumDocument(m, bytes))
-    .catch((err: unknown) => {
-      console.warn("[pdfium] falling back to pdf.js", err);
-      return null;
-    });
-  pdfiumReady.current = ready;
+  // A copy that would not open leaves pdf.js to paint.
+  pdfiumReady.current = pdfiumOpen.current;
   return () => {
     pdfiumReady.current = Promise.resolve(null);
-    void ready.then((doc) => doc?.close());
   };
 }, [pdf, onShow]);
 

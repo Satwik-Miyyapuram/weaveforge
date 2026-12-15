@@ -22,7 +22,7 @@ mkdirSync(publicDir, { recursive: true });
 copyFileSync(workerSrc, dest);
 console.log(`Copied pdf.js worker → ${dest}`);
 
-// PDFium WASM for the `wf:pdfEngine` flag (pdfium-raster.ts fetches "/pdfium.wasm").
+// PDFium WASM for the `wf:pdfEngine` flag (lib/pdfium.ts fetches "/pdfium.wasm").
 const pdfiumWasm = require.resolve("@embedpdf/pdfium/pdfium.wasm");
 const pdfiumDest = join(publicDir, "pdfium.wasm");
 copyFileSync(pdfiumWasm, pdfiumDest);
