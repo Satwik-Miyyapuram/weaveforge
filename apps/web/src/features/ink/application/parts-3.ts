@@ -1,5 +1,3 @@
-import { loadPdfium, openPdfiumDocument, paintPdfiumPage } from "@/lib/pdfium";
-import { pageViewport } from "@/lib/pdf-viewport";
 import { readyCore } from "@/lib/rust-core";
 import {
   INK_A4_HEIGHT,
@@ -398,6 +396,11 @@ export interface OpenPdf {
 
 /** Parse `bytes` once; the caller renders what it needs, then closes. */
 export async function openPdf(bytes: ArrayBuffer): Promise<OpenPdf> {
+  // Loaded on first use so routes that only draw ink don't ship the PDF engine.
+  const [{ loadPdfium, openPdfiumDocument, paintPdfiumPage }, { pageViewport }] = await Promise.all([
+    import("@/lib/pdfium"),
+    import("@/lib/pdf-viewport"),
+  ]);
   // PDFium copies the bytes into its own heap, so the caller's buffer stays usable.
   const pdf = openPdfiumDocument(await loadPdfium(), new Uint8Array(bytes));
   if (!pdf) throw new Error("This file could not be read as a PDF.");
