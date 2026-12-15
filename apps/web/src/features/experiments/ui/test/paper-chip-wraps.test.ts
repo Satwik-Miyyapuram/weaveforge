@@ -28,6 +28,16 @@ test("in a capped chip row a chip ends in an ellipsis on one line", () => {
   assert.match(rule, /text-overflow:\s*ellipsis/);
 });
 
+test("a block chip in a capped row keeps its text centred in the pill", () => {
+  const css = read("../../../../app/styles/entity-detail.css");
+  const chip = read("../../../../app/styles/states.css").match(/:root:root \.wf-chip \{([^}]*)\}/)?.[1] ?? "";
+  const height = /height:\s*(\d+px)/.exec(chip)?.[1];
+  // As a block, `align-items` no longer centres it; a line as tall as the pill does.
+  const rule = css.match(/:root:root \.chip-row--capped > \.wf-chip \{([^}]*)\}/)?.[1] ?? "";
+  assert.ok(height);
+  assert.match(rule, new RegExp(`line-height:\\s*${height}`));
+});
+
 test("capped chip rows wrap whole chips instead of shaving a few pixels off each", () => {
   const css = read("../../../../app/styles/entity-detail.css");
   const rule = css.match(/\n\.chip-row--capped \{([^}]*)\}/)?.[1] ?? "";
