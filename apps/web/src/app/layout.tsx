@@ -12,6 +12,7 @@ import { DesktopTitleBar } from "@/components/desktop-title-bar";
 import { DESKTOP_BOOT_SCRIPT, TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop-title-bar-boot";
 import { DesktopWindowIcon } from "@/features/desktop-window-icon";
 import { PlanWidgetTheme } from "@/components/plan-widget-theme";
+import { CrtGlass } from "@/lib/theme/crt-glass-canvas";
 import { ReactiveMotion } from "./reactive-motion";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { ClientRuntimeRecovery } from "@/components/client-runtime-recovery";
@@ -91,6 +92,7 @@ export default function RootLayout({
         <DesktopTitleBar />
         <DesktopWindowIcon />
         <PlanWidgetTheme />
+        <CrtGlass />
         <AuthProvider>
           <SdkInboxDrain />
           <AppShell>{children}</AppShell>

@@ -3,7 +3,7 @@
 /**
  * The CRT glass around the ink canvases.
  *
- * The glass is one fixed overlay (`body::after`, brutal.css), but no DOM may
+ * The glass is one fixed overlay (the `.crt-glass` canvas, crt-glass-canvas.tsx), but no DOM may
  * sit over a desynchronized ink canvas (ink-host.tsx), so the overlay is off
  * while a canvas is mounted. In its place one canvas (the first visible one)
  * draws the same glass as fixed strips that tile the window around every

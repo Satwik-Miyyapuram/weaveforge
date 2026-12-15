@@ -2,7 +2,8 @@
  * The CRT scanlines and vignette lie over the whole app, as one fixed,
  * pointer-transparent overlay below the toasts. In 0.9.8 they were moved to the
  * body's background to save a GPU layer, but then the surfaces covered them and
- * the user wanted them everywhere again.
+ * the user wanted them everywhere again. In 0.9.13 the overlay became a small
+ * canvas the GPU stretches (crt-glass-canvas.tsx), which drops its raster tiles.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,34 +24,34 @@ function rule(selector: string): string {
   assert.fail(`no rule for ${selector}`);
 }
 
-const OVERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) body::after';
+const SHOWN = ':root[data-theme="crt"]:not([data-scanlines="off"])';
+const OVERLAY = `${SHOWN} .crt-glass`;
 
-test("CRT scanlines and vignette are a fixed overlay over the whole app", () => {
+test("CRT scanlines and vignette are a fixed canvas over the whole app", () => {
+  assert.match(rule(".crt-glass"), /display:\s*none/);
   const overlay = rule(OVERLAY);
+  assert.match(overlay, /display:\s*block/);
   assert.match(overlay, /position:\s*fixed/);
   assert.match(overlay, /inset:\s*0/);
+  assert.match(overlay, /width:\s*100vw/);
+  assert.match(overlay, /height:\s*100vh/);
   assert.match(overlay, /pointer-events:\s*none/);
   assert.match(overlay, /z-index:\s*calc\(var\(--z-toast\) - 1\)/);
-  assert.match(overlay, /repeating-linear-gradient\(/);
-  assert.match(overlay, /radial-gradient\(/);
+});
+
+test("no gradient overlay is left to raster a window of tiles", () => {
+  assert.doesNotMatch(css, /body::after/);
 });
 
 test("the body keeps no scanline background under the overlay", () => {
   assert.doesNotMatch(css, /data-theme="crt"\]:not\(\[data-scanlines="off"\]\) body\s*\{/);
 });
 
-test("more contrast, reduced motion and print drop the overlay", () => {
-  for (const media of ["(prefers-contrast: more)", "(prefers-reduced-motion: reduce)", "print"]) {
-    const rules = css.split(`@media ${media}`)[1] ?? "";
-    assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] body::after\s*\{\s*display:\s*none/, media);
-  }
-});
-
-const STRIP = ':root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip';
-const UNDERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before';
+const STRIP = `${SHOWN} .crt-glass-strip`;
+const UNDERLAY = `${SHOWN} .ink-canvas-dock::before`;
 
 test("with an ink canvas mounted the glass goes on around it, not off", () => {
-  assert.match(rule(':root[data-theme="crt"] body:has(.ink-canvas)::after'), /display:\s*none/);
+  assert.match(rule(':root[data-theme="crt"] body:has(.ink-canvas) .crt-glass'), /display:\s*none/);
   assert.match(rule(".crt-glass-strip"), /display:\s*none/);
   const strip = rule(STRIP);
   assert.match(strip, /display:\s*block/);
@@ -71,7 +72,11 @@ test("the canvas gets the lines underneath it, never over it", () => {
   assert.match(underlay, /repeating-linear-gradient\(/);
 });
 
-test("more contrast, reduced motion and print drop the strips and the underlay too", () => {
+test("more contrast, reduced motion and print drop all the glass", () => {
   const rules = css.split("@media (prefers-contrast: more), (prefers-reduced-motion: reduce), print")[1] ?? "";
-  assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] \.crt-glass-strip,\s*:root\[data-theme="crt"\] \.ink-canvas-dock::before\s*\{\s*display:\s*none/);
+  const hide = rules.slice(0, rules.indexOf("}") + 1);
+  // The same selectors that show the glass, or the hide loses on specificity.
+  assert.match(hide, /^\s*\{\s*([^{]+)\{\s*display:\s*none;?\s*\}$/);
+  const selectors = hide.slice(hide.indexOf("{") + 1, hide.lastIndexOf("{")).split(",").map((s) => s.trim());
+  assert.deepEqual(selectors, [OVERLAY, STRIP, UNDERLAY]);
 });
