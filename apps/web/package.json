@@ -116,7 +116,6 @@
     "react-resizable-panels": "^2.1.9",
     "sass": "^1.108.1",
     "scroll-into-view-if-needed": "^2.2.31",
-    "shiki": "^3.23.0",
     "uplot": "^1.6.32",
     "uuid": "^11.1.1",
     "y-codemirror.next": "^0.3.6",

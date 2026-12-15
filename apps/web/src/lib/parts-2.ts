@@ -3,7 +3,7 @@ import { desktop, type DesktopBridge, type DesktopMenuGroup } from "@/lib/deskto
 import { readyCore } from "@/lib/rust-core";
 import { relayPath, relayUrl } from "@/lib/parts";
 import { errorMessage } from "@weaveforge/core";
-import type { HighlighterCore } from "shiki/core";
+import type { HighlightStyle, LanguageDescription } from "@codemirror/language";
 
 // --- palette-actions ---
 /** The documentation site; the shell's Help menu opens the same page. */
@@ -173,7 +173,7 @@ export function pinRecentTargets<T extends { kind: string; id: string }>(
   );
 }
 
-// --- shiki-render ---
+// --- code-highlight ---
 export type ColorMode = "light" | "dark";
 
 const LANG_ALIASES: Record<string, string> = {
@@ -186,66 +186,66 @@ const LANG_ALIASES: Record<string, string> = {
   md: "markdown",
 };
 
-let highlighterPromise: Promise<HighlighterCore> | null = null;
+interface FenceKit {
+  style: HighlightStyle;
+  highlightCode: typeof import("@lezer/highlight").highlightCode;
+  find: (name: string) => LanguageDescription | null;
+}
 
-/* Shiki's core and engine are ~50 KB gzipped; imported here, on the first
-   fence, rather than at module scope, so a note or paper without code never
-   loads them with its page. */
-function getHighlighter(): Promise<HighlighterCore> {
-  if (!highlighterPromise) {
-    highlighterPromise = Promise.all([import("shiki/core"), import("shiki/engine/javascript")]).then(
-      ([{ createHighlighterCore }, { createJavaScriptRegexEngine }]) =>
-        createHighlighterCore({
-          themes: [
-            import("@shikijs/themes/github-light"),
-            import("@shikijs/themes/github-dark"),
-          ],
-          langs: [
-            import("@shikijs/langs/javascript"),
-            import("@shikijs/langs/typescript"),
-            import("@shikijs/langs/python"),
-            import("@shikijs/langs/json"),
-            import("@shikijs/langs/bash"),
-            import("@shikijs/langs/markdown"),
-            import("@shikijs/langs/yaml"),
-            import("@shikijs/langs/rust"),
-            import("@shikijs/langs/go"),
-          ],
-          engine: createJavaScriptRegexEngine(),
-        }),
-    );
+let fenceKit: Promise<FenceKit> | null = null;
+
+/* Read-mode fences use the editor's own lezer grammars and tag styles, so a
+   block looks the same in both and there is one highlighter, not two. Loaded
+   on the first fence, so a note or paper without code never fetches them. */
+function loadFenceKit(): Promise<FenceKit> {
+  if (!fenceKit) {
+    fenceKit = Promise.all([
+      import("@codemirror/language"),
+      import("@codemirror/language-data"),
+      import("@lezer/highlight"),
+      import("@/lib/theme/codemirror-theme"),
+    ]).then(([{ HighlightStyle, LanguageDescription }, { languages }, { highlightCode }, { markdownSyntaxOverlay }]) => {
+      const style = HighlightStyle.define(markdownSyntaxOverlay);
+      if (typeof document !== "undefined" && style.module) {
+        const el = document.createElement("style");
+        el.textContent = style.module.getRules();
+        document.head.append(el);
+      }
+      return { style, highlightCode, find: (name) => LanguageDescription.matchLanguageName(languages, name) };
+    });
     // A failed load is retried on the next fence, not kept as the answer.
-    highlighterPromise.catch(() => {
-      highlighterPromise = null;
+    fenceKit.catch(() => {
+      fenceKit = null;
     });
   }
-  return highlighterPromise;
+  return fenceKit;
 }
 
-async function resolveLang(highlighter: HighlighterCore, info: string): Promise<string> {
-  const raw = info.trim().split(/\s+/)[0]?.toLowerCase();
-  if (!raw) return "markdown";
-  const lang = LANG_ALIASES[raw] ?? raw;
-  if (highlighter.getLoadedLanguages().includes(lang)) return lang;
-  try {
-    await highlighter.loadLanguage(lang as Parameters<HighlighterCore["loadLanguage"]>[0]);
-    return lang;
-  } catch {
-    return "markdown";
-  }
-}
-
-/** Highlight a fenced code block with Shiki (display / read mode only). */
-export async function highlightCodeBlock(
-  code: string,
-  info: string,
-  mode: ColorMode,
-): Promise<string> {
+/** Highlight a fenced code block for display / read mode. */
+export async function highlightCodeBlock(code: string, info: string): Promise<string> {
   if (isMermaidFence(info)) return renderMermaidBlock(code);
-  const highlighter = await getHighlighter();
-  const lang = await resolveLang(highlighter, info);
-  return highlighter.codeToHtml(code.replace(/\n$/, ""), {
-    lang,
-    theme: mode === "dark" ? "github-dark" : "github-light",
-  });
+  const kit = await loadFenceKit();
+  const escape = (text: string) => readyCore().escapeHtml(text);
+  const raw = info.trim().split(/\s+/)[0] ?? "";
+  const key = raw.toLowerCase();
+  const description = kit.find(key ? (LANG_ALIASES[key] ?? key) : "markdown");
+  const text = code.replace(/\n$/, "");
+  let body = escape(text);
+  if (description) {
+    const { language } = await description.load();
+    body = "";
+    kit.highlightCode(
+      text,
+      language.parser.parse(text),
+      kit.style,
+      (chunk, classes) => {
+        body += classes ? `<span class="${classes}">${escape(chunk)}</span>` : escape(chunk);
+      },
+      () => {
+        body += "\n";
+      },
+    );
+  }
+  const langAttr = raw ? ` data-lang="${escape(raw)}"` : "";
+  return `<pre class="shiki"${langAttr} tabindex="0"><code>${body}</code></pre>`;
 }

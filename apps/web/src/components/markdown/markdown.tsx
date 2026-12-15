@@ -10,7 +10,7 @@ import {
 
 /**
  * Minimal markdown-to-HTML for prose blocks (headings, lists, inline). Fenced
- * code blocks are handled separately by Shiki in display mode.
+ * code blocks are highlighted separately in display mode.
  */
 const escapeHtml = (value: string): string => readyCore().escapeHtml(value);
 
@@ -641,7 +641,7 @@ function useMathRenderer(text: string, options?: MarkdownRenderOptions): MathRen
   return options?.mathRenderer !== undefined ? options.mathRenderer : mathReady ? loadedMathRenderer() : null;
 }
 
-/** Simple synchronous renderer (logbook, paper summaries — no Shiki). */
+/** Simple synchronous renderer (logbook, paper summaries — no highlighting). */
 export function Markdown({
   children,
   className,
@@ -691,7 +691,7 @@ export type FenceSegment =
 
 /**
  * Splits markdown into prose and fenced-code segments, in document order.
- * Synchronous, so the async Shiki pass never holds a matcher across an await.
+ * Synchronous, so the async highlight pass never holds a matcher across an await.
  */
 export function splitFences(md: string): FenceSegment[] {
   const segments: FenceSegment[] = [];
@@ -709,7 +709,7 @@ export function splitFences(md: string): FenceSegment[] {
 
 /**
  * A fresh matcher per render. A `g` regex keeps its position on the regex
- * object, and the Shiki pass awaits between matches — so two renders in
+ * object, and the highlight pass awaits between matches — so two renders in
  * flight at once (a note opened from a link renders its preview, then its
  * full body a moment later) each reset and advanced the other's cursor. The
  * first came back with its prose pushed twice: the note, rendered twice over,
@@ -721,7 +721,7 @@ function fenceMatcher(): RegExp {
 
 /**
  * Synchronous full render: prose through `renderProseMarkdown`, fenced code as
- * a plain escaped `<pre>` (no Shiki). For surfaces that must render in one
+ * a plain escaped `<pre>` (no highlighting). For surfaces that must render in one
  * pass with no async highlight round trip, such as the ink sheet's text layer.
  */
 export function renderMarkdownPlain(md: string, options?: MarkdownRenderOptions): string {
@@ -742,7 +742,7 @@ function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): stri
     .join("");
 }
 
-/** Split markdown into prose and fenced-code segments for Shiki display. */
+/** Split markdown into prose and fenced-code segments for highlighted display. */
 export async function renderMarkdownWithShiki(
   md: string,
   mode: "light" | "dark",

@@ -241,13 +241,13 @@
 .export-overleaf-warnings { margin: 0; padding-left: 1.2rem; }
 .head-row .screen-actions { flex-wrap: wrap; align-items: center; }
 
-/* Shiki read-mode code blocks (Notes preview) */
+/* Highlighted read-mode code blocks (Notes preview) */
 .shiki-markdown pre.shiki {
   margin: 12px 0;
   padding: 12px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  /* Shiki writes its theme's white (or near-black) inline; the page theme wins. */
+  /* The page theme sets the block background, not a highlighter palette. */
   background-color: var(--neutral) !important;
   overflow-x: auto;
   font-family: var(--font-mono);
