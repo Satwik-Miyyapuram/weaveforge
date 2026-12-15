@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   MAX_COLOR_GROUPS,
-  NODE_COLOR_KEYS,
   type ColorBy,
   type ColorGroup,
   type GraphViewSettings,
@@ -12,7 +11,7 @@ import {
 import { ColourMenu } from "@/components/colour-menu";
 import { Select } from "@/components/select";
 import { readyCore } from "@/lib/rust-core";
-import { NODE_COLOR_LABELS, useGraphColours } from "./graph-colours";
+import { NODE_COLOR_LABELS, kindColourKeys, useGraphColours } from "./graph-colours";
 import { CloseIcon } from "@/components/view-icons";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Button } from "@/components/button";
@@ -37,9 +36,6 @@ const COLOR_MODES: Array<{ value: ColorBy; label: string; hint: string }> = [
   { value: "cluster", label: "Clusters", hint: "Each densely linked group of nodes gets its own colour." },
   { value: "groups", label: "Custom groups", hint: "Your own rules, first match wins. Nothing matched stays grey." },
 ];
-
-/** Colour-by modes that use the per-kind colours below. */
-const USES_KIND_COLOURS = new Set<ColorBy>(["status", "type", "tag", "list"]);
 
 export function Section({
   title,
@@ -124,6 +120,7 @@ export function ColourSection({
   const { byKey } = useGraphColours(settings);
   const overridden = Object.keys(settings.nodeColors).length > 0;
   const mode = COLOR_MODES.find((m) => m.value === settings.colorBy) ?? COLOR_MODES[0]!;
+  const keys = kindColourKeys(settings.colorBy);
   return (
     <Section title="Colours">
       <Select
@@ -139,7 +136,7 @@ export function ColourSection({
       {settings.colorBy === "groups" && (
         <GroupRules groups={settings.colorGroups} onChange={(colorGroups) => onChange({ colorGroups })} />
       )}
-      {USES_KIND_COLOURS.has(settings.colorBy) && (
+      {keys.length > 0 && (
         <>
           <SegmentedControl<NodePalette>
             label="Node palette"
@@ -151,7 +148,7 @@ export function ColourSection({
             ]}
           />
           <ul className="graph-colour-list">
-            {NODE_COLOR_KEYS.map((key) => (
+            {keys.map((key) => (
               <li key={key} className="graph-colour-row">
                 <span>{NODE_COLOR_LABELS[key]}{STATUS_KEYS.has(key) ? " paper" : ""}</span>
                 <ColourMenu
