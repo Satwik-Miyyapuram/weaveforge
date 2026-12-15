@@ -93,7 +93,10 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // mods runtime and @weaveforge/mod-api load behind a dynamic import.
 // The shared std controls on top of that UI put ten routes 1-12 KB past their
 // limits on CI; those are raised to the CI measure plus 2. No dependency arrived.
-const ROUTE_BUDGET_KB = 442;
+// The CRT glass moved from a CSS gradient (raster tiles worth ~50 MB of GPU memory)
+// to a small canvas the root layout draws, which put /mods at 455 KB locally against
+// 454: measured plus 2. No dependency arrived.
+const ROUTE_BUDGET_KB = 445;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
