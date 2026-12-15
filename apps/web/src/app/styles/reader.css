@@ -551,8 +551,8 @@ body > canvas.hiddenCanvasElement { display: none; }
   font-size: var(--fs); line-height: 1.4;
   margin: 0;
 }
-.pdf-reader-ref-body { position: relative; display: grid; gap: 4px; padding-right: 24px; }
-.pdf-reader-ref-close { position: absolute; top: -4px; right: -8px; display: inline-flex; }
+.pdf-reader-ref-body { position: relative; display: grid; gap: 4px; padding-right: 32px; }
+.pdf-reader-ref-close { position: absolute; top: -2px; right: 0; display: inline-flex; }
 .pdf-reader-ref-popover h3 { margin: 0; font-size: var(--fs); font-weight: 600; line-height: 1.3; color: var(--text); }
 .pdf-reader-ref-popover p { margin: 0; color: var(--text); opacity: 0.85; }
 .pdf-reader-ref-raw { max-height: 4.5rem; overflow: auto; }
