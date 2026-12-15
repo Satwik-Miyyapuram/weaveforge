@@ -3,6 +3,7 @@
 import { formatError } from "@/lib/format-error";
 import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
+import { localIsoDate } from "@weaveforge/core";
 import { useEffect, useId, useState } from "react";
 import {
   desktop,
@@ -79,9 +80,7 @@ function expiryFor(id: ExpiryId, custom: string): string | null | "invalid" {
  * evening west of UTC and disable tomorrow.
  */
 export function customExpiryMin(now: Date = new Date()): string {
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+  return localIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 }
 
 export function sdkEnvLines(token: string, url: string): string {

@@ -8,13 +8,6 @@ export interface LogDraft {
 
 export const EMPTY_LOG_DRAFT: LogDraft = { body: "", kind: "daily" };
 
-/** Local calendar date as yyyy-mm-dd: the day an entry is "about" for the user. */
-export function localDayOf(now: Date): string {
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${mm}-${dd}`;
-}
-
 /** The entry for `day`, or the newest one when a day has several; undefined when none. */
 export function findEntryForDay<T extends Pick<LogEntry, "entryDate" | "createdAt">>(
   entries: readonly T[],
