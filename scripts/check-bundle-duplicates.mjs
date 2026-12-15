@@ -31,8 +31,6 @@ const listFile = path.join(root, "apps/web/.next/client-packages.json");
 // Every entry comes from the vendored Overleaf IDE, which keeps its own pinned
 // versions apart from the rest of the app.
 const ALLOWED = {
-  "pdfjs-dist":
-    "the reader uses pdfjs-dist 4; the Overleaf IDE pins its own pdf.js 5 (pdfjs-dist-overleaf)",
   "@restart/hooks": "react-bootstrap (Overleaf IDE) needs 0.4; @restart/ui needs 0.5",
   uncontrollable: "react-bootstrap (Overleaf IDE) needs 7; @restart/ui needs 8",
   "compute-scroll-into-view": "scroll-into-view-if-needed (Overleaf IDE) needs 1; downshift needs 3",

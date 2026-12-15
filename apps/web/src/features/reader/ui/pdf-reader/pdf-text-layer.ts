@@ -11,7 +11,7 @@
  * `/Link` are found with DOM `Range` rectangles, never by dividing a run's
  * width by its character count.
  */
-import type { PageViewport } from "pdfjs-dist";
+import type { PageViewport } from "@/lib/pdf-viewport";
 import type { PdfLink } from "@weaveforge/core";
 import type { PageTextItem } from "@weaveforge/wasm";
 import { glyphsInBox } from "./glyph-search";

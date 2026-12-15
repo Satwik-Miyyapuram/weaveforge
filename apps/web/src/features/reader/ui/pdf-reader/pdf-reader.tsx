@@ -78,6 +78,7 @@ import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
 import { sameOnScreen } from "./render-order";
 import { multiplyTransform } from "./pdf-text-layer";
+import { pageViewport } from "@/lib/pdf-viewport";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
 import { useAnnotationActions } from "./use-annotation-actions";
@@ -1167,8 +1168,7 @@ export function PdfReader({
   const highlightOnPage = useCallback(
     async (pageNumber: number): Promise<void> => {
       if (!pdf || !locus) return;
-      const pdfPage = await pdf.getPage(pageNumber);
-      const pageViewport = pdfPage.getViewport({ scale, rotation });
+      const pageVp = pageViewport(pdf.pageBox(pageNumber - 1).view, { scale, rotation });
       const items = await pageTextItemsFor(pageNumber);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
@@ -1182,7 +1182,7 @@ export function PdfReader({
       for (const range of pageText.items) {
         if (range.end <= anchor.start || range.start >= anchor.end) continue;
         const item = items[range.index]!;
-        const tx = multiplyTransform(pageViewport.transform, item.transform);
+        const tx = multiplyTransform(pageVp.transform, item.transform);
         const fontHeight = Math.hypot(tx[2]!, tx[3]!) || item.height * scale;
         const width = (item.width || 0) * scale;
         const left = tx[4]!;
@@ -1311,9 +1311,9 @@ export function PdfReader({
       try {
         const order: number[] = [];
         const hinted = typeof page === "number" ? page + 1 : undefined;
-        const hintedOk = hinted != null && hinted >= 1 && hinted <= pdf.numPages;
+        const hintedOk = hinted != null && hinted >= 1 && hinted <= pdf.pageCount();
         if (hintedOk) order.push(hinted!);
-        for (let n = 1; n <= pdf.numPages; n++) if (n !== hinted) order.push(n);
+        for (let n = 1, count = pdf.pageCount(); n <= count; n++) if (n !== hinted) order.push(n);
 
         let extraMatches = 0;
         let painted = false;

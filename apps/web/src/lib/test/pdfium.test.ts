@@ -1,5 +1,5 @@
 /**
- * PDFium raster behind `wf:pdfEngine`: flag parsing, rotation mapping, lazy WASM
+ * PDFium: rotation mapping, lazy WASM
  * load with retry, and real rendering of a tiny generated PDF.
  */
 import { test } from "node:test";
@@ -12,31 +12,12 @@ import {
   loadPdfium,
   openPdfiumDocument,
   pdfiumRotate,
-  readPdfEngine,
 } from "../pdfium";
 
 const wasmLoader = async () => {
   const b = readFileSync(createRequire(import.meta.url).resolve("@embedpdf/pdfium/pdfium.wasm"));
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 };
-
-test("readPdfEngine: PDFium on desktop, pdf.js on the web, the stored flag wins", () => {
-  const denied = {
-    getItem: () => {
-      throw new Error("denied");
-    },
-  };
-  for (const [desktop, fallback] of [[true, "pdfium"], [false, "pdfjs"]] as const) {
-    assert.equal(readPdfEngine(undefined, desktop), fallback);
-    assert.equal(readPdfEngine({ getItem: () => null }, desktop), fallback);
-    assert.equal(readPdfEngine(denied, desktop), fallback);
-    for (const v of ["PDFium", ""]) {
-      assert.equal(readPdfEngine({ getItem: () => v }, desktop), fallback, v);
-    }
-    assert.equal(readPdfEngine({ getItem: () => "pdfium" }, desktop), "pdfium");
-    assert.equal(readPdfEngine({ getItem: () => "pdfjs" }, desktop), "pdfjs");
-  }
-});
 
 test("pdfiumRotate maps degrees to quarter turns", () => {
   assert.equal(pdfiumRotate(0), 0);
@@ -295,6 +276,33 @@ test("PDFium reads the outline; a blank title reads as Untitled", async () => {
     assert.deepEqual(plain.pageLinks(0), []);
   } finally {
     plain.close();
+  }
+});
+
+test("PDFium reads a page's box (crop box within the media box) and its /Rotate", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const boxed = new TextEncoder().encode(
+    `%PDF-1.4
+` +
+      `1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+` +
+      `2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj
+` +
+      `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/CropBox[10 20 300 70]/Rotate 90>>endobj
+` +
+      `4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj
+` +
+      `trailer<</Root 1 0 R/Size 5>>
+%%EOF
+`,
+  );
+  const doc = openPdfiumDocument(m, boxed);
+  assert.ok(doc);
+  try {
+    assert.deepEqual(doc.pageBox(0), { view: [10, 20, 200, 70], rotate: 90 });
+    assert.deepEqual(doc.pageBox(1), { view: [0, 0, 612, 792], rotate: 0 });
+  } finally {
+    doc.close();
   }
 });
 

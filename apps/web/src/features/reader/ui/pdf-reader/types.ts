@@ -2,13 +2,7 @@
 import type { InkGroupCandidate, QuotationType, ReaderAnnotation } from "@weaveforge/core";
 import type { PdfLocus, AnchorConfidence, PageTextItem } from "@weaveforge/wasm";
 
-export type { PdfLib } from "@/lib/parts";
 import type { ReactNode } from "react";
-import type { PdfLib } from "@/lib/parts";
-
-export type PdfDocument = Awaited<ReturnType<PdfLib["getDocument"]>["promise"]>;
-
-export type RenderTask = ReturnType<Awaited<ReturnType<PdfDocument["getPage"]>>["render"]>;
 
 /**
  * A mark being drawn right now, in PDF coordinates — a dragged region, or the

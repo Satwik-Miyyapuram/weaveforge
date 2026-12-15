@@ -13,7 +13,9 @@ import { linkCandidateItems, multiplyTransform, textRunPlacement } from "../pdf-
 // A 600pt-tall page at scale 1: PDF y grows up, the viewport's grows down.
 const viewport = {
   transform: [1, 0, 0, -1, 0, 600],
-  convertToViewportRectangle: ([x1, y1, x2, y2]: number[]) => [x1!, 600 - y1!, x2!, 600 - y2!],
+  convertToViewportRectangle: ([x1, y1, x2, y2]: readonly number[]): [number, number, number, number] => [
+    x1!, 600 - y1!, x2!, 600 - y2!,
+  ],
 };
 const run = (str: string, x: number, y: number, width: number, size = 10) => ({
   str, hasEOL: false, transform: [size, 0, 0, size, x, y], width, height: size,

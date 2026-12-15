@@ -1,34 +1,14 @@
 /**
- * PDFium (WASM): page rasteriser (desktop default since 0.9.8, 6b), and the
- * reader of text (the reader's text layer and find), outline and links. Pages
+ * PDFium (WASM): the one PDF engine on desktop and web, outside Overleaf: page
+ * rasteriser, and reader of text (the reader's text layer and find), outline
+ * and links. Pages
  * are drawn with putImageData so the page canvas stays a plain
  * CPU bitmap (spike, 11 pages: GPU 193 -> 71 MB).
  */
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 import type { PdfLink, ReaderOutlineItem } from "@weaveforge/core";
 import type { PageTextItem } from "@weaveforge/wasm";
-
-import { desktop } from "@/lib/desktop/desktop-bridge";
-
-export type PdfEngine = "pdfium" | "pdfjs";
-
-/**
- * PDFium on desktop (the WASM ships with the app), pdf.js on the web (no 4.6 MB
- * download per device). `wf:pdfEngine` = "pdfium" or "pdfjs" overrides either.
- */
-export function readPdfEngine(
-  storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage,
-  isDesktop: boolean = desktop() !== null,
-): PdfEngine {
-  let stored: string | null = null;
-  try {
-    stored = storage?.getItem("wf:pdfEngine") ?? null;
-  } catch {
-    // Storage denied: the default below.
-  }
-  if (stored === "pdfium" || stored === "pdfjs") return stored;
-  return isDesktop ? "pdfium" : "pdfjs";
-}
+import type { PageBox } from "./pdf-viewport";
 
 /** Degrees -> PDFium quarter turns (0..3). PDFium adds the page's own /Rotate. */
 export function pdfiumRotate(degrees: number): number {
@@ -94,6 +74,8 @@ export interface PdfiumDocument {
     paint: (pixels: Uint8ClampedArray<ArrayBuffer>) => void,
   ): void;
   pageCount(): number;
+  /** One page's box (its crop box within its media box) and its /Rotate in degrees. */
+  pageBox(pageIndex: number): { view: PageBox; rotate: number };
   /** One page's text, a newline between lines. */
   pageText(pageIndex: number): string;
   /**
@@ -232,6 +214,21 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     pageCount() {
       if (!open) throw new Error("PDFium document is closed");
       return m.FPDF_GetPageCount(doc);
+    },
+    pageBox(pageIndex) {
+      const page = loadPage(pageIndex);
+      try {
+        const rotate = m.FPDFPage_GetRotation(page) * 90;
+        // FS_RECTF: left, top, right, bottom.
+        return scratch(16, (p) => {
+          if (!m.FPDF_GetPageBoundingBox(page, p)) throw new Error(`PDFium could not read page ${pageIndex + 1}'s box`);
+          const v = view();
+          const [l, t, r, b] = [0, 4, 8, 12].map((o) => v.getFloat32(p + o, true)) as PageBox;
+          return { view: [Math.min(l, r), Math.min(t, b), Math.max(l, r), Math.max(t, b)] as PageBox, rotate };
+        });
+      } finally {
+        m.FPDF_ClosePage(page);
+      }
     },
     pageText(pageIndex) {
       const page = loadPage(pageIndex);
