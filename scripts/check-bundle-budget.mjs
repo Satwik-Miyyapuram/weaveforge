@@ -200,7 +200,8 @@ const ROUTE_ALLOWANCES_KB = {
   // dashboard's widgets pull the inline renderer): measured 477 KB plus 2.
   // No dependency arrived.
   // 0.9.13 UI (see the default): measured 486 KB plus 2.
-  "/dashboard": 476,
+  // 0.9.13 shared controls (see the default): measured 489 KB, plus 2.
+  "/dashboard": 479,
   // Lists screen carries reading lists, membership management, and EntityCardMenu:
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 memory branch (see the default): measured 446 KB plus 2.
