@@ -1,6 +1,6 @@
 /** The vocabulary the pdf-reader modules share. */
 import type { InkGroupCandidate, QuotationType, ReaderAnnotation } from "@weaveforge/core";
-import type { PdfLocus, AnchorConfidence } from "@weaveforge/wasm";
+import type { PdfLocus, AnchorConfidence, PageTextItem } from "@weaveforge/wasm";
 
 export type { PdfLib } from "@/lib/parts";
 import type { ReactNode } from "react";
@@ -51,14 +51,7 @@ export interface PendingTextBox {
   height?: number;
 }
 
-export interface TextItemGeometry {
-  str: string;
-  hasEOL?: boolean;
-  fontName?: string;
-  transform: number[];
-  width: number;
-  height: number;
-}
+export type TextItemGeometry = PageTextItem;
 
 export interface PageText {
   text: string;

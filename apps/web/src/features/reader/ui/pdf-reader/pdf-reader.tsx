@@ -77,7 +77,7 @@ import { hasSidePanel } from "./side-panel";
 import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
 import { sameOnScreen } from "./render-order";
-import { pageTextContent } from "./text-content-cache";
+import { multiplyTransform } from "./pdf-text-layer";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
 import { useAnnotationActions } from "./use-annotation-actions";
@@ -109,9 +109,7 @@ import {
 } from "./constants";
 import {
   buildPageText,
-  loadPdfLib,
   pageScopedLocus,
-  textItemsFromContent,
 } from "./pdf-document";
 import { isMacPlatform } from "@/lib/parts";
 import { Button, IconButton } from "@/components/button";
@@ -344,6 +342,7 @@ export function PdfReader({
     pageTexts,
     pageItems,
     pageLinks,
+    pageTextItemsFor,
     outline,
     error,
     openUrl,
@@ -1158,23 +1157,19 @@ export function PdfReader({
   const matchOnPage = useCallback(
     async (pageNumber: number): Promise<AnchorConfidence | null> => {
       if (!pdf || !locus) return null;
-      const content = await pageTextContent(pdf, pageNumber);
-      const items = textItemsFromContent(content);
-      const pageText = buildPageText(items);
+      const pageText = buildPageText(await pageTextItemsFor(pageNumber));
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
       return anchor?.confidence ?? null;
     },
-    [pdf, locus],
+    [pdf, locus, pageTextItemsFor],
   );
 
   const highlightOnPage = useCallback(
     async (pageNumber: number): Promise<void> => {
       if (!pdf || !locus) return;
-      const lib = await loadPdfLib();
       const pdfPage = await pdf.getPage(pageNumber);
       const pageViewport = pdfPage.getViewport({ scale, rotation });
-      const content = await pageTextContent(pdf, pageNumber);
-      const items = textItemsFromContent(content);
+      const items = await pageTextItemsFor(pageNumber);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
       if (!anchor) return;
@@ -1187,7 +1182,7 @@ export function PdfReader({
       for (const range of pageText.items) {
         if (range.end <= anchor.start || range.start >= anchor.end) continue;
         const item = items[range.index]!;
-        const tx = lib.Util.transform(pageViewport.transform, item.transform);
+        const tx = multiplyTransform(pageViewport.transform, item.transform);
         const fontHeight = Math.hypot(tx[2]!, tx[3]!) || item.height * scale;
         const width = (item.width || 0) * scale;
         const left = tx[4]!;
@@ -1201,7 +1196,7 @@ export function PdfReader({
         host.appendChild(hl);
       }
     },
-    [pdf, locus, scale, rotation, containerRef],
+    [pdf, locus, scale, rotation, containerRef, pageTextItemsFor],
   );
 
   // The pages on screen, for the pen (`pdfPenPages`).

@@ -1,11 +1,12 @@
 /**
  * PDFium (WASM): page rasteriser (desktop default since 0.9.8, 6b), and the
- * reader of text, outline and links. The reader's text layer still comes from
- * pdf.js. Pages are drawn with putImageData so the page canvas stays a plain
+ * reader of text (the reader's text layer and find), outline and links. Pages
+ * are drawn with putImageData so the page canvas stays a plain
  * CPU bitmap (spike, 11 pages: GPU 193 -> 71 MB).
  */
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 import type { PdfLink, ReaderOutlineItem } from "@weaveforge/core";
+import type { PageTextItem } from "@weaveforge/wasm";
 
 import { desktop } from "@/lib/desktop/desktop-bridge";
 
@@ -95,6 +96,15 @@ export interface PdfiumDocument {
   pageCount(): number;
   /** One page's text, a newline between lines. */
   pageText(pageIndex: number): string;
+  /**
+   * One page's text as words, each with its trailing spaces, placed in PDF
+   * user space; the last word of a line has `hasEOL`. Joined with a newline
+   * after each `hasEOL` they read as `pageText`. `transform` maps the unit
+   * square onto the word's box, `[h cos, h sin, -h sin, h cos, x, y]`: (x, y)
+   * is the corner where it starts at its lowest edge, h the box's height across
+   * the text and `width` its length along it.
+   */
+  pageTextItems(pageIndex: number): PageTextItem[];
   /** The document's /Info Title, when it has a non-empty one. */
   title(): string | undefined;
   /** The bookmarks; a bookmark whose destination does not resolve has a null page. */
@@ -142,12 +152,12 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     }
   };
   const view = () => new DataView(heap(m).buffer);
-  /** Runs `use` with `bytes` of zeroed scratch memory. */
-  const scratch = <T>(bytes: number, use: (ptr: number) => T): T => {
+  /** Runs `withPtr` with `bytes` of zeroed scratch memory. */
+  const scratch = <T>(bytes: number, withPtr: (ptr: number) => T): T => {
     const ptr = m.pdfium.wasmExports.malloc(bytes);
     try {
       heap(m).fill(0, ptr, ptr + bytes);
-      return use(ptr);
+      return withPtr(ptr);
     } finally {
       m.pdfium.wasmExports.free(ptr);
     }
@@ -230,6 +240,88 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
         const chars = text ? m.FPDFText_CountChars(text) : 0;
         const raw = utf16((chars + 1) * 2, (buffer) => m.FPDFText_GetText(text, 0, chars, buffer));
         return raw.replace(/\r\n?/g, "\n");
+      } finally {
+        if (text) m.FPDFText_ClosePage(text);
+        m.FPDF_ClosePage(page);
+      }
+    },
+    pageTextItems(pageIndex) {
+      const page = loadPage(pageIndex);
+      const text = m.FPDFText_LoadPage(page);
+      try {
+        if (!text) return [];
+        const fontName = (i: number): string | undefined => {
+          const bytes = m.FPDFText_GetFontInfo(text, i, 0, 0, 0);
+          if (bytes <= 1) return undefined;
+          return scratch(bytes, (buffer) => {
+            m.FPDFText_GetFontInfo(text, i, buffer, bytes, 0);
+            return new TextDecoder().decode(heap(m).subarray(buffer, buffer + bytes - 1));
+          });
+        };
+        // The run being built: its text, angle and size, and its glyph boxes'
+        // extent along (u) and across (v) the text.
+        type Run = { str: string; first: number; angle: number; size: number; u0: number; u1: number; v0: number; v1: number };
+        const items: PageTextItem[] = [];
+        let run: Run | null = null;
+        const flush = (eol: boolean) => {
+          if (run) {
+            const { angle, u0, u1, v0, v1 } = run;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const h = v1 > v0 ? v1 - v0 : run.size;
+            const u = Number.isFinite(u0) ? u0 : 0;
+            const v = Number.isFinite(v0) ? v0 : 0;
+            items.push({
+              str: run.str,
+              ...(eol ? { hasEOL: true } : {}),
+              ...(fontName(run.first) ? { fontName: fontName(run.first) } : {}),
+              transform: [h * cos, h * sin, -h * sin, h * cos, u * cos - v * sin, u * sin + v * cos],
+              width: u1 > u0 ? u1 - u0 : 0,
+              height: h,
+            });
+          } else if (eol && items.length) {
+            items[items.length - 1]!.hasEOL = true;
+          }
+          run = null;
+        };
+        // The FS_RECTF of one glyph: left, top, right, bottom.
+        return scratch(16, (box) => {
+          for (let i = 0, count = m.FPDFText_CountChars(text); i < count; i++) {
+            const code = m.FPDFText_GetUnicode(text, i);
+            if (code === 13 || code === 10) {
+              flush(true);
+              continue;
+            }
+            if (!code) continue;
+            // PDFium marks a hyphen that breaks a word at a line end as 2.
+            const ch = code === 2 ? "-" : String.fromCodePoint(code);
+            const space = /\s/.test(ch);
+            // PDFium turns clockwise; user space turns the other way.
+            const angle = -m.FPDFText_GetCharAngle(text, i);
+            const size = m.FPDFText_GetFontSize(text, i);
+            if (run && ((!space && /\s$/.test(run.str)) || Math.abs(angle - run.angle) > 0.01 || Math.abs(size - run.size) > 0.5)) {
+              flush(false);
+            }
+            run ??= { str: "", first: i, angle, size, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
+            run.str += ch;
+            // A space PDFium put in to part two words has no glyph.
+            if (m.FPDFText_IsGenerated(text, i) === 1 || !m.FPDFText_GetLooseCharBox(text, i, box)) continue;
+            const v = view();
+            const [l, t, r, b] = [0, 4, 8, 12].map((o) => v.getFloat32(box + o, true)) as [number, number, number, number];
+            const cos = Math.cos(run.angle);
+            const sin = Math.sin(run.angle);
+            for (const [x, y] of [[l, b], [r, b], [l, t], [r, t]] as const) {
+              const along = x * cos + y * sin;
+              const across = y * cos - x * sin;
+              run.u0 = Math.min(run.u0, along);
+              run.u1 = Math.max(run.u1, along);
+              run.v0 = Math.min(run.v0, across);
+              run.v1 = Math.max(run.v1, across);
+            }
+          }
+          flush(false);
+          return items;
+        });
       } finally {
         if (text) m.FPDFText_ClosePage(text);
         m.FPDF_ClosePage(page);

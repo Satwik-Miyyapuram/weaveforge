@@ -308,10 +308,10 @@
      highlight. It must stay below the marks it sits behind. */
   z-index: 1;
 }
-/* Scoped pdf.js text-layer rules (Mozilla, Apache-2.0 `web/pdf_viewer.css`).
-   pdf.js's own `TextLayer` lays the runs out — position, font size and the
-   scaleX that fits each run to its glyphs — and these are the rules that
-   layout assumes. Nothing here places text; see `pdf-text-layer.ts`. */
+/* Scoped text-layer rules, after pdf.js's (Mozilla, Apache-2.0 `web/pdf_viewer.css`).
+   `pdf-text-layer.ts` lays the runs out — position, font size and the scaleX
+   that fits each run to its glyphs — and these are the rules that layout
+   assumes. Nothing here places text. */
 .pdf-reader-textlayer :is(span, br) {
   color: transparent;
   text-shadow: none !important;
@@ -353,10 +353,10 @@
 }
 .pdf-reader-textlayer br::selection { background: transparent !important; }
 .pdf-reader-textlayer br::-moz-selection { background: transparent !important; }
-/* pdf.js `TextLayer` measures glyphs on a canvas it appends to <body>. Its
-   own stylesheet hides it; ours is scoped, so without this rule the inline
-   canvas left a 24px line box under the layout and the whole page gained a
-   second scrollbar once a PDF had been opened. */
+/* pdf.js's `TextLayer` measures glyphs on a canvas it appends to <body>; the
+   reader no longer uses it, but any pdf.js text layer still loaded would. Its
+   own stylesheet hides that canvas; ours is scoped, so without this rule it
+   left a 24px line box under the layout and a second page scrollbar. */
 body > canvas.hiddenCanvasElement { display: none; }
 /* Where a page's links are measured against a throwaway layout, off screen.
    The host inside is a bare `.pdf-text-content` (pdf.js's own class), not a

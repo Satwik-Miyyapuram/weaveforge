@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import type { PageTextItem } from "@weaveforge/wasm";
 
 import {
   loadPdfium,
@@ -158,12 +159,72 @@ test("PDFium reads the page count, each page's text and the title", async () => 
   }
 });
 
+/** A one-page, 200 x 100 pt PDF whose page draws `content` in Helvetica. */
+function pdfWithText(content: string): Uint8Array {
+  return new TextEncoder().encode(
+    `%PDF-1.4\n` +
+      `1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n` +
+      `2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n` +
+      `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R` +
+      `/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
+      `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
+      `5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n` +
+      `trailer<</Root 1 0 R/Size 6>>\n%%EOF\n`,
+  );
+}
+
+test("PDFium splits a page's text into words placed on the page, a line end after each line", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, textPdf);
+  assert.ok(doc);
+  try {
+    const items = doc.pageTextItems(0);
+    assert.deepEqual(items.map((i) => i.str), ["Hello ", "world", "Second ", "line"]);
+    assert.deepEqual(items.map((i) => !!i.hasEOL), [false, true, false, false]);
+    // Joined the way the reader joins them, they read as the page's text.
+    assert.equal(items.map((i) => i.str + (i.hasEOL ? "\n" : "")).join(""), doc.pageText(0));
+    const [hello, world, second] = items as [PageTextItem, PageTextItem, PageTextItem];
+    // Upright 12 pt text from (10, 80): the baseline-ish origin, no rotation.
+    assert.ok(Math.abs(hello.transform[1]!) < 1e-6 && Math.abs(hello.transform[2]!) < 1e-6, String(hello.transform));
+    assert.ok(Math.abs(hello.transform[4]! - 10) < 1.5, `x ${hello.transform[4]}`);
+    assert.ok(hello.transform[5]! > 74 && hello.transform[5]! <= 80.5, `y ${hello.transform[5]}`);
+    assert.ok(hello.height > 8 && hello.height < 16, `h ${hello.height}`);
+    assert.equal(hello.transform[0], hello.height);
+    assert.ok(hello.width > 20 && hello.width < 40, `w ${hello.width}`);
+    assert.ok(world.transform[4]! > hello.transform[4]! + 25, "world follows Hello");
+    assert.ok(second.transform[5]! < hello.transform[5]! - 15, "second line is lower");
+    assert.match(hello.fontName ?? "", /Helvetica/);
+  } finally {
+    doc.close();
+  }
+  assert.throws(() => doc.pageTextItems(0), /closed/);
+});
+
+test("PDFium gives rotated text a rotated transform", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, pdfWithText("BT /F1 12 Tf 0 1 -1 0 50 10 Tm (Up) Tj ET"));
+  assert.ok(doc);
+  try {
+    const [up] = doc.pageTextItems(0);
+    assert.ok(up);
+    assert.equal(up.str, "Up");
+    // Text running up the page: cos 0, sin 1.
+    assert.ok(Math.abs(up.transform[0]!) < 1e-3, String(up.transform));
+    assert.ok(up.transform[1]! > 8, String(up.transform));
+    assert.ok(up.width > 8 && up.width < 25, `w ${up.width}`);
+    assert.deepEqual(doc.pageTextItems(0).length, 1);
+  } finally {
+    doc.close();
+  }
+});
+
 test("a page without text reads as empty and a document without a title has none", async () => {
   const m = await loadPdfium(wasmLoader);
   const doc = openPdfiumDocument(m, pdfBytes);
   assert.ok(doc);
   try {
     assert.equal(doc.pageText(0), "");
+    assert.deepEqual(doc.pageTextItems(0), []);
     assert.equal(doc.title(), undefined);
     assert.throws(() => doc.pageText(5), /page 6/);
   } finally {

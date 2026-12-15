@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, type OutlineTextItem, type PdfLink } from "@weaveforge/core";
 import type { DocumentPageText, ReaderContainerSize, ReaderPageSize, PageTextItem, PageTextGeometry } from "@weaveforge/wasm";
-import type { TextLayer } from "pdfjs-dist";
 import { clearTextLayerBuilt, createPdfTextLayer, markTextLayerBuilt, measurePdfLinks, rescaleTextLayer } from "./pdf-text-layer";
 import { idle } from "./pdf-page-window";
 import { useContainerSize } from "./container-resize";
@@ -11,7 +10,7 @@ import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "@/lib/pdfium";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
-import { pageTextContent } from "./text-content-cache";
+import { pageTextItems } from "./text-content-cache";
 import { outlineOffThread } from "./use-document-analyzer";
 
 import { getContainer } from "@/bootstrap";
@@ -27,7 +26,6 @@ import type { JumpState, PdfDocument, PdfLib, PdfReaderProps, RenderTask, TextIt
 import {
   buildPageText,
   loadPdfLib,
-  textItemsFromContent,
 } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
 import { openPdfDocument } from "@/lib/pdf-worker";
@@ -72,6 +70,8 @@ export interface PdfRendering {
   /** Rects of the document's own `/Link` annotations per page, PDF user space. */
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
+  /** One page's text runs (1-based), read by PDFium; none when it would not open the PDF. */
+  pageTextItemsFor: (pageNumber: number) => Promise<TextItemGeometry[]>;
   outline: ReaderOutlineItem[];
   error: string | null;
   /** The url actually handed to pdf.js, or null when it was refused. */
@@ -142,7 +142,7 @@ export function usePdfRendering({
   const paintedPages = useRef(new Set<number>());
   const renderTasks = useRef(new Map<number, RenderTask>());
   /** Each page's pdf.js text layer, so a re-render can cancel the last one. */
-  const textLayers = useRef(new Map<number, TextLayer>());
+  const textLayers = useRef(new Map<number, HTMLElement[]>());
   const evicted = useRef(new Map<number, number>());
   const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -189,7 +189,6 @@ const cancelRenderTasks = useCallback(() => {
     }
   }
   renderTasks.current.clear();
-  for (const layer of textLayers.current.values()) layer.cancel();
   textLayers.current.clear();
 }, []);
 
@@ -297,9 +296,9 @@ useEffect(() => {
           // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
           const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
           const extractPage = async (n: number) => {
-            const content = await pageTextContent(doc, n);
+            const read = await reader;
             if (cancelled) return;
-            const items = textItemsFromContent(content);
+            const items = read ? pageTextItems(read, n) : [];
             texts[n - 1] = { pageIndex: n - 1, text: buildPageText(items).text };
             itemsByPage.set(n, items);
             // The document's own links, two ways. A URL link is left to the
@@ -326,7 +325,7 @@ useEffect(() => {
             outlinePages[n - 1] = items.map((item, i) => ({
               str: item.str,
               fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
-              fontName: item.fontName ? content.styles[item.fontName]?.fontFamily ?? item.fontName : undefined,
+              fontName: item.fontName,
               x: item.transform[4] ?? 0,
               y: item.transform[5] ?? 0,
               page: n,
@@ -386,13 +385,10 @@ useEffect(() => {
 
           const measured = await measureQueuedLinks(linksToMeasure, {
             pause: () => idle(cancelSignal),
-            load: async (n) => {
-              const page = await doc.getPage(n);
-              return { content: await pageTextContent(doc, n), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
-            },
-            measure: async (content, viewport, items, found) => {
+            load: async (n) => (await doc.getPage(n)).getViewport({ scale: 1, rotation: 0 }),
+            measure: async (viewport, items, found) => {
               const measureStart = perfStart();
-              const links = await measurePdfLinks(lib, content, viewport, items, found);
+              const links = measurePdfLinks(items, viewport, found);
               perfEnd("pdf:measure-links", measureStart);
               return links;
             },
@@ -490,6 +486,11 @@ useEffect(() => {
   };
 }, [pdf, onShow]);
 
+  const pageTextItemsFor = useCallback(async (pageNumber: number) => {
+    const read = await pdfiumOpen.current;
+    return read ? pageTextItems(read, pageNumber) : [];
+  }, []);
+
   const evictCanvas = useCallback((pageNumber: number) => {
     const task = renderTasks.current.get(pageNumber);
     if (task) {
@@ -523,15 +524,7 @@ useEffect(() => {
 
   const evictPage = useCallback((pageNumber: number) => {
     evictCanvas(pageNumber);
-    const layer = textLayers.current.get(pageNumber);
-    if (layer) {
-      try {
-        layer.cancel();
-      } catch {
-        /* ignore */
-      }
-      textLayers.current.delete(pageNumber);
-    }
+    textLayers.current.delete(pageNumber);
     const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
     if (textLayer) {
       clearTextLayerBuilt(textLayer);
@@ -680,48 +673,19 @@ useEffect(() => {
             return;
           }
           clearTextLayerBuilt(textLayer);
-          textLayers.current.get(pageNumber)?.cancel();
           textLayers.current.delete(pageNumber);
           textLayer.replaceChildren();
-          const content = await pageTextContent(pdf, pageNumber);
+          const read = await pdfiumOpen.current;
           if (isStale()) return;
-          const lib = await loadPdfLib();
-          if (isStale()) return;
-          const geometryItems: PageTextItem[] = [];
-          for (const raw of content.items) {
-            const it = raw as {
-              str?: string;
-              transform?: number[];
-              width?: number;
-              height?: number;
-              hasEOL?: boolean;
-            };
-            if (typeof it.str !== "string" || !Array.isArray(it.transform)) continue;
-            geometryItems.push({
-              str: it.str,
-              transform: it.transform,
-              width: typeof it.width === "number" ? it.width : 0,
-              height: typeof it.height === "number" ? it.height : 0,
-              hasEOL: Boolean(it.hasEOL),
-            });
-          }
+          const geometryItems: PageTextItem[] = read ? pageTextItems(read, pageNumber) : [];
           // Another render of this page may have filled the layer while this one
           // waited; without this both sets of words stack in it and a selection
           // jumps between the copies.
-          textLayers.current.get(pageNumber)?.cancel();
           textLayer.replaceChildren();
-          const layer = createPdfTextLayer(lib, textLayer, content, viewport);
-          textLayers.current.set(pageNumber, layer);
-          await layer.render();
-          if (isStale() || textLayers.current.get(pageNumber) !== layer) return;
-          if (
-            layer.textDivs.length !== geometryItems.length ||
-            layer.textContentItemsStr.some((str, i) => str !== geometryItems[i]?.str)
-          ) {
-            throw new Error("PDF text item mapping changed.");
-          }
+          const spans = createPdfTextLayer(textLayer, geometryItems, viewport);
+          textLayers.current.set(pageNumber, spans);
           // Selection and citation decoration key on the item index.
-          layer.textDivs.forEach((div, index) => div.setAttribute("data-item-index", String(index)));
+          spans.forEach((span, index) => span.setAttribute("data-item-index", String(index)));
           markTextLayerBuilt(textLayer, rotation);
           perfEnd("pdf:text-layer", textStart, pageNumber);
           const base = pdfPage.getViewport({ scale: 1, rotation: 0 });
@@ -756,6 +720,7 @@ useEffect(() => {
     pageTexts,
     pageItems,
     pageLinks,
+    pageTextItemsFor,
     outline,
     error,
     safeUrl,
