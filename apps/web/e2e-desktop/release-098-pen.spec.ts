@@ -110,11 +110,83 @@ async function band(sheet: Locator, fy: number, h = 70): Promise<Box> {
   const bottom = Math.min(b.y + b.height, await sheet.page().evaluate(() => innerHeight));
   const top = Math.max(b.y, 0);
   const y = Math.round(Math.min(top + (bottom - top) * fy, bottom - h));
-  return { x: Math.round(b.x + 20), y, width: Math.round(Math.min(b.width - 40, 520)), height: h };
+  const left = Math.max(b.x, 0);
+  return { x: Math.round(left + 20), y, width: Math.round(Math.min(b.x + b.width - left - 40, 520)), height: h };
 }
 
 /** CSS-pixel scale of screenshots (device pixel ratio). */
 const dpr = (app: Page) => app.evaluate(() => window.devicePixelRatio || 1);
+
+/**
+ * Five 6 px screen loops written fast, then checked: no gaps, ink within 2 px of every path point, every loop
+ * open. The sizes are screen px, so at any zoom the same hand on screen must give the same loops.
+ */
+async function smallCursive(app: Page, cdp: CDPSession, b: Box, scale: number) {
+  // Five 6 px loops like `lllll` (curve-smoothness.test.ts's `cursive`),
+  // twenty samples a loop, 4 ms apart with no await per sample: 80 ms a loop, about 150 mm/s, fast handwriting.
+  const [x0, y0, r] = [b.x + 150, b.y + 35, 6];
+  const path = (t: number): [number, number] => [x0 + 0.4 * r * t + r * Math.sin(t), y0 + 1.6 * r * Math.cos(t)];
+  const end = 10 * Math.PI;
+  const points = Array.from({ length: 101 }, (_, i) => path((i / 100) * end));
+  const before = await shot(app, b);
+  const t0 = Date.now() / 1000;
+  const send = (type: "mousePressed" | "mouseMoved" | "mouseReleased", [x, y]: [number, number], i: number) =>
+    cdp.send("Input.dispatchMouseEvent", {
+      type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "pen", force: type === "mouseReleased" ? 0 : 0.5,
+      tiltX: 0, tiltY: 0, timestamp: t0 + i * 0.004,
+    } as never);
+  await Promise.all([
+    send("mousePressed", points[0]!, 0),
+    ...points.slice(1).map((p, i) => send("mouseMoved", p, i + 1)),
+    send("mouseReleased", points[points.length - 1]!, points.length),
+  ]);
+  // The settled stroke replaces the wet one; at a high zoom that paint can take longer, so wait for it to show.
+  const t = Date.now();
+  let d = await inkDiff(app, before, await shot(app, b));
+  while (d.pixels === 0 && Date.now() - t < 5000) {
+    await app.waitForTimeout(200);
+    d = await inkDiff(app, before, await shot(app, b));
+  }
+  await app.waitForTimeout(400);
+  d = await inkDiff(app, before, await shot(app, b));
+  const s = (v: number) => Math.round(v * scale);
+  // The settled end is the filtered end, not the lift point (pointerUp), so it may stop up to 5 px short as
+  // the straight-line lift test allows. The path starts at x0; the loops between its ends only turn back.
+  const lift = path(end);
+  const [left, right] = [x0 - b.x + 1, lift[0] - b.x - 5];
+  const run = d.columns.slice(s(left), s(right));
+  expect(run.filter(Boolean).length / run.length, "gaps in the cursive").toBeGreaterThan(0.97);
+  // Every point of the true path, 40 a loop, has ink within 2 px, up to 5 px before the lift.
+  const off = Array.from({ length: 201 }, (_, i) => path((i / 200) * end))
+    .filter(([x, y]) => Math.hypot(x - lift[0], y - lift[1]) > 5)
+    .filter(([x, y]) => d.at(s(x - b.x), s(y - b.y), s(2)) === 0)
+    .map(([x, y]) => [Math.round(x - b.x), Math.round(y - b.y)]);
+  expect(off, "path points with no ink near them").toEqual([]);
+  // Each loop is open: inside a box from above its top (t = pi, y0 - 9.6) to below the crossing (t = pi +- 2.13,
+  // y0 + 5.1) and above the joins (y0 + 9.6), some paper pixel has ink left, right, above and below it. Below the
+  // crossing the strands part into an X that is open at the bottom, so only a hole passes. The loop narrows to a
+  // pixel or two near its top and where the hole sits depends on how the stroke lands on the pixel grid, so the
+  // hole may be anywhere in the box.
+  const shut = [0, 1, 2, 3, 4]
+    .map((k) => path(Math.PI + 2 * Math.PI * k)[0])
+    .filter((x) => {
+      const [x1, x2, y1, y2] = [s(x - 5 - b.x), s(x + 5 - b.x), s(y0 - 11 - b.y), s(y0 + 7 - b.y)];
+      const ink = (px: number, py: number) => d.at(px, py, 0) > 0;
+      const walls = (px: number, py: number, dx: number, dy: number) => {
+        for (let qx = px + dx, qy = py + dy; qx >= x1 && qx <= x2 && qy >= y1 && qy <= y2; qx += dx, qy += dy)
+          if (ink(qx, qy)) return true;
+        return false;
+      };
+      for (let py = y1; py <= y2; py++)
+        for (let px = x1; px <= x2; px++)
+          if (!ink(px, py) && walls(px, py, -1, 0) && walls(px, py, 1, 0) && walls(px, py, 0, -1) && walls(px, py, 0, 1))
+            return false;
+      return true;
+    })
+    .map((x) => Math.round(x - b.x));
+  expect(shut, "loops filled in or collapsed").toEqual([]);
+}
 
 test.describe.serial("0.9.8 simulated pen", () => {
   let cdp: CDPSession;
@@ -192,64 +264,8 @@ test.describe.serial("0.9.8 simulated pen", () => {
   });
 
   test("small fast cursive keeps every loop and follows the pen", async ({ app }) => {
-    // Right of the tap dot in the same band. Five 6 px loops like `lllll` (curve-smoothness.test.ts's `cursive`),
-    // twenty samples a loop, 4 ms apart with no await per sample: 80 ms a loop, about 150 mm/s, fast handwriting.
-    const b = await band(sheet, 0.41);
-    const [x0, y0, r] = [b.x + 150, b.y + 35, 6];
-    const path = (t: number): [number, number] => [x0 + 0.4 * r * t + r * Math.sin(t), y0 + 1.6 * r * Math.cos(t)];
-    const end = 10 * Math.PI;
-    const points = Array.from({ length: 101 }, (_, i) => path((i / 100) * end));
-    const before = await shot(app, b);
-    const t0 = Date.now() / 1000;
-    const send = (type: "mousePressed" | "mouseMoved" | "mouseReleased", [x, y]: [number, number], i: number) =>
-      cdp.send("Input.dispatchMouseEvent", {
-        type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mouseReleased" ? 0 : 1,
-        clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "pen", force: type === "mouseReleased" ? 0 : 0.5,
-        tiltX: 0, tiltY: 0, timestamp: t0 + i * 0.004,
-      } as never);
-    await Promise.all([
-      send("mousePressed", points[0]!, 0),
-      ...points.slice(1).map((p, i) => send("mouseMoved", p, i + 1)),
-      send("mouseReleased", points[points.length - 1]!, points.length),
-    ]);
-    await app.waitForTimeout(400);
-    const d = await inkDiff(app, before, await shot(app, b));
-    const s = (v: number) => Math.round(v * scale);
-    // The settled end is the filtered end, not the lift point (pointerUp), so it may stop up to 5 px short as
-    // the straight-line lift test allows. The path starts at x0; the loops between its ends only turn back.
-    const lift = path(end);
-    const [left, right] = [x0 - b.x + 1, lift[0] - b.x - 5];
-    const run = d.columns.slice(s(left), s(right));
-    expect(run.filter(Boolean).length / run.length, "gaps in the cursive").toBeGreaterThan(0.97);
-    // Every point of the true path, 40 a loop, has ink within 2 px, up to 5 px before the lift.
-    const off = Array.from({ length: 201 }, (_, i) => path((i / 200) * end))
-      .filter(([x, y]) => Math.hypot(x - lift[0], y - lift[1]) > 5)
-      .filter(([x, y]) => d.at(s(x - b.x), s(y - b.y), s(2)) === 0)
-      .map(([x, y]) => [Math.round(x - b.x), Math.round(y - b.y)]);
-    expect(off, "path points with no ink near them").toEqual([]);
-    // Each loop is open: inside a box from above its top (t = pi, y0 - 9.6) to below the crossing (t = pi +- 2.13,
-    // y0 + 5.1) and above the joins (y0 + 9.6), some paper pixel has ink left, right, above and below it. Below the
-    // crossing the strands part into an X that is open at the bottom, so only a hole passes. The loop narrows to a
-    // pixel or two near its top and where the hole sits depends on how the stroke lands on the pixel grid, so the
-    // hole may be anywhere in the box.
-    const shut = [0, 1, 2, 3, 4]
-      .map((k) => path(Math.PI + 2 * Math.PI * k)[0])
-      .filter((x) => {
-        const [x1, x2, y1, y2] = [s(x - 5 - b.x), s(x + 5 - b.x), s(y0 - 11 - b.y), s(y0 + 7 - b.y)];
-        const ink = (px: number, py: number) => d.at(px, py, 0) > 0;
-        const walls = (px: number, py: number, dx: number, dy: number) => {
-          for (let qx = px + dx, qy = py + dy; qx >= x1 && qx <= x2 && qy >= y1 && qy <= y2; qx += dx, qy += dy)
-            if (ink(qx, qy)) return true;
-          return false;
-        };
-        for (let py = y1; py <= y2; py++)
-          for (let px = x1; px <= x2; px++)
-            if (!ink(px, py) && walls(px, py, -1, 0) && walls(px, py, 1, 0) && walls(px, py, 0, -1) && walls(px, py, 0, 1))
-              return false;
-        return true;
-      })
-      .map((x) => Math.round(x - b.x));
-    expect(shut, "loops filled in or collapsed").toEqual([]);
+    // Right of the tap dot in the same band.
+    await smallCursive(app, cdp, await band(sheet, 0.41), scale);
   });
 
   test("pressing harder draws a wider line", async ({ app }) => {
@@ -330,6 +346,60 @@ test.describe.serial("0.9.8 simulated pen", () => {
       }, { timeout: 10_000 })
       .toBeGreaterThan(0);
     await deleteOpenNote(app, NAME);
+  });
+
+  test("small fast cursive zoomed in to 400 % keeps every loop, as at 100 %", async ({ app }) => {
+    // The same 6 px screen loops on a fresh note at 400 %: about 1.6 mm on the page. Each cleanup distance is a
+    // screen distance, so the loops must survive as they do at 100 %, not be smoothed shut.
+    const zoomed = `${NAME}-zoom`;
+    await app.getByRole("button", { name: "New note" }).first().click();
+    await nameNewNote(app, zoomed);
+    await app.getByRole("button", { name: "Ink", exact: true }).click();
+    await app.getByRole("button", { name: "Pen (P)" }).first().click();
+    sheet = app.locator(".ink-canvas").first();
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    scale = await dpr(app);
+    // A narrow bar folds the zoom pill into More, so press its buttons wherever they are. The canvas stays the
+    // pane's size; the page under it grows with the zoom, so measure the page.
+    const page = app.locator(".ink-page-live").first();
+    const width = async () => (await page.boundingBox())!.width;
+    const zoomButton = async (name: "Zoom in" | "Zoom out") => {
+      const pill = app.locator(".ink-zoom-pill:visible").first();
+      if (!(await pill.count())) await app.getByRole("button", { name: "More ink options" }).first().click();
+      return pill.getByRole("button", { name, exact: true });
+    };
+    // The zoom is the paper's, so the nib grows with it: the default nib at 400 % is wider than these loops on
+    // screen. The finest nib at 400 % is about the default's width at 100 %; put the old one back after, as the
+    // width is kept per colour in the workspace's settings.
+    const nibButton = async (name: string | RegExp) => {
+      const group = app.getByRole("group", { name: "Pen nib width" }).locator("visible=true").first();
+      if (!(await group.count())) await app.getByRole("button", { name: "Pen colour and nib" }).first().click();
+      return group.getByRole("button", { name, exact: typeof name === "string" });
+    };
+    const oldNib = await (await nibButton(/^Nib [\d.]+ mm$/)).and(app.locator("[aria-pressed=true]")).first().getAttribute("aria-label");
+    await (await nibButton("Nib 0.1 mm")).click();
+    await app.keyboard.press("Escape");
+    const fit = await width();
+    let ins = 0;
+    try {
+      for (; ins < 12 && (await width()) < fit * 3.9; ins++) {
+        const was = await width();
+        await (await zoomButton("Zoom in")).click();
+        await expect.poll(width).toBeGreaterThan(was);
+      }
+      expect(await width()).toBeGreaterThan(fit * 3.9);
+      await app.keyboard.press("Escape");
+      let last = "";
+      await expect.poll(async () => { const now = JSON.stringify(await sheet.boundingBox()); const still = now === last; last = now; return still; }, { intervals: [300] }).toBe(true);
+      await smallCursive(app, cdp, await band(sheet, 0.3), scale);
+      await smallCursive(app, cdp, await band(sheet, 0.7), scale);
+    } finally {
+      for (; ins > 0; ins--) await (await zoomButton("Zoom out")).click();
+      await app.keyboard.press("Escape");
+      if (oldNib) await (await nibButton(oldNib)).click();
+      await app.keyboard.press("Escape");
+      await deleteOpenNote(app, zoomed);
+    }
   });
 
   for (const engine of ["pdfjs", "pdfium"] as const) {

@@ -13,3 +13,12 @@ test("settings still imports the Connections panel from features/sync", () => {
 test("settings still renders <SyncSettings /> in the sync tabpanel", () => {
   assert.match(src, /<SyncSettings \/>/);
 });
+
+test("the tab that shows the Connections panel is labelled Connections, not Sync", () => {
+  assert.match(src, /\{ id: "sync", label: "Connections" \}/);
+});
+
+test("integrations copy says choose, not tap", () => {
+  assert.match(src, /Choose one to configure it\./);
+  assert.doesNotMatch(src, /Tap one to configure it/);
+});

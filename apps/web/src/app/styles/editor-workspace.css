@@ -178,6 +178,21 @@
    Explorer header: title, filter and actions (§3.5)
    ---------------------------------------------------------------------- */
 
+/* The toolbar's height, shared with the explorer head. A coarse pointer's 44px
+   buttons make the toolbar 52px plus its border, so the token grows with them. */
+:root { --ws-bar-h: 46px; }
+@media (pointer: coarse) {
+  :root:not([data-desktop]) { --ws-bar-h: 53px; }
+}
+
+/* Beside the explorer the sidebar's chip lines up with the explorer head, not a
+   page title: the column starts at the top and the chip fits the row, 4px clear. */
+@media (min-width: 900px) {
+  :root:root .layout:has(.workspace-shell) .nav { padding-top: 0; }
+  :root:root .layout:has(.workspace-shell) .nav .nav-head { min-height: 0; height: var(--ws-bar-h); }
+  :root:root .layout:has(.workspace-shell) .nav .nav-head > .wf-nav { min-height: 0; height: calc(var(--ws-bar-h) - var(--s2)); padding-block: 0; }
+}
+
 .explorer-head {
   display: flex;
   flex: none;
@@ -185,7 +200,7 @@
   gap: 1px;
   /* The toolbar's height, and the filter row below the tab strip's, so each
      row of the explorer ends where the Editor's row beside it ends. */
-  height: 46px;
+  height: var(--ws-bar-h);
   padding: 0 8px 0 12px;
 }
 
@@ -734,9 +749,11 @@
 /* A draft row or a rename: the label is a text box, in the row's own type. */
 .explorer-row.is-draft { cursor: default; }
 
-.explorer-inline-title {
+/* Two classes: forms.css sizes every input through `input:not(...)`, which a single class loses to. */
+.explorer-row .explorer-inline-title {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   height: 21px;
   padding: 0 4px;
   border: 1px solid var(--accent);
@@ -785,7 +802,7 @@
   align-items: center;
   gap: 8px;
   /* The ink bar's height and border, so switching Text and Ink does not move the page. */
-  min-height: 46px;
+  min-height: var(--ws-bar-h);
   /* More room at the start: the first tool sits right by the rail's border. */
   padding-inline: 16px 8px;
   border-block-end: 1px solid var(--border);
@@ -1236,6 +1253,8 @@
 .pane-mode { margin-inline-end: 4px; }
 /* The View control and, in Split, its ⋯ for the side. */
 .view-control { display: inline-flex; align-items: center; gap: 2px; }
+/* Ink: no view toggles, so no stray gap after the mode. */
+.view-control:empty { display: none; }
 
 /* The close shows on the active tab and the hovered one — the standard
    gesture, and it takes the permanent `×` off every other tab. */
@@ -2687,6 +2706,8 @@
    re-flowed the text beside it. Same zoom as the diagram: it is page content. */
 .ink-sheet-text-underlay img { zoom: var(--ink-diagram-zoom, 1); }
 .ink-sheet-text-underlay .md-table { margin: 0; }
+/* Whole words in cells; a table wider than the sheet is zoomed to fit (tableFitZoom). */
+.ink-sheet-text-underlay .md-table :is(td, th) { word-break: normal; overflow-wrap: break-word; }
 .ink-sheet-text-underlay .md-code code { background: none; padding: 0; font-size: inherit; }
 
 /* -------------------------------------------------------------------------
@@ -2764,6 +2785,8 @@
   margin-top: 4px; padding-top: 8px;
   border-top: 1px solid var(--border);
 }
+/* The nibs are tool buttons, wider than a swatch's 24px column: a row of their own size, so none sits on the next. */
+.colour-menu-row.ink-bar-widths { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* Quick colours: five swatches in the bar's own row, with room for the
    selected one's ring between them. */
@@ -2878,3 +2901,8 @@
   pointer-events: none;
   z-index: -1;
 }
+
+/* A `.base` file (`builtin-file-views.tsx`): a bar above its table or its text. */
+.base-view { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); min-height: 0; height: 100%; overflow: auto; }
+.base-view-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.base-view-source { flex: 1; min-height: 240px; font-family: var(--font-mono); }

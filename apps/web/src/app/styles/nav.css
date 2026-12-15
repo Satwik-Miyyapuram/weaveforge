@@ -24,6 +24,8 @@
      the safe area. Screens pad by this so their last card scrolls clear of
      the bar (DA-95). The desktop sidebar does not float, so it is unused there. */
   --nav-clear: calc(82px + env(safe-area-inset-bottom));
+  /* Past the phone floating + too (56px, s1 above the bar) and 16px of air. */
+  --fab-clear: calc(var(--nav-clear) + var(--s1) + 56px + 16px);
 }
 .nav {
   position: fixed;
@@ -121,7 +123,7 @@
   /* Project pill: full width like the other sidebar rows, with a pill fill. */
 
   :root:root .desktop-only .proj-switcher .wf-btn { width: 100%; justify-content: flex-start; }
-  .desktop-only .proj-switcher .wf-btn > svg:last-child { margin-left: auto; }
+  .desktop-only .proj-switcher .wf-btn > .popover-caret { margin-left: auto; flex: none; }
 
   /* Reset the sidebar bleed for the projects-screen top bar: its controls must
      stay compact and right-aligned, not stretch full-width like sidebar rows.
@@ -374,7 +376,12 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
 .nav-head { display: none; }
 @media (min-width: 900px) {
   .nav-head { display: flex; align-items: center; margin: 0 0 8px; padding: 0 16px; }
-  :root:root .nav-head > .wf-nav { flex: 1; min-width: 0; font-weight: 600; }
+  /* Stamped like a card (edge, radius), open or folded into the rail, and it moves
+     like a button: a small rest shadow, lifted on hover, sunk into the shadow on press. */
+  :root:root .nav-head > .wf-nav { flex: 1; min-width: 0; font-weight: 600; background: var(--card-tint, var(--surface)); border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rcard); box-shadow: var(--wf-sh-rest); translate: 0 0;
+    transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover), background-color var(--wf-t) var(--wf-ease); }
+  :root:root .nav-head > .wf-nav:is(:hover, [data-force~="hover"]) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); background: var(--card-tint, var(--surface)); }
+  :root:root .nav-head > .wf-nav:is(:active, [data-force~="press"]) { translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); background: var(--card-tint, var(--surface)); transition-duration: var(--wf-t-press); }
   /* Sized against the icons optically, not literally. The mark is a full-bleed
      filled tile — its artwork fills the whole viewBox — while the nav icons are
      stroke glyphs inside a 24×24 box with margins. Equal boxes therefore read
@@ -395,11 +402,12 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
      cap and the stroke identical to the tree rows above. */
   .nav-head > .wf-nav > .chev { flex: none; opacity: 0.7; transform: rotate(90deg); }
   .nav-head > .wf-nav[aria-expanded="false"] > .chev { transform: rotate(-90deg); }
-  /* In the rail: the mark and the chevron side by side, in the one button.
-     The mark's box has blank margins, so it gives some back. */
+  /* In the rail: the mark and the chevron side by side, in the one 44px button.
+     The mark stops growing at 28px, so with the 16px chevron it fits at every
+     button size (Comfortable's icons once made it 34px and spill out). */
   .layout.nav-collapsed .nav-head { padding: 0; }
   :root:root .layout.nav-collapsed .nav-head > .wf-nav { flex: none; width: 44px; }
-  .layout.nav-collapsed .nav-head .app-logo { margin-inline: calc(var(--s1) * -1); }
+  .layout.nav-collapsed .nav-head .app-logo { width: min(calc(var(--icon-size) * 1.8), 28px); height: min(calc(var(--icon-size) * 1.8), 28px); }
 
   /* Rail groups have no headings, so a short rule marks where one ends (DA-87). */
   .layout.nav-collapsed .nav-group::before {
@@ -520,7 +528,7 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
   .layout:not(.nav-collapsed) .nav-account-row > .popover { align-self: stretch; display: flex; }
   :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn { height: 100%; width: auto; aspect-ratio: 1; justify-content: center; }
   /* One line, then an ellipsis; the full name is the label's tooltip. */
-  .nav-account-row .proj-switcher .wf-btn > span:not(.project-dot) {
+  .nav-account-row .proj-switcher .wf-btn > span:not(.project-dot, .popover-caret) {
     min-width: 0; overflow: hidden; text-align: left;
     white-space: nowrap; text-overflow: ellipsis;
   }

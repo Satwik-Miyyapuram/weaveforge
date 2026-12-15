@@ -36,7 +36,7 @@ export function PastCheckIns({ snapshots, error }: { snapshots: readonly LabSnap
           {newestFirst(snapshots).map((s) => (
             <li key={s.id} className="log-check-in">
               <span className="log-check-in-title">{s.title}</span>
-              <time dateTime={s.publishedAt} className="muted">{s.publishedAt.slice(0, 10)}</time>
+              <time dateTime={s.publishedAt} title={s.publishedAt.slice(0, 10)} className="muted log-check-in-date">{s.publishedAt.slice(5, 10)}</time>
               <CommentsToggle resourceType="lab_snapshot" resourceId={s.id} canComment isOwner />
             </li>
           ))}

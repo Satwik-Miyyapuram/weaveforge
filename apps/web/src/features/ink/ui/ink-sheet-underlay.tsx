@@ -78,6 +78,24 @@ export function diagramZoom(fontSize: number): Record<"--ink-diagram-zoom", stri
   return { "--ink-diagram-zoom": (fontSize / 16).toFixed(4) };
 }
 
+/**
+ * Zoom that shrinks a table `need` px wide into a sheet `box` px wide; 1 when
+ * it already fits. The sheet cannot scroll sideways (ink takes the pointer),
+ * so a wide table is scaled down whole rather than clipped or broken into
+ * one letter per line.
+ */
+export function tableFitZoom(box: number, need: number): number {
+  if (box <= 0 || need <= box) return 1;
+  return Math.floor((box / need) * 1000) / 1000;
+}
+
+function fitTablesToSheet(root: HTMLElement): void {
+  for (const table of root.querySelectorAll<HTMLElement>(".md-table")) {
+    table.style.zoom = "";
+    table.style.zoom = String(tableFitZoom(table.clientWidth, table.scrollWidth));
+  }
+}
+
 export function InkSheetTextUnderlay({
   text,
   scale,
@@ -143,6 +161,10 @@ export function InkSheetTextUnderlay({
     if (!root || !root.querySelector('pre[data-lang="mermaid"]')) return;
     void upgradeMermaidFences(root);
   }, [html]);
+  useEffect(() => {
+    const root = ref.current;
+    if (root?.querySelector(".md-table")) fitTablesToSheet(root);
+  }, [html, scale]);
   if (!html) return null;
   return (
     <div

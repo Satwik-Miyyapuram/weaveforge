@@ -1,9 +1,10 @@
-/* States and motion for every control, from the design system bundle; generated, edit the DS then regenerate. */
+/* States and motion for every control. This file is the source: edit it directly. Button rules: .agents/ui-buttons.md. */
 
 /* ---------- Tiers ---------- */
 :root {
-  --wf-bw: 1px; --wf-press: 1px; --wf-lift: -1px; --wf-lift-x: 0px;
-  --wf-rc: 8px; --wf-rp: 10px; --wf-rm: 6px; --wf-rcard: 14px;
+  --wf-bw: 1px; --wf-depth: 0px; --wf-rise: 1px; --wf-lift: calc(-1 * var(--wf-rise)); --wf-lift-x: 0px; --wf-press: 1px; --wf-press-card: var(--wf-press); --wf-press-card-x: 0px;
+  --wf-sh-flat: 0 0 0 transparent;
+  --wf-rc: 10px; --wf-rp: 10px; --wf-rm: 6px; --wf-rcard: 14px;
   --wf-t: calc(120ms / var(--anim-speed, 1)); --wf-t-press: calc(60ms / var(--anim-speed, 1)); --wf-t-pop: calc(120ms / var(--anim-speed, 1)); --wf-t-exit: calc(80ms / var(--anim-speed, 1)); --wf-t-modal: calc(180ms / var(--anim-speed, 1));
   --wf-ease: cubic-bezier(.2, .7, .2, 1); --wf-ease-hover: var(--wf-ease); --wf-ease-pop: var(--wf-ease);
   --wf-pop-y: 6px; --wf-pop-s: 1; --wf-tip-y: 4px; --wf-toast-y: 12px; --wf-modal-y: 8px; --wf-modal-s: .98;
@@ -12,62 +13,101 @@
   --wf-hover-pct: 6%;
   --wf-hover: color-mix(in srgb, var(--text) var(--wf-hover-pct), transparent);
   --wf-press-bg: color-mix(in srgb, var(--text) calc(var(--wf-hover-pct) + 8%), transparent);
-  --wf-focus: var(--type-line, var(--accent));
+  --wf-focus: color-mix(in oklab, var(--accent) 60%, transparent); --wf-focus-off: 3px;
   --wf-accent-ink: var(--accent-ink, var(--accent));
-  --wf-surface2: var(--surface2, var(--surface-2));
+  --wf-surface2: var(--surface2);
   --wf-danger: var(--danger-text, var(--s-danger));
   --wf-danger-soft: var(--danger-soft, var(--s-danger-bg));
   --wf-danger-fill: var(--danger-fill, var(--s-danger));
+  --wf-danger-fg: var(--danger-fg, var(--accent-fg));
   --wf-toast-bg: var(--toast-bg, var(--text));
   --wf-toast-fg: var(--toast-fg, var(--bg));
-  --wf-field-bg: var(--type-bg, var(--bg));
-  --wf-field-sh: var(--type-sh, 0 0 0 2px var(--accent));
+  --wf-field-bg: var(--type-bg, var(--wf-field));
+  --wf-field-sh: var(--type-sh, var(--wf-field-rest));
   --wf-field-t: none;
   --wf-sh-rest: var(--sh-sm, 0 1px 2px rgba(30, 30, 40, .08));
   --wf-sh-up: var(--sh-btn, 0 2px 4px rgba(30, 30, 40, .07), 0 10px 24px rgba(30, 30, 40, .07));
   --wf-sh-card: var(--sh-card, var(--wf-sh-rest));
+  --wf-sh-card-up: var(--sh-card-up, var(--wf-sh-up));
   --wf-tip-sh: none;
   --wf-font: var(--btn-font, var(--font-face-sans, var(--font-sans, system-ui)));
-  --wf-fs: 14px; --wf-fs-sm: 13px; --wf-fs-ghost: var(--wf-fs); --wf-fw: 600;
+  --wf-fs: 14px; --wf-fs-sm: 13px; --wf-fs-lg: 16px; --wf-fs-ghost: var(--wf-fs); --wf-fw: 600;
+  /* Controls standard: 36/28/44 tall at default density (the tokens set 36 and 28), no border on soft themes, a bevel drawn from the fill. */
+  --wf-h: var(--control-lg); --wf-h-sm: var(--control-sm); --wf-h-lg: calc(var(--control-lg) + 8px);
+  --wf-px-lg: 18px;
+  --wf-bw-btn: 0px;
+  --wf-bev-hi: .035; --wf-bev-lo: .045; --wf-sh-k: 1;
+  /* Chips, sunken tracks, fields and scrims. */
+  --wf-chip-h: 24px; --wf-chip-l: .38;
+  --wf-sunken: color-mix(in oklab, var(--text) 6%, var(--bg));
+  --wf-field: var(--surface);
+  --wf-edge: color-mix(in oklab, var(--text) 16%, transparent);
+  --wf-scrim: color-mix(in oklab, #000 38%, transparent);
+  --wf-field-rest: inset 0 0 0 1px var(--wf-edge), inset 0 1px 2px color-mix(in oklab, var(--text) 6%, transparent);
 }
 /* Slate: dark soft themes */
 :root:is([data-theme="dark"], [data-theme="mocha"], [data-theme="dracula"], [data-theme="amoled"], [data-theme="contrast"], [data-theme="vivid-dark"], [data-theme="pastel-dark"], [data-theme="confetti-dark"]) {
   --wf-hover-pct: 7%;
+  --wf-bev-hi: .05; --wf-bev-lo: .035; --wf-sh-k: 2.6;
+  --wf-chip-l: .88;
+  --wf-sunken: color-mix(in oklab, #000 22%, var(--bg));
+  --wf-field: color-mix(in oklab, #000 18%, var(--surface));
+  --wf-edge: color-mix(in oklab, var(--text) 14%, transparent);
+  --wf-scrim: color-mix(in oklab, #000 60%, transparent);
   --wf-sh-rest: var(--sh-sm, 0 1px 2px rgba(0, 0, 0, .4));
   --wf-sh-up: var(--sh-btn, 0 2px 4px rgba(0, 0, 0, .42), 0 10px 24px rgba(0, 0, 0, .38));
 }
 /* Poster */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) {
-  --wf-bw: 2px; --wf-press: 3px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%;
-  --wf-sh-rest: 3px 3px 0 var(--wf-line);
-  --wf-sh-up: 4px 4px 0 var(--wf-line);
+  --wf-bw: 2px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%; --wf-fw: 700;
+  --wf-focus: var(--wf-line);
+  --wf-sh-ink: var(--wf-line);
   --wf-tip-sh: var(--wf-sh-rest);
   --wf-field-t: translate(-2px, -2px);
 }
-:root[data-theme="brutal-dark"] { --wf-hover-pct: 10%; }
+:root[data-theme="brutal-dark"] {
+  --wf-hover-pct: 10%;
+  --wf-chip-l: .88;
+  --wf-sunken: color-mix(in oklab, #000 22%, var(--bg));
+  --wf-field: color-mix(in oklab, #000 18%, var(--surface));
+  --wf-edge: color-mix(in oklab, var(--text) 14%, transparent);
+  --wf-scrim: color-mix(in oklab, #000 60%, transparent);
+}
 /* CRT: thicker ink, hard steps, pixel face on controls */
 :root[data-theme="crt"] {
-  --wf-bw: 3px; --wf-press: 3px; --wf-rc: 8px; --wf-rm: 6px; --wf-rcard: 12px; --wf-hover-pct: 8%;
+  --wf-bw: 3px; --wf-rc: 8px; --wf-rm: 6px; --wf-rcard: 12px; --wf-hover-pct: 8%;
   --wf-ease: steps(3, end); --wf-ease-hover: steps(2, end); --wf-ease-pop: steps(4, end);
   --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px;
-  --wf-sh-rest: var(--sh-sm, 3px 3px 0 #2b222b);
-  --wf-sh-up: 5px 5px 0 #2b222b;
+  --wf-sh-ink: #2b222b;
   --wf-tip-sh: var(--wf-sh-rest);
   --wf-field-t: translateY(-2px);
-  --wf-font: var(--btn-font, var(--font-pixel)); --wf-fs: 1.25rem; --wf-fs-sm: 1.1rem; --wf-fs-ghost: 1.15rem; --wf-fw: 400;
+  --wf-font: var(--btn-font, var(--font-face-pixel)); --wf-fs: 20px; --wf-fs-sm: 18px; --wf-fs-lg: 22px; --wf-fw: 400;
+  --wf-focus: var(--wf-line);
 }
 /* Reactive motion: longer, springier, further */
 :root[data-motion="reactive"] {
-  --wf-t: calc(200ms / var(--anim-speed, 1)); --wf-t-pop: calc(200ms / var(--anim-speed, 1)); --wf-t-modal: calc(260ms / var(--anim-speed, 1)); --wf-lift: -2px;
+  --wf-t: calc(200ms / var(--anim-speed, 1)); --wf-t-pop: calc(200ms / var(--anim-speed, 1)); --wf-t-modal: calc(260ms / var(--anim-speed, 1)); --wf-rise: 2px;
   --wf-ease-hover: cubic-bezier(.34, 1.56, .64, 1); --wf-ease-pop: cubic-bezier(.34, 1.56, .64, 1);
   --wf-pop-y: 10px; --wf-pop-s: .97; --wf-tip-y: 6px; --wf-toast-y: 16px; --wf-modal-y: 16px; --wf-modal-s: .94;
   --wf-stagger: calc(18ms / var(--anim-speed, 1)); --wf-item-anim: wf-item-in; --wf-sw-hover: 1.15; --wf-back-x: -4px;
 }
-/* Hard shadows: the button moves, its shadow never does. Hover lifts the button up and left
-   by as much as the raised shadow grows, so the shadow stays put; press (the rest offset)
-   lands the button on it. Two :root's so reactive motion's own lift does not win. */
-:root:root[data-theme="crt"] { --wf-lift-x: -2px; --wf-lift: -2px; }
-:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"]) { --wf-lift-x: -1px; --wf-lift: -1px; }
+/* Hard shadows: one depth for every control, one for cards, one rise. The button moves,
+   its shadow never does: hover lifts it up and left by the rise while the shadow grows by
+   the same rise; press moves it the full depth onto the shadow, which stays as a flat ink
+   shadow (never `none`, so nothing fades). Two :root's so reactive motion does not win. */
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) {
+  --wf-depth: 3px; --wf-depth-card: 5px; --wf-rise: 2px;
+  --wf-lift-x: calc(-1 * var(--wf-rise)); --wf-lift: calc(-1 * var(--wf-rise));
+  --wf-press: var(--wf-depth); --wf-press-card: var(--wf-depth-card); --wf-press-card-x: var(--wf-press-card);
+  --wf-sh-rest: var(--wf-depth) var(--wf-depth) 0 var(--wf-sh-ink);
+  --wf-sh-up: calc(var(--wf-depth) + var(--wf-rise)) calc(var(--wf-depth) + var(--wf-rise)) 0 var(--wf-sh-ink);
+  --wf-sh-card: var(--wf-depth-card) var(--wf-depth-card) 0 var(--wf-sh-ink);
+  --wf-sh-card-up: calc(var(--wf-depth-card) + var(--wf-rise)) calc(var(--wf-depth-card) + var(--wf-rise)) 0 var(--wf-sh-ink);
+  --wf-sh-flat: 0 0 0 var(--wf-sh-ink);
+  --wf-bw-btn: var(--wf-bw); --wf-focus-off: calc(var(--wf-depth) + 3px);
+  --wf-field: var(--surface); --wf-field-rest: inset 0 0 0 var(--wf-bw) var(--wf-line);
+}
+:root:root[data-theme="crt"] { --wf-depth-card: 6px; }
 /* CRT + Reactive: more steps, still no slide */
 :root[data-theme="crt"][data-motion="reactive"] {
   --wf-t: calc(160ms / var(--anim-speed, 1)); --wf-t-pop: calc(160ms / var(--anim-speed, 1)); --wf-t-modal: calc(220ms / var(--anim-speed, 1));
@@ -77,10 +117,25 @@
 @media (prefers-reduced-motion: reduce) {
   :root:root:root:root {
     --wf-t: 0ms; --wf-t-press: 0ms; --wf-t-pop: 0ms; --wf-t-exit: 0ms; --wf-t-modal: 0ms;
-    --wf-lift: 0px; --wf-lift-x: 0px; --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px; --wf-toast-y: 0px; --wf-modal-y: 0px; --wf-modal-s: 1;
+    --wf-rise: 0px; --wf-lift: 0px; --wf-lift-x: 0px; --wf-pop-y: 0px; --wf-pop-s: 1; --wf-tip-y: 0px; --wf-toast-y: 0px; --wf-modal-y: 0px; --wf-modal-s: 1;
     --wf-stagger: 0ms; --wf-item-anim: none; --wf-sw-hover: 1; --wf-back-x: 0px;
   }
 }
+
+/* ---------- Motion types ----------
+   Every control moves by one of five types. A theme family (soft, brutal,
+   CRT, reactive) changes only the tokens above, never a control's type.
+   - raise: buttons, selects, the nav head, clickable cards and tiles. Hover
+     lifts by (--wf-lift-x, --wf-lift) and grows the shadow (--wf-sh-up,
+     --wf-sh-card-up); press sinks by --wf-press onto the shadow, which goes flat
+     (--wf-sh-flat, an ink shadow of zero size, never `none`).
+   - ghost: icon and ghost buttons. Clear at rest; on hover a raise with the
+     line and --wf-hover tint; press sinks like a raise.
+   - flat: in-bar tools, rows, folds, menu items, tabs and nav links. Hover
+     tints (--wf-hover), press tints deeper (--wf-press-bg); never moves.
+   - link: text links. Hover underlines; press dims.
+   - static: a card that is not clickable does not move. Reactive motion's
+     tilt (motion.css) is the one opt-in extra on clickable cards. */
 
 /* ---------- Shared ---------- */
 :root:root :is(.wf-btn, .wf-tool, .wf-seg > button, .wf-tab, .wf-nav, .wf-chip, .wf-swatch, .wf-toggle, .wf-check, .wf-radio, .wf-item, .wf-select) {
@@ -88,52 +143,68 @@
 }
 /* The browser underlines every <a>; a control that navigates looks the same as one that acts. */
 :root:root a:is(.wf-btn, .wf-tool, .wf-tab, .wf-nav, .wf-chip, .wf-item) { text-decoration: none; }
-:root:root :is(.wf-btn, .wf-link, .wf-tool, .wf-seg > button, .wf-nav, a.wf-chip, button.wf-chip, .wf-chip-x, .wf-swatch, .wf-toggle, .wf-check, .wf-radio):is(:focus-visible, [data-force~="focus"]) {
-  outline: 3px solid var(--wf-focus); outline-offset: 2px;
+:root:root :is(.wf-btn, .wf-link, .wf-tool, .wf-seg > button, .wf-nav, .wf-chip-x, .wf-swatch, .wf-toggle, .wf-check, .wf-radio):is(:focus-visible, [data-force~="focus"]) {
+  outline: 2px solid var(--wf-focus); outline-offset: var(--wf-focus-off);
 }
 :root:root :is(.wf-btn, .wf-tool, .wf-seg > button, .wf-tab, .wf-nav, .wf-chip, .wf-swatch, .wf-toggle, .wf-check, .wf-radio, .wf-item, :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input), .wf-select):is(:disabled, [aria-disabled="true"]) {
-  opacity: .5; cursor: not-allowed;
+  opacity: .45; cursor: not-allowed;
 }
 
 /* ---------- Button ---------- */
 :root:root .wf-btn {
   --wf-bg: var(--surface); --wf-fg: var(--text); --wf-bd: var(--wf-line);
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--wf-h);
   font-family: var(--wf-font); font-size: var(--wf-fs); font-weight: var(--wf-fw); line-height: 1.15;
-  padding: 7px 13px; border: var(--wf-bw) solid var(--wf-bd); border-radius: var(--wf-rc);
+  padding: var(--control-pad); border: var(--wf-bw-btn) solid var(--wf-bd); border-radius: var(--wf-rc);
   background: var(--wf-bg); color: var(--wf-fg); box-shadow: var(--wf-sh-rest);
   cursor: pointer; user-select: none; translate: 0 0; white-space: nowrap;
-  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease),
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
     background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
 }
 :root:root .wf-btn:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up);
 }
 :root:root .wf-btn:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-  translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press);
+  translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
 }
 :root:root .wf-btn.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); }
-:root:root .wf-btn.wf-danger { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--accent-fg); }
-:root:root .wf-btn:is(.wf-ghost, .wf-icon, .wf-danger-ghost) {
-  --wf-bg: transparent; --wf-bd: transparent; box-shadow: none; font-size: var(--wf-fs-ghost);
+/* Danger is a tone: red fill on a raised button, red ink on ghost and icon. */
+:root:root .wf-btn.wf-danger { --wf-fg: var(--wf-danger); }
+:root:root .wf-btn.wf-danger:not(.wf-ghost, .wf-icon) { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--wf-danger-fg); --wf-bd: var(--wf-danger-fill); }
+:root:root .wf-btn.wf-primary.wf-danger { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--wf-danger-fg); --wf-bd: var(--wf-danger-fill); }
+:root:root .wf-btn:is(.wf-ghost, .wf-icon) {
+  --wf-bg: transparent; --wf-bd: transparent; box-shadow: var(--wf-sh-flat); font-size: var(--wf-fs-ghost);
 }
-:root:root .wf-btn.wf-danger-ghost { --wf-fg: var(--wf-danger); }
 :root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   --wf-bd: var(--wf-line); --wf-bg: var(--wf-hover); box-shadow: var(--wf-sh-up);
 }
-:root:root .wf-btn.wf-danger-ghost:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+:root:root .wf-btn.wf-danger:is(.wf-ghost, .wf-icon):not(.wf-primary):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   --wf-bd: var(--wf-danger); --wf-bg: var(--wf-danger-soft); box-shadow: var(--wf-sh-up);
 }
-:root:root .wf-btn:is(.wf-ghost, .wf-icon, .wf-danger-ghost):is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-  --wf-bg: var(--wf-press-bg); translate: var(--wf-press) var(--wf-press); box-shadow: none;
+:root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  --wf-bg: var(--wf-press-bg); translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat);
 }
-:root:root .wf-btn.wf-danger-ghost:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"]) { --wf-bg: var(--wf-danger-soft); }
-:root:root .wf-btn.wf-icon { width: 34px; height: 34px; padding: 5px; }
-:root:root .wf-btn.wf-icon svg { width: 18px; height: 18px; flex: none; }
-:root:root .wf-btn.wf-sm { padding: 5px 10px; font-size: var(--wf-fs-sm); }
-:root:root .wf-btn.wf-icon.wf-sm { width: 28px; height: 28px; padding: 4px; }
+:root:root .wf-btn.wf-danger:is(.wf-ghost, .wf-icon):not(.wf-primary):is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bd: var(--wf-danger); --wf-bg: var(--wf-danger-soft); }
+/* A primary icon (the header's +) is a primary button with an icon: accent fill, rest shadow, the same lift and press. */
+:root:root .wf-btn.wf-icon.wf-primary { --wf-bg: var(--accent); --wf-fg: var(--accent-fg); --wf-bd: var(--wf-line); box-shadow: var(--wf-sh-rest); }
+:root:root .wf-btn.wf-icon.wf-primary:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); --wf-bd: var(--wf-line); }
+:root:root .wf-btn.wf-icon.wf-primary:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--accent); transition-duration: var(--wf-t-press); }
+/* Danger on a primary icon is the red fill, like a primary text button. */
+:root:root .wf-btn.wf-icon.wf-primary.wf-danger,
+:root:root .wf-btn.wf-icon.wf-primary.wf-danger:is(:hover, :active, [data-force]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--wf-danger-fill); --wf-fg: var(--wf-danger-fg); --wf-bd: var(--wf-danger-fill); }
+/* A toggled button (aria-pressed) fills with the soft accent. */
+:root:root .wf-btn[aria-pressed="true"]:not(.wf-primary, .wf-danger) { --wf-bg: var(--accent-soft); --wf-fg: var(--text); }
+:root:root .wf-btn.wf-icon { width: var(--wf-h); height: var(--wf-h); padding: 0; }
+:root:root .wf-btn.wf-icon svg { width: 16px; height: 16px; flex: none; }
+:root:root .wf-btn.wf-sm { min-height: var(--wf-h-sm); padding: var(--control-pad-sm); font-size: var(--wf-fs-sm); gap: 6px; }
+:root:root .wf-btn.wf-lg { min-height: var(--wf-h-lg); padding: 0 var(--wf-px-lg); font-size: var(--wf-fs-lg); gap: 10px; }
+:root:root .wf-btn.wf-icon.wf-sm { width: var(--wf-h-sm); height: var(--wf-h-sm); padding: 0; }
+:root:root .wf-btn.wf-icon.wf-lg { width: var(--wf-h-lg); height: var(--wf-h-lg); padding: 0; }
+:root:root .wf-btn.wf-icon.wf-lg svg { width: 18px; height: 18px; }
+/* CRT's pixel face is big; it fits inside the size tokens, so CRT buttons are as tall as every other theme's. */
+:root:root[data-theme="crt"] .wf-btn:not(.wf-icon) { padding-block: 0; line-height: 1; }
 :root:root .wf-btn:is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-rest); }
-:root:root .wf-btn:is(.wf-ghost, .wf-icon, .wf-danger-ghost):is(:disabled, [aria-disabled="true"]) { box-shadow: none; }
+:root:root .wf-btn:is(.wf-ghost, .wf-icon):is(:disabled, [aria-disabled="true"]) { box-shadow: var(--wf-sh-flat); }
 :root:root .wf-btn[aria-busy="true"] { cursor: progress; color: transparent; }
 :root:root .wf-btn[aria-busy="true"]::after {
   content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; box-sizing: border-box;
@@ -141,6 +212,25 @@
   animation: wf-spin .7s linear infinite;
 }
 :root:root:root[data-theme="crt"] .wf-btn[aria-busy="true"]::after { border-radius: 2px; animation-timing-function: steps(8, end); }
+
+/* ---------- Clickable card (raise) ---------- */
+/* Reactive motion keeps its own springier transition (motion.css). */
+:root:root:not([data-motion="reactive"]) :is(:is(.entity-card, .paper-card):is([role="presentation"], [role="button"]), .hg-tile) {
+  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
+    background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease);
+}
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:hover, [data-force~="hover"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root .hg-tile:is(:hover, [data-force~="hover"]) {
+  translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
+}
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
+  translate: var(--wf-press-card-x) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
+}
+
+/* ---------- Card you cannot open (static) ---------- */
+/* Reactive motion tilts and lifts every card; one that does nothing on click stays still. */
+:root:root[data-motion="reactive"] :is(.entity-card, .paper-card, .dashboard-card, .artifact-card):not([role="presentation"], [role="button"], [data-reactive]):hover {
+  transform: none; translate: 0; --sh-card: inherit;
+}
 
 /* ---------- Link ---------- */
 :root:root .wf-link {
@@ -161,22 +251,36 @@
 :root:root .wf-tool svg { width: 18px; height: 18px; }
 :root:root .wf-tool:is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { border-color: var(--wf-line); background-color: var(--wf-hover); }
 :root:root .wf-tool:is(:active, [data-force~="press"]):not(:disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background-color: var(--wf-press-bg); transition-duration: var(--wf-t-press); }
-:root:root .wf-tool:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--accent); color: var(--accent-fg); border-color: var(--wf-line); }
+:root:root .wf-tool:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--accent-soft); color: var(--text); border-color: transparent; }
+:root:root[data-theme="crt"] .wf-tool:is([aria-pressed="true"], [aria-checked="true"]) { background-color: var(--accent); color: var(--accent-fg); border-color: var(--wf-line); }
 :root:root .wf-tool:is([aria-pressed="true"], [aria-checked="true"]):is(:active, [data-force~="press"]) { filter: brightness(.94); }
 
 /* ---------- Segmented ---------- */
-:root:root .wf-seg { display: inline-flex; gap: 4px; }
+:root:root .wf-seg {
+  display: inline-flex; gap: 2px; padding: 3px; box-sizing: border-box; border-radius: calc(var(--wf-rc) + 3px);
+  background: var(--wf-sunken); box-shadow: inset 0 1px 2px color-mix(in oklab, #000 10%, transparent);
+}
 :root:root .wf-seg > button {
-  font-family: var(--wf-font); font-size: var(--wf-fs-sm); font-weight: var(--wf-fw); line-height: 1.2;
-  padding: 4px 10px; border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rc);
-  background: var(--surface); color: var(--text); cursor: pointer;
-  transition: background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease), filter var(--wf-t-press) linear;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
+  height: calc(var(--wf-h) - 6px); min-width: calc(var(--wf-h) - 6px);
+  font-family: var(--wf-font); font-size: var(--wf-fs-sm); font-weight: var(--wf-fw); line-height: 1;
+  padding: 0 10px; border: 0; border-radius: var(--wf-rc);
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease), box-shadow var(--wf-t) var(--wf-ease), filter var(--wf-t-press) linear;
 }
 /* An icon option: centred like a text label, not riding the baseline. */
 :root:root .wf-seg > button > svg { vertical-align: middle; }
-:root:root .wf-seg > button:is(:hover, [data-force~="hover"]):not(:disabled, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--surface)); }
-:root:root .wf-seg > button:is(:active, [data-force~="press"]):not(:disabled, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background-color: color-mix(in srgb, var(--text) calc(var(--wf-hover-pct) + 8%), var(--surface)); transition-duration: var(--wf-t-press); }
-:root:root .wf-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background-color: var(--accent); color: var(--accent-fg); }
+:root:root .wf-seg > button:is(:hover, [data-force~="hover"]):not(:disabled, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { color: var(--text); }
+:root:root .wf-seg > button:is(:active, [data-force~="press"]):not(:disabled, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { color: var(--text); background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), transparent); transition-duration: var(--wf-t-press); }
+:root:root .wf-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+  --wf-fill: var(--surface); background-color: var(--surface); color: var(--text);
+  box-shadow: inset 0 1px .5px oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h), 0 1px 2px color-mix(in oklab, #000 calc(var(--wf-sh-k) * 10%), transparent);
+}
+/* Ink themes: the track is ringed in ink and the picked option is filled with it.
+   The ring is drawn inside the track, so the padding clears it by the standard 3px. */
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-seg { padding: calc(var(--wf-bw) + 3px); border-radius: calc(var(--wf-rc) + var(--wf-bw) + 3px); background: var(--surface2); box-shadow: inset 0 0 0 var(--wf-bw) var(--wf-line); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-seg > button { height: calc(var(--wf-h) - 2 * var(--wf-bw) - 6px); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background-color: var(--wf-line); color: var(--surface); box-shadow: none; }
 :root:root .wf-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):is(:active, [data-force~="press"]) { filter: brightness(.94); }
 
 /* ---------- Tabs ---------- */
@@ -194,7 +298,8 @@
 :root:root .wf-tab:is(:active, [data-force~="press"]):not(:disabled) { background-color: var(--wf-press-bg); transition-duration: var(--wf-t-press); }
 :root:root .wf-tab:is([aria-selected="true"], [aria-current="page"]) { color: var(--text); }
 :root:root .wf-tab:is([aria-selected="true"], [aria-current="page"])::after { scale: 1 1; }
-:root:root .wf-tab:is(:focus-visible, [data-force~="focus"]) { outline: 3px solid var(--wf-focus); outline-offset: 2px; }
+:root:root .wf-seg > .wf-tab::after { content: none; }
+:root:root .wf-tab:is(:focus-visible, [data-force~="focus"]) { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 
 /* ---------- Nav item ---------- */
 :root:root .wf-nav {
@@ -210,18 +315,18 @@
 
 /* ---------- Chip ---------- */
 :root:root .wf-chip {
-  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: var(--wf-bw) solid var(--wf-line);
-  border-radius: var(--r-pill); background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap;
-  font-family: var(--font); font-size: var(--fs-sm); font-weight: 600; line-height: 1.3;
+  --chip-bg: color-mix(in oklab, var(--text) 9%, transparent);
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; box-sizing: border-box; border: 0;
+  border-radius: var(--r-pill); background: var(--chip-bg); color: var(--text); text-decoration: none; white-space: nowrap;
+  font-family: var(--font); font-size: var(--fs-xs); font-weight: 600; line-height: 1;
 }
-:root:root :is(a, button).wf-chip {
-  cursor: pointer; box-shadow: var(--wf-sh-rest); translate: 0 0;
-  transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
-}
+:root:root .wf-chip svg { width: 12px; height: 12px; }
+:root:root a.wf-chip, :root:root button.wf-chip { cursor: pointer; transition: background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease), box-shadow var(--wf-t) var(--wf-ease); }
 :root:root a.wf-chip[href]::after { content: "\2197"; }
-:root:root :is(a, button).wf-chip:is(:hover, [data-force~="hover"]):not(:disabled) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); }
-:root:root :is(a, button).wf-chip:is(:active, [data-force~="press"]):not(:disabled) { translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press); }
-:root:root button.wf-chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+:root:root button.wf-chip:is(:hover, [data-force~="hover"]):not(:disabled, [aria-pressed="true"]) { --chip-bg: color-mix(in oklab, var(--text) 14%, transparent); }
+:root:root button.wf-chip[aria-pressed="true"] { --chip-bg: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) button.wf-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--wf-line); }
+:root:root .wf-chip:focus-visible { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 :root:root .wf-chip-x {
   display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--wf-danger); font: inherit; line-height: 1; cursor: pointer;
@@ -231,7 +336,7 @@
 :root:root .wf-chip-x:is(:active, [data-force~="press"]) { scale: .9; }
 /* The x's focus ring goes round the whole chip, not over its label. */
 :root:root:root .wf-chip-x:is(:focus-visible, [data-force~="focus"]) { outline: none; }
-:root:root:root .wf-chip:has(> .wf-chip-x:is(:focus-visible, [data-force~="focus"])) { outline: 3px solid var(--wf-focus); outline-offset: 2px; }
+:root:root:root .wf-chip:has(> .wf-chip-x:is(:focus-visible, [data-force~="focus"])) { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 
 /* ---------- Row, fold, tree arrow ---------- */
 :root:root :is(.wf-row, .wf-fold) {
@@ -263,17 +368,21 @@
 
 /* ---------- Toggle (input type=checkbox role=switch) ---------- */
 :root:root .wf-toggle {
+  --wf-track: color-mix(in oklab, var(--text) 26%, var(--surface));
   appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; padding: 0; box-sizing: border-box;
-  border: var(--wf-bw) solid var(--wf-line); border-radius: var(--r-pill); background: var(--wf-surface2); cursor: pointer;
+  border: 0; border-radius: var(--r-pill); background: var(--wf-track); cursor: pointer;
+  box-shadow: inset 0 1px 2px color-mix(in oklab, #000 18%, transparent);
   transition: background-color var(--wf-t) var(--wf-ease);
 }
 :root:root .wf-toggle::before {
-  content: ""; position: absolute; top: 2px; left: 2px; width: calc(20px - 2 * var(--wf-bw) - 4px); height: calc(20px - 2 * var(--wf-bw) - 4px);
-  border-radius: var(--r-pill); background: var(--muted); translate: 0 0;
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: var(--r-pill); background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); translate: 0 0;
   transition: translate var(--wf-t) var(--wf-ease-hover), width var(--wf-t-press) linear, background-color var(--wf-t) var(--wf-ease);
 }
-:root:root .wf-toggle:is(:hover, [data-force~="hover"]):not(:disabled) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--wf-surface2)); }
-:root:root .wf-toggle:is(:active, [data-force~="press"]):not(:disabled)::before { width: calc(24px - 2 * var(--wf-bw) - 4px); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-toggle { --wf-track: var(--surface2); box-shadow: inset 0 0 0 var(--wf-bw) var(--wf-line); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-toggle::before { background: var(--surface); box-shadow: inset 0 0 0 2px var(--wf-line); }
+:root:root .wf-toggle:is(:hover, [data-force~="hover"]):not(:disabled) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--wf-track)); }
+:root:root .wf-toggle:is(:active, [data-force~="press"]):not(:disabled)::before { width: 20px; }
 :root:root .wf-toggle:checked { background-color: var(--accent); }
 :root:root .wf-toggle:checked::before { background: var(--accent-fg); translate: 16px 0; }
 :root:root .wf-toggle:checked:is(:active, [data-force~="press"]):not(:disabled)::before { translate: 12px 0; }
@@ -305,29 +414,40 @@
 :root:root .wf-radio:checked::after { scale: 1; }
 
 /* ---------- Input and select ---------- */
-:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input), :root:root .wf-select {
+:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input) {
+  font: inherit; font-size: var(--fs); line-height: 1.3; min-height: var(--wf-h); padding: 7px 12px; box-sizing: border-box;
+  border: 0; border-radius: var(--wf-rc); background: var(--wf-field); color: var(--text); box-shadow: var(--wf-field-rest);
+  transition: background-color var(--wf-t) var(--wf-ease), box-shadow var(--wf-t) var(--wf-ease), transform var(--wf-t) var(--wf-ease-hover);
+}
+:root:root .wf-select {
   font: inherit; font-size: var(--fs); line-height: 1.3; padding: 7px 10px; box-sizing: border-box;
   border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rc); background: var(--bg); color: var(--text);
   transition: background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease),
     box-shadow var(--wf-t) var(--wf-ease), transform var(--wf-t) var(--wf-ease-hover);
 }
 :root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input)::placeholder { color: var(--muted); opacity: 1; }
-:root:root :is(:is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input), .wf-select):is(:hover, [data-force~="hover"]):not(:disabled, :focus, [aria-expanded="true"], [data-status]) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--bg)); }
-:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input):is(:focus, [data-force~="focus"]), :root:root .wf-select:is(:focus-visible, [data-force~="focus"], [aria-expanded="true"]) {
-  outline: none; border-color: var(--wf-focus); box-shadow: var(--wf-field-sh);
+:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input):is(:hover, [data-force~="hover"]):not(:disabled, :focus) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--wf-field)); }
+:root:root .wf-select:is(:hover, [data-force~="hover"]):not(:disabled, :focus, [aria-expanded="true"], [data-status]) { background-color: color-mix(in srgb, var(--text) var(--wf-hover-pct), var(--bg)); }
+:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input):is(:focus, [data-force~="focus"]) {
+  outline: 2px solid var(--wf-focus); outline-offset: 1px; background-color: var(--wf-field-bg); box-shadow: var(--wf-field-sh);
+  transform: var(--type-t, var(--wf-field-t));
+}
+:root:root .wf-select:is(:focus-visible, [data-force~="focus"], [aria-expanded="true"]) {
+  outline: none; border-color: var(--wf-focus); box-shadow: var(--type-sh, 0 0 0 2px var(--accent));
   transform: var(--type-t, var(--wf-field-t));
 }
 /* A status chip keeps its fill while open; the fill is the value. */
-:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input):is(:focus, [data-force~="focus"]), :root:root .wf-select:not([data-status]):is(:focus-visible, [data-force~="focus"], [aria-expanded="true"]) { background-color: var(--wf-field-bg); }
-:root:root :is(:is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input), .wf-select)[aria-invalid="true"] { border-color: var(--wf-danger); }
+:root:root .wf-select:not([data-status]):is(:focus-visible, [data-force~="focus"], [aria-expanded="true"]) { background-color: var(--type-bg, var(--bg)); }
+:root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input)[aria-invalid="true"] { box-shadow: inset 0 0 0 max(1px, var(--wf-bw)) var(--wf-danger); }
+:root:root .wf-select[aria-invalid="true"] { border-color: var(--wf-danger); }
 :root:root :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input):read-only:not(:disabled) { background-color: var(--wf-surface2); }
 :root:root .wf-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; cursor: pointer; }
 /* The select trigger sizes to its content; its ::after below is the one arrow. */
 :root:root .status-select .wf-select { padding: 4px 10px; }
 /* Drop-down triggers move like buttons: lift on hover, sink flat on press and while open. */
-:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select { transform: none; translate: 0 0; transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease); }
+:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select { transform: none; translate: 0 0; transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover), background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease); }
 :root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:hover:not(:disabled) { translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-up); }
-:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:is(:active, [aria-expanded="true"]):not(:disabled), :root:root:root .wf-btn[aria-expanded="true"] { translate: var(--wf-press) var(--wf-press); box-shadow: none; transition-duration: var(--wf-t-press); }
+:root:root:root :is(.filter-row .filter-select, .status-select) .wf-select:is(:active, [aria-expanded="true"]):not(:disabled), :root:root:root .wf-btn[aria-expanded="true"] { translate: var(--wf-press) var(--wf-press); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press); }
 :root:root .wf-select::after {
   content: ""; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0;
   rotate: 45deg; transition: rotate var(--wf-t) var(--wf-ease-hover), margin var(--wf-t) var(--wf-ease-hover);
@@ -437,6 +557,131 @@
   display: block; box-sizing: border-box; padding: 14px; border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rcard);
   background: var(--surface); color: var(--text); box-shadow: var(--wf-sh-card); text-decoration: none;
 }
+
+/* ---------- Unified button motion ---------- */
+/* Every button moves the same way and its shadow stays glued to one spot; only the button moves.
+ * Raised buttons (default, primary, primary icon, chips, selects) rest on their shadow, lift off
+ * it on hover and sink onto it on press or while their menu is open. Flat buttons (ghost, icon,
+ * tool) rest borderless, lift like raised on hover, and do not move on press; touched, they get
+ * the dark outline, danger included. Press travels along the hover axis: soft themes move only
+ * up and down, hard themes diagonally. Hard themes draw the shadow as 1px layers so border and
+ * shadow read as one solid block. Registered lengths rounded to whole pixels keep CRT crisp. */
+@property --u-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --u-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --u-d { syntax: "<length>"; inherits: false; initial-value: 0px; }
+:root {
+  --u-px: 0px; --u-ease: var(--wf-ease-hover);
+  --u-rest: var(--wf-sh-rest); --u-up: var(--wf-sh-up); --u-press: var(--wf-sh-flat); --u-flat: 0 2px 4px transparent, 0 10px 24px transparent;
+}
+:root:root[data-theme="crt"] { --u-ease: cubic-bezier(.2, .7, .3, 1); }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) { --u-ink: var(--wf-line); --u-px: var(--wf-press); }
+:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(:is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select), :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary))) {
+  --u-rest: min(1px, round(var(--u-d), 1px)) min(1px, round(var(--u-d), 1px)) 0 var(--u-ink), min(2px, round(var(--u-d), 1px)) min(2px, round(var(--u-d), 1px)) 0 var(--u-ink), min(3px, round(var(--u-d), 1px)) min(3px, round(var(--u-d), 1px)) 0 var(--u-ink), min(4px, round(var(--u-d), 1px)) min(4px, round(var(--u-d), 1px)) 0 var(--u-ink), min(5px, round(var(--u-d), 1px)) min(5px, round(var(--u-d), 1px)) 0 var(--u-ink), min(6px, round(var(--u-d), 1px)) min(6px, round(var(--u-d), 1px)) 0 var(--u-ink);
+  --u-up: var(--u-rest); --u-press: var(--u-rest); --u-flat: var(--u-rest);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select) {
+  --u-x: 0px; --u-y: 0px; --u-d: var(--wf-depth); translate: round(var(--u-x), 1px) round(var(--u-y), 1px); box-shadow: var(--u-rest); border-color: var(--wf-line);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), box-shadow var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--wf-lift-x); --u-y: var(--wf-lift); --u-d: calc(var(--wf-depth) + var(--wf-rise)); box-shadow: var(--u-up); }
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--u-px); --u-y: var(--wf-press); --u-d: 0px; box-shadow: var(--u-press); transition-duration: var(--wf-t-press); }
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary)) {
+  --u-x: 0px; --u-y: 0px; --u-d: 0px; translate: round(var(--u-x), 1px) round(var(--u-y), 1px); box-shadow: var(--u-flat);
+  transition: --u-x var(--wf-t) var(--u-ease), --u-y var(--wf-t) var(--u-ease), --u-d var(--wf-t) var(--u-ease), box-shadow var(--wf-t) var(--u-ease), background-color var(--wf-t) var(--u-ease), border-color var(--wf-t) var(--u-ease), color var(--wf-t) var(--u-ease);
+}
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary)):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: var(--wf-lift-x); --u-y: var(--wf-lift); --u-d: calc(var(--wf-depth) + var(--wf-rise)); box-shadow: var(--u-up); border-color: var(--wf-line); }
+:root:root:root :is(.wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary)):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --u-x: 0px; --u-y: 0px; --u-d: 0px; box-shadow: var(--u-flat); border-color: var(--wf-line); transition-duration: var(--wf-t-press); }
+
+/* Disabled: no shadow. Ink themes sit it pressed onto its shadow spot, so it reads as down. */
+:root:root:root :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select):is(:disabled, [aria-disabled="true"]) { --u-d: 0px; box-shadow: var(--wf-sh-flat); }
+:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.wf-btn:not(.wf-ghost, .wf-icon), .wf-btn.wf-icon.wf-primary, .wf-select):is(:disabled, [aria-disabled="true"]) { --u-x: var(--wf-depth); --u-y: var(--wf-depth); }
+
+/* ---------- Soft bevel ---------- */
+/* Soft themes draw a 1px light top edge and dark bottom edge from the button's own fill, and a
+ * shadow tinted by it. Set on the element: the unified motion's --u-* defaults resolve on :root. */
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-btn {
+  --wf-fill: var(--wf-bg);
+  --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
+  --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
+  --wf-sh: oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h);
+  --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
+  --u-rest: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 2px 6px -2px color-mix(in oklab, var(--wf-sh) var(--wf-s2), transparent);
+  --u-up: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 2px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 6px 14px -6px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.6), transparent);
+  --u-press: inset 0 1px 1px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 0 1px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
+}
+/* A soft ghost lifts onto a surface fill, so its hover wears the same bevel. */
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary, .wf-danger):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { --wf-bg: var(--surface); }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-card {
+  --wf-fill: var(--surface);
+  --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
+  --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
+  --wf-sh: oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h);
+  --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
+  box-shadow: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent);
+}
+/* Entity cards are std cards: bevel and shadow from the card's own (tinted) fill, no outline.
+ * Papers and vault rows stay flat on purpose (papers.css). Private --wf-card-* tokens, so child
+ * buttons keep their own --wf-sh-flat and --wf-lift. Ink themes keep their offset shadows. */
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card) {
+  --wf-fill: var(--card-tint, var(--surface));
+  --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
+  --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
+  --wf-sh: oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h);
+  --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
+  --wf-card-rest: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent);
+  --wf-card-up: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 2px 5px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 14px 30px -14px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 2), transparent);
+  --wf-card-down: inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
+  box-shadow: var(--wf-card-rest);
+}
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:hover, [data-force~="hover"]) {
+  translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
+}
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:active, [data-force~="active"]) {
+  translate: 0 1px; box-shadow: var(--wf-card-down); transition-duration: var(--wf-t-press);
+}
+:root:root .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline: 2px solid var(--wf-focus); outline-offset: 3px; }
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline-offset: calc(var(--wf-depth) + 3px); }
+:root:root .card.entity-card[data-status] .wf-chip:not([data-status]) { background: color-mix(in oklab, var(--text) 8%, transparent); }
+
+/* ---------- Editor toolbar ---------- */
+/* The ink bar is the std toolbar: flat groups of ghost tools split by short dividers. The divider
+ * sits in the gap, so nothing moves. The docked focus palette keeps its own boxes. */
+:root:root .ink-bar:not(.is-focus .ink-bar) { --wf-tgap: 8px; }
+:root:root .workspace-toolbar-doc > .ink-bar:not(.is-focus .ink-bar) { --wf-tgap: 4px; }
+:root:root .ink-bar:not(.is-focus .ink-bar) .ink-bar-group { position: relative; background: none; border-color: transparent; }
+:root:root .ink-bar:not(.is-focus .ink-bar) > * + .ink-bar-group::before {
+  content: ""; position: absolute; left: calc(var(--wf-tgap) / -2 - 0.5px); top: 50%; translate: 0 -50%;
+  width: 1px; height: 22px; background: var(--wf-edge); pointer-events: none;
+}
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ink-bar > * + .ink-bar-group::before { width: 2px; left: calc(var(--wf-tgap) / -2 - 1px); background: color-mix(in oklab, var(--wf-line) 35%, transparent); }
+
+/* ---------- Bottom sheet (phone dialogs and menus) ----------
+   Values only: overlays.css already docks these to the foot on a phone. The
+   theme font stays; ink themes trade the lift shadow for an ink top edge. */
+@media (max-width: 900px) {
+  :root:root :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu), .pdf-reader-ref-popover, .graph-edge-popover) {
+    border-radius: var(--r-card) var(--r-card) 0 0;
+    box-shadow: 0 -8px 30px color-mix(in oklab, #000 18%, transparent);
+  }
+  :root:root .modal:not(.modal--palette, .quick-open) { gap: 16px; padding: 8px 20px calc(24px + env(safe-area-inset-bottom)); }
+  :root:root .modal:not(.modal--palette, .quick-open)::before { content: ""; justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--text) 22%, transparent); }
+  :root:root .modal:not(.modal--palette, .quick-open) .modal-head h3 { font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; }
+  :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu), .pdf-reader-ref-popover, .graph-edge-popover) { box-shadow: none; border-top: var(--wf-bw) solid var(--wf-line); }
+  :root:root:root[data-theme="crt"] .modal:not(.modal--palette, .quick-open) .modal-head h3 { font-size: var(--fs-h1); font-weight: 400; line-height: 1; }
+}
+
+/* ---------- Focal empty state ----------
+   A first run: accent tile, big heading, muted body. The brand mark stays
+   unframed. Ink themes ring the tile in ink on the soft accent. */
+:root:root:root .empty--first-run { gap: 14px; }
+:root:root:root .empty-mark:not(:has(> .empty-logo)) { width: 72px; height: 72px; margin-bottom: 6px; border: 0; border-radius: var(--r-card); background: color-mix(in oklab, var(--accent) 16%, var(--surface)); color: var(--accent); box-shadow: none; }
+:root:root:root .empty-mark :is(.nav-icon, .vicon, svg) { width: 32px; height: 32px; }
+:root:root:root .empty-title { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+:root:root:root .empty--first-run .empty-body { font-size: var(--fs-lg); line-height: 1.5; color: var(--muted); opacity: 1; }
+:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .empty-mark:not(:has(> .empty-logo)) { box-shadow: inset 0 0 0 var(--wf-bw) var(--wf-line); background: var(--accent-soft); }
+:root:root:root:root[data-theme="crt"] .empty-title { font-size: 40px; font-weight: 400; line-height: 1; letter-spacing: 0; }
 
 /* ---------- Keyframes ---------- */
 @keyframes wf-spin { to { rotate: 1turn; } }

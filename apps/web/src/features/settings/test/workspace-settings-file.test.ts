@@ -466,3 +466,14 @@ test("loaded() settles even when the first read fails", async () => {
   await s.load().catch(() => undefined);
   await s.loaded();
 });
+
+test("setting a nested key replaces the leaf but keeps its parent object (module switches snapshot the leaf)", () => {
+  const s = new WorkspaceSettingsFile({ fs: () => null, warn: () => {}, schedule: () => 0, cancel: () => {} });
+  s.set(["modules", "disabled"], ["papers"]);
+  const parent = s.get(["modules"]);
+  const leaf = s.get(["modules", "disabled"]);
+  s.set(["modules", "disabled"], ["papers", "plan"]);
+  assert.equal(s.get(["modules"]), parent);
+  assert.notEqual(s.get(["modules", "disabled"]), leaf);
+  assert.deepEqual(s.get(["modules", "disabled"]), ["papers", "plan"]);
+});

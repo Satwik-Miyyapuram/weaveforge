@@ -62,4 +62,4 @@
   justify-content: center;
 }
 /* One primary; the other ways out are text links (DA-55). */
-.not-found-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.not-found-link { color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }

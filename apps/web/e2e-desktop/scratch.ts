@@ -66,3 +66,25 @@ export function findFileWith(page: Page, marker: string, papers = false): Promis
 export function cardMenu(page: Page) {
   return page.getByRole("dialog", { name: /^More actions for / });
 }
+
+/** Click a header create button; mock B's + buttons open a menu whose item of the same name opens the form. */
+export async function openCreate(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name, exact: true }).first().click();
+  const item = page.getByRole("menuitem", { name, exact: true }).first();
+  if (await item.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) await item.click();
+}
+
+/** Screens whose cards can hide behind another view; the view a past run picked persists. */
+const CARD_VIEWS: Record<string, string> = { "/papers": "Papers layout", "/experiments": "Experiments view" };
+
+/** Switch a screen to its Cards view; the returned function puts the old view back. */
+export async function showCards(page: Page, route: string): Promise<() => Promise<void>> {
+  const name = CARD_VIEWS[route];
+  if (!name) return async () => {};
+  const tabs = page.getByRole("tablist", { name }).getByRole("tab");
+  const was = await tabs.evaluateAll((ts) => ts.findIndex((t) => t.getAttribute("aria-selected") === "true"));
+  await page.getByRole("tablist", { name }).getByRole("tab", { name: "Cards", exact: true }).click();
+  return async () => {
+    if (was >= 0) await tabs.nth(was).click();
+  };
+}

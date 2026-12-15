@@ -85,3 +85,16 @@ test("the project picker no longer draws a separate top bar for the account", ()
   assert.match(shell, /breakpoint === "mobile"[\s\S]{0,200}<HeaderActions \/>/);
   assert.match(src("components/screen-head.tsx"), /project-picker-bar desktop-only/);
 });
+
+test("on a phone the count row sits under the title, above the search row (mock B)", () => {
+  setContainerForTests({ integrationConfig: { gitRead: [] } } as never);
+  try {
+    const html = renderToStaticMarkup(
+      <ScreenHead title="Overleaf" eyebrow="45 projects · 13 with preview" search={{ value: "", onChange: () => {}, label: "Search projects" }} />,
+    );
+    assert.match(html, /<div class="screen-title-block"><h1[^]*?<\/h1><p class="head-chips head-chips--phone">/);
+    assert.ok(html.indexOf("head-chips--phone") < html.indexOf("search-input"));
+  } finally {
+    setContainerForTests(null);
+  }
+});

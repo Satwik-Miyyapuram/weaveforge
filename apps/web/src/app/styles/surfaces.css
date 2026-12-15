@@ -21,7 +21,6 @@
   .linked-overleaf-section,
   .linked-overleaf-row,
   .mp-list,
-  .org-node,
   .reader-split-panel,
   .reader-activity,
   .pdf-reader-outline,
@@ -100,12 +99,13 @@
   border-color: transparent;
   background: var(--surface);
   box-shadow: var(--e2), var(--rim-strong);
-  transform: translateY(-1px);
+  translate: var(--wf-lift-x) var(--wf-lift);
 }
 
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):active {
-  box-shadow: var(--e1), var(--rim);
-  transform: translateY(0);
+  box-shadow: var(--rim);
+  translate: var(--wf-press) var(--wf-press);
+  transition-duration: var(--wf-t-press);
 }
 
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card--nested[role="button"]:hover {
@@ -182,7 +182,7 @@
 @media (min-width: 900px) {
   :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .nav {
     border-right-color: transparent;
-    box-shadow: 10px 0 26px -14px color-mix(in srgb, var(--ink) 34%, transparent);
+    box-shadow: var(--sh-nav), var(--nav-line, 0 0 transparent);
   }
 }
 

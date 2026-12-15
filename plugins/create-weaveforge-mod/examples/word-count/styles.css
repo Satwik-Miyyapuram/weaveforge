@@ -1,0 +1,9 @@
+.word-count {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+.word-count textarea {
+  min-height: 240px;
+  font: inherit;
+}

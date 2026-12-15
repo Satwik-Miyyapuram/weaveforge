@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog } from "../ui/ink-sheet-underlay";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { INK_UNDERLAY, inkSheetRuleStyle, loadMathOrLog, tableFitZoom } from "../ui/ink-sheet-underlay";
 
 describe("INK_UNDERLAY", () => {
   it("is page geometry: every length scales with the page, nothing is clamped", () => {
@@ -64,5 +67,20 @@ describe("loadMathOrLog (20-02)", () => {
     });
     assert.equal(ok, true);
     assert.deepEqual(logs, []);
+  });
+});
+
+describe("tables on the sheet", () => {
+  it("a table that fits keeps zoom 1; a wider one shrinks to the sheet width, never past it", () => {
+    assert.equal(tableFitZoom(681, 600), 1);
+    assert.equal(tableFitZoom(681, 681), 1);
+    assert.equal(tableFitZoom(0, 900), 1);
+    const z = tableFitZoom(681, 1405);
+    assert.ok(z < 1 && 1405 * z <= 681 && 1405 * z > 679, `zoom ${z}`);
+  });
+
+  it("cells keep whole words instead of the sheet's break-word, which broke them per letter", () => {
+    const css = readFileSync(fileURLToPath(new URL("../../../app/styles/editor-workspace.css", import.meta.url)), "utf8");
+    assert.match(css, /\.ink-sheet-text-underlay \.md-table :is\(td, th\) \{ word-break: normal;/);
   });
 });

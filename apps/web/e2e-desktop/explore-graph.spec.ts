@@ -46,6 +46,11 @@ async function openGraph(app: Page, keepHidden = false): Promise<void> {
   }
   await expect(canvas(app)).toBeVisible({ timeout: 30_000 });
   if (!keepHidden && (await showUnlinked(app).isVisible())) await showUnlinked(app).click();
+  // A node click seeds the local graph, which persists and draws the node off the canvas centre.
+  // Local reads pressed only once the saved state has loaded; All clicked before that would race the load.
+  if ((await app.getByRole("button", { name: "Local", exact: true }).getAttribute("aria-pressed")) === "true") {
+    await app.getByRole("button", { name: "All", exact: true }).click();
+  }
   // Let the force layout settle so the lone node sits at the centre.
   await app.waitForTimeout(2_500);
 }

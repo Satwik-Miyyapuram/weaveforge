@@ -112,6 +112,13 @@ export function forgetVaultPaths(paths: readonly string[]): void {
   lists.clear();
 }
 
+/** Drop the cached texts, the bulk of the cache, when the window goes idle; stats and lists are small. */
+export function forgetVaultTexts(): void {
+  texts.clear();
+  sizes.clear();
+  total = 0;
+}
+
 export function forgetAll(): void {
   texts.clear();
   sizes.clear();

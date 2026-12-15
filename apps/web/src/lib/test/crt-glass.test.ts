@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { glassOwner, stripsAround, type Rect } from "@/lib/theme/crt-glass";
+import { glassOwner, holesUnder, stripsAround, type Rect } from "@/lib/theme/crt-glass";
 
 const area = (r: Rect) => r.width * r.height;
 const overlaps = (a: Rect, b: Rect) =>
@@ -89,4 +89,49 @@ test("a canvas under a modal is no hole, so the glass runs over the modal unbrok
   assert.deepEqual(glassOwner([note], [true]), { owner: 0, holes: [] });
   const other = { left: 0, top: 0, width: 100, height: 100 };
   assert.deepEqual(glassOwner([note, other], [true, false]), { owner: 1, holes: [other] });
+});
+
+// A menu, popover or tooltip opened over a canvas is opaque DOM in the hole, so
+// the lines under the canvas cannot show through it; the glass must cover it.
+const canvas = { left: 100, top: 100, width: 600, height: 400 };
+
+test("a menu over part of a canvas is glass: the strips cover it and never the rest of the canvas", () => {
+  const menu = { left: 600, top: 80, width: 200, height: 160 };
+  const strips = stripsAround(holesUnder([canvas], [menu]), 1000, 800);
+  const overMenu = { left: 600, top: 100, width: 100, height: 140 };
+  assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 1000 * 800 - area(canvas) + area(overMenu));
+  const bare = { left: 100, top: 100, width: 500, height: 400 };
+  for (const s of strips) assert.equal(overlaps(s, bare), false);
+  for (let i = 0; i < strips.length; i++)
+    for (let j = i + 1; j < strips.length; j++) assert.equal(overlaps(strips[i]!, strips[j]!), false);
+});
+
+test("a menu's DOMRect (sides as getters, not own fields) is cut out too", () => {
+  // getBoundingClientRect keeps left/width on the prototype, so spreading it copies nothing.
+  class Box {
+    constructor(private readonly r: { left: number; top: number; width: number; height: number }) {}
+    get left() { return this.r.left; }
+    get top() { return this.r.top; }
+    get width() { return this.r.width; }
+    get height() { return this.r.height; }
+  }
+  const menu = { left: 600, top: 80, width: 200, height: 160 };
+  assert.deepEqual(holesUnder([canvas], [new Box(menu)]), holesUnder([canvas], [menu]));
+});
+
+test("a menu off the canvas leaves the hole as it is", () => {
+  assert.deepEqual(holesUnder([canvas], [{ left: 800, top: 0, width: 100, height: 100 }]), [canvas]);
+});
+
+test("a surface over the whole canvas leaves no hole", () => {
+  assert.deepEqual(holesUnder([canvas], [{ left: 0, top: 0, width: 1000, height: 800 }]), []);
+});
+
+test("two overlapping menus over a canvas are covered once", () => {
+  const menus = [
+    { left: 150, top: 150, width: 100, height: 100 },
+    { left: 200, top: 200, width: 100, height: 100 },
+  ];
+  const strips = stripsAround(holesUnder([canvas], menus), 1000, 800);
+  assert.equal(strips.reduce((sum, s) => sum + area(s), 0), 1000 * 800 - area(canvas) + (100 * 100 * 2 - 50 * 50));
 });

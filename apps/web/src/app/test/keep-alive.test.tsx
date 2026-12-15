@@ -117,6 +117,21 @@ test("coming back shows the same instance, not a new one", async () => {
   await act(async () => tree.unmount());
 });
 
+test("a revisited screen is marked so its entrance animations do not replay", async () => {
+  reset();
+  const hostOf = (tree: ReactTestRenderer, label: string) =>
+    hosts(tree).find((h) => h.findAll((n) => n.type === "p" && n.props.children === label).length > 0)!;
+  const tree = await mount({ pathname: "/papers" });
+  assert.equal(hostOf(tree, "/papers").props["data-revisit"], undefined, "first show is not a revisit");
+  await act(async () => tree.update(shell({ pathname: "/notes" })));
+  assert.equal(hostOf(tree, "/papers").props["data-revisit"], undefined, "hidden host is not marked");
+  assert.equal(hostOf(tree, "/notes").props["data-revisit"], undefined, "first visit to B is not a revisit");
+  await act(async () => tree.update(shell({ pathname: "/papers" })));
+  assert.equal(hostOf(tree, "/papers").props["data-revisit"], "", "coming back marks the host");
+  assert.equal(hostOf(tree, "/notes").props["data-revisit"], undefined, "B is hidden now, so not marked");
+  await act(async () => tree.unmount());
+});
+
 test("a project switch drops the last project's screen", async () => {
   reset();
   const tree = await mount({ pathname: "/papers", projectId: "p1" });
@@ -234,4 +249,14 @@ test("hidden, the kept screen is out of layout and takes no clicks", () => {
   assert.ok(at >= 0, "rule present");
   const rule = css.slice(at, css.indexOf("}", at));
   assert.match(rule, /display:\s*none/);
+});
+
+test("on revisit, cards and list items skip their entrance animation", () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel = "", body = ""]) => ({ sel: sel.trim(), body }));
+  const rule = rules.find((r) => r.sel.startsWith(":root:root .keep-alive-host[data-revisit] :is("));
+  assert.ok(rule, "revisit rule present");
+  for (const sel of [".entity-card", ".paper-card", ".dashboard-card", ".artifact-card", ".list-item", ".log-item", ".wf-item"]) {
+    assert.ok(rule.sel.includes(sel), `${sel} is in the revisit selector`);
+  }
+  assert.match(rule.body, /animation:\s*none/);
 });

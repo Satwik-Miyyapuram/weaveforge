@@ -135,3 +135,19 @@ test("a note already stripped of its id, found through the id map, still gets it
   assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/${page}.inkb`]: [6, 6] });
   assert.equal(await fs.readText(RECORD), `${STROKES}\n`);
 });
+
+test("an old folder already copied, or holding no strokes, is not reported once its note has lost the id", async () => {
+  const page = typedCore().newInkChunkId();
+  const fs = await folderWith({
+    [NOTE]: noteText(null),
+    [`${LEGACY}/${page}.inkb`]: bytes(7),
+    [RECORD]: `${STROKES}\n`,
+    [".ink/empty1/readme.txt"]: "no strokes",
+  });
+  const { notes, reports } = locator(fs);
+
+  await notes.copyLegacyInk();
+
+  assert.deepEqual(reports.filter((r) => r.level === "warn"), [], "nothing is owed, so nothing is reported");
+  assert.equal(await fs.stat(`${LEGACY}/${page}.inkb`) !== null, true, "the old folder is still kept");
+});

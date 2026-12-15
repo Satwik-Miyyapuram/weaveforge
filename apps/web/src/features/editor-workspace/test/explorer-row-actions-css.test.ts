@@ -34,3 +34,14 @@ test("a row action never lifts or casts a shadow", () => {
   assert.match(state, /translate:\s*0 0/);
   assert.match(state, /box-shadow:\s*none/);
 });
+
+test("the new-note and rename text box fits inside the row", () => {
+  // forms.css gives every text input a 36px (44px under a finger) min-height
+  // through `input:not(...)`, which outranks a single class: the 21px box grew
+  // to 44px and covered the rows around it.
+  const rowHeight = Number(/height:\s*(\d+)px/.exec(rule(".explorer-row"))?.[1]);
+  const box = rule(".explorer-row .explorer-inline-title");
+  assert.match(box, /min-height:\s*0/);
+  const height = Number(/(?<!-)height:\s*(\d+)px/.exec(box)?.[1]);
+  assert.ok(height > 0 && height < rowHeight, `box ${height}px, row ${rowHeight}px`);
+});

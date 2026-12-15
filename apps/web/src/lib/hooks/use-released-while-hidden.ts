@@ -26,3 +26,17 @@ export function useReleasedWhileHidden(delayMs: number = HIDDEN_RELEASE_MS): boo
   }, [active, delayMs]);
   return released && !active;
 }
+
+/**
+ * Whether a screen should keep what it built: true while on show and through a
+ * hide shorter than `delayMs`, false before it was first shown and once
+ * `useReleasedWhileHidden` says release.
+ */
+export function useHeldWhileHidden(delayMs: number = HIDDEN_RELEASE_MS): boolean {
+  const active = useScreenActive();
+  const released = useReleasedWhileHidden(delayMs);
+  const [held, setHeld] = useState(active);
+  if (active && !held) setHeld(true);
+  if (released && held) setHeld(false);
+  return held;
+}

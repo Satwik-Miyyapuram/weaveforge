@@ -3,7 +3,10 @@ covers:
   - apps/web/src/features/settings
   - crates/wf-core/src/settings
   - apps/web/src/lib/theme
-checked: 2026-11-14
+  - apps/web/src/app/styles/states.css
+  - apps/web/src/app/styles/buttons.css
+  - apps/web/src/app/styles/base.css
+checked: 2026-12-14
 ---
 # Settings
 
@@ -26,12 +29,35 @@ on the computer you are using.
 4. When the privacy disclaimer changes, you are asked to accept it again before
    the app opens.
 
+On a phone, Settings opens with your account card (your initials, name and
+email) above a list of groups. Tap the card to open Account, or tap a group to
+open it. Tap **All settings** at the top to go back to the list. To search
+settings, use a wider screen: the phone list has no find field.
+
+## Button size
+
+**Button size** under **Appearance** sets how tall buttons are everywhere:
+
+| Button size | Small buttons | Other buttons |
+| --- | --- | --- |
+| **Compact** | 24 px | 32 px |
+| **Default** | 28 px | 36 px |
+| **Comfortable** | 36 px | 44 px |
+
+On a phone or tablet every button and toolbar tool is at least 44 px tall,
+whatever you pick, so a finger can hit it. The desktop app keeps the sizes
+above, even on a laptop with a pen or touch screen. The x on a tag and the colour
+swatches stay small and are spaced apart instead. Themes change how buttons
+look, never how big they are.
+
 ## What is on each tab
 
 The tabs appear in this order.
 
-- **Account**: your account details, and a way to change your password.
-- **Org**: the people in your lab or group, under **People**, with its invite codes.
+- **Account**: a card with your initials, name and email, and **Sign out**
+  (not shown for a local-only account). Below it, the **This account** card lists
+  your Account ID, role and org, and a way to change your password.
+- **Organization**: a group of its own in the list. A card with your lab's name and member count, the **Members** card, and the invite codes. **New account**, **Create or join another lab** and **Leave** are in **More actions** (⋯) at the top right.
 - **Appearance**: your light and dark themes, **Button size**, **Animation speed**
   and the **Theme file** described above.
 - **Search**: how much each field counts in search results. **Push these down the
@@ -40,6 +66,20 @@ The tabs appear in this order.
 - **Editor**: preferences for how the editor behaves while you write.
 - **Workspace**: the folder your workspace uses on this computer, and **Bring changes
   back in** for edits the app held back, so you choose which version to keep.
+- **Modules**: a switch for each part of the app, such as Papers or Plan. A module
+  you switch off leaves the menus, the Home cards and the command list; its files
+  stay in your workspace. Home, Workspace and Settings are always on. Switching off
+  a module that others need asks first and names them; click **Turn off** to go
+  ahead. The switches are saved in the workspace, so every computer using it shows
+  the same modules.
+  Above the switches, **Reader**, **Thesis** and **Lab** set them all in one click:
+  Reader keeps Papers, Notes, Reading lists, Wiki and Graph; Thesis turns off
+  Experiments, Logbook and the lab tree; Lab turns everything on. Under **Combined
+  views**, give a view a name, tick two or more modules and choose **Add view**: the
+  sidebar then shows one entry with the modules as tabs. **Add Library (Papers +
+  Notes)** makes the common one in one click; **Remove** takes a view away.
+- **Mods**: add-ons from other people, off until you tick **Allow community
+  mods**. See [Mods](mods.md).
 - **AI**: **AI provider**, where you choose the model and enter its **API key**, and
   **AI assistant access**, which lets an AI assistant read the sources you pick and
   propose changes. Every proposed change waits for your review. In the desktop app,
@@ -47,7 +87,7 @@ The tabs appear in this order.
 - **Access tokens**: the tokens that let scripts and AI tools reach your workspace.
   See the two sections below.
 - **Integrations**: the metadata sources for your library. Click one to enter its keys.
-- **Sync**: the open project's **Connections**: the git and chat services that
+- **Connections**: the open project's git and chat services that
   version its work and post plan updates. Click one to set it up; its token is
   kept with that project only.
 - **Calendar**: the desktop deadlines card, and a note that old calendar links
@@ -72,6 +112,26 @@ and the app follows your computer's light or dark setting.
 - Dark (9): Poster dark, Amoled, Slate, Mocha, Dracula, High Contrast, Vivid Dark, Pastel Dark, Confetti Dark
 
 <!-- /generated:themes -->
+
+Amoled keeps the page and the side panel true black, with cards one grey step
+up. Its colours come from the Radix Colors dark scales, so every card, chip and
+button reads clearly.
+
+Every theme moves controls the same way; only the feel changes. A button, or
+a card you can open, rises a little when you point at it and sinks into its
+shadow when you press it. A ghost button, such as **More actions** (⋯), stays
+clear until you point at it, then rises the same way. Rows, tabs, tools and the
+links in the side panel only tint. Text links underline. A card you cannot open
+stays still. Poster uses hard, offset shadows, CRT moves in small steps, and
+**Reactive animations** makes the same moves springier and tilts cards. In
+Poster and CRT every control casts the same shadow depth, and cards a little
+deeper. The shadow stays where it is while the button moves onto it, and
+when your system asks for reduced motion, buttons no longer rise and a
+press happens at once instead of sliding.
+
+On a phone, dialogs and menus open as sheets from the bottom of the screen,
+with a small handle at the top. A page with nothing in it yet shows a large
+coloured tile, a big heading and a line on how to start.
 
 ## API tokens
 

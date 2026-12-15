@@ -14,6 +14,7 @@ use super::graph_settings::{
     ColorBy, GraphViewSettings, GroupBy, RelationType, effective_relation_types,
     show_concept_edges, show_relation_edges,
 };
+use super::graph_sizing::link_radius;
 use super::graph_tags::{TaggedNote, note_tags};
 use super::paper_relation::{PaperRelation, RelationSource};
 use crate::reading_lists::reading_list::display_colour;
@@ -817,7 +818,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 p.id.clone(),
                 NodeKind::Paper,
                 p.title.clone(),
-                (2.0 + degree.of(&p.id).sqrt() * 2.0) * ns,
+                link_radius(degree.of(&p.id)) * ns,
                 paper_colour(p, settings, input, &palette),
             )
         });
@@ -843,7 +844,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 n.id.clone(),
                 NodeKind::Note,
                 n.title.clone(),
-                (1.8 + degree.of(&n.id).sqrt() * 1.8) * ns,
+                link_radius(degree.of(&n.id)) * ns,
                 palette.note.clone(),
             )
         });
@@ -859,7 +860,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 s.id.clone(),
                 NodeKind::Report,
                 s.title.clone(),
-                (1.8 + degree.of(&s.id).sqrt() * 1.8) * ns,
+                link_radius(degree.of(&s.id)) * ns,
                 palette.report.clone(),
             )
         });
@@ -890,7 +891,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 e.id.clone(),
                 NodeKind::Experiment,
                 e.name.clone(),
-                (1.6 + degree.of(&e.id).sqrt() * 1.6) * ns,
+                link_radius(degree.of(&e.id)) * ns,
                 palette.experiment.clone(),
             )
         });
@@ -904,7 +905,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                     format!("tag:{t}"),
                     NodeKind::Tag,
                     format!("#{t}"),
-                    (1.5 + (tag_use.get(t) as f64).sqrt() * 1.6) * ns,
+                    link_radius(tag_use.get(t) as f64) * ns,
                     graph_colour::tag_colour(t),
                 )
             });
@@ -925,7 +926,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                         format!("list:{}", l.id),
                         NodeKind::Tag,
                         format!("📋 {}", l.name),
-                        (1.8 + (total as f64).sqrt() * 1.6) * ns,
+                        link_radius(total as f64) * ns,
                         display_colour(&l.name, l.color.as_deref()),
                     )
                 });
@@ -1081,5 +1082,20 @@ mod tests {
         data.settings.hide_orphans = false;
         let result = build_graph_data(&data);
         assert_eq!(result.data.nodes[0].color, palette.reading_status.read);
+    }
+
+    #[test]
+    fn every_kind_with_the_same_links_draws_the_same_size() {
+        let mut data = input(vec![paper("a", "read")]);
+        data.settings.hide_orphans = false;
+        data.notes = vec![GraphBuildNote {
+            id: "n".to_owned(),
+            title: "Note".to_owned(),
+            body: None,
+        }];
+        let result = build_graph_data(&data);
+        let vals: Vec<f64> = result.data.nodes.iter().map(|n| n.val).collect();
+        assert_eq!(vals.len(), 2, "{vals:?}");
+        assert!((vals[0] - vals[1]).abs() < 1e-9, "{vals:?}");
     }
 }

@@ -214,6 +214,44 @@ export function cardsFor(supervises: boolean): CardDef[] {
   return readyCore().dashboardCardsForViewer(supervises) as CardDef[];
 }
 
+/** The module a card reads from; a card not listed here belongs to the dashboard alone. */
+const CARD_MODULE: Partial<Record<DashboardCardType, string>> = {
+  "reading-progress": "papers",
+  "library-snapshot": "papers",
+  "report-progress": "report",
+  "plan-progress": "plan",
+  "experiments-summary": "experiments",
+  "recent-log": "logbook",
+};
+
+/** False when the module the card reads from is switched off. */
+export function cardShown(type: DashboardCardType, onIds: ReadonlySet<string>): boolean {
+  const mod = CARD_MODULE[type];
+  return !mod || onIds.has(mod);
+}
+
+/** The layout without the cards of switched-off modules; the same object when none are hidden. */
+export function visibleLayout(layout: DashboardLayout, onIds: ReadonlySet<string>): DashboardLayout {
+  const all = [...layout.lg, ...layout.sm];
+  if (all.every((c) => cardShown(c.type, onIds))) return layout;
+  return {
+    lg: layout.lg.filter((c) => cardShown(c.type, onIds)),
+    sm: layout.sm.filter((c) => cardShown(c.type, onIds)),
+  };
+}
+
+/**
+ * The grid only sees the shown cards, so its change would drop the hidden ones
+ * from the saved layout. Put them back: switching a module on again restores them.
+ */
+export function keepHiddenCards(
+  prev: readonly DashboardLayoutItem[],
+  next: readonly DashboardLayoutItem[],
+  onIds: ReadonlySet<string>,
+): DashboardLayoutItem[] {
+  return [...next, ...prev.filter((c) => !cardShown(c.type, onIds))];
+}
+
 export function isStatCard(type: DashboardCardType): boolean {
   return readyCore().dashboardIsStatCard(type);
 }

@@ -56,11 +56,6 @@ export function pickedOverleafProjects(rows: readonly OverleafProjectRow[], pick
   return rows.filter((r) => readyCore().overleafProjectShown(!!r.report, r.id, ids));
 }
 
-/** Pinned rows first, each group in list order. */
-export function pinnedOverleafFirst(rows: readonly OverleafProjectRow[], pinned: ReadonlySet<string>): OverleafProjectRow[] {
-  return [...rows.filter((r) => pinned.has(r.id)), ...rows.filter((r) => !pinned.has(r.id))];
-}
-
 // --- overleaf-thumbs ---
 /**
  * The first page of an Overleaf project's PDF, as a small picture for its card.
@@ -80,6 +75,8 @@ export interface OverleafThumbDeps {
   fetchPdf: (sessionId: string, projectId: string) => Promise<Blob | null>;
   /** Page 1 of the PDF as a data URL. */
   render: (pdf: Blob) => Promise<string>;
+  /** Projects whose compile failed; skipped until the app restarts, so a broken project is not recompiled on every visit. */
+  failed?: Set<string>;
 }
 
 const keyOf = (projectId: string) => readyCore().thumbKey(projectId);
@@ -109,10 +106,13 @@ export async function loadOverleafThumb(
 ): Promise<string | null> {
   const kept = readOverleafThumb(deps.store, projectId);
   if (kept) return kept;
-  if (!sessionId) return null;
+  if (!sessionId || deps.failed?.has(projectId)) return null;
   try {
     const pdf = await deps.fetchPdf(sessionId, projectId);
-    if (!pdf) return null;
+    if (!pdf) {
+      deps.failed?.add(projectId);
+      return null;
+    }
     const dataUrl = await deps.render(pdf);
     saveOverleafThumb(deps.store, projectId, dataUrl);
     return dataUrl;

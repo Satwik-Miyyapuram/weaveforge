@@ -102,6 +102,9 @@ pub struct StrokeOverrides {
     pub size: Option<f64>,
     /// Start and end taper lengths.
     pub tapers: Option<(f64, f64)>,
+    /// Zoom detail in place of 1: the outline's spacing and end trims are
+    /// divided by it, so they hold in screen px.
+    pub detail: Option<f64>,
 }
 
 /// `Math.sign`: keeps ±0 and NaN.
@@ -265,7 +268,7 @@ fn turn_side(p: [f64; 2], q: [f64; 2], r: [f64; 2]) -> f64 {
     js_sign((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]))
 }
 
-fn stored_corners(points: &[[f64; 2]]) -> Vec<bool> {
+fn stored_corners(points: &[[f64; 2]], min_span: f64) -> Vec<bool> {
     let n = points.len();
     let interior = |i: usize| i > 0 && i + 1 < n;
     let turns: Vec<f64> = (0..n)
@@ -296,10 +299,10 @@ fn stored_corners(points: &[[f64; 2]]) -> Vec<bool> {
     let mut spans: Vec<f64> = (0..n.saturating_sub(1)).map(|i| span(i as isize)).collect();
     spans.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let median = spans.get(spans.len() >> 1).copied().unwrap_or(0.0);
-    let filled = if median < HERMITE_MIN_SPAN {
-        js_math::max(HERMITE_MIN_SPAN, 3.0 * median)
+    let filled = if median < min_span {
+        js_math::max(min_span, 3.0 * median)
     } else {
-        HERMITE_MIN_SPAN
+        min_span
     };
     // A neighbour's turn, ignored when it bends the other way over a real
     // span (an S-bend, not a rounded corner).
@@ -310,7 +313,7 @@ fn stored_corners(points: &[[f64; 2]]) -> Vec<bool> {
         let t = turns[j as usize];
         if t > CORNER_DEGREES
             && sides[j as usize] == -sides[i]
-            && span((i as isize).min(j)) > HERMITE_MIN_SPAN
+            && span((i as isize).min(j)) > min_span
         {
             0.0
         } else {
@@ -334,8 +337,15 @@ fn stored_corners(points: &[[f64; 2]]) -> Vec<bool> {
 /// keep one-sided tangents so they stay sharp; `corners` flags them.
 #[must_use]
 pub fn densify_hermite(points: &[[f64; 2]], pressures: &[f64]) -> Densified {
+    densify_hermite_at(points, pressures, 1.0)
+}
+
+/// `densify_hermite` at zoom `detail`: the 3 px and 1 px are screen px.
+#[must_use]
+pub fn densify_hermite_at(points: &[[f64; 2]], pressures: &[f64], detail: f64) -> Densified {
+    let min_span = HERMITE_MIN_SPAN / detail;
     let mut out = Densified::default();
-    let corner = stored_corners(points);
+    let corner = stored_corners(points, min_span);
     for i in 0..points.len() {
         out.points.push(points[i]);
         out.pressures
@@ -347,10 +357,13 @@ pub fn densify_hermite(points: &[[f64; 2]], pressures: &[f64]) -> Densified {
         let [ax, ay] = points[i];
         let [bx, by] = points[i + 1];
         let length = js_math::hypot(bx - ax, by - ay);
-        if !(length > HERMITE_MIN_SPAN) {
+        if !(length > min_span) {
             continue;
         }
-        let pieces = js_math::min(HERMITE_MAX_PIECES, (length / HERMITE_STEP).ceil());
+        let pieces = js_math::min(
+            HERMITE_MAX_PIECES,
+            (length / (HERMITE_STEP / detail)).ceil(),
+        );
         let m1 = tangent_at(points, i, true, corner[i]);
         let m2 = tangent_at(points, i + 1, false, corner[i + 1]);
         let pa = pressures.get(i).copied().unwrap_or(f64::NAN);
@@ -397,6 +410,7 @@ struct StrokeOptions {
     last: bool,
     taper_start: f64,
     taper_end: f64,
+    detail: f64,
 }
 
 fn add(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
@@ -499,7 +513,7 @@ fn stroke_points(input: &[[f64; 3]], options: &StrokeOptions) -> Vec<StrokePoint
         let distance = js_math::hypot(point[1] - prev.point[1], point[0] - prev.point[0]);
         running_length += distance;
         if i < max && !reached {
-            if running_length < options.size {
+            if running_length < options.size / options.detail {
                 continue;
             }
             reached = true;
@@ -528,6 +542,7 @@ fn stroke_outline(points: &[StrokePoint], options: &StrokeOptions) -> Vec<[f64; 
         last: is_complete,
         taper_start,
         taper_end,
+        detail,
         ..
     } = *options;
     let start_ease = |t: f64| t * (2.0 - t);
@@ -540,7 +555,7 @@ fn stroke_outline(points: &[StrokePoint], options: &StrokeOptions) -> Vec<[f64; 
     }
     let n = points.len();
     let total_length = points[n - 1].running_length;
-    let min_distance = libm::pow(size * smoothing, 2.0);
+    let min_distance = libm::pow(size * smoothing / detail, 2.0);
     let mut left: Vec<[f64; 2]> = Vec::new();
     let mut right: Vec<[f64; 2]> = Vec::new();
 
@@ -576,7 +591,7 @@ fn stroke_outline(points: &[StrokePoint], options: &StrokeOptions) -> Vec<[f64; 
             pressure: p,
         } = points[i];
         let mut pressure = p;
-        if i < n - 1 && total_length - running_length < 3.0 {
+        if i < n - 1 && total_length - running_length < 3.0 / detail {
             continue;
         }
         if thinning_on {
@@ -830,6 +845,7 @@ pub fn get_free_draw_svg_path(
         last,
         taper_start,
         taper_end,
+        detail: overrides.detail.unwrap_or(1.0),
     };
     svg_path_from_stroke(&stroke_outline(&stroke_points(&input, &options), &options))
 }
@@ -838,14 +854,14 @@ pub fn get_free_draw_svg_path(
 
 /// Drops the second sample of each pen "twin" (a sample right on top of the
 /// one before it, then a real step), when twins are common in the stroke.
-fn drop_twins(points: &[[f64; 2]], pressures: &[f64]) -> (Vec<[f64; 2]>, Vec<f64>) {
+fn drop_twins(points: &[[f64; 2]], pressures: &[f64], detail: f64) -> (Vec<[f64; 2]>, Vec<f64>) {
     let n = points.len();
     if n < 3 {
         return (points.to_vec(), pressures.to_vec());
     }
     let is_twin = |i: usize| {
-        step_between(points[i - 1], points[i]) < TWIN_SPAN
-            && step_between(points[i], points[i + 1]) >= TWIN_NEXT
+        step_between(points[i - 1], points[i]) < TWIN_SPAN / detail
+            && step_between(points[i], points[i + 1]) >= TWIN_NEXT / detail
     };
     let twins = (1..n - 1).filter(|&i| is_twin(i)).count();
     if twins < TWIN_MIN || twins * 6 < n - 1 {
@@ -909,8 +925,8 @@ fn merge_close(points: &[[f64; 2]], pressures: &[f64], span: f64) -> (Vec<[f64; 
     (merged, kept)
 }
 
-/// Pressure averaged over 20 px of stroke each way, weighted by distance.
-fn smooth_pressures(points: &[[f64; 2]], pressures: &[f64]) -> Vec<f64> {
+/// Pressure averaged over `span` of stroke each way, weighted by distance.
+fn smooth_pressures(points: &[[f64; 2]], pressures: &[f64], span: f64) -> Vec<f64> {
     let along = along(points);
     let n = points.len();
     (0..pressures.len())
@@ -918,15 +934,15 @@ fn smooth_pressures(points: &[[f64; 2]], pressures: &[f64]) -> Vec<f64> {
             let mut sum = 0.0;
             let mut weights = 0.0;
             let mut j = i as isize;
-            while j >= 0 && along[i] - along[j as usize] < PRESSURE_SPAN {
-                let w = 1.0 - (along[i] - along[j as usize]) / PRESSURE_SPAN;
+            while j >= 0 && along[i] - along[j as usize] < span {
+                let w = 1.0 - (along[i] - along[j as usize]) / span;
                 sum += w * pressures[j as usize];
                 weights += w;
                 j -= 1;
             }
             let mut j = i + 1;
-            while j < n && along[j] - along[i] < PRESSURE_SPAN {
-                let w = 1.0 - (along[j] - along[i]) / PRESSURE_SPAN;
+            while j < n && along[j] - along[i] < span {
+                let w = 1.0 - (along[j] - along[i]) / span;
                 sum += w * pressures[j];
                 weights += w;
                 j += 1;
@@ -945,7 +961,8 @@ pub fn is_simulated_pressure(pressures: &[f64]) -> bool {
 
 /// The SVG path of an ink stroke: twin and near samples cleaned up, pressure
 /// reshaped by `shape` and smoothed, gaps densified, jitter smoothed with
-/// corners kept, then outlined.
+/// corners kept, then outlined. Every cleanup distance is divided by
+/// `shape.detail`, so a stroke keeps its detail in screen px at any zoom.
 #[must_use]
 pub fn ink_freedraw_path(
     points: &[[f64; 2]],
@@ -971,6 +988,7 @@ pub fn ink_freedraw_path(
         }),
         tapers: (shape.taper_start > 0.0 || shape.taper_end > 0.0)
             .then_some((shape.taper_start, shape.taper_end)),
+        detail: Some(shape.detail),
     };
     let reshaped: Vec<f64> =
         if simulate_pressure || (shape.pressure_gamma == 1.0 && shape.min_width == 0.0) {
@@ -981,13 +999,13 @@ pub fn ink_freedraw_path(
                 .map(|&p| libm::pow(js_math::max(shape.min_width, p), shape.pressure_gamma))
                 .collect()
         };
-    let (twins, twin_pressures) = drop_twins(points, &reshaped);
+    let (twins, twin_pressures) = drop_twins(points, &reshaped, shape.detail);
     let (kept, mut kept_pressures) =
         merge_close(&twins, &twin_pressures, MERGE_SPAN / shape.detail);
     if !simulate_pressure {
-        kept_pressures = smooth_pressures(&kept, &kept_pressures);
+        kept_pressures = smooth_pressures(&kept, &kept_pressures, PRESSURE_SPAN / shape.detail);
     }
-    let dense = densify_hermite(&kept, &kept_pressures);
+    let dense = densify_hermite_at(&kept, &kept_pressures, shape.detail);
     get_free_draw_svg_path(
         &smooth_keeping_corners(&dense.points, &dense.corners, shape.detail),
         &dense.pressures,

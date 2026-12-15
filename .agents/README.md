@@ -8,7 +8,10 @@ Everything for coding agents lives in `.agents/`. Root `CLAUDE.md` and
 | `README.md` | Rules every agent follows (this file) |
 | `testing.md` | How to test: unit, typecheck, previews, WeaveForge Dev build, CDP |
 | `ui-layers.md` | Layer and memory budgets, CSS rules that keep the WebView light |
+| `ui-buttons.md` | Button and control system: cells, sizes, touch floor, theme rules, guards |
 | `.agents/plugins/marketplace.json` | Codex marketplace entry for `plugins/weaveforge-research` |
+
+Read `ui-buttons.md` before touching any button, toolbar or control CSS.
 
 `plugins/` at the root is product code (deploy-time plugins and the research
 MCP plugin), not agent config.

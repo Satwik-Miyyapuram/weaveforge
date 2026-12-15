@@ -122,7 +122,6 @@
   .dashboard-card,
   .graph-wrap,
   .reader-split-panel,
-  .org-node,
   .artifact-card,
   .screening-row,
   .overleaf-project-list .wf-row,
@@ -181,6 +180,8 @@
    ink edge and small shadow, pressed in like the others. */
 
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .org-choice-title { font-weight: 700; color: var(--text); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.org-members-title, .account-card-title) { font-size: var(--fs-xs); font-weight: 400; letter-spacing: normal; }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]):root .wiki-layout .settings-group { font-size: var(--fs-xs); font-weight: 400; letter-spacing: normal; }
 /* Hover only where there is a pointer: on touch it sticks after the tap. */
 @media (hover: hover) {
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card, .paper-card)[role="button"]:hover {
@@ -450,30 +451,12 @@
 }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-card-heading {
   font-family: var(--font);
-  font-weight: 400;
-  font-size: 0.76rem;
+  font-weight: 600;
+  font-size: 14px;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--muted);
+  color: var(--text);
 }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-row {
-  /* Beside the number, not under it: the grid's stat rows are too short
-     for three lines and a bar. On the last baseline, a count that wraps on
-     a phone rises beside the number instead of pushing the bar out. */
-  flex-direction: row-reverse;
-  align-items: last baseline;
-  justify-content: flex-end;
-  gap: 12px;
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-pct {
-  font-family: var(--display);
-  font-weight: var(--display-weight);
-  font-size: 1.9rem;
-  line-height: 1;
-  letter-spacing: -0.02em;
-}
-:root[data-theme="crt"] .dashboard-stat-pct { font-size: 2.3rem; letter-spacing: 0; }
-@media (hover: hover) { :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-link:hover .dashboard-stat-pct { color: inherit; } }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .dashboard-stat-bar.progress-bar {
   height: 14px;
   background: var(--surface2);
@@ -569,9 +552,6 @@
 /* ---- Lists ----------------------------------------------------------------
    A list's head is a tinted, ruled bar; its items hang under it as rows split
    by a dashed rule, each with a mono kind pill. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-tree-toolbar {
-  border-bottom: 0;
-}
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-tree-root { gap: 16px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-row,
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-children .list-row {
@@ -649,7 +629,7 @@
 /* ---- Experiments ----------------------------------------------------------
    Two columns of stamped cards, each washed in its run's state: running reads
    as reading, done as read, failed in the danger wash; planned stays paper. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .exp-list:not(.exp-list--timeline, .plan-list) {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .exp-list:not(.exp-list--timeline, .plan-list, .shared-grid) {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   gap: 16px;
   /* Each card keeps its own height; stretching a short one to its neighbour pulled its chips tall. */
@@ -690,48 +670,19 @@
   line-height: 1;
 }
 :root[data-theme="crt"] .progress-top > strong { font-size: 2.3rem; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .progress-card .progress-bar {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.progress-card, .milestone-progress) .progress-bar {
   height: 16px;
   background: var(--surface2);
   border: var(--bw) solid var(--bw-line);
   border-radius: 999px;
 }
-:root[data-theme="crt"] .progress-card .progress-bar { border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .progress-card .progress-bar > span {
+:root[data-theme="crt"] :is(.progress-card, .milestone-progress) .progress-bar { border-radius: var(--radius-sm); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.progress-card, .milestone-progress) .progress-bar > span {
   background: var(--chip-read);
   box-shadow: var(--bw) 0 0 var(--bw-line);
 }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-list { grid-template-columns: 1fr; gap: 12px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.milestone-item { min-height: 0; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.milestone-item[data-status="done"] .entity-card-title { text-decoration: line-through; text-decoration-thickness: 2px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .entity-card-meta { font-family: var(--font); font-size: 0.78rem; font-weight: 600; }
-/* The mock's timeline: an inked track filled to today in the done green,
-   square-ish stamped marks, and a checkbox that is a stamped box. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-track {
-  height: 16px; top: 4px; background: var(--surface2);
-  border: var(--bw) solid var(--bw-line);
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-track > span { background: color-mix(in srgb, var(--text) 28%, var(--surface2)); box-shadow: var(--bw) 0 0 var(--bw-line); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark { border: var(--bw) solid var(--bw-line); border-radius: 7px; box-shadow: var(--sh-sm); }
-:root[data-theme="crt"] :is(.plan-track, .plan-mark) { border-radius: var(--radius-sm); }
-/* Each stripe wears its status chip from the shared map, like the cards below. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > [data-status] { background: var(--status-chip); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:first-child { border-radius: 5px 0 0 5px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:last-of-type { border-radius: 0 5px 5px 0; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark > span:only-of-type { border-radius: 5px; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-mark-count { border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .plan-today > em { font-family: var(--font); font-weight: 500; border-radius: var(--radius-sm); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check {
-  appearance: none; -webkit-appearance: none; display: grid; place-content: center;
-  width: 30px; height: 30px;
-  background: var(--surface); border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm);
-  box-shadow: var(--sh-sm);
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked { background: var(--accent); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .milestone-item .wf-check:checked::after {
-  content: ""; position: static; inset: auto; width: 12px; height: 7px; translate: 0 -3px;
-  border: solid var(--surface); border-width: 0 0 3px 3px; transform: rotate(-45deg);
-}
 /* ---- Empty states ----------------------------------------------------------
    As on the mock: a first run is a stamped card with the screen's icon in a
    coloured tile, the heading in the display face, and the one action under it.
@@ -796,13 +747,13 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-kinds-count { font-family: var(--font); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar, .log-kinds) { box-shadow: var(--sh-card); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar, .log-kinds) h2 { font-family: var(--display); font-weight: var(--display-weight); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-logged, .log-calendar-swatch[data-status], .log-calendar-swatch.is-mixed) {
   background: var(--status-chip);
   border: var(--bw) solid var(--bw-line);
   font-weight: 700;
   color: #111;
 }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-today {
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-today, .log-calendar-swatch.is-today) {
   background: var(--accent);
   border: var(--bw) solid var(--bw-line);
   box-shadow: var(--sh-sm);
@@ -810,7 +761,7 @@
   color: var(--accent-fg);
 }
 /* A day with both kinds splits corner to corner; a logged today keeps its colour and wears the accent as a ring. */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-mixed { background: linear-gradient(135deg, var(--chip-read) 50%, var(--chip-reading) 50%); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.log-calendar-day.is-mixed, .log-calendar-swatch.is-mixed) { background: linear-gradient(135deg, var(--chip-read) 50%, var(--chip-reading) 50%); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged.is-today { background-color: var(--status-chip); color: #111; outline: 3px solid var(--accent); outline-offset: 1px; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-day.is-logged.is-mixed.is-today { background-color: transparent; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .log-calendar-count { border-radius: var(--radius-sm); font-family: var(--font-mono); }
@@ -875,13 +826,6 @@
    Each health step is its own inset box with a numbered stamp and a count
    pill; the source and concept lists are one ruled sheet. */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-screen .card.add-form { padding: 24px 24px; box-shadow: var(--sh-card); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-screen .card.add-form > h3.settings-group {
-  font-family: var(--display);
-  font-weight: var(--display-weight);
-  font-size: 1.25rem;
-  color: var(--text);
-  margin: 0 0 4px;
-}
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-step {
   padding: 12px 16px;
   background: var(--surface2);
@@ -907,17 +851,6 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wiki-plan-list .jump-to-meta { font-family: var(--font); font-size: 0.74rem; }
 
 /* ── AI review ─────────────────────────────────────────────────────────── */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-review-toolbar { box-shadow: var(--sh-card); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-review-card .entity-card-meta { font-family: var(--font); font-size: 0.76rem; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind {
-  display: inline-block; padding: 2px 12px;
-  border: var(--bw) solid var(--bw-line); border-radius: 999px;
-  background: var(--chip-reading); color: var(--text);
-  font-size: 0.74rem; font-weight: 700; letter-spacing: 0;
-}
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--append_paper_note, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--create_vault_note, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--create_log_entry { background: var(--chip-read); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--relation, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--milestone_follow_up, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--experiment_follow_up { background: var(--chip-skimmed); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--paper_update, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-kind--paper_field_value { background: var(--chip-to-read); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-review-colhead { font-family: var(--font); font-size: 0.72rem; letter-spacing: 0; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-proposal-content {
   background: var(--surface2); border: var(--bw) solid var(--bw-line);
@@ -938,7 +871,6 @@
   font-family: var(--font); font-size: 0.72rem;
   border: var(--bw) solid var(--bw-line); background: var(--surface2);
 }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .ai-review-actions { border-top: var(--bw) solid var(--bw-line); }
 
 /* ── Supervision ───────────────────────────────────────────────────────── */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .superv-team, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .superv-panels > .card { box-shadow: var(--sh-card); }
@@ -971,20 +903,9 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .superv-status:is(.s-blocked, .s-failed) { background: var(--danger-soft); color: var(--text); }
 
 /* ── Shared with me ────────────────────────────────────────────────────── */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-group-head { font-family: var(--display); font-weight: var(--display-weight); font-size: 1.2rem; color: var(--text); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-group-count { font-family: var(--font); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-screen .shared-by-chip { display: none; }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-grid > .shared-item { box-shadow: var(--sh-card); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-access { font-family: var(--font); border: var(--bw) solid var(--bw-line); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-access { background: var(--surface2); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--paper { background: var(--chip-to-read); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--vault_page { background: var(--chip-reading); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--reading_list { background: var(--chip-read); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--experiment, :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-kind--milestone { background: var(--chip-skimmed); }
+:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .shared-grid > .shared-item { box-shadow: var(--sh-card); gap: var(--s2); }
 
 /* ── Settings ──────────────────────────────────────────────────────────── */
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-rail-icon { border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
-:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-rail-group.is-open .settings-rail-icon { background: transparent; color: inherit; border-color: transparent; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-rail-tabs { border-left: var(--bw) solid var(--bw-line); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .settings-body .settings-group { font-family: var(--display); font-weight: var(--display-weight); font-size: 1.2rem; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .tint-option { border: var(--bw) solid var(--bw-line); border-radius: var(--radius-sm); }
@@ -1049,3 +970,6 @@
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] path { stroke-width: 34; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] line { stroke-width: 20; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) svg[aria-label="WeaveForge"] circle { r: 28px; }
+
+/* The avatar sits on the light pastel chip, so its initials stay dark in these themes. */
+:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .account-avatar { color: #12110f; }

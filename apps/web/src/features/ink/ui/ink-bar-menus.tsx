@@ -45,13 +45,14 @@ export function barMenuDock(menu: Element): string {
 }
 
 type Box = { top: number; bottom: number; left: number; right: number };
+export type BarMenuPos = { top: number; left: number; maxHeight?: number };
 
-/** Where a list of size lw x lh opens for a button at `mr`, kept on screen. */
+/** Where a list of size lw x lh opens for a button at `mr`, kept on screen; it scrolls inside below `maxHeight`. */
 export function placeBarMenu(
   mr: Box,
   dock: string,
   { lw, lh, vw, vh }: { lw: number; lh: number; vw: number; vh: number },
-): { top: number; left: number } {
+): BarMenuPos {
   const pad = 8;
   let top = mr.bottom + 6;
   let left = mr.right - lw;
@@ -68,7 +69,8 @@ export function placeBarMenu(
 
   left = Math.max(pad, Math.min(left, vw - lw - pad));
   top = Math.max(pad, Math.min(top, vh - lh - pad));
-  return { top: Math.round(top), left: Math.round(left) };
+  top = Math.round(top);
+  return { top, left: Math.round(left), maxHeight: Math.max(0, vh - top - pad) };
 }
 
 /**
@@ -85,7 +87,7 @@ export function useBarMenu(content?: unknown) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
+  const [pos, setPos] = useState<BarMenuPos>({ top: -9999, left: -9999 });
 
   useEffect(() => {
     if (!open) return;
@@ -161,7 +163,7 @@ export function BarMenuList({
   label: string;
   className?: string;
   listRef: RefObject<HTMLDivElement | null>;
-  pos: { top: number; left: number };
+  pos: BarMenuPos;
   children: ReactNode;
 }) {
   if (typeof document === "undefined") return null;
@@ -179,8 +181,8 @@ export function BarMenuList({
         bottom: "auto",
         width: "max-content",
         maxWidth: "min(340px, calc(100vw - 16px))",
-        // A list taller than the window scrolls inside it rather than off it.
-        maxHeight: "calc(100vh - 16px)",
+        // A list taller than the room below its top scrolls inside it rather than off the window.
+        maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : "calc(100vh - 16px)",
         overflowY: "auto",
         zIndex: 100,
         transform: "none",

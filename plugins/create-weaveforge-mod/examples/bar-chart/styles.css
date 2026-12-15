@@ -1,0 +1,14 @@
+.bar-chart {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  align-items: center;
+  gap: 4px 8px;
+}
+.bar-row {
+  display: contents;
+}
+.bar {
+  height: 12px;
+  background: var(--accent);
+  border-radius: 2px;
+}

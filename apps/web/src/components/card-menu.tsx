@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { useCardContextMenu } from "./context-menu";
 import { Popover } from "./popover";
 import { Menu, type MenuItem } from "./menu";
+import { MoreIcon } from "./view-icons";
 
 export type CardMenuItem = MenuItem;
 
@@ -41,21 +42,10 @@ export function CardMenu({
       // card rather than under the kebab that was pressed. See `Popover.portal`.
       portal
       ariaLabel={label}
-      label={<KebabIcon />}
+      label={<MoreIcon size={16} />}
     >
       {(close) => <Menu items={items} onClose={close} />}
     </Popover>
     </>
-  );
-}
-
-/** Three dots, vertical — the conventional "more" affordance. */
-function KebabIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="12" cy="5" r="2" />
-      <circle cx="12" cy="12" r="2" />
-      <circle cx="12" cy="19" r="2" />
-    </svg>
   );
 }

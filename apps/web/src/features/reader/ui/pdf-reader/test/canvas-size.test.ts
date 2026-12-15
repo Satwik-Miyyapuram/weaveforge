@@ -44,13 +44,21 @@ test("an odd ratio with no small fraction still never blurs past a floor", () =>
 });
 
 test("a page past the pixel cap lowers the ratio and keeps its CSS size", () => {
-  // A4 at 300% on a 2x display: 1785x2526 CSS is 18 Mpx at 2x, over the 16.7 Mpx cap.
+  // A4 at 300% on a 2x display: 1785x2526 CSS is 18 Mpx at 2x, over the 8.4 Mpx cap.
   const s = canvasSize(1785.6, 2526.3, 2);
   assert.ok(s.pixelWidth * s.pixelHeight <= MAX_CANVAS_PIXELS, JSON.stringify(s));
   assert.equal(s.cssWidth, 1785);
   assert.equal(s.cssHeight, 2526);
   // Still as sharp as the cap allows.
   assert.ok(s.pixelWidth * s.pixelHeight > MAX_CANVAS_PIXELS * 0.99, JSON.stringify(s));
+});
+
+test("one page canvas holds at most 32 MB", () => {
+  // 4 bytes a pixel; the reader keeps a few pages painted at once.
+  assert.ok(MAX_CANVAS_PIXELS * 4 <= 32 * 1024 * 1024, String(MAX_CANVAS_PIXELS));
+  // A4 at 150% on a 2x display still paints at full sharpness.
+  const s = canvasSize(893, 1263, 2);
+  assert.ok(exact(s, 2), JSON.stringify(s));
 });
 
 test("a smaller cap is honoured at any zoom", () => {

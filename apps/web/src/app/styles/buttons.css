@@ -34,15 +34,17 @@ code, pre, .commit-sha { font-family: var(--font-mono); }
 
 /* One height for every button, from the control tokens (D-03: 36 desktop,
    40 phone, sm 28). Look and motion live in states.css. */
-.wf-btn { min-height: var(--control-lg); box-sizing: border-box; }
-.wf-btn.wf-sm { min-height: var(--control-sm); }
+.wf-btn { min-height: var(--wf-h); box-sizing: border-box; }
+.wf-btn.wf-sm { min-height: var(--wf-h-sm); }
 /* A toggled icon (the current mode, an open Preview) is accent-coloured, not
    boxed. :root:root to beat the button colour in states.css. */
 :root:root .wf-btn.wf-icon[aria-pressed="true"] { color: var(--accent); }
-/* A finger needs 44px whatever the density. */
+/* A finger needs 44px whatever the density or size (WCAG 2.5.5, Apple HIG 44pt).
+   !important so no screen rule (a 24px zoom pill, a 40px filter row) undercuts it.
+   Not in the desktop app: a pen laptop reports only a coarse pointer, yet keeps desktop sizes. */
 @media (pointer: coarse) {
-  .wf-btn { min-height: var(--touch-min); }
-  .wf-btn.wf-icon { min-width: var(--touch-min); }
+  :root:not([data-desktop]) .wf-btn, :root:not([data-desktop]) .wf-btn.wf-sm, :root:not([data-desktop]) .wf-tool { min-height: var(--touch-min) !important; }
+  :root:not([data-desktop]) .wf-btn.wf-icon, :root:not([data-desktop]) .wf-tool { min-width: var(--touch-min) !important; }
 }
 .muted { color: var(--muted); margin: 2px 0; }
 .error { color: var(--danger); }

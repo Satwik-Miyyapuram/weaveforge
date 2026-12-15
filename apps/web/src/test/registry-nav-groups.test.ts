@@ -66,9 +66,27 @@ test("the editor sits at the top with Home and Search, not inside Library", asyn
   assert.equal(grouped.includes("editor-workspace"), false);
 });
 
-test("on a phone, /wiki sits in Library with Notes as its stop (DA-85)", async () => {
+test("on a phone, /wiki sits in Library as its own stop", async () => {
   const { activeNavItem, buildModuleRegistry, groupForPath, phoneItems } = await import("../registry");
   const items = phoneItems(groupForPath("/wiki", buildModuleRegistry().navGroups)?.items ?? []);
-  assert.equal(activeNavItem(items, "/wiki")?.path, "/notes");
+  assert.equal(activeNavItem(items, "/wiki")?.path, "/wiki");
   assert.equal(items.some((item) => item.mobile === false), false);
+});
+
+/** Mock B's sidebar: Library reads Papers, Notes, Graph, Wiki, Lists. */
+test("Library lists Graph before Wiki, as the mock does", async () => {
+  const { buildModuleRegistry } = await import("../registry");
+  const library = buildModuleRegistry().navGroups.find((group) => group.label === "Library");
+  const labels = (library?.items ?? []).map((item) => item.label);
+  assert.deepEqual(labels.filter((l) => ["Papers", "Notes", "Graph", "Wiki", "Lists"].includes(l)), ["Papers", "Notes", "Graph", "Wiki", "Lists"], labels.join(", "));
+});
+
+/** Mock B's phone strip runs Papers, Notes, Wiki, Graph, Lists and Experiments, Plan, Log, Git; the sidebar keeps its own order. */
+test("a phone's tabs follow the mock's strip order", async () => {
+  const { buildModuleRegistry, phoneItems } = await import("../registry");
+  const order = ["papers", "vault", "wiki", "graph", "reading-lists", "experiments", "plan", "logbook", "git", "supervision"];
+  for (const group of buildModuleRegistry().navGroups) {
+    const ranked = phoneItems(group.items).map((item) => order.indexOf(item.key)).filter((i) => i >= 0);
+    assert.deepEqual(ranked, [...ranked].sort((a, b) => a - b), group.label);
+  }
 });

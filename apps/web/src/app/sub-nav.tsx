@@ -4,6 +4,8 @@ import { useNavPending } from "@/lib/nav-pending";
 import { useLayoutEffect, useRef } from "react";
 import { activeNavItem, groupForPath, phoneItems } from "@/registry";
 import { useNavGroups } from "@/lib/hooks/parts";
+import { phoneGroups } from "@/lib/sidebar-groups";
+import { useInbox } from "./use-inbox";
 import { prefetchScreenForPath } from "@/lib/cache/parts-1";
 import { NavLink } from "@/components/controls";
 
@@ -19,7 +21,7 @@ import { NavLink } from "@/components/controls";
 export function SubNav() {
   const { effectivePath: pathname } = useNavPending();
   const navRef = useRef<HTMLElement>(null);
-  const navGroups = useNavGroups();
+  const navGroups = phoneGroups(useNavGroups(), useInbox().links);
   const group = groupForPath(pathname, navGroups);
   // A view that declared itself out of the mobile bar is out of the strip too:
   // they are the same set of destinations seen two ways. See `NavItem.mobile`.

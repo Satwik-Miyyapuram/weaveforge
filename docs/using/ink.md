@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-11-21
+checked: 2026-12-14
 ---
 # Handwriting
 
@@ -21,6 +21,10 @@ Every note can hold handwriting; there is no separate kind of note for it.
    the **Pen (P)** tool.
 
 A note that already has handwriting opens on its page.
+
+The note grows as you write: once there is ink on the last page, a blank page
+appears under it, so you can keep scrolling down and writing without adding
+pages yourself. That blank page at the end is left out when you print.
 
 ## Where your ink is kept
 
@@ -152,6 +156,8 @@ On a Mac, Ctrl means ⌘.
 - An arrow key nudges a selected figure 1 mm; with Shift, 10 mm.
 - Shortcuts are ignored while you are typing in a text box.
 - Each stroke is drawn as one smooth filled outline.
+- Zoomed in, ink keeps as much detail as it does at 100 %, so small fast
+  writing keeps its loops.
 - Ink colours follow the theme: switching between light and dark redraws your
   strokes in the matching shade, and the saved ink stays the same.
 

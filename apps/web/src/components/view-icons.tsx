@@ -245,6 +245,18 @@ export function SettingsIcon(props: IconProps) {
   );
 }
 
+/** Sliders — view settings. */
+export function SlidersIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </Svg>
+  );
+}
+
 /** Landscape image — attach image. */
 export function ImageIcon(props: IconProps) {
   return (
@@ -336,6 +348,17 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+/** People: a lab or a team. */
+export function PeopleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5" />
+      <path d="M15.5 5.3a3 3 0 0 1 0 5.4M17.5 14.8c1.4.6 2.4 2 3 4.2" />
+    </Svg>
+  );
+}
+
 /** Zoom out. */
 /** Six dots: something that can be dragged. */
 export function GripIcon(props: IconProps) {
@@ -393,6 +416,16 @@ export function ChevronRightIcon(props: IconProps) {
   return (
     <Svg {...props}>
       <path d="m9 6 6 6-6 6" />
+    </Svg>
+  );
+}
+
+/** Push pin: pin a card to the top. */
+export function PinIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
     </Svg>
   );
 }

@@ -5,7 +5,7 @@ import { expect, openInProject, test } from "./dev-app";
 // Selectors and formats, all found in apps/web/src and crates/wf-core:
 // - Drafts dir ".weaveforge/proposals" (packages/core ai-assistant FOLDER_DRAFTS_DIR); a draft is the JSON the
 //   MCP's suggest_create_vault_note writes (crates/wf-core/src/ai/mcp_dispatch.rs): kind, tool, resourceId, content, payload.
-// - features/ai-assistant/ui/ai-proposal-review-screen.tsx: cards with "Reject" / "Approve", errors as p.form-error[role=alert],
+// - features/ai-assistant/ui/ai-proposal-review-screen.tsx: rows (.ai-review-row) with "Dismiss" / "Accept", errors as p.form-error[role=alert],
 //   a new note as "Created “<title>”" (role=status).
 
 const DRAFTS = ".weaveforge/proposals";
@@ -51,9 +51,9 @@ test.describe("ai review", () => {
       await dropDraft(app, title);
       try {
         // The draft is imported on folder change; a reload imports it too.
-        const card = app.locator(".ai-review-card").filter({ hasText: title });
+        const card = app.locator(".ai-review-row").filter({ hasText: title });
         // The queue may already hold other suggestions, so any card counts as loaded.
-        await expect(card.or(app.getByText("Nothing to review")).or(app.locator(".ai-review-card").first())).toBeVisible({ timeout: 15_000 });
+        await expect(card.or(app.getByText("Nothing to review")).or(app.locator(".ai-review-row").first())).toBeVisible({ timeout: 15_000 });
         if (!(await card.isVisible())) await app.reload();
         await expect(card, "draft is queued for review").toBeVisible({ timeout: 30_000 });
         await expect
@@ -61,7 +61,7 @@ test.describe("ai review", () => {
           .toBeNull();
         expect(await findNoteWith(app, `Body of ${title}`), "nothing written before review").toBeNull();
 
-        await card.getByRole("button", { name: action, exact: true }).click();
+        await card.getByRole("button", { name: action === "Approve" ? "Accept" : "Dismiss", exact: true }).click();
         await expect(card, "card leaves the queue").toHaveCount(0, { timeout: 15_000 });
         await expect(app.locator("p.form-error[role=alert]"), "review error").toHaveCount(0);
         if (action === "Approve") {
@@ -76,8 +76,8 @@ test.describe("ai review", () => {
         await expect(card, "decision survives reload").toHaveCount(0);
       } finally {
         // Leave the Dev workspace as it was: no pending suggestion, draft or note.
-        const left = app.locator(".ai-review-card").filter({ hasText: title });
-        if (await left.isVisible()) await left.getByRole("button", { name: "Reject", exact: true }).click();
+        const left = app.locator(".ai-review-row").filter({ hasText: title });
+        if (await left.isVisible()) await left.getByRole("button", { name: "Dismiss", exact: true }).click();
         for (const path of [`${DRAFTS}/${title}.json`, `${DRAFTS}/${title}.json.claimed`]) {
           await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path).catch(() => undefined);
         }

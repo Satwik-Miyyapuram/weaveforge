@@ -17,7 +17,7 @@ import type {
 } from "@weaveforge/wasm";
 import { type WorkspaceCommand } from "../application/parts";
 import { readyCore } from "@/lib/rust-core";
-import { PaneFocusedContext } from "@/lib/hooks/use-pane-focused";
+import { PaneFocusedContext, PaneTabShownContext } from "@/lib/hooks/use-pane-focused";
 import { openContextMenu } from "@/components/context-menu-store";
 import type { MenuItem } from "@/components/menu";
 import { Breadcrumbs } from "./breadcrumbs";
@@ -352,7 +352,9 @@ function PaneLeafView({
                 <div key={key} className="pane-document" hidden={!shown}>
                   {seen.current.has(key) ? (
                     <ToolbarSlotContext.Provider value={focus ? undefined : focused && shown ? slot : null}>
-                      <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
+                      <PaneTabShownContext.Provider value={shown}>
+                        <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
+                      </PaneTabShownContext.Provider>
                     </ToolbarSlotContext.Provider>
                   ) : null}
                 </div>

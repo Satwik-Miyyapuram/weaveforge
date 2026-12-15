@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { readyCore } from "@/lib/rust-core";
+import { NavIcon } from "@/app/nav-icon";
+import { IconButton } from "./button";
+import { HeadCountInTitle, HeadCountRow } from "./head-count-view";
 
 /**
  * The account button, supplied by the shell only where no project is open
@@ -24,11 +27,13 @@ export const PageHeaderAccount = createContext<ReactNode>(null);
  *
  * It is the one page header (D11): every list screen opens on one visible
  * `<h1>`. A screen that names no title gets the route's name, so Library reads
- * the same as Wiki or Settings. The brutal themes draw it bigger, with the
- * optional `eyebrow` count above it.
+ * the same as Wiki or Settings. A count `eyebrow` ("41 papers · 17 read")
+ * sits beside the title as state chips (design rules §3); any other text is
+ * not shown.
  */
 export function ScreenHead({
   title,
+  phoneTitle,
   eyebrow,
   note,
   search,
@@ -36,12 +41,17 @@ export function ScreenHead({
   children,
 }: {
   title?: string;
-  /** A short mono count over the title, e.g. "5 lists · 38 items". */
-  eyebrow?: ReactNode;
+  /** A shorter title for phones, e.g. Home's "Home" in place of the project name. */
+  phoneTitle?: string;
+  /** The screen's count, e.g. "5 lists · 38 items"; shown beside the title. */
+  eyebrow?: string;
   /** Status line under the actions, e.g. the result of a sync. */
   note?: ReactNode;
-  /** The screen's search box, first in the actions. */
-  search?: { value: string; onChange: (value: string) => void; label: string; helpId?: string };
+  /**
+   * The screen's search box, first in the actions. A phone hides it (mock B);
+   * `phoneIcon` gives the phone head a search icon that opens it instead.
+   */
+  search?: { value: string; onChange: (value: string) => void; label: string; helpId?: string; phoneIcon?: boolean };
   /** Extra class on the header, e.g. the graph's focus-mode head. */
   className?: string;
   children?: ReactNode;
@@ -49,16 +59,27 @@ export function ScreenHead({
   const pathname = usePathname() ?? "/";
   const registry = useModuleRegistry();
   const account = useContext(PageHeaderAccount);
+  const [searchOpen, setSearchOpen] = useState(false);
   const hidden = title
     ? null
     : (readyCore().labelForPath(pathname, [registry.homeNavItem, ...registry.allModules.flatMap((m) => m.navItems)]) ?? null);
   return (
-    <header className={className ? `screen-head page-header ${className}` : "screen-head page-header"}>
+    <header className={["screen-head page-header", className, searchOpen && "is-searching"].filter(Boolean).join(" ")}>
       <div className="head-row">
         {title || hidden ? (
           <div className="screen-title-block">
-            {eyebrow ? <p className="screen-eyebrow">{eyebrow}</p> : null}
-            <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>{title ?? hidden}</h1>
+            <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>
+              {title && phoneTitle ? (
+                <>
+                  <span className="screen-title-desk">{title}</span>
+                  <span className="screen-title-phone">{phoneTitle}</span>
+                </>
+              ) : (
+                title ?? hidden
+              )}
+              <HeadCountInTitle line={eyebrow} />
+            </h1>
+            <HeadCountRow line={eyebrow} />
           </div>
         ) : null}
         <div className="screen-actions">
@@ -71,7 +92,15 @@ export function ScreenHead({
               placeholder={search.label}
               aria-label={search.label}
               data-help-id={search.helpId}
+              autoFocus={searchOpen}
             />
+          )}
+          {search?.phoneIcon && (
+            <span className="screen-search-toggle">
+              <IconButton label={search.label} aria-expanded={searchOpen} onClick={() => setSearchOpen((open) => !open)}>
+                <NavIcon name="search" />
+              </IconButton>
+            </span>
           )}
           {children}
           {account && <div className="project-picker-bar desktop-only">{account}</div>}

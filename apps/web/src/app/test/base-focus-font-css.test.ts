@@ -60,7 +60,7 @@ test("source text shows `<!--` as typed, not as a ligature (DA-05)", () => {
 test("nav and title-bar buttons keep the shared keyboard ring (DA-04, E18)", () => {
   // Both are catalogue buttons now: the one ring lives in states.css, and
   // neither stylesheet may switch it off for keyboard focus.
-  assert.match(states, /\.wf-btn,[^{]*:focus-visible[^{]*\{[^}]*outline: 3px solid var\(--wf-focus\)/);
+  assert.match(states, /\.wf-btn,[^{]*:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--wf-focus\)/);
   for (const css of [nav, titleBar]) assert.doesNotMatch(css, /:focus-visible[^{]*\{[^}]*outline:\s*none/);
 });
 

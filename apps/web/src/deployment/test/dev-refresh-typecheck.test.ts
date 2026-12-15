@@ -39,3 +39,12 @@ test("only the Dev refresh script sets the flag", () => {
   const release = readFileSync(path.join(repoRoot, "apps/shell/scripts/build-web.mjs"), "utf8");
   assert.doesNotMatch(release, /WEAVEFORGE_DEV_REFRESH/);
 });
+
+test("a refresh builds the web before the shell, so a running Dev cannot skip it", () => {
+  // The shell copy fails while Dev holds the exe; the rerun with --shell then
+  // stamps Dev current, and a web step queued after the shell never ran.
+  const refresh = readFileSync(path.join(repoRoot, "scripts/dev-refresh.mjs"), "utf8");
+  const web = refresh.indexOf("if (wantWeb) refreshWeb();");
+  const shell = refresh.indexOf("if (wantShell) refreshShell();");
+  assert.ok(web >= 0 && shell >= 0 && web < shell);
+});

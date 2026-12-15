@@ -171,8 +171,8 @@ export function ColourSection({
         </>
       )}
       <p className="muted">
-        Each kind keeps its shape whatever its colour: circle for papers, diamond for notes,
-        rounded square for reports, a ringed circle for runs.
+        Each kind keeps its shape whatever its colour: circle for papers, rounded square for notes,
+        diamond for reports, a ringed circle for runs.
       </p>
     </Section>
   );

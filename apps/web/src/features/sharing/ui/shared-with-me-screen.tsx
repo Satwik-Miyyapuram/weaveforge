@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
@@ -26,7 +26,9 @@ import { useSupervisees } from "@/features/org/profile";
 import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { SegmentedControl } from "@/components/segmented-control";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+import { ViewSwitch } from "@/components/view-switch";
+import { CardsViewIcon, ListViewIcon } from "@/components/view-icons";
 
 /** Blanket shares: every item of a type you own, including later ones. */
 const SHARE_ALL: { type: ShareableType; title: string; desc: string }[] = [
@@ -61,11 +63,12 @@ export function SharedWithMeScreen() {
 }
 
 /**
- * Everything other people have shared with me, grouped by who shared it.
+ * Everything other people have shared with me, as one grid of cards that each name who shared it.
  * Read-only (writes stay owner-only); each item opens a feedback thread so I can
  * comment where the share grants it.
  */
 function SharedWithMeList() {
+  const router = useRouter();
   const loadScreen = useCallback(async (): Promise<SharedWithMeView> => {
     const data = await getContainer().sharing.loadSharedWithMeScreen();
     return {
@@ -112,18 +115,8 @@ function SharedWithMeList() {
     () => (activeKind === "all" ? items : items.filter((it) => it.kind === activeKind)),
     [items, activeKind],
   );
-  const ownerCount = useMemo(() => new Set(items.map((it) => it.ownerId)).size, [items]);
+  const [layout, setLayout] = useState<"cards" | "list">("cards");
   const notice = sharedWithMeNotice(data?.unavailable ?? [], visibleItems.length, data?.relayDown ?? false);
-
-  const byOwner = useMemo(() => {
-    const groups = new Map<string, SharedItemDetail[]>();
-    for (const it of visibleItems) {
-      const arr = groups.get(it.ownerId) ?? [];
-      arr.push(it);
-      groups.set(it.ownerId, arr);
-    }
-    return [...groups.entries()];
-  }, [visibleItems]);
 
   if (loading) {
     return <ScreenLoading status="Loading shared items…" />;
@@ -133,24 +126,37 @@ function SharedWithMeList() {
     <section className="screen shared-screen">
       <ScreenHead
         title="Shared with you"
-        eyebrow={items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"} from ${ownerCount} ${ownerCount === 1 ? "person" : "people"}` : undefined}
+        phoneTitle="Shared"
+        eyebrow={items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"}` : undefined}
       >
-        {kinds.length > 1 && (
-          <SegmentedControl
-            label="Filter by type"
-            value={activeKind}
-            onChange={setKindFilter}
-            options={(["all", ...kinds] as const).map((k) => ({ value: k, label: k === "all" ? "All" : pluralLabel(k) }))}
+        {items.length > 0 && (
+          <ViewSwitch
+            label="Shared layout"
+            iconOnly
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
+              { value: "list", label: "List", icon: <ListViewIcon /> },
+            ]}
           />
         )}
-        {canSupervise && (
-          <Button href="/supervision">
-            Supervision
-          </Button>
-        )}
-        <Button variant="primary" onClick={() => setHubOpen(true)}>
-          Share my work
-        </Button>
+        <AddButton label="Share my work" onClick={() => setHubOpen(true)} />
+        <MoreMenu
+          items={[
+            // Mock B: the type filter sits in ⋯, not as chips in the head.
+            ...(kinds.length > 1
+              ? (["all", ...kinds] as const)
+                  .filter((k) => k !== activeKind)
+                  .map((k) => ({
+                    id: `show-${k}`,
+                    label: k === "all" ? "Show all" : `Show ${pluralLabel(k).toLowerCase()}`,
+                    onSelect: () => setKindFilter(k),
+                  }))
+              : []),
+            ...(canSupervise ? [{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }] : []),
+          ]}
+        />
       </ScreenHead>
 
       {hubOpen && (
@@ -191,7 +197,7 @@ function SharedWithMeList() {
           variant="first-run"
           icon={<NavIcon name="book" />}
           title="Nothing shared with you yet"
-          body="When someone shares a paper, a note or a reading list with you, it lands here grouped by who sent it. You can comment on what they share; the edits stay theirs."
+          body="When someone shares a paper, a note or a reading list with you, it lands here with the name of who sent it. You can comment on what they share; the edits stay theirs."
           action={
             <Button href="/papers">
               Go to your papers
@@ -200,32 +206,20 @@ function SharedWithMeList() {
         />
       )}
 
-      {byOwner.map(([ownerId, list]) => {
-        // The directory names my lab; a relay sharer outside it comes with their name.
-        const ownerName = nameOf.get(ownerId) ?? list.find((it) => it.ownerName)?.ownerName ?? "Member";
-        return (
-        <div key={ownerId} className="shared-group">
-          <h3 className="settings-group shared-group-head">
-            <span className="superv-avatar" aria-hidden>{initialsOf(ownerName)}</span>
-            <span>{ownerName}</span>
-            <span className="shared-group-count">
-              {list.length} {list.length === 1 ? "item" : "items"}
-            </span>
-          </h3>
-          <ul className="exp-list shared-grid">
-            {list.map((it) => (
-              <SharedItemRenderer
-                key={`${it.kind}:${it.id}`}
-                item={it}
-                ownerName={ownerName}
-                canComment={it.canComment}
-                filesMode={getContainer().workspace.filesMode}
-              />
-            ))}
-          </ul>
-        </div>
-        );
-      })}
+      {visibleItems.length > 0 && (
+        <ul className={`exp-list shared-grid${layout === "list" ? " is-list" : ""}`}>
+          {visibleItems.map((it) => (
+            <SharedItemRenderer
+              key={`${it.kind}:${it.id}`}
+              item={it}
+              // The directory names my lab; a relay sharer outside it comes with their name.
+              ownerName={nameOf.get(it.ownerId) ?? it.ownerName ?? "Member"}
+              canComment={it.canComment}
+              filesMode={getContainer().workspace.filesMode}
+            />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -255,9 +249,4 @@ export function sharedWithMeNotice(
 function pluralLabel(kind: SharedItemDetail["kind"]): string {
   const label = sharedItemTypeLabel(kind);
   return label.charAt(0).toUpperCase() + label.slice(1) + "s";
-}
-
-function initialsOf(name: string): string {
-  const parts = name.split(/[\s@.]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }

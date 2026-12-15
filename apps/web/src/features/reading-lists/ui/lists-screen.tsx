@@ -35,6 +35,7 @@ import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { FormError } from "@/components/form-error";
 import { useSubtreeItems } from "./use-subtree-items";
 import { Button } from "@/components/button";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 
 type ListsViewData = ReadingListsScreenData & { ownerNames: Map<string, string> };
 
@@ -50,6 +51,8 @@ export function ListsScreen() {
   const searchParams = useWhileShown(useSearchParams());
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // The parent "New sublist" pre-picks; empty for a top-level list.
+  const [addParentId, setAddParentId] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
@@ -159,6 +162,9 @@ export function ListsScreen() {
   // A list id belongs to one project: each project remembers its own pick.
   const projectId = useProject().current?.id;
   const [storedSelected, setSelected] = usePersistedState<string>(projectScopedKey("thesis.lists.selected", projectId), "");
+  // A phone shows the rail or one opened list, never both (mock B).
+  const [detailOpen, setDetailOpen] = useState(false);
+  const openList = useCallback((id: string) => { setSelected(id); setDetailOpen(true); }, [setSelected]);
   const [search, setSearch] = useState("");
   const match = useScreenSearch(search, "list");
   const railTree = useMemo(() => {
@@ -221,17 +227,52 @@ export function ListsScreen() {
   }
 
   return (
-    <section className="screen lists-screen">
+    <section className={detailOpen ? "screen lists-screen is-detail" : "screen lists-screen"}>
+      <div className="lists-phone-back">
+        <Button variant="ghost" size="sm" onClick={() => setDetailOpen(false)}>
+          ‹ Lists
+        </Button>
+      </div>
       <ScreenHead
+        title={detailOpen ? "Lists" : undefined}
+        phoneTitle={detailOpen ? selectedNode?.list.name : undefined}
         eyebrow={listsEyebrow(flat)}
         search={flat.length > 0 ? { value: search, onChange: setSearch, label: "Search lists" } : undefined}
       >
-        <Button variant="primary" onClick={() => setAddOpen(true)}>New list</Button>
+        <AddMenu
+          label="New list"
+          items={[
+            { id: "list", label: "New list", onSelect: () => { setAddParentId(""); setAddOpen(true); } },
+            {
+              id: "sublist",
+              label: "New sublist",
+              // Only an own list can take a sublist; a shared one is read-only.
+              disabled: !selectedNode || !flat.some((l) => l.id === selectedNode.list.id),
+              onSelect: () => { setAddParentId(selectedNode?.list.id ?? ""); setAddOpen(true); },
+            },
+          ]}
+        />
+        <MoreMenu
+          items={[
+            {
+              id: "collapse",
+              label: "Collapse all",
+              disabled: !selectedNode?.children.length,
+              onSelect: () => selectedNode && setCollapsed(new Set(readyCore().collectListIds(selectedNode.children))),
+            },
+            {
+              id: "expand",
+              label: "Expand all",
+              disabled: !selectedNode?.children.length,
+              onSelect: () => setCollapsed(new Set()),
+            },
+          ]}
+        />
       </ScreenHead>
 
       {addOpen && (
         <Modal title="New list" onClose={() => setAddOpen(false)}>
-          <AddListForm parents={flat} onAdded={() => { setAddOpen(false); void load(); }} />
+          <AddListForm parents={flat} defaultParentId={addParentId} onAdded={() => { setAddOpen(false); void load(); }} />
         </Modal>
       )}
 
@@ -255,7 +296,7 @@ export function ListsScreen() {
           title="No reading lists yet"
           body="A reading list is how a pile of papers becomes an argument: group them by theme, nest the groups, and keep the reason each one is there. It is a view over your papers, not a second copy of them."
           action={
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
+            <Button variant="primary" onClick={() => { setAddParentId(""); setAddOpen(true); }}>
               New list
             </Button>
           }
@@ -269,21 +310,9 @@ export function ListsScreen() {
             tree={railTree}
             pinned={railPinned}
             selectedId={selectedNode.list.id}
-            onSelect={setSelected}
+            onSelect={openList}
           />
           <div className="card list-tree-panel">
-            {selectedNode.children.length > 0 && (
-              <div className="list-tree-toolbar">
-                <Button variant="link"
-                  onClick={() => setCollapsed(new Set(readyCore().collectListIds(selectedNode.children)))}
-                >
-                  Collapse all
-                </Button>
-                <Button variant="link" onClick={() => setCollapsed(new Set())}>
-                  Expand all
-                </Button>
-              </div>
-            )}
             {itemsError && (
               <FormError>
                 Could not load this list&apos;s items: {itemsError}{" "}

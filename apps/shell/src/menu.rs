@@ -399,6 +399,7 @@ fn go_entries() -> Vec<Entry> {
         Entry::route("Papers", "/papers", None),
         Entry::route("Notes", "/notes", None),
         Entry::route("Graph", "/graph", None),
+        Entry::route("Wiki", "/wiki", None),
         Entry::route("Lists", "/lists", None),
         Entry::separator(),
         Entry::route("Experiments", "/experiments", None),

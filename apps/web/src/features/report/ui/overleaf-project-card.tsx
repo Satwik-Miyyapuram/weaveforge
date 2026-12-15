@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { IconButton } from "@/components/button";
 import { EntityCard } from "@/components/entity-card";
+import { PinIcon } from "@/components/view-icons";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { fetchWorkshopPdf, type WorkshopPdfDeps } from "@/features/overleaf/infrastructure/workshop-pdf-client";
 import {
@@ -34,9 +35,13 @@ async function renderFirstPage(pdf: Blob): Promise<string> {
   });
 }
 
+// Lives as long as the app: a project Overleaf could not compile is not asked again on every visit.
+const failedThumbs = new Set<string>();
+
 function thumbDeps(authHeaders: AuthHeaders): OverleafThumbDeps {
   return {
     store,
+    failed: failedThumbs,
     fetchPdf: async (sessionId, projectId) => {
       let pdf: Blob | null = null;
       const result = await fetchWorkshopPdf(
@@ -54,6 +59,11 @@ function thumbDeps(authHeaders: AuthHeaders): OverleafThumbDeps {
 /** Called by the PDF tab with the PDF it just showed, so the card shows the latest page. */
 export function rememberOverleafThumb(projectId: string, pdf: Blob): void {
   void renderFirstPage(pdf).then((url) => saveOverleafThumb(store, projectId, url), () => undefined);
+}
+
+/** A first-page preview is kept for this project. */
+export function hasOverleafThumb(projectId: string): boolean {
+  return Boolean(readOverleafThumb(store, projectId));
 }
 
 /** True once the element has come near the screen; stays true. */
@@ -95,7 +105,7 @@ function useOverleafThumb(projectId: string, sessionId: string | null, authHeade
   return thumb;
 }
 
-/** An Overleaf project as a card: the first page of its PDF, then its name. */
+/** An Overleaf project as a tile: the first page of its PDF, if any, then its name. */
 export function OverleafProjectCard({
   row,
   meta,
@@ -120,8 +130,8 @@ export function OverleafProjectCard({
   const pulsing = thumb.kind === "loading" && seen;
   return (
     <EntityCard
-      as="li"
-      className="overleaf-card"
+      as="div"
+      className={pinned ? "overleaf-card is-pinned" : "overleaf-card"}
       onActivate={onOpen}
       actions={
         <IconButton
@@ -131,7 +141,7 @@ export function OverleafProjectCard({
           tip={pinned ? "Unpin from the top" : "Pin to the top"}
           onClick={(e) => { e.stopPropagation(); onTogglePin(); }}
         >
-          <span className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} aria-hidden>📌</span>
+          <PinIcon className={pinned ? "overleaf-pin is-pinned" : "overleaf-pin"} />
         </IconButton>
       }
       title={
@@ -142,15 +152,14 @@ export function OverleafProjectCard({
       }
       meta={meta}
     >
-      <div ref={pageRef} className="overleaf-card__page" aria-hidden>
+      {/* No PDF: a title-only tile; the empty page stays (zero height) so a later sign-in still loads one. */}
+      <div ref={pageRef} className={thumb.kind === "none" ? "overleaf-card__page is-none" : "overleaf-card__page"} aria-hidden>
         {thumb.kind === "image" ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={thumb.url} alt="" />
-        ) : (
-          <span className={pulsing ? "overleaf-card__empty is-loading" : "overleaf-card__empty"}>
-            {thumb.kind === "loading" ? "" : "No PDF yet"}
-          </span>
-        )}
+        ) : thumb.kind === "loading" ? (
+          <span className={pulsing ? "overleaf-card__empty is-loading" : "overleaf-card__empty"} />
+        ) : null}
       </div>
     </EntityCard>
   );

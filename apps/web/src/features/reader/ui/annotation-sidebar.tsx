@@ -73,7 +73,8 @@ export function AnnotationSidebar({
     return [...set].sort();
   }, [annotations]);
 
-  const filtered = annotations.filter((a) => {
+  const showFilters = annotations.length > FILTER_AT;
+  const filtered = !showFilters ? annotations : annotations.filter((a) => {
     if (!matchesKind(a, kindFilter)) return false;
     if (tagFilter && !a.tags.includes(tagFilter)) return false;
     if (pageFilter.trim() !== "") {
@@ -150,21 +151,22 @@ export function AnnotationSidebar({
 
   return (
     <aside className="pdf-reader-sidebar" aria-label="Annotations">
+      {filtered.length > 0 && (
       <div className="pdf-reader-sidebar-head">
-        <h2>Annotations</h2>
-        <span className="muted">{annotations.length}</span>
-        {filtered.length > 0 && (
-          <IconButton label="Filtered annotations actions" size="sm" onClick={openFilteredMenu}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <circle cx="5" cy="12" r="2" />
-              <circle cx="12" cy="12" r="2" />
-              <circle cx="19" cy="12" r="2" />
-            </svg>
-          </IconButton>
-        )}
+        <IconButton label="Filtered annotations actions" size="sm" onClick={openFilteredMenu}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        </IconButton>
       </div>
-      {/* What the list shows, the mock's three tabs. Pressed buttons rather than
-          a tablist: they filter one list, they do not switch between panels. */}
+      )}
+      {/* What the list shows. Pressed buttons rather than a tablist: they
+          filter one list, they do not switch between panels. Mock B keeps a
+          short list plain; the filters come once it grows. */}
+      {showFilters && (
+      <>
       <SegmentedControl label="Show" className="pdf-reader-sidebar-kinds" value={kindFilter} onChange={setKindFilter} options={KIND_CHOICES} />
       <div className="pdf-reader-sidebar-filters">
         {tags.length > 0 && (
@@ -190,6 +192,8 @@ export function AnnotationSidebar({
           onChange={(e) => setPageFilter(e.target.value)}
         />
       </div>
+      </>
+      )}
       <ul className="pdf-reader-sidebar-list">
         {filtered.map((a) => {
           const qType = a.zoteroKey ? quotationTypes?.get(a.zoteroKey) : undefined;
@@ -199,27 +203,23 @@ export function AnnotationSidebar({
           return (
             <li key={a.id}>
               <RowButton current={selectedId === a.id} onClick={() => onSelect(a.id)}>
-                <span
-                  className="pdf-reader-sidebar-swatch"
-                  style={{ background: a.color }}
-                  aria-hidden
-                />
-                <span className="pdf-reader-sidebar-meta">
-                  <span className="muted">
-                    {a.origin === "local" ? "local · " : ""}
-                    {a.syncState ? `${a.syncState} · ` : ""}
+                <span className="pdf-reader-note-card" style={{ ["--note-tint" as string]: a.color }}>
+                  <span className="pdf-reader-note-label">
+                    {a.anchor.zoteroPosition ? `p. ${a.anchor.zoteroPosition.pageIndex + 1} · ` : ""}
                     {a.type}
-                    {a.anchor.zoteroPosition
-                      ? ` · p.${a.anchor.zoteroPosition.pageIndex + 1}`
-                      : ""}
                     {qType ? ` · ${QUOTATION_TYPE_LABELS[qType]}` : ""}
+                    {a.origin === "local" ? " · local" : ""}
+                    {a.syncState ? ` · ${a.syncState}` : ""}
                   </span>
-                  {a.text && <span className="pdf-reader-sidebar-text">{a.text}</span>}
-                  {a.comment && editingId !== a.id && (
-                    <span className="muted"><MarkdownInline>{a.comment}</MarkdownInline></span>
+                  {editingId !== a.id && (
+                    <span className="pdf-reader-note-text">
+                      {a.comment ? <MarkdownInline>{a.comment}</MarkdownInline> : a.text}
+                    </span>
                   )}
                 </span>
               </RowButton>
+              {selectedId === a.id && (
+              <>
               <div className="pdf-reader-sidebar-actions">
                 {(a.text || a.comment) && (
                   <Button variant="ghost" size="sm" onClick={() => void copyCite(a)}>
@@ -304,6 +304,8 @@ export function AnnotationSidebar({
                   </Select>
                 </label>
               )}
+              </>
+              )}
             </li>
           );
         })}
@@ -354,6 +356,9 @@ export function AnnotationSidebar({
 }
 
 type AnnotationKindFilter = "all" | "highlights" | "comments";
+
+/** Mock B: the kind and tag/page filters show only once the list is longer than this. */
+const FILTER_AT = 6;
 
 const KIND_CHOICES: ReadonlyArray<{ value: AnnotationKindFilter; label: string }> = [
   { value: "all", label: "All" },

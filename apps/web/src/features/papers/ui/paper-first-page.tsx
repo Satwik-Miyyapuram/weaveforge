@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getReaderPdfByteCache } from "@/features/reader/application/parts-3";
+import { activeProjectRoot } from "@/features/workspace/application/parts";
 import { folderRestored } from "@/features/workspace/application/workspace-folder";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import { readyCore } from "@/lib/rust-core";
 import { PreviewCache, type PaperPreview } from "../application/parts-2";
+import { loadFirstPageThumb, saveFirstPageThumb } from "../infrastructure/first-page-thumbs";
 
 /** Previews already made, by paper id — a page drawn once is not drawn again. */
 const made = new PreviewCache(48, (url) => URL.revokeObjectURL(url));
@@ -49,9 +51,16 @@ async function loadPreview(paperId: string): Promise<PaperPreview> {
 }
 
 async function firstPageImage(paperId: string): Promise<string | null> {
+  const cache = getReaderPdfByteCache();
   let bytes: ArrayBuffer | undefined;
+  let project: string;
   try {
-    bytes = (await getReaderPdfByteCache()?.get(paperId)) ?? undefined;
+    // `has` reads no bytes: a kept preview is shown only while its PDF is still here.
+    if (!cache || !(await cache.has(paperId))) return null;
+    project = await activeProjectRoot();
+    const kept = await loadFirstPageThumb(project, paperId);
+    if (kept) return URL.createObjectURL(kept);
+    bytes = (await cache.get(paperId)) ?? undefined;
   } catch (err) {
     logPreviewFailure(paperId, "Reading the saved PDF", err);
     return null;
@@ -60,7 +69,9 @@ async function firstPageImage(paperId: string): Promise<string | null> {
   try {
     const { renderPdfPage, toPngBlob } = await import("@/features/ink/application/parts-3");
     const canvas = await renderPdfPage(bytes, 1, 480);
-    return URL.createObjectURL(await toPngBlob(canvas));
+    const png = await toPngBlob(canvas);
+    void saveFirstPageThumb(project, paperId, png);
+    return URL.createObjectURL(png);
   } catch (err) {
     logPreviewFailure(paperId, "Drawing the first page", err);
     return null;

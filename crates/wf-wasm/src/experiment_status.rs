@@ -154,6 +154,14 @@ pub fn metric_keys_of_js(
     metric_keys_js(experiments)
 }
 
+/// [`metric_lower_is_better`](experiment_status::metric_lower_is_better): whether a smaller value
+/// of `metric` is the better one (loss, NLL, error); otherwise higher is better.
+#[wasm_bindgen(js_name = metricLowerIsBetter)]
+#[must_use]
+pub fn metric_lower_is_better_js(metric: &str) -> bool {
+    experiment_status::metric_lower_is_better(metric)
+}
+
 /// [`experiment_href`](experiment_status::experiment_href): where an experiment opens.
 #[wasm_bindgen(js_name = experimentHref)]
 #[must_use]

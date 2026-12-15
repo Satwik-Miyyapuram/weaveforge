@@ -3,28 +3,38 @@
 .related-panel-list a:hover { color: var(--accent-ink); text-decoration: underline; }
 
 /* ---- Wiki screen ---- */
-/* Wiki: drafting on the left, health on the right once there is room. */
-.wiki-lede { margin: -4px 0 16px; max-width: 70ch; }
-/* Health holds the right column alone; Draft and Recently approved stack on
-   the left. The slack goes to the second row, so Recently approved sits right
-   under Draft instead of below the taller Health card. */
+/* Wiki (mock B): Pages fills the left column at full height; Draft and
+   Health stack on the right. The slack goes to the second row, so Health sits
+   right under Draft. A phone stacks them and opens Draft from a button. */
 .wiki-layout {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  grid-template-areas: "draft health" "recent health";
+  grid-template-areas: "pages draft" "pages health";
   grid-template-rows: auto 1fr;
   gap: 24px; align-items: start;
 }
 .wiki-layout > .card { margin: 0; }
+/* Each card takes a tag tone and a small muted label, as in the mock. */
+:root:root .wiki-layout > .card[data-tag-tone] { background: var(--status-tint) !important; --card-tint: var(--status-tint); }
+:root:root .wiki-layout .settings-group { font: 600 var(--fs-micro)/1.5 var(--font); letter-spacing: 0.06em; text-transform: none; color: var(--muted); margin: 0 0 var(--s1); }
+:root:root .wiki-pages > .settings-group { margin-bottom: var(--s2); }
+.wiki-layout .screen-actions { flex-wrap: wrap; }
+.wiki-pages { grid-area: pages; align-self: stretch; }
 .wiki-draft { grid-area: draft; }
 .wiki-health { grid-area: health; }
-.wiki-recent { grid-area: recent; }
 @media (max-width: 699px) {
   .wiki-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "draft" "health" "recent";
+    grid-template-areas: "draft" "pages" "health";
     grid-template-rows: none;
+    gap: 16px;
   }
+  .wiki-draft:not(.is-open) { display: none; }
+  .wiki-health-actions { display: none; }
 }
+/* Pages and Health rows are the dashboard's list rows (mock B); a Health row is a button that opens its fixes. */
+:root:root .wiki-health-rows .wf-row { justify-content: space-between; padding: var(--s1) 0; font-size: var(--fs); }
+.wiki-health-rows { margin-bottom: 12px; }
+.wiki-health .screen-actions { justify-content: flex-end; }
 .wiki-step { margin-top: 12px; }
 .wiki-step-head { display: flex; align-items: center; gap: 12px; }
 .wiki-step-title { flex: 1; min-width: 0; }
@@ -191,6 +201,16 @@ a.related-paper-url:hover { text-decoration: underline; }
   overflow: hidden;
 }
 
+/* Preview and Visual editing, then the mode switch and Focus: the view, not
+   the document, so at the far end as in the Editor's bar. */
+.document-toolbar-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
 /* Folded as far as it goes and still too wide: wrap onto a second row rather than clip. */
 .document-toolbar[data-wrap] {
   flex-wrap: wrap;
@@ -273,22 +293,24 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-date { font-weight: 600; }
 /* The logbook as a timeline: a date gutter, a rule with a dot per day, the
    day's entries, and the month and kinds beside it on a wide screen. */
-.log-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
-.log-timeline { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 16px; }
-.log-day { position: relative; scroll-margin-top: calc(var(--titlebar-h, 0px) + 16px); display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 32px; }
+.log-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 26vw, 300px); gap: 24px; align-items: start; }
+.log-timeline { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 16px; }
+.log-day { position: relative; scroll-margin-top: calc(var(--titlebar-h, 0px) + 16px); display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 32px; }
 .log-day::before {
-  content: ""; position: absolute; left: 92px; top: 0; bottom: -18px; width: 1px; background: var(--line);
+  content: ""; position: absolute; left: 80px; top: 0; bottom: -18px; width: 1px; background: var(--line);
 }
 .log-day:last-child::before { bottom: 0; }
 .log-day::after {
-  content: ""; position: absolute; left: 86px; top: 14px; width: 12px; height: 12px;
+  content: ""; position: absolute; left: 74px; top: 14px; width: 12px; height: 12px;
   border-radius: 50%; background: var(--accent); border: 1px solid var(--line);
 }
-.log-day-mark { display: flex; flex-direction: column; align-items: flex-end; text-align: right; padding-top: 4px; }
+.log-day-mark { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding-top: 4px; }
 .log-day-mark strong { font-size: 1.8rem; line-height: 1; }
 .log-day-mark span { color: var(--muted); font-size: var(--fs-xs); }
 .log-side { display: grid; gap: 16px; position: sticky; top: 16px; }
-.log-calendar h2, .log-kinds h2, .log-check-ins h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
+.log-calendar h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
+/* Mock B: the other side cards carry a small label, not a second title. */
+.log-kinds h2, .log-check-ins h2 { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
 .log-calendar-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .log-calendar-top h2 { flex: 1; margin: 0; text-align: center; }
 .log-calendar-top button:disabled { opacity: 0.35; cursor: default; }
@@ -311,6 +333,8 @@ a.related-paper-url:hover { text-decoration: underline; }
   position: absolute; top: 2px; right: 3px; font-size: var(--fs-micro); font-weight: 700; line-height: 1;
 }
 .log-calendar-day.is-today { border-color: var(--accent); font-weight: 700; }
+/* Mock B phone: square cells would make 46px rows; the mock keeps them 34px tall. */
+@media (max-width: 899px) { .log-calendar-day { aspect-ratio: auto; height: 34px; } }
 .log-calendar-legend {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 0; padding: 0; list-style: none;
   color: var(--muted); font-size: var(--fs-xs);
@@ -318,6 +342,7 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-calendar-legend li { display: inline-flex; align-items: center; gap: 4px; }
 .log-calendar-swatch { width: 12px; height: 12px; border-radius: var(--r-sm); border: 1px solid transparent; }
 .log-calendar-swatch[data-status] { background: color-mix(in srgb, var(--status-chip) 45%, transparent); }
+.log-calendar-swatch.is-mixed { background: linear-gradient(135deg, var(--chip-read, var(--s-good)) 50%, var(--chip-reading, var(--s-info)) 50%); }
 .log-calendar-swatch.is-today { border-color: var(--accent); }
 .log-kinds ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 /* Each kind is a filter: the whole row toggles, pressed shows the filter is on. */
@@ -327,11 +352,15 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-check-in { display: flex; align-items: center; gap: 8px; min-height: var(--control-sm); }
 .log-check-in-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-check-in time { font-size: var(--fs-sm); }
-/* Narrower, the overview leads the timeline: its cards side by side while
-   they fit, stacked on a phone. Past check-ins stay reachable (D24). */
-@media (max-width: 1100px) {
+/* The phone bar (search, month, Filters) is phone-only; the desk has the side panel. */
+:root .log-phone-bar { display: none; }
+/* With the phone chrome (below 900px), mock B: entries first under the bar, the calendar behind the
+   month button, Kinds and past check-ins after the timeline. Past check-ins stay reachable (D24). */
+@media (max-width: 899px) {
   .log-layout { grid-template-columns: minmax(0, 1fr); }
-  .log-side { position: static; order: -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+  .log-side { position: static; order: 1; }
+  .log-layout .log-calendar { display: none; }
+  :root .log-phone-bar { display: flex; }
 }
 @media (max-width: 640px) {
   .log-day { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -340,6 +369,15 @@ a.related-paper-url:hover { text-decoration: underline; }
   .log-day-mark strong { font-size: var(--fs-h2); }
 }
 .log-body { margin: 0; white-space: pre-wrap; font-size: var(--fs-lg); }
+/* Mock B log: 16px titles, the body spaced like the mock's .log-md, pill kind chips. */
+:root:root .card.log-item .entity-card-title { font-size: var(--fs-lg); line-height: 24px; font-weight: 700; }
+:root:root .card.log-item .log-body { font-size: var(--fs); line-height: 22px; white-space: normal; }
+.log-body :is(p, ul, ol) { margin: 8px 0 0; }
+.log-body :is(ul, ol) { padding-left: var(--s5); }
+.log-body li + li { margin-top: 2px; }
+:root:root :is(.log-item, .log-kinds) .status { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--s3); border-radius: var(--radius-pill, 999px); border: 0; box-shadow: none; font-size: var(--fs-xs); font-weight: 600; line-height: 1; white-space: nowrap; }
+:root:root .card.log-kinds h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 500; opacity: .75; }
+.log-check-in-date { white-space: nowrap; }
 /* A log entry's editor, new or edited, and any other markdown field: the note editor in a field's frame. */
 .log-body-editor,
 .md-field {
@@ -365,48 +403,36 @@ a.related-paper-url:hover { text-decoration: underline; }
 .progress-top { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs); }
 .progress-bar { height: 8px; background: var(--neutral); border-radius: var(--r-pill); overflow: hidden; }
 .progress-bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) ease; }
-/* Plan timeline: the track fills up to today, a mark per dated milestone sits
-   on it, and month ticks run underneath. Positions come in as inline `left`. */
-.plan-pace { color: var(--muted); font-family: var(--font); font-size: var(--fs-xs); }
-.plan-timeline { position: relative; height: 58px; margin: 24px 12px 0; }
-.plan-track { position: absolute; left: -11px; right: -11px; top: 7px; height: 10px; background: var(--surface2); border-radius: var(--r-pill); overflow: hidden; }
-.plan-track > span { display: block; height: 100%; background: var(--accent); }
-/* A mark is a row button around its stripes; the slot places it on the track. */
-.plan-mark-slot { position: absolute; top: 1px; translate: -50% 0; display: inline-flex; }
-/* Outranks the catalogue's row padding, which pushed each dot below the track. */
-:root:root .plan-mark-slot > .wf-row { display: flex; padding: 0; min-height: 0; }
-.plan-mark {
-  position: relative; box-sizing: border-box; width: 22px; height: 22px;
-  display: flex; align-items: stretch; overflow: visible;
-  border-radius: 50%; background: var(--surface); border: 2px solid var(--border-strong);
-}
-/* One stripe per milestone in the mark: a cluster shows every status it holds. */
-.plan-mark > span { flex: 1; min-width: 0; }
-.plan-mark > span:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
-.plan-mark > span:last-of-type { border-radius: 0 var(--r-pill) var(--r-pill) 0; }
-.plan-mark > span:only-of-type { border-radius: inherit; }
-.plan-mark-count {
-  position: absolute; top: -9px; right: -10px; min-width: 16px; padding: 0 4px;
-  border-radius: var(--r-pill); background: var(--text); color: var(--surface);
-  font: 600 var(--fs-micro)/16px var(--font); text-align: center;
-}
-.plan-done-toggle { display: flex; justify-content: center; margin: 12px auto; }
 .card.is-jumped, .log-day.is-jumped .card { outline: 3px solid var(--accent); outline-offset: 3px; }
-.plan-mark--done { background: var(--chip-read, var(--accent)); }
-.plan-mark--in_progress { background: var(--chip-reading, var(--accent)); }
-.plan-mark--blocked { background: var(--danger); }
-.plan-today { position: absolute; top: -8px; height: 40px; border-left: 2px dashed var(--text); }
-.plan-today > em {
-  position: absolute; bottom: 100%; left: 0; transform: translateX(-50%);
-  font-style: normal; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap;
-  padding: 1px 8px; border-radius: var(--r-sm); background: var(--text); color: var(--surface);
+/* Plan rail: a line runs down the left from the first dot to the last; a dot
+   per milestone sits on it, filled when done, ringed on the next one, hollow
+   ahead. Each step draws the stretch down to the next dot (12px gap + 27px). */
+.exp-list.plan-rail { list-style: none; margin: 0; padding: 0 0 0 32px; position: relative; display: grid; gap: 12px; }
+.plan-step { position: relative; }
+.plan-step:not(:last-child)::after { content: ""; position: absolute; left: -23px; top: 27px; bottom: -39px; width: 2px; background: var(--border-strong); }
+.plan-step-dot {
+  position: absolute; z-index: 1; left: -29px; top: 20px; width: 14px; height: 14px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--text); background: var(--surface);
 }
-.plan-months { position: absolute; left: 0; right: 0; top: 38px; height: 1em; }
-.plan-months > span { position: absolute; transform: translateX(-50%); font-family: var(--font); font-size: var(--fs-xs); color: var(--muted); }
-.wiki-recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.wiki-recent-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.wiki-recent-list li:last-child { border-bottom: 0; }
-.wiki-recent-list a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-step[data-state="done"] > .plan-step-dot { background: var(--text); }
+.plan-step[data-state="next"] > .plan-step-dot { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+.milestone-date { display: inline-block; min-width: 64px; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
+/* The next milestone opens up: chip and date over a large title, progress, actions. */
+.milestone-next > .entity-card-head > .entity-card-lead { float: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.milestone-next-chip { padding: 2px 12px; border-radius: var(--r-pill); background: var(--status-chip); color: var(--status-ink, var(--text)); font-size: var(--fs-xs); font-weight: 700; }
+.milestone-next-date { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.milestone-next .entity-card-title { font-size: var(--fs-h2); }
+.milestone-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; font-size: var(--fs-xs); color: var(--muted); }
+.milestone-progress > .progress-bar { flex: 0 1 240px; }
+.milestone-next-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+/* Phone rows as in the design: date over the title, status right of it, ⋯ top right. */
+@media (max-width: 899px) {
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) > .entity-card-lead { grid-column: 1; grid-row: 1; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) > .entity-card-title { grid-column: 1; grid-row: 2; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) .entity-card-status { grid-column: 2; grid-row: 2; justify-self: end; }
+  .plan-rail .milestone-row > .entity-card-head:has(.entity-card-status) .entity-card-controls--menu > :last-child { grid-column: 3; grid-row: 1 / span 2; }
+}
 /* Tablet Plan/Log: search and add share one row under the title. On a phone
    they follow every other screen, add full width under the search (DA-94). */
 @media (min-width: 480px) and (max-width: 900px) {
@@ -416,7 +442,6 @@ a.related-paper-url:hover { text-decoration: underline; }
 }
 /* Phone Plan/Log: the calendar leads, past check-ins under it. */
 @media (max-width: 900px) {
-  .log-publish { display: none; }
   .log-kinds { display: none; }
 }
 /* 0.9.12 files sharing: "Bring changes in" above a shared note, and the per-block merge view. */
@@ -430,4 +455,4 @@ a.related-paper-url:hover { text-decoration: underline; }
 .merge-conflict { display: grid; gap: var(--sp-2, 8px); padding: var(--sp-2, 8px); border: 1px solid var(--line, currentColor); border-radius: var(--r-sm); }
 .merge-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2, 8px); }
 .merge-side-label { margin: 0; font-size: var(--fs-micro); font-weight: 600; }
-@media (max-width: 599px) { .merge-sides { grid-template-columns: 1fr; } }
+@media (max-width: 899px) { .merge-sides { grid-template-columns: 1fr; } }

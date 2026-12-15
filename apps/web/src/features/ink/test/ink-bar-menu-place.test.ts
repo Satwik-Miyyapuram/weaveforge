@@ -25,11 +25,11 @@ const button = { top: 100, bottom: 130, left: 40, right: 70 };
 const view = { lw: 200, lh: 150, vw: 1600, vh: 900 };
 
 test("without a dock the list drops under the button, right-aligned", () => {
-  assert.deepEqual(placeBarMenu(button, "", view), { top: 136, left: 8 });
+  assert.deepEqual(placeBarMenu(button, "", view), { top: 136, left: 8, maxHeight: 756 });
   const far = { top: 100, bottom: 130, left: 800, right: 830 };
-  assert.deepEqual(placeBarMenu(far, "", view), { top: 136, left: 630 });
+  assert.deepEqual(placeBarMenu(far, "", view), { top: 136, left: 630, maxHeight: 756 });
 });
 
 test("a left-docked focus palette opens its list beside the button", () => {
-  assert.deepEqual(placeBarMenu(button, "left", view), { top: 100, left: 76 });
+  assert.deepEqual(placeBarMenu(button, "left", view), { top: 100, left: 76, maxHeight: 792 });
 });

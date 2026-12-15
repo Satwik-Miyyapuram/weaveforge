@@ -22,9 +22,15 @@ import {
   cardLimits,
   clearLegacyLayoutStorage,
   initialDashboardLayout,
+  keepHiddenCards,
+  visibleLayout,
 } from "../application/parts";
+import { useModuleRegistry } from "@/lib/hooks/parts";
+import { ContributedHomeCards } from "@/components/contributed-ui";
 import { DashboardGrid } from "./dashboard-grid";
 import { DashboardEditBar } from "./dashboard-edit-bar";
+import { ContinueCard } from "./continue-card";
+import { HomeSubtitle } from "./home-subtitle";
 import { CardPickerSheet } from "./card-picker-sheet";
 import { useDashboardStats } from "./use-dashboard-stats";
 import { FormError } from "@/components/form-error";
@@ -75,9 +81,16 @@ export function DashboardScreen() {
   const snapshotFor = useRef<string | null>(null);
   const [layoutFromSnapshot, setLayoutFromSnapshot] = useState(false);
 
+  const { allModules } = useModuleRegistry();
+  const onIds = useMemo(() => new Set(allModules.map((m) => m.id)), [allModules]);
+
+  // Cards of a switched-off module stay saved but are not drawn.
   const syncLayouts = useMemo(
-    () => (layout ? (readyCore().dashboardSyncLayouts(layout, cardLimits()) as DashboardLayout) : null),
-    [layout],
+    () =>
+      layout
+        ? (readyCore().dashboardSyncLayouts(visibleLayout(layout, onIds), cardLimits()) as DashboardLayout)
+        : null,
+    [layout, onIds],
   );
 
   const cardTypes = useMemo(
@@ -217,9 +230,9 @@ export function DashboardScreen() {
   const handleLayoutChange = useCallback(
     (bp: "lg" | "sm", items: DashboardLayout["lg"]) => {
       markDirty();
-      setLayout((prev) => (prev ? { ...prev, [bp]: items } : prev));
+      setLayout((prev) => (prev ? { ...prev, [bp]: keepHiddenCards(prev[bp], items, onIds) } : prev));
     },
-    [markDirty],
+    [markDirty, onIds],
   );
 
   const handleRemove = useCallback(
@@ -287,7 +300,7 @@ export function DashboardScreen() {
 
   return (
     <section className="screen dashboard-screen">
-      <ScreenHead title={project?.name ?? "Home"}>
+      <ScreenHead title={project?.name ?? "Home"} phoneTitle="Home">
         <DashboardEditBar
           editing={editing}
           onCustomize={() => setEditing(true)}
@@ -297,11 +310,12 @@ export function DashboardScreen() {
           disabled={fromSnapshot}
         />
       </ScreenHead>
+      {!editing && <HomeSubtitle attention={stats.attention} />}
       {fromSnapshot && !editing && (
         <p className="muted dashboard-snapshot-note">Showing your last saved view. Updating…</p>
       )}
       {editing && (
-        <p className="muted dashboard-edit-hint">Drag a card to move it, drag its corner to resize, or remove it with ✕. Done saves.</p>
+        <p className="muted dashboard-edit-hint"><span className="dashboard-edit-hint-desk">Drag to move. Drag an edge to resize; it snaps to S, M, L or W.</span><span className="dashboard-edit-hint-phone">Drag the grip to move. Size in ⋮.</span></p>
       )}
 
       {layoutLoading && <ScreenLoader status="Loading dashboard…" compact />}
@@ -326,6 +340,8 @@ export function DashboardScreen() {
         />
       )}
 
+      {showGrid && project && <ContinueCard key={project.id} projectId={project.id} />}
+
       {showGrid && syncLayouts && project && (
         <DashboardGrid
           key={`${project.id}-${isSupervisor}`}
@@ -344,9 +360,12 @@ export function DashboardScreen() {
         />
       )}
 
+      {showGrid && <ContributedHomeCards />}
+
       {pickerOpen && (
         <CardPickerSheet
           supervises={isSupervisor}
+          onIds={onIds}
           onPick={handleAdd}
           onClose={() => setPickerOpen(false)}
         />

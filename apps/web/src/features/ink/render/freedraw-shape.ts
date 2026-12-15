@@ -19,8 +19,9 @@ export interface FreedrawShape {
   pressureGamma: number;
   minWidth: number;
   /**
-   * How much finer than true size the view shows the page (zoomDetail); the
-   * merge, smoothing and corner spans are divided by it. Absent, 1.
+   * How much finer than true size the view shows the page (zoomDetail); every
+   * cleanup distance (merge, smoothing, corners, outline spacing) is divided
+   * by it. Absent, 1.
    */
   detail?: number;
 }
@@ -48,15 +49,16 @@ const TRUE_SIZE_SCALE = 96 / 254;
 
 /**
  * How much finer than true size a view at `viewScale` (CSS px per unit) shows
- * the page: 1 up to true size, then in steps of root two, so a zoom drag
- * rebuilds the outlines a few times rather than every frame; at most 8.
- * Zoomed in, a hand writes smaller on the page, and spans fixed in page units
- * would smooth its letters away.
+ * the page: 1 up to true size, then in quarter-octave steps (at most 19 %
+ * short of the zoom), so a zoom drag rebuilds the outlines a few times rather
+ * than every frame; at most 8. Zoomed in, a hand writes smaller on the page;
+ * every cleanup distance is divided by this, so it holds in screen px and the
+ * letters keep their detail at any zoom.
  */
 export function zoomDetail(viewScale: number): number {
   const x = viewScale / TRUE_SIZE_SCALE;
   if (!(x > 1)) return 1;
-  return Math.min(8, 2 ** (Math.floor(2 * Math.log2(x) + 1e-9) / 2));
+  return Math.min(8, 2 ** (Math.floor(4 * Math.log2(x) + 1e-9) / 4));
 }
 
 const zoomedShapes = new WeakMap<FreedrawShape, Map<number, FreedrawShape>>();

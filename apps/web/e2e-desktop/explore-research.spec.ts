@@ -11,7 +11,7 @@
  */
 import type { Page } from "@playwright/test";
 import { currentProject, deleteProject, expect, openInProject, openProject, test } from "./dev-app";
-import { cardMenu, createProject, devPage, findFileWith } from "./scratch";
+import { cardMenu, createProject, devPage, findFileWith, openCreate, showCards } from "./scratch";
 import { formatIssues, watchErrors } from "./sweep-checks";
 
 const SCRATCH = "e2e-explore-research";
@@ -50,19 +50,10 @@ function scratchFiles(app: Page): Promise<string[]> {
 
 async function openForm(app: Page, form: Form) {
   await openInProject(app, form.route);
-  await app.getByRole("button", { name: form.open, exact: true }).first().click();
+  await openCreate(app, form.open);
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByLabel(form.field, { exact: true })).toBeVisible({ timeout: 15_000 });
   return dialog;
-}
-
-/** Papers rows have no menu; switch to cards and say whether to switch back. */
-async function showCards(app: Page, form: Form): Promise<boolean> {
-  if (form.route !== "/papers") return false;
-  const layout = app.getByRole("tablist", { name: "Papers layout" });
-  const wasList = (await layout.getByRole("tab", { name: "List" }).getAttribute("aria-selected")) === "true";
-  await layout.getByRole("tab", { name: "Cards" }).click();
-  return wasList;
 }
 
 test.describe("research screens explorer", () => {
@@ -127,7 +118,7 @@ test.describe("research screens explorer", () => {
       const dialog = await openForm(app, form);
       await dialog.getByLabel(form.field, { exact: true }).fill(name);
       await dialog.getByRole("button", { name: form.submit, exact: true }).click();
-      let restoreList = false;
+      let restoreView = async () => {};
       try {
         await expect(app.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
         await expect(app.getByText(marker).first(), "listed").toBeVisible({ timeout: 15_000 });
@@ -141,7 +132,7 @@ test.describe("research screens explorer", () => {
         await expect(app.getByText(marker).first(), "listed after reload").toBeVisible({ timeout: 30_000 });
         await expect.soft(app.getByText(name, { exact: true }).first(), "whole name shown after reload").toBeVisible();
 
-        restoreList = await showCards(app, form);
+        restoreView = await showCards(app, form.route);
         const menu = app.getByRole("button", { name: new RegExp(`More actions for .*${marker}`) }).first();
         await menu.click();
         await cardMenu(app).getByRole("menuitem", { name: form.deleteLabel, exact: true }).click();
@@ -152,7 +143,7 @@ test.describe("research screens explorer", () => {
         await app.reload();
         await expect(app.getByText(marker).first(), "still there after reload").toBeVisible({ timeout: 30_000 });
       } finally {
-        if (restoreList) await app.getByRole("tablist", { name: "Papers layout" }).getByRole("tab", { name: "List" }).click();
+        await restoreView().catch(() => {});
         const left = await findFileWith(app, marker, form.papers);
         if (left) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), left);
       }

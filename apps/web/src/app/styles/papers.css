@@ -7,7 +7,7 @@
   max-width: 52px;
   text-align: center;
   background: var(--surface);
-  box-shadow: -8px 0 12px -10px color-mix(in srgb, var(--ink) 28%, transparent);
+  box-shadow: var(--edge-shadow);
 }
 .papers-table thead .papers-col-open {
   background: var(--elev, var(--surface));
@@ -34,6 +34,18 @@
 .filter-row .custom-select-container.filter-select { width: auto; flex: none; }
 .filter-row .filter-select .wf-select { padding: 8px 12px; min-width: 116px; }
 .view-switch { margin-left: auto; flex: none; }
+/* A phone's search + "Filters" pair; the sheet it opens holds the facets. */
+.filter-phone { display: none; }
+.filter-sheet-fields { display: grid; gap: 16px; }
+.filter-sheet-field { display: grid; gap: 4px; }
+.filter-sheet-label { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.filter-sheet-fields .custom-select-container { width: 100%; }
+.filter-sheet-fields > .view-switch { margin-left: 0; justify-self: start; }
+/* An extra under its own label in the sheet; on the row the wrapper and label vanish. */
+.filter-sheet-extra { display: contents; }
+.filter-sheet-extra > .filter-sheet-label { display: none; }
+.filter-sheet-fields .filter-sheet-extra.is-inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.filter-sheet-fields .filter-sheet-extra > .filter-sheet-label { display: block; }
 .view-switch button { display: inline-flex; align-items: center; gap: 8px; }
 
 @media (max-width: 899px) {
@@ -363,7 +375,6 @@
    status tint and the stamped shadow. Pointer only, as a tap left it stuck. */
 @media (hover: hover) {
 :root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card[role="presentation"]:hover {
-  box-shadow: none;
   background-color: color-mix(in srgb, var(--surface2) 55%, transparent);
   border-color: var(--border-strong);
 }
@@ -394,4 +405,16 @@
 .papers-screen {
   max-width: min(var(--app-max), 100%);
   width: 100%;
+}
+
+@media (max-width: 899px) {
+  /* Mock B: the header keeps the title; search and Filters share one row. */
+  /* :root:root outranks rules.css's icon view switch, which set it back to inline-flex. */
+  :root:root .filter-row:has(> .filter-phone) > :not(.filter-phone) { display: none; }
+  .filter-phone { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* Outweighs rules.css `.filter-row > :not(.search-input)` { flex: none }, so the row spans the width. */
+  :root:root:root .filter-row > .filter-phone { flex: 1 1 auto !important; }
+  .filter-phone .search-input { flex: 1 1 auto; min-width: 0; width: auto; margin: 0; }
+  .filter-phone > .wf-btn { flex: none; margin-left: auto; }
+  .screen-head:has(~ .filter-row .filter-phone .search-input) .screen-actions .search-input { display: none; }
 }

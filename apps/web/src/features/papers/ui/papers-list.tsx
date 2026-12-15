@@ -28,8 +28,6 @@ import { PaperCard } from "./paper-card";
 import { LibraryTidyNotice } from "./library-tidy";
 import { PaperNote } from "./paper-note";
 import { PapersTable } from "./papers-table";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
 import { ScreenHead } from "@/components/screen-head";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
@@ -37,10 +35,14 @@ import { FormError } from "@/components/form-error";
 import { statusLabel } from "@/components/status-select";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { paperKey } from "./remove-paper";
+import { PAPER_SORTS, sanitizePaperSort, sortPapers } from "./card-sort";
+import { Select } from "@/components/select";
 import { PaperDropZone } from "./pdf-drop-zone";
 import { useWhileShown } from "@/app/keep-alive";
+import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import {
   bibImportMessage,
@@ -80,6 +82,8 @@ export function PapersScreen() {
   const [listFilter, setListFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.list", projectId), []);
   const [tagFilter, setTagFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.tags", projectId), []);
   const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.papers.search", projectId), "");
+  const [storedSort, setSort] = usePersistedState<string>("thesis.papers.sort", "added");
+  const sort = sanitizePaperSort(storedSort);
   const [storedLayout, setLayout] = usePersistedState<PapersLayout>("thesis.papers.view", "cards");
   // A status board used to be a third layout; a reader who last left it on
   // gets the cards.
@@ -325,7 +329,6 @@ export function PapersScreen() {
     [isSharedView, pinnedSharedBy],
   );
 
-  const readCount = papers.filter((p) => p.status === "read").length;
 
   // Every distinct tag across the library (for the tag filter dropdown).
   const allTags = useMemo(() => {
@@ -351,8 +354,9 @@ export function PapersScreen() {
     );
     // Now also matches on abstract, summary, venue, and identifiers — not just
     // title and author.
-    return match(scoped, (p) => p.id, (p) => `${p.title}\n${p.authors.join(" ")}`);
-  }, [papers, statusFilter, listFilter, tagFilter, membership, match, hiddenKeys]);
+    // Sorted first: a search keeps this order among equal ranks.
+    return match(sortPapers(scoped, sort), (p) => p.id, (p) => `${p.title}\n${p.authors.join(" ")}`);
+  }, [papers, statusFilter, listFilter, tagFilter, membership, match, hiddenKeys, sort]);
 
   /*
    * The open paper must be the hydrated row, never the list's summary.
@@ -424,58 +428,67 @@ export function PapersScreen() {
       {/* Its listeners are document-wide, so only while Papers is on show. */}
       {!isSharedView && onScreen && <PaperDropZone onPdfs={onPdfsAdded} onBib={onBibImported} />}
       <ScreenHead
-        eyebrow={papers.length > 0 ? `${papers.length} ${papers.length === 1 ? "paper" : "papers"} · ${readCount} read` : undefined}
+        eyebrow={papersCountLine(papers)}
         search={papers.length > 0 ? { value: search, onChange: setSearch, label: "Search papers" } : undefined}
         note={syncMsg && <p className="muted">{syncMsg}</p>}
       >
-        <Button
-          variant="primary"
-         
-          disabled={syncing}
-          onClick={() => setComposeOpen(true)}
-        >
-          {syncing ? "Syncing…" : "Add paper"}
-        </Button>
-        {/* Zotero imports, the wiki (which reads papers and notes together)
-            and the citation check are occasional, so they sit one click away
-            rather than in a chooser in front of Add paper (DA-71). */}
-        <Popover label="More" ariaLabel="More actions" align="right">
-          {(close) => (
-            <Menu
-              onClose={close}
-              items={[
-                {
-                  id: "zotero-sync",
-                  label: syncing ? "Syncing…" : "Sync Zotero",
+        {/* Add paper and the imports are the ways to create (+▾); the wiki
+            (which reads papers and notes together) and the citation check
+            sit in ⋯ (design rules §2). */}
+        <AddMenu
+          label="Add paper"
+          items={[
+            { id: "add", label: "Add paper", disabled: syncing, onSelect: () => setComposeOpen(true) },
+            { id: "sep", label: "", kind: "separator" as const },
+            {
+              id: "zotero-sync",
+              label: syncing ? "Syncing…" : "Sync Zotero",
+              disabled: syncing,
+              title: "Pull papers from your linked Zotero library",
+              onSelect: () => void syncZotero(),
+            },
+            ...(hasShell
+              ? [{
+                  id: "zotero-local",
+                  label: "Read Zotero on this computer",
                   disabled: syncing,
-                  title: "Pull papers from your linked Zotero library",
-                  onSelect: () => void syncZotero(),
-                },
-                ...(hasShell
-                  ? [{
-                      id: "zotero-local",
-                      label: "Read Zotero on this computer",
-                      disabled: syncing,
-                      title: "Import annotations from the running Zotero. No API key, and nothing is written back.",
-                      onSelect: () => void importLocalZotero(),
-                    }]
-                  : []),
-                { id: "sep", label: "", kind: "separator" as const },
-                {
-                  id: "wiki",
-                  label: "Wiki",
-                  onSelect: () => router.push("/wiki"),
-                },
-                {
-                  id: "citations",
-                  label: checkingAlerts ? "Checking citations…" : "Check citations",
-                  disabled: checkingAlerts,
-                  onSelect: () => void checkCitationAlerts(),
-                },
-              ]}
-            />
-          )}
-        </Popover>
+                  title: "Import annotations from the running Zotero. No API key, and nothing is written back.",
+                  onSelect: () => void importLocalZotero(),
+                }]
+              : []),
+          ]}
+        />
+        {/* A phone has no +▾, so its ⋯ sheet carries the Zotero imports too (mock B). */}
+        <MoreMenu
+          items={[
+            {
+              id: "zotero-sync-more",
+              label: syncing ? "Syncing…" : "Sync Zotero",
+              icon: <NavIcon name="sync" />,
+              phoneOnly: true,
+              disabled: syncing,
+              onSelect: () => void syncZotero(),
+            },
+            ...(hasShell
+              ? [{
+                  id: "zotero-local-more",
+                  label: "Read Zotero on this computer",
+                  icon: <NavIcon name="book" />,
+                  phoneOnly: true,
+                  disabled: syncing,
+                  onSelect: () => void importLocalZotero(),
+                }]
+              : []),
+            { id: "wiki", label: "Wiki", icon: <NavIcon name="wiki" />, onSelect: () => router.push("/wiki") },
+            {
+              id: "citations",
+              label: checkingAlerts ? "Checking citations…" : "Check citations",
+              icon: <NavIcon name="flag" />,
+              disabled: checkingAlerts,
+              onSelect: () => void checkCitationAlerts(),
+            },
+          ]}
+        />
       </ScreenHead>
 
       {composeOpen && (
@@ -499,6 +512,8 @@ export function PapersScreen() {
       {papers.length > 0 && (
         <FilterRow
           label="Filter papers"
+          search={{ value: search, onChange: setSearch, label: "Search papers" }}
+          resultsLabel={`Show ${visible.length} ${visible.length === 1 ? "paper" : "papers"}`}
           facets={[
             {
               id: "fstatus",
@@ -511,6 +526,7 @@ export function PapersScreen() {
             {
               id: "flist",
               label: "Lists",
+              anyLabel: "Any list",
               chipPrefix: "List: ",
               values: listFilter,
               onChange: setListFilter,
@@ -519,21 +535,33 @@ export function PapersScreen() {
             {
               id: "ftags",
               label: "Tags",
+              anyLabel: "Any tag",
               values: tagFilter,
               onChange: setTagFilter,
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
             },
           ]}
         >
-          <ViewSwitch
-            label="Papers layout"
-            value={layout}
-            onChange={setLayout}
-            options={[
-              { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
-              { value: "list", label: "List", icon: <ListViewIcon /> },
-            ]}
-          />
+          <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {PAPER_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+          <div className="filter-sheet-extra is-inline">
+            <span className="filter-sheet-label">Layout</span>
+            <ViewSwitch
+              label="Papers layout"
+              iconOnly
+              value={layout}
+              onChange={setLayout}
+              options={[
+                { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
+                { value: "list", label: "List", icon: <ListViewIcon /> },
+              ]}
+            />
+          </div>
         </FilterRow>
       )}
 

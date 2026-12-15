@@ -15,10 +15,12 @@ const SETTINGS_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   paste: ["Paste", "Clipboard", "Paste as markdown"],
   editor: ["Editor", "Spell check", "Line width", "Vim", "Ink", "Page spacing"],
   workspace: ["Workspace folder", "Local files", "Notes folder"],
+  modules: ["Modules", "Turn off", "Hide", "Features"],
+  mods: ["Mods", "Community mods", "Plugins", "Extensions", "Install mod"],
   ai: ["AI provider", "Model", "API key", "MCP", "MCP token", "Local API", "Claude"],
   tokens: ["API tokens", "Access token", "Python SDK", "SDK token", "Experiments upload", "Local API"],
   integrations: ["Zotero", "Overleaf", "GitHub"],
-  sync: ["Sync", "Cloud", "Conflicts", "Offline"],
+  sync: ["Connections", "Sync", "GitHub", "GitLab", "Mattermost", "Cloud", "Conflicts", "Offline"],
   data: ["Backup", "Export", "Import", "App log"],
   updates: ["Updates", "Version", "Release notes"],
 };

@@ -158,8 +158,9 @@ function refreshWeb() {
 }
 
 try {
-  if (wantShell) refreshShell();
+  // Web first: the shell copy fails while Dev runs, and a web step after it would be skipped.
   if (wantWeb) refreshWeb();
+  if (wantShell) refreshShell();
 } catch (error) {
   fail(`step failed: ${error.message}`, 1);
 }

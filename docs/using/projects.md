@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/projects
   - apps/web/src/backend/providers/files/file-project-repo.ts
   - crates/wf-core/src/projects.rs
-checked: 2026-12-09
+checked: 2026-12-10
 ---
 # Projects
 
@@ -37,7 +37,7 @@ its own, named after the project.
 
 ### Create a project
 
-1. Click **New project**. You will find it on the projects screen, and in the
+1. Click **New project**. You will find it as the + on the projects screen, and in the
    project menu at the bottom of the sidebar.
 2. In the window titled **New project**, type a **Name**.
 3. Click **Create project**. The new project opens straight away.

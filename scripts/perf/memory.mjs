@@ -5,7 +5,8 @@
 // --dump adds Chromium's own split of each process (blink_gc, malloc, v8, cc tiles, gpu, web_cache...)
 // from a light memory-infra dump; it takes about 5 s.
 import { execFileSync } from "node:child_process";
-import { send, close } from "./cdp.mjs";
+import { send, close, on } from "./cdp.mjs";
+import { playwrightWorlds, staleWorldsWarning } from "../lib/stale-worlds.mjs";
 
 const port = process.env.CDP_PORT ?? "9223";
 const MB = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
@@ -164,6 +165,14 @@ async function allocatorDump() {
     }));
 }
 
+// Runtime.enable replays every live execution context, so leftover Playwright worlds show up here.
+const contexts = [];
+on((message) => {
+  if (message.method === "Runtime.executionContextCreated") contexts.push(message.params.context);
+});
+await send("Runtime.enable");
+await send("Runtime.disable");
+const worlds = playwrightWorlds(contexts);
 await send("Performance.enable");
 await send("HeapProfiler.enable");
 await send("HeapProfiler.collectGarbage");
@@ -247,12 +256,15 @@ const report = {
   workers,
   processes: procs.byType,
   allocators: dump,
+  playwrightWorlds: worlds,
+  staleWorlds: staleWorldsWarning(worlds),
 };
 
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   const total = Object.values(report.processes).reduce((s, p) => s + p.workingSetMB, 0);
+  if (report.staleWorlds) console.log(`WARNING ${report.staleWorlds}`);
   console.log(`page ${report.url}  dpr ${report.devicePixelRatio}`);
   console.log(`JS heap          ${report.jsHeapUsedMB} MB used / ${report.jsHeapTotalMB} MB total`);
   console.log(`wasm memory      ${report.wasmMemoriesMB.join(" + ") || 0} MB`);

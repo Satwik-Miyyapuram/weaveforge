@@ -272,6 +272,20 @@ test("inline and bracketed maths render; dollar amounts and code stay text", asy
   assert.doesNotMatch(code, /math-pending/);
 });
 
+test("backslash escapes are literal, as in Obsidian: an escaped bracket glued to text is not maths", async () => {
+  const options = await withKatex();
+  // A Google Docs export: every TeX backslash doubled, `_ [ ] =` escaped, no `$`.
+  const docs = renderProseMarkdown("| loss |\n|---|\n| \\\\mathbb{E}\\_{y}\\[\\\\sum\\_t x\\] \\= 1 |", options);
+  assert.doesNotMatch(docs, /katex/);
+  assert.match(docs, /<td>\\mathbb\{E\}_\{y\}\[\\sum_t x\] = 1<\/td>/);
+
+  const stars = renderProseMarkdown("a \\*not em\\* and \\_not em\\_", { mathRenderer: null });
+  assert.match(stars, /a \*not em\* and _not em_/);
+
+  const spaced = renderProseMarkdown("then \\[y\\] and (\\(x\\))", options);
+  assert.equal((spaced.match(/class="katex"/g) ?? []).length, 2, "\\[ \\( after a space or bracket are still maths");
+});
+
 test("a display block may open or close on a line with content, and invalid TeX does not throw", async () => {
   const options = await withKatex();
   const multi = renderProseMarkdown("$$x+y\n+z$$", options);
@@ -330,4 +344,9 @@ function headingLook(selector: string): string {
 test("levels four, five and six each look different", () => {
   const looks = ["h4", "h5", "h6"].map((level) => headingLook(`.markdown ${level}`));
   assert.equal(new Set(looks).size, 3, `looks must differ: ${looks.join(", ")}`);
+});
+
+test("code spans and backslash escapes keep their order and are escaped once", () => {
+  const html = renderProseMarkdown("a \\* `<a>` \\_ `b & c` \\<");
+  assert.match(html, /a \* <code>&lt;a&gt;<\/code> _ <code>b &amp; c<\/code> &lt;/);
 });

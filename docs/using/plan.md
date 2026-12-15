@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/plan
   - crates/wf-core/src/plan
-checked: 2026-11-13
+checked: 2026-12-14
 ---
 # Plan
 
@@ -10,11 +10,16 @@ The plan screen lists your milestones: dated points you are steering by, such as
 submission, a review or a chapter handed over. Each milestone has a title, an optional
 target date, a status, and optional dependencies and compute needs.
 
+The milestones run down a line on the left, in date order. Each one has a dot on the
+line: filled when it is done, ringed for the next one, hollow for the ones after it.
+Each row shows its date (such as "14 Oct"), its title and its status. The next
+milestone, the first one that is not done, opens up into a larger card.
+
 ## How to
 
 ### Add a milestone
 
-1. Open the Plan screen and click **New milestone**. The dialog is titled "New milestone".
+1. Open the Plan screen and click **New milestone** (the + at the top). The dialog is titled "New milestone".
 2. In **Milestone**, type a title. The placeholder is "Ablation study finished". The title is required: a blank
    or spaces-only title shows "Milestone title is required."
 3. Optionally fill in **Details** and **Target date**. Click **Target date** to open a
@@ -24,14 +29,16 @@ target date, a status, and optional dependencies and compute needs.
 
 ### Edit a milestone
 
-1. On the milestone card, open the card menu and choose **Edit**.
+1. On the milestone card, open the card menu and choose **Edit**. On the next
+   milestone's card you can also click **Edit** under the title.
 2. Change the fields, then click **Save**. Click **Cancel** to leave the form unchanged.
 
 ### Change a milestone's status
 
-- Tick the checkbox on the card to mark it done. The checkbox label is "Mark <title> done".
-  Untick it to reopen the milestone. Reopening sets its status to **Planned**.
-- Or open the card menu, choose **Status**, and pick a status.
+- On a row, open the status chip on the right and pick a status. Pick **Planned** to
+  reopen a done milestone.
+- On the next milestone's card, click **Mark done**. To pick another status there,
+  click **Edit** and change **Status**.
 
 ### Add dependencies
 
@@ -53,7 +60,6 @@ target date, a status, and optional dependencies and compute needs.
 
 - Type in the field labelled **Search milestones** to filter the list.
 - Click **Share plan** to share the whole plan. The button has the tooltip "Share your whole plan".
-- Click **Show N done** to show finished milestones, and **Hide N done** to hide them again.
 
 ### Delete a milestone
 
@@ -82,12 +88,14 @@ then reads `"<title>" removed from your plan`.
   days. A date that does not exist, such as `2026-02-31`, arriving another way (an import
   or an AI suggestion) is refused with "Target date must be yyyy-mm-dd."
 - An empty target date means no date.
-- The card shows **Due** and the formatted date.
-- A milestone with a date that is not **Done** shows `in <n>d` when the date is ahead, and
-  `<n>d overdue` when it has passed. Done milestones show no countdown.
-- The progress line reads "on track" when no open milestone is overdue. It shows `<n> overdue`
-  for overdue open milestones, and `<n> due soon` for open milestones due within two weeks.
-  Done and undated milestones are ignored.
+- A row shows the date as day and short month, such as "14 Oct", or "No date".
+- A row whose date has passed and that is not **Done** shows `<n>d overdue` in red.
+- The next milestone's card shows a chip such as "Next · In 6 days", "Next · Today",
+  "Next · Tomorrow" or "Next · 2 days overdue", and the full date, such as
+  "Friday 18 December".
+- When the next milestone has dependencies, its card shows a bar and
+  "<n> of <total> dependencies cleared". A milestone or experiment counts once it is done,
+  a paper once it is read. An `external` dependency counts as not cleared.
 
 ### Milestone form messages
 
@@ -106,8 +114,8 @@ then reads `"<title>" removed from your plan`.
 - A plan with no milestones shows **No milestones yet** with a **New milestone** button.
 - A search with no matches shows "No milestones match."
 - **Search milestones** appears only when the plan has at least one milestone.
-- The plan header reads, for example, "3 milestones · 1 done". For one milestone it reads
-  "1 milestone · 0 done".
+- The plan header reads, for example, "3 milestones". For one milestone it reads
+  "1 milestone".
 - Milestones have no start date and no sub-items. The only dates are the target dates.
 
 ### Dependencies and deletes
@@ -118,7 +126,7 @@ then reads `"<title>" removed from your plan`.
 ## How it works
 
 The milestone rules are pure functions in the Rust core (`wf-core`): validation,
-date checks, the status list and the plan timeline. The web app renders the results.
+date checks and the status list. The web app renders the results.
 
 Source: `crates/wf-core/src/plan/`. The screen and form are in `apps/web/src/features/plan/`.
 

@@ -2,27 +2,38 @@
 covers:
   - apps/web/src/features/dashboard
   - crates/wf-core/src/dashboard
-checked: 2026-11-14
+checked: 2026-12-11
 ---
 # The dashboard
 
-The dashboard is the front page of a project. It shows your reading progress,
-report and plan progress, experiments, what needs attention, recent log entries
-and a snapshot of your library. Each part is a card you can move and resize.
+The dashboard (Home) is the front page of a project. Under its title you see
+today's date and a chip for each thing that needs you, such as overdue milestones
+or AI suggestions waiting for review; click a chip to go there. **Continue** shows
+the last three papers, notes and experiments you opened, so you can pick up where
+you stopped. Below it, the default cards are **Needs attention**, **Progress**
+(with chips for the report and running experiments), **Reading queue**,
+**Library** and **Recent log**.
 
 ## How to
 
 1. Open the dashboard. Each card shows its numbers and links to the page behind it.
-2. Choose **Customize dashboard**. Drag a card to move it, drag its corner to
-   resize it, or remove it with ✕.
-3. Choose **+ Add card** to open the **Add card** list, grouped as Progress,
+   The progress cards show "done of total" with a bar; **Experiments** adds a chip
+   for how many are running.
+2. Choose **Quick add** (+▾) and pick Note, Paper or Log entry to jump there. On a
+   phone the button floats above the bottom bar.
+3. Choose ⋯ then **Customize** to change the cards. Drag a card by its grip to move
+   it, or drag an edge to resize it; widths snap to S, M, L or W. Each card's ⋯
+   menu also picks a size, and **Remove card** takes it away. **Continue** and the
+   links on each card's head stay in view while you customize. On a phone, drag
+   the grip to move a card and pick its size in the card's ⋮ menu.
+4. Choose **Add card** to open the **Add card** list, grouped as Progress,
    Activity, Library and Team. Pick a card to add it.
-4. Choose **Done** to save the layout to the project. **Reset layout** puts the
-   default cards back at once, without asking.
-5. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
+5. Choose **Done** to save the layout to the project. ⋯ then **Reset layout** puts
+   the default cards back at once, without asking.
+6. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
    listed only if people sit beneath you in the lab tree, and then they are also in
    the default layout.
-6. If a saved card type is no longer known to this version, only that card is
+7. If a saved card type is no longer known to this version, only that card is
    dropped. The rest of your layout still loads.
 
 ## Reference
@@ -35,13 +46,13 @@ The dashboard has eleven card types:
 
 | Card | Group | What it shows |
 | --- | --- | --- |
-| **Reading progress** (`reading-progress`) | Progress | Papers read against the total |
+| **Reading queue** (`reading-progress`) | Progress | Papers read against the total |
 | **Report progress** (`report-progress`) | Progress | Report sections done against the total |
-| **Plan progress** (`plan-progress`) | Progress | Milestones done against the total |
+| **Progress** (`plan-progress`) | Progress | Milestones done against the total |
 | **Experiments** (`experiments-summary`) | Progress | Experiments done and running |
 | **Needs attention** (`needs-attention`) | Activity | Unread papers, milestones due soon or overdue, running experiments |
 | **Recent log** (`recent-log`) | Activity | The latest log entries |
-| **Library snapshot** (`library-snapshot`) | Library | Paper, relation and list counts |
+| **Library** (`library-snapshot`) | Library | Paper, relation and list counts |
 | **Top tags** (`top-tags`) | Library | The most used tags |
 | **Team roster** (`team-roster`) | Team | Supervisees and their milestone status (only if people sit beneath you in the lab tree) |
 | **Team attention** (`team-attention`) | Team | Supervisee milestones that are blocked or overdue (only if people sit beneath you in the lab tree) |

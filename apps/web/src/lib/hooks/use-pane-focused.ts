@@ -12,3 +12,14 @@ export const PaneFocusedContext = createContext(true);
 export function usePaneFocused(): boolean {
   return useContext(PaneFocusedContext);
 }
+
+/**
+ * Whether the document around a component is the shown tab of its pane,
+ * focused or not. A reader behind another tab drops its bitmaps on this.
+ * Outside a pane nothing provides it and it is `true`.
+ */
+export const PaneTabShownContext = createContext(true);
+
+export function usePaneTabShown(): boolean {
+  return useContext(PaneTabShownContext);
+}

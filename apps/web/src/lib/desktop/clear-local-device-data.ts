@@ -6,6 +6,7 @@ import { clearCacheStorage } from "@/lib/parts";
 import { idbClearScreenCaches } from "@/lib/cache/parts-2";
 import { idbClearSearchIndexes, idbClearVectors } from "@/features/search/infrastructure/parts-3";
 import { clearPdfTexts } from "@/features/search/infrastructure/parts-2";
+import { clearFirstPageThumbs } from "@/features/papers/infrastructure/first-page-thumbs";
 import { PAPER_HTML_DB_NAME, PDF_CACHE_DB_NAME } from "@/features/reader/infrastructure/parts-1";
 
 /** Best-effort: a blocked delete still completes once the last handle closes. */
@@ -64,6 +65,7 @@ export async function clearLocalDeviceData(): Promise<void> {
   // Downloaded PDFs and saved paper HTML are the papers themselves.
   await step("PDF cache", () => deleteDatabase(PDF_CACHE_DB_NAME));
   await step("paper HTML", () => deleteDatabase(PAPER_HTML_DB_NAME));
+  await step("first-page previews", clearFirstPageThumbs);
   await step("Cache Storage", clearCacheStorage);
   // Last, and deliberately: every clear above opens its transaction through this
   // same connection. Closing before them would have the next one reopen it, so

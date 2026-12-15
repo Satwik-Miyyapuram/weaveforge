@@ -113,6 +113,8 @@ const withSerwist = withSerwistInit({
  * supplies the headers itself, on its own protocol handler.
  */
 const DESKTOP = process.env.WEAVEFORGE_DESKTOP === "1";
+// The app's version is the shell's; mods check their `minAppVersion` against it.
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "shell", "tauri.conf.json"), "utf8")).version;
 
 /** Headers a server would send. The desktop shell sends its own; see `main.ts`. */
 const securityHeaders = [
@@ -120,7 +122,8 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      // Mods: a mod's main.js is imported from a blob: URL (`lib/mods/app-mods.ts`).
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -197,7 +200,7 @@ const exportOnly = {
 
 const nextConfig = {
   reactStrictMode: true,
-  transpilePackages: ["@weaveforge/core", "@weaveforge/wasm"],
+  transpilePackages: ["@weaveforge/core", "@weaveforge/mod-api", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
   experimental: { externalDir: true },
   // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
@@ -205,6 +208,7 @@ const nextConfig = {
   // other build, CI and release included, still typechecks.
   typescript: { ignoreBuildErrors: process.env.WEAVEFORGE_DEV_REFRESH === "1" },
   ...(DESKTOP ? exportOnly : servedOnly),
+  env: { ...(DESKTOP ? exportOnly : servedOnly).env, NEXT_PUBLIC_APP_VERSION: APP_VERSION },
   webpack: (config, { isServer, dev, webpack }) => {
     // @weaveforge/core is consumed as TypeScript source with ESM ".js" import
     // specifiers (NodeNext style). Teach webpack to resolve ".js" -> ".ts".
@@ -337,7 +341,7 @@ const nextConfig = {
     // The few files the app changes are copies under `ol-host/overrides/`, at
     // the same path as in the submodule, swapped in once resolved.
     const overridden =
-      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/](features[\\/](ide-react[\\/](components[\\/]toolbar[\\/]toolbar\.tsx|hooks[\\/]use-status-favicon\.ts|context[\\/](ide-react-context|editor-manager-context)\.tsx)|file-tree[\\/]contexts[\\/]file-tree-path\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|pdf-preview[\\/]components[\\/]pdf-viewer-controls-toolbar\.tsx|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)|shared[\\/]utils[\\/]url-helper\.ts)$/;
+      /[\\/]services[\\/]web[\\/]frontend[\\/]js[\\/](features[\\/](ide-react[\\/](components[\\/]toolbar[\\/]toolbar\.tsx|hooks[\\/]use-status-favicon\.ts|context[\\/](ide-react-context|editor-manager-context)\.tsx)|file-tree[\\/]contexts[\\/]file-tree-path\.tsx|file-view[\\/]components[\\/]file-view-image\.tsx|pdf-preview[\\/](components[\\/]pdf-viewer-controls-toolbar\.tsx|util[\\/]pdf-js-wrapper\.ts)|source-editor[\\/]extensions[\\/]visual[\\/]visual-widgets[\\/]graphics\.ts)|shared[\\/]utils[\\/]url-helper\.ts)$/;
     config.plugins.push(
       new webpack.NormalModuleReplacementPlugin(overridden, (resource) => {
         const file = resource.createData?.resource;

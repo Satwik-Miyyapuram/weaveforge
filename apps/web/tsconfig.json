@@ -18,6 +18,9 @@
       "@weaveforge/core": [
         "../../packages/core/src/index.ts"
       ],
+      "@weaveforge/mod-api": [
+        "../../packages/mod-api/src/index.ts"
+      ],
       "@core-test/*": [
         "../../packages/core/test/support/*"
       ],

@@ -2,10 +2,11 @@
 covers:
   - apps/web/src/features/overleaf
   - apps/web/src/features/export
+  - apps/web/src/features/report/ui/overleaf-workspace.tsx
   - crates/wf-core/src/overleaf
   - crates/wf-core/src/overleaf.rs
   - crates/wf-core/src/overleaf_export_package.rs
-checked: 2026-11-14
+checked: 2026-12-11
 ---
 # Using citations, excerpts, and Overleaf export
 
@@ -60,7 +61,8 @@ Relation fields pick other papers in the project. Rollups (`count` / `values` / 
 
 ## Overleaf / LaTeX export
 
-On **Report → Overleaf**, export a ZIP (`main.tex`, `references.bib`, figures):
+On **Report → Overleaf**, click **+** (**Export for Overleaf**) at the top right to
+export a ZIP (`main.tex`, `references.bib`, figures):
 
 - Section-note `[[Paper Title]]` becomes `\cite{key}` when bibliography is included.
 - Cite keys prefer, in order:
@@ -70,6 +72,23 @@ On **Report → Overleaf**, export a ZIP (`main.tex`, `references.bib`, figures)
   4. DOI / arXiv / paper id fallback
 
 Compile in Overleaf with **biber** (biblatex is preconfigured in `main.tex`).
+
+## Your Overleaf projects
+
+Once signed in, **Report → Overleaf** shows your Overleaf projects as tiles. The
+line under the title counts them and says how many have a preview.
+
+1. Each tile shows the top of the first page of the project's PDF, with its name
+   below. A project with no PDF yet is just its name.
+2. Type in **Search projects** to narrow the tiles by name.
+3. Click the pin on a tile to keep it on top. A pinned tile's pin turns red, and
+   pinned tiles come first, tinted in the theme's accent colour.
+4. Too many projects? Open **⋯** and pick **Choose projects**, tick the ones to
+   show, then **Done**. **Disconnect** in the same menu signs you out.
+
+Tiles stack in columns: a project with no PDF is a short tile that sits right
+under its neighbour. On a phone the tiles are smaller, two or more to a row. **Search projects**
+sits under the title, next to **Filters**.
 
 ## Edit an Overleaf project in the vault (desktop)
 

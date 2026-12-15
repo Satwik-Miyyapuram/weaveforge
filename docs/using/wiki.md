@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/wiki
-checked: 2026-11-13
+checked: 2026-12-11
 ---
 # The wiki
 
@@ -11,11 +11,21 @@ same thing. Nothing in the wiki changes without your review.
 
 ## How to
 
+### Find a page
+
+The **Pages** card lists every wiki page with how many pages it links to. Type
+in **Search pages** at the top to narrow the list, and pick a page to open it
+in Notes.
+
 ### Draft new pages
 
-1. Open **Wiki** (`/wiki`).
-2. Choose **Scan everything**, or **Choose what to scan…** to pick documents.
-   The scan runs on this device unless a model is set in Settings.
+1. Open **Wiki** under Library in the sidebar (`/wiki`). On a phone, tap
+   Library, then Wiki in the strip at the top.
+2. In the **Draft new pages** card, choose **Scan everything**, or **Choose
+   what to scan…** (also the + at the top) to pick documents. ⋯ then **Draft
+   new pages** jumps to the card; on a phone it shows the card first. The scan runs
+   on this device unless a model is set in Settings. ⋯ then **Open review
+   queue** shows the drafts waiting for review.
 3. The result says how many documents were scanned and how many new pages it
    proposes. "Nothing new to add" means the wiki already covers every concept
    found; "No concept comes up often enough to need a page yet" means the scan
@@ -25,11 +35,13 @@ same thing. Nothing in the wiki changes without your review.
 
 ### Check the wiki's health
 
-The **Health** section lists likely duplicates, links to pages that do not
-exist, and orphan pages nothing links to. **Re-check** runs it again, and
-**Queue a page for each missing link** sends a draft for every missing page to
-the review queue. **Rebuild index page** regenerates the index; on an empty
-wiki it says "There is no wiki yet — scan for concepts first."
+The **Health** card counts likely duplicates, links to pages that do not
+exist, empty pages, and unlinked pages nothing links to, one row each. **Fix**
+on a row lists what it found. **Re-check** runs the check again, and under
+broken links, **Queue a page for each missing link** sends a draft for every
+missing page to the review queue. **Rebuild index page** regenerates the index; on an empty
+wiki it says "There is no wiki yet — scan for concepts first." Both are also
+in the ⋯ menu.
 
 ### Write and merge pages
 

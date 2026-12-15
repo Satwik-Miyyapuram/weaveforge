@@ -6,7 +6,7 @@ import { materializeBlobImages, REPORT_STATUSES, type ReportSection, type Report
 import { getContainer } from "@/bootstrap";
 import { BackButton } from "@/components/back-button";
 import { DocumentBody } from "@/components/document-body";
-import { DocumentModeSwitch } from "@/components/document-mode-switch";
+import { DocumentModeSwitch, DocumentViewToggles, usePreviewSideSection } from "@/components/document-mode-switch";
 import { CardMenu } from "@/components/card-menu";
 import { ShareButton, CommentsToggle, PinnedPaperBadge } from "@/features/sharing";
 import type { EditorHandle } from "@/components/editor-handle";
@@ -68,6 +68,7 @@ export function SectionNote({
   const [citationFormat, setCitationFormat] = useCitationFormatPreference();
   const [pickingArtifact, setPickingArtifact] = useState(false);
   const [visual, setVisual] = useMdVisualMode();
+  const previewSection = usePreviewSideSection(mode);
 
   const hasNotes = Boolean(section.notes?.trim());
   const { words, target, pct: progress } = rolled ?? readyCore().sectionProgress({ section, children: [] });
@@ -224,7 +225,8 @@ export function SectionNote({
             {/* The Editor's own document host, as a section tab mounts it:
                 Edit and Read here are that code, not a copy of it. */}
             <DocumentToolbar
-              lead={!readOnly ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} visual={visual} onVisual={setVisual} /> : undefined}
+              lead={!readOnly ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
+              end={!readOnly ? <DocumentViewToggles mode={mode} visual={visual} onVisual={setVisual} /> : undefined}
               editor={editing ? editorHandle : undefined}
               onError={setSaveError}
               insertItems={
@@ -232,7 +234,7 @@ export function SectionNote({
                   ? [{ label: "Experiment figure or table…", title: "Insert an experiment figure or results table", onSelect: () => setPickingArtifact(true) }]
                   : undefined
               }
-              moreSections={editing ? [citeAsSection(citationFormat, setCitationFormat)] : undefined}
+              moreSections={editing ? [...(previewSection ? [previewSection] : []), citeAsSection(citationFormat, setCitationFormat)] : undefined}
             >
             <DocumentBody
               key={editorKey}

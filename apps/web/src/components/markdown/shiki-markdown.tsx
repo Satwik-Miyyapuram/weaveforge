@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightCodeBlock, type ColorMode } from "@/lib/parts-2";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
-import { renderMarkdownWithShiki, renderProseMarkdown, type MarkdownRenderOptions, type WikilinkResolver } from "@/components/markdown/markdown";
+import { renderMarkdownWithShiki, renderProseMarkdown, useModCodeBlocks, type MarkdownRenderOptions, type WikilinkResolver } from "@/components/markdown/markdown";
 
 function readColorMode(): ColorMode {
   if (typeof document === "undefined") return "light";
@@ -95,9 +95,11 @@ export function ShikiMarkdown({
   // before mouseup, so no click ever fired.
   const current = html ?? fallbackHtml;
   const markup = useMemo(() => ({ __html: current }), [current]);
+  const ref = useModCodeBlocks(markup);
 
   return (
     <div
+      ref={ref}
       className={cls}
       aria-busy={html === null}
       dangerouslySetInnerHTML={markup}

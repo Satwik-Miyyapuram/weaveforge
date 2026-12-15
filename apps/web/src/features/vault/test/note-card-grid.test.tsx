@@ -38,6 +38,20 @@ test("nothing to show renders nothing (34-25)", () => {
   assert.deepEqual(headings(0, 0, 0), []);
 });
 
+test("a card has no age line under the title, like mock B", async () => {
+  const { NoteCard } = await import("../ui/vault-screen/note-card");
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600 * 1000 - 60_000).toISOString();
+  const html = renderToStaticMarkup(
+    createElement(NoteCard, {
+      page: { ...n("a1"), updatedAt: twoDaysAgo } as VaultPageSummary,
+      readOnly: true,
+      onOpen: () => {},
+      onChanged: () => {},
+    }),
+  );
+  assert.doesNotMatch(html, /entity-card-meta/);
+});
+
 test("a canvas card says Canvas, never its JSON", async () => {
   // CardColumns lays out on the client, so the card is rendered on its own.
   const { NoteCard } = await import("../ui/vault-screen/note-card");

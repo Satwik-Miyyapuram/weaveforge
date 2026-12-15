@@ -17,6 +17,8 @@
   --sh-rest: var(--wf-sh-rest);
   --sh-raised: var(--wf-sh-up);
   --sh-overlay: var(--shadow);
+  /* The sidebar's edge: black in every mode (--ink is light in dark themes). */
+  --sh-nav: 10px 0 26px -14px rgb(0 0 0 / 34%);
   /* Spacing scale (R4.1): padding, margin and gap use these steps only. */
   --s1: 4px;
   --s2: 8px;
@@ -34,6 +36,9 @@
   --control-radius-sm: 8px;
   --control-radius: 9px;
   --touch-min: 44px;
+  /* Button padding per density; heights come from --control-*. */
+  --control-pad-sm: 5px 10px;
+  --control-pad: 7px 13px;
   /* Single source for stroke-icon dimensions (.vicon). */
   --icon-size: 16px;
   /* Primary nav glyphs track --icon-size (slightly larger for legibility). */
@@ -115,6 +120,8 @@
   --control-sm: 24px;
   --control-md: 28px;
   --control-lg: 32px;
+  --control-pad-sm: 4px 8px;
+  --control-pad: 6px 11px;
   --control-radius-sm: 7px;
   --control-radius: 8px;
   --icon-size: 14px;
@@ -124,6 +131,8 @@
   --control-sm: 36px;
   --control-md: 40px;
   --control-lg: 44px;
+  --control-pad-sm: 6px 12px;
+  --control-pad: 8px 15px;
   --control-radius-sm: 9px;
   --control-radius: 10px;
   --icon-size: 19px;
@@ -343,7 +352,10 @@ body {
   --glass-saturate: 1.15;
   --glass-fill: color-mix(in srgb, var(--nav-bg) 72%, transparent);
   --glass-border: color-mix(in srgb, var(--line) 68%, transparent);
-  --glass-shadow: 0 8px 28px color-mix(in srgb, var(--ink) 12%, transparent);
+  /* Black in every mode: --ink is light in dark themes and would glow. */
+  --glass-shadow: 0 8px 28px rgb(0 0 0 / 12%);
+  /* Black in every theme: an --ink shadow glows white in dark ones. */
+  --edge-shadow: -8px 0 12px -10px rgb(0 0 0 / 28%);
 }
 
 /* Segmented sub-nav for grouped sections (Library, Experiments, Plan). */
@@ -388,7 +400,7 @@ body {
 }
 /* Touch sizing follows the pointer, not the window, so a landscape iPad gets the 44px floor too. */
 @media (pointer: coarse) {
-  .sub-nav > .wf-nav { min-height: 44px; }
+  :root:not([data-desktop]) .sub-nav > .wf-nav { min-height: 44px; }
 }
 /* Library's six tabs must fit 360px, bold themes included. */
 @media (max-width: 480px) {

@@ -6,6 +6,7 @@ import { getContainer } from "@/bootstrap";
 import type { EditorHandleRef } from "@/components/editor-handle";
 import { formatError } from "@/lib/format-error";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
+import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
 
@@ -27,8 +28,9 @@ import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type P
 import { usePaneChrome } from "./use-pane-chrome";
 import type { ExplorerSection } from "../application/parts";
 import type { SaveBody } from "@/features/collab";
-import { DocumentHost, isCanvasDocument, type DocumentMetrics } from "./document-host";
-import { CanvasDocument } from "./canvas-document";
+import { DocumentHost, rawDocumentExtension, type DocumentMetrics } from "./document-host";
+import { statusValues } from "./status-values";
+import { FileViewHost } from "./builtin-file-views";
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
@@ -51,7 +53,7 @@ import { useInkSaveStatus } from "./use-ink-save-status";
 import { handBackRenamedBody } from "../application/rename-hand-back";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
-import { StatusBar, saveState, type SegmentKey } from "./status-bar";
+import { StatusBar, saveState } from "./status-bar";
 import { FormError } from "@/components/form-error";
 import { isMacPlatform } from "@/lib/parts";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -253,7 +255,7 @@ export function WorkspaceScreen() {
     setLayout(next);
     return next;
   }, [projectId]);
-  const openDoc = useCallback((doc: Document) => void apply(readyCore().openTab(layoutRef.current, openingTab(doc.kind, doc.id, doc.body))), [apply]);
+  const openDoc = useCallback((doc: Pick<Document, "kind" | "id" | "body">) => void apply(readyCore().openTab(layoutRef.current, openingTab(doc.kind, doc.id, doc.body))), [apply]);
   useReturnRefresh(reload, openDoc, setError);
 
   const byKey = useMemo(
@@ -264,7 +266,11 @@ export function WorkspaceScreen() {
   // The preview pane shows the last document focused outside it, so it keeps
   // its page while the person clicks into it.
   const previewOfRef = useRef<TabRef | undefined>(undefined);
-  const previewOf = readyCore().previewSource(layout, previewOfRef.current);
+  // The core hands back a fresh object every render; the last one is kept
+  // while equal, so the tab callbacks below keep their identity.
+  const nextPreviewOf = readyCore().previewSource(layout, previewOfRef.current);
+  const previewOf =
+    JSON.stringify(nextPreviewOf) === JSON.stringify(previewOfRef.current) ? previewOfRef.current : nextPreviewOf;
   previewOfRef.current = previewOf;
 
   const labelFor = useCallback(
@@ -343,6 +349,13 @@ export function WorkspaceScreen() {
 
   const active = readyCore().activeTabRef(layout);
   const activeKeyOf = active ? readyCore().tabKey(active) : undefined;
+
+  // Home's Continue strip: the note in front is the one last opened.
+  const frontDoc = activeKeyOf ? byKey.get(activeKeyOf) : undefined;
+  useEffect(() => {
+    if (frontDoc?.kind !== "vault_page" && frontDoc?.kind !== "ink_page") return;
+    recordOpened(projectId, { kind: "note", href: `/notes?page=${encodeURIComponent(frontDoc.id)}`, title: frontDoc.title });
+  }, [projectId, frontDoc?.kind, frontDoc?.id, frontDoc?.title]);
 
   const { links, tags } = useLinkTargets(documents);
 
@@ -538,8 +551,8 @@ export function WorkspaceScreen() {
           />
         );
       }
-      if (isCanvasDocument(doc)) {
-        return <CanvasDocument key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
+      if (rawDocumentExtension(doc)) {
+        return <FileViewHost key={key} doc={doc} documents={documents ?? []} onSave={(body, base) => save(tab, body, { baseBody: base })} onOpen={openDoc} />;
       }
       // A section, log entry or paper saves against the body its editor mounted with; the slot is also the
       // editor's key, so a refused save remounts it on the reloaded text.
@@ -676,22 +689,7 @@ export function WorkspaceScreen() {
   const activeTab = readyCore().activeTabRef(layout);
   const activeMode = activeTab ? readyCore().tabMode(activeTab) : undefined;
   const activeMetrics = activeKeyOf ? metrics[activeKeyOf] : undefined;
-  const activeBody = activeMetrics?.text ?? activeDoc?.body ?? "";
-  const core = readyCore();
-  const stats = core.bodyStats(activeBody);
-
-  // A canvas body is JSON: counting its words would count the JSON.
-  const activeCanvas = activeDoc !== undefined && isCanvasDocument(activeDoc);
-  const values: Partial<Record<SegmentKey, string>> = activeDoc
-    ? {
-        words: activeCanvas ? undefined : core.formatWords(stats.words),
-        chars: activeCanvas ? undefined : `${core.formatCount(stats.chars)} chars`,
-        cursor: activeMetrics?.cursor ? core.formatCursor(activeMetrics.cursor) : undefined,
-        encoding: "UTF-8",
-        language: activeCanvas ? "JSON Canvas" : "Markdown",
-        branch: undefined,
-      }
-    : {};
+  const values = statusValues(activeDoc, activeMetrics);
 
   return (
     <div

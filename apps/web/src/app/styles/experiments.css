@@ -177,3 +177,50 @@
 .metric-grid-zoom { display: inline-flex; align-self: flex-end; align-items: center; gap: 4px; }
 .metric-grid-zoom input[type="range"] { width: 140px; margin: 0 8px; accent-color: var(--accent); }
 .metric-grid-count { padding: 0 8px; font-variant-numeric: tabular-nums; }
+
+/* Compare (mock B, design rules §11): a Runs table, then the ticked runs' curves. */
+.sc-sec { margin: 0 0 24px; }
+.sc-h { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 0 8px; font-size: var(--fs-lg); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
+.sc-n { font-size: var(--fs); font-weight: 500; color: var(--muted); }
+.cx { padding: 4px 16px; margin: 0; overflow-x: auto; }
+.cx-row { display: grid; grid-template-columns: 28px minmax(200px, 1.6fr) 112px repeat(var(--cx-n, 4), minmax(80px, 1fr)); gap: 12px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); font-size: var(--fs); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cx-row.is-on { background: color-mix(in srgb, var(--run) 14%, var(--surface)); margin: 0 -16px; padding: 0 16px; }
+.cx-row.is-on + .cx-row.is-on { border-top-color: color-mix(in srgb, var(--run) 30%, var(--surface)); }
+.cx-row.cx-head { min-height: 40px; border-top: 0; cursor: default; font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.cx-row.cx-head .wf-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; font: inherit; color: inherit; text-decoration: none; }
+.cx-head .wf-link .vicon { width: 14px; height: 14px; }
+.cx-tick { display: grid; place-items: center; }
+/* The themed tick box (wf-check), filled in the run's series colour when ticked. */
+:root:root .cx-tick .wf-check:not([role="switch"], .wf-toggle):checked { background-color: var(--run, var(--accent)); border-color: var(--run, var(--accent)); }
+.cx-run { display: flex; flex-direction: column; min-width: 0; line-height: 20px; }
+.cx-run b { font-weight: 600; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cx-run .muted { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-v.is-none { color: var(--muted); }
+.cx-pick { display: none; }
+.cx-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 12px; }
+.cx-key { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs); font-weight: 600; color: var(--text); }
+.cx-key i { width: 20px; height: 4px; border-radius: 2px; background: var(--run); }
+.cx-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cx-chart { min-width: 0; }
+.cx-chart .metric-chart { margin: 0; }
+.metric-chart-note { margin-left: 8px; font-size: var(--fs-xs); font-weight: 400; }
+@media (max-width: 899px) {
+  .cx-wrap { display: flex; flex-direction: column; }
+  .cx-pick { display: block; order: -2; margin: 0 0 16px; }
+  .cx-curves { order: -1; margin-bottom: 24px; }
+  .cx-pick .wf-seg { display: flex; width: 100%; }
+  .cx-pick .wf-tab { flex: 1; min-height: 44px; }
+  .cx-head { display: none; }
+  .cx-row { grid-template-columns: 24px 1fr auto; gap: 2px 12px; padding: 8px 0; min-height: 0; }
+  .cx-row.is-on { margin: 0 -12px; padding: 8px 12px; }
+  .cx-head + .cx-row { border-top: 0; }
+  .cx-tick { grid-row: 1 / span 2; }
+  .cx-run { grid-column: 2; flex-direction: row; gap: 8px; align-items: baseline; }
+  .cx-run .muted { display: none; }
+  .cx-st { grid-column: 2; grid-row: 2; justify-self: start; }
+  .cx-v { display: none; }
+  .cx-v[data-on] { display: block; grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: var(--fs-md, 16px); font-weight: 600; }
+  .cx-charts { grid-template-columns: 1fr; }
+  .cx-chart:not([data-on]) { display: none; }
+  .cx-legend { gap: 8px 16px; }
+}

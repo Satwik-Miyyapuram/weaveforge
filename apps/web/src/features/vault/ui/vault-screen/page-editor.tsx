@@ -18,10 +18,11 @@ import { RecordAsideToggle, RecordEmpty, RecordFacts, RecordSection, recordDate,
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
 import { DocumentBody } from "@/components/document-body";
-import { DocumentModeSwitch } from "@/components/document-mode-switch";
+import { DocumentModeSwitch, DocumentViewToggles, usePreviewSideSection } from "@/components/document-mode-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 import { DocumentToolbar } from "@/components/document-toolbar";
 import { InkFocusButton, InkFocusExit, useInkFocus } from "@/components/ink-focus";
+import { ContributedSidePanels } from "@/components/contributed-ui";
 import { RelatedPanel } from "@/components/related-panel";
 import { NoteComments, ShareButton, PinnedPaperBadge } from "@/features/sharing";
 import { formatError } from "@/lib/format-error";
@@ -239,6 +240,7 @@ export function PageEditor({
   const canvasPaths = useMemo(() => canvasTargets.map((t) => t.path), [canvasTargets]);
   const canvasPictures = useMemo(() => canvasImages(page.id), [page.id]);
   const [visual, setVisual] = useMdVisualMode();
+  const previewSection = usePreviewSideSection(view === "read" ? "edit" : view);
   const openCanvasFile = useCallback(
     (path: string) => {
       const target = onOpenPage ? resolveCanvasFile(canvasTargets, path) : undefined;
@@ -413,13 +415,15 @@ export function PageEditor({
                   lead={
                     canEditBody ? (
                       <>
-                        <DocumentModeSwitch modes={NOTE_MODES} mode={view === "read" ? "edit" : view} onMode={chooseMode} visual={visual} onVisual={setVisual} />
+                        <DocumentModeSwitch modes={NOTE_MODES} mode={view === "read" ? "edit" : view} onMode={chooseMode} />
                         {view === "ink" && <InkFocusButton onClick={inkFocus.toggle} />}
                       </>
                     ) : undefined
                   }
+                  end={canEditBody ? <DocumentViewToggles mode={view === "read" ? "edit" : view} visual={visual} onVisual={setVisual} /> : undefined}
                   editor={view === "edit" ? editorHandle : undefined}
                   onError={setSaveError}
+                  moreSections={previewSection ? [previewSection] : undefined}
                   focus={inkFocus.focus}
                 >
                 <DocumentBody
@@ -487,6 +491,7 @@ export function PageEditor({
           {/* Backlinks are what points here; Related is what the graph, the
               wording and the meaning suggest is adjacent, linked or not. */}
           <RelatedPanel seedKind="note" seedId={page.id} variant="record" />
+          <ContributedSidePanels where="notes" />
           </>
           )}
         </aside>

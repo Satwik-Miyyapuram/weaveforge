@@ -211,7 +211,7 @@ test("a chord a document already handled does not wake the palette", async () =>
   assert.equal(takePendingOpen(), null);
 });
 
-test("the early trigger stops listening once the children are mounted", async () => {
+test("after idle, a chord still asks for an open, since the palette's code may still be loading", async () => {
   delete scope.requestIdleCallback;
   await act(async () => {
     create(tree(true));
@@ -221,6 +221,6 @@ test("the early trigger stops listening once the children are mounted", async ()
   await act(async () => {
     target.dispatchEvent(event);
   });
-  assert.equal(event.defaultPrevented, false, "the palette, not AfterIdle, handles the chord from here");
-  assert.equal(takePendingOpen(), null);
+  assert.equal(event.defaultPrevented, true, "the chord is not lost before the palette listens");
+  assert.equal(takePendingOpen(), "search", "the palette takes it on mount, or at once if mounted");
 });

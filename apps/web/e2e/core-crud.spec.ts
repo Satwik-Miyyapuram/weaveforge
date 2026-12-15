@@ -43,8 +43,9 @@ test.describe("core domain CRUD (PostgREST + RLS)", () => {
     const title = `E2E Paper ${Date.now()}`;
 
     await page.goto("/papers");
-    // "Add paper" opens the form directly (D13); the dialog has its own submit.
+    // `+▾` opens the ways to add; "Add paper" opens the form, which has its own submit.
     await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Add paper", exact: true }).click();
     await page.locator("#title").fill(title);
     await page.getByRole("dialog").getByRole("button", { name: "Add paper", exact: true }).click();
 

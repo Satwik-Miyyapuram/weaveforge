@@ -38,14 +38,13 @@ const SEL = `:root[data-theme="crt"][data-motion="reactive"] ${CARDS}`;
 // Motion only for people who did not ask the OS for less of it.
 const calm = [...motion.matchAll(/@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
 
-test("crt: a lifted card's shadow grows by exactly the button lift, in the same colour", () => {
+test("crt: a lifted card's shadow grows by exactly the button rise, in the same colour", () => {
   const root = block(read("themes/crt.css"), /^\[data-theme="crt"\]$/);
-  const lift = block(states, /^:root:root\[data-theme="crt"\]$/);
-  const rest = hard(decl(root, "--sh-card"));
-  const up = hard(decl(root, "--sh-card-up"));
-  assert.equal(up.x, rest.x - px(decl(lift, "--wf-lift-x")));
-  assert.equal(up.y, rest.y - px(decl(lift, "--wf-lift")));
-  assert.equal(up.colour, rest.colour);
+  const h = block(states, /^:root:root:is\(\[data-theme="brutal"\], \[data-theme="brutal-dark"\], \[data-theme="crt"\]\)$/);
+  // The card shadow derives from depth + rise, so it grows by the lift.
+  assert.equal(decl(h, "--wf-lift"), "calc(-1 * var(--wf-rise))");
+  assert.equal(decl(h, "--wf-sh-card-up"), "calc(var(--wf-depth-card) + var(--wf-rise)) calc(var(--wf-depth-card) + var(--wf-rise)) 0 var(--wf-sh-ink)");
+  assert.equal(px(decl(block(states, /^:root:root\[data-theme="crt"\]$/), "--wf-depth-card")), hard(decl(root, "--sh-card")).x);
 });
 
 test("crt + reactive: a hovered card lifts like a button, raises its shadow and does not tilt", () => {

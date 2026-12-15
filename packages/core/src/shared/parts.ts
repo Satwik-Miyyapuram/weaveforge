@@ -132,6 +132,8 @@ export interface FeatureModule {
   readonly navItems: readonly NavItem[];
   /** Routes this module contributes. */
   readonly routes: readonly RouteDef[];
+  /** Ids of modules this one needs; switching one of them off switches this off too. */
+  readonly requires?: readonly string[];
   /**
    * The module has nothing to show without a server, so a build that has no
    * server leaves it out entirely rather than shipping a screen that explains

@@ -9,6 +9,8 @@ export interface MenuRect {
   top?: number;
   /** Set when it opens upward, measured from the viewport bottom. */
   bottom?: number;
+  /** Set only when the room to the window edge is less than the menu's own cap. */
+  maxHeight?: number;
 }
 
 const MARGIN = 8;
@@ -39,6 +41,22 @@ export function restingBox(r: Box, translate: string | undefined): Box {
 }
 
 /**
+ * Where a menu for trigger box `r` opens: below, or upward when there is less
+ * than `maxHeight` below and more room above. Capped to the room on that side.
+ */
+export function anchoredRect(r: Box, vh: number, maxHeight: number): MenuRect {
+  const below = vh - r.bottom;
+  const up = below < maxHeight && r.top > below;
+  const room = up ? r.top - 4 - MARGIN : vh - r.bottom - 4 - MARGIN;
+  return {
+    left: r.left,
+    width: r.width,
+    ...(up ? { bottom: vh - r.top + 4 } : { top: r.bottom + 4 }),
+    ...(room < maxHeight ? { maxHeight: Math.max(0, Math.floor(room)) } : {}),
+  };
+}
+
+/**
  * Pins a portalled `position: fixed` menu to its trigger in viewport coordinates.
  *
  * An absolutely positioned menu is clipped by any ancestor that scrolls or hides
@@ -60,13 +78,7 @@ export function useAnchoredMenu(
     const el = triggerRef.current;
     if (!el) return;
     const r = restingBox(el.getBoundingClientRect(), typeof getComputedStyle === "function" ? getComputedStyle(el).translate : undefined);
-    const below = window.innerHeight - r.bottom;
-    const up = below < maxHeight && r.top > below;
-    setRect({
-      left: r.left,
-      width: r.width,
-      ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-    });
+    setRect(anchoredRect(r, window.innerHeight, maxHeight));
   }, [triggerRef, maxHeight]);
 
   // Width is only known after paint; settles in one pass since a menu inside the margin sets no state.
@@ -102,5 +114,6 @@ export function anchoredMenuStyle(rect: MenuRect): CSSProperties {
     minWidth: rect.width,
     ...(rect.top != null ? { top: rect.top } : {}),
     ...(rect.bottom != null ? { bottom: rect.bottom } : {}),
+    ...(rect.maxHeight != null ? { maxHeight: rect.maxHeight, overflowY: "auto" as const } : {}),
   };
 }

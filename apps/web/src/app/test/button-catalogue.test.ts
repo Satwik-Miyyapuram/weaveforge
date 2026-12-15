@@ -19,13 +19,15 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+import { classifyButton } from "../../../e2e/helpers/button-cells.mjs";
+
 /** One kind per button. */
 export const KINDS = [
   "wf-btn", "wf-tool", "wf-tab", "wf-chip", "wf-chip-x", "wf-row", "wf-fold", "wf-item",
   "wf-select", "wf-swatch", "wf-nav", "wf-link", "wf-toggle",
 ];
 /** Looks a kind may add. */
-export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-danger-ghost", "wf-icon", "wf-sm"];
+export const LOOKS = ["wf-primary", "wf-ghost", "wf-danger", "wf-icon", "wf-sm", "wf-lg"];
 const CATALOGUE = new Set([...KINDS, ...LOOKS]);
 /**
  * wf-* names that are not buttons: surfaces, containers and form fields. They
@@ -134,6 +136,14 @@ test("a button's classes are written out, never computed from a variable", () =>
   assert.deepEqual(errors, []);
 });
 
+test("a .wf-btn or .wf-tool is one cell: one look at most, no .wf-sm or look on a tool", () => {
+  const errors = buttons()
+    .filter((b) => b.words.includes("wf-btn") || b.words.includes("wf-tool"))
+    .filter((b) => classifyButton(b.words) === null)
+    .map((b) => `'${b.words.join(" ")}' on <${b.tag}> at ${b.at} is off the system: see .agents/ui-buttons.md`);
+  assert.deepEqual(errors, []);
+});
+
 test("nothing outside the primitives is a button by role", () => {
   const errors = buttons().filter((b) => !BUTTON_TAGS.has(b.tag) && b.tag !== "a" && b.tag !== "Link")
     .map((b) => `new button: <${b.tag} role="button"> at ${b.at}: use a button primitive`);
@@ -201,7 +211,7 @@ export const RETIRED = [
   "pdf-reader-search-step", "pdf-reader-search-trigger", "pdf-reader-sidebar-item", "picker-btn", "quick-open-result", "record-action",
   "record-aside-toggle", "record-focus-btn", "record-link-btn", "seg--sm", "session-expired-close", "session-expired-dismiss",
   "settings-find-hit", "sort-btn", "sort-btn--on", "superv-team-item", "tag-chip-btn", "title-bar-button", "toast-action", "toast-close",
-  "wf-back", "wf-back-box", "wf-current", "wf-ext", "wf-soft",
+  "wf-back", "wf-back-box", "wf-current", "wf-ext", "wf-soft", "wf-danger-ghost",
 ];
 
 test("the retired button names are gone from every className", () => {

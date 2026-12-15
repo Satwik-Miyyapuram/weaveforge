@@ -1,27 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  type Experiment,
-  type MetricPoint,
-} from "@weaveforge/core";
+import { type CSSProperties, useMemo, useState } from "react";
+import { type Experiment, type MetricPoint } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
-import { SortHeader } from "@/components/sort-header";
-import { Table } from "@/components/table";
-import { statusLabel } from "@/components/status-select";
-import { MetricChart } from "./metric-chart";
+import { ViewSwitch } from "@/components/view-switch";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
-import { MetricGrid } from "./metric-grid";
+import { readyCore } from "@/lib/rust-core";
+import { RunsTable, runColor } from "./compare-runs";
+import { MetricChart } from "./metric-chart";
 import { usePolledLoad } from "./use-polled-load";
-import {
-  ExperimentTitleLink,
-} from "./experiment-panels";
-import { readyCore, typedCore } from "@/lib/rust-core";
-
-const PALETTE = [
-  "#3e5a78", "#c2410c", "#0f766e", "#7c3aed",
-  "#b91c1c", "#a16207", "#0369a1", "#4d7c0f",
-];
 
 function asNumber(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
@@ -29,18 +16,25 @@ function asNumber(v: unknown): number | null {
 }
 
 /**
- * Compare view: a sortable runs table (metric columns) + overlaid curves for the
- * selected runs. This is the sweep workflow — "which config won, and why" — that
- * a per-card list can't answer.
+ * Compare view (mock B, design rules §11): a Runs table to tick runs, then
+ * their curves, one chart per metric with one shared legend. A phone picks
+ * one metric and shows only its value and chart. The screen owns the ticked
+ * runs so its header can count them.
  */
-export function CompareView({ experiments }: { experiments: Experiment[] }) {
+export function CompareView({
+  experiments,
+  selected,
+  onToggle,
+}: {
+  experiments: Experiment[];
+  selected: string[];
+  onToggle: (id: string) => void;
+}) {
   const metricKeys = useMemo(() => readyCore().metricKeysOf(experiments), [experiments]);
-
   const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [selected, setSelected] = useState<string[]>(() =>
-    experiments.slice(0, 3).map((e) => e.id),
-  );
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [pickedKey, setPicked] = useState<string | null>(null);
+  const picked = pickedKey && metricKeys.includes(pickedKey) ? pickedKey : (metricKeys[0] ?? null);
 
   const rows = useMemo(() => {
     const list = [...experiments];
@@ -61,65 +55,57 @@ export function CompareView({ experiments }: { experiments: Experiment[] }) {
     if (sortKey === k) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else {
       setSortKey(k);
-      setSortDir("desc");
+      setSortDir(readyCore().metricLowerIsBetter(k) ? "asc" : "desc");
     }
   }
-  function toggleSel(id: string) {
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
 
-  const chosen = useMemo(() => experiments.filter((e) => selected.includes(e.id)), [experiments, selected]);
+  const chosen = useMemo(
+    () => selected.map((id) => experiments.find((e) => e.id === id)).filter((e): e is Experiment => !!e),
+    [experiments, selected],
+  );
 
   return (
-    <div className="compare">
-      <Table
-        empty="No runs to compare yet."
-        head={
-          <>
-            <th>
-              <span className="sr-only">Compare</span>
-            </th>
-            <th>Run</th>
-            <th>Status</th>
-            {metricKeys.map((k) => (
-              <SortHeader
-                key={k}
-                label={k}
-                active={sortKey === k}
-                dir={sortDir}
-                onSort={() => toggleSort(k)}
-              />
+    <div className="cx-wrap">
+      {metricKeys.length > 1 && picked && (
+        <div className="cx-pick">
+          <ViewSwitch label="Metric" value={picked} onChange={setPicked} options={metricKeys.map((k) => ({ value: k, label: k }))} />
+        </div>
+      )}
+      <section className="sc-sec">
+        <h2 className="sc-h">Runs <span className="sc-n">tick to plot</span></h2>
+        <RunsTable
+          rows={rows}
+          metricKeys={metricKeys}
+          selected={selected}
+          onToggle={onToggle}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={toggleSort}
+          picked={picked}
+        />
+      </section>
+      {chosen.length > 0 && (
+        <section className="sc-sec cx-curves">
+          <h2 className="sc-h">
+            Curves <span className="sc-n">{chosen.length === 1 ? "1 run" : `${chosen.length} runs`}</span>
+          </h2>
+          <div className="cx-legend">
+            {chosen.map((e) => (
+              <span key={e.id} className="cx-key" style={{ "--run": runColor(selected, e.id) } as CSSProperties}>
+                <i></i>
+                {e.name}
+              </span>
             ))}
-          </>
-        }
-      >
-            {rows.map((e, i) => (
-              <tr key={e.id} className={sortKey && i === 0 ? "leader" : ""}>
-                <td>
-                  <input className="wf-check"
-                    type="checkbox"
-                    checked={selected.includes(e.id)}
-                    onChange={() => toggleSel(e.id)}
-                    aria-label={`compare ${e.name}`}
-                  />
-                </td>
-                <td><ExperimentTitleLink exp={e} /></td>
-                <td>{statusLabel(e.status)}</td>
-                {metricKeys.map((k) => (
-                  <td key={k}>
-                    {e.metrics?.[k] !== undefined ? typedCore().formatMetricCell(k, e.metrics[k]) : "—"}
-                  </td>
-                ))}
-              </tr>
-            ))}
-      </Table>
-      {chosen.length > 0 && <OverlayCharts experiments={chosen} />}
+          </div>
+          <OverlayCharts experiments={chosen} selected={selected} picked={picked} />
+        </section>
+      )}
     </div>
   );
 }
 
-/** Fetches the selected runs' histories and overlays them, one chart per metric. */
-function OverlayCharts({ experiments }: { experiments: Experiment[] }) {
+/** Fetches the ticked runs' histories and overlays them, one chart per metric. */
+function OverlayCharts({ experiments, selected, picked }: { experiments: Experiment[]; selected: string[]; picked: string | null }) {
   /** Oldest first so uPlot draws newer runs on top of older ones. */
   const ordered = useMemo(
     () => [...experiments].sort((a, b) => readyCore().experimentActivityAt(a) - readyCore().experimentActivityAt(b)),
@@ -150,25 +136,35 @@ function OverlayCharts({ experiments }: { experiments: Experiment[] }) {
     return [...names].sort().map((m) => [
       m,
       ordered
-        .map((e, i) => ({
+        .map((e) => ({
           id: e.id,
           label: e.name,
-          color: PALETTE[i % PALETTE.length] ?? "#3e5a78",
+          color: runColor(selected, e.id) ?? "#0072b2",
           zOrder: readyCore().experimentActivityAt(e),
           points: (hist[e.id] ?? []).filter((p) => p.metric === m),
         }))
         .filter((s) => s.points.length > 0),
     ] as const);
-  }, [data, ordered]);
+  }, [data, ordered, selected]);
 
   if (seriesByMetric.length === 0)
-    return <p className="muted">Selected runs have no logged curves to overlay yet.</p>;
+    return <p className="muted">Ticked runs have no logged curves to overlay yet.</p>;
 
+  // A phone shows the picked metric's chart, or the first when that metric has no curve.
+  const shown = seriesByMetric.some(([m]) => m === picked) ? picked : seriesByMetric[0]![0];
   return (
-    <MetricGrid variant="compare" defaultCols={2}>
+    <div className="cx-charts">
       {seriesByMetric.map(([m, series]) => (
-        <MetricChart key={m} metric={m} height={320} series={series} />
+        <div key={m} className="cx-chart" data-on={m === shown ? "true" : undefined}>
+          <MetricChart
+            metric={m}
+            height={240}
+            series={series}
+            showLegend={false}
+            note={readyCore().metricLowerIsBetter(m) ? "lower is better" : "higher is better"}
+          />
+        </div>
       ))}
-    </MetricGrid>
+    </div>
   );
 }

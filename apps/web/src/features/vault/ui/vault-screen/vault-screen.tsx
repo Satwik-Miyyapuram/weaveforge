@@ -34,14 +34,17 @@ import { noteToShow, openNoteBody } from "./open-note-body";
 import { PageEditor } from "./page-editor";
 import type { VaultViewData } from "./types";
 import { FilterRow } from "@/components/filter-row";
+import { Select } from "@/components/select";
+import { NOTE_SORTS, NOTE_TYPES, folderOptions, pickNoteFacets, sanitizeNoteSort, sortNotes } from "../note-facets";
 import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
-import { Popover } from "@/components/popover";
-import { Menu } from "@/components/menu";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+import { useRegistry } from "@/components/contributed-ui";
+import { importerAccept, importerMenuItems, importerRegistry, type ImporterContribution } from "@/lib/contributions";
 
 export function VaultScreen() {
   const router = useRouter();
@@ -58,12 +61,19 @@ export function VaultScreen() {
   const importZipRef = useRef<HTMLInputElement | null>(null);
   const importFolderRef = useRef<HTMLInputElement | null>(null);
   const importOneNoteRef = useRef<HTMLInputElement | null>(null);
+  const modImportRef = useRef<HTMLInputElement | null>(null);
+  const modImporter = useRef<ImporterContribution | null>(null);
+  const importers = useRegistry(importerRegistry);
   // File inputs stay mounted outside the modal so pickers survive dialog close.
   // Filters name lists and tags of one project, so each project keeps its own.
   const projectId = useProject().current?.id;
   const [listFilter, setListFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.list", projectId), []);
   const [tagFilter, setTagFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.tags", projectId), []);
-  const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.notes.search", projectId), "");
+  const [typeFilter, setTypeFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.type", projectId), []);
+  const [folderFilter, setFolderFilter] = usePersistedState<string[]>(projectScopedKey("thesis.notes.folder", projectId), []);
+  const [storedSort, setSort] = usePersistedState<string>("thesis.notes.sort", "edited");
+  const sort = sanitizeNoteSort(storedSort);
+  const [search, setSearch] = useState("");
   const appliedPageFromUrl = useRef<string | null>(null);
   const { setPushed, consumePushed } = useDetailPushFlag();
   const goBackToList = useDetailBack("/notes", "page", consumePushed);
@@ -284,6 +294,26 @@ export function VaultScreen() {
     }
   }
 
+  /** A mod's importer turns the picked file into one new note, opened. */
+  async function onModImport(file: File | null) {
+    const importer = modImporter.current;
+    if (!file || !importer) return;
+    setImporting(true);
+    setImportMsg(null);
+    setError(null);
+    try {
+      const note = await importer.import({ name: file.name, text: await file.text() });
+      const taken = new Set(flat.map((p) => readyCore().normalizeTitleKey(p.title)));
+      const page = await getContainer().vault.manageVaultPage.add({ title: readyCore().uniqueTitle(note.title || file.name, taken), body: note.body });
+      await load();
+      openPage(page.id);
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setImporting(false);
+    }
+  }
+
   /**
    * `![[Note]]` transclusion: resolve a note title to its body for inlining.
    *
@@ -339,10 +369,11 @@ export function VaultScreen() {
   const filterNotes = useCallback(
     (notes: (VaultPageSummary | VaultPage)[]) => {
       // List and tag filters first, so the ranked pass orders only what survives.
-      const scoped = scopeNotes(notes, { listFilter, tagFilter, membership });
-      return match(scoped, (p) => p.id, (p) => `${p.title}\n${noteBodyText(p)}`);
+      const scoped = pickNoteFacets(scopeNotes(notes, { listFilter, tagFilter, membership }), { types: typeFilter, folders: folderFilter });
+      // Sorted first: a search keeps this order among equal ranks.
+      return match(sortNotes(scoped, sort), (p) => p.id, (p) => `${p.title}\n${noteBodyText(p)}`);
     },
-    [listFilter, tagFilter, membership, match],
+    [listFilter, tagFilter, typeFilter, folderFilter, sort, membership, match],
   );
 
   const visibleOwned = useMemo(() => filterNotes(ownedNotes), [ownedNotes, filterNotes]);
@@ -372,48 +403,43 @@ export function VaultScreen() {
         eyebrow={hasNotes ? `${ownedNotes.length} ${ownedNotes.length === 1 ? "note" : "notes"}` : undefined}
         search={hasNotes ? { value: search, onChange: setSearch, label: "Search notes", helpId: "notes-search" } : undefined}
       >
-        <Button
-          variant="primary"
-          data-help-id="notes-new"
-          disabled={importing}
-          onClick={() => void createUntitled()}
-        >
-          {importing ? "Importing…" : "New note"}
-        </Button>
+        <AddButton label={importing ? "Importing…" : "New note"} helpId="notes-new" disabled={importing} onClick={() => void createUntitled()} />
         {/* Imports and the wiki sit one click away, as on Papers: the wiki
             reads notes *and* papers, so neither screen owns it. */}
-        <Popover label="More" ariaLabel="More actions" align="right">
-          {(close) => (
-            <Menu
-              onClose={close}
-              items={[
-                {
-                  id: "import-zip",
-                  label: "Import zip…",
-                  disabled: importing,
-                  title: "A .zip of markdown notes (Obsidian vault, Notion export, …)",
-                  onSelect: () => importZipRef.current?.click(),
-                },
-                {
-                  id: "import-folder",
-                  label: "Import folder…",
-                  disabled: importing,
-                  title: "A local folder of markdown notes",
-                  onSelect: () => importFolderRef.current?.click(),
-                },
-                {
-                  id: "import-onenote",
-                  label: "Import OneNote section…",
-                  disabled: importing,
-                  title: "A OneNote .one section file: text, images and handwriting",
-                  onSelect: () => importOneNoteRef.current?.click(),
-                },
-                { id: "sep", label: "", kind: "separator" as const },
-                { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
-              ]}
-            />
-          )}
-        </Popover>
+        <MoreMenu
+          items={[
+            {
+              id: "import-zip",
+              label: "Import zip…",
+              disabled: importing,
+              title: "A .zip of markdown notes (Obsidian vault, Notion export, …)",
+              onSelect: () => importZipRef.current?.click(),
+            },
+            {
+              id: "import-folder",
+              label: "Import folder…",
+              disabled: importing,
+              title: "A local folder of markdown notes",
+              onSelect: () => importFolderRef.current?.click(),
+            },
+            {
+              id: "import-onenote",
+              label: "Import OneNote section…",
+              disabled: importing,
+              title: "A OneNote .one section file: text, images and handwriting",
+              onSelect: () => importOneNoteRef.current?.click(),
+            },
+            ...importerMenuItems(importers, (importer) => {
+              modImporter.current = importer;
+              const input = modImportRef.current;
+              if (!input) return;
+              input.accept = importerAccept(importer);
+              input.click();
+            }).map((item) => ({ ...item, disabled: importing })),
+            { id: "sep", label: "", kind: "separator" as const },
+            { id: "wiki", label: "Wiki", onSelect: () => router.push("/wiki") },
+          ]}
+        />
         <input
           ref={importZipRef}
           type="file"
@@ -421,6 +447,15 @@ export function VaultScreen() {
           accept=".zip,application/zip"
           onChange={(e) => {
             void onImportFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={modImportRef}
+          type="file"
+          hidden
+          onChange={(e) => {
+            void onModImport(e.target.files?.[0] ?? null);
             e.target.value = "";
           }}
         />
@@ -460,23 +495,54 @@ export function VaultScreen() {
       {!error && !shownPage && hasNotes && (
         <FilterRow
           label="Filter notes"
+          search={{ value: search, onChange: setSearch, label: "Search notes" }}
+          resultsLabel={`Show ${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`}
           helpId="notes-filters"
+          lead={
+            <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {NOTE_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          }
           facets={[
             {
-              id: "fnlist",
-              label: "Lists",
-              chipPrefix: "List: ",
-              values: listFilter,
-              onChange: setListFilter,
-              options: lists.map((l) => ({ value: l.id, label: l.name })),
+              id: "fntype",
+              label: "Type",
+              values: typeFilter,
+              onChange: setTypeFilter,
+              options: [...NOTE_TYPES],
+            },
+            {
+              id: "fnfolder",
+              label: "Folder",
+              chipPrefix: "In: ",
+              values: folderFilter,
+              onChange: setFolderFilter,
+              options: folderOptions(flat),
             },
             {
               id: "fntags",
-              label: "Tags",
+              label: "Tag",
               values: tagFilter,
               onChange: setTagFilter,
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
             },
+            // Lists come from the Lists screen; the facet shows only while one is on, so it can be cleared.
+            ...(listFilter.length > 0
+              ? [
+                  {
+                    id: "fnlist",
+                    label: "Lists",
+                    chipPrefix: "List: ",
+                    values: listFilter,
+                    onChange: setListFilter,
+                    options: lists.map((l) => ({ value: l.id, label: l.name })),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
