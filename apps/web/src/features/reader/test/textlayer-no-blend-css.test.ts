@@ -38,3 +38,12 @@ test("highlight boxes and find hits do not blend either", () => {
     assert.doesNotMatch(rule(selector), /mix-blend-mode/, selector);
   }
 });
+
+// A composited page layer whose runs paint (even in transparent ink) costs a
+// page of GPU tiles; runs at opacity 0 are skipped, about 65 MB at a PDF's peak.
+// Runs holding a citation keep painting their underline; a live selection
+// paints every run so its swatch shows.
+test("plain text runs are not painted, citation runs and selections are", () => {
+  assert.match(rule(".pdf-reader-textlayer :is(span:not(:has(> a.pdf-reader-cite)), br)"), /opacity:\s*0;/);
+  assert.match(rule(".pdf-reader-scroll.is-selecting-text .pdf-reader-textlayer :is(span, br)"), /opacity:\s*1;/);
+});

@@ -323,6 +323,13 @@
   user-select: text;
   -webkit-user-select: text;
 }
+/* A page whose runs paint, even in transparent ink, costs a page of GPU tiles
+   (about 65 MB at a PDF's peak). Runs at opacity 0 are skipped in paint but
+   still take the pointer, select and copy. A run holding a citation paints so
+   its underline shows; a live selection paints every run for its swatch
+   (`use-text-selection-paint.ts` sets the class). */
+.pdf-reader-textlayer :is(span:not(:has(> a.pdf-reader-cite)), br) { opacity: 0; }
+.pdf-reader-scroll.is-selecting-text .pdf-reader-textlayer :is(span, br) { opacity: 1; }
 .pdf-reader-textlayer > :not(.markedContent),
 .pdf-reader-textlayer .markedContent span:not(.markedContent) {
   z-index: 1;

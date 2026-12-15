@@ -87,6 +87,7 @@ import { usePdfPageWindow } from "./use-pdf-page-window";
 import { usePagePointer } from "./use-page-pointer";
 import { usePdfPictures } from "./use-pdf-pictures";
 import { usePenTextSelect } from "./use-pen-text-select";
+import { useTextSelectionPaint } from "./use-text-selection-paint";
 import { useReaderGestures } from "../use-reader-gestures";
 import { useInkUndo } from "./use-ink-undo";
 import { usePenPrefs, barToolFor, inkCursorFor, readerToolFor } from "./use-pen-prefs";
@@ -618,6 +619,7 @@ export function PdfReader({
     removeLocal,
   });
   usePenTextSelect(containerRef, canCreate && createTool === "select");
+  useTextSelectionPaint(containerRef);
 
   // A text box is typed into where it sits: a new one as drawn, an old one tapped with the Text tool.
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
