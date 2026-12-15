@@ -39,6 +39,29 @@ test("dark mode wears github-dark's colours", async () => {
   assert.equal(colourOf(html, "// c"), "#6a737d", html);
 });
 
+test("tokens wear the colour Shiki's grammar gave them", async () => {
+  // [language, code, token as a pattern, colour]
+  const cases: [string, string, string, string][] = [
+    ["ts", "const f = () => 1;", "=&gt;", "#d73a49"],
+    ["c", "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", 1); }", "int", "#d73a49"],
+    ["c", "#include <stdio.h>\n", "#include", "#d73a49"],
+    ["c", "char *s = \"a\\n\";", "\\\\n", "#005cc5"],
+    ["css", "a { color: #fff; }", "color", "#005cc5"],
+    ["css", "a { color: #fff; }", "#fff", "#005cc5"],
+    ["yaml", "key: value", "value", "#032f62"],
+    ["bash", "grep -n x", "-n", "#005cc5"],
+    ["html", "<div class=\"a\"></div>", "=", "#24292e"],
+    ["html", "<p>&amp;</p>", "&amp;amp;", "#005cc5"],
+    ["diff", "@@ -1 +1 @@\n-a\n+b", "@@ -1 \\+1 @@", "#6f42c1"],
+    ["scss", "$c: 1px; a { &:hover { margin: $c; } }", "\\$c", "#e36209"],
+    ["latex", "\\section{Intro} $x$", "\\\\section", "#005cc5"],
+  ];
+  for (const [lang, code, token, want] of cases) {
+    const html = await highlightCodeBlock(code, lang, "light");
+    assert.equal(colourOf(html, token), want, `${lang} ${token}: ${html}`);
+  }
+});
+
 test("aliases resolve to their language", async () => {
   for (const info of ["py", "sh", "yml", "rust"]) {
     const html = await highlightCodeBlock("x = 1 # c", info, "light");
