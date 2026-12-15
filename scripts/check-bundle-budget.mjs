@@ -128,6 +128,9 @@ const ENVIRONMENT_ALLOWANCE_KB = 12;
 const ROUTE_ALLOWANCES_KB = {
   // 0.9.13 shared controls (see the default): measured 504 KB on CI, plus 2.
   "/papers": 494,
+  // 0.9.13 shared controls (see the default): measured 455 KB on CI, plus 2.
+  // The page a community mod contributes (`/mods?id=…`), framed by the shell.
+  "/mods": 445,
   // 0.9.13 shared controls (see the default): measured 465 KB on CI, plus 2.
   "/report": 455,
   // 0.9.13 UI (see the default): measured 492 KB plus 2.
