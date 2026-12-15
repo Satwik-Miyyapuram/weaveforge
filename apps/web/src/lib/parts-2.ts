@@ -3,7 +3,7 @@ import { desktop, type DesktopBridge, type DesktopMenuGroup } from "@/lib/deskto
 import { readyCore } from "@/lib/rust-core";
 import { relayPath, relayUrl } from "@/lib/parts";
 import { errorMessage } from "@weaveforge/core";
-import type { HighlightStyle, LanguageDescription } from "@codemirror/language";
+import type { HighlightStyle, LanguageDescription, TagStyle } from "@codemirror/language";
 
 // --- palette-actions ---
 /** The documentation site; the shell's Help menu opens the same page. */
@@ -186,33 +186,32 @@ const LANG_ALIASES: Record<string, string> = {
   md: "markdown",
 };
 
+type Tags = typeof import("@lezer/highlight").tags;
+
 interface FenceKit {
-  style: HighlightStyle;
+  tags: Tags;
+  HighlightStyle: typeof HighlightStyle;
   highlightCode: typeof import("@lezer/highlight").highlightCode;
   find: (name: string) => LanguageDescription | null;
 }
 
 let fenceKit: Promise<FenceKit> | null = null;
 
-/* Read-mode fences use the editor's own lezer grammars and tag styles, so a
-   block looks the same in both and there is one highlighter, not two. Loaded
-   on the first fence, so a note or paper without code never fetches them. */
+/* Read-mode fences use the editor's lezer grammars, so there is one
+   highlighter, not two. Loaded on the first fence, so a note or paper without
+   code never fetches them. */
 function loadFenceKit(): Promise<FenceKit> {
   if (!fenceKit) {
     fenceKit = Promise.all([
       import("@codemirror/language"),
       import("@codemirror/language-data"),
       import("@lezer/highlight"),
-      import("@/lib/theme/codemirror-theme"),
-    ]).then(([{ HighlightStyle, LanguageDescription }, { languages }, { highlightCode }, { markdownSyntaxOverlay }]) => {
-      const style = HighlightStyle.define(markdownSyntaxOverlay);
-      if (typeof document !== "undefined" && style.module) {
-        const el = document.createElement("style");
-        el.textContent = style.module.getRules();
-        document.head.append(el);
-      }
-      return { style, highlightCode, find: (name) => LanguageDescription.matchLanguageName(languages, name) };
-    });
+    ]).then(([{ HighlightStyle, LanguageDescription }, { languages }, { highlightCode, tags }]) => ({
+      tags,
+      HighlightStyle,
+      highlightCode,
+      find: (name) => LanguageDescription.matchLanguageName(languages, name),
+    }));
     // A failed load is retried on the next fence, not kept as the answer.
     fenceKit.catch(() => {
       fenceKit = null;
@@ -221,8 +220,62 @@ function loadFenceKit(): Promise<FenceKit> {
   return fenceKit;
 }
 
-/** Highlight a fenced code block for display / read mode. */
-export async function highlightCodeBlock(code: string, info: string): Promise<string> {
+/** Text and block colours of Shiki's github-light and github-dark, which read-mode fences have always worn. */
+const GITHUB_CHROME: Record<ColorMode, { theme: string; background: string; foreground: string }> = {
+  light: { theme: "github-light", background: "#fff", foreground: "#24292e" },
+  dark: { theme: "github-dark", background: "#24292e", foreground: "#e1e4e8" },
+};
+
+/** github-light / github-dark token colours, as `[light, dark]`, on the lezer tags their TextMate scopes cover. */
+function githubTagStyles(t: Tags, mode: ColorMode, language: string): TagStyle[] {
+  const k = mode === "light" ? 0 : 1;
+  const colour = (tag: TagStyle["tag"], pair: [string, string], extra: Omit<TagStyle, "tag"> = {}): TagStyle => ({ tag, color: pair[k], ...extra });
+  const fg: [string, string] = ["#24292e", "#e1e4e8"];
+  const constant: [string, string] = ["#005cc5", "#79b8ff"];
+  const entity: [string, string] = ["#6f42c1", "#b392f0"];
+  const tag: [string, string] = ["#22863a", "#85e89d"];
+  const styles = [
+    colour([t.comment, t.lineComment, t.blockComment, t.docComment], ["#6a737d", "#6a737d"]),
+    colour([t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.operator], ["#d73a49", "#f97583"]),
+    colour([t.string, t.special(t.string), t.docString, t.character, t.regexp], ["#032f62", "#9ecbff"]),
+    colour([t.number, t.bool, t.null, t.atom, t.self, t.constant(t.variableName), t.standard(t.variableName)], constant),
+    colour([t.function(t.variableName), t.function(t.propertyName), t.typeName, t.className, t.namespace, t.macroName, t.attributeName], entity),
+    colour(t.tagName, tag),
+    colour([t.variableName, t.propertyName, t.derefOperator, t.punctuation, t.bracket], fg),
+    colour(t.heading, constant, { fontWeight: "bold" }),
+    colour(t.strong, fg, { fontWeight: "bold" }),
+    colour(t.emphasis, fg, { fontStyle: "italic" }),
+    colour([t.link, t.url], ["#032f62", "#9ecbff"], { textDecoration: "underline" }),
+    colour(t.monospace, constant),
+    colour(t.inserted, tag),
+    colour([t.deleted, t.invalid], ["#b31d28", "#fdaeb7"]),
+  ];
+  // Keys are support.type.property-name in JSON and entity.name.tag in YAML.
+  if (language === "JSON") styles.push(colour(t.propertyName, constant));
+  if (language === "YAML") styles.push(colour([t.propertyName, t.definition(t.propertyName)], tag));
+  return styles;
+}
+
+const fenceStyles = new Map<string, HighlightStyle>();
+
+/** One highlight style per mode and language, its rules added to the page once. */
+function fenceStyle(kit: FenceKit, mode: ColorMode, language: string): HighlightStyle {
+  const key = `${mode}:${language}`;
+  let style = fenceStyles.get(key);
+  if (!style) {
+    style = kit.HighlightStyle.define(githubTagStyles(kit.tags, mode, language));
+    if (typeof document !== "undefined" && style.module) {
+      const el = document.createElement("style");
+      el.textContent = style.module.getRules();
+      document.head.append(el);
+    }
+    fenceStyles.set(key, style);
+  }
+  return style;
+}
+
+/** Highlight a fenced code block for display / read mode, in github-light or github-dark. */
+export async function highlightCodeBlock(code: string, info: string, mode: ColorMode): Promise<string> {
   if (isMermaidFence(info)) return renderMermaidBlock(code);
   const kit = await loadFenceKit();
   const escape = (text: string) => readyCore().escapeHtml(text);
@@ -237,7 +290,7 @@ export async function highlightCodeBlock(code: string, info: string): Promise<st
     kit.highlightCode(
       text,
       language.parser.parse(text),
-      kit.style,
+      fenceStyle(kit, mode, description.name),
       (chunk, classes) => {
         body += classes ? `<span class="${classes}">${escape(chunk)}</span>` : escape(chunk);
       },
@@ -246,6 +299,7 @@ export async function highlightCodeBlock(code: string, info: string): Promise<st
       },
     );
   }
+  const chrome = GITHUB_CHROME[mode];
   const langAttr = raw ? ` data-lang="${escape(raw)}"` : "";
-  return `<pre class="shiki"${langAttr} tabindex="0"><code>${body}</code></pre>`;
+  return `<pre class="shiki ${chrome.theme}" style="background-color:${chrome.background};color:${chrome.foreground}"${langAttr} tabindex="0"><code>${body}</code></pre>`;
 }
