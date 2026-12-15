@@ -71,7 +71,8 @@ test.describe("PDF reader explorer", () => {
     await expect(count, "Enter with no match stays put").toHaveText("0/0");
 
     await box.fill("the");
-    await expect(count).toHaveText(/^0\/\d+$/, { timeout: 10_000 });
+    // The count reads 0/0 until the document's text is in.
+    await expect(count).toHaveText(/^0\/[1-9]\d*$/, { timeout: 30_000 });
     const total = Number(((await count.textContent()) ?? "0/0").split("/")[1]);
     expect(total, "a common word is found").toBeGreaterThan(1);
     await box.press("Enter");
