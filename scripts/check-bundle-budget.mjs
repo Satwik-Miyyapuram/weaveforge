@@ -166,7 +166,11 @@ const ROUTE_ALLOWANCES_KB = {
   // A clean `npm run build` on 12-09 measured 471 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 shared controls (see the default): measured 485 KB on CI, plus 2.
-  "/experiments": 475,
+  // PDFium as the one PDF engine (#741): measured 489 KB on CI, plus 2. No import
+  // arrived: the modules /experiments/[id] and the layout reach statically are
+  // ~1 KB smaller than on main; removing pdf.js and shiki from other routes
+  // regrouped webpack's shared chunks.
+  "/experiments": 479,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
   // 0.9.13 UI (see the default): measured 453 KB plus 2.
