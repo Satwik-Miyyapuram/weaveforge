@@ -1,4 +1,5 @@
 import type { ProjectContext } from "@/lib/parts-2";
+import { toHex } from "@/lib/hex";
 import { readyCore } from "@/lib/rust-core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
@@ -48,7 +49,7 @@ function argForRust(value: unknown): unknown {
  */
 function replyAsText(data: unknown): unknown {
   if (data instanceof Date) return data.toISOString();
-  if (data instanceof Uint8Array) return `\\x${Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  if (data instanceof Uint8Array) return `\\x${toHex(data)}`;
   if (Array.isArray(data)) return data.map(replyAsText);
   if (data !== null && typeof data === "object") {
     return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, replyAsText(v)]));

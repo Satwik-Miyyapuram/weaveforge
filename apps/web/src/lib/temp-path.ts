@@ -1,9 +1,11 @@
+import { toHex } from "./hex";
+
 /**
  * A unique temp name for a write that is renamed into `path` next: `<path>.<8 hex>.part`. Two writers never share
  * one, and a file the user keeps at `<path>.part` is never the temp file.
  */
 export function tempPathFor(path: string): string {
-  const hex = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const hex = toHex(crypto.getRandomValues(new Uint8Array(4)));
   return `${path}.${hex}.part`;
 }
 

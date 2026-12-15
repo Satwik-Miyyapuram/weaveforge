@@ -9,6 +9,7 @@
  */
 
 import { unreadInk, type InkStroke } from "./freeform-ink";
+import { toHex } from "@/lib/hex";
 
 /** A node as stored: the spec's fields plus whatever else the file carried. */
 export interface RawCanvasNode {
@@ -139,7 +140,7 @@ export function setInk(file: CanvasFile, strokes: readonly InkStroke[]): CanvasF
 export function newCanvasId(): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return toHex(bytes);
 }
 
 /** A new node of `kind` at `at` (rounded to whole page pixels), with the field its kind needs. */
