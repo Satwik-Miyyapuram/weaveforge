@@ -42,31 +42,31 @@ test("blank runs and links without a target select nothing", () => {
   assert.deepEqual(linkCandidateItems(items, viewport, [link([80, 298, 92, 310])]), [1]);
 });
 
-// A word's span sits at its box's top-left corner: PDFium gives the lower
-// start corner and the box's up direction, y up from the page's bottom.
+// A run's span sits one ascent above its baseline origin, as pdf.js's
+// TextLayer placed it; y points down from the page box's top-left corner.
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
-test("an upright word's span starts one font height above its lower corner", () => {
-  const place = textRunPlacement({ transform: [12, 0, 0, 12, 60, 500] }, [0, 0, 600, 800]);
-  close(place.left, 10);
-  close(place.top, (800 - 500 - 12) / 8);
+test("an upright run's span starts one ascent above its baseline", () => {
+  const place = textRunPlacement({ transform: [12, 0, 0, 12, 60, 500] }, [0, 0, 600, 800], 0.75);
+  close(place.left, 60);
+  close(place.top, 800 - 500 - 12 * 0.75);
   close(place.fontHeight, 12);
   close(place.angle, 0);
 });
 
-test("the page box's origin is subtracted, so a cropped page places words from its corner", () => {
-  const place = textRunPlacement({ transform: [10, 0, 0, 10, 110, 300] }, [100, 100, 300, 400]);
-  close(place.left, 5);
-  close(place.top, ((400 - 300 - 10) / 300) * 100);
+test("the page box's origin is subtracted, so a cropped page places runs from its corner", () => {
+  const place = textRunPlacement({ transform: [10, 0, 0, 10, 110, 300] }, [100, 100, 300, 400], 0.8);
+  close(place.left, 10);
+  close(place.top, 400 - 300 - 8);
 });
 
-test("a word reading up the page turns a quarter anticlockwise from its lower corner", () => {
-  // Up the page: along (0, h), across (-h, 0).
-  const place = textRunPlacement({ transform: [0, 10, -10, 0, 100, 200] }, [0, 0, 400, 400]);
+test("a run reading up the page turns a quarter anticlockwise, its ascent off to the left", () => {
+  // Up the page: along (0, 10), across (-10, 0).
+  const place = textRunPlacement({ transform: [0, 10, -10, 0, 100, 200] }, [0, 0, 400, 400], 0.8);
   close(place.angle, -Math.PI / 2);
   close(place.fontHeight, 10);
-  close(place.left, ((100 - 10) / 400) * 100);
-  close(place.top, 50);
+  close(place.left, 100 - 8);
+  close(place.top, 200);
 });
 
 test("multiplyTransform applies the item transform first, then the viewport's", () => {

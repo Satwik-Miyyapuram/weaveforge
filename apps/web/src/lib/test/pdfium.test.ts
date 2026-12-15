@@ -154,46 +154,60 @@ function pdfWithText(content: string): Uint8Array {
   );
 }
 
-test("PDFium splits a page's text into words placed on the page, a line end after each line", async () => {
+test("PDFium reads a page's text as pdf.js did: one run per line, placed at its baseline", async () => {
   const m = await loadPdfium(wasmLoader);
   const doc = openPdfiumDocument(m, textPdf);
   assert.ok(doc);
   try {
     const items = doc.pageTextItems(0);
-    assert.deepEqual(items.map((i) => i.str), ["Hello ", "world", "Second ", "line"]);
-    assert.deepEqual(items.map((i) => !!i.hasEOL), [false, true, false, false]);
+    assert.deepEqual(items.map((i) => i.str), ["Hello world", "Second line"]);
+    assert.deepEqual(items.map((i) => !!i.hasEOL), [true, false]);
     // Joined the way the reader joins them, they read as the page's text.
     assert.equal(items.map((i) => i.str + (i.hasEOL ? "\n" : "")).join(""), doc.pageText(0));
-    const [hello, world, second] = items as [PageTextItem, PageTextItem, PageTextItem];
-    // Upright 12 pt text from (10, 80): the baseline-ish origin, no rotation.
-    assert.ok(Math.abs(hello.transform[1]!) < 1e-6 && Math.abs(hello.transform[2]!) < 1e-6, String(hello.transform));
-    assert.ok(Math.abs(hello.transform[4]! - 10) < 1.5, `x ${hello.transform[4]}`);
-    assert.ok(hello.transform[5]! > 74 && hello.transform[5]! <= 80.5, `y ${hello.transform[5]}`);
-    assert.ok(hello.height > 8 && hello.height < 16, `h ${hello.height}`);
-    assert.equal(hello.transform[0], hello.height);
-    assert.ok(hello.width > 20 && hello.width < 40, `w ${hello.width}`);
-    assert.ok(world.transform[4]! > hello.transform[4]! + 25, "world follows Hello");
-    assert.ok(second.transform[5]! < hello.transform[5]! - 15, "second line is lower");
+    const [hello, second] = items as [PageTextItem, PageTextItem];
+    // Upright 12 pt text from the baseline origin (10, 80).
+    const close = (actual: number, expected: number, what: string) => assert.ok(Math.abs(actual - expected) < 0.01, `${what} ${actual}`);
+    [12, 0, 0, 12, 10, 80].forEach((v, k) => close(hello.transform[k]!, v, `transform[${k}]`));
+    close(hello.height, 12, "height");
+    // Helvetica's widths: "Hello world", its space included, is 4.945 em.
+    close(hello.width, 59.34, "width");
+    close(second.transform[5]!, 60, "second baseline");
     assert.match(hello.fontName ?? "", /Helvetica/);
+    assert.equal(hello.fontFamily, "sans-serif");
   } finally {
     doc.close();
   }
   assert.throws(() => doc.pageTextItems(0), /closed/);
 });
 
-test("PDFium gives rotated text a rotated transform", async () => {
+test("a run's transform carries the text matrix's scale and its rotation", async () => {
   const m = await loadPdfium(wasmLoader);
-  const doc = openPdfiumDocument(m, pdfWithText("BT /F1 12 Tf 0 1 -1 0 50 10 Tm (Up) Tj ET"));
+  const doc = openPdfiumDocument(m, pdfWithText("BT /F1 10 Tf 2 0 0 2 20 30 Tm (Big) Tj 0 1 -1 0 150 10 Tm (Up) Tj ET"));
   assert.ok(doc);
   try {
-    const [up] = doc.pageTextItems(0);
-    assert.ok(up);
-    assert.equal(up.str, "Up");
-    // Text running up the page: cos 0, sin 1.
-    assert.ok(Math.abs(up.transform[0]!) < 1e-3, String(up.transform));
-    assert.ok(up.transform[1]! > 8, String(up.transform));
+    const items = doc.pageTextItems(0);
+    assert.deepEqual(items.map((i) => i.str.trim()).filter(Boolean), ["Big", "Up"]);
+    const big = items.find((i) => i.str === "Big")!;
+    const up = items.find((i) => i.str === "Up")!;
+    assert.ok(Math.abs(big.transform[0]! - 20) < 0.01 && Math.abs(big.height - 20) < 0.01, String(big.transform));
+    // Text running up the page: along (0, 10), across (-10, 0).
+    [0, 10, -10, 0, 150, 10].forEach((v, k) => assert.ok(Math.abs(up.transform[k]! - v) < 0.01, String(up.transform)));
     assert.ok(up.width > 8 && up.width < 25, `w ${up.width}`);
-    assert.deepEqual(doc.pageTextItems(0).length, 1);
+  } finally {
+    doc.close();
+  }
+});
+
+test("a wide gap on a line becomes a space item, a font change a new run", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const doc = openPdfiumDocument(m, pdfWithText("BT /F1 12 Tf 10 50 Td (Left) Tj 100 0 Td (Right) Tj /F1 8 Tf (Small) Tj ET"));
+  assert.ok(doc);
+  try {
+    const items = doc.pageTextItems(0);
+    assert.deepEqual(items.map((i) => i.str), ["Left", " ", "Right", "Small"]);
+    const gap = items[1]!;
+    assert.equal(gap.height, 0);
+    assert.ok(gap.width > 70 && gap.width < 100, `gap ${gap.width}`);
   } finally {
     doc.close();
   }

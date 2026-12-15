@@ -8,6 +8,7 @@
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 import type { PdfLink, ReaderOutlineItem } from "@weaveforge/core";
 import type { PageTextItem } from "@weaveforge/wasm";
+import { buildTextItems, pdfFontFamily, type PdfGlyph } from "./pdf-text-items";
 import type { PageBox } from "./pdf-viewport";
 
 /** Degrees -> PDFium quarter turns (0..3). PDFium adds the page's own /Rotate. */
@@ -79,12 +80,11 @@ export interface PdfiumDocument {
   /** One page's text, a newline between lines. */
   pageText(pageIndex: number): string;
   /**
-   * One page's text as words, each with its trailing spaces, placed in PDF
-   * user space; the last word of a line has `hasEOL`. Joined with a newline
-   * after each `hasEOL` they read as `pageText`. `transform` maps the unit
-   * square onto the word's box, `[h cos, h sin, -h sin, h cos, x, y]`: (x, y)
-   * is the corner where it starts at its lowest edge, h the box's height across
-   * the text and `width` its length along it.
+   * One page's text as pdf.js 4.10 gave it (`buildTextItems`): runs of a line
+   * in one font, a `" "` item at a wide gap, `hasEOL` where the line ends.
+   * `transform` is the font matrix at the run's baseline origin,
+   * `[size·a, size·b, size·c, size·d, x, y]` in PDF user space, and `width` its
+   * length along the baseline.
    */
   pageTextItems(pageIndex: number): PageTextItem[];
   /** The document's /Info Title, when it has a non-empty one. */
@@ -142,6 +142,56 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
       return withPtr(ptr);
     } finally {
       m.pdfium.wasmExports.free(ptr);
+    }
+  };
+  /**
+   * The glyphs of a page's text in content order, for `buildTextItems`. Skips
+   * what PDFium made up (the spaces and line breaks it puts between words and
+   * lines), which pdf.js never saw. `p` is 64 bytes of scratch memory.
+   */
+  const textGlyphs = function* (text: number, p: number): Generator<PdfGlyph> {
+    let lastFont = { name: "", flags: -1, family: "sans-serif" };
+    for (let i = 0, count = m.FPDFText_CountChars(text); i < count; i++) {
+      const code = m.FPDFText_GetUnicode(text, i);
+      if (!code || m.FPDFText_IsGenerated(text, i) === 1) continue;
+      // PDFium marks a hyphen that breaks a word at a line end as 2.
+      const ch = code === 2 ? "-" : String.fromCodePoint(code);
+      const bytes = m.FPDFText_GetFontInfo(text, i, 0, 0, p + 56);
+      const name = bytes <= 1 ? "" : scratch(bytes, (buffer) => {
+        m.FPDFText_GetFontInfo(text, i, buffer, bytes, 0);
+        return new TextDecoder().decode(heap(m).subarray(buffer, buffer + bytes - 1));
+      });
+      let v = view();
+      const flags = v.getInt32(p + 56, true);
+      if (name !== lastFont.name || flags !== lastFont.flags) lastFont = { name, flags, family: pdfFontFamily(name, flags) };
+      // Origin (two doubles), matrix (six floats), loose box (left, top, right, bottom).
+      m.FPDFText_GetCharOrigin(text, i, p, p + 8);
+      m.FPDFText_GetMatrix(text, i, p + 16);
+      const looseBox = m.FPDFText_GetLooseCharBox(text, i, p + 40);
+      v = view();
+      const x = v.getFloat64(p, true);
+      const y = v.getFloat64(p + 8, true);
+      const [a, b, c, d] = [16, 20, 24, 28].map((o) => v.getFloat32(p + o, true)) as [number, number, number, number];
+      // The advance reaches the far edge of the glyph's loose box along the baseline.
+      const turn = Math.hypot(a, b) || 1;
+      const ux = a / turn;
+      const uy = b / turn;
+      let advance = 0;
+      if (looseBox) {
+        const [l, t, r, bottom] = [40, 44, 48, 52].map((o) => v.getFloat32(p + o, true)) as [number, number, number, number];
+        for (const [cx, cy] of [[l, bottom], [r, bottom], [l, t], [r, t]] as const) advance = Math.max(advance, (cx - x) * ux + (cy - y) * uy);
+      }
+      yield {
+        ch,
+        fontName: name,
+        fontSize: m.FPDFText_GetFontSize(text, i),
+        fontFamily: lastFont.family,
+        matrix: [a, b, c, d],
+        x,
+        y,
+        endX: x + advance * ux,
+        endY: y + advance * uy,
+      };
     }
   };
   const destination = (dest: number): PdfLink["dest"] | undefined => {
@@ -247,78 +297,7 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
       const text = m.FPDFText_LoadPage(page);
       try {
         if (!text) return [];
-        const fontName = (i: number): string | undefined => {
-          const bytes = m.FPDFText_GetFontInfo(text, i, 0, 0, 0);
-          if (bytes <= 1) return undefined;
-          return scratch(bytes, (buffer) => {
-            m.FPDFText_GetFontInfo(text, i, buffer, bytes, 0);
-            return new TextDecoder().decode(heap(m).subarray(buffer, buffer + bytes - 1));
-          });
-        };
-        // The run being built: its text, angle and size, and its glyph boxes'
-        // extent along (u) and across (v) the text.
-        type Run = { str: string; first: number; angle: number; size: number; u0: number; u1: number; v0: number; v1: number };
-        const items: PageTextItem[] = [];
-        let run: Run | null = null;
-        const flush = (eol: boolean) => {
-          if (run) {
-            const { angle, u0, u1, v0, v1 } = run;
-            const cos = Math.cos(angle);
-            const sin = Math.sin(angle);
-            const h = v1 > v0 ? v1 - v0 : run.size;
-            const u = Number.isFinite(u0) ? u0 : 0;
-            const v = Number.isFinite(v0) ? v0 : 0;
-            items.push({
-              str: run.str,
-              ...(eol ? { hasEOL: true } : {}),
-              ...(fontName(run.first) ? { fontName: fontName(run.first) } : {}),
-              transform: [h * cos, h * sin, -h * sin, h * cos, u * cos - v * sin, u * sin + v * cos],
-              width: u1 > u0 ? u1 - u0 : 0,
-              height: h,
-            });
-          } else if (eol && items.length) {
-            items[items.length - 1]!.hasEOL = true;
-          }
-          run = null;
-        };
-        // The FS_RECTF of one glyph: left, top, right, bottom.
-        return scratch(16, (box) => {
-          for (let i = 0, count = m.FPDFText_CountChars(text); i < count; i++) {
-            const code = m.FPDFText_GetUnicode(text, i);
-            if (code === 13 || code === 10) {
-              flush(true);
-              continue;
-            }
-            if (!code) continue;
-            // PDFium marks a hyphen that breaks a word at a line end as 2.
-            const ch = code === 2 ? "-" : String.fromCodePoint(code);
-            const space = /\s/.test(ch);
-            // PDFium turns clockwise; user space turns the other way.
-            const angle = -m.FPDFText_GetCharAngle(text, i);
-            const size = m.FPDFText_GetFontSize(text, i);
-            if (run && ((!space && /\s$/.test(run.str)) || Math.abs(angle - run.angle) > 0.01 || Math.abs(size - run.size) > 0.5)) {
-              flush(false);
-            }
-            run ??= { str: "", first: i, angle, size, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
-            run.str += ch;
-            // A space PDFium put in to part two words has no glyph.
-            if (m.FPDFText_IsGenerated(text, i) === 1 || !m.FPDFText_GetLooseCharBox(text, i, box)) continue;
-            const v = view();
-            const [l, t, r, b] = [0, 4, 8, 12].map((o) => v.getFloat32(box + o, true)) as [number, number, number, number];
-            const cos = Math.cos(run.angle);
-            const sin = Math.sin(run.angle);
-            for (const [x, y] of [[l, b], [r, b], [l, t], [r, t]] as const) {
-              const along = x * cos + y * sin;
-              const across = y * cos - x * sin;
-              run.u0 = Math.min(run.u0, along);
-              run.u1 = Math.max(run.u1, along);
-              run.v0 = Math.min(run.v0, across);
-              run.v1 = Math.max(run.v1, across);
-            }
-          }
-          flush(false);
-          return items;
-        });
+        return scratch(64, (p) => buildTextItems(textGlyphs(text, p)));
       } finally {
         if (text) m.FPDFText_ClosePage(text);
         m.FPDF_ClosePage(page);

@@ -1,11 +1,12 @@
 /**
- * The page's text layer: one invisible span per word PDFium reads, laid over
- * the glyphs so selection, find and citation marks follow the words.
+ * The page's text layer: one invisible span per text run PDFium reads, laid
+ * over the glyphs so selection, find and citation marks follow the text.
  *
- * Each span is placed at its word's box and stretched with scaleX to the
- * width PDFium measured for the glyphs, so the span ends where the drawn word
- * ends whatever font the browser picks — the same fit pdf.js's `TextLayer`
- * made against its own text, without loading pdf.js.
+ * Runs and spans follow pdf.js 4.10 (`getTextContent` in `buildTextItems`,
+ * `TextLayer` here): a span sits at its run's baseline less the font's ascent,
+ * in the run's generic family, and is stretched with scaleX to the width the
+ * PDF gives, so highlights drawn from span rectangles keep the shape they had
+ * when pdf.js built the layer.
  *
  * Link boxes are measured against that same layout: the characters under a
  * `/Link` are found with DOM `Range` rectangles, never by dividing a run's
@@ -16,7 +17,9 @@ import type { PdfLink } from "@weaveforge/core";
 import type { PageTextItem } from "@weaveforge/wasm";
 import { glyphsInBox } from "./glyph-search";
 
-const FONT_FAMILY = "sans-serif";
+const DEFAULT_FONT_FAMILY = "sans-serif";
+/** pdf.js's ascent when the browser gives no font metrics. */
+const DEFAULT_FONT_ASCENT = 0.8;
 
 /** `m · n` for PDF affine matrices `[a, b, c, d, e, f]`: `n` applies first, then `m`. */
 export function multiplyTransform(m: readonly number[], n: readonly number[]): number[] {
@@ -33,45 +36,85 @@ export function multiplyTransform(m: readonly number[], n: readonly number[]): n
 }
 
 /**
- * Where a word's span goes on a page whose unrotated box is `viewBox`
- * (`[x0, y0, x1, y1]`, PDF user space): its top-left corner as a percentage of
- * the page, its font height and its angle (radians, clockwise on screen), all
- * at scale 1.
+ * Where a run's span goes on a page whose unrotated box is `viewBox`
+ * (`[x0, y0, x1, y1]`, PDF user space): its top-left corner in page units, its
+ * font height and its angle (radians, clockwise on screen), all at scale 1.
+ * `ascent` is the share of the font's height above the baseline.
  */
 export function textRunPlacement(
   item: Pick<PageTextItem, "transform">,
   viewBox: readonly number[],
+  ascent: number,
 ): { left: number; top: number; fontHeight: number; angle: number } {
   const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = item.transform;
-  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = viewBox;
-  // The word's box with y pointing down from the page's top-left corner.
+  const [x0 = 0, , , y1 = 0] = viewBox;
+  // The run's font matrix with y pointing down from the page's top-left corner.
   const tx = [a, -b, c, -d, e - x0, y1 - f];
-  const width = x1 - x0 || 1;
-  const height = y1 - y0 || 1;
-  return {
-    // (x, y) is the box's lower start corner; its top-left is one height up.
-    left: ((tx[4]! + tx[2]!) / width) * 100,
-    top: ((tx[5]! + tx[3]!) / height) * 100,
-    fontHeight: Math.hypot(tx[2]!, tx[3]!),
-    angle: Math.atan2(tx[1]!, tx[0]!),
-  };
+  const angle = Math.atan2(tx[1]!, tx[0]!);
+  const fontHeight = Math.hypot(tx[2]!, tx[3]!);
+  const fontAscent = fontHeight * ascent;
+  // (e, f) is on the baseline; the span's top is one ascent above it.
+  return angle === 0
+    ? { left: tx[4]!, top: tx[5]! - fontAscent, fontHeight, angle }
+    : { left: tx[4]! + fontAscent * Math.sin(angle), top: tx[5]! - fontAscent * Math.cos(angle), fontHeight, angle };
+}
+
+/** pdf.js scales a run to its PDF width unless it is one glyph drawn unstretched. */
+function shouldScaleText(item: PageTextItem): boolean {
+  if (item.str.length > 1) return true;
+  if (item.str === " ") return false;
+  const [a = 1, b = 0, c = 0, d = 1] = item.transform;
+  if (a === d) return false;
+  const big = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+  const small = Math.min(...[a, b, c, d].map(Math.abs).filter((v) => v > 0));
+  return big / small > 1.5;
 }
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
-/** The width `str` takes at `fontHeight` px in the layer's font; 0 when it cannot be measured. */
-function measuredWidth(str: string, fontHeight: number): number {
-  // A canvas never added to the page: it measures text and holds no bitmap.
+/** A canvas never added to the page: it measures text and holds no bitmap. */
+function context(): CanvasRenderingContext2D | null {
   measureContext ??= document.createElement("canvas").getContext("2d");
-  if (!measureContext) return 0;
-  measureContext.font = `${fontHeight}px ${FONT_FAMILY}`;
-  return measureContext.measureText(str).width;
+  return measureContext;
+}
+
+const ascents = new Map<string, number>();
+
+/** The share of `family`'s height above the baseline, as pdf.js measured it. */
+function fontAscent(family: string): number {
+  const cached = ascents.get(family);
+  if (cached !== undefined) return cached;
+  const ctx = context();
+  let ratio = DEFAULT_FONT_ASCENT;
+  if (ctx) {
+    ctx.font = `30px ${family}`;
+    const metrics = ctx.measureText("");
+    const ascent = metrics.fontBoundingBoxAscent;
+    const descent = Math.abs(metrics.fontBoundingBoxDescent);
+    if (ascent) ratio = ascent / (ascent + descent);
+  }
+  ascents.set(family, ratio);
+  return ratio;
+}
+
+let minFontSize: number | undefined;
+
+/** The browser's smallest font size; above 1 the spans are drawn larger and scaled back down. */
+function minimumFontSize(): number {
+  if (minFontSize !== undefined) return minFontSize;
+  const div = document.createElement("div");
+  div.style.cssText = "opacity:0;position:absolute;line-height:1;font-size:1px";
+  div.textContent = "X";
+  document.body.append(div);
+  minFontSize = div.getBoundingClientRect().height || 1;
+  div.remove();
+  return minFontSize;
 }
 
 /**
  * Lays `items` out in `container` for `viewport` and returns one span per
- * item, in order. The container follows `--scale-factor`, so a zoom only
- * resets that (`rescaleTextLayer`).
+ * item, in order; a span with no text is not put in the layer. The container
+ * follows `--scale-factor`, so a zoom only resets that (`rescaleTextLayer`).
  */
 export function createPdfTextLayer(
   container: HTMLElement,
@@ -87,20 +130,29 @@ export function createPdfTextLayer(
   container.style.height = `calc(var(--scale-factor) * ${pageHeight}px)`;
   // The stylesheet turns the unrotated layout with the page.
   container.dataset.mainRotation = String(viewport.rotation);
+  const minSize = minimumFontSize();
+  const scale = viewport.scale * (globalThis.devicePixelRatio || 1);
+  const ctx = context();
   const fragment = document.createDocumentFragment();
   const spans = items.map((item) => {
     const span = document.createElement("span");
+    span.setAttribute("role", "presentation");
     span.textContent = item.str;
-    const { left, top, fontHeight, angle } = textRunPlacement(item, viewBox);
-    span.style.left = `${left}%`;
-    span.style.top = `${top}%`;
-    span.style.fontSize = `calc(var(--scale-factor) * ${fontHeight}px)`;
-    span.style.fontFamily = FONT_FAMILY;
-    const natural = item.str ? measuredWidth(item.str, fontHeight) : 0;
-    const transforms = [angle ? `rotate(${angle}rad)` : "", natural > 0 ? `scaleX(${item.width / natural})` : ""];
-    const transform = transforms.filter(Boolean).join(" ");
-    if (transform) span.style.transform = transform;
-    fragment.append(span);
+    const family = item.fontFamily ?? DEFAULT_FONT_FAMILY;
+    const { left, top, fontHeight, angle } = textRunPlacement(item, viewBox, fontAscent(family));
+    span.style.left = `${((100 * left) / (pageWidth || 1)).toFixed(2)}%`;
+    span.style.top = `${((100 * top) / (pageHeight || 1)).toFixed(2)}%`;
+    span.style.fontSize = `calc(var(--scale-factor) * ${(minSize * fontHeight).toFixed(2)}px)`;
+    span.style.fontFamily = family;
+    let transform = minSize > 1 ? `scale(${1 / minSize})` : "";
+    if (item.str && ctx && shouldScaleText(item) && item.width) {
+      ctx.font = `${fontHeight * scale}px ${family}`;
+      const natural = ctx.measureText(item.str).width;
+      if (natural > 0) transform = `scaleX(${(item.width * scale) / natural}) ${transform}`;
+    }
+    if (angle) transform = `rotate(${angle * (180 / Math.PI)}deg) ${transform}`;
+    if (transform.trim()) span.style.transform = transform.trim();
+    if (item.str) fragment.append(span);
     if (item.hasEOL) {
       const br = document.createElement("br");
       br.setAttribute("role", "presentation");
