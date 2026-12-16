@@ -241,7 +241,8 @@ export function InkHost({
       pageCount,
       setPageCount,
       setPageIndex,
-      rowsOfLine,
+      // A board is one square page, never flowed into A4 sheets.
+      rowsOfLine: board ? undefined : rowsOfLine,
       backup: deps.backup,
     });
 
