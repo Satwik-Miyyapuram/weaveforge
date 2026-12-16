@@ -104,6 +104,8 @@ export interface InkBarProps {
    */
   page?: number;
   pages?: number;
+  /** One endless page (the canvas board): no page switcher, no add page. */
+  pageless?: boolean;
   penOnly?: boolean;
   /** Which hand writes; the palm quadrant rule reads it (§3.3). */
   hand?: InkHand;
@@ -225,6 +227,7 @@ export function InkBar({
   highlighterWidth = HIGHLIGHTER_NIB,
   page,
   pages,
+  pageless,
   penOnly,
   hand,
   paper,
@@ -314,7 +317,7 @@ export function InkBar({
   const roving = useRovingToolbar();
 
   const history = <UndoRedo onUndo={onUndo} onRedo={onRedo} undoOff={readOnly || !canUndo} redoOff={readOnly || !canRedo} />;
-  const pagePill = (
+  const pagePill = pageless ? null : (
     <PagePill
       page={page ?? 1}
       pages={pages ?? 1}
