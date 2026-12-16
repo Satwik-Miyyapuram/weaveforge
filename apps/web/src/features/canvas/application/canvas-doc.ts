@@ -129,6 +129,22 @@ export function parseCanvasFile(text: string): CanvasFile {
   return { ...file, nodes: nodes as RawCanvasNode[], edges: edges as RawCanvasEdge[] };
 }
 
+/**
+ * The words on a canvas: its text nodes' text, a blank line apart. What the note's
+ * record counts and takes tags from, so colours in the JSON are never tags. A body
+ * that is not a canvas has no text.
+ */
+export function canvasText(body: string): string {
+  try {
+    return parseCanvasFile(body)
+      .nodes.filter((n) => n.type === "text" && typeof n.text === "string")
+      .map((n) => n.text)
+      .join("\n\n");
+  } catch {
+    return "";
+  }
+}
+
 /** The file with its ink replaced. No strokes means no `wfInk` field at all. */
 export function setInk(file: CanvasFile, strokes: readonly InkStroke[]): CanvasFile {
   const { wfInk: previous, ...rest } = file;
