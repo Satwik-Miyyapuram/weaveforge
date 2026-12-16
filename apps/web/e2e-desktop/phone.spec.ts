@@ -15,6 +15,8 @@ const PAPER = `${PROJECT}/papers/barlow-twins-self-supervised-learning-via-redun
 const STAMP = Date.now();
 // A tab tap must show its screen this fast (the sweep's TAB_MS); a first open may load its code.
 const TAB_MS = 300;
+/** The ink page's stored wrist guard (`INK_PEN_ONLY_STORAGE_KEY`): "1" lets only a pen write. */
+const PEN_ONLY_KEY = "weaveforge.ink.penOnly";
 
 let cdp: CDPSession;
 
@@ -52,10 +54,11 @@ async function tap(x: number, y: number) {
   await touch("touchEnd", []);
 }
 
-/** Fingers moved together from `from` to `to` (one point per finger), in small steps like a hand. */
-async function swipe(from: Point[], to: Point[], steps = 15) {
+/** Fingers moved together from `from` to `to` (one point per finger), in small steps like a hand, `stepMs` apart. */
+async function swipe(from: Point[], to: Point[], steps = 15, stepMs = 0) {
   await touch("touchStart", from);
   for (let s = 1; s <= steps; s++) {
+    if (stepMs) await new Promise((r) => setTimeout(r, stepMs));
     await touch("touchMove", from.map((f, i) => ({ id: i, x: f.x + ((to[i]!.x - f.x) * s) / steps, y: f.y + ((to[i]!.y - f.y) * s) / steps })));
   }
   await touch("touchEnd", []);
@@ -175,6 +178,12 @@ test.describe.serial("phone mode", () => {
     const path = `${PROJECT}/notes/e2e-phone-${STAMP}.canvas`;
     made.push(`${path}.ink`, path);
     await write(app, path, JSON.stringify({ nodes: [], edges: [] }));
+    // A pen seen by an earlier spec stores "pen only" on this device, and then a finger pans: let the finger draw.
+    const penOnly = await app.evaluate((key) => {
+      const was = localStorage.getItem(key);
+      localStorage.setItem(key, "0");
+      return was;
+    }, PEN_ONLY_KEY);
     await openRoute(app, `/notes?page=${encodeURIComponent(path)}`);
     const bar = app.getByRole("toolbar", { name: "Ink tools", exact: true }).first();
     await expect(bar).toBeVisible({ timeout: 30_000 });
@@ -190,7 +199,8 @@ test.describe.serial("phone mode", () => {
     const blank = await shot();
 
     await bar.getByRole("radiogroup", { name: "Drawing tools" }).getByRole("button", { name: "Pen (P)", exact: true }).click();
-    await swipe([p(0.2, 0.3)], [p(0.7, 0.4)]);
+    // A touch draws once it has moved for 120 ms (shorter is a palm or a flick), so the finger moves at a hand's pace.
+    await swipe([p(0.2, 0.3)], [p(0.7, 0.4)], 15, 16);
     await expect.poll(strokes, { timeout: 10_000 }).toBeGreaterThan(0);
     const inked = await shot();
     expect(inked.equals(blank), "stroke shows").toBe(false);
@@ -202,6 +212,7 @@ test.describe.serial("phone mode", () => {
     await app.waitForTimeout(800);
     expect(await strokes(), "two fingers draw nothing").toBe(files);
     expect(JSON.parse((await read(app, path)) ?? "{}").nodes, "no cards").toEqual([]);
+    await app.evaluate(([key, was]) => (was === null ? localStorage.removeItem(key) : localStorage.setItem(key, was)), [PEN_ONLY_KEY, penOnly] as const);
   });
 
   test("a paper paints in the reader on the phone", async ({ app }) => {
