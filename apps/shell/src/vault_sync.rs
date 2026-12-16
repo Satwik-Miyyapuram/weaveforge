@@ -40,6 +40,10 @@ pub const SYNC_ACTIONS: [&str; 8] = [
 const NO_URL: &str = "Enter the remote's https URL.";
 /// Said when the remote URL has no repository path.
 const NO_PATH: &str = "The URL needs the repository path, e.g. https://github.com/you/notes.git.";
+/// Said when the remote's host cannot be found, so the page shows offline instead of an error.
+pub const OFFLINE: &str = "Offline: the remote could not be reached.";
+/// How long the host lookup may take before the remote counts as unreachable.
+const REACH_TIMEOUT: Duration = Duration::from_secs(3);
 /// Said when git gave no readable reason.
 const FALLBACK_REASON: &str = "Could not commit.";
 
@@ -74,6 +78,8 @@ pub struct SyncOps {
     pub resolve: fn(&FolderRepo, &RemoteConfig, PullChoice) -> Result<PullOutcome, RepoError>,
     /// Sends the folder's commits to the remote.
     pub push: fn(&FolderRepo, &RemoteConfig) -> Result<PushOutcome, RepoError>,
+    /// Whether the remote's host name resolves; checked before git so offline never waits on it.
+    pub reaches: fn(&str) -> bool,
 }
 
 /// The real git operations.
@@ -84,7 +90,30 @@ pub const GIT_SYNC_OPS: SyncOps = SyncOps {
     pull,
     resolve: pull_resolving,
     push,
+    reaches: host_resolves,
 };
+
+/// Whether `host` resolves to an address.
+fn host_resolves(host: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    (host, 443).to_socket_addrs().is_ok_and(|mut addrs| addrs.next().is_some())
+}
+
+/// Refuses with `OFFLINE` when the remote's host does not resolve in time. Runs before the git
+/// queue, so a lookup that fails offline never waits behind (or holds up) other git work.
+async fn check_reachable(ops: SyncOps, url: Option<&str>) -> Result<(), String> {
+    let Some(host) = url
+        .and_then(|raw| Url::parse(raw.trim()).ok())
+        .and_then(|url| url.host_str().map(str::to_owned))
+    else {
+        return Ok(());
+    };
+    let lookup = tokio::task::spawn_blocking(move || (ops.reaches)(&host));
+    match tokio::time::timeout(REACH_TIMEOUT, lookup).await {
+        Ok(Ok(true)) => Ok(()),
+        _ => Err(OFFLINE.to_owned()),
+    }
+}
 
 /// Creates the folder's repository when it has none, then reads the remote's status.
 ///
@@ -310,6 +339,9 @@ pub async fn sync(
     }
     if let Some(reason) = settings.token_error {
         return Err(reason);
+    }
+    if settings.enabled {
+        check_reachable(ops, settings.url.as_deref()).await?;
     }
     let state = if settings.enabled {
         probe_state(queue, ops, root.as_path(), timeout).await?
