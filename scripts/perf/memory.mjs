@@ -61,7 +61,7 @@ async function processes() {
   if (process.platform !== "win32" || infos.length === 0) return { byType: {}, infos };
   const ids = infos.map((p) => p.id).join(",");
   const ps = `Get-Process -Id ${ids} -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress`;
-  const raw = execFileSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8" }).trim();
+  const raw = execFileSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8", windowsHide: true }).trim();
   const rows = raw ? [].concat(JSON.parse(raw)) : [];
   const byType = {};
   for (const info of infos) {
@@ -95,7 +95,7 @@ foreach ($x in @($p | Where-Object { $_.Name -eq 'postgres.exe' })) {
 }
 $ids = @($shells) + @($pg)
 if ($ids.Count) { Get-Process -Id $ids -ErrorAction SilentlyContinue | Select-Object ProcessName,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress }`;
-  const ownRaw = execFileSync("powershell", ["-NoProfile", "-Command", own], { encoding: "utf8" }).trim();
+  const ownRaw = execFileSync("powershell", ["-NoProfile", "-Command", own], { encoding: "utf8", windowsHide: true }).trim();
   for (const row of ownRaw ? [].concat(JSON.parse(ownRaw)) : []) {
     const t = (byType[row.ProcessName === "postgres" ? "postgres" : "shell"] ??= { count: 0, workingSetMB: 0, privateMB: 0 });
     t.count += 1;
