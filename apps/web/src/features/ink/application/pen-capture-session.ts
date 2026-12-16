@@ -110,6 +110,8 @@ export class PenCaptureSession {
   private strokeId = 0;
   private header: InkStrokeHeader | null = null;
   private pointerId: number | null = null;
+  /** The touch the gate is holding back, whose moves the deferral timer reads. */
+  private deferredId: number | null = null;
   /** Real samples posted for this stroke; predicted ones ride the live tail and never commit. */
   private realSamples = 0;
   private newest: PenPointerEvent | null = null;
@@ -161,6 +163,10 @@ export class PenCaptureSession {
       this.deps.onCancelled?.(pointerId);
       if (pointerId === this.pointerId) this.abort();
     }
+    if (claim.decision === "defer") {
+      this.deferredId = event.pointerId;
+      this.newest = event;
+    }
     if (claim.decision !== "draw") return claim;
     this.beginStroke(event);
     return claim;
@@ -171,6 +177,7 @@ export class PenCaptureSession {
     at: { x: number; y: number } | null,
     event: PenPointerEvent | null,
   ): void {
+    this.deferredId = null;
     const pointerId = event?.pointerId ?? this.pointerId;
     if (pointerId === null) return;
     if (this.deps.gate.confirm(pointerId, at) !== "draw" || !event) return;
@@ -188,6 +195,11 @@ export class PenCaptureSession {
    * every sample is a 1–2 unit zig-zag pair and the stroke wobbles.
    */
   pointerRawUpdate(event: PenPointerEvent): void {
+    // A deferred touch sends nothing, but its newest move is what the timer measures.
+    if (this.pointerId === null && event.pointerId === this.deferredId) {
+      this.newest = event;
+      return;
+    }
     if (this.pointerId === null || event.pointerId !== this.pointerId) return;
     // A gesture whose first point has not landed yet is still waiting to begin.
     if (!this.active) {
@@ -256,6 +268,7 @@ export class PenCaptureSession {
     // The gate's claim is released whether or not a stroke was running: a
     // pointer that was cancelled before its first sample landed, or that never
     // began a stroke, must not keep every later pen out.
+    if (this.deferredId === event.pointerId) this.deferredId = null;
     this.deps.gate.end(event.pointerId);
   }
 
@@ -295,6 +308,7 @@ export class PenCaptureSession {
    */
   cancel(pointerId: number): void {
     if (this.pointerId === pointerId) this.abort();
+    if (this.deferredId === pointerId) this.deferredId = null;
     this.deps.gate.end(pointerId);
   }
 

@@ -209,8 +209,8 @@ test("Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y use the same undo as the bar", async () =>
 
 test("the bar's undo state comes from the shared log", () => {
   const host = readFileSync(fileURLToPath(new URL("../ui/ink-host.tsx", import.meta.url)), "utf8");
-  assert.match(host, /canUndo=\{pageHistory\.canUndo\}/);
-  assert.match(host, /canRedo=\{pageHistory\.canRedo\}/);
+  assert.match(host, /canUndo=\{pageHistory\.canUndo[ }]/);
+  assert.match(host, /canRedo=\{pageHistory\.canRedo[ }]/);
   assert.doesNotMatch(host, /history\.undo > 0/);
   // A flowing note's worker keeps one page: scrolling sheets must not empty the log.
   assert.match(host, /useInkPageHistory\(\{ depth: history\.undo, pageIndex: workerPage, figurePage: pageIndex \}\)/);
