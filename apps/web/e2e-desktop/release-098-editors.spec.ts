@@ -1,6 +1,6 @@
 /**
  * 0.9.8 editors in the running Dev app: the Markdown Visual editing toggle keeps
- * typed text through a reload, and the freeform page's bar keeps its pen controls
+ * typed text through a reload, and the freeform page's ink bar keeps its tools
  * in one row with a More menu that opens and closes.
  *
  * Selectors (all verified in apps/web/src, worktree wf-098-e2e):
@@ -10,14 +10,9 @@
  * - Markdown editor: `.pane-document` (hidden per pane) / `.cm-content` (editor-workspace/ui/pane-view.tsx:332).
  * - "New note" / "New page" buttons: editor-workspace/ui/explorer-panel.tsx:446 and :449.
  * - Name box for a new item: `input.explorer-inline-title` (editor-workspace/ui/explorer-glyphs.tsx:75).
- * - Canvas bar: `role="toolbar" aria-label="Canvas"` in features/canvas/ui/canvas-editor.tsx:656, portaled into the
- *   Editor's top toolbar (`.workspace-toolbar-doc`, workspace-toolbar.tsx:65) like the ink bar;
- *   its Mode group `aria-label="Mode"` at canvas-editor.tsx:657; the bar is built from canvas-bar.tsx
- *   (CanvasPenControls at canvas-editor.tsx:664, canvasMoreSections at canvas-bar.tsx:62).
- * - Quick colours: `role="group" aria-label="Quick colours"` in features/ink/ui/ink-quick-colours.tsx:30;
- *   swatches `label="Ink colour: <entry>"` at ink-quick-colours.tsx:34.
- * - Pen nib widths: `role="group" aria-label="Pen nib width"` in features/ink/ui/ink-bar.tsx:626;
- *   buttons labelled `Pen <w> px` (canvas-bar.tsx:48; widths `CANVAS_PEN_WIDTHS` at canvas-bar.tsx:14-15).
+ * - Freeform page bar: the ink bar, toolbar "Ink tools" (features/ink/ui/ink-bar.tsx) inside the tab's toolbar
+ *   "Document" in the Editor's top row (`.workspace-toolbar-doc`, workspace-toolbar.tsx), with radiogroup
+ *   "Drawing tools", Undo and Redo; the canvas adds its More items through canvas-bar.tsx (canvasMoreSections).
  * - More button: `ToolButton label="More ink options"` in features/ink/ui/ink-bar-more.tsx:146
  *   (ToolButton sets aria-label, components/controls.tsx:32).
  * - More menu: `role="menu" aria-label="More ink options"` in features/ink/ui/ink-bar-menus.tsx:171-172;
@@ -99,6 +94,9 @@ test.describe("release 0.9.8 editors", () => {
 
       const visual = app.getByRole("button", { name: "Visual editing", exact: true }).first();
       await expect(visual).toBeVisible({ timeout: 20_000 });
+      // The choice is kept per workspace, so an earlier run may have left it on.
+      if ((await visual.getAttribute("aria-pressed")) === "true") await visual.click();
+      await expect(visual).toHaveAttribute("aria-pressed", "false");
       await visual.click();
       await expect(visual).toHaveAttribute("aria-pressed", "true");
 
@@ -152,33 +150,34 @@ test.describe("release 0.9.8 editors", () => {
       await input.fill(name);
       await input.press("Enter");
 
-      const bar = app.getByRole("toolbar", { name: "Canvas", exact: true });
+      // The ink bar sits in the tab's top row, the same one notes and PDFs use, not below the breadcrumb.
+      const bar = app.getByRole("toolbar", { name: "Document" }).getByRole("toolbar", { name: "Ink tools", exact: true }).first();
       await expect(bar).toBeVisible({ timeout: 30_000 });
-      // Same top row as the note and PDF ink bar, not below the breadcrumb.
-      await expect(app.locator(".workspace-toolbar-doc").getByRole("toolbar", { name: "Canvas", exact: true })).toBeVisible();
+      await expect(app.locator(".workspace-toolbar-doc").getByRole("toolbar", { name: "Ink tools", exact: true }).first()).toBeVisible();
 
       const barBox = await bar.boundingBox();
       expect(barBox?.height ?? Infinity).toBeLessThan(TOOLBAR_MAX_HEIGHT);
 
-      const quick = bar.getByRole("group", { name: "Quick colours" });
-      const nib = bar.getByRole("group", { name: "Pen nib width" });
-      await expect(quick).toBeVisible();
-      await expect(quick.getByRole("button", { name: /^Ink colour: / }).first()).toBeVisible();
-      await expect(nib.getByRole("button", { name: /^Pen \d+ px$/ }).first()).toBeVisible();
-
-      const quickBox = await quick.boundingBox();
-      const nibBox = await nib.boundingBox();
-      expect(quickBox && nibBox).toBeTruthy();
-      // Swatches and nib buttons differ in size, so compare centres, within half a swatch height.
-      const quickMidY = (quickBox?.y ?? 0) + (quickBox?.height ?? 0) / 2;
-      const nibMidY = (nibBox?.y ?? 0) + (nibBox?.height ?? 0) / 2;
-      expect(Math.abs(quickMidY - nibMidY)).toBeLessThan((quickBox?.height ?? 0) / 2);
+      const tools = bar.getByRole("radiogroup", { name: "Drawing tools" });
+      await expect(tools.getByRole("button", { name: "Pen (P)", exact: true })).toBeVisible();
+      await expect(bar.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+      await expect(bar.getByRole("button", { name: "Redo", exact: true })).toBeDisabled();
+      // Every button shares the bar's middle line, within half a button.
+      const off = await bar.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const mid = r.top + r.height / 2;
+        return [...el.querySelectorAll("button")]
+          .map((b) => b.getBoundingClientRect())
+          .filter((b) => b.width > 0)
+          .filter((b) => Math.abs(b.top + b.height / 2 - mid) > b.height / 2).length;
+      });
+      expect(off).toBe(0);
 
       const more = bar.getByRole("button", { name: "More ink options", exact: true });
       await more.click();
       const menu = app.getByRole("menu", { name: "More ink options", exact: true });
       await expect(menu).toBeVisible();
-      for (const item of ["Note or file…", "Link…", "Import…", "Export"]) {
+      for (const item of ["Text card", "Group", "Note or file…", "Link…", "Import…", "Export"]) {
         await expect(menu.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
       }
 
