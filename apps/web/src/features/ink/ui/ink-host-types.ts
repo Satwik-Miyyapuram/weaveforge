@@ -6,10 +6,12 @@
  * gate's split, named for the piece.
  */
 
+import type { ReactNode } from "react";
 import type { InkRecogniser, InkRecognitionHints } from "@weaveforge/core";
 
 import type { PenHaptics } from "../application/parts-4";
 import type { InkChunkStore, InkStoredPage } from "../application/parts-1";
+import type { InkBoardView } from "./ink-board-layer";
 import type { InkNoteBackup } from "./use-ink-note-store";
 
 /** A page as the host holds it: the sidecar's view of it. */
@@ -51,4 +53,9 @@ export interface InkHostProps {
    * fetch none of them.
    */
   paperId?: string | null;
+  /**
+   * A board (the canvas page): one square page `size` units a side, with no
+   * page switcher, and the owner's cards drawn over the ink by `layer`.
+   */
+  board?: { size: number; layer: (view: InkBoardView) => ReactNode };
 }
