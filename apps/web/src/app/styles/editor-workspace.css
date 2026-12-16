@@ -2268,9 +2268,9 @@
   outline-offset: -2px;
 }
 
-/* The canvas board's cards, over the ink: the pen goes through them unless
-   the select tool (cards take the pointer) or the Text tool (the whole layer
-   does, to drag out a box) is in hand. */
+/* A board's layer over the ink (the canvas's cards): the pen goes through it
+   unless the select tool (its items take the pointer, canvas.css) or the Text
+   tool (the whole layer does, to drag out a box) is in hand. */
 .ink-board-layer {
   position: absolute;
   inset: 0;
@@ -2280,10 +2280,6 @@
 .ink-board-layer.is-box-tool {
   pointer-events: auto;
   cursor: crosshair;
-}
-.ink-board-layer.is-pointer .ink-board-item,
-.ink-board-layer.is-box-tool .ink-board-item {
-  pointer-events: auto;
 }
 
 /* The lasso and the selection box, drawn over the canvas in page units. */

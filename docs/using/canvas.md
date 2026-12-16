@@ -4,16 +4,17 @@ covers:
   - apps/web/src/features/editor-workspace/ui/canvas-document.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/canvas
-checked: 2026-12-11
+checked: 2026-12-16
 ---
 # Canvas
 
 A canvas is a free-form page, like a page in OneNote. Put text boxes, pictures,
-handwriting, note and file cards, web links and labelled groups anywhere on it,
-and pan and zoom around it. A canvas is saved as a `.canvas` file in the JSON
-Canvas format, the same format Obsidian uses, so a canvas you make here opens in
-Obsidian and the reverse. Handwriting is kept in an extra field of the file that
-Obsidian does not draw.
+handwriting, note and file cards, web links and labelled groups anywhere on a
+very large board, and pan and zoom around it. You write on it with the same
+pens as on an [ink page](ink.md). A canvas is saved as a `.canvas` file in the
+JSON Canvas format, the same format Obsidian uses, so a canvas you make here
+opens in Obsidian and the reverse. Handwriting is kept beside the file, in a
+`<name>.canvas.ink` folder, which Obsidian does not draw.
 
 ## How to
 
@@ -35,70 +36,61 @@ its breadcrumb end in `.canvas`.
 A page imported from OneNote is also a canvas. See
 [Import a OneNote section](onenote-import.md).
 
-### Modes
+### Write and draw
 
-The canvas toolbar sits in the top row of the Editor, where a note's ink bar
-goes, while the page's tab has focus. The toolbar has four modes. The pressed
-one is the one in use.
+A canvas has the same ink bar as an ink page, in the top row of the Editor
+while the page's tab has focus. **Pen (P)**, **Highlighter (H)**, **Eraser (E)**,
+**Lasso (L)**, **Undo** and **Redo** work as they do there; see
+[Ink](ink.md). The board has no pages, so the bar has no page number and no
+add-page button.
 
-- **Select** moves, selects and resizes things. Drag the empty background to pan.
-- **Type** puts a text box where you click, open for typing.
-- **Pen** draws on the page. Pick its colour and width (2, 4, 8 or 16 px) in the toolbar.
-- **Eraser** removes the strokes it passes over.
+- Write anywhere: the pen draws over cards too.
+- Pen pressure, the pen's back end to erase, and wet ink while you write work
+  as on an ink page.
 
 ### Add things
 
-The **More** menu (⋯) at the end of the toolbar adds things.
-
-- **Text card** puts a text box in the middle of the view. In Select mode, double-click
-  empty space to make one there.
-- Double-click a text box to write Markdown in it. Press Escape to finish.
-- **Group** adds a labelled frame. Type its label in place.
-- **Note or file…** adds a card for a note, paper or attachment by its path. Pick a
-  path from the list or type one. Double-click the card to open that file. If it
-  is not in this workspace, the card says so.
-- **Link…** adds a card for a web address. Only `http://` and `https://`
-  addresses are allowed, and the address opens in your browser.
+- **Insert**, then **Text box**, arms the text tool. Drag out a box where you
+  want it, or click for a box of the usual size. The box opens for typing.
+- The **More ink options** menu (⋯) at the end of the bar adds the rest:
+  - **Text card** puts a text box in the middle of the view.
+  - **Group** adds a labelled frame. Type its label in place.
+  - **Note or file…** adds a card for a note, paper or attachment by its path.
+    Pick a path from the list or type one. Double-click the card to open that
+    file. If it is not in this workspace, the card says so.
+  - **Link…** adds a card for a web address. Only `http://` and `https://`
+    addresses are allowed, and the address opens in your browser.
 - **Pictures** are added by pasting an image or dragging one onto the page. A
   picture is shown at its natural size, up to 640 px wide.
 
-### Move and resize
+### Move, resize and type
 
-- Drag a card to move it. Shift-click adds to the selection.
-- Drag a group to move the cards inside it with it.
-- Select a card to show its resize corner, then drag the corner. A picture keeps
-  its shape while you resize it.
-- A text box grows to fit its text while you edit it.
+Cards answer only to **Select (V)** and the text tool; with a pen in hand,
+you write over them.
+
+- With **Select (V)**, drag a card to move it. Shift-click adds to the
+  selection. Drag a group to move the cards inside it with it.
+- Click a text box to type in it, in Markdown. Its text wraps at the box's
+  width. Press Escape to finish.
+- Select a card to show its resize corner, then drag the corner. A picture
+  keeps its shape while you resize it.
+- Drag the empty board to pan.
 
 ### Pan and zoom
 
-- Drag the empty background to pan, or drag with the middle mouse button anywhere.
-- Scroll to pan.
-- Ctrl and scroll zooms around the pointer. The **+**
-  and **−** buttons zoom around the middle of the view. The percentage in the
-  toolbar shows the zoom.
+Pan and zoom work as on an ink page: drag with one finger, pinch with two,
+scroll to pan, and Ctrl and scroll to zoom around the pointer.
 
 ### Undo, delete and keys
 
-- **Undo** and **Redo** are in the toolbar. Ctrl+Z undoes; Ctrl+Shift+Z or Ctrl+Y
-  redoes. A text edit is one step.
-- In Select mode, click a stroke to select it, and drag to move it. Shift-click
-  adds to the selection.
-- Select a card or a stroke, then press Delete or Backspace to remove it.
-- The arrow keys move the selection 1 px, or 10 px with Shift.
-- These keys act only while the canvas has focus and the screen is on show, and
-  never while you are writing in a card or a toolbar field, so editing a card's
-  text cannot delete it. Clicking the page gives it focus, unless the click
-  lands in a text field.
-- Without a mouse: press Tab to reach the page, then Tab again to step through
-  the cards. A card selects when it gets focus. Enter starts editing a text
-  card, opens a file card, and moves to a group's label or a link card's link.
-
-### Ink
-
-Pen strokes are drawn at the width you picked. A highlighter stroke, for
-example one imported from Excalidraw, is drawn see-through. Pen pressure is
-saved with each stroke but is not drawn yet, so every stroke has an even width.
+- Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes the last change, to a card
+  or to the ink. A text edit is one step.
+- Select a card, then press Delete or Backspace to remove it.
+- The arrow keys move the selected cards 1 px, or 10 px with Shift.
+- These keys act on cards only while the canvas has focus, and never while you
+  are writing in a card or a toolbar field, so editing a card's text cannot
+  delete it.
+- Strokes are selected, moved and removed with **Lasso (L)**, as on an ink page.
 
 ### Arrows
 
@@ -108,10 +100,10 @@ Obsidian, or in the file itself.
 
 ### Colours
 
-Only the pen has a colour control. A colour already set in the file is shown and
-kept. The presets 1 to 6 follow your theme, and a hex colour such as `#e0a030` is
-drawn as it is. You cannot change a card's colour here; edit the `.canvas` file in
-an editor or in Obsidian.
+The pens use the ink bar's colours. A card colour already set in the file is
+shown and kept: the presets 1 to 6 follow your theme, and a hex colour such as
+`#e0a030` is drawn as it is. You cannot change a card's colour here; edit the
+`.canvas` file in an editor or in Obsidian.
 
 ### Excalidraw drawings
 
@@ -119,12 +111,13 @@ Both are under Excalidraw in the **More** menu (⋯).
 
 - **Import…** adds a drawing to the page you have open. Pick an
   `.excalidraw` file or an Obsidian `.excalidraw.md` file. Hand drawing, lines
-  and shapes become pen strokes, text becomes text boxes, and pictures are
+  and shapes become ink on the board, text becomes text boxes, and pictures are
   stored with the page. What was already on the page stays. Undo removes the
   whole drawing in one step.
 - **Export** downloads the page as `page.excalidraw`, which opens
-  on excalidraw.com or in Obsidian's Excalidraw plugin. Strokes, text boxes,
-  pictures and arrows go across; other cards go as text.
+  on excalidraw.com or in Obsidian's Excalidraw plugin. Text boxes, pictures
+  and arrows go across; other cards go as text. Handwriting does not go across
+  yet.
 - What a drawing or a page has that the other side cannot show is named in
   the status above the page, for example an element type the
   canvas does not draw or a picture that could not be read.
@@ -172,13 +165,14 @@ file renames the canvas. If both sides changed it, see
 - Anything in a `.canvas` file that WeaveForge does not show, such as a field
   added by another app, is kept when you save. Colours set elsewhere are shown
   and kept too (see Colours above).
-- Handwriting is stored in an extra field that Obsidian does not draw, so strokes
-  made here show only in WeaveForge.
+- Handwriting is stored in the `<name>.canvas.ink` folder beside the file,
+  which Obsidian does not draw, so strokes made here show only in WeaveForge.
+  A canvas from an older version kept its strokes inside the file; they move
+  into the folder the first time the canvas opens.
 - A file that is not valid JSON Canvas does not open. The editor shows the
   error instead, and the file is not changed.
 
 ## Limits
 
 - Canvases are for arranging things. For long writing, use a [note](notes.md).
-- Pinch to zoom on a touch screen is not supported yet; use the + and − buttons
-  or Ctrl and scroll.
+- The board is very large but not endless.

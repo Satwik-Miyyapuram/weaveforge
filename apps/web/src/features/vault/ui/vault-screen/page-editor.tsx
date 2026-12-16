@@ -388,6 +388,7 @@ export function PageEditor({
               <div className="record-doc record-doc--canvas">
                 <LazyCanvasEditor
                   key={page.id}
+                  path={page.id}
                   body={page.body}
                   onSave={canEditBody ? saveCanvas : async () => undefined}
                   filePaths={canvasPaths}

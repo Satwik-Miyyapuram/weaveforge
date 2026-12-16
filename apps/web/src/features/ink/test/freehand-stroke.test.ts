@@ -5,7 +5,6 @@ import { freedrawCurves, freehandPathFromFlat } from "../render/freehand-stroke"
 import { INK_PEN_WIDTHS } from "@weaveforge/core";
 
 import { readyCore, type RustCore } from "@/lib/rust-core";
-import { canvasStrokePath } from "../../canvas/ui/canvas-ink";
 
 const freedrawPath = (...a: Parameters<RustCore["freedrawPath"]>) => readyCore().freedrawPath(...a);
 
@@ -144,14 +143,5 @@ test("a paper line and curve are OneNote's width (1.32 x nib), slow or fast, eve
         );
       }
     }
-  }
-});
-
-test("paper and canvas map a width to the same outline", () => {
-  const flat = flatCircle(30, 40);
-  const pts = [];
-  for (let i = 0; i < flat.length; i += 2) pts.push({ x: flat[i]!, y: flat[i + 1]!, pressure: 0.5 });
-  for (const w of [1, 3, 4, 16]) {
-    assert.equal(freehandPathFromFlat(flat, w), canvasStrokePath(pts, w, "pen"));
   }
 });

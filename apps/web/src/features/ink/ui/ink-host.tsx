@@ -748,7 +748,10 @@ export function InkHost({
           onZoom={setZoom}
           pageGap={pageGap}
           onPageGap={setPageGap}
-        />
+          moreSections={board?.moreSections}
+        >
+          {board?.barEnd}
+        </InkBar>
       </ToolbarSlot>
       {process.env.NODE_ENV !== "production" && (
         <InkTuningPanel backend={pen.backend} delegating={pen.delegating} />

@@ -12,6 +12,7 @@ import type { InkRecogniser, InkRecognitionHints } from "@weaveforge/core";
 import type { PenHaptics } from "../application/parts-4";
 import type { InkChunkStore, InkStoredPage } from "../application/parts-1";
 import type { InkBoardView } from "./ink-board-layer";
+import type { InkMenuSection } from "./ink-bar-menus";
 import type { InkNoteBackup } from "./use-ink-note-store";
 
 /** A page as the host holds it: the sidecar's view of it. */
@@ -55,7 +56,13 @@ export interface InkHostProps {
   paperId?: string | null;
   /**
    * A board (the canvas page): one square page `size` units a side, with no
-   * page switcher, and the owner's cards drawn over the ink by `layer`.
+   * page switcher, and the owner's cards drawn over the ink by `layer`. Its
+   * owner's own menu sections and controls join the ink bar.
    */
-  board?: { size: number; layer: (view: InkBoardView) => ReactNode };
+  board?: {
+    size: number;
+    layer: (view: InkBoardView) => ReactNode;
+    moreSections?: readonly InkMenuSection[];
+    barEnd?: ReactNode;
+  };
 }

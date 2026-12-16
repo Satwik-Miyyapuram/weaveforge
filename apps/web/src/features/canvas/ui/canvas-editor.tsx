@@ -8,56 +8,32 @@ import {
   useState,
   type ClipboardEvent,
   type DragEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
+import { getContainer } from "@/bootstrap";
 import { readyCore } from "@/lib/rust-core";
 import { flushWhenHidden, holdCloseWhile } from "@/lib/desktop/close-flush";
 import { formatError } from "@/lib/format-error";
 import { downloadBlob } from "@/lib/parts";
-import { isTextEntry, useSpaceHeld } from "./use-space-held";
-import { isPanPress, midpoint } from "../application/canvas-pan";
-import { pointerSamples } from "../application/pointer-samples";
+import { isTextEntry } from "./use-space-held";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
-import { Button, IconButton } from "@/components/button";
-import { ToolbarSlot } from "@/components/toolbar-slot";
-import {
-  isPicturePath,
-  makeNode,
-  newCanvasId,
-  nodeBox,
-  parseCanvasFile,
-  pictureOf,
-  type CanvasFile,
-} from "../application/canvas-doc";
-import { addNode, addStroke, moveItems, patchNode, removeItems, strokesOf } from "../application/freeform-edit";
-import {
-  MIN_SIZE,
-  pictureSize,
-  placeText,
-  resizeKeepAspect,
-  screenToPage,
-  zoomAt,
-  type PageView,
-  type Size,
-} from "../application/freeform-geometry";
-import { encodeStroke, eraseHits, strokeAt, type InkPoint } from "../application/freeform-ink";
-import { usePenSettings } from "./use-pen-settings";
-import { useThemeInk } from "@/features/ink/render/use-theme-ink";
-import { MoreMenu } from "@/features/ink";
+import { Button } from "@/components/button";
+import { InkHost, type InkHostDeps } from "@/features/ink";
+import { makeNode, parseCanvasFile, pictureOf, type CanvasFile } from "../application/canvas-doc";
+import { addNode, moveItems, removeItems } from "../application/freeform-edit";
+import { pictureSize, placeText, type Size } from "../application/freeform-geometry";
+import { BOARD_SIZE, canvasPointAt, migrateCanvasInk, settlingChunks } from "../application/canvas-board";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
 import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";
-import { CanvasCard } from "./canvas-nodes";
-import { EdgeLayer } from "./canvas-edges";
-import { InkLayer, type InkDraft } from "./canvas-ink";
-import { CanvasPenControls, canvasMoreSections } from "./canvas-bar";
-import { Glyph, MODES, type Mode } from "./canvas-modes";
+import { CanvasBoardLayer, type CanvasBoardActions } from "./canvas-board-layer";
+import { canvasMoreSections } from "./canvas-bar";
 import { loadNaturalSize, type CanvasImages } from "../application/canvas-images";
 import { exportDrawing, importDrawing } from "../application/excalidraw-transfer";
 
 export interface CanvasEditorProps {
+  /** The canvas's path, which names its ink folder (`<path>.ink/`). */
+  path: string;
   /** The canvas note's body: JSON Canvas text. */
   body: string;
   /**
@@ -78,19 +54,7 @@ interface Point {
   y: number;
 }
 
-/** What a pointer is doing between press and release. `base` is the file at the start, for one history entry. */
-type Gesture =
-  /** `fingers`: a two-finger pan, which follows the midpoint of the two touches. */
-  | { kind: "pan"; screen: Point; view: PageView; fingers?: boolean }
-  | { kind: "ink"; points: InkPoint[]; colour: string; width: number }
-  | { kind: "erase"; base: CanvasFile }
-  | { kind: "move"; base: CanvasFile; ids: ReadonlySet<string>; origin: Point }
-  | { kind: "resize"; base: CanvasFile; id: string; origin: Point; size: Size; picture: boolean };
-
 const EMPTY_FILE: CanvasFile = { nodes: [], edges: [] };
-const DEFAULT_VIEW: PageView = { x: 0, y: 0, zoom: 1 };
-/** The eraser reaches this many screen pixels, whatever the zoom. */
-const ERASER_RADIUS = 10;
 const CARD_SIZE: Size = { width: 320, height: 120 };
 const GROUP_SIZE: Size = { width: 320, height: 200 };
 
@@ -98,13 +62,17 @@ function isImage(file: File): boolean {
   return file.type.startsWith("image/");
 }
 
+/** Resolves once React has committed what was just set and run the cleanups it brought. */
+const afterCommit = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
 /**
- * A freeform page: pan and zoom; text boxes, pictures, links, notes and
- * groups as cards; pen strokes on top. Changes save themselves through
- * `onSave`. A body that is not a canvas is shown as an error and never
- * overwritten.
+ * A freeform page: the ink page's own board (pen, eraser, lasso, pan and
+ * zoom) with text boxes, pictures, links, notes and groups as cards over it.
+ * Cards save themselves through `onSave` into the `.canvas`; strokes save in
+ * the board's ink folder. A body that is not a canvas is shown as an error
+ * and never overwritten.
  */
-export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, images }: CanvasEditorProps) {
+export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile, images }: CanvasEditorProps) {
   const [initial] = useState(() => {
     try {
       return { file: parseCanvasFile(body), error: null as string | null };
@@ -122,7 +90,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const drawingInputRef = useRef<HTMLInputElement>(null);
   const [hist, setHist] = useState<History<CanvasFile>>(() => createHistory(initial.file));
   const file = hist.present;
-  // The body never parsed and nothing valid has replaced it: show the error card, with no surface.
+  // The body never parsed and nothing valid has replaced it: show the error card, with no board.
   const broken = loadError !== null && file === initial.file;
   const fileRef = useRef(file);
   fileRef.current = file;
@@ -130,37 +98,40 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   onSaveRef.current = onSave;
   const screenActive = useScreenActive();
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const surfaceRef = useRef<HTMLDivElement>(null);
   const [focusWithin, setFocusWithin] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   // The file as it was when a text or label edit began: one history entry covers the whole edit.
   const editBaseRef = useRef<CanvasFile | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [mode, setMode] = useState<Mode>("select");
-  const { colour, setColour, width, setWidth } = usePenSettings();
-  const ink = useThemeInk();
-  const [view, setView] = useState<PageView>(DEFAULT_VIEW);
-  const [draft, setDraft] = useState<InkDraft | null>(null);
-  const gestureRef = useRef<Gesture | null>(null);
-  /** Space held: a drag with the left button pans (mouse or touch, never pen). */
-  const spaceRef = useSpaceHeld();
-  /** Touch pointers on the surface, by pointer id, in screen points. */
-  const touchesRef = useRef(new Map<number, Point>());
-  // The pointer the gesture belongs to: a second finger or pen is ignored until it ends.
-  const pointerRef = useRef<number | null>(null);
   const [filePath, setFilePath] = useState("");
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState<"file" | "link" | null>(null);
+  /** The board's chunk store, whose writes an import can wait for. */
+  const inkDeps = useMemo(() => {
+    const ink = getContainer().ink;
+    // The facade is a class: its getters and methods do not survive a spread.
+    return {
+      chunks: settlingChunks(ink.chunks),
+      assets: ink.assets,
+      recogniser: () => ink.recogniser(),
+      hints: () => ink.hints(),
+      haptics: () => ink.haptics(),
+      backup: ink.backup,
+    } satisfies InkHostDeps;
+  }, []);
+  /** The board mounts once old `wfInk` strokes have moved into its folder. */
+  const [inkReady, setInkReady] = useState(false);
+  const migrationStartedRef = useRef(false);
+  /** The board's scale (CSS px per board unit), for the canvas point under the pointer. */
+  const scaleRef = useRef(1);
+  /** Whether the cards changed after the last press on the ink: Ctrl+Z then undoes the cards first. */
+  const cardsLastRef = useRef(false);
 
   // Puts a body from the store on screen.
   const show = useCallback((text: string) => {
     try {
       const next = parseCanvasFile(text);
       editBaseRef.current = null;
-      // A gesture in progress was built on the old file: drop it, so its release cannot write that file back.
-      gestureRef.current = null;
-      pointerRef.current = null;
-      setDraft(null);
       setHist(createHistory(next));
       setSelected(new Set());
       setEditingId(null);
@@ -238,13 +209,11 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const fetchers = useMemo<BlobFetchers>(() => ({ fetchOne: (path) => images.fetch(path) }), [images]);
   const pictureUrls = useBlobObjectUrls(picturePaths, fetchers);
 
-  // One stroke list per file, so the memoised ink layer and its path cache hit.
-  const inkStrokes = useMemo(() => strokesOf(file), [file]);
   /** Selection without ids that no longer exist (after undo or a remote change). */
   const live = useMemo(() => {
-    const ids = new Set<string>([...file.nodes.map((node) => node.id), ...inkStrokes.map((stroke) => stroke.id)]);
+    const ids = new Set(file.nodes.map((node) => node.id));
     return new Set([...selected].filter((id) => ids.has(id)));
-  }, [file, inkStrokes, selected]);
+  }, [file, selected]);
 
   // One history entry per edit: `record` for discrete changes, `preview` while a gesture or typing changes the
   // page without an entry, and `commit` to close a gesture with the file it started from.
@@ -273,9 +242,14 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     if (base) commit(base);
   }, [commit]);
 
-  /** Puts a new text box at `at`, open for typing. */
-  const createText = (at: Point) => {
-    const raw = makeNode("text", at, placeText(at));
+  // Any change to the cards makes them the last thing done, until the next press on the ink.
+  useEffect(() => {
+    cardsLastRef.current = true;
+  }, [hist]);
+
+  /** Puts a new text box at `box`, open for typing. */
+  const createText = (box: Point & Size) => {
+    const raw = makeNode("text", { x: box.x, y: box.y }, { width: box.width, height: box.height });
     if (editBaseRef.current === null) editBaseRef.current = fileRef.current;
     setHist((h) => ({ ...h, present: addNode(h.present, raw) }));
     setSelected(new Set([raw.id]));
@@ -295,6 +269,8 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   }, []);
 
   // Keys (see canvasKeyAction): delete, undo, redo, and arrows that nudge the selection. Never while typing.
+  // Taken ahead of the ink page's own keys, and only for the cards: a selection to delete or nudge, or a card
+  // change since the last press on the ink to undo. Everything else is left to the ink page.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = canvasKeyAction(
@@ -303,12 +279,15 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       );
       if (!action) return;
       if (action.kind === "undo" || action.kind === "redo") {
+        if (!cardsLastRef.current || !(action.kind === "undo" ? canUndo(hist) : canRedo(hist))) return;
         event.preventDefault();
+        event.stopPropagation();
         setHist((h) => (action.kind === "undo" ? undo(h) : redo(h)));
         return;
       }
       if (live.size === 0) return;
       event.preventDefault();
+      event.stopPropagation();
       if (action.kind === "delete") {
         const ids = live;
         setHist((h) => record(h, removeItems(h.present, ids)));
@@ -318,208 +297,35 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setHist((h) => record(h, moveItems(h.present, ids, action.dx, action.dy)));
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [screenActive, focusWithin, editingId, live, withMembers]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [screenActive, focusWithin, editingId, hist, live, withMembers]);
 
-  // Plain wheel pans; Ctrl+wheel zooms about the pointer. Text being typed keeps its own scrolling.
+  // Old canvases kept their strokes in the file as `wfInk`: move them into the board's folder once, before it mounts.
   useEffect(() => {
-    const el = surfaceRef.current;
-    if (!el) return;
-    const onWheel = (event: WheelEvent) => {
-      if (isTextEntry(event.target)) return;
-      event.preventDefault();
-      if (event.ctrlKey) {
-        const rect = el.getBoundingClientRect();
-        const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-        const factor = Math.exp(-event.deltaY * 0.002);
-        setView((v) => zoomAt(v, at, factor));
-      } else {
-        setView((v) => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }));
-      }
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [broken]);
+    if (broken || migrationStartedRef.current) return;
+    migrationStartedRef.current = true;
+    migrateCanvasInk(inkDeps.chunks, path, fileRef.current).then(
+      (next) => {
+        if (next) preview(() => next);
+        setInkReady(true);
+      },
+      (err) => {
+        setSaveError(`Could not move this canvas's old ink: ${formatError(err)}`);
+        setInkReady(true);
+      },
+    );
+  }, [broken, inkDeps, path, preview]);
 
-  const local = (clientX: number, clientY: number): Point => {
-    const rect = surfaceRef.current?.getBoundingClientRect();
-    return rect ? { x: clientX - rect.left, y: clientY - rect.top } : { x: clientX, y: clientY };
+  /** The canvas point under a client point. */
+  const pointAt = (client: Point): Point => {
+    const rect = wrapperRef.current?.querySelector("[data-ink-board]")?.getBoundingClientRect();
+    return rect ? canvasPointAt(client, rect, scaleRef.current) : { x: 0, y: 0 };
   };
-  const pageAt = (clientX: number, clientY: number): Point => screenToPage(view, local(clientX, clientY));
-  /** The page point at the middle of the visible surface. */
+  /** The canvas point at the middle of the visible page. */
   const centre = (): Point => {
-    const rect = surfaceRef.current?.getBoundingClientRect();
-    return screenToPage(view, { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 });
-  };
-
-  const startGesture = (event: ReactPointerEvent<HTMLDivElement>, gesture: Gesture) => {
-    gestureRef.current = gesture;
-    pointerRef.current = event.pointerId;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-
-  const eraseAt = (at: Point) => {
-    const radius = ERASER_RADIUS / view.zoom;
-    preview((f) => {
-      const ids = eraseHits(strokesOf(f), at, radius);
-      return ids.length > 0 ? removeItems(f, new Set(ids)) : f;
-    });
-  };
-
-  /** A second finger turns the touch into a two-finger pan. Any draw or move in progress is dropped first. */
-  const startTwoFingerPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const g = gestureRef.current;
-    if (g?.kind === "ink") setDraft(null);
-    else if (g && (g.kind === "erase" || g.kind === "move" || g.kind === "resize")) commit(g.base);
-    const [a, b] = [...touchesRef.current.values()];
-    gestureRef.current = { kind: "pan", screen: midpoint(a!, b!), view, fingers: true };
-    pointerRef.current = event.pointerId;
-  };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isTextEntry(event.target)) return;
-    if (event.pointerType === "touch") {
-      touchesRef.current.set(event.pointerId, local(event.clientX, event.clientY));
-      if (touchesRef.current.size >= 2) {
-        startTwoFingerPan(event);
-        return;
-      }
-    }
-    if (gestureRef.current !== null) return;
-    if (focusesOnPress({ screenActive, textEntry: false })) wrapperRef.current?.focus({ preventScroll: true });
-    if (editingId !== null) endEdit();
-    const target = event.target instanceof Element ? event.target : null;
-    const card = target?.closest<HTMLElement>("[data-node-id]") ?? null;
-    const at = pageAt(event.clientX, event.clientY);
-    const screen = local(event.clientX, event.clientY);
-
-    if (isPanPress({ button: event.button, pointerType: event.pointerType, spaceHeld: spaceRef.current })) {
-      event.preventDefault();
-      startGesture(event, { kind: "pan", screen, view });
-      return;
-    }
-    if (event.button !== 0) return;
-
-    if (mode === "pen") {
-      const first = { x: at.x, y: at.y, pressure: event.pressure > 0 ? event.pressure : 0.5 };
-      startGesture(event, { kind: "ink", points: [first], colour, width });
-      setDraft({ points: [first], colour, width, tool: "pen" });
-      return;
-    }
-    if (mode === "eraser") {
-      startGesture(event, { kind: "erase", base: fileRef.current });
-      eraseAt(at);
-      return;
-    }
-
-    const raw = card ? fileRef.current.nodes.find((node) => node.id === card.dataset.nodeId) : undefined;
-    if (raw && target?.closest("[data-resize]")) {
-      const box = nodeBox(raw);
-      startGesture(event, {
-        kind: "resize",
-        base: fileRef.current,
-        id: raw.id,
-        origin: at,
-        size: { width: box.width, height: box.height },
-        picture: isPicturePath(raw.file),
-      });
-      return;
-    }
-    // In select mode a press on empty page picks the topmost stroke there, if any.
-    const hit = raw?.id ?? (mode === "select" ? strokeAt(strokesOf(fileRef.current), at, ERASER_RADIUS / view.zoom) : undefined);
-    if (hit) {
-      const next = event.shiftKey ? new Set([...selected, hit]) : selected.has(hit) ? selected : new Set([hit]);
-      setSelected(next);
-      // Group members are found once, at press, by the Rust core.
-      startGesture(event, { kind: "move", base: fileRef.current, ids: withMembers(next), origin: at });
-      return;
-    }
-    if (mode === "type") {
-      createText(at);
-      return;
-    }
-    // A pen on empty page never pans; it only clears the selection (no drag).
-    setSelected(new Set());
-    if (event.pointerType === "pen") return;
-    startGesture(event, { kind: "pan", screen, view });
-  };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const g = gestureRef.current;
-    const screen = local(event.clientX, event.clientY);
-    if (touchesRef.current.has(event.pointerId)) touchesRef.current.set(event.pointerId, screen);
-    if (!g) return;
-    if (g.kind === "pan" && g.fingers) {
-      const [a, b] = [...touchesRef.current.values()];
-      if (!a || !b) return;
-      const mid = midpoint(a, b);
-      setView({ ...g.view, x: g.view.x + mid.x - g.screen.x, y: g.view.y + mid.y - g.screen.y });
-      return;
-    }
-    if (event.pointerId !== pointerRef.current) return;
-    const at = screenToPage(view, screen);
-    if (g.kind === "pan") {
-      setView({ ...g.view, x: g.view.x + screen.x - g.screen.x, y: g.view.y + screen.y - g.screen.y });
-    } else if (g.kind === "ink") {
-      // Every digitiser sample merged into this move is kept, not just the dispatch.
-      for (const sample of pointerSamples(event)) {
-        const p = pageAt(sample.clientX, sample.clientY);
-        g.points.push({ x: p.x, y: p.y, pressure: sample.pressure > 0 ? sample.pressure : 0.5 });
-      }
-      setDraft({ points: g.points.slice(), colour: g.colour, width: g.width, tool: "pen" });
-    } else if (g.kind === "erase") {
-      eraseAt(at);
-    } else if (g.kind === "move") {
-      const dx = at.x - g.origin.x;
-      const dy = at.y - g.origin.y;
-      preview(() => moveItems(g.base, g.ids, dx, dy));
-    } else {
-      const dx = at.x - g.origin.x;
-      const dy = at.y - g.origin.y;
-      const size = g.picture
-        ? resizeKeepAspect(g.size, dx)
-        : { width: Math.max(MIN_SIZE, Math.round(g.size.width + dx)), height: Math.max(MIN_SIZE, Math.round(g.size.height + dy)) };
-      preview(() => patchNode(g.base, g.id, { width: size.width, height: size.height }));
-    }
-  };
-
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch") {
-      touchesRef.current.delete(event.pointerId);
-      const g = gestureRef.current;
-      if (g?.kind === "pan" && g.fingers && touchesRef.current.size < 2) {
-        gestureRef.current = null;
-        pointerRef.current = null;
-        return;
-      }
-    }
-    const g = gestureRef.current;
-    if (!g || event.pointerId !== pointerRef.current) return;
-    gestureRef.current = null;
-    pointerRef.current = null;
-    if (g.kind === "ink") {
-      setDraft(null);
-      if (g.points.length > 0) {
-        const stroke = encodeStroke({ id: newCanvasId(), width: g.width, colour: g.colour, points: g.points });
-        edit((f) => addStroke(f, stroke));
-      }
-    } else if (g.kind === "erase" || g.kind === "move" || g.kind === "resize") {
-      commit(g.base);
-    }
-  };
-
-  const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (isTextEntry(event.target)) return;
-    if (event.target instanceof Element && event.target.closest("[data-node-id]")) return;
-    // The press's pointer capture retargets the double-click to the surface: hand it to the card under the pointer.
-    const under = document.elementFromPoint(event.clientX, event.clientY);
-    if (under?.closest("[data-node-id]")) {
-      under.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: event.clientX, clientY: event.clientY }));
-      return;
-    }
-    if (mode !== "select") return;
-    createText(pageAt(event.clientX, event.clientY));
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    return pointAt({ x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2, y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2 });
   };
 
   /** Stores pictures and places each as a file node, one after another from `at`. */
@@ -539,6 +345,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     }
   };
 
+  // Pictures dropped or pasted onto the page become cards; the ink page never sees them.
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
   };
@@ -547,30 +354,18 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
     const pictures = Array.from(event.dataTransfer.files).filter(isImage);
     if (pictures.length === 0) return;
     event.preventDefault();
-    void addPictures(pictures, pageAt(event.clientX, event.clientY));
+    event.stopPropagation();
+    void addPictures(pictures, pointAt({ x: event.clientX, y: event.clientY }));
   };
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
     if (isTextEntry(event.target)) return;
     const pictures = Array.from(event.clipboardData.files).filter(isImage);
     if (pictures.length === 0) return;
     event.preventDefault();
+    event.stopPropagation();
     void addPictures(pictures, centre());
   };
 
-  /** Undo or redo from the toolbar: an open text edit is closed first, so it becomes the entry undone. */
-  const stepHistory = (step: (h: History<CanvasFile>) => History<CanvasFile>) => {
-    endEdit();
-    setHist((h) => step(h));
-  };
-  const chooseMode = (next: Mode) => {
-    endEdit();
-    setMode(next);
-  };
-  const zoomBy = (factor: number) => {
-    const rect = surfaceRef.current?.getBoundingClientRect();
-    const at = { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
-    setView((v) => zoomAt(v, at, factor));
-  };
   const addGroup = () => {
     const at = centre();
     const raw = makeNode("group", { x: at.x - 160, y: at.y - 100 }, GROUP_SIZE);
@@ -609,14 +404,21 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
   const noteTransfer = (warnings: string[]) =>
     setTransferNote(warnings.length === 0 ? null : `${warnings.length} ${warnings.length === 1 ? "detail" : "details"} could not carry over: ${warnings.join("; ")}`);
 
-  /** Adds an Excalidraw drawing to the page as one undoable step. */
+  /** Adds an Excalidraw drawing to the page as one undoable step; its strokes join the board. */
   const importDrawingFile = async (drawing: File) => {
     try {
       const result = await importDrawing(fileRef.current, await drawing.text(), images.store);
-      edit(() => result.file);
+      // The board saves its page as it unmounts: the drawing's strokes join only once that save has landed.
+      setInkReady(false);
+      await afterCommit();
+      await inkDeps.chunks.settled();
+      const next = (await migrateCanvasInk(inkDeps.chunks, path, result.file)) ?? result.file;
+      edit(() => next);
       noteTransfer(result.warnings);
     } catch (err) {
       setTransferNote(`Could not import ${drawing.name}: ${formatError(err)}`);
+    } finally {
+      setInkReady(true);
     }
   };
 
@@ -632,6 +434,21 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
 
   const problem = loadError ?? saveError ?? pictureError ?? transferNote;
 
+  const boardActions: CanvasBoardActions = {
+    press: () => {
+      if (focusesOnPress({ screenActive, textEntry: false })) wrapperRef.current?.focus({ preventScroll: true });
+      if (editingId !== null) endEdit();
+    },
+    select: setSelected,
+    withMembers,
+    fileNow: () => fileRef.current,
+    preview,
+    commit,
+    beginEdit,
+    endEdit,
+    createText,
+  };
+
   return (
     <div
       className="canvas-editor"
@@ -642,7 +459,7 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
       onFocus={() => setFocusWithin(true)}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        // A focused button that turns disabled (Redo at the end of history) drops focus to nowhere: keep it here so the keys still work.
+        // A focused button that turns disabled drops focus to nowhere: keep it here so the keys still work.
         const from: EventTarget = event.target;
         if (event.relatedTarget === null && from instanceof HTMLButtonElement && from.disabled) {
           wrapperRef.current?.focus({ preventScroll: true });
@@ -651,97 +468,17 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
         setFocusWithin(false);
         endEdit();
       }}
-      onPaste={onPaste}
+      // A press the cards did not take is the ink page's: Ctrl+Z then undoes the ink first.
+      onPointerDown={(event) => {
+        cardsLastRef.current = false;
+        if (isTextEntry(event.target)) return;
+        if (focusesOnPress({ screenActive, textEntry: false })) wrapperRef.current?.focus({ preventScroll: true });
+        if (editingId !== null) endEdit();
+      }}
+      onPasteCapture={onPaste}
+      onDragOverCapture={onDragOver}
+      onDropCapture={onDrop}
     >
-      {/* In the Editor's top toolbar, like the ink bar; above the page anywhere else. */}
-      <ToolbarSlot>
-        <div className="canvas-editor__bar" role="toolbar" aria-label="Canvas">
-          <div className="canvas-editor__modes" role="group" aria-label="Mode">
-            {MODES.map(({ mode: m, label, icon }) => (
-              <IconButton key={m} label={label} size="sm" aria-pressed={mode === m} onClick={() => chooseMode(m)}>
-                {icon}
-              </IconButton>
-            ))}
-          </div>
-          <CanvasPenControls colour={colour} onColour={setColour} width={width} onWidth={setWidth} />
-          <IconButton label="Undo" size="sm" disabled={!canUndo(hist)} onClick={() => stepHistory(undo)}>
-            <Glyph d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
-          </IconButton>
-          <IconButton label="Redo" size="sm" disabled={!canRedo(hist)} onClick={() => stepHistory(redo)}>
-            <Glyph d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" />
-          </IconButton>
-          <IconButton label="Zoom out" size="sm" onClick={() => zoomBy(1 / 1.25)}>
-            <Glyph d="M5 12h14" />
-          </IconButton>
-          <span className="canvas-editor__zoom">{Math.round(view.zoom * 100)}%</span>
-          <IconButton label="Zoom in" size="sm" onClick={() => zoomBy(1.25)}>
-            <Glyph d="M12 5v14M5 12h14" />
-          </IconButton>
-          <MoreMenu
-            sections={canvasMoreSections({
-              onAddText: () => createText(centre()),
-              onAddGroup: addGroup,
-              onAddFile: () => setAdding("file"),
-              onAddLink: () => setAdding("link"),
-              onImport: () => drawingInputRef.current?.click(),
-              onExport: () => void exportDrawingFile(),
-            })}
-          />
-          {adding === "file" ? (
-            <form onSubmit={addFile} className="canvas-editor__add">
-              <input
-                aria-label="Note or file path"
-                placeholder="Note or file…"
-                list="canvas-file-paths"
-                autoFocus
-                value={filePath}
-                onChange={(event) => setFilePath(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setAdding(null);
-                }}
-              />
-              <datalist id="canvas-file-paths">
-                {filePaths.map((path) => (
-                  <option key={path} value={path} />
-                ))}
-              </datalist>
-              <Button type="submit" size="sm">
-                Add file
-              </Button>
-            </form>
-          ) : null}
-          {adding === "link" ? (
-            <form onSubmit={addLink} className="canvas-editor__add">
-              <input
-                aria-label="Web address"
-                placeholder="https://…"
-                type="url"
-                autoFocus
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setAdding(null);
-                }}
-              />
-              <Button type="submit" size="sm">
-                Add link
-              </Button>
-            </form>
-          ) : null}
-          <input
-            ref={drawingInputRef}
-            type="file"
-            accept=".excalidraw,.md,.json,application/json"
-            hidden
-            aria-label="Excalidraw drawing"
-            onChange={(event) => {
-              const drawing = event.target.files?.[0];
-              event.target.value = "";
-              if (drawing) void importDrawingFile(drawing);
-            }}
-          />
-        </div>
-      </ToolbarSlot>
       {/* With the page, not the bar: the bar shows only while this tab has focus. */}
       {problem ? (
         <span className="canvas-editor__status" role="alert">
@@ -752,41 +489,97 @@ export default function CanvasEditor({ body, onSave, filePaths, onOpenFile, imag
           {issues.length} {issues.length === 1 ? "issue" : "issues"} in this canvas
         </span>
       ) : null}
-      <div
-        className="canvas-surface"
-        ref={surfaceRef}
-        data-mode={mode}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onDoubleClick={onDoubleClick}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-      >
-        <div className="canvas-page" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
-          <EdgeLayer nodes={file.nodes} edges={file.edges} />
-          {file.nodes.map((raw) => {
-            const picture = pictureOf(raw, prefix);
-            return (
-              <CanvasCard
-                key={raw.id}
-                raw={raw}
-                selected={live.has(raw.id)}
-                editing={editingId === raw.id}
-                pictureUrl={picture ? pictureUrls.get(picture) : undefined}
-                paste={images.paste}
-                openFile={onOpenFile}
-                onChange={(patch) => preview((f) => patchNode(f, raw.id, patch))}
-                onEditStart={() => beginEdit(raw.id)}
-                onEditEnd={endEdit}
-                onSelect={() => setSelected(new Set([raw.id]))}
-              />
-            );
-          })}
-          <InkLayer strokes={inkStrokes} selected={live} draft={draft} ink={ink} />
-        </div>
-      </div>
+      {inkReady ? (
+        <InkHost
+          noteId={path}
+          body=""
+          deps={inkDeps}
+          board={{
+            size: BOARD_SIZE,
+            layer: (view) => {
+              scaleRef.current = view.scale;
+              return (
+                <CanvasBoardLayer
+                  view={view}
+                  file={file}
+                  prefix={prefix}
+                  selected={live}
+                  editingId={editingId}
+                  pictureUrls={pictureUrls}
+                  paste={images.paste}
+                  openFile={onOpenFile}
+                  actions={boardActions}
+                />
+              );
+            },
+            moreSections: canvasMoreSections({
+              onAddText: () => createText(placeText(centre())),
+              onAddGroup: addGroup,
+              onAddFile: () => setAdding("file"),
+              onAddLink: () => setAdding("link"),
+              onImport: () => drawingInputRef.current?.click(),
+              onExport: () => void exportDrawingFile(),
+            }),
+            barEnd: (
+              <>
+                {adding === "file" ? (
+                  <form onSubmit={addFile} className="canvas-editor__add">
+                    <input
+                      aria-label="Note or file path"
+                      placeholder="Note or file…"
+                      list="canvas-file-paths"
+                      autoFocus
+                      value={filePath}
+                      onChange={(event) => setFilePath(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setAdding(null);
+                      }}
+                    />
+                    <datalist id="canvas-file-paths">
+                      {filePaths.map((path) => (
+                        <option key={path} value={path} />
+                      ))}
+                    </datalist>
+                    <Button type="submit" size="sm">
+                      Add file
+                    </Button>
+                  </form>
+                ) : null}
+                {adding === "link" ? (
+                  <form onSubmit={addLink} className="canvas-editor__add">
+                    <input
+                      aria-label="Web address"
+                      placeholder="https://…"
+                      type="url"
+                      autoFocus
+                      value={url}
+                      onChange={(event) => setUrl(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setAdding(null);
+                      }}
+                    />
+                    <Button type="submit" size="sm">
+                      Add link
+                    </Button>
+                  </form>
+                ) : null}
+                <input
+                  ref={drawingInputRef}
+                  type="file"
+                  accept=".excalidraw,.md,.json,application/json"
+                  hidden
+                  aria-label="Excalidraw drawing"
+                  onChange={(event) => {
+                    const drawing = event.target.files?.[0];
+                    event.target.value = "";
+                    if (drawing) void importDrawingFile(drawing);
+                  }}
+                />
+              </>
+            ),
+          }}
+        />
+      ) : null}
     </div>
   );
 }
