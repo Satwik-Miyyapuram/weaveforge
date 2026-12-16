@@ -47,6 +47,11 @@ export interface MarkdownRenderOptions {
    * page view and print need it, so each line's text stays under its strokes.
    */
   lineBlocks?: boolean;
+  /**
+   * Cleans raw HTML written in the note (`<kbd>`, `<details>`, `<span style>`…) so it
+   * can render. Without one, raw HTML stays escaped text.
+   */
+  sanitizeHtml?: (html: string) => string;
 }
 
 /** Render one `[[inner]]` (inner already stripped of the brackets) to an anchor. */
@@ -214,6 +219,9 @@ const ESCAPED = String.fromCharCode(0xe000);
  */
 const RENDERED = String.fromCharCode(0xe001);
 
+/** One HTML tag, open or close, with its attributes. Not `<https://…>`, `<a@b.c>` or `a < b`. */
+const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*?)?\/?>/y;
+
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
@@ -222,6 +230,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   // Code spans wait there too, so the whole run is escaped in one Rust call.
   const escaped: string[] = [];
   let text = "";
+  let hasHtml = false;
   const push = (html: string) => {
     rendered.push(html);
     text += RENDERED;
@@ -271,6 +280,18 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       }
     }
 
+    // Raw HTML the caller can sanitize passes through whole; the run is cleaned below.
+    if (options?.sanitizeHtml && s[index] === "<") {
+      INLINE_TAG.lastIndex = index;
+      const tag = INLINE_TAG.exec(s);
+      if (tag) {
+        push(tag[0]);
+        hasHtml = true;
+        index += tag[0].length - 1;
+        continue;
+      }
+    }
+
     // A URL is formatted as one unit below. Do not interpret currency or query
     // parameter dollars inside it as an equation delimiter.
     if (s.startsWith("https://", index) || s.startsWith("http://", index)) {
@@ -309,7 +330,8 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   const html = (text ? formatText(text, options) : "").replaceAll(RENDERED, () => rendered[piece++] ?? "");
   let next = 0;
   const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
-  return html.replaceAll(ESCAPED, () => safe[next++] ?? "");
+  const out = html.replaceAll(ESCAPED, () => safe[next++] ?? "");
+  return hasHtml && options?.sanitizeHtml ? options.sanitizeHtml(out) : out;
 }
 
 /** Split one table row into cells, honouring `\|` as a literal pipe. */
@@ -412,6 +434,10 @@ function commentEnd(lines: readonly string[], from: number, column: number): { l
   return null;
 }
 
+/** A line opening an HTML block (CommonMark's block tags): raw HTML up to the next blank line. */
+const HTML_BLOCK =
+  /^<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|figcaption|figure|footer|h[1-6]|header|hr|ol|p|pre|section|summary|table|ul)(?:[\s/>]|$)/i;
+
 const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
 
 /** Indent width of a list marker, a tab counting as four spaces. */
@@ -508,6 +534,14 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
         }
         continue;
       }
+    }
+    if (options?.sanitizeHtml && HTML_BLOCK.test(trimmed)) {
+      closeList();
+      let end = index;
+      while (end + 1 < lines.length && lines[end + 1]!.trim() !== "") end += 1;
+      out.push(options.sanitizeHtml(lines.slice(index, end + 1).join("\n")));
+      index = end;
+      continue;
     }
     // The body may not contain `$$`: `$$a$$ and $$b$$` is two formulas, not one.
     const singleLineDisplay = /^\$\$((?:(?!\$\$)[\s\S])+)\$\$$/.exec(trimmed);
