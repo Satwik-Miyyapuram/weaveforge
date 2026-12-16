@@ -140,7 +140,7 @@ export async function loadPage(
       lines: [],
     });
     // An empty page installs at once, with no await: nothing waits behind it.
-    const model =
+    const stored =
       message.sheets && message.sheetHeight
         ? mergeSheets(
             await Promise.all(message.sheets.map((chunk) => (chunk ? decode(chunk) : empty()))),
@@ -149,6 +149,7 @@ export async function loadPage(
         : message.chunk
           ? await decode(message.chunk)
           : empty();
+    const model = message.size ? { ...stored, ...message.size } : stored;
     state.pageIndex = message.pageIndex;
     state.sheetHeight = message.sheets && message.sheetHeight ? message.sheetHeight : null;
     installPage(state, model, post, message.shown);

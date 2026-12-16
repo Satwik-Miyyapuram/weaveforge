@@ -131,6 +131,8 @@ export type InkWorkerMessage =
       sheets?: (Uint8Array | null)[];
       /** The height of one sheet in `sheets`, in page units. */
       sheetHeight?: number;
+      /** A board's fixed size, in page units, over what the chunk stored. */
+      size?: { width: number; height: number };
     }
   /** Erase along a swept segment, in page units. */
   | {

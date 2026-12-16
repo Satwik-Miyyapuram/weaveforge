@@ -79,6 +79,12 @@ export class FolderInkNotes implements InkNoteLocator {
       if (own) this.paths.set(noteId, own);
       return own;
     }
+    // A canvas board has no id: its path is its name.
+    if (noteId.endsWith(".canvas")) {
+      const own = (await fs.stat(noteId)) ? await this.ownFolder(fs, noteId) : null;
+      if (own) this.paths.set(noteId, own);
+      return own;
+    }
     const named = await this.byFileName(fs, noteId);
     if (named) {
       this.paths.set(noteId, named);
