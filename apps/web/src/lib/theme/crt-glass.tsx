@@ -19,8 +19,10 @@
  * CRT theme with scanlines on, so elsewhere they are inert.
  */
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+
+import { drawGlassSlice, glassSliceSize } from "./crt-glass-canvas";
 
 export interface Rect {
   left: number;
@@ -179,21 +181,28 @@ export function CrtGlassAround({ target }: { target: RefObject<HTMLElement | nul
 
   if (strips.length === 0) return null;
   return createPortal(
-    strips.map((strip) => (
-      <div
-        key={`${strip.left},${strip.top}`}
-        className="crt-glass-strip"
-        aria-hidden
-        style={{
-          left: strip.left,
-          top: strip.top,
-          width: strip.width,
-          height: strip.height,
-          // Line the strip's slice of the glass up with the window, so the strips read as one sheet.
-          backgroundPosition: `${-strip.left}px ${-strip.top}px`,
-        }}
-      />
-    )),
+    strips.map((strip) => <GlassStripCanvas key={`${strip.left},${strip.top}`} strip={strip} />),
     document.body,
   );
+}
+
+/**
+ * One strip as a canvas holding its slice of the glass. A gradient here was
+ * rastered at window size and grew whatever layer it squashed into (about 11 MB
+ * at 1.5x); the canvas keeps an eighth-width backing like the overlay.
+ */
+function GlassStripCanvas({ strip }: { strip: Rect }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { left, top, width, height } = strip;
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const size = glassSliceSize({ left, top, width, height }, dpr);
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const g = canvas.getContext("2d");
+    if (g) drawGlassSlice(g, { left, top, width, height }, window.innerWidth, window.innerHeight, dpr);
+  }, [left, top, width, height]);
+  return <canvas ref={ref} className="crt-glass-strip" aria-hidden style={{ left, top, width, height }} />;
 }

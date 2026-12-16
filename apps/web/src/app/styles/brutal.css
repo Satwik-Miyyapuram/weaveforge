@@ -378,7 +378,8 @@
 /* No DOM may sit above the ink canvas, or its desynchronized low-latency
    path is lost (ink-host.tsx), so while one is mounted (even in a hidden
    tab) the one overlay gives way to strips that tile the window around the
-   visible canvases (crt-glass.tsx), and each canvas gets the lines underneath it. */
+   visible canvases (crt-glass.tsx, each a small canvas slice of the same glass),
+   and each canvas gets the lines underneath it. */
 :root[data-theme="crt"] body:has(.ink-canvas) .crt-glass { display: none; }
 .crt-glass-strip { display: none; }
 :root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip {
@@ -386,11 +387,6 @@
   position: fixed;
   z-index: calc(var(--z-toast) - 1);
   pointer-events: none;
-  background:
-    repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
-    radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
-  background-size: 100vw 100vh;
-  background-repeat: no-repeat;
 }
 :root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before {
   content: "";

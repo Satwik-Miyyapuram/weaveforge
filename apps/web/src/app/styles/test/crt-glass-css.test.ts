@@ -58,9 +58,8 @@ test("with an ink canvas mounted the glass goes on around it, not off", () => {
   assert.match(strip, /position:\s*fixed/);
   assert.match(strip, /pointer-events:\s*none/);
   assert.match(strip, /z-index:\s*calc\(var\(--z-toast\) - 1\)/);
-  assert.match(strip, /repeating-linear-gradient\(/);
-  assert.match(strip, /radial-gradient\(/);
-  assert.match(strip, /background-size:\s*100vw 100vh/);
+  // A canvas slice of the glass (crt-glass-canvas.tsx), not a gradient rastered at window size.
+  assert.doesNotMatch(strip, /gradient\(/);
 });
 
 test("the canvas gets the lines underneath it, never over it", () => {

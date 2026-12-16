@@ -43,6 +43,45 @@ export function drawGlass(g: CanvasRenderingContext2D, width: number, height: nu
   for (let row = 0; row < height; row++) if (isScanlineRow(row, dpr)) g.fillRect(0, row, width, 1);
 }
 
+/** A strip's place on the window, in CSS px. */
+export interface GlassStrip {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The backing size of a strip's canvas: its part of the window glass, at the glass's own scale. */
+export function glassSliceSize(strip: GlassStrip, dpr: number): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round((strip.width * dpr) / GLASS_X_DIVISOR)),
+    height: Math.max(1, Math.round(strip.height * dpr)),
+  };
+}
+
+/**
+ * Paints a strip's slice of the window glass (`viewWidth` x `viewHeight` CSS px):
+ * the whole glass, shifted so the strip's corner is the canvas's. The lines stay
+ * on the window's device rows, so the strips read as one sheet.
+ */
+export function drawGlassSlice(
+  g: CanvasRenderingContext2D,
+  strip: GlassStrip,
+  viewWidth: number,
+  viewHeight: number,
+  dpr: number,
+): void {
+  g.save();
+  g.translate(-Math.round((strip.left * dpr) / GLASS_X_DIVISOR), -Math.round(strip.top * dpr));
+  drawGlass(
+    g,
+    Math.max(1, Math.round((viewWidth * dpr) / GLASS_X_DIVISOR)),
+    Math.max(1, Math.round(viewHeight * dpr)),
+    dpr,
+  );
+  g.restore();
+}
+
 export function CrtGlass() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
