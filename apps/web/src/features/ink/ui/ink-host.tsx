@@ -74,6 +74,7 @@ import { useInkPrefs } from "./use-ink-prefs";
 import { InkBoardLayer, boardCentre, type InkBoardView } from "./ink-board-layer";
 import { useInkPageHistory } from "./use-ink-page-history";
 import { useInkShortcuts } from "./use-ink-shortcuts";
+import { useCentredZoom } from "./use-ink-scroll-nav";
 import { useInkWorkerRpc } from "./use-ink-worker-rpc";
 import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
@@ -147,6 +148,8 @@ export function InkHost({
   const flowedTextRef = useRef<readonly string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** The bar zooms about the middle of the view, so a board keeps what is on show. */
+  const centredZoom = useCentredZoom(scrollRef, setZoom);
   /**
    * The theme's ink colours, read off the document. State rather than a ref
    * because the trail's style and the native overlay's tool depend on it.
@@ -746,7 +749,7 @@ export function InkHost({
           onNextPage={() => goToPage(pageIndex + 1)}
           onGoToPage={onGoToPageNumber}
           zoom={zoom}
-          onZoom={setZoom}
+          onZoom={centredZoom}
           pageGap={pageGap}
           onPageGap={setPageGap}
           moreSections={board?.moreSections}
