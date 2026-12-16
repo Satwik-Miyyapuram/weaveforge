@@ -79,7 +79,9 @@ you write over them.
 ### Pan and zoom
 
 Pan and zoom work as on an ink page: drag with one finger, pinch with two,
-scroll to pan, and Ctrl and scroll to zoom around the pointer.
+scroll to pan, and Ctrl and scroll to zoom around the pointer. The **Zoom in**
+and **Zoom out** buttons on the bar zoom around the middle of the view, so what
+you were looking at stays in sight.
 
 ### Undo, delete and keys
 
