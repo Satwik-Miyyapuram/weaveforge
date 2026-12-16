@@ -202,20 +202,20 @@ export interface LibraryIndexResult {
 export async function papersNeedingIndex(): Promise<Paper[]> {
   const container = getContainer();
   const snapshot = await container.workspace.snapshot();
-  const { loadPdfTexts } = await import("../infrastructure/parts-2");
-  const already = new Set(
-    (await loadPdfTexts(container.projects.context.projectId)).map((entry) => entry.paperId),
-  );
+  const { storedPdfTextIds } = await import("../infrastructure/parts-2");
   // Whether a paper can be read, asked of the thing that does the reading.
   // `pdfPath` looked like the right field and is not: it is reserved for a
   // storage-backed ladder that does not exist, nothing ever writes it, and
   // filtering on it meant this returned an empty list for every workspace —
   // "index the whole library" quietly did nothing at all.
-  return snapshot.papers.filter(
-    (paper) =>
-      !already.has(paper.id) &&
-      readyCore().resolvePaperPdfUrl({ url: paper.url, arxivId: paper.arxivId }) !== null,
+  const readable = snapshot.papers.filter(
+    (paper) => readyCore().resolvePaperPdfUrl({ url: paper.url, arxivId: paper.arxivId }) !== null,
   );
+  const already = await storedPdfTextIds(
+    container.projects.context.projectId,
+    readable.map((paper) => paper.id),
+  );
+  return readable.filter((paper) => !already.has(paper.id));
 }
 
 /**
