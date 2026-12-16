@@ -61,7 +61,10 @@ fn is_in_ink_strokes_folder(path: &str) -> bool {
     if is_ink_strokes_segment(name) {
         return true;
     }
-    let is_page = name.ends_with(".inkb") || name == "migrated" || name == "meta.json" || name.ends_with(".part");
+    let is_page = name.ends_with(".inkb")
+        || name == "migrated"
+        || name == "meta.json"
+        || name.ends_with(".part");
     is_page && segments.next().is_some_and(is_ink_strokes_segment)
 }
 
