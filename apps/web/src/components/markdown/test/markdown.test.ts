@@ -350,3 +350,22 @@ test("code spans and backslash escapes keep their order and are escaped once", (
   const html = renderProseMarkdown("a \\* `<a>` \\_ `b & c` \\<");
   assert.match(html, /a \* <code>&lt;a&gt;<\/code> _ <code>b &amp; c<\/code> &lt;/);
 });
+
+test("bold and italic wrap code spans, maths and wikilinks, in a table cell too", () => {
+  const resolveWikilink = (target: string) => ({ href: `/n/${target}`, unresolved: false });
+  const opts = { mathRenderer: null, resolveWikilink };
+  assert.match(renderProseMarkdown("**`npm ci`** first", opts), /<strong><code>npm ci<\/code><\/strong> first/);
+  assert.match(renderProseMarkdown("**$x$ wins**", opts), /<strong><span class="math-pending" data-tex="x">x<\/span> wins<\/strong>/);
+  assert.match(renderProseMarkdown("_see [[Note]]_", opts), /<em>see <a class="wikilink"[^>]*>Note<\/a><\/em>/);
+
+  const table = renderProseMarkdown("| a | b |\n|---|---|\n| **x** | **run `c` now** and **[[Note]]** |", opts);
+  assert.match(table, /<td><strong>x<\/strong><\/td><td><strong>run <code>c<\/code> now<\/strong> and <strong><a class="wikilink"[^>]*>Note<\/a><\/strong><\/td>/);
+});
+
+test("maths or a wikilink inside an image or link target stays text, never markup in an attribute", () => {
+  const resolveWikilink = (target: string) => ({ href: `/n/${target}`, unresolved: false });
+  const image = renderProseMarkdown('![$a"b$](https://x.y/i.png)', { mathRenderer: null, resolveWikilink });
+  assert.doesNotMatch(image, /alt="[^"]*</);
+  const link = renderProseMarkdown("[t](/p[[N]])", { mathRenderer: null, resolveWikilink });
+  assert.doesNotMatch(link, /href="[^"]*</);
+});

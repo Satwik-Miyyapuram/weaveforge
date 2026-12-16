@@ -90,7 +90,7 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
       // plain pass — those images came out as their own markdown source while
       // the same note showed them in Read mode. Which of them the caller can
       // actually fetch is `resolveImageSrc`'s answer, not this regex's.
-      /!\[([^\]]*)\]\((blob:[^\s)]+|vault:[^\s)]+|paperimg:[^\s)]+|reportimg:[^\s)]+|https?:\/\/[^\s)]+)\)/g,
+      /!\[([^\]\uE001]*)\]\((blob:[^\s)\uE001]+|vault:[^\s)\uE001]+|paperimg:[^\s)\uE001]+|reportimg:[^\s)\uE001]+|https?:\/\/[^\s)\uE001]+)\)/g,
       (_m, rawAlt: string, src: string) => {
         // Captures here are already HTML-escaped; only quote-escape for attrs.
         // A `|50%` suffix on the alt is a display width, `c=` a crop and a
@@ -127,7 +127,7 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // The target may hold one level of parentheses of its own
     // (`…/wiki/Foo_(bar)`), so a `)` only ends the link once they balance.
     .replace(
-      /\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g,
+      /\[([^\]]+)\]\((https?:\/\/(?:[^\s()\uE001]|\([^\s()\uE001]*\))+)\)/g,
       (_m, label: string, href: string) => {
         const safeHref = href.replace(/"/g, "&quot;");
         return `<a href="${safeHref}" target="_blank" rel="noreferrer">${label}</a>`;
@@ -137,10 +137,10 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // pasted addresses that nobody wraps in brackets. Anything already inside a
     // tag (an `href`, an `src`, a label that is itself a URL) is left alone by
     // the lookbehind; trailing sentence punctuation stays outside the link.
-    .replace(/&lt;(https?:\/\/[^\s&<>]+)&gt;/g, (_m, href: string) => {
+    .replace(/&lt;(https?:\/\/[^\s&<>\uE001]+)&gt;/g, (_m, href: string) => {
       return `<a href="${href}" target="_blank" rel="noreferrer">${href}</a>`;
     })
-    .replace(/(?<![="'>\w/])(https?:\/\/[^\s<]+)/g, (m: string) => {
+    .replace(/(?<![="'>\w/])(https?:\/\/[^\s<\uE001]+)/g, (m: string) => {
       let url = m;
       let tail = "";
       while (/[.,;:!?)]$/.test(url)) {
@@ -153,7 +153,8 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // A root-relative target stays in the app, so it gets no new tab. Only a
     // leading slash qualifies: `foo.md` beside the file means nothing once the
     // text is on a route, and is left as plain text rather than guessed at.
-    .replace(/\[([^\]]+)\]\((\/[^\s)]*)\)/g, (_m, label: string, href: string) => {
+    // No URL, src or alt above may hold a rendered piece (U+E001): it would become markup in an attribute.
+    .replace(/\[([^\]]+)\]\((\/[^\s)\uE001]*)\)/g, (_m, label: string, href: string) => {
       const safeHref = href.replace(/"/g, "&quot;");
       return `<a href="${safeHref}">${label}</a>`;
     });
@@ -207,18 +208,23 @@ function displayInline(source: string, options?: MarkdownRenderOptions): string 
 
 /** A private-use character standing in for one backslash-escaped character or code span. */
 const ESCAPED = String.fromCharCode(0xe000);
+/**
+ * A private-use character standing in for a piece already rendered (maths, a wikilink, a code span),
+ * so the text around it is formatted as one run and `**` on either side of it still pairs up.
+ */
+const RENDERED = String.fromCharCode(0xe001);
 
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
-  const out: string[] = [];
+  const rendered: string[] = [];
   // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
   // Code spans wait there too, so the whole run is escaped in one Rust call.
   const escaped: string[] = [];
   let text = "";
-  const flush = () => {
-    if (text) out.push(formatText(text, options));
-    text = "";
+  const push = (html: string) => {
+    rendered.push(html);
+    text += RENDERED;
   };
 
   for (let index = 0; index < s.length; index += 1) {
@@ -230,10 +236,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf(close, index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        flush();
-        out.push(
-          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
-        );
+        push(s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options));
         index = end + close.length - 1;
         continue;
       }
@@ -251,8 +254,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     if (resolve && s[index] === "[" && s[index + 1] === "[") {
       const end = s.indexOf("]]", index + 2);
       if (end !== -1) {
-        flush();
-        out.push(renderWikilink(s.slice(index + 2, end), resolve));
+        push(renderWikilink(s.slice(index + 2, end), resolve));
         index = end + 1;
         continue;
       }
@@ -261,10 +263,9 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     if (s[index] === "`") {
       const end = s.indexOf("`", index + 1);
       if (end !== -1) {
-        flush();
         // Escaped with the backslash escapes below, in the same one call.
         escaped.push(s.slice(index + 1, end));
-        out.push(`<code>${ESCAPED}</code>`);
+        push(`<code>${ESCAPED}</code>`);
         index = end;
         continue;
       }
@@ -285,8 +286,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf("$$", index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        flush();
-        out.push(displayInline(source, options));
+        push(displayInline(source, options));
         index = end + 1;
         continue;
       }
@@ -297,8 +297,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = closingDollar(s, index + 1);
       const source = end === -1 ? "" : s.slice(index + 1, end);
       if (source && !source.includes("\n")) {
-        flush();
-        out.push(renderMath(source, false, options?.mathRenderer));
+        push(renderMath(source, false, options?.mathRenderer));
         index = end;
         continue;
       }
@@ -306,10 +305,11 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
 
     text += s[index];
   }
-  flush();
+  let piece = 0;
+  const html = (text ? formatText(text, options) : "").replaceAll(RENDERED, () => rendered[piece++] ?? "");
   let next = 0;
   const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
-  return out.join("").replaceAll(ESCAPED, () => safe[next++] ?? "");
+  return html.replaceAll(ESCAPED, () => safe[next++] ?? "");
 }
 
 /** Split one table row into cells, honouring `\|` as a literal pipe. */
