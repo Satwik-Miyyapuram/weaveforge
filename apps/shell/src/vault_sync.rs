@@ -96,7 +96,9 @@ pub const GIT_SYNC_OPS: SyncOps = SyncOps {
 /// Whether `host` resolves to an address.
 fn host_resolves(host: &str) -> bool {
     use std::net::ToSocketAddrs;
-    (host, 443).to_socket_addrs().is_ok_and(|mut addrs| addrs.next().is_some())
+    (host, 443)
+        .to_socket_addrs()
+        .is_ok_and(|mut addrs| addrs.next().is_some())
 }
 
 /// Refuses with `OFFLINE` when the remote's host does not resolve in time. Runs before the git
