@@ -390,15 +390,18 @@ export function PageEditor({
           >
             {canvas ? (
               <div className="record-doc record-doc--canvas">
-                <LazyCanvasEditor
-                  key={page.id}
-                  path={page.id}
-                  body={page.body}
-                  onSave={canEditBody ? saveCanvas : async () => undefined}
-                  filePaths={canvasPaths}
-                  onOpenFile={openCanvasFile}
-                  images={canvasPictures}
-                />
+                {/* The strip the note's bar sits in, so the canvas's bar folds the same way. */}
+                <DocumentToolbar onError={setSaveError}>
+                  <LazyCanvasEditor
+                    key={page.id}
+                    path={page.id}
+                    body={page.body}
+                    onSave={canEditBody ? saveCanvas : async () => undefined}
+                    filePaths={canvasPaths}
+                    onOpenFile={openCanvasFile}
+                    images={canvasPictures}
+                  />
+                </DocumentToolbar>
               </div>
             ) : view === "read" && !hasBody && !ink ? (
               canEditBody ? (

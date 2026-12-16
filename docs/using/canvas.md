@@ -42,7 +42,8 @@ A canvas has the same ink bar as an ink page, in the top row of the Editor
 while the page's tab has focus. **Pen (P)**, **Highlighter (H)**, **Eraser (E)**,
 **Lasso (L)**, **Undo** and **Redo** work as they do there; see
 [Ink](ink.md). The board has no pages, so the bar has no page number and no
-add-page button.
+add-page button. On the Notes page the bar sits above the board, and what does
+not fit in one row moves into the **More ink options** menu (⋯), as it does for a note.
 
 - Write anywhere: the pen draws over cards too.
 - Pen pressure, the pen's back end to erase, and wet ink while you write work
@@ -85,8 +86,10 @@ you were looking at stays in sight.
 
 ### Undo, delete and keys
 
-- Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes the last change, to a card
-  or to the ink. A text edit is one step.
+- Ctrl+Z or **Undo** undoes, and Ctrl+Shift+Z, Ctrl+Y or **Redo** redoes,
+  your changes in the order you made them, cards and ink alike: draw, move a
+  card, draw again, and Undo takes away the second stroke, then the move, then
+  the first stroke. A text edit is one step.
 - Select a card, then press Delete or Backspace to remove it.
 - The arrow keys move the selected cards 1 px, or 10 px with Shift.
 - These keys act on cards only while the canvas has focus, and never while you
