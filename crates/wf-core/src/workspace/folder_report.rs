@@ -49,7 +49,7 @@ fn subfolder_suffix(path: &str) -> Option<&str> {
 }
 
 /// A note's strokes folder (`foo.note.ink/`, `foo.ink/`, or the legacy `.ink/`) or a page file
-/// in it. Ink pages belong to their note, so they are never a separate outside edit. Only the paths
+/// in it (an ink page, `migrated`, or the note's ink header `meta.json`). Ink pages belong to their note, so they are never a separate outside edit. Only the paths
 /// are known here, so a user's own `research.ink/` folder counts for its page files alone;
 /// its notes and subfolders are still reported.
 fn is_in_ink_strokes_folder(path: &str) -> bool {
@@ -61,7 +61,7 @@ fn is_in_ink_strokes_folder(path: &str) -> bool {
     if is_ink_strokes_segment(name) {
         return true;
     }
-    let is_page = name.ends_with(".inkb") || name == "migrated" || name.ends_with(".part");
+    let is_page = name.ends_with(".inkb") || name == "migrated" || name == "meta.json" || name.ends_with(".part");
     is_page && segments.next().is_some_and(is_ink_strokes_segment)
 }
 
@@ -147,6 +147,7 @@ mod tests {
                 ".ink/01JNOTE/01JABC0DEF0GH0JK0MN0PQ0RST.inkb",
                 "p/notes/foo.ink.md",
                 "p/notes/bar.note.ink/01JABC0DEF0GH0JK0MN0PQ0RST.inkb",
+                "p/notes/bar.note.ink/meta.json",
                 "p/notes/bar.note.md",
             ],
             None,

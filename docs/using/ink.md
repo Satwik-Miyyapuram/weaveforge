@@ -2,7 +2,8 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-12-14
+  - apps/web/src/features/notes/infrastructure/file-note-repo.ts
+checked: 2026-12-16
 ---
 # Handwriting
 
@@ -29,9 +30,10 @@ pages yourself. That blank page at the end is left out when you print.
 ## Where your ink is kept
 
 Your strokes are saved as files in a folder beside the note, named after it:
-`notes/foo.note.md` keeps its pages in `notes/foo.note.ink/`. The note and its
-ink are matched by that name, so keep the folder next to its note if you move
-files around outside WeaveForge.
+`notes/foo.note.md` keeps its pages in `notes/foo.note.ink/`. The page count,
+paper and other ink settings sit in `meta.json` in that folder, so the note's
+markdown holds only your text. The note and its ink are matched by that name, so
+keep the folder next to its note if you move files around outside WeaveForge.
 
 ## Pens, tools and quick colours
 
