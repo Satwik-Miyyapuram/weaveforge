@@ -375,6 +375,10 @@ export function InkHost({
   /** The page's figures (§use-ink-figures): the text layer's block, mirrored. */
   /** One undo order for strokes and figure edits (§use-ink-page-history). */
   const pageHistory = useInkPageHistory({ depth: history.undo, pageIndex: workerPage, figurePage: pageIndex });
+  const inkSteps = board?.history?.inkSteps;
+  useEffect(() => {
+    inkSteps?.(pageHistory.undoSteps, pageHistory.redoSteps);
+  }, [inkSteps, pageHistory.undoSteps, pageHistory.redoSteps]);
   const figureState = useInkFigures({
     textPagesRef,
     pageIndexRef,
@@ -705,8 +709,8 @@ export function InkHost({
           backend={pen.backend}
           busy={recognising}
           progress={progress}
-          canUndo={pageHistory.canUndo}
-          canRedo={pageHistory.canRedo}
+          canUndo={pageHistory.canUndo || Boolean(board?.history?.canUndo)}
+          canRedo={pageHistory.canRedo || Boolean(board?.history?.canRedo)}
           showTextLayer={showTextLayer}
           onToggleTextLayer={() => setShowTextLayer((prev) => !prev)}
           pageless={Boolean(board)}
@@ -737,8 +741,12 @@ export function InkHost({
           onPrint={() => void onPrint()}
           onExportPng={() => void onExportPng()}
           onExportSvg={() => void onExportSvg()}
-          onUndo={onUndo}
-          onRedo={onRedo}
+          onUndo={() => {
+            if (!board?.history?.undo()) onUndo();
+          }}
+          onRedo={() => {
+            if (!board?.history?.redo()) onRedo();
+          }}
           onAddPage={onAddPage}
           onAddImage={onAddImageToCurrentPage}
           takesPictureDrops

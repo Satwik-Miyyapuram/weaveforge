@@ -57,12 +57,22 @@ export interface InkHostProps {
   /**
    * A board (the canvas page): one square page `size` units a side, with no
    * page switcher, and the owner's cards drawn over the ink by `layer`. Its
-   * owner's own menu sections and controls join the ink bar.
+   * owner's own menu sections and controls join the ink bar. Its owner's
+   * `history` shares the bar's Undo and Redo: `inkSteps` hears the ink
+   * page's step counts, and `undo` and `redo` return true when the owner
+   * took the step instead of the ink.
    */
   board?: {
     size: number;
     layer: (view: InkBoardView) => ReactNode;
     moreSections?: readonly InkMenuSection[];
     barEnd?: ReactNode;
+    history?: {
+      canUndo: boolean;
+      canRedo: boolean;
+      inkSteps: (undo: number, redo: number) => void;
+      undo: () => boolean;
+      redo: () => boolean;
+    };
   };
 }

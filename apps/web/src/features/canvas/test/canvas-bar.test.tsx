@@ -62,3 +62,16 @@ test("canvas-editor draws on the ink page's board with its bar, not pen, zoom or
   assert.doesNotMatch(editor, /ToolbarSlot/);
   assert.doesNotMatch(editor, /InkLayer|canvas-surface|onWheel/);
 });
+
+test("the ink bar's Undo and Redo reach the cards through the board's history", () => {
+  const editor = src("../ui/canvas-editor.tsx");
+  assert.match(editor, /history: \{/);
+  assert.match(editor, /takeStep\(/);
+  assert.match(editor, /inkSteps,/);
+  const host = src("../../ink/ui/ink-host.tsx");
+  assert.match(host, /canUndo=\{pageHistory\.canUndo \|\| Boolean\(board\?\.history\?\.canUndo\)\}/);
+  assert.match(host, /canRedo=\{pageHistory\.canRedo \|\| Boolean\(board\?\.history\?\.canRedo\)\}/);
+  assert.match(host, /if \(!board\?\.history\?\.undo\(\)\) onUndo\(\);/);
+  assert.match(host, /if \(!board\?\.history\?\.redo\(\)\) onRedo\(\);/);
+  assert.match(host, /inkSteps\?\.\(pageHistory\.undoSteps, pageHistory\.redoSteps\)/);
+});

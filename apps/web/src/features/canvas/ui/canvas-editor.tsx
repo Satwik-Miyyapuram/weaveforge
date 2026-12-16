@@ -26,6 +26,7 @@ import { BOARD_SIZE, canvasPointAt, migrateCanvasInk, settlingChunks } from "../
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
 import { canvasKeyAction, focusesOnPress } from "../application/canvas-keys";
+import { emptyUndoOrder, syncSteps, takeStep } from "../application/canvas-undo-order";
 import { CanvasBoardLayer, type CanvasBoardActions } from "./canvas-board-layer";
 import { canvasMoreSections } from "./canvas-bar";
 import { loadNaturalSize, type CanvasImages } from "../application/canvas-images";
@@ -124,8 +125,14 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   const migrationStartedRef = useRef(false);
   /** The board's scale (CSS px per board unit), for the canvas point under the pointer. */
   const scaleRef = useRef(1);
-  /** Whether the cards changed after the last press on the ink: Ctrl+Z then undoes the cards first. */
-  const cardsLastRef = useRef(false);
+  /** Which log, cards or ink, holds each undo and redo step, newest last. */
+  const orderRef = useRef(emptyUndoOrder());
+  /** Whether the ink page has a step to undo and to redo, from its last count. */
+  const inkCanRef = useRef({ undo: false, redo: false });
+  const inkSteps = useCallback((undo: number, redo: number) => {
+    orderRef.current = syncSteps(orderRef.current, "ink", undo, redo);
+    inkCanRef.current = { undo: undo > 0, redo: redo > 0 };
+  }, []);
 
   // Puts a body from the store on screen.
   const show = useCallback((text: string) => {
@@ -242,10 +249,18 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
     if (base) commit(base);
   }, [commit]);
 
-  // Any change to the cards makes them the last thing done, until the next press on the ink.
   useEffect(() => {
-    cardsLastRef.current = true;
-  }, [hist]);
+    orderRef.current = syncSteps(orderRef.current, "card", hist.past.length, hist.future.length);
+  }, [hist.past.length, hist.future.length]);
+  /** Whether the next undo or redo is the cards' step: theirs is the newest, or the ink has none. */
+  const cardsTake = useCallback(
+    (direction: "undo" | "redo") =>
+      takeStep(orderRef.current, direction, {
+        card: direction === "undo" ? canUndo(hist) : canRedo(hist),
+        ink: inkCanRef.current[direction],
+      }) === "card",
+    [hist],
+  );
 
   /** Puts a new text box at `box`, open for typing. */
   const createText = (box: Point & Size) => {
@@ -270,7 +285,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
 
   // Keys (see canvasKeyAction): delete, undo, redo, and arrows that nudge the selection. Never while typing.
   // Taken ahead of the ink page's own keys, and only for the cards: a selection to delete or nudge, or a card
-  // change since the last press on the ink to undo. Everything else is left to the ink page.
+  // step that is the newest to undo or redo. Everything else is left to the ink page.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = canvasKeyAction(
@@ -279,7 +294,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
       );
       if (!action) return;
       if (action.kind === "undo" || action.kind === "redo") {
-        if (!cardsLastRef.current || !(action.kind === "undo" ? canUndo(hist) : canRedo(hist))) return;
+        if (!cardsTake(action.kind)) return;
         event.preventDefault();
         event.stopPropagation();
         setHist((h) => (action.kind === "undo" ? undo(h) : redo(h)));
@@ -299,7 +314,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [screenActive, focusWithin, editingId, hist, live, withMembers]);
+  }, [screenActive, focusWithin, editingId, cardsTake, live, withMembers]);
 
   // Old canvases kept their strokes in the file as `wfInk`: move them into the board's folder once, before it mounts.
   useEffect(() => {
@@ -468,9 +483,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
         setFocusWithin(false);
         endEdit();
       }}
-      // A press the cards did not take is the ink page's: Ctrl+Z then undoes the ink first.
       onPointerDown={(event) => {
-        cardsLastRef.current = false;
         if (isTextEntry(event.target)) return;
         if (focusesOnPress({ screenActive, textEntry: false })) wrapperRef.current?.focus({ preventScroll: true });
         if (editingId !== null) endEdit();
@@ -520,6 +533,21 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
               onImport: () => drawingInputRef.current?.click(),
               onExport: () => void exportDrawingFile(),
             }),
+            history: {
+              canUndo: canUndo(hist),
+              canRedo: canRedo(hist),
+              inkSteps,
+              undo: () => {
+                if (!cardsTake("undo")) return false;
+                setHist(undo);
+                return true;
+              },
+              redo: () => {
+                if (!cardsTake("redo")) return false;
+                setHist(redo);
+                return true;
+              },
+            },
             barEnd: (
               <>
                 {adding === "file" ? (
