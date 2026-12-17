@@ -324,7 +324,9 @@ export function InkPage({
           return !!(at && b && at.x >= b[0] - p && at.x <= b[2] + p && at.y >= b[1] - p && at.y <= b[3] + p);
         },
       });
-      if (boundsRef.current && route !== "drag" && route !== "lasso") onClearSelection?.();
+      // Any press but a drag of the box ends the selection: a new loop, a tap
+      // outside it, or the pen writing elsewhere never leaves the old box up.
+      if (boundsRef.current && route !== "drag") onClearSelection?.();
       if (route === "erase") {
         const at = project(event.clientX, event.clientY);
         if (!at) return;
@@ -569,6 +571,8 @@ export function InkPage({
           const dy = to ? to.y - from.y : 0;
           // Always, even by nothing: it ends the worker's drag preview.
           onMoveSelection?.(dx, dy);
+          // A move is the selection's job done; a tap inside keeps it for the chip.
+          if (dx !== 0 || dy !== 0) onClearSelection?.();
           return;
         }
         const path = lasso.current;
@@ -585,7 +589,7 @@ export function InkPage({
         penHandlers.onPointerUp(event);
       }
     },
-    [cursorMode, longPress, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
+    [cursorMode, longPress, onClearSelection, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
   );
 
   // One table for both surfaces that carry ink (`ink-page-pointer.ts`), so the

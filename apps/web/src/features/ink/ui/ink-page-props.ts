@@ -55,9 +55,8 @@ export interface InkPageProps {
    */
   selectionBounds?: readonly [number, number, number, number] | null;
   /**
-   * A press that neither drags the selection nor draws a new loop: the
-   * selection goes, so one made with the pen's barrel ends at the next plain
-   * stroke instead of waiting for the toolbar.
+   * The selection ends: at any press that does not drag it (a new loop, a tap
+   * outside, a plain stroke) and when a drag of it moves it.
    */
   onClearSelection?: () => void;
   /**

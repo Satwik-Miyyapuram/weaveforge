@@ -62,6 +62,10 @@ selection without deleting anything.
 With a pen, hold its side button and draw the loop: you get the same selection
 without leaving the pen. Let go and write anywhere, and the selection goes.
 
+Drag the selection to move it; once you let go of the move, the selection ends.
+A tap or a new loop outside it ends it too. A tap inside keeps it, so you can
+still use the chip.
+
 ## Undo and redo
 
 **Undo** and **Redo** sit on the bar. Ctrl+Z steps back one change; add Shift
