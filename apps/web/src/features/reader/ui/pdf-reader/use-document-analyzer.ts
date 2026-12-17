@@ -35,19 +35,45 @@ const EMPTY_ANALYSIS: DocumentAnalysis = {
   fingerprint: "",
 };
 
+/**
+ * How long the analysis worker outlives its last request. Its heap (2-13 MB)
+ * and thread used to stay for the whole session; a paper sends its requests
+ * within seconds (text, then measured links), so they still share one worker.
+ */
+export const ANALYSIS_WORKER_IDLE_MS = 30_000;
+
 let workerInstance: Worker | null = null;
+let workerUsers = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let currentRequestId = 1;
 
-function getWorker(): Worker | null {
+/** The shared worker, held until `releaseAnalysisWorker`; null without Worker support. */
+export function acquireAnalysisWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   try {
     workerInstance ??= new Worker(
       new URL("../../infrastructure/analysis.worker.ts", import.meta.url),
     );
-    return workerInstance;
   } catch {
     return null;
   }
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  workerUsers++;
+  return workerInstance;
+}
+
+/** Hands back one hold; the worker ends once nothing holds it for the idle timeout. */
+export function releaseAnalysisWorker(): void {
+  if (workerUsers === 0) return;
+  workerUsers--;
+  if (workerUsers > 0) return;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    workerInstance?.terminate();
+    workerInstance = null;
+  }, ANALYSIS_WORKER_IDLE_MS);
 }
 
 export interface UseDocumentAnalyzerInput {
@@ -106,9 +132,10 @@ export function useDocumentAnalyzer({
   const activeId = useRef<number>(0);
 
   // Start the worker while the PDF is still being read, so the first
-  // analysis does not also pay for spawning it and loading its bundle.
+  // analysis does not also pay for spawning it and loading its bundle. It lets
+  // go at once, so an open paper does not keep the worker past its analysis.
   useEffect(() => {
-    getWorker();
+    if (acquireAnalysisWorker()) releaseAnalysisWorker();
   }, []);
 
   useEffect(() => {
@@ -125,7 +152,7 @@ export function useDocumentAnalyzer({
     setIsAnalyzing(true);
     setProgress(5);
 
-    const worker = getWorker();
+    const worker = acquireAnalysisWorker();
 
     if (!worker) {
       // No Worker in this environment: analyse here.
@@ -176,9 +203,13 @@ export function useDocumentAnalyzer({
       cleanup();
     };
 
+    let released = false;
     const cleanup = () => {
       worker.removeEventListener("message", handleMessage);
       worker.removeEventListener("error", handleError);
+      if (released) return;
+      released = true;
+      releaseAnalysisWorker();
     };
 
     worker.addEventListener("message", handleMessage);
