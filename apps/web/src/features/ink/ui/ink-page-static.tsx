@@ -1,13 +1,17 @@
 "use client";
 
-/** Static ink page: ink is drawn to a canvas, only near the viewport. */
+/**
+ * Static ink page: its ink is SVG (`InkPageInk`), drawn only near the viewport.
+ * Not a canvas: an accelerated canvas is its own GPU layer, and every layer
+ * painted over it (the live sheet, the toolbar, the nav) is lifted to one too.
+ */
 
 import { memo, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { FigureGeometry, InkStroke } from "@weaveforge/core";
 import type { InkPalette } from "../render/parts-1";
 import type { WikilinkResolver } from "@/components/markdown/markdown";
 import { InkFigures } from "./ink-figures";
-import { InkPageCanvas } from "./ink-page-canvas";
+import { InkPageInk } from "./ink-page-ink";
 import { InkSheetTextUnderlay, inkSheetRuleStyle } from "./ink-sheet-underlay";
 
 export interface InkPageStaticProps {
@@ -43,7 +47,7 @@ export interface InkPageStaticProps {
   palette?: InkPalette;
   /** Callback on background load error. */
   onLoadError?: () => void;
-  /** The live page sits over this one (`InkPageCanvasProps.covered`). */
+  /** The live page sits over this one and draws its ink. */
   covered?: boolean;
   /** The note is one sheet: no seam between its pages. */
   seamless?: boolean;
@@ -129,14 +133,9 @@ export const InkPageStatic = memo(function InkPageStatic({
             onWikilinkClick={onWikilinkClick}
           />
         ) : null}
-        {near ? (
-          <InkPageCanvas
-            strokes={strokes}
-            pageSize={pageSize}
-            scale={scale}
-            palette={palette}
-            covered={covered}
-          />
+        {/* The live sheet draws a covered page's ink itself. */}
+        {near && !covered ? (
+          <InkPageInk strokes={strokes} pageSize={pageSize} scale={scale} palette={palette} />
         ) : null}
         <span className="ink-ghost-label">{index + 1}</span>
       </div>

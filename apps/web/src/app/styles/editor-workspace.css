@@ -2850,6 +2850,9 @@
 }
 /* A page's committed strokes, over its figures and the seam below them. */
 .ink-strokes-static { z-index: 1; }
+/* The wet canvas draws over the live sheet's committed ink. Painted above the
+   canvas, the strokes' SVG overlaps it and is lifted to a GPU layer of its own. */
+.ink-page-live .ink-strokes-static { z-index: 0; }
 .ink-page-break-label {
   position: absolute;
   top: 2px;

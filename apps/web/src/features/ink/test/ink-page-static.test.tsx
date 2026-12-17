@@ -36,59 +36,7 @@ function paletteWith(
 interface Drawn {
   d: string | undefined;
   colour: string;
-  width: number;
   alpha: number;
-}
-
-// Node has no Path2D; the draw only needs to hand its `d` to the context.
-class FakePath2D {
-  constructor(readonly d?: string) {}
-}
-(globalThis as { Path2D?: unknown }).Path2D ??= FakePath2D;
-
-/**
- * A 2D context that keeps each ink outline it fills. Freehand ink is a filled
- * path built from moveTo/quadraticCurveTo, so the path is written out as text
- * and kept with the fill colour. Strokes (paper rules) are kept as before.
- */
-function recordingContext() {
-  const drawn: Drawn[] = [];
-  let path = "";
-  const ctx = {
-    fillStyle: "",
-    strokeStyle: "",
-    lineWidth: 1,
-    globalAlpha: 1,
-    lineCap: "",
-    lineJoin: "",
-    setTransform() {},
-    clearRect() {},
-    beginPath() {
-      path = "";
-    },
-    moveTo(x: number, y: number) {
-      path += `M${x} ${y}`;
-    },
-    lineTo(x: number, y: number) {
-      path += `L${x} ${y}`;
-    },
-    quadraticCurveTo(cx: number, cy: number, x: number, y: number) {
-      path += `Q${cx} ${cy} ${x} ${y}`;
-    },
-    closePath() {
-      path += "Z";
-    },
-    arc() {},
-    // A Path2D argument carries its own `d`; a rule name ("nonzero") means the built path.
-    fill(source?: { d?: string } | string) {
-      const d = typeof source === "object" && source.d !== undefined ? source.d : path;
-      drawn.push({ d, colour: ctx.fillStyle, width: ctx.lineWidth, alpha: ctx.globalAlpha });
-    },
-    stroke(p: { d?: string }) {
-      drawn.push({ d: p.d, colour: ctx.strokeStyle, width: ctx.lineWidth, alpha: ctx.globalAlpha });
-    },
-  };
-  return { ctx, drawn };
 }
 
 /** The x and y extent of the numbers in a path string. */
@@ -101,19 +49,29 @@ function extent(d: string): { minX: number; maxX: number; minY: number; maxY: nu
 
 // No IntersectionObserver in Node, so every page counts as near and draws.
 function renderPage(props: Parameters<typeof InkPageStatic>[0]) {
-  const { ctx, drawn } = recordingContext();
   let renderer: ReturnType<typeof create> | undefined;
   act(() => {
     renderer = create(createElement(InkPageStatic, props), {
       createNodeMock: (el) =>
-        el.type === "canvas"
-          ? { width: 0, height: 0, getContext: () => ctx }
-          : (el.props as { className?: string })?.className === "ink-page"
-            ? { closest: () => null }
-            : null,
+        (el.props as { className?: string })?.className === "ink-page" ? { closest: () => null } : null,
     });
   });
-  return { text: JSON.stringify(renderer!.toJSON()), tree: renderer!.toJSON() as RenderedNode, ctx, drawn };
+  const tree = renderer!.toJSON() as RenderedNode;
+  return { text: JSON.stringify(tree), tree, drawn: inkPaths(tree) };
+}
+
+/** Each ink outline the page draws: the paths of its SVG ink layer, in paint order. */
+function inkPaths(tree: RenderedNode): Drawn[] {
+  const drawn: Drawn[] = [];
+  const walk = (node: RenderedNode) => {
+    if (node.type === "path") {
+      const p = node.props as { d?: string; fill?: string; fillOpacity?: number };
+      drawn.push({ d: p.d, colour: p.fill ?? "", alpha: p.fillOpacity ?? 1 });
+    }
+    for (const child of node.children ?? []) if (typeof child !== "string") walk(child);
+  };
+  for (const layer of withClass(tree, "ink-strokes-static")) walk(layer);
+  return drawn;
 }
 
 interface RenderedNode {
@@ -202,7 +160,7 @@ test("a stroke's colour comes from the palette it is handed", () => {
 });
 
 test("a highlighter keeps its alpha and draws over the pen", () => {
-  const { ctx, drawn } = renderPage({
+  const { drawn } = renderPage({
     index: 0,
     pageSize: PAGE,
     scale: SCALE,
@@ -221,7 +179,6 @@ test("a highlighter keeps its alpha and draws over the pen", () => {
   assert.ok(extent(drawn[1]!.d ?? "").maxX < 25, "the highlighter outline is around its own points");
   assert.equal(drawn[0]!.alpha, 1);
   assert.equal(drawn[1]!.alpha, HIGHLIGHTER_ALPHA);
-  assert.equal(ctx.globalAlpha, 1);
 });
 
 test("the text underlay renders under the ink", () => {
@@ -237,10 +194,15 @@ test("the text underlay renders under the ink", () => {
   });
   assert.match(text, /ink-sheet-text-underlay/);
   assert.match(text, /Recognised handwriting/);
-  // The underlay is zIndex 0, the ink canvas zIndex 1: the ink is over the text.
+  // The underlay is zIndex 0, the ink layer zIndex 1: the ink is over the text.
   const underlay = text.indexOf("ink-sheet-text-underlay");
   const ink = text.indexOf("ink-strokes-static");
   assert.ok(underlay >= 0 && ink > underlay, "the ink is written over the text");
+  // The stacking is the stylesheet's, which lowers the live sheet's strokes
+  // under the wet canvas; an inline z-index would override it.
+  const svg = text.match(/"className":"ink-strokes-static"[^}]*"style":\{[^}]*\}/)?.[0] ?? "";
+  assert.ok(svg, "the ink is an svg with a style");
+  assert.doesNotMatch(svg, /zIndex/);
 });
 
 test("a background image and figures render, and a figure resolves its url", () => {
@@ -285,7 +247,7 @@ test("a page with no strokes draws no ink layer, and nor does one with only empt
   assert.equal(drawn.length, 0);
 });
 
-test("the page under the live page keeps its drawn ink but hides it, so no copy sits under the live one", () => {
+test("the page under the live page draws no ink, so no copy sits under the live one", () => {
   const props = {
     index: 0,
     pageSize: PAGE,
@@ -293,15 +255,28 @@ test("the page under the live page keeps its drawn ink but hides it, so no copy 
     paper: "blank",
     strokes: [typedCore().makeInkStroke({ points: [100, 200, 300, 400], pressures: [], width: 5 })],
   };
-  const open = renderPage(props);
-  const [shown] = withClass(open.tree, "ink-strokes-static");
-  assert.notEqual((shown!.props.style as { visibility?: string }).visibility, "hidden");
-
+  assert.equal(renderPage(props).drawn.length, 1);
   const covered = renderPage({ ...props, covered: true });
-  const [hidden] = withClass(covered.tree, "ink-strokes-static");
-  assert.equal((hidden!.props.style as { visibility?: string }).visibility, "hidden");
-  // Still drawn, so the page shows at once when the live page moves off it.
-  assert.equal(covered.drawn.length, 1);
+  assert.equal(withClass(covered.tree, "ink-strokes-static").length, 0);
+});
+
+test("a page's ink is vector paths, never a canvas: a canvas is its own GPU layer and lifts all above it", () => {
+  const { tree, drawn } = renderPage({
+    index: 0,
+    pageSize: PAGE,
+    scale: SCALE,
+    paper: "blank",
+    strokes: [typedCore().makeInkStroke({ points: [100, 200, 300, 400], pressures: [], width: 5 })],
+  });
+  assert.equal(drawn.length, 1);
+  const canvases: RenderedNode[] = [];
+  const walk = (node: RenderedNode) => {
+    if (node.type === "canvas") canvases.push(node);
+    for (const child of node.children ?? []) if (typeof child !== "string") walk(child);
+  };
+  walk(tree);
+  assert.equal(canvases.length, 0);
+  assert.equal(withClass(tree, "ink-strokes-static")[0]!.type, "svg");
 });
 
 test("a dot is a filled outline around its point", () => {

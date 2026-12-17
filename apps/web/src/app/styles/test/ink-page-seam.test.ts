@@ -23,3 +23,13 @@ test("the seam sits under the live layer and the page's committed strokes", () =
 test("the seam is drawn in the faint border colour", () => {
   assert.match(rule(".ink-page-break"), /border-top: 1px dashed var\(--border\);/);
 });
+
+test("the live sheet's committed strokes sit under the wet canvas, not over it", () => {
+  // Over it, the strokes' SVG overlaps an accelerated canvas and is lifted to
+  // a GPU layer of its own. Ties with the figures and the seam go by DOM order,
+  // in which the strokes come last.
+  const live = z(".ink-page-live .ink-strokes-static");
+  assert.ok(live < z(".ink-canvas-dock"));
+  assert.ok(live >= z(".ink-figures"));
+  assert.ok(live >= z(".ink-page-break"));
+});

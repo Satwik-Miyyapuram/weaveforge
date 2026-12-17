@@ -7,8 +7,8 @@
  * sit over a desynchronized ink canvas (ink-host.tsx), so the overlay is off
  * while a canvas is mounted. In its place one canvas (the first visible one)
  * draws the same glass as fixed strips that tile the window around every
- * visible canvas; each canvas gets the lines underneath it
- * (`.ink-canvas-dock::before`). Note tabs kept alive in the background keep
+ * visible canvas; under it each ink sheet carries the lines
+ * (`.ink-sheet::before`). Note tabs kept alive in the background keep
  * their canvas mounted at 0x0; those are not holes. With every canvas hidden,
  * the first one draws the whole window. A canvas under an open modal that
  * does not hold it (the print preview) is covered, so it is no hole either:
