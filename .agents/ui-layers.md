@@ -11,9 +11,10 @@ Each composited layer costs GPU tiles. WebView2 runs a memory-tight app, so keep
 | Renderer `cc/tile_memory`, reader | < 55 MB |
 | Renderer `cc/tile_memory`, other screens | < 40 MB |
 | GPU `gpu/shared_images` | < 50 MB |
-| Dev idle working set, minimized (WebView2 + shell, no Postgres, no tracing service) | < 250 MB |
+| Dev total private bytes, idle (minimized 90 s) | < 300 MB |
+| Dev total private bytes, any screen (peak) | < 500 MB |
 
-Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets by (dpr / 1.5)²: at dpr 2 that is ×1.78 (reader tiles 97.8 MB, other tiles 71.1 MB, GPU 88.9 MB). The reader's PDF pages need their own tile budget; measured 2026-11-30 at ~50 MB dpr-normalised. Other screens measured 28–36 MB dpr-normalised, hence 40. Idle measured 202 MB minimized, 222 MB right after the probe's own memory dump.
+Tile and GPU memory grow with pixel count, so `budget.mjs` scales both budgets by (dpr / 1.5)²: at dpr 2 that is ×1.78 (reader tiles 97.8 MB, other tiles 71.1 MB, GPU 88.9 MB). The reader's PDF pages need their own tile budget; measured 2026-11-30 at ~50 MB dpr-normalised. Other screens measured 28–36 MB dpr-normalised, hence 40. Private bytes total every WebView2 process and the shell, without Postgres or the tracing service the CDP dump starts. They count all memory the app holds, where working set counts only what sits in RAM: minimizing trims working set, not private bytes. Measured 2026-12-16: 296 MB on a fresh dashboard, 497–592 MB on the reader and 541–567 MB on the graph, so those two screens are still over the peak budget.
 
 Measured again 2026-12-02 on the 1.0.0 Dev build (fresh start, CRT theme, dpr 1.5). Dashboard: 5 layers, 48–50 MB tiles, idle 277–293 MB minimized. With `data-scanlines="off"` every budget holds: the CRT `body::after` glass breaks the overlay rule below and squashes with the title bar into a 2160×1350 layer (~12 MB). A note with ink open: 26 layers and 110 MB tiles with scanlines, 22 and 78 MB without; the CRT glass strips around the ink canvas add 3–4 layers. The rest is overlap promotion over the accelerated ink canvas plus scroller-owned layers, which the sweep leaves out. A long-running session (40 ink pages, 7 canvases mounted) idled at 453 MB, so measure idle on a fresh start.
 
@@ -33,7 +34,7 @@ Per-screen sweep 2026-12-03 (1.0.0 Dev, CRT on, dpr 1.5). approxMB is width × h
 
 Tried and dropped: drawing the page breaks into the live ink layer cut layers to 17 but raised approxMB to 89. Sticky explorer heads and the CRT strips would need a look or behaviour change to remove.
 
-Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev minimized for 90 s: minimizing sets WebView2's memory target Low, which trims working set, not private bytes). It exits 1 and prints one `OVER` line per broken budget. The numbers live in `scripts/lib/ui-budget.mjs`. The desktop sweep's tab test checks the layer budget on every rail tab (`.agents/testing.md`). Layers that draw nothing (`drawsContent: false`) cost no tiles and are not counted. The sweep also leaves out layers a scroller owns (a list's scroll contents, sticky heads inside it), since they grow with the data; `budget.mjs` counts every drawing layer. On the reader that includes the PDF page canvases inside the scroller, so `budget.mjs` reports ~11 there; the sweep's count (scroller layers left out) is the layer gate.
+Check with Dev running: `node scripts/perf/budget.mjs` (add `--idle` with Dev minimized for 90 s to check the idle budget instead of the peak one). It exits 1 and prints one `OVER` line per broken budget. The numbers live in `scripts/lib/ui-budget.mjs`. The desktop sweep's tab test checks the layer budget on every rail tab (`.agents/testing.md`). Layers that draw nothing (`drawsContent: false`) cost no tiles and are not counted. The sweep also leaves out layers a scroller owns (a list's scroll contents, sticky heads inside it), since they grow with the data; `budget.mjs` counts every drawing layer. On the reader that includes the PDF page canvases inside the scroller, so `budget.mjs` reports ~11 there; the sweep's count (scroller layers left out) is the layer gate.
 
 ## Input budget (per keystroke, per pen move)
 

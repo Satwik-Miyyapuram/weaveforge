@@ -263,7 +263,10 @@ const report = {
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
-  const total = Object.values(report.processes).reduce((s, p) => s + p.workingSetMB, 0);
+  // Same total as the budget in ui-budget.mjs: every app process's private bytes, without postgres or the CDP tracing service.
+  const total = Object.entries(report.processes)
+    .filter(([type]) => type !== "postgres" && type !== "tracing.mojom.TracingService")
+    .reduce((s, [, p]) => s + p.privateMB, 0);
   if (report.staleWorlds) console.log(`WARNING ${report.staleWorlds}`);
   console.log(`page ${report.url}  dpr ${report.devicePixelRatio}`);
   console.log(`JS heap          ${report.jsHeapUsedMB} MB used / ${report.jsHeapTotalMB} MB total`);
@@ -282,7 +285,7 @@ if (process.argv.includes("--json")) {
   for (const [type, p] of Object.entries(report.processes)) {
     console.log(`process ${type.padEnd(9)} x${p.count}  working set ${p.workingSetMB} MB, private ${p.privateMB} MB`);
   }
-  console.log(`processes total  ${Math.round(total)} MB working set`);
+  console.log(`processes total  ${Math.round(total)} MB private (no postgres, no tracing service)`);
   for (const d of report.allocators ?? []) {
     console.log(`
 ${d.process}: private footprint ${d.privateFootprintMB} MB`);

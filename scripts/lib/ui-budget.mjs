@@ -1,6 +1,6 @@
-// UI memory budget from .agents/ui-layers.md: composited layers, renderer tile memory, GPU shared images and idle working set, with tile and GPU budgets at dpr 1.5 scaled by dpr. Pure; scripts/perf/budget.mjs feeds it live Dev numbers.
+// UI memory budget from .agents/ui-layers.md: composited layers, renderer tile memory, GPU shared images and total private bytes (idle and peak), with tile and GPU budgets at dpr 1.5 scaled by dpr. Pure; scripts/perf/budget.mjs feeds it live Dev numbers.
 
-export const UI_BUDGET = { readerLayers: 6, otherLayers: 8, tileMB: 40, readerTileMB: 55, gpuMB: 50, idleWorkingSetMB: 250, dpr: 1.5 };
+export const UI_BUDGET = { readerLayers: 6, otherLayers: 8, tileMB: 40, readerTileMB: 55, gpuMB: 50, idlePrivateMB: 300, peakPrivateMB: 500, dpr: 1.5 };
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
@@ -37,16 +37,13 @@ export function checkUiBudget({ path, layerCount, report, idle = false, dpr = UI
     if (gpu >= gpuMax) failures.push(`gpu/shared_images ${gpu} MB >= ${gpuMax} MB`);
   }
 
-  if (idle) {
-    // Minimizing trims working set, not private bytes; the tracing service exists only for the CDP dump.
-    const ws = round1(
-      Object.entries(report.processes ?? {})
-        .filter(([name]) => name !== "postgres" && name !== "tracing.mojom.TracingService")
-        .reduce((sum, [, p]) => sum + p.workingSetMB, 0),
-    );
-    if (ws >= UI_BUDGET.idleWorkingSetMB) {
-      failures.push(`idle working set ${ws} MB >= ${UI_BUDGET.idleWorkingSetMB} MB`);
-    }
-  }
+  // Total private bytes of every app process; postgres is not the app and the tracing service exists only for the CDP dump.
+  const priv = round1(
+    Object.entries(report.processes ?? {})
+      .filter(([name]) => name !== "postgres" && name !== "tracing.mojom.TracingService")
+      .reduce((sum, [, p]) => sum + (p.privateMB ?? 0), 0),
+  );
+  if (idle && priv >= UI_BUDGET.idlePrivateMB) failures.push(`idle private ${priv} MB >= ${UI_BUDGET.idlePrivateMB} MB`);
+  if (!idle && priv >= UI_BUDGET.peakPrivateMB) failures.push(`private ${priv} MB >= ${UI_BUDGET.peakPrivateMB} MB`);
   return failures;
 }
