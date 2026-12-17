@@ -10,6 +10,7 @@ import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
 import { holdPageProxy } from "./page-proxy";
 import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
+import { clearPageBitmap, showPageBitmap } from "./page-bitmap";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
 
 import { getContainer } from "@/bootstrap";
@@ -530,11 +531,8 @@ useEffect(() => {
 
     const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
     if (host) {
-      const canvas = host.querySelector("canvas");
-      if (canvas) {
-        canvas.width = 0;
-        canvas.height = 0;
-      }
+      const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
+      if (img) clearPageBitmap(img);
       const textLayer = host.querySelector<HTMLElement>(".pdf-reader-textlayer");
       if (textLayer) clearTextLayerBuilt(textLayer);
       textLayer?.replaceChildren();
@@ -569,29 +567,39 @@ useEffect(() => {
           // pdf.js `rotation` replaces the page's /Rotate; PDFium adds to it.
           const pdfiumDegrees = rotation - pdfPage.rotate;
           const viewport = pdfPage.getViewport({ scale, rotation });
-          const canvas = host.querySelector("canvas");
-          if (!(canvas instanceof HTMLCanvasElement)) return;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return;
+          const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
+          if (!img) return;
           const size = canvasSize(viewport.width, viewport.height, window.devicePixelRatio || 1);
           const ratio = size.pixelWidth / size.cssWidth || 1;
+          const pageBox = host.querySelector<HTMLElement>(".pdf-reader-page") ?? host;
+          pageBox.style.width = `${size.cssWidth}px`;
+          pageBox.style.height = `${size.cssHeight}px`;
 
-          // Nothing on screen to keep yet, so paint straight in; the page box (not the row host) takes the size.
-          const isFirstRender = canvas.width === 0 || !paintedPages.current.has(pageNumber);
-          if (isFirstRender) {
-            canvas.width = size.pixelWidth;
-            canvas.height = size.pixelHeight;
-            canvas.style.width = `${size.cssWidth}px`;
-            canvas.style.height = `${size.cssHeight}px`;
-            const pageBox = host.querySelector<HTMLElement>(".pdf-reader-page") ?? host;
-            pageBox.style.width = `${size.cssWidth}px`;
-            pageBox.style.height = `${size.cssHeight}px`;
-            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-            const renderStart = perfStart();
+          // Paint offscreen, one page at a time; the img keeps its old picture
+          // until the new one is in, so a zoom or turn does not flash white.
+          const prevScratch = scratchQueue.current;
+          let releaseScratch: () => void = () => {};
+          scratchQueue.current = new Promise<void>((resolve) => {
+            releaseScratch = resolve;
+          });
+          await prevScratch;
+          const renderStart = perfStart();
+          let shown: Promise<boolean> | null = null;
+          try {
+            if (isStale()) return;
+            if (!scratchCanvasRef.current) {
+              scratchCanvasRef.current = document.createElement("canvas");
+            }
+            const scratch = scratchCanvasRef.current;
+            scratch.width = size.pixelWidth;
+            scratch.height = size.pixelHeight;
+            const scratchCtx = scratch.getContext("2d");
+            if (!scratchCtx) return;
+            scratchCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
             if (pdfium) {
-              paintPdfiumPage(pdfium, ctx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
+              paintPdfiumPage(pdfium, scratchCtx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
             } else {
-              const renderTask = pdfPage.render({ canvasContext: ctx, viewport });
+              const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
               renderTasks.current.set(pageNumber, renderTask);
               try {
                 await renderTask.promise;
@@ -602,63 +610,18 @@ useEffect(() => {
               }
             }
             if (isStale()) return;
-            paintedPages.current.add(pageNumber);
-            perfEnd("pdf:page-render", renderStart, pageNumber);
-          } else {
-            // Paint offscreen and swap synchronously on zoom/rotate to prevent white flashing.
-            const prevScratch = scratchQueue.current;
-            let releaseScratch: () => void = () => {};
-            scratchQueue.current = new Promise<void>((resolve) => {
-              releaseScratch = resolve;
-            });
-            await prevScratch;
-            try {
-              if (isStale()) return;
-              if (!scratchCanvasRef.current) {
-                scratchCanvasRef.current = document.createElement("canvas");
-              }
-              const scratch = scratchCanvasRef.current;
-              scratch.width = size.pixelWidth;
-              scratch.height = size.pixelHeight;
-              const scratchCtx = scratch.getContext("2d");
-              if (!scratchCtx) return;
-              scratchCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
-              const renderStart = perfStart();
-              if (pdfium) {
-                paintPdfiumPage(pdfium, scratchCtx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
-              } else {
-                const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
-                renderTasks.current.set(pageNumber, renderTask);
-                try {
-                  await renderTask.promise;
-                } finally {
-                  if (renderTasks.current.get(pageNumber) === renderTask) {
-                    renderTasks.current.delete(pageNumber);
-                  }
-                }
-              }
-              if (isStale()) return;
-              canvas.width = scratch.width;
-              canvas.height = scratch.height;
-              canvas.style.width = `${size.cssWidth}px`;
-              canvas.style.height = `${size.cssHeight}px`;
-              const pageBox = host.querySelector<HTMLElement>(".pdf-reader-page") ?? host;
-              pageBox.style.width = `${size.cssWidth}px`;
-              pageBox.style.height = `${size.cssHeight}px`;
-              ctx.setTransform(1, 0, 0, 1, 0, 0);
-              ctx.drawImage(scratch, 0, 0);
-              scratch.width = 0;
-              scratch.height = 0;
-              paintedPages.current.add(pageNumber);
-              perfEnd("pdf:page-render", renderStart, pageNumber);
-            } finally {
-              if (scratchCanvasRef.current) {
-                scratchCanvasRef.current.width = 0;
-                scratchCanvasRef.current.height = 0;
-              }
-              releaseScratch();
+            // toBlob copies the bitmap at the call, so the scratch is free right after.
+            shown = showPageBitmap(img, scratch, size.cssWidth, size.cssHeight, isStale);
+          } finally {
+            if (scratchCanvasRef.current) {
+              scratchCanvasRef.current.width = 0;
+              scratchCanvasRef.current.height = 0;
             }
+            releaseScratch();
           }
+          if (!shown || !(await shown)) return;
+          paintedPages.current.add(pageNumber);
+          perfEnd("pdf:page-render", renderStart, pageNumber);
 
           // Text layout waits for an idle slot so it never lands in the same frame as a paint.
           await idle();

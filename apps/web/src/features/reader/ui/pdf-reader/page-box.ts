@@ -12,7 +12,7 @@ import type { DrawArea } from "@weaveforge/wasm";
 export function pageBoxOf(row: Element): HTMLElement {
   return (
     row.querySelector<HTMLElement>(".pdf-reader-page") ??
-    row.querySelector<HTMLElement>("canvas")?.parentElement ??
+    row.querySelector<HTMLElement>("img.pdf-reader-bitmap")?.parentElement ??
     (row as HTMLElement)
   );
 }

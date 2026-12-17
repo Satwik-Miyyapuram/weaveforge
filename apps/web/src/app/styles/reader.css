@@ -199,6 +199,8 @@
      container scroll. */
   flex: none;
 }
+/* The painted page (page-bitmap.ts): not dragged out or tinted by a text selection. */
+.pdf-reader-bitmap { user-select: none; -webkit-user-drag: none; }
 /* Never narrower than its own contents: with `min-width: 0` a nowrap strip
    squeezed the box below its input and steppers, which then spilled out over
    the next group instead of the strip scrolling. */
