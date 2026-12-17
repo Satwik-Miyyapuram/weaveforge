@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import type { InkBoardView } from "@/features/ink/ui/ink-board-layer";
+import type { InkBoardView } from "@/features/ink";
 import { boardPageTransform, toBoard } from "../application/canvas-board";
 import type { CanvasFile } from "../application/canvas-doc";
 import { CanvasBoardLayer, type CanvasBoardActions } from "../ui/canvas-board-layer";

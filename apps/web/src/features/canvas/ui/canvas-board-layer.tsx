@@ -8,7 +8,7 @@
  */
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { ImagePasteConfig } from "@/components/markdown/markdown-image-paste";
-import type { InkBoardView } from "@/features/ink/ui/ink-board-layer";
+import type { InkBoardView } from "@/features/ink";
 
 import { boardPageTransform, canvasPointAt, dragBox } from "../application/canvas-board";
 import { isPicturePath, nodeBox, nodeKind, pictureOf, type CanvasFile, type RawCanvasNode } from "../application/canvas-doc";
