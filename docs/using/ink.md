@@ -77,7 +77,10 @@ ink and leaves the picture alone. A pen writes over a figure (unless **Select (V
 mouse dragged inside a figure moves it.
 
 To add one, click **Insert**, then **Image from file…**. You can also drop a
-picture onto the page or paste one. Big pictures arrive shrunk so that they fill
+picture onto the page or paste one. To paste without the keyboard, right-click
+the page, or in **Select (V)** hold a finger, the pen or the mouse still on it
+for half a second, and pick **Paste**: a screenshot or copied picture becomes a
+figure, and copied strokes land as ink. Big pictures arrive shrunk so that they fill
 at most half the page's width and height, and they are centred where they land.
 
 Click a figure to select it. Handles appear round it: drag the middle to move it,

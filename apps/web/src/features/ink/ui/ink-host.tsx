@@ -81,6 +81,7 @@ import { pageGapPx } from "./ink-bar-more";
 import { reachesPastBottom, seamOverflowInto } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
+import { pasteFromClipboard } from "./ink-paste-menu";
 
 export type { InkHostDeps, InkHostPage, InkHostProps } from "./ink-host-types";
 
@@ -580,6 +581,12 @@ export function InkHost({
       onError: setUnavailable,
     });
 
+  const pasteClipboard = useCallback(() => {
+    void pasteFromClipboard(wrapRef.current).then(
+      (pasted) => pasted || setUnavailable("Nothing to paste: the clipboard is empty."),
+      (error: unknown) => setUnavailable(`Could not paste: ${String(error)}`),
+    );
+  }, [setUnavailable]);
   const clearSelection = useCallback(() => {
     send({ type: "select-clear" });
     setSelection([]);
@@ -769,6 +776,7 @@ export function InkHost({
           selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
           onMoveSelection={onMoveSelection}
           onClearSelection={clearSelection}
+          onPaste={pasteClipboard}
           onDragSelection={onDragSelection}
           penOnly={pen.penOnly}
           penSeen={pen.penSeen}

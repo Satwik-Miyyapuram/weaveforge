@@ -32,6 +32,7 @@ import {
 import { joinPoint, samplesToEdge } from "./ink-edge-join";
 import type { InkPageProps } from "./ink-page-props";
 import { inkSheetRuleStyle } from "./ink-sheet-underlay";
+import { openPasteMenu, useLongPress } from "./ink-paste-menu";
 import { cachedRect } from "./rect-cache";
 import { InkPageBreak } from "./ink-page-static";
 import { readyCore, typedCore } from "@/lib/rust-core";
@@ -82,7 +83,10 @@ export function InkPage({
   seamless = false,
   cursorMode = false,
   loading = false,
+  onPaste,
 }: InkPageProps) {
+  /** In cursor mode a held press opens the Paste menu, the way a right-click does. */
+  const longPress = useLongPress(cursorMode && onPaste ? (at) => openPasteMenu(at, onPaste) : null);
   /** The last erase position, so a sweep is one segment per move and not a point. */
   const lastErase = useRef<{ x: number; y: number } | null>(null);
   /** Whether an image or PDF file is currently being dragged over the sheet. */
@@ -288,6 +292,7 @@ export function InkPage({
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      longPress.down(event);
       if (event.pointerType === "touch" && touchDown(event)) return;
       edge.current.begin({ x: event.clientX, y: event.clientY });
       // Before anything projects: the page under the pointer becomes the live
@@ -369,6 +374,7 @@ export function InkPage({
       ensurePage,
       figureAt,
       figures,
+      longPress,
       onClearSelection,
       onErase,
       onFigureActivate,
@@ -384,6 +390,7 @@ export function InkPage({
   const onPointerMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       inkGesture.current.hover(event);
+      longPress.move(event);
       if (event.pointerType === "touch" && touchMove(event)) return;
       if (figureTap.current) return;
       const route = inkGesture.current.route(event.pointerId);
@@ -504,6 +511,7 @@ export function InkPage({
     },
     [
       ensurePage,
+      longPress,
       penActive,
       seamless,
       sheetRef,
@@ -521,6 +529,7 @@ export function InkPage({
 
   const onPointerUp = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      longPress.up();
       const route = inkGesture.current.up(event.pointerId);
       edge.current.end();
       setWetLayerAbove(event.currentTarget.parentElement, false, true);
@@ -576,7 +585,7 @@ export function InkPage({
         penHandlers.onPointerUp(event);
       }
     },
-    [cursorMode, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
+    [cursorMode, longPress, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
   );
 
   // One table for both surfaces that carry ink (`ink-page-pointer.ts`), so the
@@ -657,7 +666,7 @@ export function InkPage({
             const hit = readyCore().doubleClickFigure(figures, [...presses.current, at], editingFigure);
             if (hit !== null) onFigureActivate?.(hit);
           }}
-          onContextMenu={(event) => event.preventDefault()}
+          onContextMenu={(event) => (onPaste ? openPasteMenu(event, onPaste) : event.preventDefault())}
           aria-label={`Ink page ${pageIndex + 1}, drawing surface`}
           role="img"
         />

@@ -60,6 +60,11 @@ export interface InkPageProps {
    * stroke instead of waiting for the toolbar.
    */
   onClearSelection?: () => void;
+  /**
+   * Paste the clipboard onto the page. With it, a right-click — or, in cursor
+   * mode, a press held still — opens a menu with Paste.
+   */
+  onPaste?: () => void;
   /** The drag ended: the selection moved by `dx, dy` page units. */
   onMoveSelection?: (dx: number, dy: number) => void;
   /** A drag in progress: the selection is shown `dx, dy` page units from where it is. */
