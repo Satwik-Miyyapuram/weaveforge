@@ -5,7 +5,7 @@
  */
 import { afterEach, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { createElement } from "react";
+import { createElement, useLayoutEffect } from "react";
 import { act, create } from "react-test-renderer";
 
 import type { InkWorkerMessage } from "../application/capture-protocol";
@@ -66,4 +66,36 @@ test("a render with the same reload count does not load the page again", () => {
   const { loads, render } = mount();
   render(0);
   assert.equal(loads().length, 1);
+});
+
+test("a page change hands over its figures before paint, not a frame after the sheet moved", () => {
+  // The rail moves the live sheet to the new slot in a layout effect; figures
+  // set in a passive effect painted the old page's figures there for a frame.
+  let figureSets = 0;
+  const atLayout: number[] = [];
+  const deps = {
+    send: () => {},
+    fetchBlob: async () => new Blob(),
+    noteBody: () => "",
+    pagesRef: { current: [{ chunk: new Uint8Array([1]) } as InkStoredPage, { chunk: new Uint8Array([2]) } as InkStoredPage] },
+    metaRef: { current: typedCore().defaultInkNoteMeta() },
+    textPagesRef: { current: ["", ""] },
+    setStrokes: () => {},
+    setSelection: () => {},
+    setBackgroundPath: () => {},
+    setFigures: () => void figureSets++,
+    setFigureControls: () => {},
+    requestModel: () => new Promise<never>(() => {}),
+    recognitionReset: () => {},
+    recognitionOnModelLoaded: () => {},
+  };
+  function Probe({ pageIndex }: { pageIndex: number }) {
+    useInkPageLifecycle({ ...deps, pageIndex, pageCount: 2, reload: 0 });
+    useLayoutEffect(() => void atLayout.push(figureSets), [pageIndex]);
+    return null;
+  }
+  let root: ReturnType<typeof create>;
+  act(() => void mounted.push((root = create(createElement(Probe, { pageIndex: 0 })))));
+  act(() => root.update(createElement(Probe, { pageIndex: 1 })));
+  assert.deepEqual(atLayout, [1, 2]);
 });

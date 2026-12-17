@@ -11,7 +11,7 @@
  * writes the worker or the render's copy, never the other way round.
  */
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { type InkNoteMeta } from "@weaveforge/core";
 
 import type { InkWorkerMessage } from "../application/capture-protocol";
@@ -141,9 +141,11 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
    * (§figure). The text layer is the model; this state is the render's copy,
    * replaced wholesale on a page change and written back by
    * `onFiguresChange` on every drag's end — never edited in place, so the two
-   * cannot drift apart.
+   * cannot drift apart. A layout effect: the rail moves the live sheet to
+   * the new slot before paint, and figures set after paint showed the old
+   * page's pictures on the new page for a frame while scrolling.
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     setFigures(typedCore().inkPageFigures(textPagesRef.current[pageIndex] ?? ""));
     // The controls belong to a figure of *this* page; its index is not one
     // of the next page's, so the page change closes them — unless a figure
