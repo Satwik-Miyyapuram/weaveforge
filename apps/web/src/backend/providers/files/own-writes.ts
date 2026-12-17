@@ -7,7 +7,10 @@ const MAX_PATHS = 2000;
 const BINARY = "binary";
 const written = new Map<string, string>();
 
-function hash(text: string): string {
+function hash(raw: string): string {
+  // As LF: the shell's checked write keeps a CRLF file's line ends, so the echo
+  // of an LF write can come back CRLF with the same text.
+  const text = raw.replace(/\r\n?/g, "\n");
   // FNV-1a, 32-bit, plus the length: enough to tell an echo from an edit.
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {

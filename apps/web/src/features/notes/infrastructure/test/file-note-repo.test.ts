@@ -500,6 +500,24 @@ test("guarded update: theirs equal to base or mine, or a session digest, writes 
   assert.equal((await files(fs)).length, 1);
 });
 
+test("guarded update: a file git checked out with CRLF is not someone else's edit", async () => {
+  const { fs, repo } = setup();
+  const note = await repo.add({ title: "Eol", body: "base\n" });
+  const [path] = await files(fs);
+  // core.autocrlf=true rewrites the file with CRLF on checkout; the text is the same.
+  const crlf = async () => fs.writeFile(path ?? "", (await fs.readText(path ?? "")).replace(/\n/g, "\r\n"));
+  await crlf();
+  const a = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
+  assert.equal(a.conflictCopyId, undefined);
+  await crlf();
+  // The editor's base read from the CRLF file is CRLF too.
+  const loaded = (await repo.getById(note.id))!;
+  const b = await repo.update(note.id, { body: "mine 2\n", baseBody: loaded.body });
+  assert.equal(b.conflictCopyId, undefined);
+  assert.equal((await files(fs)).length, 1);
+  assert.equal((await repo.getById(note.id))?.body, "mine 2\n");
+});
+
 test("guarded update: an outside edit is kept as a conflict copy, then mine is written", async () => {
   const { repo } = setup();
   const note = await repo.add({ title: "Clash", body: "base\n", sortOrder: 2 });

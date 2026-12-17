@@ -398,7 +398,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       const next: VaultPage = { ...old, title };
       if (input.body !== undefined) {
         const mine = lf(input.body);
-        const theirs = old.body;
+        // As LF: git's autocrlf checks a note out with CRLF, the same text.
+        const theirs = lf(old.body);
         const outside =
           input.baseBody !== undefined &&
           theirs !== mine &&

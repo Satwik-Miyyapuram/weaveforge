@@ -20,6 +20,14 @@ test("an own text write matches only its exact text at its path", () => {
   assert.equal(isOwnWrite("b.md", "x"), false);
 });
 
+test("an own write echoed back with the file's CRLF line ends is still own", () => {
+  // The shell's checked write keeps a CRLF file's line ends; the app sent LF.
+  forgetOwnWrites();
+  recordOwnWrite("a.md", "x\ny\n");
+  assert.equal(isOwnWrite("a.md", "x\r\ny\r\n"), true);
+  assert.equal(isOwnWrite("a.md", "x\r\nz\r\n"), false);
+});
+
 test("a later own write at the same path replaces the earlier one", () => {
   forgetOwnWrites();
   recordOwnWrite("a.md", "x");
