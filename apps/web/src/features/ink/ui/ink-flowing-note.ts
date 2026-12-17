@@ -72,17 +72,20 @@ export async function loadFlowingNote(
       return null;
     }
   }
-  const text = pureInkPageText(raw);
-  const layout = inkNoteLayout(
-    text,
-    text.split("\n").map(rowsOfLine),
-    ROW,
-    INK_A4_HEIGHT,
-    INK_UNDERLAY.padY(1),
-    INK_UNDERLAY.padX(1),
-  );
+  const layoutOf = (text: string) =>
+    inkNoteLayout(
+      text,
+      text.split("\n").map(rowsOfLine),
+      ROW,
+      INK_A4_HEIGHT,
+      INK_UNDERLAY.padY(1),
+      INK_UNDERLAY.padX(1),
+    );
+  const layout = layoutOf(pureInkPageText(raw));
+  const anchors = anchorLayout(stored, layout, () => layoutOf(legacyInkPageText(raw)));
   const count = Math.max(loaded.length, layout.sheets.length);
-  const sheets = inkSheetsFromChunks(stored, layout.hashes, layout.blocks, INK_A4_HEIGHT, count);
+  // Placed where they were drawn, then stored again against `layout` below.
+  const sheets = inkSheetsFromChunks(stored, anchors.hashes, anchors.blocks, INK_A4_HEIGHT, count);
   const chunks = inkChunksFromSheets(sheets, layout.blocks, layout.hashes, INK_A4_HEIGHT);
   const pages: InkStoredPage[] = [];
   for (const [k, sheet] of sheets.entries()) {
@@ -98,6 +101,32 @@ export async function loadFlowingNote(
     pages.push({ chunkId, chunk: await encodeInkChunk(sheet, codec), paper: meta.paper });
   }
   return { pages, layout };
+}
+
+/**
+ * The note's text as older builds laid it out: their patterns missed figure and
+ * background lines whose path holds spaces or brackets, so those stayed as blocks.
+ */
+function legacyInkPageText(text: string): string {
+  const BACKGROUND = /^!\[page background\]\((?:vault:|paperimg:)[^)\s]+\)$/;
+  const FIGURE = /^!\[figure ([^\]]*)\]\((?:vault:|paperimg:)[^)\s]+\)$/;
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !BACKGROUND.test(line.trim()) && !FIGURE.test(line.trim()))
+    .join("\n")
+    .trim();
+}
+
+/** The layout the stored chunks were anchored on: `layout`, unless the older one matches more of their blocks. */
+function anchorLayout(stored: InkStoredSheet[], layout: InkNoteLayout, legacy: () => InkNoteLayout): InkNoteLayout {
+  const savedHashes = stored.flatMap((sheet) => Array.from(sheet.section.blockHashes));
+  if (savedHashes.length === 0) return layout;
+  const matches = (hashes: ArrayLike<number>) => {
+    const now = new Set(Array.from(hashes));
+    return savedHashes.filter((hash) => now.has(hash)).length;
+  };
+  const older = legacy();
+  return matches(older.hashes) > matches(layout.hashes) ? older : layout;
 }
 
 /** The version 2 chunk to store for sheet `index`, from its version 1 bytes; null when it has no strokes. */
