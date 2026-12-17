@@ -72,8 +72,7 @@ apps/pitch/public/
 apps/web/public/sw.js.map
 apps/web/public/swe-worker*
 
-# pdf.js worker (copied from pdfjs-dist by scripts/copy-pdf-worker.mjs)
-apps/web/public/pdf.worker.min.mjs
+# PDFium WASM (copied from @embedpdf/pdfium by scripts/copy-pdfium.mjs)
 apps/web/public/pdfium.wasm
 # Overleaf IDE packages, parsers, stylesheet and pdf.js assets (scripts/build-overleaf-assets.mjs)
 apps/web/.overleaf-build/

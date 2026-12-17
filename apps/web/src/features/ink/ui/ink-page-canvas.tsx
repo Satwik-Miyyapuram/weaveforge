@@ -4,7 +4,7 @@
 
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { InkStroke } from "@weaveforge/core";
-import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
+import { INK_RENDER_COLOURS, backingRatio, type InkPalette } from "../render/parts-1";
 import { HIGHLIGHTER_ALPHA } from "../render/canvas-renderer";
 import { freedrawShapeKey, zoomedShape, type FreedrawShape } from "../render/freedraw-shape";
 import { readInkTuning } from "../application/ink-tuning";
@@ -22,9 +22,8 @@ export interface InkPageCanvasProps {
   /** Positions in `strokes` left out. */
   hidden?: ReadonlySet<number>;
   /**
-   * The live page sits over this one and draws the same ink: drawn but not
-   * shown, so the GPU keeps no layer for a copy nobody sees, and the page shows
-   * at once when the live page moves off it.
+   * The live page sits over this one and draws the same ink: hidden and given
+   * no pixels, so no copy nobody sees is kept; it repaints when uncovered.
    */
   covered?: boolean;
 }
@@ -206,12 +205,22 @@ export const InkPageCanvas = memo(function InkPageCanvas({
     if (!modeRef.current) {
       modeRef.current = chooseCanvasMode(canvas);
     }
+    // The live page draws this ink: keep no pixels under it. Uncovering repaints
+    // before the browser paints, so the page still shows at once.
+    if (covered) {
+      releaseInkCanvas(canvas, modeRef.current);
+      return;
+    }
+    const cssWidth = pageSize.width * scale;
+    const cssHeight = pageSize.height * scale;
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    const width = Math.round(pageSize.width * scale * dpr);
-    const height = Math.round(pageSize.height * scale * dpr);
+    // A board-sized page would otherwise ask the GPU for gigabytes.
+    const ratio = backingRatio(cssWidth, cssHeight, dpr);
+    const width = Math.round(cssWidth * ratio);
+    const height = Math.round(cssHeight * ratio);
     // Read at each paint, not per render, so a tuning change shows from the next paint.
-    paintInkCanvas(canvas, drawn, width, height, scale * dpr, modeRef.current, zoomedShape(readInkTuning(), scale));
-  }, [drawn, pageSize.width, pageSize.height, scale]);
+    paintInkCanvas(canvas, drawn, width, height, scale * ratio, modeRef.current, zoomedShape(readInkTuning(), scale));
+  }, [drawn, pageSize.width, pageSize.height, scale, covered]);
 
   if (drawn.length === 0) return null;
 

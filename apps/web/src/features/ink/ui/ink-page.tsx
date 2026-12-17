@@ -80,12 +80,15 @@ export function InkPage({
   penActive,
   seamless = false,
   cursorMode = false,
+  cursorPans = false,
   loading = false,
 }: InkPageProps) {
   /** The last erase position, so a sweep is one segment per move and not a point. */
   const lastErase = useRef<{ x: number; y: number } | null>(null);
   /** Whether an image or PDF file is currently being dragged over the sheet. */
   const [isDragOver, setIsDragOver] = useState(false);
+  /** Where a cursor-mode drag on a board last was, while it pans. */
+  const panFrom = useRef<{ id: number; x: number; y: number } | null>(null);
   /** The lasso path in page units, while it is being drawn. */
   const lasso = useRef<number[]>([]);
   /** The lasso as drawn so far, mirrored into state so the overlay can show it. */
@@ -354,8 +357,13 @@ export function InkPage({
         return;
       }
       if (cursorMode) {
-        // A pointer, not a nib: a press off every figure starts nothing.
+        // A pointer, not a nib: a press off every figure starts nothing,
+        // except on a board, where it grabs the view.
         inkGesture.current.up(event.pointerId);
+        if (cursorPans) {
+          claimPointer(event);
+          panFrom.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        }
         return;
       }
       // The canvas's parent is its dock: raised over the sheet for the stroke.
@@ -364,6 +372,7 @@ export function InkPage({
     },
     [
       cursorMode,
+      cursorPans,
       ensurePage,
       figureAt,
       figures,
@@ -383,6 +392,13 @@ export function InkPage({
       inkGesture.current.hover(event);
       if (event.pointerType === "touch" && touchMove(event)) return;
       if (figureTap.current) return;
+      const pan = panFrom.current;
+      if (pan && pan.id === event.pointerId) {
+        event.preventDefault();
+        onPan?.(event.clientX - pan.x, event.clientY - pan.y);
+        panFrom.current = { id: pan.id, x: event.clientX, y: event.clientY };
+        return;
+      }
       const route = inkGesture.current.route(event.pointerId);
       if (route === "erase") {
         if (!lastErase.current) return;
@@ -507,6 +523,7 @@ export function InkPage({
       onDragSelection,
       onErase,
       onFigureChange,
+      onPan,
       pageSize.width,
       penHandlers,
       project,
@@ -522,6 +539,11 @@ export function InkPage({
       edge.current.end();
       setWetLayerAbove(event.currentTarget.parentElement, false, true);
       if (event.pointerType === "touch" && touchUp(event)) return;
+      if (panFrom.current?.id === event.pointerId) {
+        panFrom.current = null;
+        releasePointer(event);
+        return;
+      }
       if (figureTap.current) {
         figureTap.current = false;
         releasePointer(event);
@@ -578,7 +600,7 @@ export function InkPage({
 
   // One table for both surfaces that carry ink (`ink-page-pointer.ts`), so the
   // eraser and the ink dot are the same on a sheet and a paper.
-  const cursor = loading ? "progress" : cursorMode ? "default" : inkToolCursor(tool, ink);
+  const cursor = loading ? "progress" : cursorMode ? (cursorPans ? "grab" : "default") : inkToolCursor(tool, ink);
 
   // The overlay is drawn in page units and scaled by the viewBox, so the lasso
   // and the selection box need no projection of their own.

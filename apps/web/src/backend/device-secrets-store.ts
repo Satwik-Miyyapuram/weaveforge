@@ -2,6 +2,7 @@ import {
   type Secrets,
   type SecretsStore,
 } from "@/features/settings/infrastructure/parts";
+import { toHex } from "@/lib/hex";
 import { desktop, type DesktopBridge, type DesktopSecretName } from "@/lib/desktop/desktop-bridge";
 
 /** The keychain entry name for this device's credentials: one entry per field under it. */
@@ -138,7 +139,7 @@ function fieldBytes(text: string): number {
 }
 
 function hexOf(text: string): string {
-  return Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("");
+  return toHex(new TextEncoder().encode(text));
 }
 
 /** A sub-key as a keychain name part: plain alphanumerics pass; any other name is hex behind `_`. Mirrors the shell's `sub_key`. */

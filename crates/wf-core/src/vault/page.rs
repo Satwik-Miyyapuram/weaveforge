@@ -16,6 +16,7 @@ use crate::js_collate::locale_compare;
 use crate::papers::js_regex::compile;
 use crate::papers::paper::extract_hashtags;
 use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::sync::frontmatter::split_fences;
 use crate::sync::markdown_image::{
     image_paths_in_body, markdown_image, normalize_markdown_image_syntax,
 };
@@ -43,10 +44,6 @@ static EMBED_RE: LazyLock<Option<Regex>> =
 /// Any `![[...]]` on one line, dropped from a transcluded body so the expansion is one level deep.
 static NESTED_EMBED_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile(r"!\[\[[^\]\n]*\]\]").ok());
-/// Leading `---` frontmatter block, after an optional BOM.
-static FRONTMATTER_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile(concat!("^\u{FEFF}?", r"---\r?\n([\s\S]*?)\r?\n---\r?\n?")).ok());
-
 pub use crate::sync::markdown_image::VAULT_IMAGE_PREFIX;
 
 /// Max UTF-16 units kept for note-card previews.
@@ -401,11 +398,7 @@ fn frontmatter_values(block: &str) -> (Vec<String>, Vec<String>) {
 /// Not a YAML parser: inline `[a, b]`, csv, or a `- item` block.
 #[must_use]
 pub fn strip_frontmatter(md: &str) -> ParsedFrontmatter {
-    let matched = FRONTMATTER_RE
-        .as_ref()
-        .and_then(|re| re.captures(md))
-        .and_then(|caps| Some((caps.get(0)?.end(), caps.get(1)?.as_str())));
-    let Some((end, block)) = matched else {
+    let Some((block, body)) = split_fences(md) else {
         return ParsedFrontmatter {
             body: md.to_owned(),
             tags: Vec::new(),
@@ -414,7 +407,7 @@ pub fn strip_frontmatter(md: &str) -> ParsedFrontmatter {
     };
     let (tags, aliases) = frontmatter_values(block);
     ParsedFrontmatter {
-        body: md.get(end..).unwrap_or_default().to_owned(),
+        body: body.to_owned(),
         tags,
         aliases,
     }
@@ -1000,6 +993,74 @@ mod tests {
         let parsed = strip_frontmatter("---\naliases: New York, NY\n---\n");
         assert_eq!(parsed.aliases, vec!["New York", "NY"]);
         assert_eq!(parsed.tags, vec!["New-York", "NY"]);
+    }
+
+    #[test]
+    fn frontmatter_fence_edges_match_note_reader() {
+        let crlf = strip_frontmatter(
+            "---
+tags: [a]
+---
+X",
+        );
+        assert_eq!(
+            (crlf.body.as_str(), crlf.tags.clone()),
+            ("X", vec!["a".to_owned()])
+        );
+        assert_eq!(
+            strip_frontmatter(
+                "---
+
+---
+X"
+            )
+            .body,
+            "X"
+        );
+        assert_eq!(
+            strip_frontmatter(
+                "---
+tags: [a]
+---"
+            )
+            .body,
+            ""
+        );
+        assert_eq!(
+            strip_frontmatter(
+                "---
+---
+X"
+            )
+            .body,
+            "---
+---
+X"
+        );
+        assert_eq!(
+            strip_frontmatter(
+                "---
+tags: [a]
+X"
+            )
+            .body,
+            "---
+tags: [a]
+X"
+        );
+        assert_eq!(
+            strip_frontmatter(
+                " ---
+a: 1
+---
+X"
+            )
+            .body,
+            " ---
+a: 1
+---
+X"
+        );
     }
 
     #[test]

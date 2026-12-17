@@ -57,5 +57,12 @@ export function useInkPageHistory({ depth, pageIndex, figurePage = pageIndex }: 
     [commit],
   );
 
-  return { canUndo: history.undo.length > 0, canRedo: history.redo.length > 0, record, take };
+  return {
+    canUndo: history.undo.length > 0,
+    canRedo: history.redo.length > 0,
+    undoSteps: history.undo.length,
+    redoSteps: history.redo.length,
+    record,
+    take,
+  };
 }

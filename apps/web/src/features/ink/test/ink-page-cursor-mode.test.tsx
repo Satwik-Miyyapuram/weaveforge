@@ -102,3 +102,24 @@ test("while the note's ink loads the sheet says it is busy and shows a wait curs
   const ready = mount({ cursorMode: true });
   assert.equal(ready.canvas.props["aria-busy"], undefined);
 });
+
+test("on a board in cursor mode a mouse drag off every figure pans the view", () => {
+  const pans: [number, number][] = [];
+  const { canvas, calls } = mount({ cursorMode: true, cursorPans: true, onPan: (dx, dy) => void pans.push([dx, dy]) });
+  act(() => canvas.props.onPointerDown(pointer("mouse", 600, 600)));
+  act(() => canvas.props.onPointerMove(pointer("mouse", 630, 590)));
+  act(() => canvas.props.onPointerMove(pointer("mouse", 640, 600)));
+  act(() => canvas.props.onPointerUp(pointer("mouse", 640, 600)));
+  act(() => canvas.props.onPointerMove(pointer("mouse", 700, 700)));
+  assert.deepEqual(pans, [[30, -10], [10, 10]]);
+  assert.equal(calls.down, 0);
+  assert.equal(canvas.props.style.cursor, "grab");
+});
+
+test("without cursorPans a cursor-mode mouse drag does not pan", () => {
+  const pans: number[] = [];
+  const { canvas } = mount({ cursorMode: true, onPan: (dx) => void pans.push(dx) });
+  act(() => canvas.props.onPointerDown(pointer("mouse", 600, 600)));
+  act(() => canvas.props.onPointerMove(pointer("mouse", 630, 590)));
+  assert.deepEqual(pans, []);
+});

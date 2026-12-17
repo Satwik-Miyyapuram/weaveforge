@@ -1,6 +1,7 @@
 // UI budget check for WeaveForge Dev (CDP 9223), read-only. Usage: node scripts/perf/budget.mjs [--idle]
 // Counts the page's composited layers, takes memory.mjs --json --dump, and exits 1 when any budget in
-// .agents/ui-layers.md is broken (scripts/lib/ui-budget.mjs). --idle also checks total private bytes.
+// .agents/ui-layers.md is broken (scripts/lib/ui-budget.mjs). Total private bytes are checked
+// against the peak budget, or the idle one with --idle.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkUiBudget } from "../lib/ui-budget.mjs";

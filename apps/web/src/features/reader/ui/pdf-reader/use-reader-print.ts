@@ -7,7 +7,8 @@ import type { ReaderPrintNote, ReaderPrintPage } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import { HIGHLIGHTER_ALPHA } from "@/features/ink/render/canvas-renderer";
 import { layoutMarginNotes } from "../../application/parts-2";
-import type { PdfDocument } from "./types";
+import { paintPdfiumPage, type PdfiumDocument } from "@/lib/pdfium";
+import { pageViewport } from "@/lib/pdf-viewport";
 
 /**
  * Pixels per PDF point in a printed page: 144 dpi, sharp on paper without
@@ -20,7 +21,7 @@ const PRINT_CARD_HEIGHT = 150;
 const HIGHLIGHT_ALPHA = 0.35;
 
 export interface ReaderPrintDeps {
-  pdf: PdfDocument | null;
+  pdf: PdfiumDocument | null;
   numPages: number;
   rotation: number;
   contentHash: string;
@@ -77,9 +78,9 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
         const pictures = new Map<string, Promise<ImageBitmap | null>>();
         const pages: ReaderPrintPage[] = [];
         for (let n = 1; n <= numPages; n += 1) {
-          const pdfPage = await pdf.getPage(n);
-          const base = pdfPage.getViewport({ scale: 1, rotation: 0 });
-          const viewport = pdfPage.getViewport({ scale: PRINT_SCALE, rotation });
+          const box = pdf.pageBox(n - 1);
+          const base = pageViewport(box.view, { scale: 1, rotation: 0 });
+          const viewport = pageViewport(box.view, { scale: PRINT_SCALE, rotation });
           const canvas = document.createElement("canvas");
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
@@ -87,7 +88,7 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
           if (!ctx) continue;
           ctx.fillStyle = "#fff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+          paintPdfiumPage(pdf, ctx, n - 1, canvas.width, canvas.height, rotation - box.rotate);
 
           const annotations = annotationsOn(n);
           const projection = {
@@ -158,7 +159,6 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
             height: canvas.height,
             notes,
           });
-          pdfPage.cleanup();
         }
         for (const bitmap of await Promise.all(pictures.values())) bitmap?.close();
         setPrintDoc({ title, html: readyCore().readerPrintDocument({ title, pages, withComments }) });

@@ -15,7 +15,7 @@
     "allowImportingTsExtensions": true,
     "lib": ["ES2024", "ESNext.Iterator", "DOM", "DOM.Iterable", "DOM.AsyncIterable", "WebWorker"],
     // Overleaf's roots and pinned versions, for this tree only (next.config.mjs
-    // does the same for the bundle). The app keeps its own pdfjs-dist 4.
+    // does the same for the bundle). Only the IDE uses pdf.js; the app reads PDFs with PDFium.
     "paths": {
       "@/*": ["../../../../../../third_party/overleaf/services/web/frontend/js/*"],
       "@ol-types/*": ["../../../../../../third_party/overleaf/services/web/types/*"],

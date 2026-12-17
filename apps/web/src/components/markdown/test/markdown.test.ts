@@ -350,3 +350,54 @@ test("code spans and backslash escapes keep their order and are escaped once", (
   const html = renderProseMarkdown("a \\* `<a>` \\_ `b & c` \\<");
   assert.match(html, /a \* <code>&lt;a&gt;<\/code> _ <code>b &amp; c<\/code> &lt;/);
 });
+
+test("bold and italic wrap code spans, maths and wikilinks, in a table cell too", () => {
+  const resolveWikilink = (target: string) => ({ href: `/n/${target}`, unresolved: false });
+  const opts = { mathRenderer: null, resolveWikilink };
+  assert.match(renderProseMarkdown("**`npm ci`** first", opts), /<strong><code>npm ci<\/code><\/strong> first/);
+  assert.match(renderProseMarkdown("**$x$ wins**", opts), /<strong><span class="math-pending" data-tex="x">x<\/span> wins<\/strong>/);
+  assert.match(renderProseMarkdown("_see [[Note]]_", opts), /<em>see <a class="wikilink"[^>]*>Note<\/a><\/em>/);
+
+  const table = renderProseMarkdown("| a | b |\n|---|---|\n| **x** | **run `c` now** and **[[Note]]** |", opts);
+  assert.match(table, /<td><strong>x<\/strong><\/td><td><strong>run <code>c<\/code> now<\/strong> and <strong><a class="wikilink"[^>]*>Note<\/a><\/strong><\/td>/);
+});
+
+test("maths or a wikilink inside an image or link target stays text, never markup in an attribute", () => {
+  const resolveWikilink = (target: string) => ({ href: `/n/${target}`, unresolved: false });
+  const image = renderProseMarkdown('![$a"b$](https://x.y/i.png)', { mathRenderer: null, resolveWikilink });
+  assert.doesNotMatch(image, /alt="[^"]*</);
+  const link = renderProseMarkdown("[t](/p[[N]])", { mathRenderer: null, resolveWikilink });
+  assert.doesNotMatch(link, /href="[^"]*</);
+});
+
+// Stands in for DOMPurify: proves the HTML went through the caller's sanitizer.
+const dropScripts = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "");
+
+test("without a sanitizer, raw HTML stays escaped text", () => {
+  const html = renderProseMarkdown("press <kbd>x</kbd>\n\n<div>a</div>");
+  assert.match(html, /&lt;kbd&gt;x&lt;\/kbd&gt;/);
+  assert.match(html, /&lt;div&gt;a&lt;\/div&gt;/);
+});
+
+test("with a sanitizer, inline HTML renders inside formatted text and table cells", () => {
+  const opts = { sanitizeHtml: dropScripts, mathRenderer: null };
+  assert.match(renderProseMarkdown("press **<kbd>x</kbd>** now", opts), /<p>press <strong><kbd>x<\/kbd><\/strong> now<\/p>/);
+  assert.match(renderProseMarkdown('<span style="color:red">a</span>', opts), /<p><span style="color:red">a<\/span><\/p>/);
+  const table = renderProseMarkdown("| a |\n|---|\n| one<br>two |", opts);
+  assert.match(table, /<td>one<br>two<\/td>/);
+  assert.equal(renderProseMarkdown("x <script>alert(1)</script> y", opts), "<p>x  y</p>");
+});
+
+test("with a sanitizer, autolinks, emails, comparisons and code spans are not tags", () => {
+  const opts = { sanitizeHtml: dropScripts, mathRenderer: null };
+  assert.match(renderProseMarkdown("a < b and c > d", opts), /a &lt; b and c &gt; d/);
+  assert.match(renderProseMarkdown("`<b>x</b>`", opts), /<code>&lt;b&gt;x&lt;\/b&gt;<\/code>/);
+  assert.doesNotMatch(renderProseMarkdown("<https://x.y>", opts), /<https/);
+});
+
+test("with a sanitizer, an HTML block renders raw until a blank line", () => {
+  const opts = { sanitizeHtml: dropScripts, mathRenderer: null };
+  const html = renderProseMarkdown("<details>\n<summary>More</summary>\n**not bold**\n</details>\n\nafter", opts);
+  assert.equal(html, "<details>\n<summary>More</summary>\n**not bold**\n</details><p>after</p>");
+  assert.equal(renderProseMarkdown("<div>a</div>\n<script>x</script>", opts), "<div>a</div>\n");
+});

@@ -21,11 +21,33 @@ const original = { window: g.window, document: g.document };
 // desktop() accepts a bridge by its shape, so it needs fetchTitle.
 const bridge: Record<string, unknown> = { fetchTitle: () => Promise.resolve(null) };
 g.window = { weaveforge: bridge, addEventListener() {}, removeEventListener() {} };
-g.document = { documentElement: { setAttribute() {}, removeAttribute() {} } };
+// The root's attributes, so a test can put the page in focus mode and take it out.
+const rootAttrs = new Set<string>();
+g.document = {
+  documentElement: {
+    setAttribute: (name: string) => rootAttrs.add(name),
+    removeAttribute: (name: string) => rootAttrs.delete(name),
+    hasAttribute: (name: string) => rootAttrs.has(name),
+  },
+};
+// One observer at a time: the bar's own, fired by hand as focus mode changes.
+let observed: (() => void) | null = null;
+const gm = globalThis as { MutationObserver?: unknown };
+const originalObserver = gm.MutationObserver;
+gm.MutationObserver = class {
+  constructor(private readonly callback: () => void) {}
+  observe() {
+    observed = this.callback;
+  }
+  disconnect() {
+    observed = null;
+  }
+};
 
 after(() => {
   g.window = original.window;
   g.document = original.document;
+  gm.MutationObserver = originalObserver;
 });
 
 const entry = (id: string, label: string) => ({ id, kind: "item", label, enabled: true }) as DesktopMenuGroup["items"][number];
@@ -86,4 +108,35 @@ test("a shell that draws its own window buttons gets none from the page", async 
   const { tree } = await render(windowGroup("Maximize", false));
   assert.equal(tree.root.findAll((node) => node.type === "button" && node.props["aria-label"] === "Close").length, 0);
   await act(async () => tree.unmount());
+});
+
+test("leaving focus mode does not let the click meant for its exit close the window", async () => {
+  const { tree, invoked } = await render(windowGroup("Maximize"));
+  rootAttrs.add("data-workspace-focus");
+  observed?.();
+  rootAttrs.delete("data-workspace-focus");
+  observed?.();
+  // The second click on focus mode's exit lands on Close, which sits in the same corner.
+  await act(async () => button(tree, "Close").props.onClick());
+  assert.deepEqual(invoked, []);
+  await act(async () => tree.unmount());
+});
+
+test("the window buttons work again a moment after focus mode ends", async () => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    const { tree, invoked } = await render(windowGroup("Maximize"));
+    rootAttrs.add("data-reader-focus");
+    observed?.();
+    rootAttrs.delete("data-reader-focus");
+    observed?.();
+    now += 1000;
+    await act(async () => button(tree, "Close").props.onClick());
+    assert.deepEqual(invoked, ["window:close"]);
+    await act(async () => tree.unmount());
+  } finally {
+    Date.now = realNow;
+  }
 });

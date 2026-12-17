@@ -531,6 +531,22 @@ test("a late palm decision discards the stroke in progress", () => {
   assert.equal(harness.session.active, false, "and a palm never starts one");
 });
 
+test("a deferred touch that moved draws from its own newest move, as the timer reads it", () => {
+  const harness = sessionHarness();
+  harness.session.pointerDown(
+    pointer({ pointerType: "touch", pointerId: 15, clientX: 100, clientY: 100, t: 0 }),
+  );
+  harness.session.pointerRawUpdate(
+    pointer({ pointerType: "touch", pointerId: 15, clientX: 140, clientY: 110, t: 60 }),
+  );
+  // The hook's timer has only the session to ask for the newest move.
+  const newest = harness.session.newestEvent;
+  assert.equal(newest?.pointerId, 15, "the deferred touch's move is kept");
+  harness.session.confirmTouch({ x: newest!.clientX ?? 0, y: newest!.clientY ?? 0 }, newest);
+  assert.equal(harness.session.active, true, "the finger draws");
+  assert.ok(harness.messages.length > 0, "and its stroke is sent");
+});
+
 test("a second contact cancels a young touch stroke", () => {
   const harness = sessionHarness();
   harness.session.pointerDown(

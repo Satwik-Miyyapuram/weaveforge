@@ -1,11 +1,10 @@
 /**
- * The container, pdf.js and the PDF byte cache behind {@link addPaperFromPdf}.
+ * The container, PDFium and the PDF byte cache behind {@link addPaperFromPdf}.
  */
 
 import type { Paper } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { getReaderPdfByteCache } from "@/features/reader/application/parts-3";
-import { readyCore } from "@/lib/rust-core";
 import {
   addPaperFromPdf,
   type PdfDropDeps,
@@ -16,18 +15,10 @@ import {
 } from "../application/parts-2";
 
 async function readPdf(bytes: ArrayBuffer): Promise<PdfText> {
-  const lib = await import("pdfjs-dist");
-  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-  // pdf.js takes ownership of the buffer it is handed; the copy keeps ours for the cache.
-  const doc = await lib.getDocument({ data: bytes.slice(0) }).promise;
-  try {
-    const page = await doc.getPage(1);
-    const text = readyCore().pdfPageText((await page.getTextContent()).items);
-    const info = (await doc.getMetadata().catch(() => null))?.info as { Title?: unknown } | undefined;
-    return { text, title: typeof info?.Title === "string" ? info.Title : undefined };
-  } finally {
-    await doc.destroy();
-  }
+  const { readWithPdfium } = await import("@/lib/pdfium");
+  const text = await readWithPdfium(new Uint8Array(bytes), (doc) => ({ text: doc.pageText(0), title: doc.title() }));
+  if (!text) throw new Error("PDFium could not read the file");
+  return text;
 }
 
 const NO_CACHE = "This browser cannot keep a PDF — open a workspace folder first.";

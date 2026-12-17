@@ -252,6 +252,25 @@ export function DesktopTitleBar() {
     };
   }, [open, active, groups, close, run]);
 
+  // Leaving focus mode brings the bar back under the pointer, and Close sits in
+  // the corner where focus mode's own exit was: a second click on that exit,
+  // made because full screen took a moment to end, must not close the app. The
+  // window buttons wait a moment after the bar comes back.
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const root = document.documentElement;
+    const hidden = () => FOCUS_ATTRS.some((name) => root.hasAttribute(name));
+    let was = hidden();
+    const observer = new MutationObserver(() => {
+      const now = hidden();
+      if (was && !now) shownAt.current = Date.now();
+      was = now;
+    });
+    observer.observe(root, { attributes: true, attributeFilter: FOCUS_ATTRS });
+    return () => observer.disconnect();
+  }, []);
+
   // Alt on its own opens the first menu, as it does in a Windows app.
   useEffect(() => {
     if (!groups) return;
@@ -344,7 +363,13 @@ export function DesktopTitleBar() {
       {windowButtons ? (
         <div className="title-bar-window" role="group" aria-label="Window">
           {windowButtons.map((item) => (
-            <IconButton key={item.id} label={windowButtonLabel(item)} onClick={() => run(item)}>
+            <IconButton
+              key={item.id}
+              label={windowButtonLabel(item)}
+              onClick={() => {
+                if (Date.now() - shownAt.current >= RETURN_GUARD_MS) run(item);
+              }}
+            >
               <WindowGlyph item={item} />
             </IconButton>
           ))}
@@ -353,6 +378,12 @@ export function DesktopTitleBar() {
     </div>
   );
 }
+
+/** The root attributes of the page's focus modes; each hides this bar (title-bar.css). */
+const FOCUS_ATTRS = ["data-workspace-focus", "data-reader-focus", "data-ink-focus"];
+
+/** How long the window buttons ignore clicks after the bar comes back from focus mode. */
+const RETURN_GUARD_MS = 800;
 
 /** The ids the Rust shell gives its Window entries, in button order. */
 const WINDOW_BUTTON_IDS = ["window:minimize", "window:maximize", "window:close"] as const;

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { getContainer } from "@/bootstrap";
+import { sanitizeNoteHtml } from "@/components/markdown/note-html";
 import { ShikiMarkdown } from "@/components/markdown/shiki-markdown";
 import { readyCore } from "@/lib/rust-core";
 import { useBlobObjectUrls } from "@/lib/hooks/use-blob-object-urls";
@@ -100,7 +101,7 @@ export function VaultMarkdown({
 
   return (
     <div className="vault-markdown-scope" onClick={onClick}>
-      <ShikiMarkdown className={className} resolveWikilink={resolveWikilink}>
+      <ShikiMarkdown className={className} resolveWikilink={resolveWikilink} sanitizeHtml={sanitizeNoteHtml}>
         {resolved}
       </ShikiMarkdown>
     </div>

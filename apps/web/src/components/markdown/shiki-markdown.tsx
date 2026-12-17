@@ -35,17 +35,20 @@ export function ShikiMarkdown({
   className,
   resolveWikilink,
   resolveImageSrc,
+  sanitizeHtml,
 }: {
   children: string;
   className?: string;
   resolveWikilink?: WikilinkResolver;
   /** `paperimg:`/`vault:` src → a fetchable URL, or null to drop the image. */
   resolveImageSrc?: MarkdownRenderOptions["resolveImageSrc"];
+  /** Renders the raw HTML in a note; without it, HTML stays text. */
+  sanitizeHtml?: MarkdownRenderOptions["sanitizeHtml"];
 }) {
   const mode = useColorMode();
   const options = useMemo<MarkdownRenderOptions>(
-    () => ({ resolveWikilink, resolveImageSrc }),
-    [resolveWikilink, resolveImageSrc],
+    () => ({ resolveWikilink, resolveImageSrc, sanitizeHtml }),
+    [resolveWikilink, resolveImageSrc, sanitizeHtml],
   );
   const fallbackHtml = useMemo(
     () => renderProseMarkdown(children, options),

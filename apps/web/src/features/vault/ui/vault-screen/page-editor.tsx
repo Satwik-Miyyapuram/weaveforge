@@ -34,6 +34,7 @@ import { NoteSaves } from "@/features/editor-workspace/application/parts";
 import { handBackRenamedBody } from "@/features/editor-workspace/application/rename-hand-back";
 import { LazyCanvasEditor } from "@/features/canvas";
 import { canvasImages } from "@/features/canvas/application/canvas-images";
+import { canvasText } from "@/features/canvas/application/canvas-doc";
 import { resolveCanvasFile } from "@/features/canvas/application/canvas-files";
 import { NoteTagEditor } from "./note-tag-editor";
 import { runNoteAction } from "./run-note-action";
@@ -135,7 +136,10 @@ export function PageEditor({
   const ink = readyCore().isInkNoteBody(page.body);
   // A canvas note's body is JSON Canvas: it opens in the canvas editor, never as text.
   const canvas = page.kind === "canvas";
-  const readBody = useMemo(() => readyCore().readableText(page.body), [page.body]);
+  const readBody = useMemo(
+    () => (canvas ? canvasText(page.body) : readyCore().readableText(page.body)),
+    [canvas, page.body],
+  );
   const canEditBody = !readOnly;
   // An ink note's title is its frontmatter title like any note's; a rename moves its strokes with it.
   const canEditTitle = canEditBody && !sharedPage;
@@ -386,14 +390,18 @@ export function PageEditor({
           >
             {canvas ? (
               <div className="record-doc record-doc--canvas">
-                <LazyCanvasEditor
-                  key={page.id}
-                  body={page.body}
-                  onSave={canEditBody ? saveCanvas : async () => undefined}
-                  filePaths={canvasPaths}
-                  onOpenFile={openCanvasFile}
-                  images={canvasPictures}
-                />
+                {/* The strip the note's bar sits in, so the canvas's bar folds the same way. */}
+                <DocumentToolbar onError={setSaveError}>
+                  <LazyCanvasEditor
+                    key={page.id}
+                    path={page.id}
+                    body={page.body}
+                    onSave={canEditBody ? saveCanvas : async () => undefined}
+                    filePaths={canvasPaths}
+                    onOpenFile={openCanvasFile}
+                    images={canvasPictures}
+                  />
+                </DocumentToolbar>
               </div>
             ) : view === "read" && !hasBody && !ink ? (
               canEditBody ? (

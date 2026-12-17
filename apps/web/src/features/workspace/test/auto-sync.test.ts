@@ -263,6 +263,22 @@ test("offline pauses: nothing runs, and coming back online syncs", async () => {
   sync.stop();
 });
 
+test("the shell finding no route to the remote shows offline, not an error, and the next tick tries again", async () => {
+  const remote = fakeRemote();
+  remote.queue(async () => {
+    throw new Error("Offline: the remote could not be reached.");
+  });
+  const sync = createAutoSync(remote.deps);
+  sync.start();
+  await flush();
+  assert.equal(remote.syncs(), 1);
+  assert.equal(sync.state().kind, "offline");
+  await advance(intervalMs);
+  assert.equal(remote.syncs(), 2, "no backoff: the interval retries");
+  assert.equal(sync.state().kind, "idle");
+  sync.stop();
+});
+
 test("stopping cancels a waiting commit sync and the backoff", async () => {
   const remote = fakeRemote();
   remote.queue(async () => {

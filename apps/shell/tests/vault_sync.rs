@@ -15,7 +15,7 @@ use weaveforge_shell_lib::prefs::{PrefValue, Prefs};
 use weaveforge_shell_lib::secrets::Secrets;
 use weaveforge_shell_lib::vault::{NO_ROOT, VaultState};
 use weaveforge_shell_lib::vault_sync::{
-    NOT_AN_ACTION, SYNC_ACTIONS, SyncOps, SyncPull, SyncPush, SyncSettings, SyncStatus,
+    NOT_AN_ACTION, OFFLINE, SYNC_ACTIONS, SyncOps, SyncPull, SyncPush, SyncSettings, SyncStatus,
     VaultSyncReply, check_git_remote_url, commit, connect_remote, git_reason, log, note_auth,
     read_settings, sync,
 };
@@ -145,7 +145,16 @@ fn ops(probe: fn(&Path) -> RepoState) -> SyncOps {
         pull: pull_up_to_date,
         resolve: resolve_merged,
         push: push_pushed,
+        reaches: reaches_yes,
     }
+}
+
+fn reaches_yes(_host: &str) -> bool {
+    true
+}
+
+fn reaches_no(_host: &str) -> bool {
+    false
 }
 
 fn settings(enabled: bool) -> SyncSettings {
@@ -533,6 +542,81 @@ async fn sync_bad_url_is_refused_before_any_op() {
     assert_eq!(STATUSES.load(Ordering::SeqCst), 0);
     assert_eq!(CONNECTS.load(Ordering::SeqCst), 0);
     assert_eq!(PUSHES.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_offline_is_answered_before_any_git() {
+    let _serial = begin().await;
+    let dir = TempDir::new();
+    let offline = SyncOps {
+        reaches: reaches_no,
+        ..ops(probe_own)
+    };
+    for action in ["status", "connect", "pull", "push", "keep-mine"] {
+        let got = sync(
+            &GitQueue::default(),
+            offline,
+            Some(dir.path().to_path_buf()),
+            action,
+            settings(true),
+            TIMEOUT,
+        )
+        .await;
+        assert_eq!(got, Err(OFFLINE.to_owned()), "{action}");
+    }
+    assert_eq!(PROBES.load(Ordering::SeqCst), 0);
+    assert_eq!(PULLS.load(Ordering::SeqCst), 0);
+    assert_eq!(PUSHES.load(Ordering::SeqCst), 0);
+    assert_eq!(STATUSES.load(Ordering::SeqCst), 0);
+    assert_eq!(CONNECTS.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_offline_does_not_wait_for_a_busy_queue() {
+    let _serial = begin().await;
+    let dir = TempDir::new();
+    let queue = Arc::new(GitQueue::default());
+    let busy = Arc::clone(&queue);
+    let held = tokio::spawn(async move {
+        busy.run(TIMEOUT, || std::thread::sleep(Duration::from_secs(2)))
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = std::time::Instant::now();
+    let got = sync(
+        &queue,
+        SyncOps {
+            reaches: reaches_no,
+            ..ops(probe_own)
+        },
+        Some(dir.path().to_path_buf()),
+        "pull",
+        settings(true),
+        TIMEOUT,
+    )
+    .await;
+    assert_eq!(got, Err(OFFLINE.to_owned()));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    let _ = held.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_settings_needs_no_network() {
+    let _serial = begin().await;
+    let dir = TempDir::new();
+    let got = sync(
+        &GitQueue::default(),
+        SyncOps {
+            reaches: reaches_no,
+            ..ops(probe_own)
+        },
+        Some(dir.path().to_path_buf()),
+        "settings",
+        settings(true),
+        TIMEOUT,
+    )
+    .await;
+    assert!(got.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

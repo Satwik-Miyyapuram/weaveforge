@@ -71,8 +71,10 @@ import { useInkPageMedia } from "./use-ink-page-media";
 import { useInkPen } from "./use-ink-pen";
 import { useInkMetaSetters } from "./use-ink-meta-setters";
 import { useInkPrefs } from "./use-ink-prefs";
+import { InkBoardLayer, boardCentre, type InkBoardView } from "./ink-board-layer";
 import { useInkPageHistory } from "./use-ink-page-history";
 import { useInkShortcuts } from "./use-ink-shortcuts";
+import { useCentredZoom } from "./use-ink-scroll-nav";
 import { useInkWorkerRpc } from "./use-ink-worker-rpc";
 import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
@@ -92,6 +94,7 @@ export function InkHost({
   initialPage = 0,
   onSave,
   paperId = null,
+  board,
 }: InkHostProps) {
   const [pageIndex, setPageIndex] = useState(initialPage);
   /**
@@ -105,6 +108,8 @@ export function InkHost({
    */
   const pageIndexRef = useLatestRef(pageIndex);
   const [showTextLayer, setShowTextLayer] = useState<boolean>(false);
+  /** On a board, the Text tool is in hand: a drag makes a box, the pen does not ink. */
+  const [boxTool, setBoxTool] = useState(false);
   const { tool, setTool, cursorMode, enterCursor, colour, onColourChange, onPenApproach, ...widths } =
     useInkPrefs();
   const { width, highlighterWidth } = widths;
@@ -143,6 +148,8 @@ export function InkHost({
   const flowedTextRef = useRef<readonly string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** The bar zooms about the middle of the view, so a board keeps what is on show. */
+  const centredZoom = useCentredZoom(scrollRef, setZoom);
   /**
    * The theme's ink colours, read off the document. State rather than a ref
    * because the trail's style and the native overlay's tool depend on it.
@@ -158,10 +165,12 @@ export function InkHost({
   const sendRef = useRef<((message: InkWorkerMessage, transfer?: Transferable[]) => void) | null>(null);
   const rpc = useInkWorkerRpc({
     sendRef,
-    initialPageSize: {
-      width: INK_A4_WIDTH,
-      height: INK_A4_HEIGHT,
-    },
+    initialPageSize: board
+      ? { width: board.size, height: board.size }
+      : {
+          width: INK_A4_WIDTH,
+          height: INK_A4_HEIGHT,
+        },
   });
   const {
     history,
@@ -235,7 +244,8 @@ export function InkHost({
       pageCount,
       setPageCount,
       setPageIndex,
-      rowsOfLine,
+      // A board is one square page, never flowed into A4 sheets.
+      rowsOfLine: board ? undefined : rowsOfLine,
       backup: deps.backup,
     });
 
@@ -365,6 +375,10 @@ export function InkHost({
   /** The page's figures (§use-ink-figures): the text layer's block, mirrored. */
   /** One undo order for strokes and figure edits (§use-ink-page-history). */
   const pageHistory = useInkPageHistory({ depth: history.undo, pageIndex: workerPage, figurePage: pageIndex });
+  const inkSteps = board?.history?.inkSteps;
+  useEffect(() => {
+    inkSteps?.(pageHistory.undoSteps, pageHistory.redoSteps);
+  }, [inkSteps, pageHistory.undoSteps, pageHistory.redoSteps]);
   const figureState = useInkFigures({
     textPagesRef,
     pageIndexRef,
@@ -439,6 +453,7 @@ export function InkHost({
     takePendingControls: figureState.takePendingControls,
     seamless,
     sheetHeight: pageSize.height,
+    boardSize: board?.size,
     requestModel,
     recognitionReset: recognition.reset,
     // The recognition hook's own `useCallback`s, stable by contract, so the
@@ -509,7 +524,7 @@ export function InkHost({
     penOnly: pen.penOnly,
     handedness: hand,
     pageIndex: workerPage,
-    cursorMode: cursorMode || !canInk,
+    cursorMode: cursorMode || !canInk || boxTool,
   });
 
   /** A recognised page becomes the worker's page, the column's lines and the body's text. */
@@ -641,6 +656,23 @@ export function InkHost({
   flowedTextRef.current = flowedText;
 
   const lines: readonly RecognisedLine[] = recognised?.lines ?? [];
+
+  const boardView: InkBoardView = {
+    scale,
+    pointer: cursorMode && !boxTool,
+    boxTool,
+    leaveBoxTool: () => setBoxTool(false),
+  };
+  // A board opens on its middle, once its size has come back from the worker.
+  const boardCentred = useRef(false);
+  const boardSize = board?.size;
+  useEffect(() => {
+    const pane = scrollRef.current;
+    if (!boardSize || boardCentred.current || !canInk || !pane || pageSize.width !== boardSize) return;
+    boardCentred.current = true;
+    const { left, top } = boardCentre(pane);
+    pane.scrollTo({ left, top });
+  }, [boardSize, canInk, pageSize.width, scale]);
   const confidence = recognised?.confidence ?? 0;
 
   return (
@@ -677,14 +709,21 @@ export function InkHost({
           backend={pen.backend}
           busy={recognising}
           progress={progress}
-          canUndo={pageHistory.canUndo}
-          canRedo={pageHistory.canRedo}
+          canUndo={pageHistory.canUndo || Boolean(board?.history?.canUndo)}
+          canRedo={pageHistory.canRedo || Boolean(board?.history?.canRedo)}
           showTextLayer={showTextLayer}
           onToggleTextLayer={() => setShowTextLayer((prev) => !prev)}
-          selectActive={cursorMode}
-          onSelect={enterCursor}
+          pageless={Boolean(board)}
+          selectActive={cursorMode && !boxTool}
+          onSelect={() => {
+            setBoxTool(false);
+            enterCursor();
+          }}
           selectPointer
+          onTextBox={board ? () => setBoxTool(true) : undefined}
+          insertTool={boxTool ? "text" : null}
           onTool={(next) => {
+            setBoxTool(false);
             if (next !== "lasso" && selection.length > 0) {
               send({ type: "select-clear" });
               setSelection([]);
@@ -702,8 +741,12 @@ export function InkHost({
           onPrint={() => void onPrint()}
           onExportPng={() => void onExportPng()}
           onExportSvg={() => void onExportSvg()}
-          onUndo={onUndo}
-          onRedo={onRedo}
+          onUndo={() => {
+            if (!board?.history?.undo()) onUndo();
+          }}
+          onRedo={() => {
+            if (!board?.history?.redo()) onRedo();
+          }}
           onAddPage={onAddPage}
           onAddImage={onAddImageToCurrentPage}
           takesPictureDrops
@@ -714,10 +757,13 @@ export function InkHost({
           onNextPage={() => goToPage(pageIndex + 1)}
           onGoToPage={onGoToPageNumber}
           zoom={zoom}
-          onZoom={setZoom}
+          onZoom={centredZoom}
           pageGap={pageGap}
           onPageGap={setPageGap}
-        />
+          moreSections={board?.moreSections}
+        >
+          {board?.barEnd}
+        </InkBar>
       </ToolbarSlot>
       {process.env.NODE_ENV !== "production" && (
         <InkTuningPanel backend={pen.backend} delegating={pen.delegating} />
@@ -752,7 +798,8 @@ export function InkHost({
           scale={scale}
           paper={page.paper}
           tool={tool}
-          cursorMode={cursorMode || !canInk}
+          cursorMode={cursorMode || !canInk || boxTool}
+          cursorPans={Boolean(board)}
           loading={!canInk}
           ink={{ hex: readyCore().paletteHex(palette, colour), diameterPx: nib * scale }}
           project={project}
@@ -777,7 +824,8 @@ export function InkHost({
           onFigureChange={onFigureChange}
           onFigureActivate={(index) => setFigureControls(index)}
           onFigureDrop={onFigureDrop}
-          ensurePage={ensurePageAt}
+          // A board is one page: a press anywhere on it is on it.
+          ensurePage={board ? undefined : ensurePageAt}
           penActive={penSessionActive}
           seamless={seamless}
           below={
@@ -827,14 +875,19 @@ export function InkHost({
             </>
           }
           above={
-            <InkActiveFigureEditor
-              state={figureState}
-              scale={scale}
-              pageSize={pageSize}
-              imageUrls={figureUrls}
-              noteId={noteId}
-              onDrop={onFigureDrop}
-            />
+            <>
+              <InkActiveFigureEditor
+                state={figureState}
+                scale={scale}
+                pageSize={pageSize}
+                imageUrls={figureUrls}
+                noteId={noteId}
+                onDrop={onFigureDrop}
+              />
+              {board ? (
+                <InkBoardLayer view={boardView}>{board.layer(boardView)}</InkBoardLayer>
+              ) : null}
+            </>
           }
         />
       </InkRail>

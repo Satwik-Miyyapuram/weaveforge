@@ -93,7 +93,10 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // mods runtime and @weaveforge/mod-api load behind a dynamic import.
 // The shared std controls on top of that UI put ten routes 1-12 KB past their
 // limits on CI; those are raised to the CI measure plus 2. No dependency arrived.
-const ROUTE_BUDGET_KB = 442;
+// The CRT glass moved from a CSS gradient (raster tiles worth ~50 MB of GPU memory)
+// to a small canvas the root layout draws, which put /mods at 455 KB locally against
+// 454: measured plus 2. No dependency arrived.
+const ROUTE_BUDGET_KB = 445;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
@@ -169,7 +172,11 @@ const ROUTE_ALLOWANCES_KB = {
   // A clean `npm run build` on 12-09 measured 471 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 shared controls (see the default): measured 485 KB on CI, plus 2.
-  "/experiments": 475,
+  // PDFium as the one PDF engine (#741): measured 489 KB on CI, plus 2. No import
+  // arrived: the modules /experiments/[id] and the layout reach statically are
+  // ~1 KB smaller than on main; removing pdf.js and shiki from other routes
+  // regrouped webpack's shared chunks.
+  "/experiments": 479,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
   // 0.9.13 UI (see the default): measured 453 KB plus 2.

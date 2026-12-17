@@ -308,10 +308,10 @@
      highlight. It must stay below the marks it sits behind. */
   z-index: 1;
 }
-/* Scoped pdf.js text-layer rules (Mozilla, Apache-2.0 `web/pdf_viewer.css`).
-   pdf.js's own `TextLayer` lays the runs out — position, font size and the
-   scaleX that fits each run to its glyphs — and these are the rules that
-   layout assumes. Nothing here places text; see `pdf-text-layer.ts`. */
+/* Scoped text-layer rules, after pdf.js's (Mozilla, Apache-2.0 `web/pdf_viewer.css`).
+   `pdf-text-layer.ts` lays the runs out — position, font size and the scaleX
+   that fits each run to its glyphs — and these are the rules that layout
+   assumes. Nothing here places text. */
 .pdf-reader-textlayer :is(span, br) {
   color: transparent;
   text-shadow: none !important;
@@ -323,6 +323,13 @@
   user-select: text;
   -webkit-user-select: text;
 }
+/* A page whose runs paint, even in transparent ink, costs a page of GPU tiles
+   (about 65 MB at a PDF's peak). Runs at opacity 0 are skipped in paint but
+   still take the pointer, select and copy. A run holding a citation paints so
+   its underline shows; a live selection paints every run for its swatch
+   (`use-text-selection-paint.ts` sets the class). */
+.pdf-reader-textlayer :is(span:not(:has(> a.pdf-reader-cite)), br) { opacity: 0; }
+.pdf-reader-scroll.is-selecting-text .pdf-reader-textlayer :is(span, br) { opacity: 1; }
 .pdf-reader-textlayer > :not(.markedContent),
 .pdf-reader-textlayer .markedContent span:not(.markedContent) {
   z-index: 1;
@@ -353,10 +360,10 @@
 }
 .pdf-reader-textlayer br::selection { background: transparent !important; }
 .pdf-reader-textlayer br::-moz-selection { background: transparent !important; }
-/* pdf.js `TextLayer` measures glyphs on a canvas it appends to <body>. Its
-   own stylesheet hides it; ours is scoped, so without this rule the inline
-   canvas left a 24px line box under the layout and the whole page gained a
-   second scrollbar once a PDF had been opened. */
+/* pdf.js's `TextLayer` measures glyphs on a canvas it appends to <body>; the
+   reader no longer uses it, but any pdf.js text layer still loaded would. Its
+   own stylesheet hides that canvas; ours is scoped, so without this rule it
+   left a 24px line box under the layout and a second page scrollbar. */
 body > canvas.hiddenCanvasElement { display: none; }
 /* Where a page's links are measured against a throwaway layout, off screen.
    The host inside is a bare `.pdf-text-content` (pdf.js's own class), not a
@@ -551,8 +558,8 @@ body > canvas.hiddenCanvasElement { display: none; }
   font-size: var(--fs); line-height: 1.4;
   margin: 0;
 }
-.pdf-reader-ref-body { position: relative; display: grid; gap: 4px; padding-right: 24px; }
-.pdf-reader-ref-close { position: absolute; top: -4px; right: -8px; display: inline-flex; }
+.pdf-reader-ref-body { position: relative; display: grid; gap: 4px; padding-right: 32px; }
+.pdf-reader-ref-close { position: absolute; top: -2px; right: 0; display: inline-flex; }
 .pdf-reader-ref-popover h3 { margin: 0; font-size: var(--fs); font-weight: 600; line-height: 1.3; color: var(--text); }
 .pdf-reader-ref-popover p { margin: 0; color: var(--text); opacity: 0.85; }
 .pdf-reader-ref-raw { max-height: 4.5rem; overflow: auto; }

@@ -146,13 +146,26 @@ function LayoutMenu({
   );
 }
 
-/** Text · Ink for a document, at the end of its path row; its Preview is the toolbar's. */
-export function PaneModeSwitch({ tab, onSetMode }: { tab: TabRef; onSetMode: (tab: TabRef, mode: DocumentMode) => void }) {
+/**
+ * Text · Ink for a document, at the end of its path row; its Preview is the toolbar's.
+ * A canvas takes ink and typing at once, so it has no Text · Ink, only Visual editing.
+ */
+export function PaneModeSwitch({
+  tab,
+  canvas = false,
+  onSetMode,
+}: {
+  tab: TabRef;
+  canvas?: boolean;
+  onSetMode: (tab: TabRef, mode: DocumentMode) => void;
+}) {
   const [visual, setVisual] = useMdVisualMode();
-  const mode = readyCore().tabMode(tab) as DocumentModeName;
+  const mode = canvas ? "edit" : (readyCore().tabMode(tab) as DocumentModeName);
   return (
     <>
-      <DocumentModeSwitch modes={readyCore().modesFor(tab.kind) as readonly DocumentModeName[]} mode={mode} onMode={(next) => onSetMode(tab, next)} />
+      {canvas ? null : (
+        <DocumentModeSwitch modes={readyCore().modesFor(tab.kind) as readonly DocumentModeName[]} mode={mode} onMode={(next) => onSetMode(tab, next)} />
+      )}
       <DocumentViewToggles mode={mode} split={false} visual={visual} onVisual={setVisual} />
     </>
   );

@@ -296,6 +296,10 @@ test("a tab and its last crumb take the suffix the screen gives, so a canvas rea
   assert.match(canvas, /pane-tab-ext">\.canvas</);
   assert.match(canvas, /breadcrumb-ext">\.canvas</);
   assert.doesNotMatch(canvas, /\.note\.md/);
+  // A canvas is drawn on and typed into at once: no Text · Ink switch, only Visual editing.
+  const row = canvas.slice(canvas.indexOf('class="pane-crumbs"'));
+  assert.doesNotMatch(row, /aria-label="Mode"/);
+  assert.match(row, /aria-label="Visual editing"/);
   // Without one, the kind's own suffix stands.
   const note = pane();
   assert.match(note, /pane-tab-ext">\.note\.md</);

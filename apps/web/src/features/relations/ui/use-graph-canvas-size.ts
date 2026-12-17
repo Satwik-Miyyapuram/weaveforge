@@ -74,5 +74,8 @@ export function useGraphCanvasSize(
           ? Math.max(320, Math.round(vh * 0.72))
           : Math.min(560, Math.round(vh * 0.62));
       })();
+  // A kept-but-hidden graph gives back its canvases' pixel buffers (~22 MB of
+  // GPU memory measured); the state above restores the size when it is shown.
+  if (!screenActive) return { width: 0, height: 0 };
   return { width, height };
 }

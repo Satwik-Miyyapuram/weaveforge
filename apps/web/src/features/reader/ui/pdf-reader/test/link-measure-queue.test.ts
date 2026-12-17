@@ -21,15 +21,15 @@ test("each page's content is loaded only when its turn comes, then measured", as
     pause: async () => void log.push("pause"),
     load: async (n) => {
       log.push(`load ${n}`);
-      return { content: `c${n}`, viewport: `v${n}` };
+      return `v${n}`;
     },
-    measure: async (content, viewport, _items, found) => {
-      log.push(`measure ${content} ${viewport}`);
+    measure: async (viewport, _items, found) => {
+      log.push(`measure ${viewport}`);
       return found.map((link) => ({ ...link, url: `${link.url}!` }));
     },
     isCancelled: () => false,
   });
-  assert.deepEqual(log, ["pause", "load 1", "measure c1 v1", "pause", "load 2", "measure c2 v2"]);
+  assert.deepEqual(log, ["pause", "load 1", "measure v1", "pause", "load 2", "measure v2"]);
   assert.equal(out?.get(1)?.[0]?.url, "u1!");
   assert.equal(out?.get(2)?.[0]?.url, "u2!");
   assert.equal(queue.length, 0);
@@ -40,10 +40,10 @@ test("a page that fails to load or measure is left out, the rest still measured"
     pause: async () => {},
     load: async (n) => {
       if (n === 1) throw new Error("gone");
-      return { content: n, viewport: n };
+      return n;
     },
-    measure: async (content, _viewport, _items, found) => {
-      if (content === 2) throw new Error("mismatch");
+    measure: async (viewport, _items, found) => {
+      if (viewport === 2) throw new Error("mismatch");
       return [...found];
     },
     isCancelled: () => false,
@@ -56,8 +56,8 @@ test("cancelled mid-drain returns null and empties the queue", async () => {
   const queue = [entry(1), entry(2), entry(3)];
   const out = await measureQueuedLinks(queue, {
     pause: async () => {},
-    load: async (n) => ({ content: n, viewport: n }),
-    measure: async (_c, _v, _i, found) => {
+    load: async (n) => n,
+    measure: async (_v, _i, found) => {
       cancelled = true;
       return [...found];
     },

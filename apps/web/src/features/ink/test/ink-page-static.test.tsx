@@ -285,7 +285,7 @@ test("a page with no strokes draws no ink layer, and nor does one with only empt
   assert.equal(drawn.length, 0);
 });
 
-test("the page under the live page keeps its drawn ink but hides it, so no copy sits under the live one", () => {
+test("the page under the live page hides its ink and draws none, so no copy sits under the live one", () => {
   const props = {
     index: 0,
     pageSize: PAGE,
@@ -300,8 +300,8 @@ test("the page under the live page keeps its drawn ink but hides it, so no copy 
   const covered = renderPage({ ...props, covered: true });
   const [hidden] = withClass(covered.tree, "ink-strokes-static");
   assert.equal((hidden!.props.style as { visibility?: string }).visibility, "hidden");
-  // Still drawn, so the page shows at once when the live page moves off it.
-  assert.equal(covered.drawn.length, 1);
+  // The live page draws this ink; the page repaints when the live page moves off it.
+  assert.equal(covered.drawn.length, 0);
 });
 
 test("a dot is a filled outline around its point", () => {

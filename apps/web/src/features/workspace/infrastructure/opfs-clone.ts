@@ -2,6 +2,7 @@ import type { IWorkspaceFs } from "@weaveforge/core";
 
 import { conflictCopyPath, dayStamp } from "@/backend/providers/files/conflict-path";
 import { loadCore } from "@/lib/rust-core";
+import { toHex } from "@/lib/hex";
 
 /**
  * The web app's clone of the workspace repo (D-1a), kept in OPFS.
@@ -112,7 +113,7 @@ export async function gitBlobSha(bytes: Uint8Array): Promise<string> {
   all.set(header);
   all.set(bytes, header.byteLength);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", all));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  return toHex(digest);
 }
 
 /** A path's local blob id (null when gone) and its bytes, when present. */

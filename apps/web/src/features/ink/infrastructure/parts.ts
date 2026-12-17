@@ -6,6 +6,7 @@ import {
 } from "@weaveforge/core";
 import { logToApp } from "@/lib/error-report/app-log";
 import type { InkChunkStore, InkMigrationMarks } from "../application/parts-1";
+import { sha256Hex } from "@/lib/hex";
 
 export { BlobInkChunkStore, CopyOnReadInkChunkStore, UnavailableInkChunkStore } from "./parts-2";
 
@@ -75,6 +76,12 @@ export class FolderInkNotes implements InkNoteLocator {
     // 0.9.8: a note file with no id is known by its path.
     if (noteId.endsWith(".md") && (await idOfNote(fs, noteId)) === noteId) {
       const own = await this.ownFolder(fs, noteId);
+      if (own) this.paths.set(noteId, own);
+      return own;
+    }
+    // A canvas board has no id: its path is its name.
+    if (noteId.endsWith(".canvas")) {
+      const own = (await fs.stat(noteId)) ? await this.ownFolder(fs, noteId) : null;
       if (own) this.paths.set(noteId, own);
       return own;
     }
@@ -585,17 +592,17 @@ const PART = ".part";
 /** Writes `destination` through a `.part` file and checks it by hash, so it is either whole or absent. */
 async function copyByHash(fs: IWorkspaceFs, source: string, destination: string): Promise<void> {
   const bytes = await fs.readFile(source);
-  const want = await sha256(bytes);
+  const want = await sha256Hex(bytes);
   const part = `${destination}${PART}`;
   try {
     await fs.writeFile(part, bytes);
-    if ((await sha256(await fs.readFile(part))) !== want) throw new Error(`${part} did not read back the same as ${source}`);
+    if ((await sha256Hex(await fs.readFile(part))) !== want) throw new Error(`${part} did not read back the same as ${source}`);
     await fs.rename(part, destination);
   } catch (err) {
     await fs.remove(part).catch(() => {});
     throw err;
   }
-  if ((await sha256(await fs.readFile(destination))) !== want) {
+  if ((await sha256Hex(await fs.readFile(destination))) !== want) {
     await fs.remove(destination).catch(() => {});
     throw new Error(`${destination} did not read back the same as ${source}`);
   }
@@ -607,9 +614,4 @@ async function removeIfEmpty(fs: IWorkspaceFs, dir: string): Promise<void> {
   } catch {
     // An empty folder left behind holds nothing.
   }
-}
-
-async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
 }

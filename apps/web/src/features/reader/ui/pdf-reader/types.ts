@@ -1,14 +1,8 @@
 /** The vocabulary the pdf-reader modules share. */
 import type { InkGroupCandidate, QuotationType, ReaderAnnotation } from "@weaveforge/core";
-import type { PdfLocus, AnchorConfidence } from "@weaveforge/wasm";
+import type { PdfLocus, AnchorConfidence, PageTextItem } from "@weaveforge/wasm";
 
-export type { PdfLib } from "@/lib/parts";
 import type { ReactNode } from "react";
-import type { PdfLib } from "@/lib/parts";
-
-export type PdfDocument = Awaited<ReturnType<PdfLib["getDocument"]>["promise"]>;
-
-export type RenderTask = ReturnType<Awaited<ReturnType<PdfDocument["getPage"]>>["render"]>;
 
 /**
  * A mark being drawn right now, in PDF coordinates — a dragged region, or the
@@ -51,14 +45,7 @@ export interface PendingTextBox {
   height?: number;
 }
 
-export interface TextItemGeometry {
-  str: string;
-  hasEOL?: boolean;
-  fontName?: string;
-  transform: number[];
-  width: number;
-  height: number;
-}
+export type TextItemGeometry = PageTextItem;
 
 export interface PageText {
   text: string;
