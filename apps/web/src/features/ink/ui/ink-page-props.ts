@@ -54,6 +54,12 @@ export interface InkPageProps {
    * new loop.
    */
   selectionBounds?: readonly [number, number, number, number] | null;
+  /**
+   * A press that neither drags the selection nor draws a new loop: the
+   * selection goes, so one made with the pen's barrel ends at the next plain
+   * stroke instead of waiting for the toolbar.
+   */
+  onClearSelection?: () => void;
   /** The drag ended: the selection moved by `dx, dy` page units. */
   onMoveSelection?: (dx: number, dy: number) => void;
   /** A drag in progress: the selection is shown `dx, dy` page units from where it is. */

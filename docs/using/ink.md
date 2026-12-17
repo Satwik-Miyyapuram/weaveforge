@@ -59,6 +59,9 @@ text, and one deletes them.
 Press Delete or Backspace to remove the selected strokes. Press Esc to clear the
 selection without deleting anything.
 
+With a pen, hold its side button and draw the loop: you get the same selection
+without leaving the pen. Let go and write anywhere, and the selection goes.
+
 ## Undo and redo
 
 **Undo** and **Redo** sit on the bar. Ctrl+Z steps back one change; add Shift

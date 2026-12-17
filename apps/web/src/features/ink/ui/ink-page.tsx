@@ -62,6 +62,7 @@ export function InkPage({
   onLasso,
   selectionBounds,
   onMoveSelection,
+  onClearSelection,
   onDragSelection,
   penOnly,
   penSeen,
@@ -318,6 +319,7 @@ export function InkPage({
           return !!(at && b && at.x >= b[0] - p && at.x <= b[2] + p && at.y >= b[1] - p && at.y <= b[3] + p);
         },
       });
+      if (boundsRef.current && route !== "drag" && route !== "lasso") onClearSelection?.();
       if (route === "erase") {
         const at = project(event.clientX, event.clientY);
         if (!at) return;
@@ -367,6 +369,7 @@ export function InkPage({
       ensurePage,
       figureAt,
       figures,
+      onClearSelection,
       onErase,
       onFigureActivate,
       onFigureChange,

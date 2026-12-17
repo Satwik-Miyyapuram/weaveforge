@@ -580,6 +580,11 @@ export function InkHost({
       onError: setUnavailable,
     });
 
+  const clearSelection = useCallback(() => {
+    send({ type: "select-clear" });
+    setSelection([]);
+  }, [send, setSelection]);
+
   /** Pan, pinch, erase, undo, redo (§use-ink-edit-actions). */
   const { onPan, onPinch, onErase: onWorkerErase, onUndo, onRedo } = useInkEditActions({
     send,
@@ -763,6 +768,7 @@ export function InkHost({
           selectionBounds={sheetSelectionBounds}
           selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
           onMoveSelection={onMoveSelection}
+          onClearSelection={clearSelection}
           onDragSelection={onDragSelection}
           penOnly={pen.penOnly}
           penSeen={pen.penSeen}
