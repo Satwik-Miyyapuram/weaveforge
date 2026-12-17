@@ -166,7 +166,9 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.12 sharing fixes (share cards, grantee names, re-keying old paper
   // shares in the container every route boots): measured 452 KB plus 2. No
   // dependency arrived; perfect-freehand and flatbush left in the same release.
-  "/reader": 442,
+  // The 0.9.13 ink sheet branch (seamless sheet, paste, lasso end, CRLF notes):
+  // measured 455 KB plus 2. No dependency arrived.
+  "/reader": 444,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so
@@ -229,7 +231,9 @@ const ROUTE_ALLOWANCES_KB = {
   // supervision feed in the container every route boots): measured 449 KB plus 2.
   // No dependency arrived; Yjs was already reachable from the desktop backend.
   // The 0.9.12 sharing fixes (see /reader): measured 452 KB plus 2.
-  "/supervision": 442,
+  // The 0.9.13 ink sheet branch (seamless sheet, paste, lasso end, CRLF notes):
+  // measured 455 KB plus 2. No dependency arrived.
+  "/supervision": 444,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
