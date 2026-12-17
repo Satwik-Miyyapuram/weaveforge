@@ -22,6 +22,12 @@ Every note can hold handwriting; there is no separate kind of note for it.
 
 A note that already has handwriting opens on its page.
 
+The page is one long sheet: keep writing down and it keeps growing, and a
+stroke can run anywhere on it. You only see pages when you print or save a
+PDF. A note with a page image (a PDF page or a picture added as a page) shows
+its pages one by one, because each image sits on its own page; adding the
+first page image turns a long sheet into pages, with your ink where it was.
+
 ## Where your ink is kept
 
 Your strokes are saved as files in a folder beside the note, named after it:
@@ -113,7 +119,8 @@ have one, the column says so and your page is left as it is.
 
 Open **More ink options** to change the look of the page. Under **Paper** you can
 pick **Blank**, **Dotted**, **Ruled**, **Grid** or **Wide**. Under **Page spacing**
-you can pick **None**, **Small** or **Large**, which puts a gap between pages.
+you can pick **None**, **Small** or **Large**, which puts a gap between pages
+in a note that shows its pages.
 
 Under **Print** there are two layouts, both on A4:
 
@@ -165,6 +172,7 @@ On a Mac, Ctrl means ⌘.
 - Ink colours follow the theme: switching between light and dark redraws your
   strokes in the matching shade, and the saved ink stays the same.
 - Ink stays where you wrote it on the page. Editing the text never moves it.
+- Empty paper at the end of a long sheet is dropped when the note opens.
   A note made while ink flowed with its text opens on fixed pages again, with
   every stroke where you last saw it; a copy of the old ink is kept first.
 - A picture whose file name has spaces or brackets, such as

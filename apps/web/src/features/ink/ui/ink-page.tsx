@@ -682,7 +682,7 @@ export function InkPage({
         className={`ink-sheet paper-${paper}${isDragOver ? " is-drag-over" : ""}`}
         style={{ width: `${width}px`, height: `${height}px`, ...inkSheetRuleStyle(scale) }}
       >
-      <InkPageBreak index={pageIndex} width={width} />
+      <InkPageBreak index={pageIndex} width={width} seamless={seamless} />
       {below}
       {above}
       {(lassoPath || box) && (

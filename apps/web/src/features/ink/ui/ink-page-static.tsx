@@ -45,6 +45,8 @@ export interface InkPageStaticProps {
   onLoadError?: () => void;
   /** The live page sits over this one (`InkPageCanvasProps.covered`). */
   covered?: boolean;
+  /** The note is one sheet: no seam between its pages. */
+  seamless?: boolean;
 }
 
 export const InkPageStatic = memo(function InkPageStatic({
@@ -63,6 +65,7 @@ export const InkPageStatic = memo(function InkPageStatic({
   palette,
   onLoadError,
   covered,
+  seamless,
 }: InkPageStaticProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [near, setNear] = useState(false);
@@ -137,7 +140,7 @@ export const InkPageStatic = memo(function InkPageStatic({
         ) : null}
         <span className="ink-ghost-label">{index + 1}</span>
       </div>
-      <InkPageBreak index={index} width={width} />
+      <InkPageBreak index={index} width={width} seamless={seamless} />
     </div>
   );
 });
@@ -145,10 +148,11 @@ export const InkPageStatic = memo(function InkPageStatic({
 /**
  * The dashed seam above every page after the first, with its number just
  * below, under the ink. As wide as the sheet, not the pane. The live sheet
- * draws one too, since it covers its page's static copy and that seam.
+ * draws one too, since it covers its page's static copy and that seam. A
+ * one-sheet note has none: its pages show only when printed.
  */
-export function InkPageBreak({ index, width }: { index: number; width: number }) {
-  if (index === 0) return null;
+export function InkPageBreak({ index, width, seamless }: { index: number; width: number; seamless?: boolean }) {
+  if (index === 0 || seamless) return null;
   return (
     <div className="ink-page-break" aria-hidden="true" style={{ width: `${width}px` }}>
       <span className="ink-page-break-label">{`Page ${index + 1}`}</span>

@@ -222,6 +222,8 @@ export function InkHost({
     loadError,
     canInk,
     flowingSheets,
+    seamless: oneSheet,
+    leaveSeamless,
     reload,
   } = useInkNoteStore({
       noteId,
@@ -238,10 +240,12 @@ export function InkHost({
       setPageIndex,
       rowsOfLine,
       backup: deps.backup,
+      seamless: true,
     });
 
-  // A flowing note is one surface: a stroke crosses a seam whole (ink-seam-overflow.ts).
-  const seamless = flowingSheets !== null;
+  // A flowing note, or a paged one with no page image, is one surface: a
+  // stroke crosses a seam whole (ink-seam-overflow.ts).
+  const seamless = flowingSheets !== null || oneSheet;
   /**
    * A flowing note's sheets are one page in the worker (ink-flowing-surface.ts),
    * sheet i starting `i * height` down it: what goes to the worker is moved
@@ -405,6 +409,7 @@ export function InkHost({
       setPageCount(count);
       setPageIndex(count - 1);
     },
+    leaveSeamless,
     wrapRef,
   });
   const {

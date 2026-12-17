@@ -18,7 +18,7 @@ import { awaitInkWrites } from "../application/parts";
 import { INK_NEEDS_FOLDER, INK_SAVE_DELAY_MS, INK_SAVE_FAILED, useInkNoteStore } from "../ui/use-ink-note-store";
 import { useInkWorkerRpc, type InkSave } from "../ui/use-ink-worker-rpc";
 import { migrateToFlowingNote } from "../ui/ink-flowing-migrate";
-import { decodeInkFlowChunk, encodeInkChunk, type InkPage } from "@weaveforge/core";
+import { decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,7 +64,7 @@ function mount(
   save = { bytes: new Uint8Array([9]) as Uint8Array | null, cleared: false },
   requestSave: () => Promise<InkSave> = async () => ({ ...save, pageIndex: 0 }),
   onSaveBody?: (body: string) => Promise<void>,
-  more: Pick<Parameters<typeof useInkNoteStore>[0], "rowsOfLine" | "backup"> = {},
+  more: Pick<Parameters<typeof useInkNoteStore>[0], "rowsOfLine" | "backup" | "seamless"> = {},
 ) {
   const saved: string[] = [];
   const pagesRef: { current: InkStoredPage[] | null } = { current: null };
@@ -541,4 +541,104 @@ test("a flowing chunk that could not move back is shown unreadable and never wri
   await settle();
   assert.deepEqual(chunks.writes, []);
   assert.deepEqual(chunks.removes, []);
+});
+
+const A4 = 2970;
+
+function strokePage(points: number[]): InkPage {
+  return {
+    width: 2100,
+    height: A4,
+    paper: "blank",
+    background: 0,
+    strokes: [{ points, pressures: points.filter((_, i) => i % 2 === 0).map(() => 128), width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 }],
+    lines: [],
+  };
+}
+
+async function pointsIn(chunks: RecordingStore, id: string): Promise<(readonly number[])[]> {
+  const bytes = await chunks.read(NOTE, id);
+  return bytes ? pageFromChunk(await decodeInkChunk(bytes)).strokes.map((s) => s.points) : [];
+}
+
+/** A paged note: one stroke on page 0, one on page 1, each in its page's own units. */
+async function pagedNote(chunks: RecordingStore): Promise<string[]> {
+  const ids = [typedCore().newInkChunkId(), typedCore().newInkChunkId()];
+  await chunks.write(NOTE, ids[0]!, await encodeInkChunk(strokePage([400, 100, 420, 110])));
+  await chunks.write(NOTE, ids[1]!, await encodeInkChunk(strokePage([400, 200, 420, 210])));
+  chunks.writes = [];
+  return ids;
+}
+
+test("a paged note with no page image opens as one sheet, and its one-sheet save goes back into each page's chunk", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  // The worker's save of the one sheet: page 1's stroke now sits a page further down, plus a new one on page 1.
+  const merged = await encodeInkChunk({
+    ...strokePage([]),
+    strokes: [
+      strokePage([400, 100, 420, 110]).strokes[0]!,
+      strokePage([400, A4 + 200, 420, A4 + 210]).strokes[0]!,
+      strokePage([50, A4 + 900, 60, A4 + 905]).strokes[0]!,
+    ],
+  });
+  const { handle } = mount(chunks, ids, { bytes: merged, cleared: false }, undefined, undefined, { seamless: true });
+  await settle();
+  assert.equal(handle().seamless, true);
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(await pointsIn(chunks, ids[0]!), [[400, 100, 420, 110]]);
+  // Stored version 1, in page 1's own units: the note still opens as pages anywhere else.
+  assert.deepEqual(await pointsIn(chunks, ids[1]!), [[400, 200, 420, 210], [50, 900, 60, 905]]);
+});
+
+test("a note with a page image stays paged", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const { handle, textPagesRef } = mount(chunks, ids, undefined, undefined, undefined, { seamless: true });
+  textPagesRef.current = ["", "![page background](vault:attachments/a.png)"];
+  await settle();
+  assert.equal(handle().seamless, false);
+});
+
+test("a cleared one-sheet save removes every page's ink, even when the first page had none", async () => {
+  const chunks = new RecordingStore();
+  const ids = [typedCore().newInkChunkId(), typedCore().newInkChunkId()];
+  await chunks.write(NOTE, ids[1]!, await encodeInkChunk(strokePage([400, 200, 420, 210])));
+  const { handle } = mount(chunks, ids, { bytes: null, cleared: true }, undefined, undefined, { seamless: true });
+  await settle();
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(chunks.removes, [ids[1]!]);
+  assert.equal(await chunks.read(NOTE, ids[1]!), null);
+});
+
+test("leaving the one sheet saves its ink first, then the note is paged", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const merged = await encodeInkChunk({
+    ...strokePage([]),
+    strokes: [strokePage([400, 100, 420, 110]).strokes[0]!, strokePage([7, A4 + 8, 9, A4 + 10]).strokes[0]!],
+  });
+  const { handle } = mount(chunks, ids, { bytes: merged, cleared: false }, undefined, undefined, { seamless: true });
+  await settle();
+  handle().scheduleSave();
+  await act(async () => {
+    await handle().leaveSeamless();
+  });
+  await settle();
+  assert.equal(handle().seamless, false);
+  assert.deepEqual(await pointsIn(chunks, ids[1]!), [[7, 8, 9, 10]]);
+});
+
+test("blank pages after the last page with ink or text are dropped from a one-sheet note", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const blanks = [typedCore().newInkChunkId(), typedCore().newInkChunkId(), typedCore().newInkChunkId()];
+  const { handle, pagesRef, textPagesRef } = mount(chunks, [...ids, ...blanks], undefined, undefined, undefined, { seamless: true });
+  textPagesRef.current = ["", "", "some text", "", ""];
+  await settle();
+  assert.equal(handle().seamless, true);
+  assert.equal(pagesRef.current?.length, 3);
+  assert.equal(textPagesRef.current.length, 3);
 });

@@ -79,6 +79,8 @@ export interface InkPageMediaDeps {
   onBackgroundCleared: () => void;
   /** A page was appended: the host's page count and page index follow it. */
   onPageAppended: (count: number) => void;
+  /** Show the note as pages again, its ink saved first: a page image needs its own page. */
+  leaveSeamless?: () => Promise<void>;
   /**
    * The pane, for the paste door: a paste goes to the focused element and
    * the pane is what takes focus, so a paste is only ours when it did.
@@ -180,6 +182,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
       );
       setInserting(true);
       try {
+        await deps.leaveSeamless?.();
         let number = 1;
         if (isPdf(file)) {
           const count = await pdfPageCount(await file.arrayBuffer());
@@ -425,6 +428,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
       }
       setInserting(true);
       try {
+        await deps.leaveSeamless?.();
         let numbers = [1];
         const bytes = isPdf(file) ? await file.arrayBuffer() : null;
         if (bytes) {

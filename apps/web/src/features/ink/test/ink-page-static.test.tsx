@@ -356,3 +356,8 @@ test("a tap kept as two identical points is a filled dot, not nothing", () => {
   assert.ok(box.maxX - box.minX > 0 && box.maxY - box.minY > 0, "the dot has an area");
   assert.ok(box.minX <= 7 && box.maxX >= 7 && box.minY <= 8 && box.maxY >= 8, "the dot covers its point");
 });
+
+test("a one-sheet note draws no seam or page number between its pages", () => {
+  const third = renderPage({ index: 2, pageSize: PAGE, scale: SCALE, paper: "blank", seamless: true });
+  assert.equal(withClass(third.tree, "ink-page-break").length, 0);
+});
