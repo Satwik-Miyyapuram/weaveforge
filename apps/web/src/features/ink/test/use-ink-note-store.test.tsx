@@ -17,6 +17,8 @@ import { InkNoFolderError, MemoryInkChunkStore, type InkStoredPage } from "../ap
 import { awaitInkWrites } from "../application/parts";
 import { INK_NEEDS_FOLDER, INK_SAVE_DELAY_MS, INK_SAVE_FAILED, useInkNoteStore } from "../ui/use-ink-note-store";
 import { useInkWorkerRpc, type InkSave } from "../ui/use-ink-worker-rpc";
+import { migrateToFlowingNote } from "../ui/ink-flowing-migrate";
+import { decodeInkFlowChunk, encodeInkChunk, type InkPage } from "@weaveforge/core";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,6 +64,7 @@ function mount(
   save = { bytes: new Uint8Array([9]) as Uint8Array | null, cleared: false },
   requestSave: () => Promise<InkSave> = async () => ({ ...save, pageIndex: 0 }),
   onSaveBody?: (body: string) => Promise<void>,
+  more: Pick<Parameters<typeof useInkNoteStore>[0], "rowsOfLine" | "backup"> = {},
 ) {
   const saved: string[] = [];
   const pagesRef: { current: InkStoredPage[] | null } = { current: null };
@@ -84,6 +87,7 @@ function mount(
       pageCount: 1,
       setPageCount: noop,
       setPageIndex: noop,
+      ...more,
     });
     return null;
   }
@@ -488,4 +492,53 @@ test("an outside edit bumps the reload count so the canvas loads its page again,
   edit(bodyOf("edited elsewhere"));
   await settle();
   assert.ok(handle().reload > first, "outside edit");
+});
+
+/** A one-sheet flowing note, made as the app made them: paged, then moved. */
+async function flowingChunk(chunks: RecordingStore): Promise<string> {
+  const id = typedCore().newInkChunkId();
+  const page: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [{ points: [400, 300, 420, 310], pressures: [128, 128], width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 }],
+    lines: [],
+  };
+  await chunks.write(NOTE, id, await encodeInkChunk(page));
+  const meta = { ...typedCore().defaultInkNoteMeta(), pages: 1, pageOrder: [id] };
+  assert.ok(await migrateToFlowingNote(chunks, NOTE, meta, [""], () => 1, async () => {}, async () => {}));
+  chunks.writes = [];
+  chunks.removes = [];
+  return id;
+}
+
+test("a flowing note opens paged again: its chunk goes back to version 1 after a backup, and the body is saved", async () => {
+  const chunks = new RecordingStore();
+  const id = await flowingChunk(chunks);
+  const backups: string[][] = [];
+  const { pagesRef, saved } = mount(chunks, [id], undefined, undefined, undefined, {
+    rowsOfLine: () => 1,
+    backup: async (_note, _body, old) => void backups.push([...old.keys()]),
+  });
+  await settle();
+  assert.deepEqual(backups, [[id]]);
+  assert.equal(saved.length, 1);
+  const chunk = pagesRef.current?.[0]?.chunk;
+  assert.ok(chunk);
+  await assert.rejects(decodeInkFlowChunk(chunk));
+  assert.equal(pagesRef.current?.[0]?.unreadable, undefined);
+});
+
+test("a flowing chunk that could not move back is shown unreadable and never written over", async () => {
+  const chunks = new RecordingStore();
+  const id = await flowingChunk(chunks);
+  // No backup: the move back does not run.
+  const { handle, pagesRef } = mount(chunks, [id]);
+  await settle();
+  assert.equal(pagesRef.current?.[0]?.unreadable, true);
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(chunks.writes, []);
+  assert.deepEqual(chunks.removes, []);
 });

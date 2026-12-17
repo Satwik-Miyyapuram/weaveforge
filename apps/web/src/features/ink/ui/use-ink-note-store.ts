@@ -22,13 +22,15 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 import { awaitInkWrites, beginInkSave, getInkSaveStatus, trackInkWrite } from "../application/parts";
 import { decideInkWrite } from "./ink-save-decision";
 import type { InkSave } from "./use-ink-worker-rpc";
-import { type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
+import { decodeInkFlowChunk, type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
 import { inkFlowingPages } from "../application/ink-flowing-flag";
 import { flowingNoteText, flowingSheetChunk, flowingSheetsFromSave, loadFlowingNote, sameChunk } from "./ink-flowing-note";
 import { migrateToFlowingNote } from "./ink-flowing-migrate";
+import { migrateFlowingToPaged } from "./ink-paged-migrate";
 
 import {
   InkNoFolderError,
+  availableInkChunkCodec,
   loadInkPages,
   type InkChunkStore,
   type InkStoredPage,
@@ -62,7 +64,7 @@ export interface InkNoteStoreDeps {
   setPageIndex: (index: number | ((index: number) => number)) => void;
   /** The rows a source line wraps to on an A4 sheet; with it, the note may load flowing. */
   rowsOfLine?: (line: string) => number;
-  /** Where a paged note's old body and chunks are copied before it moves to flowing; without it, none moves. */
+  /** Where a note's old body and chunks are copied before it moves between paged and flowing; without it, none moves. */
   backup?: InkNoteBackup;
 }
 
@@ -85,15 +87,35 @@ export const INK_SAVE_FAILED =
 export const INK_PAGES_UNREADABLE =
   "Some pages could not be read. They show empty, and nothing drawn on them will be saved until the note is reopened.";
 
-/** Notes being moved to flowing: a second load of one waits for the first move. */
-const migrations = new Map<string, Promise<string[] | null>>();
+/** Notes being moved between flowing and paged: a second load of one waits for the first move. */
+const migrations = new Map<string, Promise<unknown>>();
 
-function migrateOnce(noteId: string, migrate: () => Promise<string[] | null>): Promise<string[] | null> {
-  const running = migrations.get(noteId);
+function migrateOnce<T>(noteId: string, migrate: () => Promise<T>): Promise<T> {
+  const running = migrations.get(noteId) as Promise<T> | undefined;
   if (running) return running;
   const next = migrate().finally(() => migrations.delete(noteId));
   migrations.set(noteId, next);
   return next;
+}
+
+/**
+ * A flowing chunk still on a page shown paged (its move back failed) reads as
+ * unreadable: its strokes are relative to text, and a save would replace them.
+ */
+async function guardFlowChunks(pages: InkStoredPage[]): Promise<InkStoredPage[]> {
+  const out: InkStoredPage[] = [];
+  for (const page of pages) {
+    if (!page.chunk) {
+      out.push(page);
+      continue;
+    }
+    const flow = await decodeInkFlowChunk(page.chunk, availableInkChunkCodec()).then(
+      () => true,
+      () => false,
+    );
+    out.push(flow ? { ...page, chunk: null, unreadable: true } : page);
+  }
+  return out;
 }
 
 export function useInkNoteStore(deps: InkNoteStoreDeps) {
@@ -373,11 +395,34 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
           );
           if (text) textPagesRef.current = text;
         }
+        if (rowsOfLine && !inkFlowingPages() && backupInk && save) {
+          const meta = metaRef.current;
+          const oldBody = readyCore().writeInkNoteBody(meta, typedCore().joinInkTextLayer([...textPagesRef.current]));
+          const paged = await migrateOnce(noteId, () =>
+            migrateFlowingToPaged(
+              chunks,
+              noteId,
+              meta,
+              textPagesRef.current,
+              rowsOfLine,
+              (old) => backupInk(noteId, oldBody, old),
+              (nextMeta, texts) => {
+                const next = readyCore().writeInkNoteBody(nextMeta, typedCore().joinInkTextLayer(texts));
+                markOwn(next);
+                return save(next);
+              },
+            ),
+          );
+          if (paged) {
+            metaRef.current = paged.meta;
+            textPagesRef.current = paged.textPages;
+          }
+        }
         const flowing =
           rowsOfLine && inkFlowingPages()
             ? await loadFlowingNote(chunks, noteId, metaRef.current, textPagesRef.current, rowsOfLine)
             : null;
-        return flowing ?? { pages: await loadInkPages(chunks, noteId, metaRef.current), layout: null };
+        return flowing ?? { pages: await guardFlowChunks(await loadInkPages(chunks, noteId, metaRef.current)), layout: null };
       })
       .then(({ pages, layout }) => {
         if (!live) return;

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-11-21
+checked: 2026-12-17
 ---
 # Handwriting
 
@@ -154,6 +154,11 @@ On a Mac, Ctrl means ⌘.
 - Each stroke is drawn as one smooth filled outline.
 - Ink colours follow the theme: switching between light and dark redraws your
   strokes in the matching shade, and the saved ink stays the same.
+- Ink stays where you wrote it on the page. Editing the text never moves it.
+  A note made while ink flowed with its text opens on fixed pages again, with
+  every stroke where you last saw it; a copy of the old ink is kept first.
+- A picture whose file name has spaces or brackets, such as
+  `Untitled (2).note.md`, is placed once and stays a figure.
 
 ## Stuck?
 

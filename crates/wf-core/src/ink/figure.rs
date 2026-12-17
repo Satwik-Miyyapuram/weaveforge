@@ -10,7 +10,7 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::js_math::{max, min, round};
-use crate::papers::js_regex::{compile, space_class};
+use crate::papers::js_regex::compile;
 use crate::reader_analysis::lines::{is_js_space, js_trim, js_trim_end};
 use crate::sync::frontmatter::js_number;
 use crate::sync::ink_note::js_number_of;
@@ -153,14 +153,15 @@ fn token_re() -> &'static Regex {
     regex(&RE, || r"\b([a-z])=([0-9.,-]+)".to_owned())
 }
 
+/// An image path: spaces and balanced parentheses are allowed, as in
+/// `notes/Untitled (2).note.md/a.webp`, line breaks are not.
+const PATH: &str = r"(?:[^()\n]|\([^()\n]*\))+";
+
 /// One figure line: `![figure …](vault:path)` or `paperimg:`.
 fn figure_line_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     regex(&RE, || {
-        format!(
-            r"^!\[\s*figure\b([^\]]*)\]\((?:vault:|paperimg:)([^){}]+)\)$",
-            space_class()
-        )
+        format!(r"^!\[\s*figure\b([^\]]*)\]\((?:vault:|paperimg:)({PATH})\)$")
     })
 }
 
@@ -168,18 +169,13 @@ fn figure_line_re() -> &'static Regex {
 fn any_image_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     regex(&RE, || {
-        format!(
-            r"!\[[^\]]*\]\((?:vault:|paperimg:)([^){}]+)\)",
-            space_class()
-        )
+        format!(r"!\[[^\]]*\]\((?:vault:|paperimg:)({PATH})\)")
     })
 }
 
 fn background_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    regex(&RE, || {
-        format!(r"^!\[page background\]\(vault:([^){}]+)\)$", space_class())
-    })
+    regex(&RE, || format!(r"^!\[page background\]\(vault:({PATH})\)$"))
 }
 
 /// The geometry tokens in an image alt, or `None` when the box is not complete.
@@ -557,6 +553,29 @@ mod tests {
         );
         assert_eq!(parse_figure_crop("1,,3,4"), Some([1.0, 0.0, 3.0, 4.0]));
         assert_eq!(parse_figure_crop("1,2,3"), None);
+    }
+
+    #[test]
+    fn a_path_with_spaces_and_parentheses_is_one_figure() {
+        let path = "notes/Untitled (2).note.md/f.webp";
+        let line = format!("![figure x=1 y=2 w=3 h=4](vault:{path})");
+        let figures = ink_page_figures(&format!("{line}\nhello"));
+        assert_eq!(figures.len(), 1);
+        assert_eq!(figures[0].path, path);
+        // Placing it again replaces its line rather than adding a second one.
+        assert_eq!(
+            with_ink_page_figures(
+                &format!("{line}\n\nhello"),
+                &[placement(path, 5.0, 2.0, 3.0, 4.0, None)]
+            ),
+            format!("![figure x=5 y=2 w=3 h=4](vault:{path})\n\nhello")
+        );
+        assert_eq!(
+            figure_alt_for(&format!("{line} and ![b](vault:x.png)"), path).as_deref(),
+            Some("figure x=1 y=2 w=3 h=4")
+        );
+        let with_bg = format!("![page background](vault:{path})\n\n{line}");
+        assert_eq!(ink_page_figures(&with_bg).len(), 1);
     }
 
     #[test]
