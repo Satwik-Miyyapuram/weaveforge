@@ -644,6 +644,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       logSync,
       notifications,
       images: logImageStore,
+      draftImagePage: (logEntryRepository as { draftImagePage?: () => string }).draftImagePage?.bind(logEntryRepository),
       readingMarks: backend.readerAnnotationRepository,
     }),
     report: new ReportFacade({

@@ -1,4 +1,6 @@
 import type { LogImageStore } from "@/features/logbook/infrastructure/parts";
+import { LOG_IMAGE_PREFIX } from "@/features/logbook/lib/log-image-ref";
+import { readyCore } from "@/lib/rust-core";
 import type { ILogEntryManager, ILogSyncIntegration, IReaderAnnotationProjectSource, ILogEntryRepository, INotificationIntegration, LogEntry } from "@weaveforge/core";
 
 export class LogbookFacade {
@@ -8,7 +10,12 @@ export class LogbookFacade {
       addLogEntry: ILogEntryManager;
       logSync: ILogSyncIntegration;
       notifications: INotificationIntegration;
-      images: Pick<LogImageStore, "upload" | "fetchBlobs">;
+      images: Pick<LogImageStore, "upload" | "fetchBlobs"> & {
+        /** Moves a picture of page `from` beside page `to`; left out where pictures do not sit beside their file. */
+        adopt?: (ref: string, from: string, to: string) => Promise<string>;
+      };
+      /** The page a new entry's pictures stage under until it is saved; "draft" when left out. */
+      draftImagePage?: () => string;
       /** Reader marks project-wide, for drafting a day's reading. */
       readingMarks: IReaderAnnotationProjectSource;
     },
@@ -66,6 +73,27 @@ export class LogbookFacade {
   /** Store a pasted or dropped image under the entry it belongs to (S-16). */
   uploadImage(entryId: string, blob: Blob, ext: string) {
     return this.deps.images.upload(entryId, blob, ext);
+  }
+
+  /** Store a picture pasted into a new entry, which has no file yet: it stages under the draft page. */
+  uploadDraftImage(blob: Blob, ext: string) {
+    return this.deps.images.upload(this.draftPage(), blob, ext);
+  }
+
+  /** Moves the staged pictures `entry` names beside its file and saves the body that names them there. */
+  async adoptDraftImages(entry: LogEntry): Promise<LogEntry> {
+    const adopt = this.deps.images.adopt;
+    if (!adopt) return entry;
+    let body = entry.body;
+    for (const path of readyCore().imagePathsInBody(entry.body, LOG_IMAGE_PREFIX)) {
+      const moved = await adopt(path, this.draftPage(), entry.id);
+      if (moved !== path) body = body.replaceAll(`${LOG_IMAGE_PREFIX}${path}`, `${LOG_IMAGE_PREFIX}${moved}`);
+    }
+    return body === entry.body ? entry : this.saveEntryBody(entry.id, body, entry.body);
+  }
+
+  private draftPage(): string {
+    return this.deps.draftImagePage?.() ?? "draft";
   }
 
   fetchImageBlobs(paths: readonly string[]) {

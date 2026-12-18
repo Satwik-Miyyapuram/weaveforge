@@ -79,3 +79,51 @@ test("an entry that is not there is refused by the use case, not papered over", 
   await assert.rejects(() => logbook.saveEntryBody("gone", "orphan"), /No log entry with id "gone"/);
   assert.equal(written.length, 0, "nothing should have been written");
 });
+
+test("a new entry's pictures stage under the draft page, then move beside the saved entry", async () => {
+  const { loadTestCore } = await import("@/lib/test/load-test-core");
+  await loadTestCore();
+  const uploads: string[] = [];
+  const adopted: string[] = [];
+  const saved = entry({ id: "p/logbook/e1.log.md", body: "a ![](logimg:p/.weaveforge/log-draft.ink/image-1.png) b ![](logimg:old/x.webp)" });
+  const written: string[] = [];
+  const logbook = new LogbookFacade({
+    logEntries: { getById: async () => saved } as unknown as ILogEntryRepository,
+    addLogEntry: {
+      update: async (id: string, input: { body: string }) => (written.push(input.body), { ...saved, ...input, id }),
+    } as unknown as ILogEntryManager,
+    images: {
+      upload: async (page: string) => (uploads.push(page), "x"),
+      fetchBlobs: async () => new Map(),
+      adopt: async (ref: string, from: string, to: string) => (
+        adopted.push(`${ref} ${from} ${to}`), ref.startsWith("p/.weaveforge/") ? "p/logbook/e1.log.ink/image-1.png" : ref
+      ),
+    },
+    draftImagePage: () => "p/.weaveforge/log-draft.md",
+  } as never);
+
+  await logbook.uploadDraftImage(new Blob(["x"]), "png");
+  assert.deepEqual(uploads, ["p/.weaveforge/log-draft.md"]);
+  const after = await logbook.adoptDraftImages(saved);
+  assert.equal(after.body, "a ![](logimg:p/logbook/e1.log.ink/image-1.png) b ![](logimg:old/x.webp)");
+  assert.deepEqual(written, [after.body]);
+  assert.ok(adopted.every((a) => a.endsWith(" p/.weaveforge/log-draft.md p/logbook/e1.log.md")));
+});
+
+test("with nothing to move, or no folder to move into, adopting saves nothing", async () => {
+  const { loadTestCore } = await import("@/lib/test/load-test-core");
+  await loadTestCore();
+  const written: string[] = [];
+  const make = (adopt?: (ref: string) => Promise<string>) =>
+    new LogbookFacade({
+      logEntries: { getById: async () => entry() } as unknown as ILogEntryRepository,
+      addLogEntry: { update: async (_id: string, input: { body: string }) => (written.push(input.body), entry()) } as unknown as ILogEntryManager,
+      images: { upload: async () => "x", fetchBlobs: async () => new Map(), adopt },
+    } as never);
+  const plain = entry({ body: "no pictures" });
+  assert.equal(await make(async (ref) => ref).adoptDraftImages(plain), plain);
+  const pictured = entry({ body: "![](logimg:p/.weaveforge/log-draft.ink/image-1.png)" });
+  assert.equal(await make(async (ref) => ref).adoptDraftImages(pictured), pictured);
+  assert.equal(await make().adoptDraftImages(pictured), pictured);
+  assert.deepEqual(written, []);
+});

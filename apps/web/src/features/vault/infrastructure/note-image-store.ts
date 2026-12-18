@@ -34,16 +34,38 @@ export class NoteImageAssetStore implements IVaultAssetStore {
 
   async upload(pageId: string, blob: Blob, ext: string): Promise<string> {
     const fs = this.folder();
-    const page = fs ? ((await this.pathOf(pageId).catch(() => null)) ?? pageId) : pageId;
-    const dir = fs ? noteImageDir(page) : null;
+    const dir = fs ? await this.dirOf(pageId) : null;
     if (!fs || !dir || !/^[A-Za-z0-9]+$/.test(ext)) return this.bucket.upload(pageId, blob, ext);
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return encodeImagePath(await this.writeNext(fs, dir, new Uint8Array(await blob.arrayBuffer()), ext.toLowerCase()));
+  }
+
+  /**
+   * Moves a picture of page `from` (a draft, whose pictures were staged before its page had a file) into
+   * page `to`'s ink folder as its next `image-<n>`, and returns the new ref. Any other ref, or one whose file
+   * is gone, is returned as it is.
+   */
+  async adopt(ref: string, from: string, to: string): Promise<string> {
+    const file = noteImagePathOf(ref);
+    const fs = this.folder();
+    const staged = fs && file ? await this.dirOf(from) : null;
+    const dir = staged && file?.startsWith(`${staged}/`) ? await this.dirOf(to) : null;
+    if (!fs || !file || !dir || !(await fs.stat(file))) return ref;
+    const path = await this.writeNext(fs, dir, await fs.readFile(file), file.slice(file.lastIndexOf(".") + 1));
+    await moveToTrash(fs, file, Date.now());
+    return encodeImagePath(path);
+  }
+
+  private async dirOf(pageId: string): Promise<string | null> {
+    return noteImageDir((await this.pathOf(pageId).catch(() => null)) ?? pageId);
+  }
+
+  private async writeNext(fs: IWorkspaceFs, dir: string, bytes: Uint8Array, ext: string): Promise<string> {
     await fs.mkdirp(dir);
     const names = (await fs.list(dir)).map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1));
-    const path = `${dir}/${nextImageName(names, ext.toLowerCase())}`;
+    const path = `${dir}/${nextImageName(names, ext)}`;
     await fs.writeFile(path, bytes);
     if (!sameBytes(await fs.readFile(path), bytes)) throw new Error(`${path} did not read back as written.`);
-    return encodeImagePath(path);
+    return path;
   }
 
   async remove(path: string): Promise<void> {

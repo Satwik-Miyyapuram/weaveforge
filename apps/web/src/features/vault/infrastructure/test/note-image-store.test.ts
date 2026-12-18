@@ -10,6 +10,7 @@ before(loadTestCore);
 
 const NOTE = "thesis/notes/Untitled (2).note.md";
 const DIR = "thesis/notes/Untitled (2).note.ink";
+const DRAFT = "thesis/.weaveforge/log-draft.md";
 const OLD = "8d731734-bdcd-4f08-b648-efd15fdf75da/thesis/x.note.md/f9280d0d-c077-48a9-b609-99f07c32187f.webp";
 
 function bucket() {
@@ -109,4 +110,30 @@ test("a report section's and a log entry's pictures go in their own ink folder; 
   assert.equal(await log.store.upload("e-1", blob("l"), "webp"), "thesis/logbook/2026/12/2026-12-18.log.ink/image-1.webp");
   const unsaved = make(fs, async () => null);
   assert.equal(await unsaved.store.upload("0b6a1c3e-1f2a-4b5c-8d9e-0f1a2b3c4d5e", blob("u"), "png"), "bucket/key.png");
+});
+
+test("adopt moves a staged picture into the page's ink folder as its next image-<n>, then trashes the staged one", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile(`${DIR}/image-1.png`, "old");
+  const { store } = make(fs, async (id) => (id === "n-1" ? NOTE : null));
+  const staged = await store.upload(DRAFT, blob("new"), "png");
+  assert.equal(staged, "thesis/.weaveforge/log-draft.ink/image-1.png");
+  assert.equal(await store.adopt(staged, DRAFT, "n-1"), "thesis/notes/Untitled%20%282%29.note.ink/image-2.png");
+  assert.equal(await fs.readText(`${DIR}/image-2.png`), "new");
+  assert.equal(await fs.stat("thesis/.weaveforge/log-draft.ink/image-1.png"), null, "the staged copy is gone");
+});
+
+test("adopt moves only the draft's pictures: another page's, a bucket ref, and a missing file stay as they are", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile(`${DIR}/image-1.png`, "x");
+  await fs.writeFile("thesis/other.ink/image-1.png", "y");
+  const { store } = make(fs, async (id) => (id === "n-1" ? NOTE : null));
+  const own = "thesis/notes/Untitled%20%282%29.note.ink/image-1.png";
+  assert.equal(await store.adopt(own, DRAFT, "n-1"), own);
+  assert.equal(await store.adopt("thesis/other.ink/image-1.png", DRAFT, "n-1"), "thesis/other.ink/image-1.png");
+  assert.equal(await fs.readText("thesis/other.ink/image-1.png"), "y");
+  assert.equal(await store.adopt(OLD, DRAFT, "n-1"), OLD);
+  const gone = "thesis/.weaveforge/log-draft.ink/image-3.png";
+  assert.equal(await store.adopt(gone, DRAFT, "n-1"), gone);
+  assert.equal(await make(null).store.adopt(gone, DRAFT, "n-1"), gone);
 });

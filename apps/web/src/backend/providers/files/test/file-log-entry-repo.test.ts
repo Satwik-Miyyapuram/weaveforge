@@ -190,3 +190,8 @@ test("pathOf names the file that holds an entry, and null for one not saved yet"
   assert.match(path ?? "", /^thesis\/logbook\/.*\.log\.md$/);
   assert.equal(await repo.pathOf(crypto.randomUUID()), null);
 });
+
+test("a new entry's pictures stage in its project's hidden draft page, which no entry and no ink scan sees", async () => {
+  assert.equal(new FileLogEntryRepository(new MemoryWorkspaceFs(), () => "thesis").draftImagePage(), "thesis/.weaveforge/log-draft.md");
+  assert.equal(new FileLogEntryRepository(new MemoryWorkspaceFs(), () => "").draftImagePage(), ".weaveforge/log-draft.md");
+});
