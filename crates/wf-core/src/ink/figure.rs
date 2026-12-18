@@ -269,10 +269,11 @@ fn split_lines(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The figures a page's text places, in line order.
+/// The figures a page's text places, in line order, one per image: when a
+/// path repeats (earlier builds wrote a line per drag step), the last line wins.
 #[must_use]
 pub fn ink_page_figures(text: &str) -> Vec<FigurePlacement> {
-    split_lines(text)
+    let all: Vec<FigurePlacement> = split_lines(text)
         .into_iter()
         .filter_map(|line| {
             let caps = figure_line_re().captures(js_trim(line))?;
@@ -287,6 +288,11 @@ pub fn ink_page_figures(text: &str) -> Vec<FigurePlacement> {
                 crop: geometry.crop,
             })
         })
+        .collect();
+    all.iter()
+        .enumerate()
+        .filter(|(i, one)| !all[i + 1..].iter().any(|later| later.path == one.path))
+        .map(|(_, one)| one.clone())
         .collect()
 }
 
@@ -553,6 +559,27 @@ mod tests {
         );
         assert_eq!(parse_figure_crop("1,,3,4"), Some([1.0, 0.0, 3.0, 4.0]));
         assert_eq!(parse_figure_crop("1,2,3"), None);
+    }
+
+    #[test]
+    fn a_repeated_figure_line_is_one_figure_the_last_written() {
+        // Earlier builds wrote one more line per drag step instead of moving it.
+        let text = "![figure x=1 y=1 w=10 h=10](vault:a.webp)\n\n\
+                    ![figure x=5 y=5 w=10 h=10](vault:b.webp)\n\n\
+                    ![figure x=2 y=2 w=10 h=10](vault:a.webp)\n\n\
+                    ![figure x=3 y=3 w=10 h=10](vault:a.webp)\n\nhello";
+        assert_eq!(
+            ink_page_figures(text),
+            vec![
+                placement("b.webp", 5.0, 5.0, 10.0, 10.0, None),
+                placement("a.webp", 3.0, 3.0, 10.0, 10.0, None),
+            ]
+        );
+        let moved = vec![placement("a.webp", 7.0, 7.0, 10.0, 10.0, None)];
+        assert_eq!(
+            with_ink_page_figures(text, &moved),
+            "![figure x=7 y=7 w=10 h=10](vault:a.webp)\n\nhello"
+        );
     }
 
     #[test]
