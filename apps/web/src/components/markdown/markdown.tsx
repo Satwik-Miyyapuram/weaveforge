@@ -135,11 +135,12 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // `<https://…>` and a bare `https://…` are links too — notes are full of
     // pasted addresses that nobody wraps in brackets. Anything already inside a
     // tag (an `href`, an `src`, a label that is itself a URL) is left alone by
-    // the lookbehind; trailing sentence punctuation stays outside the link.
+    // the lookbehind, as is the page origin inside a picture's `blob:` src;
+    // trailing sentence punctuation stays outside the link.
     .replace(/&lt;(https?:\/\/[^\s&<>]+)&gt;/g, (_m, href: string) => {
       return `<a href="${href}" target="_blank" rel="noreferrer">${href}</a>`;
     })
-    .replace(/(?<![="'>\w/])(https?:\/\/[^\s<]+)/g, (m: string) => {
+    .replace(/(?<![="'>\w/])(?<!blob:)(https?:\/\/[^\s<]+)/g, (m: string) => {
       let url = m;
       let tail = "";
       while (/[.,;:!?)]$/.test(url)) {

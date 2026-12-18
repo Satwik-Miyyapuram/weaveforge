@@ -182,6 +182,14 @@ test("resolveImageSrc rewrites a src, and a null answer drops the reference", ()
   assert.equal((html.match(/<img /g) ?? []).length, 1);
 });
 
+test("a picture at a blob: URL of an https page stays one image, not a link inside its src", () => {
+  const url = "blob:https://app.localhost/dafa82a1-b6c3-4441-8397-3a1297ff7421";
+  const html = renderMarkdownPlain(`![pic](${url})`);
+  assert.match(html, new RegExp(`<img src="${url}" alt="pic"`));
+  assert.doesNotMatch(html, /<a /);
+  assert.match(renderMarkdownPlain("see https://x.org now"), /<a href="https:\/\/x\.org"/);
+});
+
 test("two Shiki renders in flight do not share a fence cursor", async () => {
   // A note opened from a link renders its preview and, a moment later, its
   // full body. Both passes await the highlighter between fences; a shared
