@@ -10,6 +10,7 @@ import { ConflictError, isSafeWorkspacePath } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveToTrash } from "@/lib/workspace-trash";
+import { renameLegacyInkPagesNamedIn } from "@/features/notes/infrastructure/ink-page-rename";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { conflictBasePath } from "@/backend/providers/files/conflict-path";
 
@@ -73,6 +74,8 @@ export class FilePaperRepository implements IPaperRepository {
   private readonly writeIds: boolean;
   /** Each file's last parse, by path: a scan reads every file but parses only the ones whose text changed. */
   private parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
+  /** Set once the old ULID stroke pages were renamed this open (see renameInkPages). */
+  private renamedPages = false;
   /** Per paper, the conflict copy a refused save last wrote. */
   private readonly copies: ConflictCopies;
 
@@ -401,7 +404,17 @@ export class FilePaperRepository implements IPaperRepository {
     const failures: PaperFileFailure[] = [];
     if (!(await this.fs.stat(dir))) return { reads, failures };
     const paths: string[] = [];
-    for await (const entry of this.fs.walk(dir)) if (entry.path.endsWith(PAPER_SUFFIX) && conflictBasePath(entry.path) === null) paths.push(entry.path);
+    const inked = new Set<string>();
+    for await (const entry of this.fs.walk(dir)) {
+      if (entry.path.endsWith(PAPER_SUFFIX) && conflictBasePath(entry.path) === null) paths.push(entry.path);
+      const ink = /^(.*\.paper)\.ink\/(?!page-)[^/]+\.inkb$/.exec(entry.path);
+      if (ink) inked.add(`${ink[1]}.md`);
+    }
+    if (!this.renamedPages) {
+      // Once per open, before any reader holds a page's old name.
+      this.renamedPages = true;
+      await this.renameInkPages(paths.filter((path) => inked.has(path)));
+    }
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
     const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
@@ -429,6 +442,17 @@ export class FilePaperRepository implements IPaperRepository {
     // Only the files this walk saw: a deleted or unreadable file drops out.
     this.parsed = parsed;
     return { reads, failures };
+  }
+
+  /** Renames each paper's old ULID stroke pages to `page-<n>`, and its ink header with them. One that fails is left as it was. */
+  private async renameInkPages(paths: readonly string[]): Promise<void> {
+    for (const path of paths) {
+      try {
+        await renameLegacyInkPagesNamedIn(this.fs, typedCore().inkStrokesDir(path), { path, text: await this.fs.readText(path) });
+      } catch {
+        // Changed on disk or not writable: the old names still read.
+      }
+    }
   }
 }
 

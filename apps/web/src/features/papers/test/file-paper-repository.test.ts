@@ -619,3 +619,18 @@ test("save with seen never brings back a paper whose file is gone", async () => 
   await assert.rejects(repo.save(paper({ summary: "mine" }), paper()), ConflictError);
   for await (const entry of fs.walk(`${ROOT}/papers`)) assert.fail(`wrote ${entry.path}`);
 });
+
+test("opening the papers renames a paper's old ULID stroke pages to page-<n> and rewrites its header", async () => {
+  const { fs, repo } = setup();
+  const ulid = "01M515E812RHRT9VFH0B4FCK83";
+  const path = `${ROOT}/papers/causalforge.paper.md`;
+  const header = `<!-- weaveforge-ink ink-pages=1 ink-paper=blank ink-page-order=${ulid} -->`;
+  await fs.writeFile(path, `---\nweaveforge-type: paper\ntitle: causalforge\nstatus: reading\n---\n${header}\n# causalforge\n`);
+  await fs.writeFile(`${ROOT}/papers/causalforge.paper.ink/${ulid}.inkb`, "ink");
+  const [read] = await repo.list();
+  assert.ok(read);
+  assert.doesNotMatch(await fs.readText(path), new RegExp(ulid));
+  assert.match(await fs.readText(path), /ink-page-order=page-1 -->/);
+  assert.equal(await fs.readText(`${ROOT}/papers/causalforge.paper.ink/page-1.inkb`), "ink");
+  assert.equal(await fs.stat(`${ROOT}/papers/causalforge.paper.ink/${ulid}.inkb`), null);
+});

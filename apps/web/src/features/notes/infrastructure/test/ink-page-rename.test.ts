@@ -2,7 +2,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { renameLegacyInkPages } from "../ink-page-rename";
+import { renameLegacyInkPages, renameLegacyInkPagesNamedIn } from "../ink-page-rename";
 import { files, setup } from "./file-note-repo-fixture";
 
 before(loadTestCore);
@@ -129,4 +129,63 @@ test("opening the notes renames an ink note's old pages once", async () => {
   await fs.writeFile(chunk(B), "late");
   await repo.list();
   assert.equal(await fs.readText(chunk(B)), "late");
+});
+
+const PAPER = "thesis/papers/causalforge.paper.md";
+const PAPER_DIR = "thesis/papers/causalforge.paper.ink";
+const header = (order: string) => `<!-- weaveforge-ink ink-pages=2 ink-paper=blank ink-page-order=${order} ink-hand=right -->`;
+const paperText = (order: string) => `---
+title: causalforge
+summary: "${header(order)}\n# causalforge"
+---
+${header(order)}
+# causalforge
+`;
+
+test("a paper's old pages become page-<n> in its header order, and every mention in the paper follows", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const text = paperText(`${B},${A}`);
+  await fs.writeFile(PAPER, text);
+  await fs.writeFile(`${PAPER_DIR}/${A}.inkb`, "second");
+  await fs.writeFile(`${PAPER_DIR}/${B}.inkb`, "first");
+  assert.equal(await renameLegacyInkPagesNamedIn(fs, PAPER_DIR, { path: PAPER, text }), true);
+  assert.equal(await fs.readText(PAPER), paperText("page-1,page-2"));
+  assert.equal(await fs.readText(`${PAPER_DIR}/page-1.inkb`), "first");
+  assert.equal(await fs.readText(`${PAPER_DIR}/page-2.inkb`), "second");
+  assert.deepEqual((await files(fs)).filter((p) => p.startsWith(PAPER_DIR)), [`${PAPER_DIR}/page-1.inkb`, `${PAPER_DIR}/page-2.inkb`]);
+  assert.equal(await renameLegacyInkPagesNamedIn(fs, PAPER_DIR, { path: PAPER, text: await fs.readText(PAPER) }), false);
+});
+
+test("a paper edited since it was read keeps its old pages and its header", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const text = paperText(A);
+  await fs.writeFile(PAPER, `${text}edited
+`);
+  await fs.writeFile(`${PAPER_DIR}/${A}.inkb`, "ink");
+  await assert.rejects(renameLegacyInkPagesNamedIn(fs, PAPER_DIR, { path: PAPER, text }));
+  assert.equal(await fs.readText(PAPER), `${text}edited
+`);
+  assert.equal(await fs.readText(`${PAPER_DIR}/${A}.inkb`), "ink");
+});
+
+test("opening the notes renames a canvas's and an old .ink.md's pages; the .ink.md header follows", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/board.canvas", JSON.stringify({ nodes: [], edges: [] }));
+  await fs.writeFile(`thesis/notes/board.canvas.ink/${A}.inkb`, "canvas");
+  const old = `---
+id: n-2
+title: Old
+---
+<!-- weaveforge-ink ink-pages=1 ink-paper=blank ink-page-order=${B} -->
+hi
+`;
+  await fs.writeFile("thesis/notes/Old.ink.md", old);
+  await fs.writeFile(`thesis/notes/Old.ink/${B}.inkb`, "old");
+  await repo.list();
+  assert.deepEqual((await files(fs)).filter((p) => p.includes(".ink/") || p.includes(".canvas.ink/")).sort(), [
+    "thesis/notes/Old.ink/page-1.inkb",
+    "thesis/notes/board.canvas.ink/page-1.inkb",
+  ]);
+  assert.equal(await fs.readText("thesis/notes/board.canvas.ink/page-1.inkb"), "canvas");
+  assert.match(await fs.readText("thesis/notes/Old.ink.md"), /ink-page-order=page-1 -->/);
 });

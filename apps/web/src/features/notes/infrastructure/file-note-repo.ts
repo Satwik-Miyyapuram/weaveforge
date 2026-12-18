@@ -39,7 +39,7 @@ import {
   type VaultPageTreeNode,
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
-import { renameLegacyInkPages } from "./ink-page-rename";
+import { renameLegacyInkPages, renameLegacyInkPagesNamedIn } from "./ink-page-rename";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { aliasItem, itemKey } from "@/backend/providers/files/legacy-item-ids";
@@ -323,13 +323,19 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     return moved;
   }
 
-  /** Renames each note's old ULID stroke pages to `page-<n>`. A note that fails is left for the next open. True when one changed. */
+  /**
+   * Renames each note's, canvas's and old `.ink.md`'s ULID stroke pages to `page-<n>`.
+   * A file that fails is left for the next open. True when one changed.
+   */
   private async renameInkPages(found: readonly Found[]): Promise<boolean> {
     let renamed = false;
     for (const f of found) {
-      if (!f.path.endsWith(SUFFIX)) continue;
       try {
-        if (await renameLegacyInkPages(this.fs, readyCore().inkStrokesDir(f.path), f.meta)) renamed = true;
+        let changed = false;
+        if (f.path.endsWith(SUFFIX)) changed = await renameLegacyInkPages(this.fs, readyCore().inkStrokesDir(f.path), f.meta);
+        else if (f.path.endsWith(CANVAS)) changed = await renameLegacyInkPages(this.fs, `${f.path}.ink`, undefined);
+        else if (f.path.endsWith(INK_SUFFIX)) changed = await renameLegacyInkPagesNamedIn(this.fs, readyCore().inkStrokesDir(f.path), f);
+        if (changed) renamed = true;
       } catch {
         // Changed on disk or not writable: the old names still read.
       }

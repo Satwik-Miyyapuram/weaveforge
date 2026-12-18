@@ -1,8 +1,9 @@
 /**
- * Renames a note's legacy ULID stroke pages (`01J….inkb`) to `page-<n>.inkb`,
- * in reading order, and rewrites ink.json's `ink-page-order` to match.
+ * Renames legacy ULID stroke pages (`01J….inkb`) to `page-<n>.inkb`, in
+ * reading order, and rewrites whatever names them to match: a note's ink.json,
+ * or the header in a paper's or an old `.ink.md`'s own text.
  *
- * Copy, read back, record, then remove: each copy reads back before ink.json
+ * Copy, read back, record, then remove: each copy reads back before anything
  * names it, and an old file goes only once a page holds its exact bytes. A
  * stop part way loses nothing, and the next load finishes the job: an old page
  * whose bytes a page already holds reuses that page instead of copying again.
@@ -23,15 +24,6 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  * `meta`. True when anything changed on disk.
  */
 export async function renameLegacyInkPages(fs: IWorkspaceFs, dir: string, meta: string | undefined): Promise<boolean> {
-  if ((await fs.stat(dir))?.kind !== "dir") return false;
-  const core = readyCore();
-  const present = (await fs.list(dir))
-    .filter((entry) => entry.kind === "file" && entry.path.endsWith(INK_CHUNK_EXT))
-    .map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1, -INK_CHUNK_EXT.length))
-    .filter((id) => core.isInkChunkId(id));
-  const legacy = present.filter((id) => !id.startsWith(PAGE));
-  if (legacy.length === 0) return false;
-
   let record: Record<string, unknown> | null = null;
   if (meta !== undefined) {
     try {
@@ -45,7 +37,60 @@ export async function renameLegacyInkPages(fs: IWorkspaceFs, dir: string, meta: 
   }
   const raw = record?.[ORDER];
   const declared = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
-  const order = core.composeInkPageOrder(declared, present);
+  return renamePages(fs, dir, declared, async (renamed, order) => {
+    if (!record || meta === undefined) return;
+    const next = [...new Set(order.map((id) => renamed.get(id) ?? id))];
+    const text = `${JSON.stringify({ ...record, [ORDER]: next }, null, 2)}\n`;
+    if (text !== meta) await writeChecked(fs, `${dir}/ink.json`, text, meta);
+  });
+}
+
+/**
+ * Renames the legacy pages in `dir` of a file that names them in its own
+ * text: a paper's ink header (in its body and its `summary:`) or an old
+ * `.ink.md`'s. Every old name in the text becomes the new one; the file is
+ * rewritten only while it still reads `file.text`. True when anything changed.
+ */
+export async function renameLegacyInkPagesNamedIn(fs: IWorkspaceFs, dir: string, file: { path: string; text: string }): Promise<boolean> {
+  const core = readyCore();
+  const declared: string[] = [];
+  for (const m of file.text.matchAll(/ink-page-order[=:]\s*\[?([A-Za-z0-9, -]*)/g)) {
+    for (const id of m[1]!.split(/[\s,]+/)) if (core.isInkChunkId(id) && !declared.includes(id)) declared.push(id);
+  }
+  return renamePages(fs, dir, declared, async (renamed) => {
+    let text = file.text;
+    for (const [id, page] of renamed) text = text.split(id).join(page);
+    if (text !== file.text) await writeChecked(fs, file.path, text, file.text);
+  });
+}
+
+async function writeChecked(fs: IWorkspaceFs, path: string, text: string, expected: string): Promise<void> {
+  if (!fs.writeTextIf || !(await fs.writeTextIf(path, text, expected))) {
+    throw new Error(`${path} changed on disk; its pages are renamed on a later load.`);
+  }
+  if ((await fs.readText(path)) !== text) throw new Error(`${path} did not read back as written.`);
+}
+
+/**
+ * Copies each legacy page in `dir` to `page-<n>` in reading order, calls
+ * `record` to name the new pages wherever the old ones were named, then
+ * removes each old page a new one holds the bytes of.
+ */
+async function renamePages(
+  fs: IWorkspaceFs,
+  dir: string,
+  declared: readonly string[],
+  record: (renamed: ReadonlyMap<string, string>, order: readonly string[]) => Promise<void>,
+): Promise<boolean> {
+  if ((await fs.stat(dir))?.kind !== "dir") return false;
+  const core = readyCore();
+  const present = (await fs.list(dir))
+    .filter((entry) => entry.kind === "file" && entry.path.endsWith(INK_CHUNK_EXT))
+    .map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1, -INK_CHUNK_EXT.length))
+    .filter((id) => core.isInkChunkId(id));
+  const legacy = present.filter((id) => !id.startsWith(PAGE));
+  if (legacy.length === 0) return false;
+  const order = core.composeInkPageOrder([...declared], present);
 
   const path = (id: string) => `${dir}/${id}${INK_CHUNK_EXT}`;
   const pages = present.filter((id) => id.startsWith(PAGE));
@@ -81,17 +126,7 @@ export async function renameLegacyInkPages(fs: IWorkspaceFs, dir: string, meta: 
     renamed.set(id, target);
   }
 
-  if (record && meta !== undefined) {
-    const next = [...new Set(order.map((id) => renamed.get(id) ?? id))];
-    const text = `${JSON.stringify({ ...record, [ORDER]: next }, null, 2)}\n`;
-    const metaPath = `${dir}/ink.json`;
-    if (text !== meta) {
-      if (!fs.writeTextIf || !(await fs.writeTextIf(metaPath, text, meta))) {
-        throw new Error(`${metaPath} changed on disk; its pages are renamed on a later load.`);
-      }
-      if ((await fs.readText(metaPath)) !== text) throw new Error(`${metaPath} did not read back as written.`);
-    }
-  }
+  await record(renamed, order);
   for (const [id, target] of renamed) {
     if (sameBytes(await fs.readFile(path(target)), await bytesOf(id))) await fs.remove(path(id));
   }
