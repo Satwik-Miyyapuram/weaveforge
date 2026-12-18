@@ -72,3 +72,11 @@ test("a note at the workspace root links its pictures without a leading folder",
   assert.equal(app, "![](vault:Top.note.ink/image-1.png)");
   assert.equal(toNoteRelativeImages(app, "Top.note.md"), "![](Top.note.ink/image-1.png)");
 });
+
+test("a paper's summary links read and write with the paperimg: prefix", () => {
+  const paper = "thesis/papers/x.paper.md";
+  const app = fromNoteRelativeImages("![](x.paper.ink/image-1.png)", paper, "paperimg:");
+  assert.equal(app, "![](paperimg:thesis/papers/x.paper.ink/image-1.png)");
+  assert.equal(toNoteRelativeImages(app, paper, "paperimg:"), "![](x.paper.ink/image-1.png)");
+  assert.equal(toNoteRelativeImages("![](vault:thesis/papers/x.paper.ink/image-1.png)", paper, "paperimg:"), "![](vault:thesis/papers/x.paper.ink/image-1.png)");
+});

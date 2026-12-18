@@ -2,7 +2,9 @@
  * Moves pictures stored the pre-0.9.10 way, `assets/notes/<user>/<page>/<uuid>.<ext>`,
  * into the ink folder of each note or canvas that shows them, as `image-<n>.<ext>`
  * (see note-image-paths.ts), and rewrites the refs: a note links its copy
- * relative to itself, a canvas names it by `vault:` workspace path.
+ * relative to itself, a canvas names it by `vault:` workspace path. A paper's
+ * pictures, `assets/paper-images/<user>/<paper>/<file>` named by `paperimg:`,
+ * move the same way into its `.paper.ink` folder.
  *
  * Copy, read back, rewrite, then trash: a copy reads back before a file names
  * it, and an old picture goes to the trash only once no file still names it. A
@@ -20,6 +22,10 @@ const NOTE_VAULT_REF = new RegExp(`\\]\\(vault:(${UUID}/[^\\n]*?/${UUID}\\.${EXT
 const NOTE_RELATIVE_REF = new RegExp(`\\]\\(((?:\\.\\./)*)assets/notes/(${UUID}/[^\\n]*?/${UUID}\\.${EXT})\\)`, "g");
 /** A canvas picture node: `"file": "vault:<user>/<page path>/<uuid>.<ext>"`. */
 const CANVAS_VAULT_REF = new RegExp(`"vault:(${UUID}/[^"\\n]*?/${UUID}\\.${EXT})"`, "g");
+/** A paper picture: `](paperimg:<user>/<paper>/<file>.<ext>)`, the file a uuid (`.full`) or a chart name. */
+const PAPER_REF = new RegExp(`\\]\\(paperimg:(${UUID}/${UUID}/[^)\\s/]+\\.${EXT})\\)`, "g");
+const PAPER = ".paper.md";
+const FULL = /\.full\.[^./]+$/;
 
 export interface LegacyImageFile {
   path: string;
@@ -41,12 +47,14 @@ function decoded(path: string): string {
   }
 }
 
-/** Where an old picture might be: under the note's project, the page's project, or the workspace root. */
+/** Where an old picture might be: under the note's project, the page's project, or the workspace root; a paper's under its project or the root. */
 function candidates(file: string, stored: string, relativeDir: string | null): string[] {
   if (relativeDir !== null) return [join(relativeDir, "assets/notes", stored)];
+  const paper = file.endsWith(PAPER);
+  const bucket = paper ? "assets/paper-images" : "assets/notes";
   const page = stored.slice(stored.indexOf("/") + 1);
-  const roots = [file.split("/")[0]!, page.split("/")[0]!, ""];
-  return [...new Set(roots.flatMap((root) => [stored, decoded(stored)].map((p) => join(root, "assets/notes", p))))];
+  const roots = paper ? [file.split("/")[0]!, ""] : [file.split("/")[0]!, page.split("/")[0]!, ""];
+  return [...new Set(roots.flatMap((root) => [stored, decoded(stored)].map((p) => join(root, bucket, p))))];
 }
 
 /** `dir` climbed `hops` times, or null when it climbs out of the workspace. */
@@ -64,6 +72,10 @@ function refsOf(file: LegacyImageFile): Ref[] {
   const refs: Ref[] = [];
   if (file.path.endsWith(".canvas")) {
     for (const m of file.text.matchAll(CANVAS_VAULT_REF)) refs.push({ whole: m[0], source: m[1]! });
+    return refs;
+  }
+  if (file.path.endsWith(PAPER)) {
+    for (const m of file.text.matchAll(PAPER_REF)) refs.push({ whole: m[0], source: m[1]! });
     return refs;
   }
   for (const m of file.text.matchAll(NOTE_VAULT_REF)) refs.push({ whole: m[0], source: m[1]! });
@@ -164,7 +176,9 @@ export async function moveLegacyImages(fs: IWorkspaceFs, files: readonly LegacyI
   const named = await stillNamed(fs, [...moved].filter((old) => !kept.has(old)));
   for (const old of moved) {
     if (kept.has(old) || named.has(old)) continue;
-    for (const target of [old, `${old}.sha256`]) {
+    // A paper picture's thumbnail goes with it.
+    const thumb = FULL.test(old) ? old.replace(FULL, ".thumb.webp") : null;
+    for (const target of [old, `${old}.sha256`, ...(thumb ? [thumb, `${thumb}.sha256`] : [])]) {
       if (await fs.stat(target)) await moveToTrash(fs, target, Date.now());
     }
   }

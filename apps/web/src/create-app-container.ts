@@ -223,7 +223,11 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
 
   // Pictures go to the folder, which needs no account: signed out, they file under the local user.
   const assetSession = localUserSession(backend.session);
-  const paperImageStore = new PaperImageStore(encryptedBlobStore, assetSession);
+  const bucketPaperImages = new PaperImageStore(encryptedBlobStore, assetSession);
+  // A folder paper's new pictures sit in its `.paper.ink` folder as image-<n>, as a note's do.
+  const paperPathOf = (paperRepository as { pathOf?: (id: string) => Promise<string | null> }).pathOf?.bind(paperRepository);
+  const paperImageStore =
+    filesMode && paperPathOf ? new NoteImageAssetStore(activeWorkspaceFs, paperPathOf, bucketPaperImages) : bucketPaperImages;
   // A folder note's new pictures sit in its ink folder as image-<n>; older refs still read from the bucket store.
   const bucketVaultAssets = new VaultAssetStore(encryptedBlobStore, assetSession);
   const vaultAssetStore = filesMode

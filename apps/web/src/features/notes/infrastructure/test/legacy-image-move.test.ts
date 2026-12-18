@@ -168,3 +168,38 @@ test("a note linking its own image-<n> keeps the relative link when saved, edite
   await repo.save({ ...opened, body: `${opened.body}more\n` });
   assert.match(await fs.readText(note), /!\[\]\(Untitled%20%282%29\.note\.ink\/image-1\.webp\)\nmore\n/);
 });
+
+const PAPER_FILE = "thesis/papers/attention.paper.md";
+const PAPER_ID = "74a82fc5-49db-4e4f-ab29-ec41f68e5712";
+const paperStore = (project: string, file: string) => `${project ? `${project}/` : ""}assets/paper-images/${USER}/${PAPER_ID}/${file}`;
+
+test("a paper's old picture moves into its .paper.ink folder and the summary link becomes relative", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const old = paperStore("thesis", "attention-arch.png");
+  const text = `---\nsummary: "Arch:\n\n![fig](paperimg:${USER}/${PAPER_ID}/attention-arch.png)"\n---\n`;
+  await seed(fs, { [PAPER_FILE]: text, [old]: "ARCH", [`${old}.sha256`]: "h" });
+  assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), true);
+  assert.equal(await fs.readText(PAPER_FILE), `---\nsummary: "Arch:\n\n![fig](attention.paper.ink/image-1.png)"\n---\n`);
+  assert.equal(await fs.readText("thesis/papers/attention.paper.ink/image-1.png"), "ARCH");
+  assert.equal(await fs.stat(old), null);
+  assert.equal(await fs.stat(`${old}.sha256`), null);
+});
+
+test("a paper's uploaded .full picture under the workspace root moves, and its thumbnail is trashed too", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const full = paperStore("", `${PIC}.full.webp`);
+  const thumb = paperStore("", `${PIC}.thumb.webp`);
+  await seed(fs, { [PAPER_FILE]: `![](paperimg:${USER}/${PAPER_ID}/${PIC}.full.webp)\n`, [full]: "FULL", [thumb]: "T", [`${thumb}.sha256`]: "h" });
+  assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), true);
+  assert.equal(await fs.readText(PAPER_FILE), "![](attention.paper.ink/image-1.webp)\n");
+  assert.equal(await fs.readText("thesis/papers/attention.paper.ink/image-1.webp"), "FULL");
+  for (const gone of [full, thumb, `${thumb}.sha256`]) assert.equal(await fs.stat(gone), null, gone);
+});
+
+test("a paper picture that is nowhere on disk keeps its paperimg: link", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const text = `![](paperimg:${USER}/${PAPER_ID}/attention-arch.png)\n`;
+  await seed(fs, { [PAPER_FILE]: text });
+  assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), false);
+  assert.equal(await fs.readText(PAPER_FILE), text);
+});

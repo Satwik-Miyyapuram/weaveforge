@@ -9,8 +9,11 @@ import type {
 import { ConflictError, isSafeWorkspacePath } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
-import { moveToTrash } from "@/lib/workspace-trash";
+import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { renameLegacyInkPagesNamedIn } from "@/features/notes/infrastructure/ink-page-rename";
+import { moveLegacyImages } from "@/features/notes/infrastructure/legacy-image-move";
+import { fromNoteRelativeImages, toNoteRelativeImages } from "@/features/vault/infrastructure/note-image-paths";
+import { PAPER_IMAGE_PREFIX } from "@/features/papers/lib/parts";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { conflictBasePath } from "@/backend/providers/files/conflict-path";
 
@@ -76,6 +79,8 @@ export class FilePaperRepository implements IPaperRepository {
   private parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
   /** Set once the old ULID stroke pages were renamed this open (see renameInkPages). */
   private renamedPages = false;
+  /** Set once the old `paperimg:<user>/<paper>/…` pictures were moved this open (see scan). */
+  private movedImages = false;
   /** Per paper, the conflict copy a refused save last wrote. */
   private readonly copies: ConflictCopies;
 
@@ -228,7 +233,7 @@ export class FilePaperRepository implements IPaperRepository {
       );
     } catch (error) {
       if (!refused || !seen) throw error;
-      const mine = typedCore().writePaperRow(refused.text, toRow(entity));
+      const mine = typedCore().writePaperRow(refused.text, diskRow(toRow(entity), refused.path));
       const copy = await this.copies.keep(entity.id, seen.summary ?? "", refused.path, mine);
       throw new ConflictError(`${refused.path}'s summary changed on disk; your version was kept in ${copy}. Reload before saving.`);
     }
@@ -298,7 +303,7 @@ export class FilePaperRepository implements IPaperRepository {
     const read = await this.findById(id);
     if (!read || (read.paper.summary || undefined) !== (expected || undefined)) return false;
     const row = { ...toRow(read.paper), summary: next || undefined, updatedAt };
-    const text = typedCore().writePaperRow(read.text, stripUndefined(row));
+    const text = typedCore().writePaperRow(read.text, diskRow(stripUndefined(row), read.path));
     return this.writeIf(read.path, text, read.text);
   }
 
@@ -315,6 +320,8 @@ export class FilePaperRepository implements IPaperRepository {
     const core = typedCore();
     const now = Date.now();
     await moveToTrash(this.fs, read.path, now);
+    const ink = core.inkStrokesDir(read.path);
+    if ((await this.fs.stat(ink))?.kind === "dir") await moveFolderToTrash(this.fs, ink, now);
     for (const sidecar of [core.annotationsFilePath(read.path), core.commentsFilePath(read.path)]) {
       if (await this.fs.stat(sidecar)) await moveToTrash(this.fs, sidecar, now);
     }
@@ -346,8 +353,8 @@ export class FilePaperRepository implements IPaperRepository {
       const row = rowFor(read?.paper ?? null, read);
       if (!row) return null;
       if (!read && !this.writeIds) delete row.id;
-      const text = typedCore().writePaperRow(read?.text ?? null, stripUndefined(row));
       const path = read?.path ?? (await this.newPath(String(row.title ?? "")));
+      const text = typedCore().writePaperRow(read?.text ?? null, diskRow(stripUndefined(row), path));
       if (await this.writeIf(path, text, read?.text ?? null)) return fromRow(row, path).id;
     }
     throw new ConflictError(`Paper ${id} kept changing on disk; not saved.`);
@@ -416,7 +423,16 @@ export class FilePaperRepository implements IPaperRepository {
       await this.renameInkPages(paths.filter((path) => inked.has(path)));
     }
     // Read together, not one after another: one IPC round trip each held the workspace load.
-    const texts = await Promise.allSettled(paths.map((path) => this.fs.readText(path)));
+    const readAll = () => Promise.allSettled(paths.map((path) => this.fs.readText(path)));
+    let texts = await readAll();
+    if (!this.movedImages) {
+      // Once per open: old bucket pictures move into each paper's `.paper.ink` folder.
+      this.movedImages = true;
+      const legacy = texts.flatMap((read, i) =>
+        read.status === "fulfilled" && read.value.includes(PAPER_IMAGE_PREFIX) ? [{ path: paths[i]!, text: read.value }] : [],
+      );
+      if (legacy.length && (await moveLegacyImages(this.fs, legacy).catch(() => false))) texts = await readAll();
+    }
     const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
     texts.forEach((read, i) => {
       const path = paths[i]!;
@@ -482,6 +498,11 @@ function toRow(paper: Paper): Record<string, unknown> {
   return stripUndefined({ ...paper });
 }
 
+/** The row as the file keeps it: the summary's pictures linked relative to the paper, as a note's are. */
+function diskRow(row: Record<string, unknown>, path: string): Record<string, unknown> {
+  return typeof row.summary === "string" ? { ...row, summary: toNoteRelativeImages(row.summary, path, PAPER_IMAGE_PREFIX) } : row;
+}
+
 function stripUndefined(row: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined));
 }
@@ -491,7 +512,8 @@ function stripUndefined(row: Record<string, unknown>): Record<string, unknown> {
  * at `path`. A missing stamp stays missing, so a write never adds an empty one.
  */
 function fromRow(row: Record<string, unknown>, path: string): Paper {
-  return { ...row, id: typeof row.id === "string" && row.id ? row.id : path } as unknown as Paper;
+  const summary = typeof row.summary === "string" ? fromNoteRelativeImages(row.summary, path, PAPER_IMAGE_PREFIX) : row.summary;
+  return { ...row, ...(summary === undefined ? {} : { summary }), id: typeof row.id === "string" && row.id ? row.id : path } as unknown as Paper;
 }
 
 function parentOf(path: string): string {

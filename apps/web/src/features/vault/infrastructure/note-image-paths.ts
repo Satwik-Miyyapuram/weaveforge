@@ -69,21 +69,26 @@ const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.last
 
 /** `](Methods.note.ink/image-1.webp)` on disk: a picture in a folder beside the note. */
 const RELATIVE_IMAGE = /\]\(([^()\s/]+\/image-\d+\.[A-Za-z0-9]+)\)/g;
-const VAULT_LINK = /\]\(vault:([^)\s]+)\)/g;
+const VAULT = "vault:";
+/** `](<prefix><ref>)`; prefixes are plain letters and a colon, so no escaping. */
+const linkOf = (prefix: string) => new RegExp(`\\]\\(${prefix}([^)\\s]+)\\)`, "g");
 
-/** The note's on-disk relative picture links as the `vault:` refs the app reads. */
-export function fromNoteRelativeImages(body: string, notePath: string): string {
+/**
+ * The note's on-disk relative picture links as the `vault:` refs the app reads.
+ * A paper's summary reads the same with `paperimg:` as `prefix`.
+ */
+export function fromNoteRelativeImages(body: string, notePath: string, prefix = VAULT): string {
   const dir = parentOf(notePath);
   return body.replace(RELATIVE_IMAGE, (whole, link: string) => {
     const path = noteImagePathOf(dir ? `${encodeImagePath(dir)}/${link}` : link);
-    return path ? `](vault:${encodeImagePath(path)})` : whole;
+    return path ? `](${prefix}${encodeImagePath(path)})` : whole;
   });
 }
 
-/** The app's `vault:` picture refs in a folder beside the note, as the relative links the file keeps. */
-export function toNoteRelativeImages(body: string, notePath: string): string {
+/** The app's `vault:` (or `prefix`) picture refs in a folder beside the note, as the relative links the file keeps. */
+export function toNoteRelativeImages(body: string, notePath: string, prefix = VAULT): string {
   const dir = parentOf(notePath);
-  return body.replace(VAULT_LINK, (whole, ref: string) => {
+  return body.replace(linkOf(prefix), (whole, ref: string) => {
     const path = noteImagePathOf(ref);
     if (!path) return whole;
     const folder = parentOf(parentOf(path));
