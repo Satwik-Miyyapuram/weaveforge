@@ -87,7 +87,10 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // container wires, scoped and written workspace fs, the no-account session) put
 // /reset-password at 446 KB locally: plus 2. Every route grew ~2 KB; no dependency
 // arrived, and the 0.9.7 upgrade gate and exporter moved behind dynamic imports.
-const ROUTE_BUDGET_KB = 436;
+// The id-free names branch (share-key PDFs, notes and ink renamed off ids, the
+// header word count) put /link at 450 KB locally: plus 2. Every route grew 1-2 KB;
+// no dependency arrived, and the one-off legacy repairs moved behind dynamic imports.
+const ROUTE_BUDGET_KB = 440;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
@@ -122,7 +125,8 @@ const ENVIRONMENT_ALLOWANCE_KB = 12;
 const ROUTE_ALLOWANCES_KB = {
   "/papers": 485,
   "/report": 452,
-  "/notes": 471,
+  // The id-free names branch (see the default): measured 484 KB plus 2.
+  "/notes": 474,
   // the AI review panel and the proposal executors it configures live in the
   // container every route boots, so every route carries their code: +1 KB.
   // Settings houses workspace folder mirror, git 3-way conflict resolution, and sync issues:
@@ -138,7 +142,8 @@ const ROUTE_ALLOWANCES_KB = {
   // No dependency arrived; Yjs was already reachable from the desktop backend.
   // A clean `npm run build` on 12-09 measured 517 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
-  "/settings": 507,
+  // The id-free names branch (see the default): measured 521 KB plus 2.
+  "/settings": 511,
   // graph and experiments share the top navigation with live sync status indicators;
   // experiments added the image viewer, result editor and token create form, and
   // graph shares the chunk that carries them: +3 KB each.
@@ -169,7 +174,8 @@ const ROUTE_ALLOWANCES_KB = {
   // dependency arrived; perfect-freehand and flatbush left in the same release.
   // The 0.9.13 ink sheet branch (seamless sheet, paste, lasso end, CRLF notes):
   // measured 455 KB plus 2. No dependency arrived.
-  "/reader": 444,
+  // The id-free names branch (see the default): measured 458 KB plus 2.
+  "/reader": 448,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so
@@ -236,7 +242,8 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.12 sharing fixes (see /reader): measured 452 KB plus 2.
   // The 0.9.13 ink sheet branch (seamless sheet, paste, lasso end, CRLF notes):
   // measured 455 KB plus 2. No dependency arrived.
-  "/supervision": 444,
+  // The id-free names branch (see the default): measured 458 KB plus 2.
+  "/supervision": 448,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
