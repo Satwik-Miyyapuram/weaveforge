@@ -195,7 +195,7 @@ export class FolderInkNotes implements InkNoteLocator {
         continue;
       }
       try {
-        await this.trashCopied(fs, id, path);
+        if (await this.trashCopied(fs, id, path)) legacyIds.delete(id);
       } catch (err) {
         this.report("warn", `ink: could not move ${typedCore().legacyInkDir(id)} to the trash`, String(err));
       }
@@ -341,24 +341,26 @@ export class FolderInkNotes implements InkNoteLocator {
    * Moves `.ink/<id>/` to the trash once its record says it was copied and every file in it,
    * bar the `migrated` marker, has its bytes in the note's folder under any name (pages are
    * renamed `page-<n>` later). A sub-folder, or bytes found nowhere beside the note, keep it.
+   * True when the folder went to the trash.
    */
-  private async trashCopied(fs: IWorkspaceFs, id: string, notePath: string): Promise<void> {
+  private async trashCopied(fs: IWorkspaceFs, id: string, notePath: string): Promise<boolean> {
     const legacy = typedCore().legacyInkDir(id);
     // The scan listed `.ink/<id>/` already: only the record needs a look.
-    if (!(await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return;
+    if (!(await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return false;
     const target = typedCore().inkStrokesDir(notePath);
     const have = new Set<string>();
     if (await fs.stat(target)) {
       for (const entry of await fs.list(target)) if (entry.kind === "file") have.add(await sha256(await fs.readFile(entry.path)));
     }
     for (const entry of await fs.list(legacy)) {
-      if (entry.kind !== "file") return;
+      if (entry.kind !== "file") return false;
       if (baseName(entry.path) === MIGRATED_MARKER) continue;
-      if (!have.has(await sha256(await fs.readFile(entry.path)))) return;
+      if (!have.has(await sha256(await fs.readFile(entry.path)))) return false;
     }
     await moveFolderToTrash(fs, legacy, Date.now());
     await removeIfEmpty(fs, LEGACY_INK_DIR);
     this.report("info", `ink: every file of ${legacy} is beside ${notePath}; moved ${legacy} to the trash`);
+    return true;
   }
 
   /**

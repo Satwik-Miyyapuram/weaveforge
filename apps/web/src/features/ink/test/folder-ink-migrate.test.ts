@@ -199,6 +199,26 @@ test("a note already stripped of its id, found through the id map, still gets it
   assert.equal(await fs.readText(RECORD), `${STROKES}\n`);
 });
 
+test("a stripped note's old folder, once copied and trashed, is not reported as a stray", async () => {
+  const page = testChunkId();
+  const fs = await folderWith({
+    [NOTE]: noteText(null),
+    [`${LEGACY}/${page}.inkb`]: bytes(6, 7),
+    [ITEM_MAP]: `${JSON.stringify({ [ID]: NOTE }, null, 2)}\n`,
+  });
+  // Like a disk, listing a folder that is gone fails.
+  const list = fs.list.bind(fs);
+  fs.list = async (dir) => {
+    if (dir && !(await fs.stat(dir))) throw new Error(`no folder ${dir}`);
+    return list(dir);
+  };
+  const { notes, reports } = locator(fs);
+
+  assert.equal(await notes.pathOf(ID), NOTE);
+  assert.equal(await fs.stat(LEGACY), null, "the copied folder is in the trash");
+  assert.deepEqual(reports.filter((r) => r.level !== "info"), [], "a trashed folder is no stray");
+});
+
 test("a folder no note owns goes to the trash once every page in it has its bytes in some strokes folder", async () => {
   const page = testChunkId();
   const PAPER = "proj/papers/Attention.paper.md";
