@@ -15,6 +15,10 @@
  * - A guarded `update` (one with `baseBody`) never drops an outside edit: the
  *   file's text is kept as a conflict copy, then the caller's text is written.
  *
+ * - An ink note's `<!-- weaveforge-ink … -->` header is not in its `.md`: it is
+ *   `ink.json` in the note's strokes folder (`foo.note.ink/`). A header still in a
+ *   `.md` wins, and loading moves it out (ink.json written first, then the `.md`).
+ *
  * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
 import {
@@ -44,6 +48,8 @@ const CANVAS = ".canvas";
 /** A note that was ink only before 0.9.7 stays its legacy `.ink.md` file, typed `ink_page` (see migration-097 keepLegacyInk). */
 const INK_TYPE = "ink_page";
 const INK_SUFFIX = ".ink.md";
+/** The ink header of a `.note.md`, as JSON, inside its strokes folder. */
+const INK_META = "ink.json";
 const PREVIEW = 200;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
 /** A guarded update re-reads and re-plans this many times when the file keeps changing under it. */
@@ -56,6 +62,8 @@ interface Found {
   path: string;
   text: string;
   page: VaultPage;
+  /** The text of the note's `ink.json`, when it has one. */
+  meta?: string;
   /** How many `../` the file's own relative image links climb, when it has any. */
   hops?: number;
 }
@@ -71,7 +79,34 @@ function fromRelativeLinks(body: string): string {
   return core.fromRelativeBlobLinks(body, Object.fromEntries(refs.map((r) => [r.folderPath, r.storagePath])));
 }
 
-function parse(path: string, text: string): Found | null {
+/** Where a `.note.md` keeps its ink header; none for any other file. */
+function inkMetaPath(path: string): string | null {
+  return path.endsWith(SUFFIX) ? `${readyCore().inkStrokesDir(path)}/${INK_META}` : null;
+}
+
+/** An `ink.json`'s keys, or null when it does not read as a JSON object. */
+function inkMetaRecord(meta: string | undefined): Record<string, unknown> | null {
+  if (meta === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(meta);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A note's ink meta as the `ink.json` text it is stored as. */
+function inkMetaText(meta: Parameters<ReturnType<typeof readyCore>["writeInkNoteMeta"]>[0]): string {
+  const fields = Object.entries(readyCore().writeInkNoteMeta(meta)).filter(([, value]) => value !== null && value !== undefined);
+  return `${JSON.stringify(Object.fromEntries(fields), null, 2)}\n`;
+}
+
+/** What a file and its ink.json hold together, as the session remembers it. */
+function stored(f: { text: string; meta?: string }): string {
+  return f.meta === undefined ? f.text : `${f.text}\u0000${f.meta}`;
+}
+
+function parse(path: string, text: string, meta?: string): Found | null {
   const core = readyCore();
   const { frontmatter, body: raw } = core.readFrontmatter(text);
   const relative = RELATIVE_ASSET.exec(raw);
@@ -83,11 +118,16 @@ function parse(path: string, text: string): Found | null {
   const ink = path.endsWith(INK_SUFFIX);
   if (type === undefined ? stamped !== undefined : type !== (ink ? INK_TYPE : TYPE)) return null;
   const id = stamped || path;
+  const inkMeta = !ink && !core.isInkNoteBody(body) ? inkMetaRecord(meta) : null;
   const page: VaultPage = {
     id,
     title: field("title") ?? (stamped ?? path.slice(path.lastIndexOf("/") + 1, -(ink ? INK_SUFFIX : SUFFIX).length)),
     // A legacy .ink.md keeps its ink meta in the frontmatter: the body gets the ink header, as Rust deserialize does, so it opens as ink.
-    body: ink ? core.writeInkNoteBody(core.readInkNoteMeta(frontmatter), body.trimStart()) : body,
+    body: ink
+      ? core.writeInkNoteBody(core.readInkNoteMeta(frontmatter), body.trimStart())
+      : inkMeta
+        ? core.writeInkNoteBody(core.readInkNoteMeta(inkMeta), body)
+        : body,
     sortOrder: Number(field("order") ?? 0) || 0,
     createdAt: field("created-at") ?? "",
     updatedAt: field("updated-at") ?? "",
@@ -96,7 +136,9 @@ function parse(path: string, text: string): Found | null {
   if (parent) page.parentId = parent;
   if (field("pinned") === "true") page.pinned = true;
   if (field("folder") === "true") page.folder = true;
-  return relative ? { path, text, page, hops: relative[1]!.length / 3 } : { path, text, page };
+  const found: Found = relative ? { path, text, page, hops: relative[1]!.length / 3 } : { path, text, page };
+  if (meta !== undefined) found.meta = meta;
+  return found;
 }
 
 /** A `<Title>.canvas` file: its whole text is the body, its file name the title. */
@@ -105,8 +147,8 @@ function parseCanvas(path: string, text: string): Found {
   return { path, text, page };
 }
 
-function parseAny(path: string, text: string): Found | null {
-  return path.endsWith(CANVAS) ? parseCanvas(path, text) : parse(path, text);
+function parseAny(path: string, text: string, meta?: string): Found | null {
+  return path.endsWith(CANVAS) ? parseCanvas(path, text) : parse(path, text, meta);
 }
 
 /** The fields this repo owns, in a fixed order, so two pages compare by what the file stores. */
@@ -120,8 +162,9 @@ function owned(p: VaultPage): string {
  */
 function changedSince(found: Found, seen: VaultPage | undefined, loadedText: string | undefined): boolean {
   if (seen !== undefined) return owned(seen) !== owned(found.page);
-  if (loadedText === undefined || loadedText === found.text) return false;
-  const before = parseAny(found.path, loadedText)?.page;
+  if (loadedText === undefined || loadedText === stored(found)) return false;
+  const [text, meta] = loadedText.split("\u0000");
+  const before = parseAny(found.path, text ?? "", meta)?.page;
   return JSON.stringify(before) !== JSON.stringify(found.page);
 }
 
@@ -213,13 +256,19 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     if (!(await this.fs.stat(this.dir))) return [];
     const found: Found[] = [];
     const paths: string[] = [];
+    const metas = new Set<string>();
     for await (const entry of this.fs.walk(this.dir)) {
       if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || entry.path.endsWith(CANVAS)) paths.push(entry.path);
+      else if (entry.path.endsWith(`/${INK_META}`)) metas.add(entry.path);
     }
     // Read together, not one after another: one IPC round trip each held the workspace load.
-    const texts = await Promise.all(paths.map((path) => this.fs.readText(path)));
+    const read = (path: string | null) => (path !== null && metas.has(path) ? this.fs.readText(path) : undefined);
+    const [texts, metaTexts] = await Promise.all([
+      Promise.all(paths.map((path) => this.fs.readText(path))),
+      Promise.all(paths.map((path) => read(inkMetaPath(path)))),
+    ]);
     texts.forEach((text, i) => {
-      const parsed = parseAny(paths[i]!, text);
+      const parsed = parseAny(paths[i]!, text, metaTexts[i]);
       if (parsed) found.push(parsed);
     });
     return found;
@@ -227,6 +276,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
 
   private async readAll(): Promise<Found[]> {
     let found = await this.readFiles();
+    if (await this.moveInkHeaders(found)) found = await this.readFiles();
     // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
     const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));
     found = found.filter((f) => !f.path.endsWith(INK_SUFFIX) || !held.has(f.page.id));
@@ -237,9 +287,29 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     for (const f of found) {
       if (ids.has(f.page.id)) continue;
       ids.add(f.page.id);
-      this.loaded.set(f.page.id, f.text);
+      this.loaded.set(f.page.id, stored(f));
     }
     return found;
+  }
+
+  /**
+   * Moves the ink header out of each `.note.md` that still holds one into its
+   * ink.json (written first, so the header is never only in memory). A file
+   * that changed meanwhile is left for the next load. True when one moved.
+   */
+  private async moveInkHeaders(found: readonly Found[]): Promise<boolean> {
+    const core = readyCore();
+    let moved = false;
+    for (const f of found) {
+      if (!f.path.endsWith(SUFFIX) || !core.isInkNoteBody(core.readFrontmatter(f.text).body)) continue;
+      try {
+        await this.put(found, f.page);
+        moved = true;
+      } catch {
+        // Changed on disk or not writable: the header stays in the .md, which still reads.
+      }
+    }
+    return moved;
   }
 
   async getById(id: string): Promise<VaultPage | null> {
@@ -517,13 +587,22 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       "created-at": page.createdAt,
       "updated-at": page.updatedAt,
     };
-    const body = lf(ink ? ink.text : page.body);
+    // A .note.md keeps its ink header in ink.json, beside its strokes.
+    const noteInk = path.endsWith(SUFFIX) && core.isInkNoteBody(page.body) ? core.readInkNoteBody(page.body) : null;
+    const body = lf(ink ? ink.text : noteInk ? noteInk.text : page.body);
     // A file that linked its images relatively keeps its own `../` spelling, so an unchanged save writes nothing.
     const linked = found?.hops === undefined ? body : core.toRelativeBlobLinks(body, `${"x/".repeat(found.hops)}f.md`).body;
     const text = core.writeFrontmatter(fields, linked);
-    if (text === found?.text) return;
-    await this.write(path, text, found?.text ?? null);
-    this.loaded.set(id, text);
+    const metaPath = noteInk ? inkMetaPath(path) : null;
+    const meta = noteInk && metaPath ? inkMetaText(noteInk.meta) : found?.meta;
+    if (metaPath && meta !== found?.meta) {
+      await this.fs.mkdirp(metaPath.slice(0, metaPath.lastIndexOf("/")));
+      await this.fs.writeFile(metaPath, meta ?? "");
+      if ((await this.fs.readText(metaPath)) !== meta) throw new Error(`${metaPath} did not read back as written.`);
+    }
+    const next = meta === undefined ? { text } : { text, meta };
+    if (text !== found?.text) await this.write(path, text, found?.text ?? null);
+    this.loaded.set(id, stored(next));
   }
 
   /** `page` with its id and parent resolved through the session's aliases. */
