@@ -21,6 +21,8 @@
  *
  * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
+import { fromNoteRelativeImages, toNoteRelativeImages } from "@/features/vault/infrastructure/note-image-paths";
+import { moveLegacyImages } from "./legacy-image-move";
 import {
   ConflictError,
   NotFoundError,
@@ -111,7 +113,7 @@ function parse(path: string, text: string, meta?: string): Found | null {
   const core = readyCore();
   const { frontmatter, body: raw } = core.readFrontmatter(text);
   const relative = RELATIVE_ASSET.exec(raw);
-  const body = relative ? fromRelativeLinks(raw) : raw;
+  const body = fromNoteRelativeImages(relative ? fromRelativeLinks(raw) : raw, path);
   const field = (key: string) => core.frontmatterString(frontmatter, key);
   const stamped = field("weaveforge-id");
   const type = field("weaveforge-type");
@@ -284,6 +286,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       // Once per open, before any editor holds a page's old name.
       this.renamedPages = true;
       if (await this.renameInkPages(found)) found = await this.readFiles();
+      if (await moveLegacyImages(this.fs, found).catch(() => false)) found = await this.readFiles();
     }
     // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
     const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));
@@ -613,7 +616,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const noteInk = path.endsWith(SUFFIX) && core.isInkNoteBody(page.body) ? core.readInkNoteBody(page.body) : null;
     const body = lf(ink ? ink.text : noteInk ? noteInk.text : page.body);
     // A file that linked its images relatively keeps its own `../` spelling, so an unchanged save writes nothing.
-    const linked = found?.hops === undefined ? body : core.toRelativeBlobLinks(body, `${"x/".repeat(found.hops)}f.md`).body;
+    const own = toNoteRelativeImages(body, path);
+    const linked = found?.hops === undefined ? own : core.toRelativeBlobLinks(own, `${"x/".repeat(found.hops)}f.md`).body;
     const text = core.writeFrontmatter(fields, linked);
     const metaPath = noteInk ? inkMetaPath(path) : null;
     const meta = noteInk && metaPath ? inkMetaText(noteInk.meta) : found?.meta;

@@ -5,6 +5,7 @@
  * Heavy optional graphs (integrations, AI executors, collab) load via dynamic import.
  */
 
+import { NoteImageAssetStore } from "@/features/vault/infrastructure/note-image-store";
 import {
   ImportPaperUseCase,
   AddRelationUseCase,
@@ -223,7 +224,11 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   // Pictures go to the folder, which needs no account: signed out, they file under the local user.
   const assetSession = localUserSession(backend.session);
   const paperImageStore = new PaperImageStore(encryptedBlobStore, assetSession);
-  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, assetSession);
+  // A folder note's new pictures sit in its ink folder as image-<n>; older refs still read from the bucket store.
+  const bucketVaultAssets = new VaultAssetStore(encryptedBlobStore, assetSession);
+  const vaultAssetStore = filesMode
+    ? new NoteImageAssetStore(activeWorkspaceFs, (id) => noteFileLocator.pathOf(id), bucketVaultAssets)
+    : bucketVaultAssets;
   const reportImageStore = new ReportImageStore(encryptedBlobStore, assetSession);
   const logImageStore = new LogImageStore(encryptedBlobStore, assetSession);
   // Signs artifact paths on read. Nothing stores a signed URL: SigV4 caps one

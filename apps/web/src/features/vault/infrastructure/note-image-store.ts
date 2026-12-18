@@ -1,0 +1,86 @@
+/**
+ * Folder-mode note pictures: a new one is `image-<n>.<ext>` in its page's ink
+ * folder (see note-image-paths.ts). A ref in the older `<user>/<page>/<uuid>`
+ * shape, or a page this cannot place, goes to the bucket store as before.
+ */
+import { BlobNotFoundError, type IWorkspaceFs } from "@weaveforge/core";
+import type { IVaultAssetStore } from "@/features/vault/domain/vault-assets";
+import { moveToTrash } from "@/lib/workspace-trash";
+import { encodeImagePath, nextImageName, noteImageDir, noteImagePathOf } from "./note-image-paths";
+
+const TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+};
+const typeOf = (path: string) => TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+export class NoteImageAssetStore implements IVaultAssetStore {
+  constructor(
+    /** The open folder; null when none is open, and every picture then goes to the bucket store. */
+    private readonly folder: () => IWorkspaceFs | null,
+    /** The file that holds page `id` (its path, for a note with no stamped id); null when there is none. */
+    private readonly pathOf: (pageId: string) => Promise<string | null>,
+    private readonly bucket: IVaultAssetStore,
+  ) {}
+
+  async upload(pageId: string, blob: Blob, ext: string): Promise<string> {
+    const fs = this.folder();
+    const page = fs ? ((await this.pathOf(pageId).catch(() => null)) ?? pageId) : pageId;
+    const dir = fs ? noteImageDir(page) : null;
+    if (!fs || !dir || !/^[A-Za-z0-9]+$/.test(ext)) return this.bucket.upload(pageId, blob, ext);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    await fs.mkdirp(dir);
+    const names = (await fs.list(dir)).map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1));
+    const path = `${dir}/${nextImageName(names, ext.toLowerCase())}`;
+    await fs.writeFile(path, bytes);
+    if (!sameBytes(await fs.readFile(path), bytes)) throw new Error(`${path} did not read back as written.`);
+    return encodeImagePath(path);
+  }
+
+  async remove(path: string): Promise<void> {
+    const file = noteImagePathOf(path);
+    const fs = this.folder();
+    if (!file || !fs) return this.bucket.remove(path);
+    if (await fs.stat(file)) await moveToTrash(fs, file, Date.now());
+  }
+
+  async signedUrls(paths: string[]): Promise<(string | null)[]> {
+    const theirs = paths.filter((path) => !noteImagePathOf(path));
+    const signed = theirs.length ? await this.bucket.signedUrls(theirs) : [];
+    const byPath = new Map(theirs.map((path, i) => [path, signed[i] ?? null]));
+    return paths.map((path) => byPath.get(path) ?? null);
+  }
+
+  async fetchBlob(path: string): Promise<Blob> {
+    const file = noteImagePathOf(path);
+    if (!file) return this.bucket.fetchBlob(path);
+    const fs = this.folder();
+    if (!fs || !(await fs.stat(file))) throw new BlobNotFoundError("note-images", file);
+    return new Blob([new Uint8Array(await fs.readFile(file))], { type: typeOf(file) });
+  }
+
+  /** A picture that cannot be read is left out, as the bucket store does. */
+  async fetchBlobs(paths: readonly string[]): Promise<Map<string, Blob>> {
+    const out = new Map<string, Blob>();
+    const theirs = paths.filter((path) => !noteImagePathOf(path));
+    if (theirs.length) for (const [path, blob] of await this.bucket.fetchBlobs(theirs)) out.set(path, blob);
+    for (const path of paths) {
+      if (theirs.includes(path)) continue;
+      try {
+        out.set(path, await this.fetchBlob(path));
+      } catch (error) {
+        if (!(error instanceof BlobNotFoundError)) console.warn(`picture ${path} could not be read`, error);
+      }
+    }
+    return out;
+  }
+}
