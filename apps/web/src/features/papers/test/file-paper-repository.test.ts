@@ -651,6 +651,18 @@ test("opening the papers moves old paperimg: pictures into the paper's ink folde
   assert.equal(await fs.stat(old), null);
 });
 
+test("opening the papers moves a picture only the body links, by its exported ../../assets/papers/ path", async () => {
+  const { fs, repo } = setup();
+  const path = `${ROOT}/papers/attention.paper.md`;
+  const old = `${ROOT}/assets/paper-images/${USER}/${PID}/attention-arch.png`;
+  await fs.writeFile(path, `---\nweaveforge-type: paper\ntitle: attention\nstatus: reading\n---\n![arch](../../assets/papers/${USER}/${PID}/attention-arch.png)\n`);
+  await fs.writeFile(old, "ARCH");
+  await repo.list();
+  assert.match(await fs.readText(path), /---\n!\[arch\]\(attention\.paper\.ink\/image-1\.png\)\n$/);
+  assert.equal(await fs.readText(`${ROOT}/papers/attention.paper.ink/image-1.png`), "ARCH");
+  assert.equal(await fs.stat(old), null);
+});
+
 test("a saved summary keeps its pictures linked relative to the paper on disk", async () => {
   const { fs, repo } = setup();
   const id = await repo.save(paper({ title: "Attention" }));

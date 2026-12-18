@@ -196,6 +196,20 @@ test("a paper's uploaded .full picture under the workspace root moves, and its t
   for (const gone of [full, thumb, `${thumb}.sha256`]) assert.equal(await fs.stat(gone), null, gone);
 });
 
+test("a paper body's exported ../../assets/papers/ link moves with its summary's paperimg: link to one copy", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const old = paperStore("thesis", "attention-arch.png");
+  const text = `---\nsummary: "![fig](paperimg:${USER}/${PAPER_ID}/attention-arch.png)"\n---\n![fig|80%](../../assets/papers/${USER}/${PAPER_ID}/attention-arch.png)\n`;
+  await seed(fs, { [PAPER_FILE]: text, [old]: "ARCH" });
+  assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), true);
+  assert.equal(
+    await fs.readText(PAPER_FILE),
+    `---\nsummary: "![fig](attention.paper.ink/image-1.png)"\n---\n![fig|80%](attention.paper.ink/image-1.png)\n`,
+  );
+  assert.equal(await fs.stat("thesis/papers/attention.paper.ink/image-2.png"), null);
+  assert.equal(await fs.stat(old), null);
+});
+
 test("a paper picture that is nowhere on disk keeps its paperimg: link", async () => {
   const fs = new MemoryWorkspaceFs();
   const text = `![](paperimg:${USER}/${PAPER_ID}/attention-arch.png)\n`;

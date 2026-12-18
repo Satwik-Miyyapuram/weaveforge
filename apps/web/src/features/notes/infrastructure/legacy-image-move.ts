@@ -24,6 +24,8 @@ const NOTE_RELATIVE_REF = new RegExp(`\\]\\(((?:\\.\\./)*)assets/notes/(${UUID}/
 const CANVAS_VAULT_REF = new RegExp(`"vault:(${UUID}/[^"\\n]*?/${UUID}\\.${EXT})"`, "g");
 /** A paper picture: `](paperimg:<user>/<paper>/<file>.<ext>)`, the file a uuid (`.full`) or a chart name. */
 const PAPER_REF = new RegExp(`\\]\\(paperimg:(${UUID}/${UUID}/[^)\\s/]+\\.${EXT})\\)`, "g");
+/** The same picture as an exported paper body links it: `](../../assets/papers/<user>/<paper>/<file>)`. */
+const PAPER_RELATIVE_REF = new RegExp(`\\]\\((?:\\.\\./)*assets/papers/(${UUID}/${UUID}/[^)\\s/]+\\.${EXT})\\)`, "g");
 const PAPER = ".paper.md";
 const FULL = /\.full\.[^./]+$/;
 
@@ -76,6 +78,7 @@ function refsOf(file: LegacyImageFile): Ref[] {
   }
   if (file.path.endsWith(PAPER)) {
     for (const m of file.text.matchAll(PAPER_REF)) refs.push({ whole: m[0], source: m[1]! });
+    for (const m of file.text.matchAll(PAPER_RELATIVE_REF)) refs.push({ whole: m[0], source: m[1]! });
     return refs;
   }
   for (const m of file.text.matchAll(NOTE_VAULT_REF)) refs.push({ whole: m[0], source: m[1]! });

@@ -429,7 +429,7 @@ export class FilePaperRepository implements IPaperRepository {
       // Once per open: old bucket pictures move into each paper's `.paper.ink` folder.
       this.movedImages = true;
       const legacy = texts.flatMap((read, i) =>
-        read.status === "fulfilled" && read.value.includes(PAPER_IMAGE_PREFIX) ? [{ path: paths[i]!, text: read.value }] : [],
+        read.status === "fulfilled" && (read.value.includes(PAPER_IMAGE_PREFIX) || read.value.includes("assets/papers/")) ?[{ path: paths[i]!, text: read.value }] : [],
       );
       if (legacy.length && (await moveLegacyImages(this.fs, legacy).catch(() => false))) texts = await readAll();
     }
