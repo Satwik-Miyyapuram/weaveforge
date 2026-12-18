@@ -252,8 +252,8 @@ export async function pipeThrough(
  * Where a note's stroke chunks live: the port, and the page loader over it.
  *
  * A chunk is one page's strokes, columnar binary, compressed (§4.3), and it is
- * addressed by the note's id and the chunk's ULID — never by page number, since
- * order is the note's metadata and identity is the file (§4.1). The store knows
+ * addressed by the note's id and the chunk's name (`page-<n>`, fixed when the
+ * page is made, so not its position) — order is the note's metadata and identity is the file (§4.1). The store knows
  * nothing about pages; `loadInkPages` is what turns the note's declared order
  * plus whatever chunks exist into the page list the host shows.
  *
@@ -330,7 +330,7 @@ export async function loadInkPages(
   // Declared order is kept even where a chunk is missing — a page that lost
   // its file is an empty page, not a vanished one — then the orphans follow.
   const order = typedCore().composeInkPageOrder(meta.pageOrder, present);
-  if (order.length === 0) order.push(typedCore().newInkChunkId());
+  if (order.length === 0) order.push(typedCore().nextInkChunkId([]));
   const pages = await Promise.all(
     order.map(async (chunkId): Promise<InkStoredPage> => {
       try {

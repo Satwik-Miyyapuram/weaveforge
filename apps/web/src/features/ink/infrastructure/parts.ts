@@ -339,7 +339,7 @@ export class FolderInkNotes implements InkNoteLocator {
 const KEPT_CHUNKS = 64;
 
 /**
- * Chunks in the workspace folder, beside their note: `notes/foo.ink/<ulid>.inkb`.
+ * Chunks in the workspace folder, beside their note: `notes/foo.note.ink/page-<n>.inkb`.
  *
  * The folder is the mirror the user can see, sync and put under git, so this
  * is the store that makes an ink note an ordinary file. It lists the directory,

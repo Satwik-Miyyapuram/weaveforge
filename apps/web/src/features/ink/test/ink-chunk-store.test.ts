@@ -24,6 +24,7 @@ import {
 import { RoutedInkChunkStore, inkChunkStoreFor } from "../../../container/parts";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
+import { testChunkId } from "./test-chunk-id";
 
 before(loadTestCore);
 
@@ -44,7 +45,7 @@ function folderStore(fs: MemoryWorkspaceFs): FsInkChunkStore {
 }
 
 test("chunkIdOfFileName accepts only <ulid>.inkb", () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   assert.equal(readyCore().inkChunkIdOfFileName(`${id}.inkb`), id);
   assert.equal(readyCore().inkChunkIdOfFileName(`${id}.png`), null);
   assert.equal(readyCore().inkChunkIdOfFileName("notes.inkb"), null);
@@ -52,11 +53,11 @@ test("chunkIdOfFileName accepts only <ulid>.inkb", () => {
 
 test("the memory store round-trips, lists, and removes", async () => {
   const store = new MemoryInkChunkStore();
-  const a = typedCore().newInkChunkId();
-  const b = typedCore().newInkChunkId();
+  const a = testChunkId();
+  const b = testChunkId();
   await store.write(NOTE, a, new Uint8Array([1, 2, 3]));
   await store.write(NOTE, b, new Uint8Array([4]));
-  await store.write("other", typedCore().newInkChunkId(), new Uint8Array([9]));
+  await store.write("other", testChunkId(), new Uint8Array([9]));
   assert.deepEqual([...(await store.read(NOTE, a))!], [1, 2, 3]);
   assert.deepEqual((await store.list(NOTE))!.sort(), [a, b].sort());
   await store.remove(NOTE, a);
@@ -67,13 +68,13 @@ test("the memory store round-trips, lists, and removes", async () => {
 test("the folder store writes beside the note file, in <name>.ink/, and lists only chunks", async () => {
   const fs = await inkNoteFolder();
   const store = folderStore(fs);
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await store.write(NOTE, id, new Uint8Array([7, 7]));
   assert.notEqual(await fs.stat(typedCore().inkChunkPath(NOTE_PATH, id)), null);
   await fs.writeFile("p/notes/sketch.ink/thumb.png", new Uint8Array([0]));
   assert.deepEqual(await store.list(NOTE), [id]);
   assert.deepEqual([...(await store.read(NOTE, id))!], [7, 7]);
-  assert.equal(await store.read(NOTE, typedCore().newInkChunkId()), null);
+  assert.equal(await store.read(NOTE, testChunkId()), null);
   await store.remove(NOTE, id);
   assert.equal(await store.read(NOTE, id), null);
   assert.equal(await new FsInkChunkStore(() => null, new FolderInkNotes(() => null)).read(NOTE, id), null);
@@ -84,7 +85,7 @@ test("the routed store delegates each call to whichever store is picked now", as
   const second = new MemoryInkChunkStore();
   let current = first;
   const routed = new RoutedInkChunkStore(() => current);
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await routed.write(NOTE, id, new Uint8Array([1]));
   current = second;
   assert.equal(await routed.read(NOTE, id), null);
@@ -97,9 +98,9 @@ test("loadInkPages keeps declared order, appends orphans, and makes one page fro
   assert.equal(empty.length, 1);
   assert.equal(empty[0]!.chunk, null);
 
-  const a = typedCore().newInkChunkId();
-  const b = typedCore().newInkChunkId();
-  const orphan = typedCore().newInkChunkId();
+  const a = testChunkId();
+  const b = testChunkId();
+  const orphan = testChunkId();
   await store.write(NOTE, a, new Uint8Array([1]));
   await store.write(NOTE, orphan, new Uint8Array([3]));
   const pages = await loadInkPages(store, NOTE, {
@@ -125,8 +126,8 @@ test("strokes from two sides are kept together, and settling one never clears th
   const store = folderStore(fs);
   // Two sides' pages for one note. Ids are minted per page, so the two sets
   // cannot collide and neither write replaces the other.
-  const ours = typedCore().newInkChunkId();
-  const theirs = typedCore().newInkChunkId();
+  const ours = testChunkId();
+  const theirs = testChunkId();
   await store.write(NOTE, ours, new Uint8Array([1]));
   await store.write(NOTE, theirs, new Uint8Array([2]));
 
@@ -152,9 +153,9 @@ class FailingReads extends MemoryInkChunkStore {
 }
 
 test("a chunk that fails to read is marked unreadable, not missing (18-01)", async () => {
-  const good = typedCore().newInkChunkId();
-  const broken = typedCore().newInkChunkId();
-  const gone = typedCore().newInkChunkId();
+  const good = testChunkId();
+  const broken = testChunkId();
+  const gone = testChunkId();
   const store = new FailingReads(new Set([broken]));
   await store.write(NOTE, good, new Uint8Array([1]));
   await store.write(NOTE, broken, new Uint8Array([2]));
@@ -172,7 +173,7 @@ test("a chunk that fails to read is marked unreadable, not missing (18-01)", asy
 
 test("a note saved before this change loads, saves and reloads the same", async () => {
   const store = new MemoryInkChunkStore();
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   await store.write(NOTE, a, new Uint8Array([5, 6]));
   const meta = { ...typedCore().defaultInkNoteMeta(), pageOrder: [a] };
   const [page] = await loadInkPages(store, NOTE, meta);
@@ -192,7 +193,7 @@ test("on the desktop with no folder open, ink goes nowhere: never the bucket", a
   assert.equal(inkChunkStoreFor({ folderOpen: false, desktop: true }, stores), unavailable);
   assert.equal(inkChunkStoreFor({ folderOpen: false, desktop: false }, stores), bucket);
 
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await assert.rejects(unavailable.write(NOTE, id, new Uint8Array([1])), /open a workspace folder/);
   await assert.rejects(unavailable.read(NOTE, id), /open a workspace folder/);
   await assert.rejects(unavailable.list(NOTE), /open a workspace folder/);
@@ -212,7 +213,7 @@ test("on the desktop with no folder, the host load fails with InkNoFolderError, 
 test("a folder page missing on disk is copied from the bucket on first read; the bucket keeps its copy", async () => {
   const folder = new MemoryInkChunkStore();
   const bucket = new MemoryInkChunkStore();
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await bucket.write(NOTE, id, new Uint8Array([8, 9]));
   const store = new CopyOnReadInkChunkStore(folder, bucket);
   assert.deepEqual([...(await store.read(NOTE, id))!], [8, 9]);
@@ -231,7 +232,7 @@ test("the bucket is read at most once per page: a copied page is read from the f
   }
   const folder = new MemoryInkChunkStore();
   const bucket = new CountingBucket();
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await bucket.write(NOTE, id, new Uint8Array([1]));
   const store = new CopyOnReadInkChunkStore(folder, bucket);
   await store.read(NOTE, id);
@@ -241,8 +242,8 @@ test("the bucket is read at most once per page: a copied page is read from the f
 
 test("copy-on-read: a page in neither home is empty, and a failed bucket read throws rather than reading empty", async () => {
   const folder = new MemoryInkChunkStore();
-  const absent = typedCore().newInkChunkId();
-  const broken = typedCore().newInkChunkId();
+  const absent = testChunkId();
+  const broken = testChunkId();
   const bucket = new FailingReads(new Set([broken]));
   const store = new CopyOnReadInkChunkStore(folder, bucket);
   assert.equal(await store.read(NOTE, absent), null);
@@ -254,7 +255,7 @@ test("copy-on-read: a note known by its path was never in the bucket, so its pag
   // Files-first notes carry no id; the bucket key needs one and refuses a path.
   const pathId = "ai-stuff/notes/map.note.md";
   const folder = new MemoryInkChunkStore();
-  const chunk = typedCore().newInkChunkId();
+  const chunk = testChunkId();
   const store = new CopyOnReadInkChunkStore(folder, blobStore(new BlobNotFoundError("vault-assets", "x")));
   await store.prepareNote(pathId, [chunk]);
   assert.equal(await store.read(pathId, chunk), null);
@@ -280,7 +281,7 @@ function blobStore(fail: unknown) {
 }
 
 test("the blob store reads a missing chunk as null, and fails on anything else (19-07)", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   assert.equal(await blobStore(new BlobNotFoundError("vault-assets", "x")).read(NOTE, id), null);
   await assert.rejects(blobStore(new TypeError("Failed to fetch")).read(NOTE, id), /Failed to fetch/);
 });
@@ -326,7 +327,7 @@ test("migration: a copied note is marked, and an erased page stays erased withou
   const fs = await inkNoteFolder();
   const folder = folderStore(fs);
   const bucket = new CountedBucket();
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await bucket.write(NOTE, id, new Uint8Array([8, 9]));
   const store = new CopyOnReadInkChunkStore(folder, bucket);
 
@@ -356,7 +357,7 @@ test("migration: a chunk a git pull deleted stays deleted once the note is marke
   const fs = await inkNoteFolder();
   const folder = folderStore(fs);
   const bucket = new CountedBucket();
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   await bucket.write(NOTE, id, new Uint8Array([1]));
   const store = new CopyOnReadInkChunkStore(folder, bucket);
   await loadInkPages(store, NOTE, metaWith([id]));
@@ -371,7 +372,7 @@ test("migration: a chunk a git pull deleted stays deleted once the note is marke
 test("migration: a legacy page whose bucket read fails leaves the note unmarked and that page unreadable", async () => {
   const fs = await inkNoteFolder();
   const folder = folderStore(fs);
-  const legacy = typedCore().newInkChunkId();
+  const legacy = testChunkId();
   const { store: bucket } = signedOutBucket();
   const store = new CopyOnReadInkChunkStore(folder, bucket);
   const [page] = await loadInkPages(store, NOTE, metaWith([legacy]));
@@ -405,12 +406,12 @@ test("offline / signed out: a page added to a legacy note saves, even while the 
   const folder = folderStore(fs);
   const bucket = signedOutBucket();
   const store = new CopyOnReadInkChunkStore(folder, bucket.store);
-  const legacy = typedCore().newInkChunkId();
+  const legacy = testChunkId();
   const pages = await loadInkPages(store, NOTE, metaWith([legacy]));
   assert.equal(pages[0]!.unreadable, true);
 
   // The host appends a blank page with a fresh id and draws on it.
-  const added = typedCore().newInkChunkId();
+  const added = testChunkId();
   await store.write(NOTE, added, new Uint8Array([3]));
   const reloaded = await loadInkPages(store, NOTE, metaWith([legacy, added]));
   assert.equal(reloaded[0]!.unreadable, true);
@@ -427,7 +428,7 @@ test("offline / signed out: a page added to a legacy note saves, even while the 
 
 test("migration: a chunk that lands between the folder check and the copy is not overwritten", async () => {
   const fs = await inkNoteFolder();
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const path = typedCore().inkChunkPath(NOTE_PATH, id);
   /** A folder whose first miss is followed at once by a git pull that brings the chunk. */
   class PulledUnderUs extends FsInkChunkStore {
@@ -472,7 +473,7 @@ weaveforge-type: ink_page
 ---
 `);
   const store = folderStore(fs);
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const path = typedCore().inkChunkPath(NOTE_PATH, id);
   await store.write(NOTE, id, new Uint8Array([1, 2]));
   const first = await store.read(NOTE, id);

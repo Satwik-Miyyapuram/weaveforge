@@ -460,7 +460,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
             deps.metaRef.current,
             typedCore().joinInkTextLayer(nextTextPages),
           );
-          const chunkId = typedCore().newInkChunkId();
+          const chunkId = typedCore().nextInkChunkId(pages.map((page) => page.chunkId));
           const chunk = await encodeInkChunk({
             ...typedCore().blankInkPage(deps.metaRef.current.paper),
             width: size.width,

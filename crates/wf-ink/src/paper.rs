@@ -51,10 +51,28 @@ impl InkPaper {
     }
 }
 
-/// Whether `text` is shaped like a chunk id: 26 uppercase Crockford characters.
+/// Whether `text` is shaped like a chunk id: `page-<n>` (n from 1, no leading zero), or a
+/// legacy ULID (26 uppercase Crockford characters) that the page rename has not reached yet.
 #[must_use]
 pub fn is_ink_chunk_id(text: &str) -> bool {
+    ink_page_number(text).is_some() || is_legacy_ink_chunk_id(text)
+}
+
+/// Whether `text` is a legacy ULID chunk id, which the page rename turns into `page-<n>`.
+#[must_use]
+pub fn is_legacy_ink_chunk_id(text: &str) -> bool {
     text.len() == 26 && text.bytes().all(is_crockford_upper)
+}
+
+/// The `n` of a `page-<n>` chunk id: 1 to 999999, written without a leading zero.
+#[must_use]
+pub fn ink_page_number(text: &str) -> Option<u32> {
+    let digits = text.strip_prefix("page-")?;
+    let plain = !digits.is_empty()
+        && digits.len() <= 6
+        && !digits.starts_with('0')
+        && digits.bytes().all(|b| b.is_ascii_digit());
+    if plain { digits.parse().ok() } else { None }
 }
 
 fn is_crockford_upper(byte: u8) -> bool {

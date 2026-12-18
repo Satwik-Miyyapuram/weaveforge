@@ -13,6 +13,7 @@ import { inkChunkCodec, loadInkPages } from "../application/parts-1";
 import { FolderInkNotes, FsInkChunkStore, type InkFolderReport } from "../infrastructure/parts";
 import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
+import { testChunkId } from "./test-chunk-id";
 
 before(loadTestCore);
 
@@ -62,7 +63,7 @@ const bytes = (...values: number[]) => new Uint8Array(values);
 test("a page is written beside the note file and found again by that name alone", async () => {
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID) });
   const { store } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(1, 2));
   assert.deepEqual(Object.keys(await filesUnder(fs, STROKES)), [`${STROKES}/${page}.inkb`]);
   assert.equal(await fs.stat(LEGACY), null, "nothing is written to the old id-keyed folder");
@@ -70,7 +71,7 @@ test("a page is written beside the note file and found again by that name alone"
 });
 
 test("strokes in the old id-keyed folder are never read as the note's pages once the note has its own folder", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID),
     [`${STROKES}/${page}.inkb`]: bytes(5),
@@ -83,7 +84,7 @@ test("strokes in the old id-keyed folder are never read as the note's pages once
 test("a note renamed on disk keeps its strokes: the store follows the file to its new name", async () => {
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID) });
   const { store } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(3));
   // A rename as the mirror does it: the note and its strokes folder move together.
   const renamed = "thesis--2a3407/notes/renamed.ink.md";
@@ -93,7 +94,7 @@ test("a note renamed on disk keeps its strokes: the store follows the file to it
   await fs.writeFile(`thesis--2a3407/notes/renamed.ink/${page}.inkb`, bytes(3));
   await fs.remove(`${STROKES}/${page}.inkb`);
   assert.deepEqual([...(await store.read(ID, page))!], [3]);
-  const next = typedCore().newInkChunkId();
+  const next = testChunkId();
   await store.write(ID, next, bytes(4));
   assert.notEqual(await fs.stat(`thesis--2a3407/notes/renamed.ink/${next}.inkb`), null);
   assert.equal(await fs.stat(`${STROKES}/${next}.inkb`), null, "the old name gets nothing");
@@ -102,7 +103,7 @@ test("a note renamed on disk keeps its strokes: the store follows the file to it
 test("a note with no file in the folder has no strokes, and a write to it fails rather than going by id", async () => {
   const fs = await folderWith({});
   const { store } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   assert.equal(await store.read(ID, page), null);
   assert.equal(await store.list(ID), null);
   await assert.rejects(store.write(ID, page, bytes(1)), /no file in the workspace folder/);
@@ -112,7 +113,7 @@ test("a note with no file in the folder has no strokes, and a write to it fails 
 test("a note not on disk yet is not written by ink: the write fails and nothing lands", async () => {
   const fs = await folderWith({});
   const { store } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await assert.rejects(store.write(ID, page, bytes(6)), /no file in the workspace folder/);
   assert.deepEqual(await filesUnder(fs, "thesis--2a3407"), {});
 });
@@ -141,7 +142,7 @@ test("every folder operation runs inside the folder lock", async () => {
   });
   const notes = new FolderInkNotes(() => watched, { run, report: () => {} });
   const store = new FsInkChunkStore(() => watched, notes, run);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(1));
   await store.markMigrated(ID);
   await store.remove(ID, page);
@@ -189,7 +190,7 @@ test("the first scan of a big folder stats nothing per note: cost does not grow 
 });
 
 test("migration copies the old folder's pages and marker beside the note, checks them, and leaves the old folder as it was", async () => {
-  const [a, b] = [typedCore().newInkChunkId(), typedCore().newInkChunkId()];
+  const [a, b] = [testChunkId(), testChunkId()];
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID, [a, b]),
     [`${LEGACY}/${a}.inkb`]: bytes(1, 1),
@@ -206,7 +207,7 @@ test("migration copies the old folder's pages and marker beside the note, checks
 });
 
 test("migration never overwrites: the note's own page wins, and a copy cut off half way is finished", async () => {
-  const [a, b] = [typedCore().newInkChunkId(), typedCore().newInkChunkId()];
+  const [a, b] = [testChunkId(), testChunkId()];
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID),
     [`${STROKES}/${a}.inkb`]: bytes(7),
@@ -225,7 +226,7 @@ test("migration never overwrites: the note's own page wins, and a copy cut off h
 });
 
 test("migration removes only its own half copies, never another `.part` in the folder", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const theirs = `${STROKES}/upload.pdf.part`;
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID),
@@ -238,7 +239,7 @@ test("migration removes only its own half copies, never another `.part` in the f
 });
 
 test("once copied, the old folder is never copied again, even after the note's folder is deleted", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID, [a]), [`${LEGACY}/${a}.inkb`]: bytes(1) });
   const { store } = stores(fs);
   assert.deepEqual(await store.list(ID), [a]);
@@ -251,18 +252,18 @@ test("once copied, the old folder is never copied again, even after the note's f
 });
 
 test("two notes with one weaveforge-id (a copied file) get no strokes until one changes, so neither can write into the other", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const copy = "thesis--2a3407/notes/losses copy.ink.md";
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID, [a]), [`${STROKES}/${a}.inkb`]: bytes(5), [copy]: noteText(ID, [a]) });
   const { store, reports } = stores(fs);
-  await assert.rejects(store.write(ID, typedCore().newInkChunkId(), bytes(1)), /no file in the workspace folder/);
+  await assert.rejects(store.write(ID, testChunkId(), bytes(1)), /no file in the workspace folder/);
   assert.deepEqual(Object.keys(await filesUnder(fs, STROKES)), [`${STROKES}/${a}.inkb`], "the original's pages are untouched");
   const clash = reports.find((r) => r.level === "error" && r.message.includes(ID));
   assert.ok(clash && clash.message.includes(NOTE_PATH) && clash.message.includes(copy), "the error names both files");
 });
 
 test("x/foo.md beside a legacy x/foo.ink.md share x/foo.ink, so neither gets strokes and nothing is moved", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const plainId = "9b1c7a52-0d4e-4f1a-8c6b-3e2f1a0b9c8d";
   const plain = "thesis--2a3407/notes/losses.md";
   const fs = await folderWith({
@@ -273,8 +274,8 @@ test("x/foo.md beside a legacy x/foo.ink.md share x/foo.ink, so neither gets str
   const { store, reports } = stores(fs);
   assert.equal(await store.read(plainId, a), null, "the plain note does not see the legacy note's page");
   assert.deepEqual(await store.list(plainId), null);
-  await assert.rejects(store.write(plainId, typedCore().newInkChunkId(), bytes(1)));
-  await assert.rejects(store.write(ID, typedCore().newInkChunkId(), bytes(1)));
+  await assert.rejects(store.write(plainId, testChunkId(), bytes(1)));
+  await assert.rejects(store.write(ID, testChunkId(), bytes(1)));
   assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/${a}.inkb`]: [5] }, "the existing page stays where it is");
   const clash = reports.find((r) => r.level === "error" && r.message.includes(STROKES));
   assert.ok(clash && clash.message.includes(NOTE_PATH) && clash.message.includes(plain), "the error names both notes");
@@ -284,14 +285,14 @@ test("a user folder that only ends in .ink is an ordinary folder: its notes are 
   const note = "thesis--2a3407/research.ink/chapter.ink.md";
   const fs = await folderWith({ [note]: noteText(ID), "thesis--2a3407/research.ink/plan.md": "# plan\n" });
   const { store, reports } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(4));
   assert.notEqual(await fs.stat(`thesis--2a3407/research.ink/chapter.ink/${page}.inkb`), null);
   assert.deepEqual(reports.filter((r) => r.level !== "info"), []);
 });
 
 test("a copy that does not read back the same is undone, the old folder kept, and the failure logged", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID, [a]), [`${LEGACY}/${a}.inkb`]: bytes(1, 2, 3) });
   const realWrite = fs.writeFile.bind(fs);
   fs.writeFile = async (path, data) => {
@@ -308,7 +309,7 @@ test("a copy that does not read back the same is undone, the old folder kept, an
 
 test("stroke folders with no note are reported and never deleted", async () => {
   const orphanId = "3b5e3b7c-8011-44a8-a085-adca69a5d28d";
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID),
     [`.ink/${orphanId}/${page}.inkb`]: bytes(1),
@@ -376,7 +377,7 @@ test("every note takes ink: a .note.md keeps its pages in a .note.ink folder bes
   const note = "thesis--2a3407/notes/losses.note.md";
   const fs = await folderWith({ [note]: plainNoteText(ID) });
   const { store, reports } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(7));
   const dir = "thesis--2a3407/notes/losses.note.ink";
   assert.deepEqual(Object.keys(await filesUnder(fs, dir)), [`${dir}/${page}.inkb`]);
@@ -389,7 +390,7 @@ test("every note takes ink: a plain foo.md keeps its pages in foo.ink beside it"
   const note = "thesis--2a3407/notes/losses.md";
   const fs = await folderWith({ [note]: plainNoteText(ID) });
   const { store, reports } = stores(fs);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(ID, page, bytes(8));
   assert.notEqual(await fs.stat(`${STROKES}/${page}.inkb`), null);
   // A second scan (a fresh store) still pairs the folder with the plain note and reports nothing.
@@ -399,8 +400,8 @@ test("every note takes ink: a plain foo.md keeps its pages in foo.ink beside it"
 });
 
 test("a legacy .ink.md with strokes, moved on disk with its folder to a .note.md name, keeps every stroke", async () => {
-  const a = typedCore().newInkChunkId();
-  const b = typedCore().newInkChunkId();
+  const a = testChunkId();
+  const b = testChunkId();
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID, [a, b]),
     [`${STROKES}/${a}.inkb`]: bytes(1),
@@ -423,7 +424,7 @@ test("a legacy .ink.md with strokes, moved on disk with its folder to a .note.md
 });
 
 test("a .note.md with a same-id legacy .ink.md twin shows the twin's strokes while its own folder has none", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const note = "thesis--2a3407/notes/losses.note.md";
   const fs = await folderWith({
     [note]: plainNoteText(ID),
@@ -437,8 +438,8 @@ test("a .note.md with a same-id legacy .ink.md twin shows the twin's strokes whi
 });
 
 test("a .note.md with its own pages keeps them even beside a same-id legacy .ink.md twin", async () => {
-  const a = typedCore().newInkChunkId();
-  const b = typedCore().newInkChunkId();
+  const a = testChunkId();
+  const b = testChunkId();
   const note = "thesis--2a3407/notes/losses.note.md";
   const own = "thesis--2a3407/notes/losses.note.ink";
   const fs = await folderWith({
@@ -449,14 +450,14 @@ test("a .note.md with its own pages keeps them even beside a same-id legacy .ink
   });
   const { store } = stores(fs);
   assert.deepEqual(await store.list(ID), [b]);
-  const c = typedCore().newInkChunkId();
+  const c = testChunkId();
   await store.write(ID, c, bytes(4));
   assert.notEqual(await fs.stat(`${own}/${c}.inkb`), null, "new strokes go beside the .note.md");
   assert.equal(await fs.stat(`${STROKES}/${c}.inkb`), null);
 });
 
 test("a .note.ink folder whose note is gone is still reported as a stray and kept", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID),
     [`thesis--2a3407/notes/gone.note.ink/${page}.inkb`]: bytes(2),
@@ -492,7 +493,7 @@ const manyNotes = (n: number) =>
   );
 
 test("a scan looks in the old .ink/ folder once, not once per note", async () => {
-  const a = typedCore().newInkChunkId();
+  const a = testChunkId();
   const fs = await folderWith({ ...manyNotes(40), [NOTE_PATH]: noteText(ID, [a]), [`${LEGACY}/${a}.inkb`]: bytes(1) });
   const { counted, calls } = counting(fs);
   const notes = new FolderInkNotes(() => counted, { report: () => {} });
@@ -563,7 +564,7 @@ test("0.9.8: a note file with no weaveforge-id takes ink by its path, found with
   });
   const notes = new FolderInkNotes(() => counted, { report: () => {} });
   const store = new FsInkChunkStore(() => counted, notes);
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   await store.write(plain, page, bytes(7));
   assert.deepEqual(Object.keys(await filesUnder(fs, "thesis--2a3407/notes/Ideas.ink")), [`thesis--2a3407/notes/Ideas.ink/${page}.inkb`]);
   assert.deepEqual([...(await store.read(plain, page))!], [7]);
@@ -575,5 +576,5 @@ test("0.9.8: an id-less x/foo.md beside a legacy x/foo.ink.md shares x/foo.ink, 
   const plain = "thesis--2a3407/notes/losses.md";
   const fs = await folderWith({ [NOTE_PATH]: noteText(ID), [plain]: "# Losses\n" });
   const { store } = stores(fs);
-  await assert.rejects(store.write(plain, typedCore().newInkChunkId(), bytes(1)));
+  await assert.rejects(store.write(plain, testChunkId(), bytes(1)));
 });

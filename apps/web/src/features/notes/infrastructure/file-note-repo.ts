@@ -37,6 +37,7 @@ import {
   type VaultPageTreeNode,
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
+import { renameLegacyInkPages } from "./ink-page-rename";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { aliasItem, itemKey } from "@/backend/providers/files/legacy-item-ids";
@@ -217,6 +218,8 @@ function byOrder(a: { sortOrder: number; title: string }, b: { sortOrder: number
 export class FileNoteRepository implements IVaultPageRepository, IVaultPageManager {
   /** Per id, the file text this repo last read or wrote: `save` expects the file to still hold that page. */
   private readonly loaded = new Map<string, string>();
+  /** Whether this open already renamed old ULID stroke pages. */
+  private renamedPages = false;
   /** Per page id, the conflict copy this repo last wrote for it, its base and its file text: a retry from that base reuses it. */
   private readonly copies = new Map<string, { id: string; base: string; text: string }>();
 
@@ -277,6 +280,11 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private async readAll(): Promise<Found[]> {
     let found = await this.readFiles();
     if (await this.moveInkHeaders(found)) found = await this.readFiles();
+    if (!this.renamedPages) {
+      // Once per open, before any editor holds a page's old name.
+      this.renamedPages = true;
+      if (await this.renameInkPages(found)) found = await this.readFiles();
+    }
     // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
     const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));
     found = found.filter((f) => !f.path.endsWith(INK_SUFFIX) || !held.has(f.page.id));
@@ -310,6 +318,20 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       }
     }
     return moved;
+  }
+
+  /** Renames each note's old ULID stroke pages to `page-<n>`. A note that fails is left for the next open. True when one changed. */
+  private async renameInkPages(found: readonly Found[]): Promise<boolean> {
+    let renamed = false;
+    for (const f of found) {
+      if (!f.path.endsWith(SUFFIX)) continue;
+      try {
+        if (await renameLegacyInkPages(this.fs, readyCore().inkStrokesDir(f.path), f.meta)) renamed = true;
+      } catch {
+        // Changed on disk or not writable: the old names still read.
+      }
+    }
+    return renamed;
   }
 
   async getById(id: string): Promise<VaultPage | null> {

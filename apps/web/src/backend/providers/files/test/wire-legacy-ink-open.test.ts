@@ -2,10 +2,10 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { typedCore } from "@/lib/rust-core";
 import { RefusingSecretsStore } from "../refusing-secrets-store";
 import { wireFileBackend } from "../wire-file-backend";
 import { MemorySettings } from "./memory-settings";
+import { testChunkId } from "@/features/ink/test/test-chunk-id";
 
 before(loadTestCore);
 
@@ -13,7 +13,7 @@ const NOTE = "notes/idea.note.md";
 const STAMPED_NOTE = "---\nweaveforge-id: abc123\nweaveforge-type: vault_page\ntitle: Idea\n---\nbody\n";
 
 test("wire: opening an opted-in folder copies the owed legacy ink beside its note, then drops the id", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = new MemoryWorkspaceFs();
   await fs.mkdirp("notes");
   await fs.writeFile(NOTE, STAMPED_NOTE);
@@ -35,7 +35,7 @@ test("wire: opening an opted-in folder copies the owed legacy ink beside its not
 });
 
 test("wire: the legacy ink copy on open runs inside the folder lock it is given", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = new MemoryWorkspaceFs();
   await fs.mkdirp("notes");
   await fs.writeFile(NOTE, STAMPED_NOTE);
@@ -60,7 +60,7 @@ test("wire: the legacy ink copy on open runs inside the folder lock it is given"
 });
 
 test("wire: once the folder's id strip is done, opening it skips the whole-vault ink copy scan", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = new MemoryWorkspaceFs();
   await fs.mkdirp("notes");
   await fs.writeFile(NOTE, STAMPED_NOTE);

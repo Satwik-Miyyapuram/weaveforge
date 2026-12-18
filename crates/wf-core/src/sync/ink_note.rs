@@ -9,7 +9,9 @@ use crate::search::js_text::is_js_whitespace;
 use crate::sync::frontmatter::{frontmatter_list, frontmatter_string, value_text};
 
 /// The paper, page cap and chunk id shape live with the ink engine.
-pub use wf_ink::paper::{INK_NOTE_MAX_PAGES, InkPaper, is_ink_chunk_id};
+pub use wf_ink::paper::{
+    INK_NOTE_MAX_PAGES, InkPaper, ink_page_number, is_ink_chunk_id, is_legacy_ink_chunk_id,
+};
 
 /// The `weaveforge-type` an ink note carries.
 pub const INK_NOTE_TYPE: &str = "ink_page";

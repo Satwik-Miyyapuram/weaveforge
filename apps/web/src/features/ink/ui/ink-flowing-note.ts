@@ -88,8 +88,13 @@ export async function loadFlowingNote(
   const sheets = inkSheetsFromChunks(stored, anchors.hashes, anchors.blocks, INK_A4_HEIGHT, count);
   const chunks = inkChunksFromSheets(sheets, layout.blocks, layout.hashes, INK_A4_HEIGHT);
   const pages: InkStoredPage[] = [];
+  const ids = loaded.map((page) => page.chunkId);
   for (const [k, sheet] of sheets.entries()) {
-    const chunkId = loaded[k]?.chunkId ?? typedCore().newInkChunkId();
+    let chunkId = loaded[k]?.chunkId;
+    if (chunkId === undefined) {
+      chunkId = typedCore().nextInkChunkId(ids);
+      ids.push(chunkId);
+    }
     const prior = loaded[k]?.chunk ?? null;
     if (sheet.strokes.length === 0) {
       if (prior) await store.remove(noteId, chunkId);

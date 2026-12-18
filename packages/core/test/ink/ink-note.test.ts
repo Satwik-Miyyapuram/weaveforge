@@ -150,21 +150,16 @@ test("a path-shaped id is refused rather than woven into the folder", () => {
   assert.equal(rust().parseInkChunkPath(`../escape.ink/${CHUNK_A}.inkb`), null);
 });
 
-test("a chunk id is a ULID: twenty-six characters, sortable by creation", () => {
-  const fixed = rust().newInkChunkId({ now: 1_700_000_000_000, randomBytes: (target) => target.fill(7) });
-  assert.equal(fixed.length, 26);
-  assert.equal(rust().isInkChunkId(fixed), true);
-  assert.equal(rust().newInkChunkId({ now: 1_700_000_000_000, randomBytes: (t) => t.fill(7) }), fixed);
-
-  const later = rust().newInkChunkId({ now: 1_700_000_001_000, randomBytes: (t) => t.fill(7) });
-  assert.ok(later > fixed, "ids sort by the time they were made");
-  assert.notEqual(
-    rust().newInkChunkId({ now: 1_700_000_000_000, randomBytes: (t) => t.fill(9) }),
-    fixed,
-    "and differ when the randomness does",
-  );
-  // The whole alphabet is Crockford base32, which excludes I, L, O and U.
-  assert.equal(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(fixed), true);
+test("a new chunk id is the next page number: one past the highest", () => {
+  assert.equal(rust().nextInkChunkId([]), "page-1");
+  assert.equal(rust().nextInkChunkId(["page-1", "page-2"]), "page-3");
+  // A gap is not refilled: a deleted page's name may still be in another clone.
+  assert.equal(rust().nextInkChunkId(["page-1", "page-9"]), "page-10");
+  // Legacy ULID pages still open but do not take a number.
+  assert.equal(rust().nextInkChunkId([CHUNK_A, "page-4"]), "page-5");
+  assert.equal(rust().isInkChunkId("page-1"), true);
+  assert.equal(rust().isInkChunkId("page-01"), false);
+  assert.equal(rust().isInkChunkId("page-0"), false);
 });
 
 test("page order: what the note declares first, then whatever else is on disk", () => {

@@ -239,11 +239,6 @@ export const INK_CHUNK_EXT = ".inkb";
 /** Ids are woven through a path, so anything path-shaped is refused. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** A ULID: 26 Crockford base32 characters, the chunk filename. */
-const CHUNK_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-
-const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 // --- recognise ---
 /**
  * Recognition: the contract every handwriting engine implements, and the order

@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 
 import { FolderInkNotes, type InkFolderReport } from "../infrastructure/parts";
-import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
+import { testChunkId } from "./test-chunk-id";
 
 before(loadTestCore);
 
@@ -51,7 +51,7 @@ async function filesUnder(fs: MemoryWorkspaceFs, dir: string): Promise<Record<st
 }
 
 test("a legacy page is copied beside its note under the note's name; the marker is written; the old folder is left intact", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({ [NOTE]: noteText(ID), [`${LEGACY}/${page}.inkb`]: bytes(1, 2, 3) });
   const before = await filesUnder(fs, LEGACY);
   const { notes, reports } = locator(fs);
@@ -69,7 +69,7 @@ test("a legacy page is copied beside its note under the note's name; the marker 
 });
 
 test("re-running the copy is a no-op: no duplicate page, and a page already beside the note is never overwritten", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({ [NOTE]: noteText(ID), [`${LEGACY}/${page}.inkb`]: bytes(1, 1) });
   await fs.mkdirp(STROKES);
   await fs.writeFile(`${STROKES}/${page}.inkb`, bytes(9, 9));
@@ -84,7 +84,7 @@ test("re-running the copy is a no-op: no duplicate page, and a page already besi
 });
 
 test("a legacy folder that no note owns is left alone, and nothing is copied or deleted", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     [NOTE]: noteText(ID),
     [`.ink/zzz999/${page}.inkb`]: bytes(4, 5),
@@ -105,7 +105,7 @@ test("a legacy folder that no note owns is left alone, and nothing is copied or 
 });
 
 test("two notes with the same id: nothing is copied and nothing is lost", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     "proj/notes/Method.md": noteText(ID),
     "proj/notes/Copy of Method.md": noteText(ID),
@@ -123,7 +123,7 @@ test("two notes with the same id: nothing is copied and nothing is lost", async 
 });
 
 test("a note already stripped of its id, found through the id map, still gets its legacy pages beside it", async () => {
-  const page = typedCore().newInkChunkId();
+  const page = testChunkId();
   const fs = await folderWith({
     [NOTE]: noteText(null),
     [`${LEGACY}/${page}.inkb`]: bytes(6, 6),

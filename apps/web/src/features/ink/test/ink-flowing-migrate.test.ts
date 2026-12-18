@@ -14,6 +14,7 @@ import { loadFlowingNote } from "../ui/ink-flowing-note";
 import { migrateToFlowingNote } from "../ui/ink-flowing-migrate";
 import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
+import { testChunkId } from "./test-chunk-id";
 
 before(loadTestCore);
 
@@ -45,7 +46,7 @@ async function pagedNote(pages: InkPage[]) {
   const store = new MemoryInkChunkStore();
   const pageOrder: string[] = [];
   for (const page of pages) {
-    const id = typedCore().newInkChunkId();
+    const id = testChunkId();
     await store.write(NOTE, id, await encodeInkChunk(page));
     pageOrder.push(id);
   }

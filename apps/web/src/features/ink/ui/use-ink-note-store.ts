@@ -510,7 +510,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   /** One blank page, with its text page, after the last (21-11). */
   const pushBlankPage = useCallback(
     (pages: InkStoredPage[]) => {
-      pages.push({ chunkId: typedCore().newInkChunkId(), chunk: null, paper: metaRef.current.paper });
+      pages.push({ chunkId: typedCore().nextInkChunkId(pages.map((page) => page.chunkId)), chunk: null, paper: metaRef.current.paper });
       // A flowing note keeps its text on one page: a text page here would write a page marker.
       // Text already ahead of the ink (more page markers than ink pages) gets none either:
       // the text flow asks for a page per text page, so one more each time never catches up.

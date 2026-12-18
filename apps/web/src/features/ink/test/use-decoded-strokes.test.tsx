@@ -12,7 +12,7 @@ import type { InkStroke } from "@weaveforge/core";
 
 import type { InkStoredPage } from "../application/parts-1";
 import { useDecodedStrokes } from "../ui/use-decoded-strokes";
-import { typedCore } from "@/lib/rust-core";
+import { testChunkId } from "./test-chunk-id";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,7 +33,7 @@ test("a corrupt chunk is logged once and shows empty (21-21)", async () => {
   g.window = { weaveforge: { fetchTitle: () => Promise.resolve({}), reportAppLog: (entry: Log) => void logs.push(entry) } };
   try {
     const pages: InkStoredPage[] = [
-      { chunkId: typedCore().newInkChunkId(), chunk: new Uint8Array([1, 2, 3, 4]), paper: "blank" as InkStoredPage["paper"] },
+      { chunkId: testChunkId(), chunk: new Uint8Array([1, 2, 3, 4]), paper: "blank" as InkStoredPage["paper"] },
     ];
     let map: ReadonlyMap<number, unknown> = new Map();
     function Probe({ version }: { version: number }) {
@@ -55,7 +55,7 @@ test("a corrupt chunk is logged once and shows empty (21-21)", async () => {
 });
 
 test("the worker's fresh copy of the live page keeps the strokes already shown, so the rail keeps its outlines", async () => {
-  const pages: InkStoredPage[] = [{ chunkId: typedCore().newInkChunkId(), chunk: null, paper: "blank" as InkStoredPage["paper"] }];
+  const pages: InkStoredPage[] = [{ chunkId: testChunkId(), chunk: null, paper: "blank" as InkStoredPage["paper"] }];
   const stroke = (t0: number): InkStroke => ({
     points: [t0, 0, t0 + 1, 1], pressures: [128, 128], width: 5, tool: "pen", colour: "text", t0, shape: "none", lineIndex: -1,
   });

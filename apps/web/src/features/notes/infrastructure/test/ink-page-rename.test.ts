@@ -1,0 +1,132 @@
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+import { loadTestCore } from "@/lib/test/load-test-core";
+import { renameLegacyInkPages } from "../ink-page-rename";
+import { files, setup } from "./file-note-repo-fixture";
+
+before(loadTestCore);
+
+const DIR = "thesis/notes/Methods.note.ink";
+const META = `${DIR}/ink.json`;
+const A = "01M8SN54RV2JSAT2PJRQRKZK2R";
+const B = "01M8SN54RV2JSAT2PJRQRKZK2S";
+const C = "01M8SN54RV2JSAT2PJRQRKZK2T";
+const chunk = (id: string) => `${DIR}/${id}.inkb`;
+const metaText = (order: string[], extra: Record<string, unknown> = {}) =>
+  `${JSON.stringify({ "ink-pages": order.length, "ink-paper": "blank", "ink-page-order": order, ...extra }, null, 2)}\n`;
+
+async function inkFolder(fs: MemoryWorkspaceFs): Promise<string[]> {
+  return (await files(fs)).filter((p) => p.startsWith(`${DIR}/`)).map((p) => p.slice(DIR.length + 1));
+}
+
+async function seed(fs: MemoryWorkspaceFs, pages: Record<string, string>, meta?: string) {
+  for (const [id, text] of Object.entries(pages)) await fs.writeFile(chunk(id), text);
+  if (meta !== undefined) await fs.writeFile(META, meta);
+}
+
+test("old ULID pages become page-<n> in the note's reading order, ink.json follows, the rest of it is kept", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText([B, A], { "ink-hand": "left" });
+  await seed(fs, { [A]: "second", [B]: "first" }, meta);
+  assert.equal(await renameLegacyInkPages(fs, DIR, meta), true);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb", "page-2.inkb"]);
+  assert.equal(await fs.readText(chunk("page-1")), "first");
+  assert.equal(await fs.readText(chunk("page-2")), "second");
+  const after = JSON.parse(await fs.readText(META)) as Record<string, unknown>;
+  assert.deepEqual(after["ink-page-order"], ["page-1", "page-2"]);
+  assert.equal(after["ink-hand"], "left");
+  assert.equal(after["ink-paper"], "blank");
+});
+
+test("a second run changes nothing", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText([A]);
+  await seed(fs, { [A]: "ink" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  const before = await inkFolder(fs);
+  assert.equal(await renameLegacyInkPages(fs, DIR, await fs.readText(META)), false);
+  assert.deepEqual(await inkFolder(fs), before);
+});
+
+test("new pages already beside old ones keep their names; old ones number past them", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText(["page-1", A, "page-3"]);
+  await seed(fs, { "page-1": "one", [A]: "two", "page-3": "three" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb", "page-3.inkb", "page-4.inkb"]);
+  assert.equal(await fs.readText(chunk("page-4")), "two");
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1", "page-4", "page-3"]);
+});
+
+test("without an ink.json the pages are renamed and no ink.json is written", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await seed(fs, { [B]: "b", [A]: "a" });
+  assert.equal(await renameLegacyInkPages(fs, DIR, undefined), true);
+  assert.deepEqual(await inkFolder(fs), ["page-1.inkb", "page-2.inkb"]);
+  assert.deepEqual([await fs.readText(chunk("page-1")), await fs.readText(chunk("page-2"))].sort(), ["a", "b"]);
+});
+
+test("an ink.json that does not read leaves every page as it is", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await seed(fs, { [A]: "a" }, "{ not json");
+  assert.equal(await renameLegacyInkPages(fs, DIR, "{ not json"), false);
+  assert.deepEqual(await inkFolder(fs), [`${A}.inkb`, "ink.json"]);
+});
+
+test("ink.json changed since it was read: nothing is lost, the old pages stay named in it", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const stale = metaText([A]);
+  await seed(fs, { [A]: "a" }, metaText([A], { "ink-hand": "left" }));
+  await assert.rejects(renameLegacyInkPages(fs, DIR, stale));
+  assert.equal(await fs.readText(chunk(A)), "a", "the old page is kept while ink.json names it");
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], [A]);
+});
+
+test("a stop after the copy: the next run reuses the copy instead of copying again", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText([A]);
+  await seed(fs, { [A]: "ink", "page-1": "ink" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb"]);
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1"]);
+});
+
+test("a stop after ink.json was rewritten: the next run only removes the old page", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText(["page-1"]);
+  await seed(fs, { [A]: "ink", "page-1": "ink" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb"]);
+  assert.equal(await fs.readText(META), meta);
+});
+
+test("two declared pages with the same bytes (two blank pages) stay two pages", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText(["page-1", A, B]);
+  await seed(fs, { "page-1": "blank", [A]: "blank", [B]: "blank" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb", "page-2.inkb", "page-3.inkb"]);
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1", "page-2", "page-3"]);
+});
+
+test("a page ink.json names but whose file is gone stays in the order", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const meta = metaText([C, A]);
+  await seed(fs, { [A]: "a" }, meta);
+  await renameLegacyInkPages(fs, DIR, meta);
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], [C, "page-1"]);
+});
+
+test("opening the notes renames an ink note's old pages once", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Methods.note.md", "---\nid: n-1\ntitle: Methods\n---\nhello\n");
+  const meta = metaText([A]);
+  await seed(fs, { [A]: "ink" }, meta);
+  await repo.list();
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb"]);
+  // A page an editor writes under an old name later in this open is left alone.
+  await fs.writeFile(chunk(B), "late");
+  await repo.list();
+  assert.equal(await fs.readText(chunk(B)), "late");
+});

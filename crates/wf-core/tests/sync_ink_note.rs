@@ -148,6 +148,26 @@ fn a_chunk_id_is_twenty_six_crockford_characters() {
 }
 
 #[test]
+fn a_chunk_id_is_page_and_a_number_from_one() {
+    for id in ["page-1", "page-2", "page-10", "page-999999"] {
+        assert!(is_ink_chunk_id(id), "{id}");
+    }
+    for id in [
+        "page-0",
+        "page-01",
+        "page-",
+        "page-1a",
+        "page--1",
+        "page-1000000",
+        "Page-1",
+        "page-1/../x",
+        "page-1.inkb",
+    ] {
+        assert!(!is_ink_chunk_id(id), "{id}");
+    }
+}
+
+#[test]
 fn the_body_header_round_trips_the_ink_metadata_and_leaves_the_text_alone() {
     let meta = InkNoteMeta {
         pages: 2,
