@@ -1,0 +1,153 @@
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
+import { loadTestCore } from "@/lib/test/load-test-core";
+import { moveStrandedPaperFiles } from "../infrastructure/stranded-paper-files";
+
+before(async () => {
+  await loadTestCore();
+});
+
+const ID = "daa05340-7a50-4063-8218-f446bfe11bf9";
+const OTHER = "346089f4-1829-410e-9896-ffa64ed6ca0d";
+const PAPER = "thesis/papers/barlow-twins--daa053.paper.md";
+const BESIDE = "thesis/papers/barlow-twins--daa053.pdf";
+const HTML_BESIDE = "thesis/papers/barlow-twins--daa053.html";
+const MAP = "thesis/.weaveforge/local/id-map.json";
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+async function fsWith(files: Record<string, string>): Promise<MemoryWorkspaceFs> {
+  const fs = new MemoryWorkspaceFs();
+  for (const [path, text] of Object.entries(files)) await fs.writeFile(path, bytes(text));
+  return fs;
+}
+
+/** Files under the trash, keyed by the path after `.weaveforge/trash/<day>/`. */
+async function trashed(fs: MemoryWorkspaceFs): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (!(await fs.stat(".weaveforge/trash"))) return out;
+  for await (const entry of fs.walk(".weaveforge/trash")) {
+    if (entry.kind !== "file") continue;
+    out[entry.path.split("/").slice(3).join("/")] = await fs.readText(entry.path);
+  }
+  return out;
+}
+
+const map = (ids: Record<string, string>) => JSON.stringify(ids);
+const silent = () => undefined;
+
+test("a uuid PDF in another project is copied beside its paper and the uuid copy goes to the trash", async () => {
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [MAP]: map({ [ID]: PAPER }),
+    [`thesis-windows/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+    [`thesis-windows/papers/html/${ID}.html`]: "<p>barlow</p>",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+  assert.equal(await fs.readText(HTML_BESIDE), "<p>barlow</p>");
+  assert.equal(await fs.stat(`thesis-windows/papers/pdf/${ID}.pdf`), null);
+  assert.equal(await fs.stat("thesis-windows/papers/pdf"), null, "the emptied pdf folder is removed");
+  assert.deepEqual(await trashed(fs), {
+    [`thesis-windows/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+    [`thesis-windows/papers/html/${ID}.html`]: "<p>barlow</p>",
+  });
+});
+
+test("every byte-identical copy in every project goes to the trash; the PDF beside the paper stays", async () => {
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [BESIDE]: "%PDF barlow",
+    [MAP]: map({ [ID]: PAPER }),
+    [`hnvae/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+    [`causal/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+    [`causal/papers/pdf/${OTHER}.pdf`]: "%PDF unmapped",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+  assert.equal(await fs.stat(`hnvae/papers/pdf/${ID}.pdf`), null);
+  assert.equal(await fs.stat(`causal/papers/pdf/${ID}.pdf`), null);
+  assert.equal(await fs.readText(`causal/papers/pdf/${OTHER}.pdf`), "%PDF unmapped", "an id the map does not name stays");
+  assert.deepEqual(Object.keys(await trashed(fs)).sort(), [`causal/papers/pdf/${ID}.pdf`, `hnvae/papers/pdf/${ID}.pdf`]);
+});
+
+test("a copy with other bytes than the paper's PDF is kept and reported", async () => {
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [BESIDE]: "%PDF barlow v2",
+    [MAP]: map({ [ID]: PAPER }),
+    [`hnvae/papers/pdf/${ID}.pdf`]: "%PDF barlow v1",
+  });
+  const reports: string[] = [];
+  await moveStrandedPaperFiles(fs, "thesis", (entry: { message: string }) => reports.push(entry.message));
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow v2");
+  assert.equal(await fs.readText(`hnvae/papers/pdf/${ID}.pdf`), "%PDF barlow v1");
+  assert.deepEqual(await trashed(fs), {});
+  assert.ok(reports.some((m) => m.includes(`hnvae/papers/pdf/${ID}.pdf`)));
+});
+
+test("a map entry whose paper is gone moves nothing", async () => {
+  const fs = await fsWith({
+    [MAP]: map({ [ID]: PAPER }),
+    [`hnvae/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(await fs.readText(`hnvae/papers/pdf/${ID}.pdf`), "%PDF barlow");
+  assert.equal(await fs.stat(BESIDE), null);
+  assert.deepEqual(await trashed(fs), {});
+});
+
+test("a copy in the same project and one at the workspace root move too", async () => {
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [MAP]: map({ [ID]: PAPER }),
+    [`thesis/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+    [`papers/pdf/${ID}.pdf`]: "%PDF barlow",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+  assert.equal(await fs.stat(`thesis/papers/pdf/${ID}.pdf`), null);
+  assert.equal(await fs.stat(`papers/pdf/${ID}.pdf`), null);
+});
+
+test("no id map: nothing is read beyond the map", async () => {
+  const fs = await fsWith({ [`hnvae/papers/pdf/${ID}.pdf`]: "%PDF barlow" });
+  let lists = 0;
+  const list = fs.list.bind(fs);
+  fs.list = async (path) => {
+    lists += 1;
+    return list(path);
+  };
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(lists, 0);
+  assert.equal(await fs.readText(`hnvae/papers/pdf/${ID}.pdf`), "%PDF barlow");
+});
+
+test("a second run after a clean one changes nothing", async () => {
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [MAP]: map({ [ID]: PAPER }),
+    [`hnvae/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  const once = await trashed(fs);
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.deepEqual(await trashed(fs), once);
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+});
+
+test("a paper still stamped with the old id keeps its id-keyed PDF", async () => {
+  const fs = await fsWith({
+    [PAPER]: `---
+weaveforge-id: ${ID}
+title: Barlow
+---
+`,
+    [MAP]: map({ [ID]: PAPER }),
+    [`thesis/papers/pdf/${ID}.pdf`]: "%PDF barlow",
+  });
+  await moveStrandedPaperFiles(fs, "thesis", silent);
+  assert.equal(await fs.readText(`thesis/papers/pdf/${ID}.pdf`), "%PDF barlow");
+  assert.equal(await fs.stat(BESIDE), null);
+  assert.deepEqual(await trashed(fs), {});
+});
