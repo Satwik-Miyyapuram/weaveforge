@@ -79,6 +79,7 @@ const PAPER_EDIT_KINDS: ReadonlySet<AiProposalKind> = new Set(["append_paper_not
 /** Browser-local grant manager. Sessions intentionally disappear on reload/sign-out. */
 export class AiAssistantFacade {
   private readonly sessions = new Map<string, AiActiveSession>();
+  private readonly recordId = () => (this.deps.newRecordId ?? this.deps.newId)();
   private readonly createGrant = new CreateAiSessionGrantUseCase();
   private get policy() {
     return new (readyCore().AiAccessPolicy)();
@@ -96,6 +97,8 @@ export class AiAssistantFacade {
       proposals: IAiProposalStore;
       isEncryptionUnlocked: () => boolean;
       newId: () => string;
+      /** Ids of proposals, which name their folder files; `newId` when left out. */
+      newRecordId?: () => string;
       now: () => string;
       /** Deployment MCP allowlist; falls back to core AI_TOOL_NAMES when omitted. */
       allowedTools?: readonly AiToolName[];
@@ -325,8 +328,8 @@ export class AiAssistantFacade {
       expectedRevision = paper.updatedAt;
     }
     const proposal = await this.createProposal.execute({
-      id: this.deps.newId(), kind: input.kind, tool: input.tool,
-      resourceId: input.resourceId ?? this.deps.newId(), resourceType: input.resourceType,
+      id: this.recordId(), kind: input.kind, tool: input.tool,
+      resourceId: input.resourceId ?? this.recordId(), resourceType: input.resourceType,
       content: input.content, payload: input.payload, expectedRevision,
       evidence: input.evidence, settings: input.settings, grant: session.grant,
       encryptionUnlocked: this.deps.isEncryptionUnlocked(), now: this.deps.now(),

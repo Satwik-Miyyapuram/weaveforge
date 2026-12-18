@@ -25,7 +25,7 @@ const settings: AiAccessSettings = {
 
 const empty = { async list() { return []; } };
 
-async function session(paper: Paper | null = PAPER) {
+async function session(paper: Paper | null = PAPER, newRecordId?: () => string) {
   const saved: AiWriteProposal[] = [];
   const ai = new AiAssistantFacade({
     papers: { async list() { return [PAPER]; }, async getById() { return paper; } } as never,
@@ -34,6 +34,7 @@ async function session(paper: Paper | null = PAPER) {
     proposals: { async save(p: AiWriteProposal) { saved.push(p); }, async getById() { return null; }, async listPending() { return []; } } as never,
     isEncryptionUnlocked: () => true,
     newId: () => `id-${saved.length}`,
+    newRecordId,
     now: () => "2026-01-02T00:00:00.000Z",
     allowedTools: TOOLS,
   });
@@ -78,4 +79,14 @@ test("a paper edit for a paper that does not exist is refused and nothing is sav
     payload: {}, resourceId: "paper-1", resourceType: "paper",
   }), /paper/i);
   assert.equal(saved.length, 0);
+});
+
+test("a proposal takes its id from newRecordId, while the session grant keeps newId", async () => {
+  const { ai, sessionId, saved } = await session(PAPER, () => "2026-01-02T00-00-00-000Z-a1b2c3d4");
+  assert.equal(sessionId, "id-0", "the grant id still comes from newId");
+  await ai.proposeDraft({
+    sessionId, settings, kind: "append_paper_note", tool: "suggest_append_paper_note", content: "change",
+    payload: {}, resourceId: "paper-1", resourceType: "paper_note",
+  });
+  assert.equal(saved[0]?.id, "2026-01-02T00-00-00-000Z-a1b2c3d4");
 });

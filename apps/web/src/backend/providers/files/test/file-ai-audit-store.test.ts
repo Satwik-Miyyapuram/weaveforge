@@ -28,7 +28,7 @@ test("two saves in one month append two parseable lines to one .jsonl", async ()
   const paths: string[] = [];
   for await (const e of fs.walk(".weaveforge/ai/audit")) if (e.kind === "file") paths.push(e.path);
   assert.equal(paths.length, 1);
-  assert.match(paths[0] ?? "", /^\.weaveforge\/ai\/audit\/2026-06\/.+\.jsonl$/);
+  assert.match(paths[0] ?? "", /^\.weaveforge\/ai\/audit\/2026-06\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{8}\.jsonl$/, "the batch is named by its start time, not a uuid");
 
   const lines = (await fs.readText(paths[0] ?? "")).split("\n").filter((l) => l.length > 0);
   assert.equal(lines.length, 2);

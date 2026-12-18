@@ -105,6 +105,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
 import type { ProjectContext } from "@/lib/parts-2";
+import { timeId } from "@/lib/time-id";
 import { collabRelayOrigin, randomBytes, readInkHapticsOn, systemClock, uuidIds } from "@/lib/parts";
 import type { ProjectLwwInvalidator } from "@/lib/cache/parts-1";
 import { FetchingBlobStore } from "@/storage/fetching-blob-store";
@@ -221,6 +222,8 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   // Personal AI data: folder files in files mode, PostgREST otherwise (wired in wirePostgrestBackend).
   const aiProposalStore = backend.aiProposalStore;
   const aiAuditStore = backend.aiAuditStore;
+  // Folder records (AI proposals and their audit lines) are named by time, not a uuid; the server keeps uuids.
+  const recordId = filesMode ? () => timeId() : () => uuidIds.newId();
 
   // Pictures go to the folder, which needs no account: signed out, they file under the local user.
   const assetSession = localUserSession(backend.session);
@@ -724,6 +727,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       proposals: aiProposalStore,
       isEncryptionUnlocked: () => true,
       newId: () => uuidIds.newId(),
+      newRecordId: recordId,
       now: () => systemClock.nowIso(),
       allowedTools: allowedAiTools,
     }),
@@ -731,7 +735,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       proposals: aiProposalStore,
       audit: aiAuditStore,
       executors: aiProposalExecutors,
-      newId: () => uuidIds.newId(),
+      newId: recordId,
       now: () => systemClock.nowIso(),
       revisionSources: {
         papers: paperRepository,
