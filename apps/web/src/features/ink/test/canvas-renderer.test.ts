@@ -144,6 +144,34 @@ test("on screen it leaves strokes the page's SVG already shows to the SVG", () =
   assert.equal(fills.length, 1);
 });
 
+test("on screen a resting selection is left to the SVG; only a drag lifts it onto the canvas", () => {
+  const { canvas, fills } = recordingCanvas();
+  const renderer = new CanvasInkRenderer({ canvas });
+  const buffer = new InkPageBuffer(page(["pen", "pen"]));
+  renderer.setStrokes(buffer.allStrokes());
+  renderer.setShown(2);
+  const painted = () => {
+    fills.length = 0;
+    renderer.draw();
+    return fills.length;
+  };
+  // Selected but not moved: the SVG draws it and scrolls it natively.
+  renderer.setSelection([0], { x: 0, y: 0 });
+  assert.equal(painted(), 0);
+  // Dragged: the stroke and its halo ride on the canvas.
+  renderer.setSelection([0], { x: 5, y: 5 });
+  assert.equal(painted(), 2);
+  // Dropped: it stays lifted until the SVG shows it at its new place.
+  renderer.setSelection([0], { x: 0, y: 0 });
+  assert.equal(painted(), 2);
+  renderer.settleSelection();
+  assert.equal(painted(), 0);
+  // A new selection starts at rest.
+  renderer.setSelection([0], { x: 5, y: 5 });
+  renderer.setSelection([1], { x: 0, y: 0 });
+  assert.equal(painted(), 0);
+});
+
 test("on screen a flowing note's clip stops ink at the sheet's sides only, so wet ink runs on over the seam", async () => {
   const { canvas, calls } = recordingCanvas();
   // The export draws into the same recording canvas, so its clip is seen too.

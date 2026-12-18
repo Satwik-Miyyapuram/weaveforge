@@ -47,6 +47,7 @@ import { InkSelectionChip } from "./ink-selection-chip";
 import { InkFigures } from "./ink-figures";
 import { InkSheetTextUnderlay } from "./ink-sheet-underlay";
 import { useInkSelection } from "./use-ink-selection";
+import { useLiftedSelection } from "./use-lifted-selection";
 import { InkPage } from "./ink-page";
 import { useSheetProjection } from "./use-sheet-projection";
 import { useUnmountEndsStroke } from "./use-unmount-ends-stroke";
@@ -271,13 +272,15 @@ export function InkHost({
     version: chunkVersion,
     live: seamless ? null : sheetInk,
   });
+  /** The selection leaves the SVG only while a drag carries it (§use-lifted-selection). */
+  const lifted = useLiftedSelection({ selection, sheetInk, sendRef });
   /** A flowing note's sheets cut from the worker's one page (§use-flowing-sheet-ink). */
   const strokesMap = useFlowingSheetInk({
     sheetInk: seamless ? sheetInk : null,
     saved: savedStrokes,
     count: pageCount,
     height: pageSize.height,
-    selection,
+    selection: lifted.hidden,
     sendRef,
   });
 
@@ -286,7 +289,7 @@ export function InkHost({
     sheetInk: seamless ? null : sheetInk,
     pageIndex,
     saved: strokesMap.get(pageIndex),
-    selection,
+    selection: lifted.hidden,
     sendRef,
   });
   const sheetStrokes = liveSheet.strokes;
@@ -585,6 +588,21 @@ export function InkHost({
       wrapRef,
       onError: setUnavailable,
     });
+  const { lift, land } = lifted;
+  const onDragLifted = useCallback(
+    (dx: number, dy: number) => {
+      lift();
+      onDragSelection(dx, dy);
+    },
+    [lift, onDragSelection],
+  );
+  const onMoveLanded = useCallback(
+    (dx: number, dy: number) => {
+      land(dx, dy);
+      onMoveSelection(dx, dy);
+    },
+    [land, onMoveSelection],
+  );
 
   const pasteClipboard = useCallback(() => {
     void pasteFromClipboard(wrapRef.current).then(
@@ -779,10 +797,10 @@ export function InkHost({
           onLasso={onLasso}
           selectionBounds={sheetSelectionBounds}
           selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
-          onMoveSelection={onMoveSelection}
+          onMoveSelection={onMoveLanded}
           onClearSelection={clearSelection}
           onPaste={pasteClipboard}
-          onDragSelection={onDragSelection}
+          onDragSelection={onDragLifted}
           penOnly={pen.penOnly}
           penSeen={pen.penSeen}
           onPan={onPan}

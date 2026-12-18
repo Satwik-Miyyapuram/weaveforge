@@ -167,6 +167,8 @@ export type InkWorkerMessage =
    * `page-state` for `pageIndex` listed them: the canvas can stop drawing them.
    */
   | { type: "ink-shown"; pageIndex: number; count: number }
+  /** The sheet's SVG shows the dropped selection: the canvas can stop drawing it. */
+  | { type: "selection-settled" }
   /** The theme's ink colours, read off the document by the host (§6.1). */
   | { type: "palette"; colours: InkPalette }
   /** A flowing note: its sheets abut and wet ink runs on over the seams. */

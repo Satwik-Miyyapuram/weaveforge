@@ -194,6 +194,11 @@ export interface InkRenderer {
    */
   setSelection(indices: readonly number[], shift: InkShift): void;
   /**
+   * The sheet's SVG shows the selection where it now rests: the on-screen
+   * frame leaves it to the SVG until the next drag lifts it again.
+   */
+  settleSelection(): void;
+  /**
    * The sheet's SVG now draws every stroke below `count` (buffer indices), so
    * the on-screen frame may leave them out. Until the page says so, a stroke
    * just committed stays on the canvas: the SVG shows it a message and a
