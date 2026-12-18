@@ -157,7 +157,8 @@ const ROUTE_ALLOWANCES_KB = {
   "/experiments": 461,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
-  "/ai-review": 437,
+  // The ink header moving into ink.json (see /dashboard): measured 450 KB plus 2.
+  "/ai-review": 440,
   // The 0.9.8 text-layer rescale on zoom (pdf-text-layer.ts) measured 441 KB locally: plus 2.
   // The 0.9.8 relay "Shared with me" listing (relay client and the container's
   // received-notes wiring, which every route boots): +1. The 0.9.8 Cache Storage
@@ -184,7 +185,9 @@ const ROUTE_ALLOWANCES_KB = {
   // 0.9.12 one markdown engine (titles and user text render through it, so the
   // dashboard's widgets pull the inline renderer): measured 477 KB plus 2.
   // No dependency arrived.
-  "/dashboard": 467,
+  // The ink header moving into ink.json (the note repo every route boots reads and
+  // writes it): measured 480 KB plus 2. No dependency arrived.
+  "/dashboard": 470,
   // Lists screen carries reading lists, membership management, and EntityCardMenu:
   // The 0.9.2 shared-row sync in the shell (see the default).
   // The 0.9.8 memory branch (see the default): measured 446 KB plus 2.
