@@ -100,3 +100,13 @@ async function files(fs: MemoryWorkspaceFs): Promise<string[]> {
   for await (const entry of fs.walk("")) out.push(entry.path);
   return out;
 }
+
+test("a report section's and a log entry's pictures go in their own ink folder; an unsaved entry goes to the bucket", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const report = make(fs, async () => "thesis/report/Method.report.md");
+  assert.equal(await report.store.upload("s-1", blob("r"), "png"), "thesis/report/Method.report.ink/image-1.png");
+  const log = make(fs, async () => "thesis/logbook/2026/12/2026-12-18.log.md");
+  assert.equal(await log.store.upload("e-1", blob("l"), "webp"), "thesis/logbook/2026/12/2026-12-18.log.ink/image-1.webp");
+  const unsaved = make(fs, async () => null);
+  assert.equal(await unsaved.store.upload("0b6a1c3e-1f2a-4b5c-8d9e-0f1a2b3c4d5e", blob("u"), "png"), "bucket/key.png");
+});

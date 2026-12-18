@@ -53,6 +53,11 @@ export class FileReportSectionRepository implements IReportSectionRepository, IR
     return this.store.get(id);
   }
 
+  /** The file that holds section `id`; null when none does. Its pictures sit beside it. */
+  async pathOf(id: string): Promise<string | null> {
+    return (await this.store.find(id))?.path ?? null;
+  }
+
   async list(filter: ReportSectionFilter = {}): Promise<ReportSection[]> {
     const needle = filter.titleContains?.toLowerCase();
     return (await this.store.all())

@@ -205,3 +205,12 @@ test("add returns the id it is stored under: a path ending .report.md, found and
   for await (const e of fs.walk("")) if (e.kind === "file") paths.push(e.path);
   assert.deepEqual(paths, [made.id]);
 });
+
+test("pathOf names the file that holds a section, and null for one no file holds", async () => {
+  const { repo } = setup();
+  const s = section({ title: "Method" });
+  await repo.save(s);
+  const path = await repo.pathOf(s.id);
+  assert.equal(path, "thesis/report/Method.report.md");
+  assert.equal(await repo.pathOf(crypto.randomUUID()), null);
+});

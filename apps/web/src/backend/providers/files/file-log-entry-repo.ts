@@ -32,6 +32,11 @@ export class FileLogEntryRepository implements ILogEntryRepository, ILogEntryMan
     return this.store.get(id);
   }
 
+  /** The file that holds entry `id`; null for one not saved yet. Its pictures sit beside it. */
+  async pathOf(id: string): Promise<string | null> {
+    return (await this.store.find(id))?.path ?? null;
+  }
+
   async list(filter: LogEntryFilter = {}): Promise<LogEntry[]> {
     const needle = filter.bodyContains?.toLowerCase();
     return (await this.store.all())

@@ -15,7 +15,7 @@ export class ReportFacade {
       load: LoadReportScreenUseCase;
       sections: IReportSectionRepository;
       manageReportSection: IReportSectionManager;
-      images: import("@/features/report/infrastructure/parts").ReportImageStore;
+      images: import("@/features/vault/domain/vault-assets").IVaultAssetStore;
     },
   ) {}
 
