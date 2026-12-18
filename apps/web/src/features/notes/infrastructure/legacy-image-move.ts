@@ -197,3 +197,54 @@ export async function moveLegacyImages(fs: IWorkspaceFs, files: readonly LegacyI
   }
   return changed;
 }
+
+const ID_NAMED = new RegExp(`^${UUID}(?:\\.full)?\\.${EXT}$`, "i");
+const BUCKETS = ["assets/notes", "assets/paper-images"];
+
+/** Every file under `dir`, one list per folder. */
+async function filesUnder(fs: IWorkspaceFs, dir: string): Promise<string[]> {
+  const out: string[] = [];
+  const dirs = [dir];
+  while (dirs.length) {
+    for (const entry of await fs.list(dirs.pop()!)) {
+      if (entry.kind === "dir") dirs.push(entry.path);
+      else out.push(entry.path);
+    }
+  }
+  return out;
+}
+
+/** Removes `dir` and the folders under it that hold no file. */
+async function pruneEmpty(fs: IWorkspaceFs, dir: string): Promise<void> {
+  for (const entry of await fs.list(dir)) if (entry.kind === "dir") await pruneEmpty(fs, entry.path);
+  if ((await fs.list(dir)).length === 0) await fs.remove(dir, { recursive: true });
+}
+
+/**
+ * Trashes the old bucket pictures (`<uuid>.<ext>`, a paper's `<uuid>.full.<ext>`) that no note or
+ * canvas outside dot folders names, with their hash files and thumbnails, then the emptied folders.
+ * A picture a note still names stays. True when anything moved.
+ */
+export async function trashUnnamedLegacyImages(fs: IWorkspaceFs): Promise<boolean> {
+  const projects = (await fs.list("")).filter((e) => e.kind === "dir" && !nameOf(e.path).startsWith(".")).map((e) => e.path);
+  const buckets: string[] = [];
+  for (const root of ["", ...projects]) {
+    for (const bucket of BUCKETS) if ((await fs.stat(join(root, bucket)))?.kind === "dir") buckets.push(join(root, bucket));
+  }
+  if (!buckets.length) return false;
+  const all = (await Promise.all(buckets.map((bucket) => filesUnder(fs, bucket)))).flat();
+  const olds = all.filter((path) => ID_NAMED.test(nameOf(path)));
+  const named = await stillNamed(fs, olds);
+  const present = new Set(all);
+  let moved = false;
+  for (const old of olds) {
+    if (named.has(old)) continue;
+    const thumb = FULL.test(old) ? old.replace(FULL, ".thumb.webp") : null;
+    for (const target of [old, `${old}.sha256`, ...(thumb ? [thumb, `${thumb}.sha256`] : [])]) {
+      if (present.has(target)) await moveToTrash(fs, target, Date.now());
+    }
+    moved = true;
+  }
+  if (moved) for (const bucket of buckets) await pruneEmpty(fs, bucket).catch(() => undefined);
+  return moved;
+}

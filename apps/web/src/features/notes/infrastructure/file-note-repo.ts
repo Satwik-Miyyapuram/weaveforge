@@ -22,7 +22,7 @@
  * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
 import { fromNoteRelativeImages, toNoteRelativeImages } from "@/features/vault/infrastructure/note-image-paths";
-import { moveLegacyImages } from "./legacy-image-move";
+import { moveLegacyImages, trashUnnamedLegacyImages } from "./legacy-image-move";
 import {
   ConflictError,
   NotFoundError,
@@ -287,6 +287,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
       this.renamedPages = true;
       if (await this.renameInkPages(found)) found = await this.readFiles();
       if (await moveLegacyImages(this.fs, found).catch(() => false)) found = await this.readFiles();
+      // Old pictures no note names any more would keep their ids in the workspace for good.
+      await trashUnnamedLegacyImages(this.fs).catch(() => false);
     }
     // An `.ink.md` and a `.note.md` with one id are one note: the `.note.md` holds it.
     const held = new Set(found.filter((f) => !f.path.endsWith(INK_SUFFIX)).map((f) => f.page.id));

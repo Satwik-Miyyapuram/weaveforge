@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { walkByList } from "@weaveforge/core";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { moveLegacyImages } from "../legacy-image-move";
+import { moveLegacyImages, trashUnnamedLegacyImages } from "../legacy-image-move";
 import { files, setup } from "./file-note-repo-fixture";
 
 before(loadTestCore);
@@ -232,4 +232,56 @@ test("an old picture is trashed without listing dot folders, where a locked one 
   fs.walk = (dir: string) => walkByList(fs, dir);
   assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), true);
   assert.equal(await fs.stat(old), null);
+});
+
+test("an old picture no note or canvas names is trashed with its hash file, and the emptied buckets go", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const inProject = store("thesis", legacy(NOTE));
+  const atRoot = store("", legacy("ai-stuff/notes/e2e-canvas-1.canvas", PIC2));
+  await seed(fs, {
+    [NOTE]: "# T\n",
+    [inProject]: "PIC",
+    [`${inProject}.sha256`]: "hash",
+    [atRoot]: "PIC2",
+    ".weaveforge/backup/2026-12-17/body.md": `![](vault:${legacy(NOTE)})\n`,
+  });
+  assert.equal(await trashUnnamedLegacyImages(fs), true);
+  assert.equal(await fs.stat(inProject), null);
+  assert.equal(await fs.stat(atRoot), null);
+  assert.equal(await fs.stat("thesis/assets/notes"), null, "the emptied bucket is removed");
+  assert.equal(await fs.stat("assets/notes"), null);
+  assert.equal((await trashed(fs)).filter((p) => !p.includes("/backup/")).length, 3);
+  assert.equal(await fs.readText(NOTE), "# T\n");
+});
+
+test("an old picture a note still names stays, and so does a file without an id name", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const old = store("thesis", legacy(NOTE));
+  const plain = "thesis/assets/notes/readme.txt";
+  await seed(fs, { [NOTE]: `![fig](vault:${legacy(NOTE)})\n`, [old]: "PIC", [plain]: "keep" });
+  assert.equal(await trashUnnamedLegacyImages(fs), false);
+  assert.equal(await fs.readText(old), "PIC");
+  assert.equal(await fs.readText(plain), "keep");
+  assert.deepEqual(await trashed(fs), []);
+});
+
+test("a paper's unnamed old picture and its thumbnail are trashed", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const full = paperStore("thesis", `${PIC}.full.webp`);
+  await seed(fs, { [PAPER_FILE]: "# P\n", [full]: "FULL", [full.replace(".full.webp", ".thumb.webp")]: "THUMB" });
+  assert.equal(await trashUnnamedLegacyImages(fs), true);
+  assert.equal((await trashed(fs)).length, 2);
+});
+
+test("no old bucket: only the workspace root is listed", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await seed(fs, { [NOTE]: "# T\n" });
+  const list = fs.list.bind(fs);
+  const listed: string[] = [];
+  fs.list = async (dir: string) => {
+    listed.push(dir);
+    return list(dir);
+  };
+  assert.equal(await trashUnnamedLegacyImages(fs), false);
+  assert.deepEqual(listed, [""]);
 });
