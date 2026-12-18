@@ -1,5 +1,5 @@
 /** What the sweep counts as wrong on a page: errors, error text, stray scrollbars, broken images, long tasks, slow opens, too many layers. */
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { maxLayers } from "../../../scripts/lib/ui-budget.mjs";
@@ -162,6 +162,42 @@ export function fileTimes(root: string): Map<string, number> {
 export function idleWrites(where: string, before: Map<string, number>, after: Map<string, number>): Issue[] {
   const changed = [...after].filter(([p, t]) => before.get(p) !== t).map(([p]) => p);
   return changed.length ? [{ where, kind: "idle-write", detail: `written while idle: ${changed.slice(0, 5).join(", ")}` }] : [];
+}
+
+const UUID_OR_ULID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])/;
+const PICTURE_LINE = /^\s*!\[[^\]]*\]\([^)]+\)\s*$/;
+
+/**
+ * Leftovers under `root` (dot folders skipped): a file or folder named by a uuid or ULID, which
+ * names must never hold, and a note repeating one picture line, as a paste loop leaves it.
+ */
+export function workspaceLeftovers(root: string, where: string): Issue[] {
+  const named: string[] = [];
+  const repeated: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".")) continue;
+      const p = join(dir, e.name);
+      if (UUID_OR_ULID.test(e.name)) named.push(p);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && e.name.endsWith(".md")) {
+        const seen = new Set<string>();
+        for (const line of readFileSync(p, "utf8").split("\n")) {
+          if (!PICTURE_LINE.test(line)) continue;
+          if (seen.has(line.trim())) {
+            repeated.push(p);
+            break;
+          }
+          seen.add(line.trim());
+        }
+      }
+    }
+  };
+  walk(root);
+  return [
+    ...(named.length ? [{ where, kind: "id-name", detail: `${named.length} named by an id: ${named.slice(0, 5).join(", ")}` }] : []),
+    ...(repeated.length ? [{ where, kind: "repeated-picture", detail: `same picture line twice: ${repeated.slice(0, 5).join(", ")}` }] : []),
+  ];
 }
 
 /** A slow-open issue when opening `where` took longer than `overMs`. */
