@@ -28,6 +28,7 @@ import { formatError } from "@/lib/format-error";
 import { useCiteLinkCatalog } from "@/lib/hooks/use-cite-links";
 import { WORKSPACE_PATH } from "@/lib/hooks/parts";
 import { materializeBlobImagesInBody } from "../../lib/materialize-blob-images";
+import { headerBody, type StoredBody } from "./note-header-body";
 import { holdOpenNotes } from "@/features/workspace/application/parts-3";
 import { NoteSaves } from "@/features/editor-workspace/application/parts";
 import { handBackRenamedBody } from "@/features/editor-workspace/application/rename-hand-back";
@@ -159,6 +160,10 @@ export function PageEditor({
   useEffect(() => {
     basesRef.current.set(page.id, page.body);
   }, [page.id, page.body]);
+  // The last body stored, for the header: the list keeps the older one until Read or close.
+  const [lastStored, setLastStored] = useState<StoredBody | null>(null);
+  const listBodyRef = useRef(page.body);
+  listBodyRef.current = page.body;
 
   /**
    * Stores a body against the one its edit was built on (`baseBody` when the
@@ -180,6 +185,7 @@ export function PageEditor({
         savedRef.current = true;
         return saved.body;
       });
+      setLastStored({ pageId: page.id, over: listBodyRef.current, body: stored });
       if (conflictCopyId) {
         setSaveError(
           "Someone else changed this note at the same time. Your text was saved; theirs is kept as a conflict copy beside it.",
@@ -301,10 +307,14 @@ export function PageEditor({
     setMode(next);
   }
 
-  const words = wordCount(readBody);
+  const headerText = useMemo(
+    () => readyCore().readableText(headerBody(page.id, page.body, lastStored)),
+    [page.id, page.body, lastStored],
+  );
+  const words = wordCount(headerText);
   const wordsLabel = `${words} ${words === 1 ? "word" : "words"}`;
-  const tags = readyCore().extractHashtags(readBody);
-  const linksOut = new Set([...readBody.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim().toLowerCase())).size;
+  const tags = readyCore().extractHashtags(headerText);
+  const linksOut = new Set([...headerText.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1]!.trim().toLowerCase())).size;
   const edited = recordDate(page.updatedAt);
   const created = recordDate(page.createdAt);
   const meta = [
