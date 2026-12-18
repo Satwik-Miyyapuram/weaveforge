@@ -7,7 +7,8 @@
  * `top`, in CSS px of the sheet) at the selection's top-right corner.
  */
 import type { CSSProperties } from "react";
-import { Button } from "@/components/button";
+import { Button, IconButton } from "@/components/button";
+import { DeleteIcon } from "@/components/view-icons";
 
 export interface InkSelectionChipProps {
   count: number;
@@ -21,7 +22,6 @@ export interface InkSelectionChipProps {
 
 export function InkSelectionChip({ count, onCopy, onCopyAsText, onDelete, style }: InkSelectionChipProps) {
   if (count <= 0 || !(onCopy || onCopyAsText || onDelete)) return null;
-  const strokes = `${count} stroke${count === 1 ? "" : "s"}`;
   return (
     <div
       className="ink-selection-chip"
@@ -42,9 +42,9 @@ export function InkSelectionChip({ count, onCopy, onCopyAsText, onDelete, style 
         </Button>
       ) : null}
       {onDelete ? (
-        <Button variant="ghost" size="sm" onClick={onDelete} title={`Delete the ${strokes} (Delete)`}>
-          Delete {strokes}
-        </Button>
+        <IconButton size="sm" tone="danger" label="Delete" tip="Delete (Delete)" onClick={onDelete}>
+          <DeleteIcon size={18} />
+        </IconButton>
       ) : null}
     </div>
   );
