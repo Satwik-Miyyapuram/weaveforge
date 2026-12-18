@@ -119,14 +119,24 @@ function newRef(file: string, path: string): string {
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** The pictures in `olds` some note or canvas outside the trash still names, by file name (`<uuid>.<ext>`). */
+/**
+ * The pictures in `olds` some note or canvas still names, by file name (`<uuid>.<ext>`). Dot folders
+ * (`.git`, `.weaveforge` with its trash and database) are never listed: a locked file there failed
+ * the whole walk, and every old picture stayed.
+ */
 async function stillNamed(fs: IWorkspaceFs, olds: readonly string[]): Promise<Set<string>> {
   const named = new Set<string>();
   if (!olds.length) return named;
-  for await (const entry of fs.walk("")) {
-    if (entry.kind !== "file" || !/\.(md|canvas)$/.test(entry.path) || entry.path.split("/").some((s) => s.startsWith("."))) continue;
-    const text = await fs.readText(entry.path).catch(() => "");
-    for (const old of olds) if (text.includes(nameOf(old))) named.add(old);
+  const dirs = [""];
+  while (dirs.length) {
+    for (const entry of await fs.list(dirs.pop()!)) {
+      if (nameOf(entry.path).startsWith(".")) continue;
+      if (entry.kind === "dir") dirs.push(entry.path);
+      else if (/\.(md|canvas)$/.test(entry.path)) {
+        const text = await fs.readText(entry.path).catch(() => "");
+        for (const old of olds) if (text.includes(nameOf(old))) named.add(old);
+      }
+    }
   }
   return named;
 }

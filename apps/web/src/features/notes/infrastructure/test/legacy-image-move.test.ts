@@ -1,5 +1,6 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { walkByList } from "@weaveforge/core";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { moveLegacyImages } from "../legacy-image-move";
@@ -216,4 +217,19 @@ test("a paper picture that is nowhere on disk keeps its paperimg: link", async (
   await seed(fs, { [PAPER_FILE]: text });
   assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), false);
   assert.equal(await fs.readText(PAPER_FILE), text);
+});
+
+test("an old picture is trashed without listing dot folders, where a locked one would fail the walk", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const old = paperStore("thesis", "attention-arch.png");
+  await seed(fs, { [PAPER_FILE]: `![](paperimg:${USER}/${PAPER_ID}/attention-arch.png)\n`, [old]: "ARCH", ".weaveforge/db/base/1": "x", ".git/HEAD": "x" });
+  const list = fs.list.bind(fs);
+  fs.list = async (dir: string) => {
+    if (dir.split("/").some((part) => part.startsWith("."))) throw new Error(`${dir} is locked.`);
+    return list(dir);
+  };
+  // As the desktop fs walks: one list per folder.
+  fs.walk = (dir: string) => walkByList(fs, dir);
+  assert.equal(await moveLegacyImages(fs, [await read(fs, PAPER_FILE)]), true);
+  assert.equal(await fs.stat(old), null);
 });
