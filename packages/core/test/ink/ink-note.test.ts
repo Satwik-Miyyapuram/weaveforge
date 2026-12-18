@@ -102,7 +102,15 @@ test("a note with no recognised text at all is one empty page, not zero", () => 
   assert.deepEqual(rust().splitInkTextLayer(""), [""]);
   assert.deepEqual(rust().splitInkTextLayer("\n\n"), [""]);
   assert.equal(rust().joinInkTextLayer([""]), "\n");
-  assert.deepEqual(rust().splitInkTextLayer(rust().joinInkTextLayer(["", ""])), ["", ""]);
+  // Blank pages at the end write no page markers: the note reads back as one page.
+  assert.equal(rust().joinInkTextLayer(["", ""]), "\n");
+});
+
+test("a later page's figure joins the one column with no page marker and reads back onto its page", () => {
+  const figure = "![figure x=10 y=30 w=100 h=50](vault:notes/Untitled (2).note.md/b.webp)";
+  const body = rust().joinInkTextLayer(["hello", "", figure]);
+  assert.ok(!body.includes("<!--"), body);
+  assert.deepEqual(rust().splitInkTextLayer(body), ["hello", "", figure]);
 });
 
 test("the strokes sit in a folder named after the note file, paired by name alone", () => {

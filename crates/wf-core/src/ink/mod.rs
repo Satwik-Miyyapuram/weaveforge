@@ -24,3 +24,4 @@ pub mod ink_print;
 pub mod page_history;
 pub mod page_text;
 pub mod palette;
+pub mod text_layer;

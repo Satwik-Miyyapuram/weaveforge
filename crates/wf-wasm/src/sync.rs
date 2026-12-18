@@ -447,8 +447,8 @@ pub fn read_ink_note_meta_js(
     to_js(&wf_core::sync::ink_note::read_ink_note_meta(&fm))
 }
 
-/// [`split_ink_text_layer`](wf_core::sync::ink_note::split_ink_text_layer): one string per
-/// page (TS `splitInkTextLayer`).
+/// [`split_note_text_layer`](wf_core::ink::text_layer::split_note_text_layer): one string
+/// per page, each figure on the page its middle is on (TS `splitInkTextLayer`).
 ///
 /// # Errors
 ///
@@ -456,7 +456,7 @@ pub fn read_ink_note_meta_js(
 #[wasm_bindgen(js_name = splitInkTextLayer, unchecked_return_type = "string[]")]
 pub fn split_ink_text_layer_js(body: &str) -> JsResult<JsValue> {
     check_text(body)?;
-    to_js(&wf_core::sync::ink_note::split_ink_text_layer(body))
+    to_js(&wf_core::ink::text_layer::split_note_text_layer(body))
 }
 
 fn js_error(error: impl Display) -> JsError {

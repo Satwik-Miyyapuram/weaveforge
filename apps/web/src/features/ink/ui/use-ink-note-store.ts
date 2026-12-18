@@ -464,6 +464,9 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
           !pages.some((page) => page.unreadable) &&
           !textPagesRef.current.some((text) => typedCore().inkPageBackground(text));
         if (one) trimBlankTail(pages, textPagesRef.current);
+        // A body writes no text for blank pages at its end: give each page one, so a
+        // page's text is never written past a gap.
+        while (!layout && textPagesRef.current.length < pages.length) textPagesRef.current.push("");
         seamlessRef.current = one;
         setSeamless(one);
         pagesRef.current = pages;
