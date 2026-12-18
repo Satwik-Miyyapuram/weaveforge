@@ -422,7 +422,10 @@ mod tests {
         let body = "![figure x=1 y=2 w=3 h=4](vault:notes/Untitled (2).note.md/f.webp)\n\nhello";
         assert_eq!(card_snippet(body, 180), "hello");
         // Cut off by the preview's length limit, it still leaves nothing behind.
-        assert_eq!(card_snippet("hi ![figure x=1](vault:notes/Untitled (2).no", 180), "hi");
+        assert_eq!(
+            card_snippet("hi ![figure x=1](vault:notes/Untitled (2).no", 180),
+            "hi"
+        );
     }
 
     #[test]

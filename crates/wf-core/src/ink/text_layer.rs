@@ -22,7 +22,10 @@ fn text_without_figures(page: &str) -> String {
 #[must_use]
 pub fn join_note_text_layer(pages: &[String]) -> String {
     let flat = pages.iter().all(|page| ink_page_background(page).is_none())
-        && pages.iter().skip(1).all(|page| text_without_figures(page).is_empty());
+        && pages
+            .iter()
+            .skip(1)
+            .all(|page| text_without_figures(page).is_empty());
     if !flat || pages.len() < 2 {
         return join_ink_text_layer(pages);
     }
@@ -33,7 +36,10 @@ pub fn join_note_text_layer(pages: &[String]) -> String {
             let top = index as f64 * INK_A4_HEIGHT;
             ink_page_figures(page)
                 .into_iter()
-                .map(move |figure| FigurePlacement { y: figure.y + top, ..figure })
+                .map(move |figure| FigurePlacement {
+                    y: figure.y + top,
+                    ..figure
+                })
         })
         .collect();
     let first = with_ink_page_figures(&pages[0], &figures);
@@ -61,7 +67,10 @@ pub fn split_note_text_layer(text: &str) -> Vec<String> {
     for figure in figures {
         let page = page_of(&figure);
         let top = page as f64 * INK_A4_HEIGHT;
-        placed[page].push(FigurePlacement { y: figure.y - top, ..figure });
+        placed[page].push(FigurePlacement {
+            y: figure.y - top,
+            ..figure
+        });
     }
     placed
         .iter()
@@ -123,7 +132,10 @@ mod tests {
     #[test]
     fn an_old_body_with_markers_reads_page_by_page() {
         let body = format!("a\n\n<!-- page 2 -->\n\n{}\n", figure("b.png", 30.0));
-        assert_eq!(split_note_text_layer(&body), vec!["a".to_owned(), figure("b.png", 30.0)]);
+        assert_eq!(
+            split_note_text_layer(&body),
+            vec!["a".to_owned(), figure("b.png", 30.0)]
+        );
         // Written back, the marker goes: the figure moves into the one column.
         let again = join_note_text_layer(&split_note_text_layer(&body));
         assert!(!again.contains("<!--"), "{again}");
