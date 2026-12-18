@@ -89,8 +89,8 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 
 | Where | Size | What lives there |
 | --- | --- | --- |
-| `packages/core` | 25,069 lines | Domain and application logic shared by every surface |
-| `apps/web` | 298,891 lines | The app itself: screens, features, API routes, backend wiring |
+| `packages/core` | 25,059 lines | Domain and application logic shared by every surface |
+| `apps/web` | 301,449 lines | The app itself: screens, features, API routes, backend wiring |
 | `apps/shell` | 6,196 lines | The Tauri shell — what only an installed app can do |
 | `apps/pitch` | 425 lines | The public site and this documentation |
 | `python/weaveforge` | 3,421 lines | The SDK training scripts import |
@@ -98,7 +98,7 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 | `db/migrations` | 164 files | The schema, as an ordered sequence |
 | `docs` | 217 files | Documentation, this page included |
 
-**336,349 lines of code in all**, across 2,700 source files.
+**338,897 lines of code in all**, across 2,713 source files.
 
 <!-- /generated:code-map -->
 
