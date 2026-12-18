@@ -279,8 +279,23 @@ fn complete_image_len(s: &str) -> Option<usize> {
     if !after.starts_with('(') {
         return None;
     }
-    let close = after[1..].find(')')?;
+    let close = destination_len(&after[1..])?;
     Some(alt_end + 3 + close)
+}
+
+/// Bytes before the `)` that closes a link destination, parentheses inside it
+/// balanced as CommonMark reads them: `vault:Untitled (2).note.md/f.webp`.
+fn destination_len(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(i),
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// `!\[[^\]]*(?:\]\([^)]*)?$` (first match, anchored to the end): an image cut off by the
@@ -303,7 +318,7 @@ fn is_truncated_image_tail(s: &str) -> bool {
         None => true,
         Some(p) => {
             let after = &alt[p + 1..];
-            after.starts_with('(') && !after[1..].contains(')')
+            after.starts_with('(') && destination_len(&after[1..]).is_none()
         }
     }
 }
@@ -401,6 +416,14 @@ fn truncate(text: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::papers::paper::NO_SUMMARY;
+
+    #[test]
+    fn a_figure_whose_path_has_parentheses_is_dropped_whole() {
+        let body = "![figure x=1 y=2 w=3 h=4](vault:notes/Untitled (2).note.md/f.webp)\n\nhello";
+        assert_eq!(card_snippet(body, 180), "hello");
+        // Cut off by the preview's length limit, it still leaves nothing behind.
+        assert_eq!(card_snippet("hi ![figure x=1](vault:notes/Untitled (2).no", 180), "hi");
+    }
 
     #[test]
     fn empty_or_placeholder_summary_is_blank() {
