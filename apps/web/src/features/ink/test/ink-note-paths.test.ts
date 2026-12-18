@@ -186,10 +186,11 @@ test("the first scan of a big folder stats nothing per note: cost does not grow 
   });
   const notes = new FolderInkNotes(() => counted, { report: () => {} });
   assert.equal(await notes.pathOf(ID), NOTE_PATH);
-  assert.ok(calls.length <= 4, `stat calls: ${calls.join(", ")}`);
+  // A fixed few for the one old folder (copy check, record, trash check), none per note.
+  assert.ok(calls.length <= 5, `stat calls: ${calls.join(", ")}`);
 });
 
-test("migration copies the old folder's pages and marker beside the note, checks them, and leaves the old folder as it was", async () => {
+test("migration copies the old folder's pages and marker beside the note, checks them, then moves the old folder to the trash", async () => {
   const [a, b] = [testChunkId(), testChunkId()];
   const fs = await folderWith({
     [NOTE_PATH]: noteText(ID, [a, b]),
@@ -202,7 +203,13 @@ test("migration copies the old folder's pages and marker beside the note, checks
   assert.deepEqual((await store.list(ID))!.sort(), [a, b].sort());
   assert.deepEqual([...(await store.read(ID, a))!], [1, 1]);
   assert.equal(await store.isMigrated(ID), true, "the bucket marker travels with the pages");
-  assert.deepEqual(await filesUnder(fs, LEGACY), before, "the old folder is untouched");
+  assert.equal(await fs.stat(LEGACY), null, "the old folder is gone");
+  const trash = await filesUnder(fs, ".weaveforge/trash");
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(trash).map(([path, data]) => [path.split("/").slice(3).join("/"), data])),
+    before,
+    "its files are in the trash, unchanged",
+  );
   assert.deepEqual(reports.filter((r) => r.level !== "info"), []);
 });
 
@@ -248,7 +255,7 @@ test("once copied, the old folder is never copied again, even after the note's f
   const again = stores(fs);
   assert.deepEqual(await again.store.list(ID), []);
   assert.equal(await fs.stat(STROKES), null, "the stale pages do not come back");
-  assert.notEqual(await fs.stat(`${LEGACY}/${a}.inkb`), null, "and the old folder is still left alone");
+  assert.equal(await fs.stat(LEGACY), null, "and the old folder went to the trash after the first copy");
 });
 
 test("two notes with one weaveforge-id (a copied file) get no strokes until one changes, so neither can write into the other", async () => {
@@ -365,7 +372,7 @@ test("a vault shaped like the real one (3 pages, ULID order, quoted id, old .ink
   }
   assert.equal(await store.isMigrated(ID), true);
   for (const chunk of order) assert.notEqual(await fs.stat(`${STROKES}/${chunk}.inkb`), null);
-  assert.notEqual(await fs.stat(`${LEGACY}/${order[0]}.inkb`), null, "the old folder stays");
+  assert.equal(await fs.stat(LEGACY), null, "the old folder went to the trash");
 });
 
 /** A plain note as FileNoteRepository writes it: no `.ink.md`, no ink header. */
@@ -499,7 +506,8 @@ test("a scan looks in the old .ink/ folder once, not once per note", async () =>
   const notes = new FolderInkNotes(() => counted, { report: () => {} });
   assert.equal(await notes.pathOf(ID), NOTE_PATH);
   const legacy = calls.filter((c) => c.op === "stat" && (c.path.startsWith(".ink/") || c.path.startsWith(".weaveforge/ink-migrated/")));
-  assert.ok(legacy.length <= 3, `stats of old ink folders: ${legacy.length}`);
+  // A fixed few for the one old folder (copy, record, trash), none per note.
+  assert.ok(legacy.length <= 8, `stats of old ink folders: ${legacy.length}`);
   assert.notEqual(await fs.stat(`${STROKES}/${a}.inkb`), null, "the one old folder is still copied");
 });
 

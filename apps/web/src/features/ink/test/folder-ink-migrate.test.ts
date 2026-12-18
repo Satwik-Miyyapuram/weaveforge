@@ -1,7 +1,7 @@
 /**
  * The one-time copy of the old `.ink/<weaveforge-id>/` folder beside its note (FolderInkNotes).
- * Copies only; nothing in the old folder is written, moved or deleted, and a page that is
- * already beside the note is never overwritten.
+ * Nothing in the old folder is written; it moves to the trash only once every file in it has its
+ * bytes beside the note. A page that is already beside the note is never overwritten.
  */
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -50,7 +50,16 @@ async function filesUnder(fs: MemoryWorkspaceFs, dir: string): Promise<Record<st
   return out;
 }
 
-test("a legacy page is copied beside its note under the note's name; the marker is written; the old folder is left intact", async () => {
+/** Every file under the trash with its bytes, keyed by the path below `.weaveforge/trash/<day>/`. */
+async function trashed(fs: MemoryWorkspaceFs): Promise<Record<string, number[]>> {
+  const out: Record<string, number[]> = {};
+  for (const [path, data] of Object.entries(await filesUnder(fs, ".weaveforge/trash"))) {
+    out[path.split("/").slice(3).join("/")] = data;
+  }
+  return out;
+}
+
+test("a legacy page is copied beside its note under the note's name; the record is written; the old folder goes to the trash", async () => {
   const page = testChunkId();
   const fs = await folderWith({ [NOTE]: noteText(ID), [`${LEGACY}/${page}.inkb`]: bytes(1, 2, 3) });
   const before = await filesUnder(fs, LEGACY);
@@ -60,7 +69,8 @@ test("a legacy page is copied beside its note under the note's name; the marker 
 
   assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/${page}.inkb`]: [1, 2, 3] });
   assert.equal(await fs.readText(RECORD), `${STROKES}\n`, "the record names the folder the pages were copied to");
-  assert.deepEqual(await filesUnder(fs, LEGACY), before, "the old folder is untouched");
+  assert.equal(await fs.stat(LEGACY), null, "the old folder is gone");
+  assert.deepEqual(await trashed(fs), before, "its files are in the trash, unchanged");
   assert.deepEqual(
     reports.filter((r) => r.level !== "info"),
     [],
@@ -81,6 +91,59 @@ test("re-running the copy is a no-op: no duplicate page, and a page already besi
   assert.equal(await locator(fs).notes.pathOf(ID), NOTE);
   assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/${page}.inkb`]: [9, 9] });
   assert.equal(Object.keys(await filesUnder(fs, STROKES)).length, 1);
+  assert.deepEqual(await filesUnder(fs, LEGACY), { [`${LEGACY}/${page}.inkb`]: [1, 1] }, "bytes found nowhere else keep the old folder");
+});
+
+test("a copied folder goes to the trash on a later scan, even after its pages were renamed page-<n>", async () => {
+  const page = testChunkId();
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    [`${LEGACY}/${page}.inkb`]: bytes(3, 4),
+    [`${LEGACY}/migrated`]: "marker",
+    [RECORD]: `${STROKES}
+`,
+    [`${STROKES}/page-1.inkb`]: bytes(3, 4),
+  });
+
+  assert.equal(await locator(fs).notes.pathOf(ID), NOTE);
+
+  assert.equal(await fs.stat(LEGACY), null);
+  assert.equal(await fs.stat(".ink"), null, "the emptied .ink folder goes too");
+  assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/page-1.inkb`]: [3, 4] }, "the note's pages are untouched");
+  assert.deepEqual(Object.keys(await trashed(fs)).sort(), [`${LEGACY}/${page}.inkb`, `${LEGACY}/migrated`].sort());
+});
+
+test("a copied folder holding a file the copy never takes, or a sub-folder, is kept", async () => {
+  const page = testChunkId();
+  for (const extra of [`${LEGACY}/notes.txt`, `${LEGACY}/sub/x.inkb`]) {
+    const fs = await folderWith({
+      [NOTE]: noteText(ID),
+      [`${LEGACY}/${page}.inkb`]: bytes(3, 4),
+      [extra]: bytes(8),
+      [RECORD]: `${STROKES}
+`,
+      [`${STROKES}/page-1.inkb`]: bytes(3, 4),
+    });
+
+    assert.equal(await locator(fs).notes.pathOf(ID), NOTE);
+
+    assert.ok(await fs.stat(extra), `${extra} is kept`);
+    assert.ok(await fs.stat(`${LEGACY}/${page}.inkb`));
+    assert.deepEqual(await trashed(fs), {});
+  }
+});
+
+test("without the record nothing goes to the trash, even when the bytes match", async () => {
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    [`${LEGACY}/notes.txt`]: bytes(3, 4),
+    [`${STROKES}/page-1.inkb`]: bytes(3, 4),
+  });
+
+  assert.equal(await locator(fs).notes.pathOf(ID), NOTE);
+
+  assert.ok(await fs.stat(`${LEGACY}/notes.txt`));
+  assert.deepEqual(await trashed(fs), {});
 });
 
 test("a legacy folder that no note owns is left alone, and nothing is copied or deleted", async () => {

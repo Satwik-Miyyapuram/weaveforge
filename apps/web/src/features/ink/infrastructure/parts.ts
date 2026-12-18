@@ -5,6 +5,7 @@ import {
   type WorkspaceStat,
 } from "@weaveforge/core";
 import { logToApp } from "@/lib/error-report/app-log";
+import { moveFolderToTrash } from "@/lib/workspace-trash";
 import type { InkChunkStore, InkMigrationMarks } from "../application/parts-1";
 
 export { BlobInkChunkStore, CopyOnReadInkChunkStore, UnavailableInkChunkStore } from "./parts-2";
@@ -188,6 +189,12 @@ export class FolderInkNotes implements InkNoteLocator {
         await this.migrate(fs, id, path);
       } catch (err) {
         this.report("error", `ink: could not copy ${typedCore().legacyInkDir(id)} beside ${path}`, String(err));
+        continue;
+      }
+      try {
+        await this.trashCopied(fs, id, path);
+      } catch (err) {
+        this.report("warn", `ink: could not move ${typedCore().legacyInkDir(id)} to the trash`, String(err));
       }
     }
     await this.reportStrays(fs, claims, unpaired, legacyIds);
@@ -277,8 +284,32 @@ export class FolderInkNotes implements InkNoteLocator {
     await fs.mkdirp(INK_MIGRATED_RECORDS);
     await fs.writeFile(record, `${target}\n`);
     if (copy.length > 0) {
-      this.report("info", `ink: copied ${copy.length} file(s) from ${legacy} to ${target}; ${legacy} is left as it was`);
+      this.report("info", `ink: copied ${copy.length} file(s) from ${legacy} to ${target}`);
     }
+  }
+
+  /**
+   * Moves `.ink/<id>/` to the trash once its record says it was copied and every file in it,
+   * bar the `migrated` marker, has its bytes in the note's folder under any name (pages are
+   * renamed `page-<n>` later). A sub-folder, or bytes found nowhere beside the note, keep it.
+   */
+  private async trashCopied(fs: IWorkspaceFs, id: string, notePath: string): Promise<void> {
+    const legacy = typedCore().legacyInkDir(id);
+    // The scan listed `.ink/<id>/` already: only the record needs a look.
+    if (!(await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return;
+    const target = typedCore().inkStrokesDir(notePath);
+    const have = new Set<string>();
+    if (await fs.stat(target)) {
+      for (const entry of await fs.list(target)) if (entry.kind === "file") have.add(await sha256(await fs.readFile(entry.path)));
+    }
+    for (const entry of await fs.list(legacy)) {
+      if (entry.kind !== "file") return;
+      if (baseName(entry.path) === MIGRATED_MARKER) continue;
+      if (!have.has(await sha256(await fs.readFile(entry.path)))) return;
+    }
+    await moveFolderToTrash(fs, legacy, Date.now());
+    await removeIfEmpty(fs, LEGACY_INK_DIR);
+    this.report("info", `ink: every file of ${legacy} is beside ${notePath}; moved ${legacy} to the trash`);
   }
 
   /**
