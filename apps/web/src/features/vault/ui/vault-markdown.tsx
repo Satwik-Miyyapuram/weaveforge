@@ -6,7 +6,7 @@ import { ShikiMarkdown } from "@/components/markdown/shiki-markdown";
 import { readyCore } from "@/lib/rust-core";
 import { useBlobObjectUrls } from "@/lib/hooks/use-blob-object-urls";
 import { makeWikilinkResolver, useWikilinkClick, type CiteLinkEntry } from "@/lib/hooks/use-cite-links";
-import { assetOrNull, hashTargetId } from "./vault-markdown-helpers";
+import { assetOrNull, figurePathsInBody, hashTargetId, withFigureUrls } from "./vault-markdown-helpers";
 
 /** Minimal title/id pair for wikilink resolution. */
 export type WikilinkEntry = CiteLinkEntry;
@@ -66,7 +66,10 @@ export function VaultMarkdown({
 
   const onClick = useWikilinkClick(onCreateNote);
 
-  const paths = useMemo(() => readyCore().vaultAssetPathsInBody(source), [source]);
+  const paths = useMemo(
+    () => [...new Set([...readyCore().vaultAssetPathsInBody(source), ...figurePathsInBody(source)])],
+    [source],
+  );
 
   const fetchers = useMemo(
     () => ({
@@ -80,7 +83,7 @@ export function VaultMarkdown({
   const urls = useBlobObjectUrls(paths, fetchers);
 
   const resolved = useMemo(() => {
-    let next = stripUnresolvedVaultImages(source, paths, urls);
+    let next = stripUnresolvedVaultImages(withFigureUrls(source, urls), paths, urls);
     for (const path of paths) {
       const url = urls.get(path);
       if (!url) continue;
