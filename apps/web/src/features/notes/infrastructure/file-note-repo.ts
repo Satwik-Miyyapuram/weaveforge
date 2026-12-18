@@ -22,7 +22,6 @@
  * Canvas notes are `<Title>.canvas` JSON Canvas files: the file text is the body, the file name the title; they carry no parent or order.
  */
 import { fromNoteRelativeImages, toNoteRelativeImages } from "@/features/vault/infrastructure/note-image-paths";
-import { moveLegacyImages, trashUnnamedLegacyImages } from "./legacy-image-move";
 import {
   ConflictError,
   NotFoundError,
@@ -39,7 +38,6 @@ import {
   type VaultPageTreeNode,
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
-import { renameLegacyInkPages, renameLegacyInkPagesNamedIn } from "./ink-page-rename";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 import { aliasItem, itemKey } from "@/backend/providers/files/legacy-item-ids";
@@ -285,6 +283,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     if (!this.renamedPages) {
       // Once per open, before any editor holds a page's old name.
       this.renamedPages = true;
+      // Loaded here, not at the top: one-off repairs stay out of every screen's first load.
+      const { moveLegacyImages, trashUnnamedLegacyImages } = await import("./legacy-image-move");
       if (await this.renameInkPages(found)) found = await this.readFiles();
       if (await moveLegacyImages(this.fs, found).catch(() => false)) found = await this.readFiles();
       // Old pictures no note names any more would keep their ids in the workspace for good.
@@ -331,6 +331,7 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
    * A file that fails is left for the next open. True when one changed.
    */
   private async renameInkPages(found: readonly Found[]): Promise<boolean> {
+    const { renameLegacyInkPages, renameLegacyInkPagesNamedIn } = await import("./ink-page-rename");
     let renamed = false;
     for (const f of found) {
       try {

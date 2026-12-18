@@ -10,8 +10,6 @@ import { ConflictError, isSafeWorkspacePath } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
 import { ConflictCopies } from "@/lib/guarded-save";
 import { moveFolderToTrash, moveToTrash } from "@/lib/workspace-trash";
-import { renameLegacyInkPagesNamedIn } from "@/features/notes/infrastructure/ink-page-rename";
-import { moveLegacyImages } from "@/features/notes/infrastructure/legacy-image-move";
 import { fromNoteRelativeImages, toNoteRelativeImages } from "@/features/vault/infrastructure/note-image-paths";
 import { PAPER_IMAGE_PREFIX } from "@/features/papers/lib/parts";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
@@ -431,7 +429,9 @@ export class FilePaperRepository implements IPaperRepository {
       const legacy = texts.flatMap((read, i) =>
         read.status === "fulfilled" && (read.value.includes(PAPER_IMAGE_PREFIX) || read.value.includes("assets/papers/")) ?[{ path: paths[i]!, text: read.value }] : [],
       );
-      if (legacy.length && (await moveLegacyImages(this.fs, legacy).catch(() => false))) texts = await readAll();
+      // Loaded only when a paper still names one: a one-off repair stays out of the first load.
+      const move = async () => (await import("@/features/notes/infrastructure/legacy-image-move")).moveLegacyImages(this.fs, legacy);
+      if (legacy.length && (await move().catch(() => false))) texts = await readAll();
     }
     const parsed = new Map<string, { text: string; row: Record<string, unknown>; pinned?: boolean }>();
     texts.forEach((read, i) => {
@@ -462,6 +462,8 @@ export class FilePaperRepository implements IPaperRepository {
 
   /** Renames each paper's old ULID stroke pages to `page-<n>`, and its ink header with them. One that fails is left as it was. */
   private async renameInkPages(paths: readonly string[]): Promise<void> {
+    if (!paths.length) return;
+    const { renameLegacyInkPagesNamedIn } = await import("@/features/notes/infrastructure/ink-page-rename");
     for (const path of paths) {
       try {
         await renameLegacyInkPagesNamedIn(this.fs, typedCore().inkStrokesDir(path), { path, text: await this.fs.readText(path) });
