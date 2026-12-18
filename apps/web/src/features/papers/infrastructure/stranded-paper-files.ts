@@ -82,7 +82,8 @@ export async function trashCopiedIdFiles(fs: IWorkspaceFs, report: (entry: AppLo
     if ((await fs.stat(dir))?.kind !== "dir") continue;
     for (const entry of await fs.list(dir)) {
       if (entry.kind !== "file") continue;
-      if (entry.path.endsWith(".paper.md")) papers.push(await fs.readText(entry.path).catch(() => ""));
+      // A `mergedFrom` list records ids a merge folded in; it names no file.
+      if (entry.path.endsWith(".paper.md")) papers.push((await fs.readText(entry.path).catch(() => "")).replace(/"mergedFrom"\s*:\s*\[[^\]]*\]/g, ""));
       else if (/\.(pdf|html)$/i.test(entry.path)) own.push(entry.path);
     }
   }

@@ -190,3 +190,14 @@ test("no id-named paper files: no paper is read", async () => {
   await trashCopiedIdFiles(fs, silent);
   assert.equal(reads, 0);
 });
+
+test("an id a paper only lists as merged from does not keep its copied PDF", async () => {
+  const fs = await fsWith({
+    [PAPER]: `---\ntitle: Barlow\nmetadata: {"zoteroKey":"K","mergedFrom":["${OTHER}"],"annotations":[]}\n---\n`,
+    [BESIDE]: "%PDF barlow",
+    [`thesis/papers/pdf/${OTHER}.pdf`]: "%PDF barlow",
+  });
+  await trashCopiedIdFiles(fs, silent);
+  assert.deepEqual(await trashed(fs), { [`thesis/papers/pdf/${OTHER}.pdf`]: "%PDF barlow" });
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+});
