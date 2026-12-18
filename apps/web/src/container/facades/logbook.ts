@@ -82,11 +82,11 @@ export class LogbookFacade {
 
   /** Moves the staged pictures `entry` names beside its file and saves the body that names them there. */
   async adoptDraftImages(entry: LogEntry): Promise<LogEntry> {
-    const adopt = this.deps.images.adopt;
-    if (!adopt) return entry;
+    const images = this.deps.images;
+    if (!images.adopt) return entry;
     let body = entry.body;
     for (const path of readyCore().imagePathsInBody(entry.body, LOG_IMAGE_PREFIX)) {
-      const moved = await adopt(path, this.draftPage(), entry.id);
+      const moved = await images.adopt(path, this.draftPage(), entry.id);
       if (moved !== path) body = body.replaceAll(`${LOG_IMAGE_PREFIX}${path}`, `${LOG_IMAGE_PREFIX}${moved}`);
     }
     return body === entry.body ? entry : this.saveEntryBody(entry.id, body, entry.body);

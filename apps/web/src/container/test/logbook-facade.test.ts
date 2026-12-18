@@ -127,3 +127,27 @@ test("with nothing to move, or no folder to move into, adopting saves nothing", 
   assert.equal(await make().adoptDraftImages(pictured), pictured);
   assert.deepEqual(written, []);
 });
+
+test("adopting calls the image store as a method, so a class store keeps its own fields", async () => {
+  const { loadTestCore } = await import("@/lib/test/load-test-core");
+  await loadTestCore();
+  const saved = entry({ id: "p/logbook/e1.log.md", body: "![](logimg:p/.weaveforge/log-draft.ink/image-1.png)" });
+  class Store {
+    private readonly target = "p/logbook/e1.log.ink/image-1.png";
+    upload = async () => "x";
+    fetchBlobs = async () => new Map();
+    async adopt(): Promise<string> {
+      return this.target;
+    }
+  }
+  const logbook = new LogbookFacade({
+    logEntries: { getById: async () => saved } as unknown as ILogEntryRepository,
+    addLogEntry: {
+      update: async (id: string, input: { body: string }) => ({ ...saved, ...input, id }),
+    } as unknown as ILogEntryManager,
+    images: new Store(),
+    draftImagePage: () => "p/.weaveforge/log-draft.md",
+  } as never);
+  const after = await logbook.adoptDraftImages(saved);
+  assert.equal(after.body, "![](logimg:p/logbook/e1.log.ink/image-1.png)");
+});
