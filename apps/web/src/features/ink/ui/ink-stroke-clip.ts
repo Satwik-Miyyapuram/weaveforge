@@ -15,8 +15,8 @@ import { INK_RENDER_COLOURS } from "../render/parts-1";
 import { drawInkStrokes } from "./ink-page-canvas";
 
 const CLIP_ATTRIBUTE = "data-weaveforge-ink";
-/** Pixels per 0.1 mm: about 190 dpi, sharp when pasted at its own size. */
-const CLIP_SCALE = 0.75;
+/** Pixels per 0.1 mm: about 300 dpi, print-sharp when pasted at its own size. */
+const CLIP_SCALE = 1.2;
 /** No side of the picture past this many pixels, however big the selection. */
 const CLIP_MAX_SIDE = 4096;
 
