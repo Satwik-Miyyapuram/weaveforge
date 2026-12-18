@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-12-17
+checked: 2026-12-18
 ---
 # Handwriting
 
@@ -58,9 +58,13 @@ need to open the swatch at all.
 ## Selecting strokes
 
 Pick the **Lasso (L)** tool and draw a loop around the strokes you want. A small
-chip appears at the top right of the selection with three buttons: one copies
-the strokes so you can paste them into any note, one copies their recognised
-text, and one deletes them.
+chip appears at the top right of the selection with three buttons: **Copy**,
+**Copy as text** and a bin that deletes the strokes.
+
+**Copy** (or Ctrl+C) copies the strokes as a sharp picture, so you can paste
+them into a chat, an email or a document. Pasted back into a note, they land
+as strokes again, not as a picture. **Copy as text** copies their recognised
+text.
 
 Press Delete or Backspace to remove the selected strokes. Press Esc to clear the
 selection without deleting anything.
@@ -114,6 +118,17 @@ correct a line in that column, it is marked as certain and saved.
 
 Recognition needs a handwriting engine. Where this copy of WeaveForge does not
 have one, the column says so and your page is left as it is.
+
+## One long page
+
+A note scrolls as one long sheet: you never run out of room at the bottom,
+and the note is only cut into A4 pages when you print or export it. Faint
+helper lines show where those A4 page breaks will fall, so you can keep a
+figure or a sum off the cut. They are not part of the note and never print.
+
+The note's text stays plain markdown you can open anywhere. Its ink settings
+(page count, paper, which hand you write with) are kept in `ink.json` inside
+the note's strokes folder, beside the strokes, not in the text.
 
 ## Paper, printing and exporting
 
