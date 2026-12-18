@@ -72,3 +72,13 @@ test("switching between projects restores each one's own value", async () => {
   assert.equal(JSON.parse(data.get("k.p2")!), "two");
   await h.unmount();
 });
+
+test("a value set in the same update that unmounts the owner is still stored", async () => {
+  // A form clears its draft and its dialog closes in one batch: the cleared draft must stick.
+  data.set("k.p1", JSON.stringify("typed"));
+  const h = await renderHook((key: string) => usePersistedState<string>(key, ""), "k.p1" as string);
+  assert.equal(h.current[0], "typed");
+  h.current[1]("");
+  await h.unmount();
+  assert.equal(JSON.parse(data.get("k.p1")!), "");
+});
