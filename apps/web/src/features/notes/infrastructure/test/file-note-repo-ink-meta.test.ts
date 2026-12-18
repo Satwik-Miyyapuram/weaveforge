@@ -61,6 +61,20 @@ test("migration: a note with the header in its .md moves it to ink.json, keeping
   assert.deepEqual(await files(fs), [META, NOTE]);
 });
 
+test("migration: a twin .ink.md with the note's id does not take the header move", async () => {
+  const { fs, repo } = setup();
+  const id = "52424b76-4050-4832-bb27-8d0866fd11ed";
+  const twin = "thesis/notes/Methods.ink.md";
+  const twinText = `---\nweaveforge-id: "${id}"\nweaveforge-type: ink_page\ntitle: Methods\nink-pages: 2\n---\nold text\n`;
+  await fs.writeFile(twin, twinText);
+  const body = inkBody("old text\n");
+  await fs.writeFile(NOTE, `---\nweaveforge-id: "${id}"\nweaveforge-type: vault_page\ntitle: Methods\n---\n${body}`);
+  await repo.list();
+  assert.doesNotMatch(await fs.readText(NOTE), /weaveforge-ink/);
+  assert.equal((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-pages"], 2);
+  assert.equal(await fs.readText(twin), twinText, "the twin is not written");
+});
+
 test("a header still in the .md wins over ink.json (a half-done migration)", async () => {
   const { fs, repo } = setup();
   await fs.writeFile(META, JSON.stringify({ "ink-pages": 5 }));

@@ -316,7 +316,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     for (const f of found) {
       if (!f.path.endsWith(SUFFIX) || !core.isInkNoteBody(core.readFrontmatter(f.text).body)) continue;
       try {
-        await this.put(found, f.page);
+        // First in the list, so `put` writes this file and not a twin `.ink.md` with its id.
+        await this.put([f, ...found.filter((other) => other !== f)], f.page);
         moved = true;
       } catch {
         // Changed on disk or not writable: the header stays in the .md, which still reads.
