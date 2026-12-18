@@ -64,7 +64,7 @@ test("wire: once the folder's id strip is done, opening a folder with no old .in
   await fs.mkdirp("notes");
   await fs.writeFile(NOTE, STAMPED_NOTE);
   await fs.mkdirp(".weaveforge");
-  await fs.writeFile(".weaveforge/item-id-strip.json", '{"version":1}\n');
+  await fs.writeFile(".weaveforge/item-id-strip.json", '{"version":2}\n');
   let held = 0;
 
   const files = wireFileBackend({
@@ -94,7 +94,7 @@ test("wire: once the id strip is done, open does not wait for the ink scan, whic
   await fs.mkdirp(".ink/zzz999");
   await fs.writeFile(`.ink/zzz999/${page}.inkb`, new Uint8Array([1]));
   await fs.mkdirp(".weaveforge");
-  await fs.writeFile(".weaveforge/item-id-strip.json", '{"version":1}\n');
+  await fs.writeFile(".weaveforge/item-id-strip.json", '{"version":2}\n');
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   let scan: Promise<unknown> | undefined;
