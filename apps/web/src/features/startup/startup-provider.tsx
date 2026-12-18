@@ -260,6 +260,15 @@ function cacheProvesAccepted(cached: StartupSnapshot | null): boolean {
   return Boolean(cached && cached.settings && !typedCore().needsDisclaimerAcceptance(cached.settings));
 }
 
+/**
+ * The settings error to report. A failed read (offline, the API down) is no
+ * error when the cache already proves the disclaimer accepted: the folder holds
+ * everything the screens need, so the app starts on the cache.
+ */
+function offlineVerdict(userId: string, error: string | null): string | null {
+  return error && cacheProvesAccepted(readCachedSnapshot(userId)) ? null : error;
+}
+
 /** localStorage-backed snapshot cache so cold reopens paint without a loader. */
 const STARTUP_CACHE_PREFIX = "thesis.startup.";
 
@@ -324,10 +333,11 @@ export function StartupProvider({
       userId,
       {
         assumeAccepted: cacheProvesAccepted(readCachedSnapshot(userId)),
-        onDecision: (needs, _settings, error) => applyDecision(needs, error),
+        onDecision: (needs, _settings, error) => applyDecision(needs, offlineVerdict(userId, error)),
       },
       loadBundle,
     );
+    if (next.settingsError && !offlineVerdict(userId, next.settingsError)) return;
     setSnapshot(next);
     if (!next.settingsError) writeCachedSnapshot(userId, next);
   }, [userId, applyDecision, loadBundle]);
@@ -346,7 +356,7 @@ export function StartupProvider({
       {
         assumeAccepted: cacheProvesAccepted(cached),
         onDecision: (needs, _settings, error) => {
-          if (active) applyDecision(needs, error);
+          if (active) applyDecision(needs, offlineVerdict(userId, error));
         },
       },
       loadBundle,
@@ -360,7 +370,10 @@ export function StartupProvider({
         // this the gate never becomes ready and the shell sits on its loader
         // forever. Resolving the decision from the settled bundle costs the
         // second caller only the early-decision head start.
-        applyDecision(data.needsPrivacyAccept, data.settingsError);
+        const error = offlineVerdict(userId, data.settingsError);
+        applyDecision(data.needsPrivacyAccept, error);
+        // Offline on a cache that proves acceptance: the cached snapshot stays, not one built on a failed read.
+        if (data.settingsError && !error) return;
         setSnapshot(data);
         // A snapshot built on a failed read is not an answer worth remembering.
         if (!data.settingsError) writeCachedSnapshot(userId, data);

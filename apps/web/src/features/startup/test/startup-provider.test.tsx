@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { StrictMode, type ReactNode } from "react";
 
 import { renderHook } from "@/lib/test/react-harness";
+import { loadTestCore } from "@/lib/test/load-test-core";
 import {
   StartupProvider,
   useStartup,
@@ -258,6 +259,42 @@ test("startup: a settings read that failed is reported, not answered", async () 
   assert.equal(harness.current.settingsError, "Failed to fetch");
   assert.equal(harness.current.needsPrivacyAccept, false, "an unknown verdict must not gate");
   await harness.unmount();
+});
+
+test("startup: offline with a cached acceptance, a failed settings read starts the app on the cache", async () => {
+  // Restarting the desktop app with no network: the settings read cannot reach
+  // the API, but the cache already proves the disclaimer accepted, and the
+  // folder holds everything the screens need. Reporting the failure here put a
+  // "Couldn't start the app" screen in front of notes that were all on disk.
+  await loadTestCore();
+  const user = userId();
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) },
+  });
+  const cached = { ...snapshot(false), profile: { id: "me" } as unknown as StartupSnapshot["profile"] };
+  values.set(`thesis.startup.${user}`, JSON.stringify(cached));
+  const failed: StartupBundleLoader = async (_userId, opts) => {
+    await Promise.resolve();
+    opts?.onDecision?.(false, null, "Failed to fetch");
+    return { ...snapshot(false), settings: null, settingsError: "Failed to fetch" };
+  };
+  try {
+    const harness = await renderHook(() => useStartup(), undefined, {
+      wrapper: withProvider(user, failed, false),
+    });
+    await harness.flush();
+
+    assert.equal(harness.current.settingsError, null, "the cache answers; the app starts");
+    assert.equal(harness.current.needsPrivacyAccept, false);
+    assert.equal(harness.current.gateReady, true);
+    assert.deepEqual(harness.current.snapshot?.profile, { id: "me" }, "the cached profile stays");
+    assert.deepEqual(JSON.parse(values.get(`thesis.startup.${user}`) ?? "null"), cached, "the cache is not overwritten");
+    await harness.unmount();
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 test("startup: a refresh never opens the privacy gate on its own", async () => {
