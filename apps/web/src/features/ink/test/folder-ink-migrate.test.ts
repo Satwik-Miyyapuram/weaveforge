@@ -198,3 +198,56 @@ test("a note already stripped of its id, found through the id map, still gets it
   assert.deepEqual(await filesUnder(fs, STROKES), { [`${STROKES}/${page}.inkb`]: [6, 6] });
   assert.equal(await fs.readText(RECORD), `${STROKES}\n`);
 });
+
+test("a folder no note owns goes to the trash once every page in it has its bytes in some strokes folder", async () => {
+  const page = testChunkId();
+  const PAPER = "proj/papers/Attention.paper.md";
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    [PAPER]: "---\ntitle: Attention\n---\n",
+    // Copied before the paper dropped its id, then renamed page-<n>.
+    "proj/papers/Attention.paper.ink/page-1.inkb": bytes(5, 6),
+    [`.ink/zzz999/${page}.inkb`]: bytes(5, 6),
+    [`.ink/zzz999/migrated`]: "marker",
+  });
+  const before = await filesUnder(fs, ".ink/zzz999");
+  const { notes, reports } = locator(fs);
+
+  assert.equal(await notes.pathOf(ID), NOTE);
+
+  assert.equal(await fs.stat(".ink"), null, "the copied folder and the emptied .ink are gone");
+  assert.deepEqual(await trashed(fs), before, "its files are in the trash, unchanged");
+  assert.deepEqual(await filesUnder(fs, "proj/papers/Attention.paper.ink"), { "proj/papers/Attention.paper.ink/page-1.inkb": [5, 6] });
+  assert.ok(!reports.some((r) => r.level === "warn" && r.message.includes(".ink/zzz999")), "nothing left to report");
+});
+
+test("a legacy folder holding no page, only the marker or nothing, goes to the trash, owned or not", async () => {
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    [`${LEGACY}/migrated`]: "marker",
+    [`.ink/zzz999/migrated`]: "marker",
+  });
+  await fs.mkdirp(".ink/empty1");
+
+  assert.equal(await locator(fs).notes.pathOf(ID), NOTE);
+
+  assert.equal(await fs.stat(".ink"), null);
+  assert.deepEqual(Object.keys(await trashed(fs)).sort(), [`${LEGACY}/migrated`, ".ink/zzz999/migrated"].sort());
+});
+
+test("a folder no note owns stays while one page in it has its bytes nowhere else", async () => {
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    [`${STROKES}/page-1.inkb`]: bytes(5, 6),
+    [`.ink/zzz999/${testChunkId()}.inkb`]: bytes(5, 6),
+    [`.ink/zzz999/${testChunkId()}.inkb`]: bytes(7, 7),
+  });
+  const before = await filesUnder(fs, ".ink");
+  const { notes, reports } = locator(fs);
+
+  assert.equal(await notes.pathOf(ID), NOTE);
+
+  assert.deepEqual(await filesUnder(fs, ".ink"), before);
+  assert.deepEqual(await trashed(fs), {});
+  assert.ok(reports.some((r) => r.level === "warn" && r.message.includes(".ink/zzz999")));
+});
