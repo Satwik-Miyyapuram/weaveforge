@@ -89,11 +89,15 @@ async function renamePages(
     .map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1, -INK_CHUNK_EXT.length))
     .filter((id) => core.isInkChunkId(id));
   const legacy = present.filter((id) => !id.startsWith(PAGE));
-  if (legacy.length === 0) return false;
+  // A declared old page with no file is a blank page: it takes a new name too, with nothing to copy.
+  const blank = declared.filter((id) => !id.startsWith(PAGE) && !present.includes(id) && core.isInkChunkId(id));
+  if (legacy.length === 0 && blank.length === 0) return false;
   const order = core.composeInkPageOrder([...declared], present);
 
   const path = (id: string) => `${dir}/${id}${INK_CHUNK_EXT}`;
   const pages = present.filter((id) => id.startsWith(PAGE));
+  // Every name a page holds, with or without a file, so a new name is never one already in use.
+  const names = [...new Set([...pages, ...declared.filter((id) => id.startsWith(PAGE))])];
   const cache = new Map<string, Uint8Array>();
   const bytesOf = async (id: string) => {
     let bytes = cache.get(id);
@@ -103,6 +107,12 @@ async function renamePages(
   const claimed = new Set<string>();
   const renamed = new Map<string, string>();
   for (const id of order) {
+    if (blank.includes(id)) {
+      const target = core.nextInkChunkId(names);
+      names.push(target);
+      renamed.set(id, target);
+      continue;
+    }
     if (!legacy.includes(id)) continue;
     const bytes = await bytesOf(id);
     // A page that already holds these bytes from an earlier, stopped run. Two
@@ -116,10 +126,11 @@ async function renamePages(
       }
     }
     if (!target) {
-      target = core.nextInkChunkId(pages);
+      target = core.nextInkChunkId(names);
       await fs.writeFile(path(target), bytes);
       if (!sameBytes(await fs.readFile(path(target)), bytes)) throw new Error(`${path(target)} did not read back as written.`);
       pages.push(target);
+      names.push(target);
       cache.set(target, bytes);
     }
     claimed.add(target);
@@ -128,6 +139,7 @@ async function renamePages(
 
   await record(renamed, order);
   for (const [id, target] of renamed) {
+    if (blank.includes(id)) continue;
     if (sameBytes(await fs.readFile(path(target)), await bytesOf(id))) await fs.remove(path(id));
   }
   return true;

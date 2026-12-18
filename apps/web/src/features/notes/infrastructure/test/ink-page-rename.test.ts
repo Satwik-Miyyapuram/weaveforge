@@ -110,12 +110,25 @@ test("two declared pages with the same bytes (two blank pages) stay two pages", 
   assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1", "page-2", "page-3"]);
 });
 
-test("a page ink.json names but whose file is gone stays in the order", async () => {
+test("a page ink.json names but whose file is gone stays in the order, under a new name", async () => {
   const fs = new MemoryWorkspaceFs();
   const meta = metaText([C, A]);
   await seed(fs, { [A]: "a" }, meta);
   await renameLegacyInkPages(fs, DIR, meta);
-  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], [C, "page-1"]);
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1", "page-2"]);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-2.inkb"], "a blank page gets no file");
+  assert.equal(await fs.readText(chunk("page-2")), "a");
+});
+
+test("a blank old page beside only new pages is renamed past every name the order holds", async () => {
+  const fs = new MemoryWorkspaceFs();
+  // page-3 is declared but has no file: the blank page must not take its name.
+  const meta = metaText(["page-1", "page-2", C, "page-3"]);
+  await seed(fs, { "page-1": "one", "page-2": "two" }, meta);
+  assert.equal(await renameLegacyInkPages(fs, DIR, meta), true);
+  assert.deepEqual((JSON.parse(await fs.readText(META)) as Record<string, unknown>)["ink-page-order"], ["page-1", "page-2", "page-4", "page-3"]);
+  assert.deepEqual(await inkFolder(fs), ["ink.json", "page-1.inkb", "page-2.inkb"]);
+  assert.equal(await renameLegacyInkPages(fs, DIR, await fs.readText(META)), false, "a second run changes nothing");
 });
 
 test("opening the notes renames an ink note's old pages once", async () => {
