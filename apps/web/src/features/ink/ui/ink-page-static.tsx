@@ -148,12 +148,17 @@ export const InkPageStatic = memo(function InkPageStatic({
  * The dashed seam above every page after the first, with its number just
  * below, under the ink. As wide as the sheet, not the pane. The live sheet
  * draws one too, since it covers its page's static copy and that seam. A
- * one-sheet note has none: its pages show only when printed.
+ * one-sheet note cuts pages only when printed, so its seam is a helper line
+ * drawn over the ink, to show where the cut will fall.
  */
 export function InkPageBreak({ index, width, seamless }: { index: number; width: number; seamless?: boolean }) {
-  if (index === 0 || seamless) return null;
+  if (index === 0) return null;
   return (
-    <div className="ink-page-break" aria-hidden="true" style={{ width: `${width}px` }}>
+    <div
+      className={seamless ? "ink-page-break is-overlay" : "ink-page-break"}
+      aria-hidden="true"
+      style={{ width: `${width}px` }}
+    >
       <span className="ink-page-break-label">{`Page ${index + 1}`}</span>
     </div>
   );

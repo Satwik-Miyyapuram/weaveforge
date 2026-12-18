@@ -332,7 +332,12 @@ test("a tap kept as two identical points is a filled dot, not nothing", () => {
   assert.ok(box.minX <= 7 && box.maxX >= 7 && box.minY <= 8 && box.maxY >= 8, "the dot covers its point");
 });
 
-test("a one-sheet note draws no seam or page number between its pages", () => {
+test("a one-sheet note draws its page breaks as a helper line over the ink", () => {
+  const first = renderPage({ index: 0, pageSize: PAGE, scale: SCALE, paper: "blank", seamless: true });
+  assert.equal(withClass(first.tree, "ink-page-break").length, 0);
   const third = renderPage({ index: 2, pageSize: PAGE, scale: SCALE, paper: "blank", seamless: true });
-  assert.equal(withClass(third.tree, "ink-page-break").length, 0);
+  const [seam] = withClass(third.tree, "ink-page-break");
+  assert.ok(seam, "no helper line");
+  assert.match(String(seam.props.className), /\bis-overlay\b/);
+  assert.deepEqual(withClass(seam, "ink-page-break-label")[0]!.children, ["Page 3"]);
 });

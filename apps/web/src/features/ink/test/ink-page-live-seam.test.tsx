@@ -41,7 +41,7 @@ function mount(pageIndex: number, seamless = false) {
 }
 
 const seams = (renderer: ReactTestRenderer) =>
-  renderer.root.findAll((node) => node.type === "div" && node.props.className === "ink-page-break");
+  renderer.root.findAll((node) => node.type === "div" && String(node.props.className).startsWith("ink-page-break"));
 
 test("the live sheet of a later page draws its seam, as wide as the sheet", () => {
   const renderer = mount(2);
@@ -56,6 +56,8 @@ test("the first page has no seam", () => {
   assert.equal(seams(mount(0)).length, 0);
 });
 
-test("a one-sheet note's live sheet draws no seam", () => {
-  assert.equal(seams(mount(2, true)).length, 0);
+test("a one-sheet note's live sheet draws its seam as a helper line over the ink", () => {
+  const [seam] = seams(mount(2, true));
+  assert.ok(seam, "no helper line on the live sheet");
+  assert.equal(seam.props.className, "ink-page-break is-overlay");
 });
