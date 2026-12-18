@@ -583,7 +583,7 @@ const SCAN_READS_AT_ONCE = 16;
  * Every `*.md` under `dir` (as "note"; any note can take ink), and every
  * `*.ink/` folder with no note beside it (as "unpaired"). A strokes folder
  * beside its note -- `foo.note.ink/` by `foo.note.md`, `foo.ink/` by
- * `foo.md` or the legacy `foo.ink.md` -- is visited as "paired" but not entered; an unpaired one may
+ * `foo.md` or the legacy `foo.ink.md`, `foo.canvas.ink/` by `foo.canvas` -- is visited as "paired" but not entered; an unpaired one may
  * be a user's own folder, so it is entered too. Hidden entries -- `.git`, the
  * old `.ink/` -- are not entered.
  */
@@ -600,7 +600,7 @@ async function walkNotes(
     if (entry.kind === "dir") {
       if (name.endsWith(INK_STROKES_SUFFIX)) {
         const stem = name.slice(0, -INK_STROKES_SUFFIX.length);
-        if (files.has(`${name}.md`) || files.has(`${stem}.md`)) {
+        if (files.has(`${name}.md`) || files.has(`${stem}.md`) || (stem.endsWith(CANVAS) && files.has(stem))) {
           await visit(entry, "paired");
           continue;
         }
@@ -615,6 +615,7 @@ async function walkNotes(
 
 const INK_STROKES_SUFFIX = ".ink";
 const LEGACY_INK_NOTE = ".ink.md";
+const CANVAS = ".canvas";
 
 /** The old id to path map the id strip keeps, relative to its project folder ("" = the workspace root). */
 const ITEM_ID_MAP = ".weaveforge/local/item-id-map.json";

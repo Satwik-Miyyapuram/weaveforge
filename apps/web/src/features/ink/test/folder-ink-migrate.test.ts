@@ -271,3 +271,19 @@ test("a folder no note owns stays while one page in it has its bytes nowhere els
   assert.deepEqual(await trashed(fs), {});
   assert.ok(reports.some((r) => r.level === "warn" && r.message.includes(".ink/zzz999")));
 });
+
+test("a canvas's strokes folder beside its .canvas is no stray; one with no canvas beside it is", async () => {
+  const fs = await folderWith({
+    [NOTE]: noteText(ID),
+    "proj/notes/Board.canvas": "{}",
+    "proj/notes/Board.canvas.ink/page-1.inkb": bytes(1),
+    "proj/notes/Gone.canvas.ink/page-1.inkb": bytes(2),
+  });
+  const { notes, reports } = locator(fs);
+
+  assert.equal(await notes.pathOf(ID), NOTE);
+
+  const warned = reports.filter((r) => r.level === "warn").map((r) => r.message);
+  assert.ok(!warned.some((m) => m.includes("Board.canvas.ink")), "a canvas's own strokes folder is paired");
+  assert.ok(warned.some((m) => m.includes("Gone.canvas.ink")), "a strokes folder with no canvas is still reported");
+});
