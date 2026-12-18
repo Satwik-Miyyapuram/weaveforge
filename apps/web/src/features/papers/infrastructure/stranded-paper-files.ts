@@ -54,6 +54,54 @@ export async function moveStrandedPaperFiles(
   }
 }
 
+const ID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|html)$/i;
+
+/**
+ * An id-named `papers/pdf/<id>.pdf` (or `papers/html/<id>.html`) left in any project that no id map
+ * names: it goes to the trash when a paper's own file (`<project>/papers/<name>.pdf`) holds the same
+ * bytes and no paper names the id any more (a share key keeps its file). One with no copy is kept
+ * and reported.
+ */
+export async function trashCopiedIdFiles(fs: IWorkspaceFs, report: (entry: AppLogInput) => void): Promise<void> {
+  const core = typedCore();
+  const projects = ["", ...(await fs.list("")).filter((e) => e.kind === "dir" && !nameOf(e.path).startsWith(".")).map((e) => e.path)];
+  const idFiles: string[] = [];
+  const dirs: string[] = [];
+  for (const project of projects) {
+    for (const dir of [parentOf(core.paperPdfPath("_", project)), parentOf(core.paperHtmlPath("_", project))]) {
+      if ((await fs.stat(dir))?.kind !== "dir") continue;
+      dirs.push(dir);
+      for (const entry of await fs.list(dir)) if (entry.kind === "file" && ID_FILE.test(nameOf(entry.path))) idFiles.push(entry.path);
+    }
+  }
+  if (!idFiles.length) return;
+  const papers: string[] = [];
+  const own: string[] = [];
+  for (const project of projects) {
+    const dir = project ? `${project}/papers` : "papers";
+    if ((await fs.stat(dir))?.kind !== "dir") continue;
+    for (const entry of await fs.list(dir)) {
+      if (entry.kind !== "file") continue;
+      if (entry.path.endsWith(".paper.md")) papers.push(await fs.readText(entry.path).catch(() => ""));
+      else if (/\.(pdf|html)$/i.test(entry.path)) own.push(entry.path);
+    }
+  }
+  const ownBytes: Uint8Array[] = [];
+  for (const path of own) ownBytes.push(await fs.readFile(path));
+  for (const path of idFiles) {
+    const id = nameOf(path).replace(/\.[^.]+$/, "");
+    if (papers.some((text) => text.includes(id))) continue;
+    try {
+      const bytes = await fs.readFile(path);
+      if (ownBytes.some((kept) => sameBytes(kept, bytes))) await moveToTrash(fs, path, Date.now());
+      else report({ level: "warn", source: "papers", message: `Old paper file kept: no paper holds a copy of ${path}.` });
+    } catch (error) {
+      report({ level: "warn", source: "papers", message: `Old paper file kept: ${path}`, detail: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  for (const dir of dirs) await removeIfEmpty(fs, dir);
+}
+
 /** Puts the first copy at `target` when the paper has none there, then trashes every copy holding the target's bytes. */
 async function settle(
   fs: IWorkspaceFs,

@@ -2,7 +2,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { moveStrandedPaperFiles } from "../infrastructure/stranded-paper-files";
+import { moveStrandedPaperFiles, trashCopiedIdFiles } from "../infrastructure/stranded-paper-files";
 
 before(async () => {
   await loadTestCore();
@@ -150,4 +150,43 @@ title: Barlow
   assert.equal(await fs.readText(`thesis/papers/pdf/${ID}.pdf`), "%PDF barlow");
   assert.equal(await fs.stat(BESIDE), null);
   assert.deepEqual(await trashed(fs), {});
+});
+
+test("an id-named PDF no map names goes to the trash when a paper's PDF holds its bytes", async () => {
+  const warns: string[] = [];
+  const fs = await fsWith({
+    [PAPER]: "---\ntitle: Barlow\n---\n",
+    [BESIDE]: "%PDF barlow",
+    [`causal-forge-adam/papers/pdf/${OTHER}.pdf`]: "%PDF barlow",
+    [`causal-forge-adam/papers/html/${OTHER}.html`]: "<p>no copy</p>",
+  });
+  await trashCopiedIdFiles(fs, (entry) => warns.push(entry.message));
+  assert.equal(await fs.stat("causal-forge-adam/papers/pdf"), null, "the emptied pdf folder is removed");
+  assert.equal(await fs.readText(`causal-forge-adam/papers/html/${OTHER}.html`), "<p>no copy</p>");
+  assert.deepEqual(await trashed(fs), { [`causal-forge-adam/papers/pdf/${OTHER}.pdf`]: "%PDF barlow" });
+  assert.equal(warns.length, 1, "the file with no copy is reported");
+  assert.equal(await fs.readText(BESIDE), "%PDF barlow");
+});
+
+test("an id-named PDF a paper still names stays, even with a copy", async () => {
+  const fs = await fsWith({
+    [PAPER]: `---\nweaveforge-id: ${OTHER}\ntitle: Barlow\n---\n`,
+    [BESIDE]: "%PDF barlow",
+    [`thesis/papers/pdf/${OTHER}.pdf`]: "%PDF barlow",
+  });
+  await trashCopiedIdFiles(fs, silent);
+  assert.equal(await fs.readText(`thesis/papers/pdf/${OTHER}.pdf`), "%PDF barlow");
+  assert.deepEqual(await trashed(fs), {});
+});
+
+test("no id-named paper files: no paper is read", async () => {
+  const fs = await fsWith({ [PAPER]: "---\ntitle: Barlow\n---\n", [BESIDE]: "%PDF barlow" });
+  let reads = 0;
+  const readFile = fs.readFile.bind(fs);
+  fs.readFile = async (path) => {
+    reads += 1;
+    return readFile(path);
+  };
+  await trashCopiedIdFiles(fs, silent);
+  assert.equal(reads, 0);
 });

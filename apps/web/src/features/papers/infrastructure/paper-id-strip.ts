@@ -6,7 +6,7 @@ import { logToApp, type AppLogInput } from "@/lib/error-report/app-log";
 import { rootOf, writeIfUnchanged, type RootLike } from "@/backend/providers/files/file-entity-store";
 import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
 import { readLegacyIdMap, recordLegacyIds, rememberLegacyIds } from "./paper-id-map";
-import { moveStrandedPaperFiles } from "./stranded-paper-files";
+import { moveStrandedPaperFiles, trashCopiedIdFiles } from "./stranded-paper-files";
 
 /**
  * One-time pass (0.9.8, id strip phase 2b): a paper file stamped with `weaveforge-id`
@@ -395,6 +395,8 @@ export function paperIdStripOnOpen(
       rememberLegacyIds(await readLegacyIdMap(pinnedFs, at));
       // Papers moved between projects before their ids were dropped left their PDFs behind.
       await moveStrandedPaperFiles(pinnedFs, at, logToApp);
+      // Id-named copies no map names, whose bytes a paper's own file already holds.
+      await trashCopiedIdFiles(pinnedFs, logToApp);
     } catch (error) {
       logToApp({
         level: "warn",
