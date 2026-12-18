@@ -35,6 +35,7 @@ import {
   pdfPageBackgrounds,
 } from "../application/parts-2";
 import { figureBoxForImage } from "./ink-figures";
+import { isStrokeClipHtml } from "./ink-stroke-clip";
 
 /** How a page's media gets written; the host owns the sidecar and the saves. */
 export interface InkPageMediaDeps {
@@ -400,6 +401,8 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
         void pasteFigure(clip);
         return;
       }
+      // Copied strokes carry a picture too; the lasso's paste takes them as strokes.
+      if (isStrokeClipHtml(event.clipboardData?.getData("text/html"))) return;
       const file = imageFileFromClipboard(event.clipboardData);
       if (!file) return;
       event.preventDefault();
