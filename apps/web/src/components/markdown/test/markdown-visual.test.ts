@@ -145,6 +145,7 @@ test("inline maths follows the preview's rules: $5 and $10 are prices, \\( \\) a
   assert.deepEqual(spans("costs $5 and $10"), []);
   assert.deepEqual(spans("a \\(y\\) and $$z$$ b"), ["\\(y\\)", "$$z$$"]);
   assert.deepEqual(spans("escaped \\$x$ no"), []);
+  assert.deepEqual(spans("f\\(x\\) glued to text is an escaped bracket"), []);
 });
 
 test("inline maths off the cursor line is replaced; on the cursor line or in code it is not", () => {

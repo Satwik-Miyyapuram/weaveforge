@@ -15,14 +15,15 @@ type IdleScope = {
  * `wakeOnSearch` mounts the children early when the person presses a palette chord
  * (Ctrl/Cmd+K, Ctrl/Cmd+Shift+F or Ctrl/Cmd+Shift+P) or the nav search button fires
  * before idle, so the palette never goes dead. The open and its mode are kept by
- * `openSearchPalette` and replayed by the palette on mount.
+ * `openSearchPalette` and replayed by the palette on mount. The chord listener stays
+ * after idle too: the palette's code loads on its own after this mounts it, and a
+ * chord in that gap would otherwise be lost. Opening is idempotent, so routing a
+ * chord through `openSearchPalette` once the palette listens changes nothing.
  */
 export function AfterIdle({ children, wakeOnSearch = false }: { children: ReactNode; wakeOnSearch?: boolean }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (ready) return;
-    const scope = globalThis as IdleScope;
-    const go = () => setReady(true);
+    if (!wakeOnSearch) return;
     const onSearchKey = (e: KeyboardEvent) => {
       // A document that handled the chord (⌘K inserts a link) keeps it, as the palette does.
       if (e.defaultPrevented) return;
@@ -31,10 +32,14 @@ export function AfterIdle({ children, wakeOnSearch = false }: { children: ReactN
       e.preventDefault();
       openSearchPalette(mode);
     };
-    if (wakeOnSearch) {
-      window.addEventListener("keydown", onSearchKey);
-      window.addEventListener(OPEN_SEARCH_EVENT, go);
-    }
+    window.addEventListener("keydown", onSearchKey);
+    return () => window.removeEventListener("keydown", onSearchKey);
+  }, [wakeOnSearch]);
+  useEffect(() => {
+    if (ready) return;
+    const scope = globalThis as IdleScope;
+    const go = () => setReady(true);
+    if (wakeOnSearch) window.addEventListener(OPEN_SEARCH_EVENT, go);
     let cancel: () => void;
     if (typeof scope.requestIdleCallback === "function") {
       const handle = scope.requestIdleCallback(go, { timeout: 2000 });
@@ -45,7 +50,6 @@ export function AfterIdle({ children, wakeOnSearch = false }: { children: ReactN
     }
     return () => {
       cancel();
-      window.removeEventListener("keydown", onSearchKey);
       window.removeEventListener(OPEN_SEARCH_EVENT, go);
     };
   }, [ready, wakeOnSearch]);

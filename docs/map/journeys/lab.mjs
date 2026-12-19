@@ -22,7 +22,7 @@ export default {
         { title: "Save it", text: "Fill in the form and click **Create**.", ui: "Create", hops: [2, 3, 4, 5, 6, 7, 8, 9] },
       ],
       chain: [
-        { n: 1, layer: "ui", fn: "ExperimentsScreen New experiment", path: "apps/web/src/features/experiments/ui/experiments-screen.tsx", sym: "onClick={() => setComposeOpen(true)}>", line: 180 },
+        { n: 1, layer: "ui", fn: "ExperimentsScreen New experiment", path: "apps/web/src/features/experiments/ui/experiments-screen.tsx", sym: "<AddButton label=\"New experiment\" onClick={() => setComposeOpen(true)} />" },
         { n: 2, by: 1, layer: "ui", fn: "AddExperimentForm submit", path: "apps/web/src/features/experiments/ui/add-experiment-form.tsx", sym: "getContainer().experiments.manageExperiment.add({" },
         { n: 3, by: 2, layer: "service", fn: "ExperimentsFacade.manageExperiment", path: "apps/web/src/container/facades/experiments.ts", sym: "get manageExperiment() {" },
         ...tail(4, 3, "experiments", "const experimentRepository = cacheRepo(", "add", "fn add(call: &RepoCall) -> RepoStep {"),
@@ -42,7 +42,7 @@ export default {
         { title: "Save it", text: "Type the entry and click **Create**.", ui: "Create", hops: [2, 3, 4, 5, 6, 7, 8, 9] },
       ],
       chain: [
-        { n: 1, layer: "ui", fn: "LogbookScreen New entry", path: "apps/web/src/features/logbook/ui/logbook-screen.tsx", sym: "onClick={() => setAddOpen(true)}>New entry</Button>" },
+        { n: 1, layer: "ui", fn: "LogbookScreen New entry", path: "apps/web/src/features/logbook/ui/logbook-screen.tsx", sym: "<AddButton label=\"New entry\" onClick={() => setAddOpen(true)} />" },
         { n: 2, by: 1, layer: "ui", fn: "AddLogEntryForm submit", path: "apps/web/src/features/logbook/ui/add-log-entry-form.tsx", sym: "add: (draft) => logbook.addLogEntry.add(draft)" },
         { n: 3, by: 2, layer: "service", fn: "LogbookFacade.addLogEntry", path: "apps/web/src/container/facades/logbook.ts", sym: "get addLogEntry() {" },
         ...tail(4, 3, "log_entries", "const logEntryRepository = cacheRepo(", "add", "fn add(call: &RepoCall) -> RepoStep {"),
@@ -54,14 +54,14 @@ export default {
     },
     {
       id: "milestone", name: "Mark a milestone done",
-      blurb: "Tick a milestone's checkbox in the Plan.",
+      blurb: "Click Mark done on the next milestone in the Plan.",
       outcome: "The milestone shows as done.",
       help: { path: "docs/using/plan.md", heading: "Change a milestone's status" },
       steps: [
-        { title: "Tick it", text: "Tick the checkbox next to the milestone.", ui: { verb: "Tick", label: "Mark … done" }, hops: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+        { title: "Mark it done", text: "On the next milestone's card, click **Mark done**.", ui: "Mark done", hops: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
       ],
       chain: [
-        { n: 1, layer: "ui", fn: "MilestoneCard checkbox", path: "apps/web/src/features/plan/ui/milestone-card.tsx", sym: "void setStatus(e.target.checked ? \"done\" : \"planned\")" },
+        { n: 1, layer: "ui", fn: "MilestoneCard Mark done", path: "apps/web/src/features/plan/ui/milestone-card.tsx", sym: "onClick={() => void setStatus(\"done\")}>Mark done</Button>" },
         { n: 2, by: 1, layer: "ui", fn: "MilestoneCard.setStatus", path: "apps/web/src/features/plan/ui/milestone-card.tsx", sym: "async function setStatus(status: MilestoneStatus) {" },
         { n: 3, by: 2, layer: "service", fn: "PlanFacade.manageMilestone", path: "apps/web/src/container/facades/index.ts", sym: "get manageMilestone() {" },
         ...tail(4, 3, "milestones", "const milestoneRepository = cacheRepo(", "set_status", "fn set_status(call: &RepoCall) -> RepoStep {"),

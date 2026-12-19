@@ -185,17 +185,23 @@ test("smoothing keeps a small handwritten loop its size", () => {
   assert.ok(bottom > 14, `loop bottom ${bottom}`);
 });
 
-test("view detail is 1 up to true size, then rises in steps of root two, capped at 8", () => {
+test("view detail is 1 up to true size, then rises in quarter-octave steps, capped at 8", () => {
   const trueSize = 96 / 254;
   assert.equal(zoomDetail(0), 1);
   assert.equal(zoomDetail(Number.NaN), 1);
   assert.equal(zoomDetail(trueSize * 0.5), 1);
   assert.equal(zoomDetail(trueSize), 1);
-  assert.equal(zoomDetail(trueSize * 1.3), 1);
+  assert.equal(zoomDetail(trueSize * 1.15), 1);
+  assert.equal(zoomDetail(trueSize * 1.3), 2 ** 0.25);
   assert.equal(zoomDetail(trueSize * 1.5), Math.SQRT2);
   assert.equal(zoomDetail(trueSize * 2), 2);
-  assert.equal(zoomDetail(trueSize * 2.7), 2);
+  assert.equal(zoomDetail(trueSize * 2.3), 2);
   assert.equal(zoomDetail(trueSize * 100), 8);
+  // Never more than a quarter octave short of the zoom, so spans hold in screen px.
+  for (let z = 1; z <= 8; z += 0.05) {
+    const detail = zoomDetail(trueSize * z);
+    assert.ok(detail <= z + 1e-9 && detail > z / 2 ** 0.25 - 1e-9, `zoom ${z}: detail ${detail}`);
+  }
 });
 
 test("a zoomed shape is reused per detail step and keyed apart from the base", () => {
@@ -204,7 +210,7 @@ test("a zoomed shape is reused per detail step and keyed apart from the base", (
   assert.equal(zoomedShape(DEFAULT_FREEDRAW_SHAPE, trueSize), DEFAULT_FREEDRAW_SHAPE);
   const two = zoomedShape(undefined, trueSize * 2)!;
   assert.equal(two.detail, 2);
-  assert.equal(zoomedShape(undefined, trueSize * 2.5), two);
+  assert.equal(zoomedShape(undefined, trueSize * 2.3), two);
   assert.notEqual(freedrawShapeKey(two), freedrawShapeKey(DEFAULT_FREEDRAW_SHAPE));
 });
 

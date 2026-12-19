@@ -2,7 +2,7 @@
 covers:
   - apps/shell
   - apps/android
-checked: 2026-11-23
+checked: 2026-12-10
 ---
 # The desktop app
 

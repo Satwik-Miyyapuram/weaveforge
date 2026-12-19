@@ -34,3 +34,15 @@ export function pageScrollStep(
 export function trackerFollows(jumping: number | null, best: number): boolean {
   return jumping === null || jumping === best;
 }
+
+type Box = { top: number; height: number };
+
+/**
+ * The scroller's scrollTop that shows `host` at the `block` spot, from their
+ * screen boxes. Only the reader's scroller moves: scrollIntoView also scrolled
+ * the window, which on a phone hid the project bar and the reader head.
+ */
+export function scrollTopFor(container: Box, scrollTop: number, host: Box, block: "start" | "center"): number {
+  const y = scrollTop + host.top - container.top;
+  return Math.max(0, block === "start" ? y : y - (container.height - host.height) / 2);
+}

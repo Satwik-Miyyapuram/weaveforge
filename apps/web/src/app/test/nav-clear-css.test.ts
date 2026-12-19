@@ -14,7 +14,8 @@ test("one token says how much room the bottom bar takes, safe area included", ()
 test("every screen bottom clears the bar with that token, not its own guess", () => {
   for (const file of ["shell.css", "dashboard.css", "editor-workspace.css", "reader.css"]) {
     const css = read(`../styles/${file}`);
-    assert.match(css, /var\(--nav-clear\)/, `${file} does not use --nav-clear`);
+    // --fab-clear is --nav-clear plus room for the floating button.
+    assert.match(css, /var\(--(nav|fab)-clear\)/, `${file} does not use --nav-clear`);
     assert.doesNotMatch(css, /calc\((72|84|88|92)px \+ env\(safe-area-inset-bottom\)\)/, `${file} still guesses`);
   }
 });

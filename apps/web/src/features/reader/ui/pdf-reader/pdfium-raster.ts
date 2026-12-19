@@ -39,8 +39,23 @@ const FPDF_ANNOT = 0x01;
 const FPDF_REVERSE_BYTE_ORDER = 0x10;
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
+/** Documents open on the module; at zero its heap (which never shrinks) is let go. */
+let openDocuments = 0;
 
-/** The 4.6 MB WASM is fetched once, on the first PDFium open. */
+/**
+ * The debug build hooks warning getters (`asm`, `buffer`, library symbols) on
+ * globalThis. Their closures hold the module's scope, so its heap would outlive
+ * the module; only accessors this init added are removed.
+ */
+function dropAddedGlobalAccessors(before: Set<string>): void {
+  for (const key of Object.getOwnPropertyNames(globalThis)) {
+    if (before.has(key)) continue;
+    const d = Object.getOwnPropertyDescriptor(globalThis, key);
+    if (d?.get && d.configurable) delete (globalThis as Record<string, unknown>)[key];
+  }
+}
+
+/** The 4.6 MB WASM is fetched on the first PDFium open, and again after the last document closed. */
 export function loadPdfium(
   loadWasm: () => Promise<ArrayBuffer> = () => fetch("/pdfium.wasm").then((r) => r.arrayBuffer()),
   importLib: () => Promise<typeof import("@embedpdf/pdfium")> = () => import("@embedpdf/pdfium"),
@@ -48,7 +63,9 @@ export function loadPdfium(
   if (!modulePromise) {
     modulePromise = (async () => {
       const [{ init }, wasmBinary] = await Promise.all([importLib(), loadWasm()]);
+      const before = new Set(Object.getOwnPropertyNames(globalThis));
       const m = await init({ wasmBinary });
+      dropAddedGlobalAccessors(before);
       m.PDFiumExt_Init();
       return m;
     })();
@@ -61,8 +78,17 @@ export function loadPdfium(
 }
 
 export interface PdfiumDocument {
-  /** RGBA pixels of one page at `width` x `height` device pixels, on white. */
-  renderPage(pageIndex: number, width: number, height: number, degrees: number): Uint8ClampedArray<ArrayBuffer>;
+  /**
+   * Hands `use` the RGBA pixels of one page at `width` x `height` device pixels, on white.
+   * They live in the WASM heap, so they are valid only during the call.
+   */
+  renderPage(
+    pageIndex: number,
+    width: number,
+    height: number,
+    degrees: number,
+    paint: (pixels: Uint8ClampedArray<ArrayBuffer>) => void,
+  ): void;
   close(): void;
 }
 
@@ -81,8 +107,9 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     return null;
   }
   let open = true;
+  openDocuments++;
   return {
-    renderPage(pageIndex, width, height, degrees) {
+    renderPage(pageIndex, width, height, degrees, paint) {
       if (!open) throw new Error("PDFium document is closed");
       const page = m.FPDF_LoadPage(doc, pageIndex);
       if (!page) throw new Error(`PDFium could not load page ${pageIndex + 1}`);
@@ -91,7 +118,7 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
         m.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
         m.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, pdfiumRotate(degrees), FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
         const buffer = m.FPDFBitmap_GetBuffer(bitmap);
-        return new Uint8ClampedArray(heap(m).buffer, buffer, width * height * 4).slice();
+        paint(new Uint8ClampedArray(heap(m).buffer as ArrayBuffer, buffer, width * height * 4));
       } finally {
         m.FPDFBitmap_Destroy(bitmap);
         m.FPDF_ClosePage(page);
@@ -102,6 +129,7 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
       open = false;
       m.FPDF_CloseDocument(doc);
       m.pdfium.wasmExports.free(ptr);
+      if (--openDocuments === 0) modulePromise = null;
     },
   };
 }
@@ -115,5 +143,5 @@ export function paintPdfiumPage(
   height: number,
   degrees: number,
 ): void {
-  ctx.putImageData(new ImageData(doc.renderPage(pageIndex, width, height, degrees), width, height), 0, 0);
+  doc.renderPage(pageIndex, width, height, degrees, (pixels) => ctx.putImageData(new ImageData(pixels, width, height), 0, 0));
 }

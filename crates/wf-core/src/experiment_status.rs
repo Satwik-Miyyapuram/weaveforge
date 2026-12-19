@@ -202,6 +202,24 @@ pub struct ResultsTable {
     pub rows: Vec<Vec<String>>,
 }
 
+/// Whether a smaller value of `metric` is the better one: losses, errors, NLL, perplexity, the
+/// negative ELBO most code logs, squared/absolute errors, error rates and FID. Every other metric
+/// (accuracy, F1, MIG, reward) is better higher. Matched per word, case-insensitive.
+#[must_use]
+pub fn metric_lower_is_better(metric: &str) -> bool {
+    const EXACT: [&str; 9] = [
+        "nll", "ppl", "elbo", "mse", "rmse", "mae", "wer", "cer", "fid",
+    ];
+    const PREFIX: [&str; 4] = ["loss", "err", "perplex", "latency"];
+    let lower = metric.to_lowercase();
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            EXACT.contains(&w) || PREFIX.iter().any(|p| w.starts_with(p)) || w.ends_with("loss")
+        })
+}
+
 /// Every metric name any of the runs logged, sorted by UTF-16 code unit as JS `Array#sort` does.
 #[must_use]
 pub fn metric_keys(experiments: &[Value]) -> Vec<String> {
@@ -807,5 +825,34 @@ mod href_tests {
             experiment_href("a b/c", true),
             "/experiments/?experiment=a%20b%2Fc"
         );
+    }
+
+    #[test]
+    fn lower_is_better_for_losses_and_errors_only() {
+        for m in [
+            "NLL",
+            "ELBO",
+            "Train loss",
+            "val/loss",
+            "train_loss",
+            "valloss",
+            "error_rate",
+            "Perplexity",
+            "rmse",
+            "FID",
+        ] {
+            assert!(metric_lower_is_better(m), "{m}");
+        }
+        for m in [
+            "MIG",
+            "accuracy",
+            "val/acc",
+            "F1",
+            "reward",
+            "power",
+            "lower_bound",
+        ] {
+            assert!(!metric_lower_is_better(m), "{m}");
+        }
     }
 }

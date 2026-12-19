@@ -173,8 +173,7 @@ export function DeleteAccountPanel() {
 
           {error && <FormError>{error}</FormError>}
           <Button
-            variant="primary"
-            style={{ background: "var(--danger)", borderColor: "var(--danger)" }}
+            variant="danger"
             disabled={deleteDisabled}
             title={deleteDisabled ? "Type the confirmation text and enter the emailed code first" : undefined}
             onClick={() => void handleDelete()}

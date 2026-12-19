@@ -5,6 +5,27 @@
 .account-info-grid dt { margin: 0; color: var(--muted); font-size: var(--fs); }
 .account-info-grid dd { margin: 0; font-size: var(--fs-lg); word-break: break-word; }
 .account-id-copy { display: inline-flex; margin-left: 8px; }
+/* The account is a plain card with initials, then a card of rows: colour only where it means something. */
+:root:root .account-hero {
+  display: flex; align-items: center; gap: 16px; padding: var(--s4) var(--s5);
+  background: var(--surface); border: var(--bw, 1px) solid var(--bw-line, var(--line)); border-radius: var(--r-card);
+  box-shadow: var(--sh-card, none);
+}
+:root:root .account-avatar {
+  display: grid; place-items: center; flex: none; width: 70px; height: 70px;
+  border-radius: var(--radius-sm, var(--r-control)); background: var(--surface2); border: var(--bw, 1px) solid var(--bw-line, var(--line));
+  box-shadow: var(--sh-sm, none); font-size: var(--fs-h2); font-weight: 700; color: var(--text);
+}
+.account-hero-text { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.account-hero-text strong { font-size: var(--fs-lg); }
+.account-hero-text span { color: var(--muted); overflow-wrap: anywhere; }
+:root:root .account-card {
+  margin-top: 16px; padding: 16px; background: var(--surface);
+  border: var(--bw, 1px) solid var(--bw-line, var(--line)); border-radius: var(--r-card); box-shadow: var(--sh-card, none);
+}
+.account-card-title { margin: 0; font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0.06em; color: var(--muted); }
+.account-card .account-info-grid { margin-top: 12px; grid-template-columns: minmax(0, 1fr) auto; }
+.account-card .account-info-grid dd { font-size: var(--fs); text-align: end; }
 .share-link-expiry-hint { font-size: var(--fs-xs); color: var(--muted); margin: 0; }
 .share-links-fold { margin-top: 16px; }
 .share-links-fold > summary { cursor: pointer; }
@@ -234,6 +255,8 @@
 }
 /* Settings → Calendar: the desktop deadlines card. */
 .calendar-feed-check { display: inline-flex; align-items: center; gap: 8px; }
+.module-switches { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.module-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .calendar-feed-desktop { margin-top: 24px; padding-top: 16px; border-top: var(--bw, 1px) solid var(--hair, var(--border)); }
 
 /* A long job beside the setting that starts it: one bar per stage, stacked under 720px. */
@@ -284,3 +307,6 @@
 .git-remote-advanced { margin: 8px 0; }
 .git-remote-advanced > summary { cursor: pointer; color: var(--muted); }
 .github-onboarding-points { margin: 0; padding-left: 24px; font-size: var(--fs-sm); }
+.combined-view-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: var(--s2); }
+.combined-view-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.combined-view-new { display: grid; gap: 8px; margin-top: 12px; }

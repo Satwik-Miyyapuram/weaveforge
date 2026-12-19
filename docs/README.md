@@ -41,6 +41,7 @@ For somebody using the app.
 - [Citations, excerpts and Overleaf](using/citations-and-overleaf.md)
 - [Reports](using/reports.md) — draft thesis sections, check the bibliography, convert Markdown to LaTeX
 - [Integrations](using/integrations.md) — Zotero, git, MCP, the browser extension
+- [Mods](using/mods.md) — turning on, installing and writing add-ons that live in your workspace
 - [Extending WeaveForge](using/extensions.md)
 
 ## [How it is built](building/)

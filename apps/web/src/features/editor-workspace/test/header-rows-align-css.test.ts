@@ -23,8 +23,15 @@ const px = (selector: string, prop: string) => {
   return Number(value);
 };
 
+const value = (selector: string, prop: string) => {
+  const found = new RegExp(String.raw`\n\s*${prop}:\s*([^;]+);`).exec(rule(selector))?.[1];
+  assert.ok(found, `${selector} ${prop}`);
+  return found;
+};
+
 test("the explorer's title row is the toolbar's height", () => {
-  assert.equal(px(".explorer-head", "height"), px(".workspace-toolbar", "min-height"));
+  // Both take the bar height token, so a button size that changes it moves both rows.
+  assert.equal(value(".explorer-head", "height"), value(".workspace-toolbar", "min-height"));
 });
 
 test("the filter row is the tab strip's height, its box the crumb buttons' 28px", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReaderAnnotation } from "@weaveforge/core";
 import type { ReaderPrintNote, ReaderPrintPage } from "@weaveforge/wasm";
 
@@ -55,12 +55,24 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
   const { pdf, numPages, rotation, contentHash, title, annotationsOn, fetchPicture } = deps;
   const [printDoc, setPrintDoc] = useState<{ title: string; html: string } | null>(null);
   const [printing, setPrinting] = useState(false);
-  const closePrint = useCallback(() => setPrintDoc(null), []);
+  // Pages go to the print sheet as blob URLs, not base64 strings a third
+  // larger; they are freed when the sheet closes or is replaced.
+  const pageUrls = useRef<string[]>([]);
+  const revokePageUrls = useCallback(() => {
+    for (const url of pageUrls.current) URL.revokeObjectURL(url);
+    pageUrls.current = [];
+  }, []);
+  useEffect(() => revokePageUrls, [revokePageUrls]);
+  const closePrint = useCallback(() => {
+    setPrintDoc(null);
+    revokePageUrls();
+  }, [revokePageUrls]);
 
   const print = useCallback(
     async (withComments: boolean) => {
       if (!pdf || printing) return;
       setPrinting(true);
+      revokePageUrls();
       try {
         const pictures = new Map<string, Promise<ImageBitmap | null>>();
         const pages: ReaderPrintPage[] = [];
@@ -136,8 +148,12 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
                 comment: note.annotation.comment,
               }))
             : [];
+          const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+          if (!blob) continue;
+          const image = URL.createObjectURL(blob);
+          pageUrls.current.push(image);
           pages.push({
-            image: canvas.toDataURL("image/jpeg", 0.92),
+            image,
             width: canvas.width,
             height: canvas.height,
             notes,
@@ -150,7 +166,7 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
         setPrinting(false);
       }
     },
-    [annotationsOn, contentHash, fetchPicture, numPages, pdf, printing, rotation, title],
+    [annotationsOn, contentHash, fetchPicture, numPages, pdf, printing, revokePageUrls, rotation, title],
   );
 
   return { print, printing, printDoc, closePrint };

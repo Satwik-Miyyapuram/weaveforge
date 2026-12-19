@@ -67,7 +67,7 @@
   --status-tint: var(--tint-skimmed, color-mix(in srgb, var(--s-warn) 24%, var(--surface)));
   --status-ink: #12110f;
 }
-:is(.status-failed, [data-status="failed"], .status-blocked, [data-status="blocked"]) {
+:is(.status-failed, [data-status="failed"], .status-blocked, [data-status="blocked"], [data-status="next"]) {
   --status-chip: var(--chip-danger, var(--s-danger));
   --status-tint: var(--danger-soft, color-mix(in srgb, var(--s-danger) 24%, var(--surface)));
   --status-ink: #12110f;
@@ -88,6 +88,6 @@
    page, so the card reads as a lighter shade of its pill. */
 :root[data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card[data-status] :is(.status[class*="status-"], .wf-select[data-status]) {
   background: var(--status-chip);
-  color: var(--bg);
+  color: var(--status-ink);
   border-color: transparent;
 }

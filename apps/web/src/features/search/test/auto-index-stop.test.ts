@@ -5,12 +5,18 @@
  * `startedFor` kept a new run from starting for a project already seen.
  */
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import type { Paper } from "@weaveforge/core";
 
 import { autoIndexStatus, startAutoIndex, stopAutoIndex, type AutoIndexDeps } from "../application/parts-1";
 import type { LibraryIndexResult } from "../application/parts-1";
 import { clearSessionCaches } from "@/lib/cache/parts";
+import { loadTestCore } from "@/lib/test/load-test-core";
+
+// The run reads its recent failures through the Rust core.
+before(async () => {
+  await loadTestCore();
+});
 
 const store = new Map<string, string>([["thesis.search.pdf-auto", "1"]]);
 (globalThis as Record<string, unknown>).localStorage = {

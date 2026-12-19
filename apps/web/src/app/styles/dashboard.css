@@ -149,7 +149,7 @@
   border-radius: var(--r-card);
   box-shadow: none;
 }
-.dashboard-card--stat { padding: 12px 12px 12px; }
+.dashboard-card--stat { padding: 12px 16px; }
 .dashboard-card--editing {
   border-style: dashed;
   cursor: grab;
@@ -162,61 +162,59 @@
 .dashboard-card-chrome {
   position: absolute;
   top: var(--s1);
+  left: var(--s1);
   right: var(--s1);
   z-index: 2;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--s1);
+  pointer-events: none;
 }
+.dashboard-card-chrome > * { pointer-events: auto; }
+/* The grip sits before the title, as in the mock's card head. */
+.dashboard-card--editing .dashboard-card-heading { padding-left: calc(var(--control-lg) - var(--s2)); }
+/* The ⋮ sits top right; keep the head link (Plan, Log) clear of it. */
+.dashboard-card--editing .dashboard-card-head { padding-right: var(--control-lg); }
 .dashboard-drag-handle {
   display: inline-flex; align-items: center; justify-content: center;
   width: var(--control-lg); height: var(--control-lg); flex: none;
   cursor: grab; user-select: none; color: var(--muted);
 }
 .dashboard-edit-hint { margin: 0 0 8px; }
-
-.dashboard-card-heading {
-  font-size: var(--fs-micro); font-weight: 600; margin: 0 0 8px; color: var(--muted);
- letter-spacing: 0.06em;
-  flex-shrink: 0;
+.dashboard-edit-hint-phone { display: none; }
+@media (max-width: 899px) {
+  .dashboard-edit-hint-desk { display: none; }
+  .dashboard-edit-hint-phone { display: inline; }
 }
-.dashboard-card--stat .dashboard-card-heading { margin-bottom: 4px; }
+
+/* Mock B card head: a 21px line, 14px/600 title. */
+.dashboard-card-heading {
+  font-size: var(--fs); font-weight: 600; line-height: 21px; margin: 0; color: var(--text);
+  flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dashboard-card-content {
   flex: 1; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column; justify-content: flex-start;
 }
-.dashboard-card--stat .dashboard-card-content { flex: 1; }
+.dashboard-card--stat .dashboard-card-content { flex: 1; padding: var(--s2) var(--s3); }
 /* A list card's natural height, measured to fit the card to it (DA-128). */
 .dashboard-card-fit { flex: none; display: flex; flex-direction: column; }
 .dashboard-stat-link {
   display: flex; flex-direction: column; flex: 1; min-height: 0;
   justify-content: flex-start; text-decoration: none; color: inherit;
   container-type: inline-size;
+  border-radius: var(--radius-sm); transition: background-color var(--wf-t) var(--wf-ease);
+  /* Room round the text for the hover tint, pulled back into the content's padding. */
+  padding: var(--s2) var(--s3); margin: calc(-1 * var(--s2)) calc(-1 * var(--s3));
 }
+/* Flat: a stat's link tints, the card around it does not move. */
+.dashboard-stat-link:hover { background-color: var(--wf-hover); }
+.dashboard-stat-link:active { background-color: var(--wf-press-bg); transition-duration: var(--wf-t-press); }
 .dashboard-card--editing .dashboard-stat-link,
 .dashboard-card--editing .dashboard-list-row {
   pointer-events: none;
 }
-.dashboard-stat-link:hover .dashboard-stat-pct { color: var(--accent-ink, var(--accent)); }
-/* Bottom-aligned, not on the first baseline: a count that wraps on a phone
-   tile then stays within the percentage's height instead of pushing the bar
-   out of the card. */
-.dashboard-stat-row {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
-  flex-shrink: 0;
-}
-/* The narrowest tiles (a 320px phone) have room for "3 of 9 done" only. */
-@container (max-width: 124px) {
-  .dashboard-stat-extra { display: none; }
-}
-.dashboard-stat-count { font-size: var(--fs-sm); color: var(--muted); }
-.dashboard-stat-pct {
-  font-size: var(--fs-h1); font-weight: 600; line-height: 1;
-  letter-spacing: -0.03em; color: var(--ink);
-  transition: color var(--dur-base);
-  flex-shrink: 0;
-}
-.dashboard-stat-pct--solo { font-size: var(--fs-h1); flex-shrink: 0; }
 .dashboard-stat-caption { font-size: var(--fs-xs); color: var(--muted); line-height: 1.25; }
 .dashboard-stat-bar,
 .dashboard-stat-footer { margin-top: auto; flex-shrink: 0; }
@@ -271,7 +269,7 @@
 /* ---- Mobile layout (≤899px — matches nav + dashboard breakpoint) ---- */
 @media (max-width: 899px) {
   .app-shell {
-    padding: 16px max(16px, env(safe-area-inset-right)) var(--nav-clear)
+    padding: 16px max(16px, env(safe-area-inset-right)) var(--fab-clear)
       max(16px, env(safe-area-inset-left));
   }
 
@@ -325,12 +323,6 @@
 
   .dashboard-screen .screen-title-block { flex: 1 1 auto; }
   .dashboard-screen .screen-actions { flex-wrap: wrap; row-gap: 8px; }
-  .dashboard-card { padding: 8px 12px; border-radius: var(--r-card); }
-  .dashboard-card--stat { padding: 8px 12px 12px; }
-  .dashboard-card-heading { margin-bottom: 2px; font-size: var(--fs-micro); }
-  .dashboard-stat-pct { font-size: var(--fs-h2); }
-  .dashboard-stat-pct--solo { font-size: var(--fs-h2); }
-  .dashboard-stat-count { font-size: var(--fs-xs); }
   .dashboard-stat-caption { font-size: var(--fs-micro); }
   .progress-bar { height: 6px; }
 
@@ -371,4 +363,70 @@
   .sub-nav { margin: 8px 0 2px; }
   .app-shell { padding-top: 12px; }
   .filter-row { margin-top: 8px; }
+}
+
+/* Mock B header subtitle: the date, then a chip per thing that needs doing. */
+.home-subtitle { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); font-size: var(--fs); line-height: 20px; margin: 0 0 var(--s3); }
+.home-subtitle a { text-decoration: none; }
+
+/* Mock B Continue: a wide card of three tiles, pinned above the grid. */
+.hg-card { padding: 12px 16px; margin: 0 0 8px; }
+.hg-head { height: 32px; display: flex; align-items: center; }
+.hg-head h2 { margin: 0; font-size: var(--fs); font-weight: 600; }
+.hg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+.hg-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0;
+  padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); text-decoration: none;
+}
+.hg-tile:hover { border-color: var(--accent); }
+.hg-tile { flex-direction: row; gap: var(--s3); }
+.hg-tile > .nav-icon { flex: none; margin-top: 2px; color: var(--muted); }
+.hg-tile-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.hg-tile-title {
+  font-size: var(--fs); line-height: 20px; font-weight: 600; max-width: 100%; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+
+/* Mock B grid cards: a head with an optional page link, rows, chips and big numbers. */
+.dashboard-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.dashboard-card-head .dashboard-card-heading { min-width: 0; }
+.dashboard-card-head .home-row-action { font-size: var(--fs); color: var(--muted); text-decoration: none; }
+.dashboard-card-head .home-row-action:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.hg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.hg-list.dashboard-list--all { overflow-y: auto; }
+.hg-row {
+  display: flex; align-items: center; gap: var(--s3); height: 36px; padding: 0 var(--s1) 0 var(--s3);
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: var(--fs); text-decoration: none;
+}
+.hg-row > .nav-icon { flex: none; width: 18px; height: 18px; color: var(--state-fg); }
+.hg-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hg-act {
+  flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s3);
+  font-size: var(--fs-xs); font-weight: 600; color: var(--text); background: var(--surface);
+  border: 1px solid var(--text); border-radius: var(--wf-rc);
+}
+.hg-row:hover .hg-act { background: var(--text); color: var(--surface); }
+.hg-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hg-prog { display: flex; align-items: center; gap: 16px; margin: 4px 0 12px; }
+.hg-prog-l { display: flex; flex-direction: column; }
+.hg-prog-l .muted { font-size: var(--fs-xs); line-height: 16px; }
+.hg-prog-l strong { font-size: var(--fs-lg); line-height: 24px; }
+/* Beats the themes' 14px stat bar: the mock keeps this one at 8px. */
+:root:root:root .hg-prog-bar.progress-bar { flex: 1; height: 8px; margin: 0; }
+:root:root:root .hg-prog > .hg-prog-bar.progress-bar > span { background: var(--accent); }
+.hg-stat { gap: 4px; align-items: flex-start; }
+.hg-stat-n { font-size: 32px; line-height: 36px; font-weight: 700; }
+.hg-stat .muted { font-size: var(--fs); line-height: 20px; }
+.hg-stat .hg-chips { margin-top: 4px; }
+.hg-log { gap: 4px; font-size: var(--fs); }
+.hg-log-t {
+  font-size: var(--fs-lg); line-height: 22px; font-weight: 600; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+@media (max-width: 767px) {
+  /* Phone: the tiles scroll sideways instead of squeezing. */
+  .hg-tiles { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .hg-tile { flex: 0 0 78%; scroll-snap-align: start; }
+  .hg-row { height: 44px; }
 }

@@ -34,7 +34,8 @@ test("each check-in has a title, a date and a comments button", () => {
   );
   assert.match(html, /<h2>Past check-ins<\/h2>/);
   assert.ok(html.indexOf("Check-in b") < html.indexOf("Check-in a"), "newest first");
-  assert.match(html, /<time datetime="2026-10-01T10:00:00Z"[^>]*>2026-10-01<\/time>/i);
+  // Mock B: the month and day fit beside the title; the year is in the tooltip.
+  assert.match(html, /<time datetime="2026-10-01T10:00:00Z"[^>]*title="2026-10-01"[^>]*>10-01<\/time>/i);
   assert.equal(html.match(/aria-label="Comments"/g)?.length, 2);
 });
 
@@ -102,6 +103,6 @@ test("past check-ins stay on screen at every width", () => {
       }
     }
   }
-  // Below 1100px the overview leads the timeline instead of sitting beside it.
-  assert.match(css, /@media \(max-width: 1100px\) \{[^}]*\}\s*\.log-side \{[^}]*position: static;[^}]*order: -1;/);
+  // On the phone layout (below 900px) the overview follows the timeline (mock B) instead of sitting beside it.
+  assert.match(css, /@media \(max-width: 899px\) \{[^}]*\}\s*\.log-side \{[^}]*position: static;[^}]*order: 1;/);
 });

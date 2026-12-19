@@ -48,13 +48,13 @@ describe("normalizeSmLayout", () => {
   it("keeps half-width tiles in a 2-column grid", () => {
     const layout = normalizeSmLayout(studentDefaultSm());
     const reading = layout.find((it) => it.id === "reading");
-    const report = layout.find((it) => it.id === "report");
+    const library = layout.find((it) => it.id === "library");
     assert.equal(reading?.w, 2);
-    assert.equal(report?.w, 2);
+    assert.equal(library?.w, 2);
     assert.equal(reading?.x, 0);
-    assert.equal(report?.x, 2);
-    assert.equal(reading?.y, 0);
-    assert.equal(report?.y, 0);
+    assert.equal(library?.x, 2);
+    assert.equal(reading?.y, 6);
+    assert.equal(library?.y, 6);
   });
 
   it("packs cards upward after edits", () => {
@@ -70,9 +70,9 @@ describe("normalizeSmLayout", () => {
         it.id === "reading" ? { ...it, w: 4, x: 0, y: 0 } : { ...it, x: 2, y: 0 },
       ),
     );
-    const report = layout.find((it) => it.id === "report");
-    assert.ok(report);
-    assert.ok(report.y >= 2);
+    const library = layout.find((it) => it.id === "library");
+    assert.ok(library);
+    assert.ok(library.y >= 2);
   });
 });
 
@@ -88,7 +88,7 @@ describe("finalizeDashboardLayout", () => {
 
   it("restores desktop widths when lg layout has mobile-sized cards", () => {
     const layout = finalizeDashboardLayout({
-      lg: studentDefaultLg().map((it) => ({ ...it, w: 2, x: it.id === "report" ? 2 : 0 })),
+      lg: studentDefaultLg().map((it) => ({ ...it, w: 2, x: it.id === "library" ? 2 : 0 })),
       sm: studentDefaultSm(),
     });
     const reading = layout.lg.find((it) => it.id === "reading");

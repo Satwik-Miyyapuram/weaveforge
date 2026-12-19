@@ -5,6 +5,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { expect, openInProject, openRoute, test } from "./dev-app";
+import { openCreate } from "./scratch";
 
 // Selector sources (apps/web/src):
 // - "Shared with you" h1: features/sharing/ui/shared-with-me-screen.tsx:121 (ScreenHead title, rendered at components/screen-head.tsx:60).
@@ -76,7 +77,7 @@ test.describe("release 0.9.8 sharing and papers", () => {
       // The list is read-only: no Share, revoke or send control is pressed here. Signed out, the relay
       // notes only show on `/shared?relay=<key>` (relay-shared-note.tsx:48-49), which needs a live share key,
       // so this check covers the list page.
-      await expect(app.getByRole("heading", { name: "Shared with you", exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(app.getByRole("heading", { name: /^Shared with you(\s|$)/ })).toBeVisible({ timeout: 30_000 });
       await expect(app.locator("main").getByRole("alert"), "the screen shows an error").toHaveCount(0);
       expect(watch.errors).toEqual([]);
     } finally {
@@ -89,7 +90,7 @@ test.describe("release 0.9.8 sharing and papers", () => {
     let path: string | null = null;
     try {
       await openInProject(app, "/papers");
-      await app.getByRole("button", { name: "Add paper", exact: true }).first().click();
+      await openCreate(app, "Add paper");
       const form = app.locator("form.add-form");
       await form.getByLabel("Title", { exact: true }).fill(title);
       // The add form pushes the new paper to Zotero when linked (add-paper-form.tsx:107); abort that call.
@@ -152,7 +153,7 @@ test.describe("release 0.9.8 sharing and papers", () => {
     try {
       await openInProject(app, "/papers");
       await app.route(/zotero\.org/, blockZotero);
-      await app.getByRole("button", { name: "Add paper", exact: true }).first().click();
+      await openCreate(app, "Add paper");
       const form = app.locator("form.add-form");
       await form.getByLabel("Title", { exact: true }).fill(title);
       await form.getByRole("button", { name: "Add paper", exact: true }).click();
@@ -219,7 +220,7 @@ test.describe("release 0.9.8 sharing and papers", () => {
 
       await openRoute(app, "/papers");
       await app.route(/zotero\.org/, blockZotero);
-      await app.getByRole("button", { name: "Add paper", exact: true }).first().click();
+      await openCreate(app, "Add paper");
       const form = app.locator("form.add-form");
       await form.getByLabel("Title", { exact: true }).fill(title);
       await form.getByRole("button", { name: "Add paper", exact: true }).click();

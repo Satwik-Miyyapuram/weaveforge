@@ -284,3 +284,16 @@
 
 /* Icon + label (Make a copy, Image, library). */
 
+
+/* Mock B on a phone: the status drops to its own row under the title and the
+   ⋯ stays top-right, so a long title keeps the card's width. Paper cards keep
+   status and ⋮ beside the title, as the mock's papers page does; log entries
+   keep time and kind top right, as the mock's log does. */
+@media (max-width: 899px) {
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0; row-gap: 8px; align-items: start; }
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) > .entity-card-lead { grid-column: 1; grid-row: 1 / span 2; float: none; }
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) > .entity-card-controls { display: contents; }
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) > .entity-card-title { grid-column: 2; grid-row: 1; }
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) .entity-card-status { grid-column: 2; grid-row: 2; justify-self: start; }
+  :not(.paper-card, .log-item) > .entity-card-head:has(.entity-card-status) .entity-card-controls--menu > :last-child { grid-column: 3; grid-row: 1; margin-right: -8px; }
+}

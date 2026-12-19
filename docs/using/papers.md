@@ -1,8 +1,9 @@
 ---
 covers:
+  - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2026-11-16
+checked: 2026-12-11
 ---
 # Papers
 
@@ -14,7 +15,7 @@ out what the reference points to, so you do not have to type the metadata.
 
 ### Add a paper by pasting its reference
 
-1. In the Papers list, click **Add paper**. The dialog is titled "Add paper".
+1. In the Papers list, click **Add paper** (the +▾ at the top), then **Add paper** in its menu. The dialog is titled "Add paper".
 2. In the **…or import from** dropdown, choose **DOI**, **arXiv id**, **URL** or
    **Zotero key**. The field next to it takes the value, and its label and
    placeholder follow the kind you chose.
@@ -44,6 +45,20 @@ out what the reference points to, so you do not have to type the metadata.
 2. Or, under **…or import a BibTeX file**, click **Choose .bib file…** and pick a `.bib` or `.bibtex` file.
    Entries with the same DOI or citation key as a paper already in the project are
    skipped.
+
+### Sort the list
+
+Pick an order in the sort menu at the end of the filter row: **Sort: Added**
+(newest first, the default), **Sort: Edited**, **Sort: Title** or **Sort: Year**
+(newest first; papers with no year go last). The choice stays when you come back.
+
+On a phone the filter row folds into the search box and a **Filters** button, which
+shows how many values are picked. Tap it to open the filters, the sort menu and the
+layout switch. **Reset** clears the filters; the Show button at the bottom names
+how many papers match and closes the sheet.
+
+On a phone the **More actions** menu (⋯) also holds **Sync Zotero** and, in the
+desktop app, **Read Zotero on this computer**, next to **Wiki** and **Check citations**.
 
 ### Check whether a paper is already in your project
 

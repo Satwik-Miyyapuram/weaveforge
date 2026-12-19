@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/relations
   - crates/wf-core/src/relations
-checked: 2026-11-13
+checked: 2026-12-11
 ---
 # Graph
 
@@ -14,7 +14,7 @@ WeaveForge find citations between them. Click a dot to see its details.
 
 ### Link two papers by hand
 
-1. Open **Graph**. Click **Link papers**. The dialog is titled "Link papers".
+1. Open **Graph**. Open the **More actions** menu (⋯) at the top right and click **Link papers**. The dialog is titled "Link papers".
 2. In **From**, pick a paper. The first option reads **Pick a paper…**.
 3. In **Relation**, pick a relation kind (see the table in Reference).
 4. In **To**, pick the other paper.
@@ -23,7 +23,7 @@ WeaveForge find citations between them. Click a dot to see its details.
 
 ### Find citations between your papers
 
-1. Open the **More actions** menu next to **Link papers**.
+1. Open **Graph**. Open the **More actions** menu (⋯) at the top right.
 2. Click **Auto-link citations**. The menu item has the tooltip "Create citation links from paper bibliographies".
 3. The page shows the result. It reads "Added N citation edge(s)." or "No new citation edges found among your papers."
 
@@ -31,7 +31,9 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 ### Open a paper's relations
 
-1. Click a paper dot. The side panel opens with the title and authors.
+1. Click a paper dot. The side panel opens with the title and authors. On a
+   phone it slides up from the bottom over the graph; scroll inside it, and tap
+   the close button to put it away.
 2. The **Relations** list shows each link from that paper. The phrase on each row reads from this paper's side. For example, a paper that is cited shows **Cited by**.
 3. Click the other paper's name in a row to move to it.
 4. Click **Open in Papers** to open the paper on the **Papers** screen.
@@ -48,15 +50,25 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 1. Click a paper, a tag (`#tag`), a note or a report section.
 2. The graph shows only the items within a few links of it. The banner reads "Local graph · depth N".
-3. In **Graph settings**, move the **Depth** slider from 1 to 3.
-4. Click **Show all** on the banner, or **Show all papers** in the settings, to go back.
+3. Pick a depth from 1 to 3 in the **Depth** select on the graph bar (or move the **Depth** slider in **Graph settings**).
+4. Click the **All** chip on the graph bar, or **Show all** on the banner, to go back. The **Local** chip is lit while a neighbourhood is shown.
 
 ### Filter the graph
 
-1. Click **Graph settings** (the gear icon on the graph bar).
-2. On the **Filters** tab, use the tag and list filters, or the **Search nodes…** box.
-3. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
-4. Click **Clear filters** if nothing matches.
+1. Use the chips on the graph bar: **Papers** and **Notes** show or hide those dots, **Tags** shows or hides tag dots.
+2. For more, click **Graph settings** (the sliders icon at the right of the graph bar; click again to close). On a wide screen the settings open as a card inside the graph.
+3. On the **Filters** tab, use the tag and list filters, or the **Search nodes…** box.
+4. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
+5. Click **Clear filters** if nothing matches. It also turns **Papers** and **Notes** back on.
+
+The count above the graph reads "N items · M links". The search box at the top reads **Find node**. The legend sits in the graph's bottom-left corner. Papers are circles, notes rounded squares, reports diamonds and runs ringed circles. A node grows a little with its links, up to nine, and every shape is drawn at the same size for the same links.
+
+On a phone the graph bar holds the **Papers**, **Notes**, **Tags**, **Local** and **All** chips and the **Graph settings** button. **Find node** is the search icon at the top. **Fit to screen** in the **⋯** menu brings the whole graph back into view. The **Depth** select and the legend are on wider screens only.
+
+### Focus on the graph
+
+1. Open the **More actions** menu (⋯) at the top right and click **Focus**.
+2. The graph fills the window. Click **Exit focus** to go back.
 
 ### Export the visible papers
 
@@ -109,7 +121,7 @@ A relation made by **Auto-link citations** is marked "(auto)" in the side panel 
 
 | Message | When |
 |---|---|
-| Add at least two papers to link them | the **Link papers** button tooltip, with fewer than two papers |
+| Add at least two papers to link them | the **Link papers** menu item tooltip, with fewer than two papers |
 | Add at least two papers before linking them. | the **Link papers** dialog, with fewer than two papers |
 | Pick both papers. | **Link** with a missing paper |
 | A paper can't relate to itself. | **From** and **To** are the same paper |

@@ -287,3 +287,18 @@ test("a canvas's strokes folder beside its .canvas is no stray; one with no canv
   assert.ok(!warned.some((m) => m.includes("Board.canvas.ink")), "a canvas's own strokes folder is paired");
   assert.ok(warned.some((m) => m.includes("Gone.canvas.ink")), "a strokes folder with no canvas is still reported");
 });
+
+test("an old folder already copied, or holding no strokes, is not reported once its note has lost the id", async () => {
+  const page = testChunkId();
+  const fs = await folderWith({
+    [NOTE]: noteText(null),
+    [`${LEGACY}/${page}.inkb`]: bytes(7),
+    [RECORD]: `${STROKES}\n`,
+    [".ink/empty1/readme.txt"]: "no strokes",
+  });
+  const { notes, reports } = locator(fs);
+
+  await notes.copyLegacyInk();
+
+  assert.deepEqual(reports.filter((r) => r.level === "warn"), [], "nothing is owed, so nothing is reported");
+});

@@ -60,9 +60,9 @@ run(`node scripts/check-dco.mjs ${baseSha} HEAD`, `Checking DCO sign-offs (${bas
 // 4. Boundary gates (SOLID, DRY, API routes, UI, contrast, hygiene, MCP, Android, CI parity)
 run("npm run check:boundaries", "Running architectural boundary gates");
 
-// 5. Generate the git-ignored bindings and WASM package, so the tests and the
+// 5. Generate the git-ignored bindings, WASM package and docs map as CI does,
 // typecheck below run against this checkout's Rust.
-run("npm run generate:rust", "Generating the bindings and the WASM package");
+run("npm run generate", "Generating the bindings, the WASM package and the docs map");
 run("npm test --workspace @weaveforge/wasm", "Testing the WASM package");
 run("npm run wasm:budget", "Checking the WASM size budget");
 run("npm run typecheck", "Typechecking all workspace packages");

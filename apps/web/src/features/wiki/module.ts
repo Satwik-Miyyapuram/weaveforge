@@ -1,13 +1,10 @@
 import type { FeatureModule } from "@weaveforge/core";
 
-/**
- * The wiki has no sidebar item until it is good enough to be a destination;
- * it opens from the ⋯ menus on Notes and Papers, and Notes lights on /wiki
- * so the reader still has an active item there (DA-85).
- */
+/** The wiki is a Library item of its own (mock B, 0.9.13). */
 export const wikiModule: FeatureModule = {
   id: "wiki",
   title: "Wiki",
-  navItems: [],
+  navGroup: "library",
+  navItems: [{ key: "wiki", label: "Wiki", path: "/wiki", icon: "wiki" }],
   routes: [{ path: "/wiki", component: "wiki/WikiScreen" }],
 };

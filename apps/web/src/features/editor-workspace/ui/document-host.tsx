@@ -53,6 +53,7 @@ import { ImageSizeControl } from "@/components/image-size-control";
 import { useMdPreviewMode } from "@/lib/hooks/use-md-preview-mode";
 import { LivePreview } from "./md-live-preview";
 import type { Document } from "../application/parts";
+import { rawFileExtension } from "@/lib/file-views";
 
 /** What the active renderer tells the pane about itself. */
 export interface DocumentMetrics {
@@ -177,15 +178,16 @@ export function rendererFor(kind: string, mode: DocumentMode, body = ""): Render
 
 type ImageStore = Pick<Parameters<typeof editorImageUpload>[0], "store" | "toMarkdown">;
 
-/** Whether a workspace document is a canvas note (its path is `notes/<title>.canvas`). */
-export function isCanvasDocument(doc: Pick<Document, "kind" | "path">): boolean {
-  return doc.kind === "vault_page" && doc.path.endsWith(".canvas");
+/** The extension of a workspace document kept as a raw file (`.canvas`, `.base`, a mod's), or undefined. */
+export function rawDocumentExtension(doc: Pick<Document, "kind" | "path">): string | undefined {
+  return doc.kind === "vault_page" ? rawFileExtension(doc.path) : undefined;
 }
 
-/** The suffix a tab shows: the file's own for a canvas or a legacy `.ink.md` note, else the kind's. */
+/** The suffix a tab shows: the file's own for a raw file or a legacy `.ink.md` note, else the kind's. */
 export function documentSuffix(doc: Pick<Document, "kind" | "path"> | undefined, kindSuffix: string | null): string | null {
   if (!doc) return kindSuffix;
-  if (isCanvasDocument(doc)) return ".canvas";
+  const raw = rawDocumentExtension(doc);
+  if (raw) return raw;
   if (doc.path.endsWith(".ink.md")) return ".ink.md";
   return kindSuffix;
 }

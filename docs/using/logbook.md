@@ -2,19 +2,21 @@
 covers:
   - apps/web/src/features/logbook
   - crates/wf-core/src/logbook
-checked: 2026-11-13
+checked: 2026-12-11
 ---
 # Logbook
 
 The logbook is your daily log. Each entry is a short note on what you did and
 what it told you. Entries are listed by day, newest first, with a calendar and
-a count per kind beside the list.
+a count per kind beside the list. On a phone, or a window under 900px wide, the
+list comes first under a bar with a search box, a month button that opens the
+calendar, and **Filters** (pick a kind); Kinds and Past check-ins follow the list.
 
 ## How to
 
 ### Add an entry
 
-1. Open **Logbook** and click **New entry**. The dialog is titled "New entry".
+1. Open **Logbook** and click **New entry** (the + at the top). The dialog is titled "New entry".
 2. Type in the field labelled **What did you do?**. It starts with the
    placeholder "Today I… (markdown supported)".
 3. Choose a kind in the **Kind** dropdown. It starts as **Daily**.
@@ -46,7 +48,7 @@ a count per kind beside the list.
 
 ### Find an entry
 
-1. Type in the **Search the log** box at the top of the screen.
+1. Type in the **Search log** box at the top of the screen.
 2. To show one kind only, click its row under **Kinds**. Click the row again to
    show all kinds.
 3. If nothing matches, the screen says "No entries match." Use the clear
@@ -56,7 +58,11 @@ a count per kind beside the list.
 
 Click a logged day in the calendar. The timeline scrolls to that day and
 highlights it for a moment. Use **Previous month** and **Next month** to move
-between months.
+between months. The calendar opens on the latest month that has an entry. On a
+phone, tap the month button above the list to open it.
+
+A logged day takes its kind's colour, split corner to corner when it has both
+kinds. The key under the calendar lists only the marks the month shows.
 
 ### Send a check-in to your supervisor
 
@@ -64,7 +70,7 @@ between months.
 2. Type a **Title**, for example "Week 12 check-in". It is required.
 3. Optionally, type a **Note to supervisor (optional)**.
 4. Click **Send check-in**. The button reads "Sending…" while it is sent.
-5. The check-in is listed under **Past check-ins**.
+5. The check-in is listed under **Past check-ins** with the month and day it was sent; hover the date for the year.
 
 ## Reference
 
@@ -100,6 +106,9 @@ between months.
 - Editing an entry changes its text and kind only. Its date does not change.
 - The first line of the text is the card title. If the first line has no text
   once heading marks are removed, the card shows "Untitled entry".
+- A first line longer than 80 characters is a paragraph, not a title: its first
+  sentence becomes the title, or its first words followed by "…", and the rest
+  stays in the text.
 - The calendar and the "today" marker use your local calendar day.
 - The clock time on each card is shown in your local time.
 

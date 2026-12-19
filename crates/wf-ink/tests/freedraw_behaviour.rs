@@ -129,6 +129,7 @@ fn shaky_circle_wobbles_less_than_old_raw_points() {
         streamline: Some(0.5),
         size: Some(2.0 * 1.35),
         tapers: None,
+        detail: None,
     };
     for noise in [0.5, 1.0] {
         let pts = shaky_circle(120, noise);
@@ -240,4 +241,54 @@ fn zoomed_in_a_tiny_loop_keeps_its_size() {
         zoomed < flat / 4.0,
         "zoomed shrink {zoomed} vs true size {flat}"
     );
+}
+
+/// The same cursive "eee" gesture, sampled every screen px with a 0.15 px
+/// shake and a real pen's varying pressure, at `zoom` (page units = px / zoom).
+fn cursive_at(zoom: f64) -> (Vec<[f64; 2]>, Vec<f64>) {
+    let unit = SCREEN_PX / zoom;
+    let mut seed = Lcg(11.0);
+    let n = 360;
+    let mut pts = Vec::new();
+    let mut pressures = Vec::new();
+    for i in 0..=n {
+        let a = f64::from(i) / f64::from(n) * 6.0 * PI;
+        let x = 3.0 * a + 8.0 * a.sin() + (seed.next() - 0.5) * 0.3;
+        let y = -12.0 * (1.0 - a.cos()) + (seed.next() - 0.5) * 0.3;
+        pts.push([x * unit, y * unit]);
+        pressures.push(0.5 + 0.2 * (a * 0.7).sin());
+    }
+    (pts, pressures)
+}
+
+/// The outline of the gesture at `zoom`, drawn with that zoom's detail,
+/// in screen px about the first sample.
+fn cursive_outline(zoom: f64) -> Vec<[f64; 2]> {
+    let (pts, pressures) = cursive_at(zoom);
+    let shape = wf_ink::freedraw::FreedrawShape {
+        detail: zoom,
+        ..DEFAULT_FREEDRAW_SHAPE
+    };
+    let d = ink_freedraw_path(&pts, &pressures, 3.0, false, true, &shape);
+    let unit = SCREEN_PX / zoom;
+    path_numbers(&d)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[x, y]| [(x - pts[0][0]) / unit, (y - pts[0][1]) / unit])
+        .collect()
+}
+
+#[test]
+fn zoomed_in_writing_keeps_as_many_outline_points() {
+    // Written the same on screen, a word keeps its detail at every zoom: the
+    // cleanup and outline spacing are screen distances, not page distances.
+    let flat = cursive_outline(1.0).len() as f64;
+    for zoom in [2.0, 4.0, 8.0] {
+        let zoomed = cursive_outline(zoom).len() as f64;
+        assert!(
+            zoomed > flat * 0.85,
+            "zoom {zoom}: {zoomed} outline numbers vs {flat} at true size"
+        );
+    }
 }

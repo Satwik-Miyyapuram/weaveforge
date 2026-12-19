@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type DocumentAnalysis, type ParsedReference, type PdfLink, type ReaderOutlineItem } from "@weaveforge/core";
+import { type DocumentAnalysis, type OutlineTextItem, type ParsedReference, type PdfLink, type ReaderOutlineItem } from "@weaveforge/core";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import type { PageTextItem, ReaderReferenceIndex } from "@weaveforge/wasm";
-import type { AnalysisRequest, AnalysisResponse, AnalysisWorkerPage } from "../../infrastructure/analysis.worker";
+import type { AnalysisRequest, AnalysisResponse, AnalysisWorkerPage } from "../../infrastructure/analysis-job";
 import { readyCore } from "@/lib/rust-core";
 
 /** The page the reader hands the analyzer: its text items and `/Link` annotations. */
@@ -74,6 +74,35 @@ export function releaseAnalysisWorker(): void {
     workerInstance?.terminate();
     workerInstance = null;
   }, ANALYSIS_WORKER_IDLE_MS);
+}
+
+/**
+ * The outline guessed from the text runs, built in the analysis worker while
+ * it is alive so the wasm pass does not stall the pages. Built here when no
+ * worker is alive or it fails.
+ */
+export function outlineOffThread(pages: OutlineTextItem[][]): Promise<ReaderOutlineItem[]> {
+  // Hold the live worker for this request so its idle timeout cannot end it mid-way.
+  const worker = workerInstance ? acquireAnalysisWorker() : null;
+  if (!worker) return Promise.resolve(readyCore().outlineFromText(pages));
+  const id = ++currentRequestId;
+  return new Promise((resolve) => {
+    const finish = (outline: ReaderOutlineItem[] | null) => {
+      worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+      releaseAnalysisWorker();
+      resolve(outline ?? readyCore().outlineFromText(pages));
+    };
+    const onMessage = (event: MessageEvent<AnalysisResponse>) => {
+      const data = event.data;
+      if (!data || data.id !== id) return;
+      finish(data.type === "outline" ? data.outline : null);
+    };
+    const onError = () => finish(null);
+    worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", onError);
+    worker.postMessage({ id, kind: "outline", pages } satisfies AnalysisRequest);
+  });
 }
 
 export interface UseDocumentAnalyzerInput {
@@ -182,7 +211,7 @@ export function useDocumentAnalyzer({
         setProgress(data.percent);
       } else if (data.type === "complete") {
         setAnalysis(data.analysis);
-        setIndex(readyCore().indexFromAnalysis<ParsedReference>(data.analysis, pages));
+        setIndex(data.index);
         setProgress(100);
         setIsAnalyzing(false);
         cleanup();
@@ -217,6 +246,7 @@ export function useDocumentAnalyzer({
 
     worker.postMessage({
       id,
+      kind: "analysis",
       pages: workerPages,
       outline: [...outline],
     } satisfies AnalysisRequest);

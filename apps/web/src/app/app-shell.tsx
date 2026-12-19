@@ -1,5 +1,6 @@
 "use client";
 
+import { useContributedShortcuts } from "@/components/contributed-ui";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -83,6 +84,7 @@ const WorkspaceSettingsSync = dynamic(
   () => import("@/features/workspace/ui/workspace-settings-sync").then((m) => m.WorkspaceSettingsSync),
   { ssr: false },
 );
+const ModsRuntime = dynamic(() => import("@/lib/mods/mods-runtime").then((m) => m.ModsRuntime), { ssr: false });
 const FolderDraftInbox = dynamic(
   () => import("@/features/ai-assistant/ui/folder-draft-inbox").then((m) => m.FolderDraftInbox),
   { ssr: false },
@@ -165,6 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ProjectProvider key={sessionEpoch}>
                   <PdfTextFolderSync />
                   <FolderDraftInbox />
+                  <ModsRuntime />
                   <MattermostSignedOutHost />
                   <ProjectScopedShell>{children}</ProjectScopedShell>
                 </ProjectProvider>
@@ -195,6 +198,7 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
   const { current } = useProject();
   const accountRoute = isAccountRoute(pathname);
   const registry = useModuleRegistry();
+  useContributedShortcuts();
   // The window title names the screen, so the taskbar, history and a screen
   // reader's page announcement say where you are rather than "WeaveForge".
   useEffect(() => {

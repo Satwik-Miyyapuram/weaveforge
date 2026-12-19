@@ -21,9 +21,12 @@ function rule(selector: string): string {
   assert.fail(`no rule for ${selector}`);
 }
 
-test("the tab bar scrolls sideways instead of overflowing the drawer", () => {
-  assert.match(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
-  assert.match(rule(".graph-drawer-tabs > .wf-tab"), /flex:\s*1 0 auto/);
+test("the tabs sit in two rows of two instead of scrolling", () => {
+  assert.doesNotMatch(rule(".graph-drawer-tabs"), /overflow-x:\s*auto/);
+  // One class more than the drawer's `.wf-seg { display: flex }` below it, or flex wins and the tabs overlap.
+  const grid = rule(":root:root .graph-settings-drawer .wf-seg.graph-drawer-tabs");
+  assert.match(grid, /display:\s*grid/);
+  assert.match(grid, /grid-template-columns:\s*1fr 1fr/);
 });
 
 test("the backdrop leaves the title bar undimmed", () => {
@@ -33,6 +36,16 @@ test("the backdrop leaves the title bar undimmed", () => {
 test("option buttons in the drawer fill its width", () => {
   assert.match(rule(":root:root .graph-settings-drawer .wf-seg"), /display:\s*flex/);
   assert.match(rule(":root:root .graph-settings-drawer .wf-seg > button"), /flex:\s*1/);
+});
+
+test("the settings tabs use the shared ViewSwitch", () => {
+  const source = readFileSync(
+    fileURLToPath(new URL("../ui/graph-settings-drawer.tsx", import.meta.url)),
+    "utf8",
+  );
+  assert.match(source, /<ViewSwitch/);
+  assert.match(source, /className="graph-drawer-tabs"/);
+  assert.doesNotMatch(source, /role="tablist"/);
 });
 
 // Section heads are catalogue folds (states.css), sized like every fold.

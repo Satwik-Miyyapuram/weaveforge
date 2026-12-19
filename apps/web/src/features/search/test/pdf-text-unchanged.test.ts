@@ -1,11 +1,17 @@
 /**
- * Reopening a PDF re-extracts its text. When it matches what is stored, the
- * reader skips the save and the reindex, so a reopen costs no write.
+ * Reopening a PDF re-extracts its text. When its hash matches the stored one,
+ * the reader skips the save and the reindex, so a reopen costs no write and
+ * reads back a short hash instead of the whole stored text.
  */
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import type { PdfIndexSource } from "@weaveforge/wasm";
-import { samePdfText } from "../infrastructure/parts-2";
+import { loadTestCore } from "@/lib/test/load-test-core";
+import { pdfTextHash } from "../infrastructure/parts-2";
+
+before(async () => {
+  await loadTestCore();
+});
 
 const source = (title: string, ...texts: string[]): PdfIndexSource =>
   ({
@@ -15,16 +21,19 @@ const source = (title: string, ...texts: string[]): PdfIndexSource =>
     extractedAt: new Date().toISOString(),
   }) as unknown as PdfIndexSource;
 
-test("the same title and pages match, whatever the extraction time", () => {
-  assert.equal(samePdfText(source("A", "one", "two"), source("A", "one", "two")), true);
+test("the same title and pages hash alike, whatever the extraction time", () => {
+  assert.equal(pdfTextHash(source("A", "one", "two")), pdfTextHash(source("A", "one", "two")));
 });
 
-test("a changed page, an extra page or a new title does not match", () => {
-  assert.equal(samePdfText(source("A", "one", "two"), source("A", "one", "TWO")), false);
-  assert.equal(samePdfText(source("A", "one"), source("A", "one", "two")), false);
-  assert.equal(samePdfText(source("A", "one"), source("B", "one")), false);
+test("a changed page, an extra page, a moved page break or a new title hashes apart", () => {
+  const base = pdfTextHash(source("A", "one", "two"));
+  assert.notEqual(pdfTextHash(source("A", "one", "TWO")), base);
+  assert.notEqual(pdfTextHash(source("A", "one", "two", "three")), base);
+  assert.notEqual(pdfTextHash(source("A", "onetwo")), base);
+  assert.notEqual(pdfTextHash(source("B", "one", "two")), base);
 });
 
-test("nothing stored never matches", () => {
-  assert.equal(samePdfText(undefined, source("A", "one")), false);
+test("text past the storage budget is not part of the hash", () => {
+  const big = "x".repeat(1_500_000);
+  assert.equal(pdfTextHash(source("A", big, big)), pdfTextHash(source("A", big, `${big}y`)));
 });

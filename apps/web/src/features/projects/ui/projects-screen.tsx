@@ -15,6 +15,7 @@ import dynamic from "next/dynamic";
 import { Button } from "@/components/button";
 import { RowButton, Swatch } from "@/components/controls";
 import { recordDate } from "@/components/record";
+import { AddButton } from "@/components/header-actions";
 import type { Project } from "@weaveforge/core";
 import { projectColour, projectTint } from "../application/project-colour";
 import type { ActivityItem, ActivityKind, DayGroup, ProjectOverview } from "../application/project-overview";
@@ -103,7 +104,7 @@ export function ProjectsScreen() {
   return (
     <section className="screen projects-screen">
       <ScreenHead>
-        <Button variant="primary" data-help-id="projects-new" onClick={() => setAddOpen(true)}>New project</Button>
+        <AddButton label="New project" helpId="projects-new" onClick={() => setAddOpen(true)} />
       </ScreenHead>
 
       {removeError && <FormError>{removeError}</FormError>}

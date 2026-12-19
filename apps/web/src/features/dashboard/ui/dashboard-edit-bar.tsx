@@ -1,28 +1,15 @@
 "use client";
 
-import { Button, IconButton } from "@/components/button";
+import { useRouter } from "next/navigation";
 
-function CustomizeIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="3" y="3" width="7" height="7" rx="1" />
-      <rect x="14" y="3" width="7" height="7" rx="1" />
-      <rect x="3" y="14" width="7" height="7" rx="1" />
-      <rect x="14" y="14" width="7" height="7" rx="1" />
-    </svg>
-  );
-}
+import { Button } from "@/components/button";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 
+/**
+ * Home's header actions: Quick add as one +▾ button like every other page's,
+ * and ⋯ holding Customize and Reset layout; while
+ * customizing, Add card and Done.
+ */
 export function DashboardEditBar({
   editing,
   onCustomize,
@@ -39,21 +26,33 @@ export function DashboardEditBar({
   onReset: () => void;
   onAdd: () => void;
 }) {
+  const router = useRouter();
+
   if (!editing) {
     return (
-      <IconButton label="Customize dashboard" tip="Customize" onClick={onCustomize} disabled={disabled}>
-        <CustomizeIcon />
-      </IconButton>
+      <div className="dashboard-edit-bar">
+        <AddMenu
+          label="Quick add"
+          items={[
+            { id: "note", label: "Note", onSelect: () => router.push("/notes") },
+            { id: "paper", label: "Paper", onSelect: () => router.push("/papers") },
+            { id: "log", label: "Log entry", onSelect: () => router.push("/log") },
+          ]}
+        />
+        <MoreMenu
+          items={[
+            { id: "customize", label: "Customize", disabled, onSelect: onCustomize },
+            { id: "reset", label: "Reset layout", disabled, onSelect: onReset },
+          ]}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="dashboard-edit-bar dashboard-edit-bar--editing">
+    <div className="dashboard-edit-bar">
       <Button onClick={onAdd}>
-        + Add card
-      </Button>
-      <Button onClick={onReset}>
-        Reset layout
+        Add card
       </Button>
       <Button variant="primary" onClick={onDone}>
         Done

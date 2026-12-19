@@ -27,11 +27,12 @@ function smallFraction(ratio: number): [number, number] | null {
 
 /**
  * The most backing pixels one page canvas may hold (pdf.js's maxCanvasPixels).
- * Past the browser's own limit a canvas renders blank, and each one this size
- * is already 64 MB; a zoomed-in page past it gets fewer pixels and CSS scales
- * it up, a little soft but never blank.
+ * Past the browser's own limit a canvas renders blank, and the reader keeps a
+ * few pages painted at once, so each stays at 32 MB: A4 still paints sharp at
+ * 150% on a 2x display. A zoomed-in page past it gets fewer pixels and CSS
+ * scales it up, a little soft but never blank.
  */
-export const MAX_CANVAS_PIXELS = 16_777_216;
+export const MAX_CANVAS_PIXELS = 8_388_608;
 
 export function canvasSize(
   width: number,

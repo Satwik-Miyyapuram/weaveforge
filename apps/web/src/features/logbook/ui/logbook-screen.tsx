@@ -5,7 +5,9 @@ import { type LabSnapshot, type LogEntry, type LogKind } from "@weaveforge/core"
 import { getContainer } from "@/bootstrap";
 import { removeLater, useHiddenKeys } from "@/lib/toast/index";
 import { Modal } from "@/components/modal";
-import { ChevronLeftIcon, ChevronRightIcon } from "@/components/view-icons";
+import { ChevronLeftIcon, ChevronRightIcon, FilterIcon } from "@/components/view-icons";
+import { Popover } from "@/components/popover";
+import { FilterSheetBody } from "@/components/filter-row";
 import { ScreenLoading } from "@/components/screen-loading";
 import { AddLogEntryForm } from "./add-log-entry-form";
 import { Select } from "@/components/select";
@@ -27,7 +29,9 @@ import { statusLabel } from "@/components/status-select";
 import { bestEffort, removeLogEntry } from "../application/log-side-effects";
 import { Button, IconButton } from "@/components/button";
 import { RowButton } from "@/components/controls";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 import { PastCheckIns, checkInAudienceNote } from "./past-check-ins";
+import { calendarLegend, calendarStartMonth } from "../lib/calendar-legend";
 import { useProfile } from "@/features/org/profile";
 import { readyCore } from "@/lib/rust-core";
 
@@ -40,6 +44,8 @@ export function LogbookScreen() {
   const [publishOpen, setPublishOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<LogKind | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [pickedMonth, setPickedMonth] = useState<Date | null>(null);
 
   const loadEntries = useCallback(() => getContainer().logbook.loadEntries(), []);
   const { data, loading, error, reload: load } = useScreenData("logbook", loadEntries);
@@ -67,6 +73,11 @@ export function LogbookScreen() {
     [entries, kind, match],
   );
 
+  const dayKeys = useMemo(() => groupByDay(entries).map(([day]) => day), [entries]);
+  // Mock B: open on the latest month with entries until the reader pages away.
+  const month = pickedMonth ?? calendarStartMonth(dayKeys, new Date());
+  const monthName = month.toLocaleDateString(undefined, { month: "long" });
+
   if (loading) {
     return <ScreenLoading status="Loading logbook…" />;
   }
@@ -74,13 +85,10 @@ export function LogbookScreen() {
   return (
     <section className="screen log-screen">
       <ScreenHead
-        eyebrow={logEyebrow(entries)}
-        search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search the log" } : undefined}
+        search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search log" } : undefined}
       >
-        <span className="log-publish">
-          <Button onClick={() => setPublishOpen(true)}>Send check-in</Button>
-        </span>
-        <Button variant="primary" onClick={() => setAddOpen(true)}>New entry</Button>
+        <AddButton label="New entry" onClick={() => setAddOpen(true)} />
+        <MoreMenu items={[{ id: "check-in", label: "Send check-in", onSelect: () => setPublishOpen(true) }]} />
       </ScreenHead>
 
       {addOpen && (
@@ -96,6 +104,43 @@ export function LogbookScreen() {
       )}
 
       {error && <FormError>{error}</FormError>}
+      {/* Phone only (mock B): search, the calendar behind the month button, and the kind filter. */}
+      {entries.length > 0 && (
+        <div className="filter-row log-phone-bar">
+          <div className="filter-phone">
+            <input
+              className="search-input"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search log"
+              aria-label="Search log"
+            />
+            <Popover portal label={monthName} ariaLabel="Calendar">
+              {(close) => <LogCalendar entries={entries} month={month} onMonth={setPickedMonth} onJump={close} />}
+            </Popover>
+            <Button aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+              <FilterIcon />
+              {kind ? "Filters · 1" : "Filters"}
+            </Button>
+          </div>
+        </div>
+      )}
+      {filtersOpen && (
+        <Modal title="Filters" onClose={() => setFiltersOpen(false)} className="filter-sheet">
+          <FilterSheetBody
+            facets={[{
+              id: "log-kind",
+              label: "Kind",
+              values: kind ? [kind] : [],
+              onChange: (next) => setKind(next.length === 1 ? (next[0] as LogKind) : null),
+              options: readyCore().LOG_KINDS.map((k) => ({ value: k, label: statusLabel(k) })),
+            }]}
+            resultsLabel="Done"
+            onClose={() => setFiltersOpen(false)}
+          />
+        </Modal>
+      )}
       {!error && entries.length === 0 && (
         <EmptyState
           variant="first-run"
@@ -139,7 +184,7 @@ export function LogbookScreen() {
             ))}
           </ol>
           <aside className="log-side" aria-label="Logbook overview">
-            <LogCalendar entries={entries} />
+            <LogCalendar entries={entries} month={month} onMonth={setPickedMonth} />
             <LogKinds entries={entries} active={kind} onPick={setKind} />
             <PastCheckIns snapshots={checkIns} error={checkInsError} />
           </aside>
@@ -430,15 +475,6 @@ function splitHeadline(body: string): { headline: string; rest: string } {
   return readyCore().splitHeadline(body);
 }
 
-/** "62 entries · 9-day streak" above the title. */
-function logEyebrow(entries: readonly LogEntry[]): string | undefined {
-  // Rust returns Option::None as null; the screen has always taken undefined.
-  return readyCore().logEyebrow(
-    entries.map((e) => e.entryDate),
-    ymdOf(new Date()),
-  ) ?? undefined;
-}
-
 /** The timeline's gutter: the day of the month, big, and its weekday. */
 /** The day number and weekday; the month too where it changes down the timeline. */
 function DayMark({ date, showMonth }: { date: string; showMonth: boolean }) {
@@ -456,14 +492,26 @@ function DayMark({ date, showMonth }: { date: string; showMonth: boolean }) {
   );
 }
 
+const LEGEND_LABEL = { daily: "Daily", weekly: "Weekly", both: "Both", today: "Today" } as const;
+
 /**
  * A month, Monday first, with ‹ › to page through. A logged day wears its
  * kind's colour (split when a day has both), counts its entries when there is
  * more than one, and jumps to that day in the timeline.
  */
-function LogCalendar({ entries }: { entries: readonly LogEntry[] }) {
+function LogCalendar({
+  entries,
+  month,
+  onMonth,
+  onJump,
+}: {
+  entries: readonly LogEntry[];
+  month: Date;
+  onMonth: (month: Date) => void;
+  /** After a day is picked, e.g. to close the phone popover holding it. */
+  onJump?: () => void;
+}) {
   const now = new Date();
-  const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const byDay = useMemo(() => new Map(groupByDay(entries)), [entries]);
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const lead = (month.getDay() + 6) % 7;
@@ -474,9 +522,15 @@ function LogCalendar({ entries }: { entries: readonly LogEntry[] }) {
   const monthKey = ymdOf(month).slice(0, 7);
   const loggedThisMonth = [...byDay.keys()].filter((d) => d.startsWith(monthKey)).length;
   const isCurrent = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
-  const step = (by: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + by, 1));
+  const kindsByDay = useMemo(
+    () => new Map([...byDay].map(([ymd, list]) => [ymd, new Set(list.map((e) => e.kind))])),
+    [byDay],
+  );
+  const legend = calendarLegend(kindsByDay, monthKey, isCurrent);
+  const step = (by: number) => onMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
   function jump(ymd: string) {
+    onJump?.();
     const el = document.getElementById(`log-day-${ymd}`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -518,11 +572,20 @@ function LogCalendar({ entries }: { entries: readonly LogEntry[] }) {
           );
         })}
       </div>
-      <ul className="log-calendar-legend">
-        <li><span className="log-calendar-swatch" data-status="daily" aria-hidden="true" />Daily</li>
-        <li><span className="log-calendar-swatch" data-status="weekly" aria-hidden="true" />Weekly</li>
-        <li><span className="log-calendar-swatch is-today" aria-hidden="true" />Today</li>
-      </ul>
+      {legend.length > 0 && (
+        <ul className="log-calendar-legend">
+          {legend.map((mark) => (
+            <li key={mark}>
+              <span
+                className={mark === "today" ? "log-calendar-swatch is-today" : mark === "both" ? "log-calendar-swatch is-mixed" : "log-calendar-swatch"}
+                data-status={mark === "daily" || mark === "weekly" ? mark : undefined}
+                aria-hidden="true"
+              />
+              {LEGEND_LABEL[mark]}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -30,11 +30,11 @@ struct Sizes {
     max: GridSize,
 }
 
-/// Every stat tile (progress rings and counts).
+/// Every stat tile (progress bars and counts): three rows, as in mock B.
 const STAT_TILE: Sizes = Sizes {
-    default: size(3.0, 2.0),
-    default_sm: size(2.0, 2.0),
-    min: size(2.0, 2.0),
+    default: size(3.0, 3.0),
+    default_sm: size(2.0, 3.0),
+    min: size(2.0, 3.0),
     max: size(6.0, 3.0),
 };
 
@@ -147,24 +147,14 @@ pub const ALL_DATA_SOURCES: [&str; 9] = [
 
 /// The catalog, in picker order.
 pub static CARD_REGISTRY: [CardDef; 11] = [
-    stat(
-        "reading-progress",
-        "Reading progress",
-        "Progress",
-        &["papers"],
-    ),
+    stat("reading-progress", "Reading queue", "Progress", &["papers"]),
     stat(
         "report-progress",
         "Report progress",
         "Progress",
         &["sections"],
     ),
-    stat(
-        "plan-progress",
-        "Plan progress",
-        "Progress",
-        &["milestones"],
-    ),
+    stat("plan-progress", "Progress", "Progress", &["milestones"]),
     stat(
         "experiments-summary",
         "Experiments",
@@ -193,7 +183,7 @@ pub static CARD_REGISTRY: [CardDef; 11] = [
     )),
     stat(
         "library-snapshot",
-        "Library snapshot",
+        "Library",
         "Library",
         &["papers", "relations", "lists"],
     ),
@@ -316,6 +306,14 @@ mod tests {
     use super::*;
 
     #[test]
+    // it: "Home cards carry the mock B names"
+    fn home_cards_carry_the_mock_b_names() {
+        assert_eq!(card_def("plan-progress").unwrap().label, "Progress");
+        assert_eq!(card_def("reading-progress").unwrap().label, "Reading queue");
+        assert_eq!(card_def("library-snapshot").unwrap().label, "Library");
+    }
+
+    #[test]
     // it: "collects deps from visible cards only"
     fn collects_deps_from_visible_cards_only() {
         let deps = data_sources_for_card_types(&["reading-progress", "recent-log"]).unwrap();
@@ -349,6 +347,24 @@ mod tests {
         );
         assert!(is_stat_card("nope").is_err());
         assert!(data_sources_for_card_types(&["nope"]).is_err());
+    }
+
+    #[test]
+    fn stat_tiles_are_three_rows_like_the_mock() {
+        for t in [
+            "reading-progress",
+            "report-progress",
+            "plan-progress",
+            "experiments-summary",
+            "library-snapshot",
+        ] {
+            let def = card_def(t).unwrap();
+            assert_eq!(
+                (def.default_size.h, def.default_size_sm.h, def.min_size.h),
+                (3.0, 3.0, 3.0),
+                "{t}"
+            );
+        }
     }
 
     #[test]

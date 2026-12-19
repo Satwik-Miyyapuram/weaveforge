@@ -31,6 +31,35 @@ tracks at once.
 
 ### iOS
 
+## [0.9.14] - 2026-12-19
+
+### Desktop
+- **Changed:** Every ink note is one seamless sheet; page breaks show as helper lines over the ink, and pages appear only when you print or save a PDF.
+- **Changed:** An ink note's header lives in `ink.json` beside its strokes, and its text is written as one column with no page markers.
+- **Changed:** Files are no longer named by ids. Stroke pages are `page-<n>`, pictures are `image-<n>` beside their note, and old id-named pages, pictures, PDFs and `.ink` folders are renamed, moved beside their note, or sent to the trash once their contents are safe elsewhere.
+- **Added:** Copy ink strokes as a picture (300 dpi) that pastes back as strokes; paste from a right-click or a long press.
+- **Fixed:** Ink stays at its place on the page after scrolling, figure lines and edits near a page edge; figures are no longer duplicated.
+- **Fixed:** A lasso selection ends at any press that does not drag it, scrolls with the page, and its Delete shows as the bin icon.
+- **Fixed:** The note header counts the words you just typed, not "0 words".
+- **Fixed:** CRLF notes no longer make conflict copies or "Folder changed" reloads.
+- **Fixed:** Offline with a cached acceptance, the app starts.
+- **Fixed:** A saved log entry clears the new-entry draft, and its pasted pictures move beside it.
+- **Changed:** PDF pages show as images and static ink pages as SVG, using fewer GPU layers; the analysis worker ends 30 s after its last request.
+
+## [0.9.13] - 2026-12-14
+
+### Desktop
+- **Added:** Turn modules on and off in Settings, pick a preset, and combine views.
+- **Added:** Mods. Settings → Mods installs one from a folder or GitHub; community mods run only after you allow them. Mods can add pages, toolbar buttons, Home cards, side panels, themes, shortcuts, importers and exporters.
+- **Changed:** New look across Home, the header and nav, Lists, Papers, Notes, Graph, Experiments, Plan, Wiki, Log, Overleaf and AI review, on desktop and phone.
+- **Changed:** Every button follows one standard: three sizes, one focus ring, one motion, danger as a red tone, and at least 44px under a finger.
+- **Changed:** Flowing ink notes grow as you write.
+- **Fixed:** CRT scanlines show over menus and popovers opened over an ink page.
+- **Fixed:** Icons stay inside their buttons at every button size.
+- **Fixed:** The note bar's mode switch and Focus sit at its right end.
+- **Fixed:** Reader page jumps scroll only the reader, not the window.
+- **Fixed:** Markdown reads backslash escapes literally, as Obsidian does.
+
 ## [0.9.12] - 2026-12-10
 
 ### Desktop

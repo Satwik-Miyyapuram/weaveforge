@@ -16,13 +16,16 @@ import { Button } from "@/components/button";
  */
 export function AddListForm({
   parents,
+  defaultParentId = "",
   onAdded,
 }: {
   parents: ReadingList[];
+  /** Pre-picks "Sublist of" (the head's New sublist). */
+  defaultParentId?: string;
   onAdded?: () => void;
 }) {
   const [name, setName] = useState("");
-  const [parentId, setParentId] = useState("");
+  const [parentId, setParentId] = useState(defaultParentId);
   const [color, setColor] = useState<string>(LIST_COLOR_PRESETS[0]);
 
   const { busy, error, submit } = useSubmit(async () => {

@@ -7,6 +7,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -58,11 +59,14 @@ export function KeepAliveProvider({
   children: ReactNode;
 }) {
   const [kept, setKept] = useState<Kept>({ projectId, entries: new Map() });
+  // Hosts that were hidden once; showing one again must not replay its entrance animations.
+  const hidden = useRef(new Set<string>());
   // A switch of project drops what was kept. Done
   // while rendering, so the last project's screen never renders against the
   // new one.
   if (kept.projectId !== projectId) {
     setKept({ projectId, entries: new Map() });
+    hidden.current.clear();
   }
 
   const register = useCallback((path: string, scope: string, node: ReactNode) => {
@@ -76,6 +80,7 @@ export function KeepAliveProvider({
       for (const key of entries.keys()) {
         if (entries.size <= KEPT_LIMIT) break;
         entries.delete(key);
+        hidden.current.delete(`${projectId}:${key}`);
       }
       return { projectId, entries };
     });
@@ -89,11 +94,15 @@ export function KeepAliveProvider({
       {[...kept.entries].map(([path, { scope, node }]) => {
         // `trailingSlash` export: either spelling is the same route.
         const shown = pathname === path || pathname === `${path}/`;
+        const key = `${kept.projectId}:${path}`;
+        if (!shown) hidden.current.add(key);
+        const revisit = shown && hidden.current.has(key);
         return (
           <div
-            key={`${kept.projectId}:${path}`}
+            key={key}
             className="keep-alive-host"
             data-shown={shown ? "" : undefined}
+            data-revisit={revisit ? "" : undefined}
             inert={!shown}
           >
             <ScreenActiveContext.Provider value={shown}>

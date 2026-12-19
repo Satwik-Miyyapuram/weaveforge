@@ -47,7 +47,7 @@ test("drop-down triggers share the button motion, and the select menu has no sec
   const styles = (f: string) => readFileSync(fileURLToPath(new URL(`../../app/styles/${f}`, import.meta.url)), "utf8");
   const states = styles("states.css");
   assert.match(states, /\.wf-select:hover:not\(:disabled\) \{ translate: var\(--wf-lift-x\) var\(--wf-lift\)/);
-  assert.match(states, /\.wf-select:is\(:active, \[aria-expanded="true"\]\):not\(:disabled\), [^{]*\.wf-btn\[aria-expanded="true"\] \{ translate: var\(--wf-press\) var\(--wf-press\); box-shadow: none;/);
+  assert.match(states, /\.wf-select:is\(:active, \[aria-expanded="true"\]\):not\(:disabled\), [^{]*\.wf-btn\[aria-expanded="true"\] \{ translate: var\(--wf-press\) var\(--wf-press\); box-shadow: var\(--wf-sh-flat\);/);
   assert.doesNotMatch(styles("forms.css"), /animation: menu-in/);
   assert.doesNotMatch(styles("brutal.css"), /\.custom-select-button/);
 });
@@ -55,7 +55,7 @@ test("drop-down triggers share the button motion, and the select menu has no sec
 test("a segmented control is separate chips, with no second frame drawn around them", () => {
   const styles = (f: string) => readFileSync(fileURLToPath(new URL(`../../app/styles/${f}`, import.meta.url)), "utf8");
   assert.doesNotMatch(styles("brutal.css"), /\.(wf-)?seg \{/);
-  assert.match(styles("states.css"), /^:root:root \.wf-seg \{ display: inline-flex; gap: 4px; \}$/m);
+  assert.match(styles("states.css"), /^:root:root \.wf-seg \{\n  display: inline-flex; gap: 2px; padding: 3px;/m);
 });
 
 test("the title-bar menu drops from its button at every width and is fitted to the window", () => {

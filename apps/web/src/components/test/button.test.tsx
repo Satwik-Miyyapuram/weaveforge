@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { classifyButton } from "../../../e2e/helpers/button-cells.mjs";
 import { Button, CloseButton, IconButton, MoreButton } from "../button";
 
 const css = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
@@ -15,13 +16,27 @@ test("each variant maps to its one class; default is secondary", () => {
   assert.match(html(<Button>Go</Button>), /^<button type="button" class="wf-btn">Go<\/button>$/);
   assert.match(html(<Button variant="primary">Go</Button>), /class="wf-btn wf-primary"/);
   assert.match(html(<Button variant="ghost">Go</Button>), /class="wf-btn wf-ghost"/);
-  assert.match(html(<Button variant="cancel">Cancel</Button>), /class="wf-btn wf-danger-ghost"/);
-  assert.match(html(<Button variant="danger">Delete</Button>), /class="wf-btn wf-danger"/);
+  assert.match(html(<Button variant="cancel">Cancel</Button>), /class="wf-btn wf-ghost wf-danger"/);
+  assert.match(html(<Button variant="danger">Delete</Button>), /class="wf-btn wf-primary wf-danger"/);
+});
+
+test("every variant, tone and size lands on one button cell", () => {
+  const cls = (markup: string) => /class="([^"]*)"/.exec(markup)![1]!.split(" ");
+  const off: string[] = [];
+  for (const size of ["default", "sm"] as const) {
+    for (const variant of ["primary", "secondary", "ghost", "cancel", "danger"] as const) {
+      if (!classifyButton(cls(html(<Button variant={variant} size={size}>Go</Button>)))) off.push(`Button ${variant} ${size}`);
+    }
+    for (const tone of ["default", "danger", "primary"] as const) {
+      if (!classifyButton(cls(html(<IconButton label="Go" tone={tone} size={size}>+</IconButton>)))) off.push(`IconButton ${tone} ${size}`);
+    }
+  }
+  assert.deepEqual(off, []);
 });
 
 test("sm adds the dense size", () => {
   assert.match(html(<Button size="sm">Go</Button>), /class="wf-btn wf-sm"/);
-  assert.match(html(<Button size="sm" variant="cancel">Go</Button>), /class="wf-btn wf-danger-ghost wf-sm"/);
+  assert.match(html(<Button size="sm" variant="cancel">Go</Button>), /class="wf-btn wf-ghost wf-danger wf-sm"/);
 });
 
 test("a caller cannot add a class, so no screen invents its own button", () => {
@@ -54,9 +69,9 @@ test("IconButton names itself from label for screen readers and hover", () => {
 });
 
 test("IconButton's danger tone is red-tinted; sm is the dense size", () => {
-  assert.match(html(<IconButton label="x" tone="danger"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger-ghost"/);
+  assert.match(html(<IconButton label="x" tone="danger"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger"/);
   assert.match(html(<IconButton label="x" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-sm"/);
-  assert.match(html(<IconButton label="x" tone="danger" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger-ghost wf-sm"/);
+  assert.match(html(<IconButton label="x" tone="danger" size="sm"><svg /></IconButton>), /class="wf-btn wf-icon wf-danger wf-sm"/);
 });
 
 test("IconButton requires a label at the type level", () => {
@@ -66,10 +81,10 @@ test("IconButton requires a label at the type level", () => {
 
 test("CloseButton is the one red × and is named Close by default", () => {
   const out = html(<CloseButton onClick={() => {}} />);
-  assert.match(out, /class="wf-btn wf-icon wf-danger-ghost"/);
+  assert.match(out, /class="wf-btn wf-icon wf-danger"/);
   assert.match(out, /aria-label="Close"/);
   assert.match(out, /<path d="M6 6l12 12M18 6 6 18"/);
-  assert.match(html(<CloseButton label="Remove tag" size="sm" />), /aria-label="Remove tag"[^>]*class="wf-btn wf-icon wf-danger-ghost wf-sm"/);
+  assert.match(html(<CloseButton label="Remove tag" size="sm" />), /aria-label="Remove tag"[^>]*class="wf-btn wf-icon wf-danger wf-sm"/);
 });
 
 test("MoreButton is the one three-dot button", () => {
@@ -83,17 +98,18 @@ const forms = css("../../app/styles/forms.css");
 const buttons = css("../../app/styles/buttons.css");
 
 test("buttons take their height from the control tokens (DA-10)", () => {
-  assert.match(buttons, /\.wf-btn \{[^}]*min-height: var\(--control-lg\);/);
-  assert.match(buttons, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--control-sm\);/);
+  assert.match(buttons, /\.wf-btn \{[^}]*min-height: var\(--wf-h\);/);
+  assert.match(buttons, /\.wf-btn\.wf-sm \{[^}]*min-height: var\(--wf-h-sm\);/);
 });
 
-test("coarse pointers get a 44px target (DA-11, G5)", () => {
-  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*\.wf-btn \{ min-height: var\(--touch-min\);/);
+test("coarse pointers get a 44px target (DA-11, G5), except in the desktop app", () => {
+  // A pen laptop's WebView reports only a coarse pointer; its toolbar keeps desktop sizes.
+  assert.match(buttons, /@media \(pointer: coarse\) \{[^}]*:root:not\(\[data-desktop\]\) \.wf-btn, [^{]*\{ min-height: var\(--touch-min\) !important;/);
 });
 
-test("disabled reads the same on every kind: one rule, opacity .5 (DA-13)", () => {
+test("disabled reads the same on every kind: one rule, opacity .45 (DA-13)", () => {
   const states = css("../../app/styles/states.css");
-  assert.match(states, /:root:root :is\(\.wf-btn, [^{]*\):is\(:disabled, \[aria-disabled="true"\]\) \{\s*opacity: \.5; cursor: not-allowed;/);
+  assert.match(states, /:root:root :is\(\.wf-btn, [^{]*\):is\(:disabled, \[aria-disabled="true"\]\) \{\s*opacity: .45; cursor: not-allowed;/);
   // Form inputs (radios) are not buttons and keep their own dim.
   for (const sheet of [forms, buttons]) assert.doesNotMatch(sheet, /^(?!input)[^{}\n]*:disabled[^{]*\{[^}]*opacity/m);
 });
@@ -204,4 +220,12 @@ test("a nav item rendered as a <button> (Search) looks like one rendered as an <
 test("Home in the sidebar has no divider line under it", () => {
   const nav = css("../../app/styles/nav.css");
   assert.doesNotMatch(nav, /\.nav-links > \.wf-nav:first-child \{[^}]*border-bottom: 1px/);
+});
+
+// Rules 2-4 (.agents/ui-buttons.md): a caller cannot size a button inline.
+test("the primitives take no style prop", () => {
+  // @ts-expect-error style is not a Button prop
+  void (<Button style={{ height: 20 }}>Go</Button>);
+  // @ts-expect-error style is not an IconButton prop
+  void (<IconButton label="Go" style={{ height: 20 }} />);
 });

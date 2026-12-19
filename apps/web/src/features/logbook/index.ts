@@ -3,3 +3,4 @@
  * app shell import from here only — never from internal paths.
  */
 export { LogbookScreen } from "./ui/logbook-screen";
+export { localDayOf } from "./application/log-draft";

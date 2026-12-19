@@ -30,7 +30,7 @@
 @import "./graph.css"; /* Graph stage, focus bar, legend. */
 @import "./nav.css"; /* Sidebar and mobile tab bar. */
 @import "./title-bar.css"; /* The desktop window's title bar and menu, on Windows and Linux. */
-@import "./org-chart.css"; /* Supervision panels, member tree, org chart. */
+@import "./org-chart.css"; /* Supervision panels. */
 @import "./dashboard.css"; /* Dashboard grid and card chrome. */
 @import "./privacy.css"; /* Privacy notice, delete-account panel, settings tabs. */
 @import "./ai-review.css"; /* AI review screen. */
@@ -44,3 +44,4 @@
 @import "./brutal.css"; /* Neo-brutalist + CRT look, scoped to those themes. */
 @import "./states.css"; /* Control states and motion from the design system. */
 @import "./card-tint.css"; /* Status tint for every theme. Last: wins ties. */
+@import "./rules.css"; /* Design rules layer (chips, header, controls). Last. */

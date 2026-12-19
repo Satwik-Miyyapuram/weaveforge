@@ -108,9 +108,17 @@ fn report(failures: &[String], total: usize) {
 #[test]
 fn freedraw_path_matches_ts() {
     let g = golden();
-    let cases = g["cases"].as_array().expect("cases");
+    // The TS recorded zoomed shapes with page-unit cleanup; zoomed strokes
+    // now clean up in screen px (`zoomed_in_writing_keeps_as_many_outline_points`),
+    // so only true-size shapes still match it.
+    let cases: Vec<&Value> = g["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .filter(|case| shape(&g, str_of(case, "shape")).detail == 1.0)
+        .collect();
     let mut failures = Vec::new();
-    for case in cases {
+    for case in &cases {
         let (x, y) = stroke(&g, str_of(case, "stroke"));
         let variant = str_of(case, "pressure");
         let pressure = (variant != "none").then(|| {

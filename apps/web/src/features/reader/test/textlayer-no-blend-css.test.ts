@@ -3,7 +3,8 @@
  * (.agents/ui-layers.md): `mix-blend-mode` gave every page's text layer its
  * own composited layer (about 14 MB of GPU memory on an 11-page paper). The
  * paper is always white, where 25% normal blending reads the same as 25%
- * multiply, so the selection swatch keeps its colour.
+ * multiply, so the selection swatch keeps its colour. Highlight boxes and
+ * find hits sit on the same white paper and follow the same rule.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,4 +31,10 @@ test("the text layer does not blend over the scroller", () => {
 
 test("the paper the layer sits on is white", () => {
   assert.match(css, /--pdf-paper:\s*var\(--white\)/);
+});
+
+test("highlight boxes and find hits do not blend either", () => {
+  for (const selector of [".pdf-reader-hl", ".pdf-reader-find-hit"]) {
+    assert.doesNotMatch(rule(selector), /mix-blend-mode/, selector);
+  }
 });

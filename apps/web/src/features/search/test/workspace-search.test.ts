@@ -172,6 +172,8 @@ test("the semantic corpus is projected again after the arm is switched off", asy
 test("a PDF indexed in the reader joins the semantic corpus too", async () => {
   const search = searchFor({ papers: [paper("pa1", "Attention")] });
   await search.ensure();
+  // The arm projects once when it is turned on; the PDF arrives after that.
+  await search.projectionForSemantic();
   search.indexPdf(pdf("pa1", [LONG("photosynthesis")]));
 
   const corpus = await search.projectionForSemantic();

@@ -76,7 +76,22 @@ export function sheetStrokesWithOverflow(
   return withSeamOverflow(sheets[index]?.strokes, seamOverflowInto(map, index, height)) ?? EMPTY;
 }
 
-/** Whether a sheet's strokes run past its bottom: on the last sheet, a sheet must follow. */
-export function reachesPastBottom(strokes: readonly InkStroke[] | undefined, height: number): boolean {
-  return part(strokes, height, true).length > 0;
+/** Whether the last sheet holds ink: then a blank sheet follows it, so the note grows as it is written on. */
+export function wantsSheetAfter(strokes: readonly InkStroke[] | undefined): boolean {
+  return (strokes?.length ?? 0) > 0;
+}
+
+/**
+ * How many sheets of a flowing note print: the blank sheets kept at the end
+ * to write on are left out (no ink, its own or over a seam, and no text), but
+ * the first sheet always prints.
+ */
+export function printedSheetCount(
+  sheets: readonly { strokes: readonly InkStroke[] }[],
+  texts: readonly string[],
+  height: number,
+): number {
+  let n = sheets.length;
+  while (n > 1 && !texts[n - 1]?.trim() && sheetStrokesWithOverflow(sheets, n - 1, height).length === 0) n -= 1;
+  return Math.max(n, 1);
 }

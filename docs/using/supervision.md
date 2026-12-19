@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/supervision
   - apps/web/src/features/sharing/infrastructure/relay-supervision-feed.ts
-checked: 2026-12-07
+checked: 2026-12-12
 ---
 # Supervision
 
@@ -13,9 +13,12 @@ The Supervision screen shows a supervisor the work of the students below them in
 ### See your students
 
 1. Open **Supervision** in the sidebar. It is shown to professors and PhD supervisors.
-2. The heading reads **Supervision**. Under it, the line reads "You supervise N people" (or "1 person").
-3. The **Your team** list shows everyone below you, at any depth. Each row has the person's name and role.
-4. Choose a name to open their panel. The first student in the list opens by default.
+2. The heading reads **Supervision**. Beside it, a count reads "N students" (or "1 student"), plus "N new check-ins" when any were sent in the last seven days.
+3. **Invite**, in **More actions** (⋯) at the top right, opens Settings → Organization, where you add students. It is shown only when your WeaveForge has organizations.
+4. **Check-ins this week** lists each check-in sent in the last seven days, newest first, with its title and the student's name. Choose **Open** to open that student's panel. The card is hidden when there are none.
+5. **This week** is a grid of Monday to Friday, one row per student. A day shows **Log** or **Weekly log** for each log entry and **Check-in** for each check-in sent that day; several of one kind read "Log ×2". Today's column is shaded. On a weekend the grid shows the week just past.
+6. The **Your team** list shows everyone below you, at any depth. Each row has the person's name and role.
+7. Choose a name to open their panel. The first student in the list opens by default.
 
 ### Read a student's check-ins
 
@@ -69,7 +72,7 @@ Each milestone shows **Target date** when it has one.
 
 | Situation | What happens |
 | --- | --- |
-| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Org.", and an **Open sharing** button. The header reads "You supervise 0 people". |
+| Professor or PhD supervisor with no students | The team list is empty. The screen shows **No students yet**, "Students show here when they join your lab with an invite code and pick you as supervisor, or when you create their account in Settings → Organization." (without organizations it ends after "pick you as supervisor."), and an **Open sharing** button. The header reads "You supervise 0 people". |
 | Master's student, or no profile loaded yet | The screen shows only "You don’t supervise anyone." |
 | Profile cannot load | The screen shows "Could not load your profile:" and the error. |
 | Student's data cannot load | The panel shows the error in place of its cards. |

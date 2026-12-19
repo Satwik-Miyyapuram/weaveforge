@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { LintFinding, WikiPagePlan } from "@weaveforge/core";
 import { Modal, ModalActions } from "@/components/modal";
@@ -18,12 +19,24 @@ import {
   proposeWikiPages,
   regenerateWikiIndex,
   runWikiLint,
+  wikiPageList,
   type WikiBuildPreview,
 } from "../application/wiki-build";
 import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
-import { WikiRecentlyApproved } from "./wiki-recent";
+import { WikiPagesCard, type WikiPageRow } from "./wiki-pages";
 import { Button } from "@/components/button";
+import { RowButton } from "@/components/controls";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+
+/** Health rows count each fix step by what it finds. */
+const STEP_NOUN: Record<string, [string, string]> = {
+  duplicate: ["duplicate page", "duplicate pages"],
+  "near-duplicate": ["near-duplicate title", "near-duplicate titles"],
+  "dead-link": ["broken link", "broken links"],
+  empty: ["empty page", "empty pages"],
+  orphan: ["unlinked page", "unlinked pages"],
+};
 
 /**
  * Wiki: draft concept pages from what you have written, and keep them healthy.
@@ -33,6 +46,7 @@ import { Button } from "@/components/button";
  * proposes forty pages is a list you can read, not forty pages that appeared.
  */
 export function WikiScreen() {
+  const router = useRouter();
   const [preview, setPreview] = useState<WikiBuildPreview | null>(null);
   const [lint, setLint] = useState<Awaited<ReturnType<typeof runWikiLint>> | null>(null);
   const [busy, setBusy] = useState<"scan" | "queue" | "lint" | "index" | "fix" | null>(null);
@@ -44,7 +58,27 @@ export function WikiScreen() {
   const [indexed, setIndexed] = useState<string | null>(null);
   const [sources, setSources] = useState<{ id: string; title: string }[] | null>(null);
   const [scope, setScope] = useState<Set<string>>(new Set());
-  const [recentKey, setRecentKey] = useState(0);
+  const [pages, setPages] = useState<WikiPageRow[]>([]);
+  const [pagesKey, setPagesKey] = useState(0);
+  const [query, setQuery] = useState("");
+  // On a phone the draft card folds behind the header's "Draft new pages" button.
+  const [draftOpen, setDraftOpen] = useState(false);
+  const draftRef = useRef<HTMLDivElement>(null);
+  const [openStep, setOpenStep] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    void wikiPageList()
+      .then((rows) => {
+        if (current) setPages(rows);
+      })
+      .catch(() => {
+        if (current) setPages([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [pagesKey]);
 
   // The provider is configured in Settings, which is a different tree; without
   // this the copy here would keep claiming the scan runs on-device after the
@@ -141,6 +175,12 @@ export function WikiScreen() {
     }
   }
 
+  /** ⋯ Draft new pages: shows the Draft card (hidden on a phone until asked for) and brings it into view. */
+  function openDraft() {
+    setDraftOpen(true);
+    requestAnimationFrame(() => draftRef.current?.scrollIntoView({ block: "nearest" }));
+  }
+
   function toggle(plan: WikiPagePlan) {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -152,34 +192,40 @@ export function WikiScreen() {
 
   return (
     <section className="screen wiki-screen">
-      <ScreenHead title="Wiki">
-        <Button href="/ai-review">
-          Open review queue
-        </Button>
+      <ScreenHead
+        title="Wiki"
+        eyebrow={`${pages.length} page${pages.length === 1 ? "" : "s"}`}
+        search={{ value: query, onChange: setQuery, label: "Search pages" }}
+      >
+        <AddButton label="Choose what to scan" disabled={busy !== null} onClick={() => void chooseSources()} />
+        <MoreMenu
+          items={[
+            { id: "draft", label: "Draft new pages", onSelect: openDraft },
+            { id: "recheck", label: "Re-check", disabled: busy !== null, onSelect: () => void refreshLint() },
+            { id: "rebuild", label: "Rebuild index page", disabled: busy !== null, onSelect: () => void rebuildIndex() },
+            { id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") },
+          ]}
+        />
       </ScreenHead>
-      <p className="muted wiki-lede">
-        Concept pages drafted from your notes and papers. Nothing is written until you approve
-        it in the review queue.
-      </p>
 
       {error && <FormError>{error}</FormError>}
 
       <div className="wiki-layout">
-      <div className="card add-form wiki-draft">
+      <WikiPagesCard pages={pages} query={query} />
+      <div
+        ref={draftRef}
+        className={draftOpen || sources || preview ? "card add-form wiki-draft is-open" : "card add-form wiki-draft"}
+        data-tag-tone="2"
+      >
         <h3 className="settings-group">Draft new pages</h3>
         <p className="muted">
-          Scans your notes and papers for concepts that come up repeatedly and drafts a page for
-          each.{" "}
+          Finds repeated concepts in notes and papers.{" "}
           {provider ? (
             <>
-              Using <strong>{provider.label}</strong> · {provider.model}, called straight from this
-              browser.
+              Uses <strong>{provider.label}</strong> · {provider.model}.
             </>
           ) : (
-            <>
-              Runs entirely on this device — no API key needed. Point at a model in{" "}
-              <Link href="/settings#settings-provider">Settings</Link> for a closer read.
-            </>
+            <>Runs on this device.</>
           )}
         </p>
         <div className="screen-actions">
@@ -307,35 +353,36 @@ export function WikiScreen() {
         )}
       </div>
 
-      <div className="card add-form wiki-health">
+      <div className="card add-form wiki-health" data-tag-tone="3">
         <h3 className="settings-group">Health</h3>
-        <p className="muted">
-          Duplicates, links to pages that do not exist, and pages nothing connects to.
-        </p>
-        <div className="screen-actions">
-          <Button disabled={busy !== null} onClick={() => void refreshLint()}>
-            {busy === "lint" ? "Checking…" : "Re-check"}
-          </Button>
-          <Button disabled={busy !== null} onClick={() => void rebuildIndex()}>
-            {busy === "index" ? "Rebuilding…" : "Rebuild index page"}
-          </Button>
-        </div>
-        {indexed && <p className="muted">{indexed}</p>}
-
         {lint && lint.report.findings.length === 0 && (
           <p className="muted">Nothing to fix.</p>
         )}
-
         {lint && lint.steps.length > 0 && (
-          <>
-            <p className="muted">
-              Fix in this order — merging duplicates changes which links are broken, so it comes
-              first.
-            </p>
-            {lint.steps.map((step, stepIndex) => (
+          <ul className="dashboard-list wiki-health-rows">
+            {lint.steps.map((step) => {
+              const [one, many] = STEP_NOUN[step.kind] ?? [step.description, step.description];
+              return (
+                <li key={step.kind}>
+                  <RowButton
+                    aria-expanded={openStep === step.kind}
+                    onClick={() => setOpenStep((open) => (open === step.kind ? null : step.kind))}
+                  >
+                    <span className="home-row-text">
+                      {step.findings.length} {step.findings.length === 1 ? one : many}
+                    </span>
+                    <span className="home-row-action">Fix</span>
+                  </RowButton>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {lint?.steps
+          .filter((step) => step.kind === openStep)
+          .map((step) => (
               <div key={step.kind} className={`wiki-step wiki-step--${step.kind}`}>
                 <h4 className="settings-group wiki-step-head">
-                  <span className="wiki-step-no" aria-hidden="true">{stepIndex + 1}</span>
                   <span className="wiki-step-title">{step.description}</span>
                   <span className="wiki-step-count">{step.findings.length}</span>
                 </h4>
@@ -377,11 +424,17 @@ export function WikiScreen() {
                   <p className="muted jump-to-meta">…and {step.findings.length - 20} more.</p>
                 )}
               </div>
-            ))}
-          </>
-        )}
+          ))}
+        <div className="screen-actions wiki-health-actions">
+          <Button disabled={busy !== null} onClick={() => void refreshLint()}>
+            {busy === "lint" ? "Checking…" : "Re-check"}
+          </Button>
+          <Button disabled={busy !== null} onClick={() => void rebuildIndex()}>
+            {busy === "index" ? "Rebuilding…" : "Rebuild index page"}
+          </Button>
+        </div>
+        {indexed && <p className="muted">{indexed}</p>}
       </div>
-      <WikiRecentlyApproved refreshKey={recentKey} />
       </div>
       {merge && (
         <MergeDialog
@@ -390,7 +443,7 @@ export function WikiScreen() {
           onClose={() => setMerge(null)}
           onMerged={() => {
             setMerge(null);
-            setRecentKey((k) => k + 1);
+            setPagesKey((k) => k + 1);
             void refreshLint();
           }}
         />

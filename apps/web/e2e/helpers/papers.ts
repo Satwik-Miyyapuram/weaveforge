@@ -23,9 +23,10 @@ export async function ensurePaperExists(page: Page, title = DEFAULT_PAPER_TITLE)
   const card = page.locator(".paper-card").filter({ hasText: title }).first();
   if (await appeared(card, 15000)) return;
 
-  // "Add paper" opens the form directly (D13). The dialog has its own
-  // "Add paper" submit, so scope the second click to it.
+  // `+▾` opens the ways to add; "Add paper" opens the form. The dialog has
+  // its own "Add paper" submit, so scope the last click to it.
   await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  await page.getByRole("menuitem", { name: "Add paper", exact: true }).click();
   await page.locator("#title").fill(title);
   await page.getByRole("dialog").getByRole("button", { name: "Add paper", exact: true }).click();
   await page.locator(".paper-card").filter({ hasText: title }).first().waitFor({ timeout: 30000 });

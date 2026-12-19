@@ -64,6 +64,9 @@ jobs:
       - name: Run Core tests
         run: npm run test:core
 
+      - name: Run mod API tests
+        run: npm run test:mod-api
+
       - name: Run Web unit tests
         run: npm test --workspace @weaveforge/web
 

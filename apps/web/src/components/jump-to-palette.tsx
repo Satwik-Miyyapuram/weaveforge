@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SearchExcerpt, SearchHit } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
@@ -15,6 +15,8 @@ import { FormError } from "@/components/form-error";
 import { JumpToCreateRow } from "@/components/jump-to-create-row";
 import { AskLibraryRow } from "@/components/ask-library-row";
 import { useModuleRegistry } from "@/lib/hooks/parts";
+import { builtinCommands } from "@/lib/builtin-commands";
+import { commandRegistry, paletteCommands } from "@/lib/contributions";
 import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
@@ -183,6 +185,18 @@ export function JumpToPalette() {
   useEffect(() => setMac(isMacPlatform()), []);
   // The shell menu's workspace, docs and update entries; none in a browser.
   const [menuActions, setMenuActions] = useState<MenuPaletteAction[]>([]);
+  const commands = useSyncExternalStore(commandRegistry.subscribe, commandRegistry.list, commandRegistry.list);
+  // The palette's own commands go in through the registry, like a mod's.
+  useEffect(() => {
+    const disposers = builtinCommands({
+      dark: theme.dark,
+      shortcutsHint: readyCore().shortcutLabel(readyCore().shortcutTable()["show-shortcuts"] ?? "", mac),
+      newProject: () => showNewProject(setProject),
+      toggleTheme: theme.toggle,
+      showShortcuts: () => requestShortcuts(),
+    }).map((c) => commandRegistry.register(c));
+    return () => disposers.forEach((dispose) => dispose());
+  }, [theme.dark, theme.toggle, setProject, mac]);
   const saveHistory = useCallback((next: string[]) => {
     setHistory(next);
     writeHistory(next);
@@ -396,18 +410,7 @@ export function JumpToPalette() {
       ? []
       : [{ key: "docs", label: "Documentation", run: leave(() => window.open(DOCS_URL, "_blank", "noopener")) }];
     const actions: Omit<Entry, "group">[] = [
-      { key: "new-project", label: "New project", run: leave(() => showNewProject(setProject)) },
-      {
-        key: "theme",
-        label: theme.dark ? "Switch to light theme" : "Switch to dark theme",
-        run: leave(theme.toggle),
-      },
-      {
-        key: "shortcuts",
-        label: "Keyboard shortcuts",
-        hint: readyCore().shortcutLabel(keys["show-shortcuts"] ?? "", mac),
-        run: leave(() => requestShortcuts()),
-      },
+      ...paletteCommands(commands).map((c) => ({ key: c.key, label: c.label, hint: c.shortcut, run: leave(c.run) })),
       {
         key: "workspace-search",
         label: "Search workspace",
@@ -460,7 +463,7 @@ export function JumpToPalette() {
     return groupPaletteRows(rows);
     // `go` reads the same state as these dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, pages, query, sorted, theme.dark, theme.toggle, setProject, router, menuActions, mac]);
+  }, [mode, pages, query, sorted, router, menuActions, mac, commands]);
   const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
 
   function go(item: JumpItem) {

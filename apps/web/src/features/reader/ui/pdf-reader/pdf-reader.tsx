@@ -64,15 +64,20 @@ import { MarkPopover } from "../mark-popover";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { leaveAfterFlush } from "@/lib/desktop/close-flush";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { usePaneTabShown } from "@/lib/hooks/use-pane-focused";
 import { FocusGlyph } from "@/components/focus-glyph";
 import { ToolbarSlot } from "@/components/toolbar-slot";
-import { DraftShapeOverlay, PageMargin, SafeExternalLink } from "./overlays";
+import { DraftShapeOverlay, MARGIN_PIN_HEIGHT, PageMargin, SafeExternalLink } from "./overlays";
+import { NoteSheet } from "./note-sheet";
 import { PdfInkPen } from "./pdf-ink-pen";
 import { pdfPenMounts, pdfPenPages } from "../../application/pdf-ink-pen";
 import { readWritingPage, writeWritingPage } from "./writing-page";
-import { pageScrollStep, trackerFollows, type PageScrolled } from "./page-scroll-target";
+import { pageScrollStep, scrollTopFor, trackerFollows, type PageScrolled } from "./page-scroll-target";
 import { hasSidePanel } from "./side-panel";
+import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
+import { sameOnScreen } from "./render-order";
+import { pageTextContent } from "./text-content-cache";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
 import { useAnnotationActions } from "./use-annotation-actions";
@@ -89,6 +94,7 @@ import { useReaderReferences } from "./use-reader-references";
 import { ReferencePopoverHost } from "./reference-popover-host";
 import { CitationTextLayer } from "./citation-text-layer";
 import { FindMarks, FindOverlay } from "../find-overlay";
+import { findMarkPages } from "./find-mark-pages";
 import { TargetHighlightOverlay } from "./target-highlight-overlay";
 import { ownsReaderFocus, pointerFocusTarget } from "./reader-focus";
 import { readerPasteImage } from "./reader-paste";
@@ -111,7 +117,6 @@ import { isMacPlatform } from "@/lib/parts";
 import { Button, IconButton } from "@/components/button";
 import { RowButton, Swatch, ToolButton } from "@/components/controls";
 import { ViewSwitch } from "@/components/view-switch";
-import { useReleasedWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import { useRovingToolbar } from "@/lib/hooks/use-roving-toolbar";
 
 export function PdfReader({
@@ -137,7 +142,7 @@ export function PdfReader({
   // Remembered across papers and visits (P11): the tab the reader was left on.
   const [activeSideTab, setActiveSideTab] = usePersistedState<"outline" | "references" | "annotations">(
     "reader.sidebar.tab",
-    "outline",
+    "annotations",
   );
   const [searchOpen, setSearchOpen] = useState(false);
   /**
@@ -289,6 +294,9 @@ export function PdfReader({
   // every page's overlay on every zoom, scroll, and rotation.
   const annotationsByPage = useMemo(() => bucketAnnotationsByPage(annotations), [annotations]);
   const listed = useMemo(() => listedAnnotations(annotations), [annotations]);
+  // Mock B: each note with words is a numbered pin in the margin, numbered in list order.
+  const noted = useMemo(() => listed.filter((a) => a.comment.trim()), [listed]);
+  const pinNumbers = useMemo(() => new Map(noted.map((a, i) => [a.id, i + 1])), [noted]);
   const textAnnotationsCount = useMemo(
     () => annotations.filter((a) => Boolean(a.text?.trim())).length,
     [annotations],
@@ -343,6 +351,7 @@ export function PdfReader({
     suppressPageScroll,
     renderPage,
     evictPage,
+    evictCanvas,
     clearHighlights,
     pendingLocus,
   } = usePdfRendering({
@@ -1104,7 +1113,7 @@ export function PdfReader({
           behavior: "smooth",
         });
       } else {
-        host.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollWithin(containerRef.current, host, "center");
       }
     }
     window.setTimeout(() => {
@@ -1149,8 +1158,7 @@ export function PdfReader({
   const matchOnPage = useCallback(
     async (pageNumber: number): Promise<AnchorConfidence | null> => {
       if (!pdf || !locus) return null;
-      const pdfPage = await pdf.getPage(pageNumber);
-      const content = await pdfPage.getTextContent();
+      const content = await pageTextContent(pdf, pageNumber);
       const items = textItemsFromContent(content);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
@@ -1165,7 +1173,7 @@ export function PdfReader({
       const lib = await loadPdfLib();
       const pdfPage = await pdf.getPage(pageNumber);
       const pageViewport = pdfPage.getViewport({ scale, rotation });
-      const content = await pdfPage.getTextContent();
+      const content = await pageTextContent(pdf, pageNumber);
       const items = textItemsFromContent(content);
       const pageText = buildPageText(items);
       const anchor = readyCore().resolveTextAnchor(pageText.text, pageScopedLocus(locus));
@@ -1209,7 +1217,9 @@ export function PdfReader({
   const jumping = useRef<number | null>(null);
   const onVisibleChange = useCallback(
     (ratios: ReadonlyMap<number, number>) => {
-      setVisibleRatios(new Map(ratios));
+      // Only which pages show matters to the pen; a ratio crossing a threshold
+      // must not re-render every page row.
+      setVisibleRatios((prev) => (sameOnScreen(prev, ratios) ? prev : new Map(ratios)));
       let bestPage = 0;
       let bestRatio = 0;
       for (const [n, ratio] of ratios) {
@@ -1229,7 +1239,8 @@ export function PdfReader({
     [viewport],
   );
 
-  const released = useReleasedWhileHidden();
+  const tabShown = usePaneTabShown();
+  const released = !(screenActive && tabShown);
   usePdfPageWindow({
     rootRef: containerRef,
     pdf,
@@ -1237,6 +1248,7 @@ export function PdfReader({
     released,
     renderPage,
     evictPage,
+    evictCanvas,
     onVisibleChange,
   });
 
@@ -1252,9 +1264,10 @@ export function PdfReader({
       `[data-page="${step.scrollTo}"]`,
     );
     if (host) jumping.current = step.scrollTo;
-    host?.scrollIntoView({ behavior: "smooth", block: "start" });
-    void renderPage(viewport.page);
-  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll]);
+    if (host && containerRef.current) scrollWithin(containerRef.current, host, "start");
+    // A reader behind another tab reopens its document too; it paints on return.
+    if (!released) void renderPage(viewport.page);
+  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll, released]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1325,7 +1338,7 @@ export function PdfReader({
           const host = containerRef.current?.querySelector<HTMLElement>(
             `[data-page="${match.pageNumber}"]`,
           );
-          host?.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (host && containerRef.current) scrollWithin(containerRef.current, host, "center");
           viewport.setPage(match.pageNumber);
           pendingLocus.current = undefined;
           appliedMatch.current = { locus: target, pageNumber: match.pageNumber, confidence };
@@ -1602,21 +1615,19 @@ export function PdfReader({
     );
   }
 
-  // The sidebar's tabs; both tab strips (narrow toolbar, wide sidebar) show these.
+  // The sidebar's tabs (mock B: Notes, then Outline); both tab strips
+  // (narrow toolbar, wide sidebar) show these. References opens from a link
+  // under the outline. A paper with no notes and no way to add one falls back to Outline.
+  const hasNotes = listed.length > 0 || canCreate;
+  const sideTab = activeSideTab === "annotations" && !hasNotes ? "outline" : activeSideTab;
+  const referencesLabel = refs.index.references.length
+    ? `References (${refs.index.references.length})`
+    : textAnnotationsCount > 0
+    ? `References (${textAnnotationsCount})`
+    : "References";
   const sideTabs = [
+    ...(hasNotes ? [{ value: "annotations" as const, label: "Notes", title: "Notes & highlights" }] : []),
     { value: "outline" as const, label: "Outline", title: "Table of contents / outline" },
-    {
-      value: "references" as const,
-      label: refs.index.references.length
-        ? `References (${refs.index.references.length})`
-        : textAnnotationsCount > 0
-        ? `References (${textAnnotationsCount})`
-        : "References",
-      title: "Document references & citations",
-    },
-    ...(listed.length > 0 || canCreate
-      ? [{ value: "annotations" as const, label: listed.length ? `Annotations (${listed.length})` : "Annotations", title: "Annotations & highlights" }]
-      : []),
   ];
 
   return (
@@ -1673,7 +1684,7 @@ export function PdfReader({
               <ViewSwitch
                 label="Sidebar view"
                 className="pdf-reader-side-seg pdf-reader-narrow-only"
-                value={sideCollapsed ? null : activeSideTab}
+                value={sideCollapsed ? null : sideTab}
                 onChange={selectSideTab}
                 options={sideTabs}
               />
@@ -1829,9 +1840,9 @@ export function PdfReader({
           </ToolButton>
           {!penOpen && (
             <ToolButton
-              pressed={!sideCollapsed && activeSideTab === "annotations"}
-              label={`Annotations${listed.length ? ` (${listed.length})` : ""}`}
-              tip="Annotations"
+              pressed={!sideCollapsed && sideTab === "annotations"}
+              label={`Notes${listed.length ? ` (${listed.length})` : ""}`}
+              tip="Notes"
               onClick={() => selectSideTab("annotations")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -1862,15 +1873,19 @@ export function PdfReader({
             they stay put while the pages move. */}
         <div className="pdf-reader-scroll-wrap">
         <FindMarks
-          marks={readyCore().findMarks(
-            find.matches,
-            numPages,
-            Array.from({ length: numPages }, (_, i) => ({
-              pageIndex: i,
-              items: pageItems.get(i + 1),
-              height: pageGeometries.current.get(i + 1)?.pageHeight ?? pageSize?.height ?? 0,
-            })),
-          )}
+          marks={
+            find.matches.length
+              ? readyCore().findMarks(
+                  find.matches,
+                  numPages,
+                  findMarkPages(
+                    find.matches,
+                    pageItems,
+                    (page) => pageGeometries.current.get(page)?.pageHeight ?? pageSize?.height ?? 0,
+                  ),
+                )
+              : []
+          }
           active={find.active}
         />
         <div
@@ -2082,7 +2097,8 @@ export function PdfReader({
               )}
               {writingPage && pageSize && (
                 <PageMargin
-                  notes={layoutMarginNotes(pageAnnotations(n), pageProjection(n))}
+                  notes={layoutMarginNotes(pageAnnotations(n), pageProjection(n), MARGIN_PIN_HEIGHT)}
+                  numbers={pinNumbers}
                   width={marginWidth(n)}
                   selectedId={selectedAnnId}
                   onSelect={selectAnnotation}
@@ -2106,6 +2122,23 @@ export function PdfReader({
             </div>
           ))}
         </div>
+        {!viewOnly && (
+          <NoteSheet
+            notes={noted}
+            numbers={pinNumbers}
+            selectedId={selectedAnnId}
+            paperId={paperId}
+            onSelect={(id) => {
+              setSelectedAnnId(id);
+              const pageIdx = noted.find((a) => a.id === id)?.anchor.zoteroPosition?.pageIndex;
+              if (typeof pageIdx === "number") viewport.setPage(pageIdx + 1);
+            }}
+            onEdit={(id) => {
+              setSelectedAnnId(id);
+              selectSideTab("annotations");
+            }}
+          />
+        )}
         </div>
         {/* The side panel stays as the reader left it when the pen comes out:
             hiding it moved the page under the pen. Focus gives the full width. */}
@@ -2120,26 +2153,22 @@ export function PdfReader({
             onClick={toggleSide}
           >
             <span>
-              {activeSideTab === "outline"
+              {sideTab === "outline"
                 ? "Outline"
-                : activeSideTab === "references"
-                ? refs.index.references.length
-                  ? `References (${refs.index.references.length})`
-                  : textAnnotationsCount > 0
-                  ? `References (${textAnnotationsCount})`
-                  : "References"
-                : `Annotations ${listed.length ? `(${listed.length})` : ""}`}
+                : sideTab === "references"
+                ? referencesLabel
+                : `Notes ${listed.length ? `(${listed.length})` : ""}`}
             </span>
           </RowButton>
           </span>
         )}
         {!viewOnly && !sideCollapsed && sidePanel && (
-          <div className="pdf-reader-side is-list-open">
+          <div className={`pdf-reader-side is-list-open${sideTab === "annotations" ? " is-notes" : ""}`}>
             <div className="pdf-reader-side-header">
               <ViewSwitch
                 label="Sidebar view"
                 className="pdf-reader-side-seg"
-                value={activeSideTab}
+                value={sideTab}
                 onChange={setActiveSideTab}
                 options={sideTabs}
               />
@@ -2151,9 +2180,16 @@ export function PdfReader({
                 </IconButton>
               </span>
             </div>
-            {activeSideTab === "outline" ? (
-              <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
-            ) : activeSideTab === "references" ? (
+            {sideTab === "outline" ? (
+              <>
+                <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
+                <span className="pdf-reader-side-refs">
+                  <Button variant="link" onClick={() => setActiveSideTab("references")}>
+                    {referencesLabel}
+                  </Button>
+                </span>
+              </>
+            ) : sideTab === "references" ? (
               <ReferencesPanel
                 references={refs.index.references}
                 resolutions={refs.resolutions}
@@ -2179,7 +2215,7 @@ export function PdfReader({
                   onFigureTarget({ page: ref.page, x: ref.x, y: ref.y });
                 }}
               />
-            ) : (listed.length > 0 || canCreate) ? (
+            ) : hasNotes ? (
               <AnnotationSidebar
                 annotations={listed}
                 quotationTypes={quotationTypes}
@@ -2202,6 +2238,7 @@ export function PdfReader({
                 }}
               />
             ) : null}
+            <ContributedSidePanels where="reader" />
           </div>
         )}
       </div>
@@ -2211,6 +2248,12 @@ export function PdfReader({
       />
     </div>
   );
+}
+
+/** Bring a page into view by scrolling only the reader's own scroller. */
+function scrollWithin(container: HTMLElement, host: HTMLElement, block: "start" | "center") {
+  const top = scrollTopFor(container.getBoundingClientRect(), container.scrollTop, host.getBoundingClientRect(), block);
+  container.scrollTo({ top, behavior: "smooth" });
 }
 
 /** Mirror the ink mode into `?pen=1` so a reload or a shared link lands in it. */

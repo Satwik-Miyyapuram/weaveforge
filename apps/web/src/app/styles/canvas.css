@@ -19,6 +19,8 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* A squeezed group (the nib widths wrap) would stack its tools; it keeps its width and the bar scrolls. */
+.canvas-editor__bar > * { flex-shrink: 0; }
 /* In the Editor's top toolbar: flat and on one row, like the ink bar there. */
 .workspace-toolbar-doc > .canvas-editor__bar {
   flex: 1 1 auto;

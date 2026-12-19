@@ -380,13 +380,13 @@ mod tests {
     use super::*;
 
     fn stat_limit(card_type: &str) -> CardLimit {
-        // The STAT_TILE constant in card-registry.ts.
+        // The STAT_TILE constant in card_registry.rs.
         CardLimit {
             card_type: card_type.to_owned(),
-            min_size: Size { w: 2.0, h: 2.0 },
+            min_size: Size { w: 2.0, h: 3.0 },
             max_size: Size { w: 6.0, h: 3.0 },
-            default_size: Size { w: 3.0, h: 2.0 },
-            default_size_sm: Size { w: 2.0, h: 2.0 },
+            default_size: Size { w: 3.0, h: 3.0 },
+            default_size_sm: Size { w: 2.0, h: 3.0 },
         }
     }
 
@@ -407,11 +407,11 @@ mod tests {
     fn floors_follow_the_column_count() {
         let limit = stat_limit("reading-progress");
         let mobile = floors(&limit, 4.0);
-        assert_eq!((mobile.min_w, mobile.min_h, mobile.max_w), (2.0, 2.0, 4.0));
+        assert_eq!((mobile.min_w, mobile.min_h, mobile.max_w), (2.0, 3.0, 4.0));
         let desktop = floors(&limit, 12.0);
         assert_eq!(
             (desktop.min_w, desktop.min_h, desktop.max_w),
-            (3.0, 2.0, 6.0)
+            (3.0, 3.0, 6.0)
         );
     }
 
@@ -419,7 +419,7 @@ mod tests {
     fn normalize_clamps_size_and_keeps_the_card_on_the_grid() {
         let limits = [stat_limit("reading-progress")];
         let out = normalize_item(&item("a", 11.0, 0.0, 1.0, 1.0), &limits, 12.0).unwrap();
-        assert_eq!((out.x, out.w, out.h), (9.0, 3.0, 2.0));
+        assert_eq!((out.x, out.w, out.h), (9.0, 3.0, 3.0));
         assert_eq!(out.id, "a");
     }
 
@@ -455,6 +455,6 @@ mod tests {
         let items = [item("a", 0.0, 0.0, 2.0, 2.0), item("b", 0.0, 1.0, 3.0, 2.0)];
         let out = pack_sm(&items, &limits).unwrap();
         let b = out.iter().find(|p| p.id == "b").unwrap();
-        assert_eq!((b.w, b.x, b.y), (4.0, 0.0, 2.0));
+        assert_eq!((b.w, b.x, b.y), (4.0, 0.0, 3.0));
     }
 }

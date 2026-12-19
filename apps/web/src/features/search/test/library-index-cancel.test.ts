@@ -6,7 +6,7 @@
  * controller, so the nav chip shows it and either place can stop it.
  */
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import type { Paper } from "@weaveforge/core";
 
 import {
@@ -18,6 +18,12 @@ import {
   type AutoIndexDeps,
 } from "../application/parts-1";
 import type { LibraryIndexResult } from "../application/parts-1";
+import { loadTestCore } from "@/lib/test/load-test-core";
+
+// The background run reads its recent failures through the Rust core.
+before(async () => {
+  await loadTestCore();
+});
 
 const store = new Map<string, string>([["thesis.search.pdf-auto", "1"]]);
 (globalThis as Record<string, unknown>).localStorage = {

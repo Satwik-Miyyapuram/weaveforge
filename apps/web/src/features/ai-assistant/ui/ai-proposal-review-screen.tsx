@@ -1,14 +1,13 @@
 "use client";
 
 import { formatError } from "@/lib/format-error";
-import { localOffset } from "@/lib/parts-1";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { AiEvidence, AiWriteProposal } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { AI_PROPOSALS_CHANGED_EVENT, announceAiProposalsChanged } from "@/lib/parts";
 import { Markdown } from "@/components/markdown/markdown";
-import { EntityCard } from "@/components/entity-card";
 import { ScreenHead } from "@/components/screen-head";
 import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
@@ -18,7 +17,8 @@ import { readyCore } from "@/lib/rust-core";
 import { groupProposals, KIND_GROUP_PREFIX, runBulk, type ProposalGrouping } from "../application/parts";
 import { useUndoWindow } from "./use-undo-window";
 import { Button } from "@/components/button";
-import { Chip } from "@/components/controls";
+import { MoreMenu } from "@/components/header-actions";
+import type { MenuItem } from "@/components/menu";
 
 /** A proposal's text, rendered so its `[[links]]` are links, not brackets (E36). */
 function ProposalMarkdown({ text }: { text: string }) {
@@ -120,23 +120,35 @@ function reviewHeading(item: AiWriteProposal): string {
   return label[item.kind];
 }
 
-/** Card tint: green adds, yellow changes what is there, lilac links things. */
-function toneFor(kind: AiWriteProposal["kind"]): string {
+/** The nav icon of what a suggestion changes. */
+function kindIcon(kind: AiWriteProposal["kind"]): string {
   switch (kind) {
-    case "append_paper_note": case "create_vault_note": case "create_log_entry":
-    case "append_vault_note": case "paper_annotation":
-      return "done";
-    case "relation": case "milestone_follow_up": case "experiment_follow_up": case "zotero_import":
-      return "review";
+    case "create_vault_note": case "edit_vault_note": case "append_vault_note":
+      return "notes";
+    case "create_log_entry":
+      return "calendar";
+    case "experiment_update": case "experiment_follow_up":
+      return "flask";
+    case "milestone_status": case "milestone_follow_up":
+      return "flag";
+    case "report_edit":
+      return "doc";
+    case "reading_list_change":
+      return "list";
+    case "relation":
+      return "graph";
     default:
-      return "planned";
+      return "book";
   }
 }
 
+/** Kinds that make something new, so their Before is empty. */
+const CREATES: ReadonlySet<AiWriteProposal["kind"]> = new Set(["create_vault_note", "create_log_entry"]);
+
 function approveLabel(item: AiWriteProposal): string {
-  if (item.kind === "append_paper_note") return "Approve and append";
-  if (item.kind === "paper_field_value") return "Approve and write cell";
-  return "Approve";
+  if (item.kind === "append_paper_note") return "Accept and append";
+  if (item.kind === "paper_field_value") return "Accept and write cell";
+  return "Accept";
 }
 
 /** One piece of claim-level provenance: excerpt with the used sentence lit up. */
@@ -200,6 +212,7 @@ function EvidencePane({ evidence }: { evidence: AiEvidence }) {
 }
 
 export function AiProposalReviewScreen() {
+  const router = useRouter();
   const [items, setItems] = useState<AiWriteProposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -243,7 +256,7 @@ export function AiProposalReviewScreen() {
       }
       changed(); await reload();
       if (conflicted) setError("Not applied: the target changed since this was suggested.");
-      else if (refreshFailed) setError("Approved, but the page list could not refresh.");
+      else if (refreshFailed) setError("Accepted, but the page list could not refresh.");
     } catch (err) { setError(formatError(err)); }
     finally { setBusy(null); }
   }
@@ -258,7 +271,7 @@ export function AiProposalReviewScreen() {
     catch (err) { setError(formatError(err)); }
     finally { setBusy(null); }
   }
-  const [grouping, setGrouping] = useState<ProposalGrouping>("document");
+  const [grouping, setGrouping] = useState<ProposalGrouping | "newest">("newest");
   const undoWindow = useUndoWindow();
   // Proposals waiting out the undo window leave the list, so the bulk action
   // reads as done; undo brings them back.
@@ -269,7 +282,10 @@ export function AiProposalReviewScreen() {
   // Bulk approve only touches what the user sees, so it follows the filtered list.
   const appendOnly = visible.filter((item) => item.kind === "append_paper_note");
   const groups = useMemo(
-    () => groupProposals(visible, grouping, [...sourceTargets.keys()]),
+    () =>
+      grouping === "newest"
+        ? [{ key: "", items: [...visible].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }]
+        : groupProposals(visible, grouping, [...sourceTargets.keys()]),
     [visible, grouping, sourceTargets],
   );
   function groupLabel(key: string): string {
@@ -284,7 +300,7 @@ export function AiProposalReviewScreen() {
     if (!ids.length) return;
     const count = `${ids.length} suggestion${ids.length === 1 ? "" : "s"}`;
     setError(null); setCreated(null);
-    undoWindow.schedule(`${action === "approve" ? "Approving" : "Rejecting"} ${count}…`, ids, () => void (async () => {
+    undoWindow.schedule(`${action === "approve" ? "Accepting" : "Dismissing"} ${count}…`, ids, () => void (async () => {
       setBusy("all");
       try {
         const facade = getContainer().aiProposals;
@@ -301,82 +317,76 @@ export function AiProposalReviewScreen() {
     })());
   }
   if (loading) return <ScreenLoader />;
+  const bulkOff = busy !== null || visible.length < 2;
+  const more: MenuItem[] = [
+    { id: "accept-all", label: "Accept all", disabled: bulkOff, onSelect: () => bulk(visible.map((item) => item.id), "approve") },
+    { id: "dismiss-all", label: "Dismiss all", danger: true, disabled: bulkOff, onSelect: () => bulk(visible.map((item) => item.id), "reject") },
+    ...(appendOnly.length > 1
+      ? [{ id: "append-only", label: `Accept the ${appendOnly.length} that only add`, disabled: busy !== null, onSelect: () => void approveAll() }]
+      : []),
+    { id: "order-sep", label: "", kind: "separator" },
+    { id: "newest", label: "Newest first", kind: "check", checked: grouping === "newest", onSelect: () => setGrouping("newest") },
+    { id: "by-document", label: "Group by document", kind: "check", checked: grouping === "document", onSelect: () => setGrouping("document") },
+    { id: "by-kind", label: "Group by kind", kind: "check", checked: grouping === "kind", onSelect: () => setGrouping("kind") },
+    { id: "settings-sep", label: "", kind: "separator" },
+    { id: "settings", label: "AI settings", onSelect: () => router.push("/settings") },
+  ];
   return <section className="screen ai-review-screen">
-    <ScreenHead title="AI suggestions" eyebrow="AI safety"><Button href="/settings">AI settings</Button></ScreenHead>
-    <p className="muted ai-review-lede">Nothing changes until you approve it.</p>
+    <ScreenHead title="AI suggestions" note={visible.length > 0 && <p className="ai-review-sub">{grouping === "newest" ? "Newest first" : grouping === "kind" ? "By kind" : "By document"} <span className="state-chip" data-state="attention">{visible.length} waiting</span></p>}><MoreMenu items={more} /></ScreenHead>
     {error && <p className="form-error" role="alert">{error}</p>}
     {created && <p className="muted" role="status">Created &ldquo;{created.title}&rdquo;. <Link href={`/notes?page=${encodeURIComponent(created.id)}`}>Open page &rarr;</Link></p>}
     {undoWindow.scheduled && <div className="card ai-review-undo" role="status"><span>{undoWindow.scheduled.label}</span><Button variant="secondary" size="sm" onClick={undoWindow.undo}>Undo</Button></div>}
-    {!items.length ? <EmptyState variant="first-run" icon={<NavIcon name="sparkle" />} title="Nothing to review" body="New AI suggestions will appear here before they can change your research workspace." /> : <>
-      <div className="card ai-review-toolbar"><div><strong>{visible.length} pending suggestion{visible.length === 1 ? "" : "s"}</strong><span className="muted"> · Each one waits for you. Additions only add text; nothing is overwritten.</span></div>
-        <div className="ai-review-bulk">
-          {appendOnly.length > 1 && <Button variant="secondary" disabled={busy !== null} onClick={() => void approveAll()}>Approve the {appendOnly.length} that only add</Button>}
-          {visible.length > 1 && <>
-            <Button variant="cancel" disabled={busy !== null} onClick={() => bulk(visible.map((item) => item.id), "reject")}>Reject all</Button>
-            <Button variant="primary" disabled={busy !== null} onClick={() => bulk(visible.map((item) => item.id), "approve")}>Approve all</Button>
-          </>}
-        </div>
-      </div>
-      {visible.length > 1 && <div className="ai-review-grouping" role="group" aria-label="Group suggestions">
-        <span className="muted">Group by</span>
-        <Chip pressed={grouping === "document"} onClick={() => setGrouping("document")}>Document</Chip>
-        <Chip pressed={grouping === "kind"} onClick={() => setGrouping("kind")}>Kind</Chip>
+    {!items.length ? <EmptyState variant="first-run" icon={<NavIcon name="sparkle" />} title="Nothing to review" body="New AI suggestions will appear here. Nothing changes in your research workspace until you accept it." /> : groups.map((group) => <section key={group.key} className="ai-review-group" aria-label={group.key ? groupLabel(group.key) : "Suggestions"}>
+      {group.key && <div className="ai-review-group-head">
+        <h3>{groupLabel(group.key)} <span className="muted">({group.items.length})</span></h3>
+        {group.items.length > 1 && <div className="ai-review-bulk">
+          <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => bulk(group.items.map((item) => item.id), "reject")}>Dismiss {group.items.length}</Button>
+          <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => bulk(group.items.map((item) => item.id), "approve")}>Accept {group.items.length}</Button>
+        </div>}
       </div>}
-      {groups.map((group) => <section key={group.key} className="ai-review-group" aria-label={groupLabel(group.key)}>
-        <div className="ai-review-group-head">
-          <h3>{groupLabel(group.key)} <span className="muted">({group.items.length})</span></h3>
-          {group.items.length > 1 && <div className="ai-review-bulk">
-            <Button variant="cancel" size="sm" disabled={busy !== null} onClick={() => bulk(group.items.map((item) => item.id), "reject")}>Reject {group.items.length}</Button>
-            <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => bulk(group.items.map((item) => item.id), "approve")}>Approve {group.items.length}</Button>
-          </div>}
-        </div>
-      <div className="ai-review-list">{group.items.map((item) => {
+      <ul className="card ai-review-rows">{group.items.map((item) => {
         const evidence = item.evidence ?? [];
         const preview = readyCore().splitProposalContent(item.content);
         const title = preview.title ?? reviewHeading(item);
-        return <EntityCard
-          key={item.id}
-          className={`ai-review-card${evidence.length ? " ai-review-card--split" : ""}`}
-          tone={toneFor(item.kind)}
-          title={title}
-          // The kind is already the title when the suggestion has none of its own.
-          badge={title === label[item.kind] ? undefined : <span className={`ai-kind ai-kind--${item.kind}`}>{label[item.kind]}</span>}
-          meta={<><time dateTime={item.createdAt}>{readyCore().formatDateTime(item.createdAt, localOffset(item.createdAt))}</time>{preview.why && <> · {preview.why}</>}</>}
-        >
-          <div className="ai-review-body">
-            {preview.body && <div className="ai-review-proposed">
-              {evidence.length > 0 && <h4 className="ai-review-colhead">Proposed write</h4>}
-              <ProposalMarkdown text={preview.body} />
-            </div>}
+        return <li key={item.id} className="ai-review-row">
+          <div className="ai-review-what">
+            <span className="ai-review-icon" aria-hidden="true"><NavIcon name={kindIcon(item.kind)} /></span>
+            <div>
+              <span className="ai-review-kind">{label[item.kind]}</span>
+              <strong className="ai-review-title">{title}</strong>
+            </div>
+          </div>
+          <div className="ai-review-change">
+            {CREATES.has(item.kind) && <div className="ai-review-box is-before" data-state="problem"><span className="ai-review-boxlabel">Before</span><s>Nothing yet</s></div>}
+            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">After</span><ProposalMarkdown text={preview.body} /></div>}
             {evidence.length > 0 && <div className="ai-review-evidence">
               <h4 className="ai-review-colhead">Evidence</h4>
               {evidence.map((ev, i) => <EvidencePane key={`${item.id}-${ev.sourceId}-${i}`} evidence={ev} />)}
             </div>}
+            {evidence.length === 0 && item.sourceLinks.length > 0 && (
+              <p className="ai-review-sources muted">
+                <span className="ai-review-sources-label">Sources</span>
+                {item.sourceLinks.map((raw, i) => {
+                  const target = sourceTargets.get(raw.trim());
+                  const href = target?.href ?? readyCore().sanitizeReaderHref(raw) ?? readyCore().sanitizeAppHref(raw);
+                  const text = target?.title ?? unresolvedSourceLabel(raw);
+                  const key = `${item.id}-src-${i}`;
+                  return href ? (
+                    <Link className="ai-review-source" key={key} href={href} title={raw}>
+                      {text}
+                    </Link>
+                  ) : (
+                    <span className="ai-review-source" key={key} title={raw}>
+                      {text}
+                    </span>
+                  );
+                })}
+              </p>
+            )}
           </div>
-          {evidence.length === 0 && item.sourceLinks.length > 0 && (
-            <p className="ai-review-sources muted">
-              <span className="ai-review-sources-label">Sources</span>
-              {item.sourceLinks.map((raw, i) => {
-                const target = sourceTargets.get(raw.trim());
-                const href = target?.href ?? readyCore().sanitizeReaderHref(raw) ?? readyCore().sanitizeAppHref(raw);
-                const text = target?.title ?? unresolvedSourceLabel(raw);
-                const key = `${item.id}-src-${i}`;
-                return href ? (
-                  <Link className="ai-review-source" key={key} href={href} title={raw}>
-                    {text}
-                  </Link>
-                ) : (
-                  <span className="ai-review-source" key={key} title={raw}>
-                    {text}
-                  </span>
-                );
-              })}
-            </p>
-          )}
-          <div className="ai-review-actions"><Button variant="cancel" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Reject</Button><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button></div>
-        </EntityCard>;
-      })}</div>
-      </section>)}
-    </>}
+          <div className="ai-review-actions"><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button></div>
+        </li>;
+      })}</ul>
+    </section>)}
   </section>;
 }

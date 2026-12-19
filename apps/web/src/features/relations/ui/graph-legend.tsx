@@ -21,6 +21,28 @@ function NodeSwatch({ shape, colour }: { shape: Shape; colour?: string }) {
   return <span className={`legend-node legend-node--${shape}`} style={colour ? { background: colour, color: colour } : undefined} />;
 }
 
+/** The mock's legend: a row of chips in the canvas's corner; status chips are filled in the node colour. */
+export function GraphLegendChips({
+  settings,
+}: {
+  settings: Pick<GraphViewSettings, "colorBy" | "nodePalette" | "nodeColors" | "colorGroups">;
+}) {
+  const { byKey } = useGraphColours(settings);
+  const wide = GRAPH_WIDE.has(settings.colorBy);
+  return (
+    <div className="graph-legend-chips" aria-label="Legend">
+      {settings.colorBy === "status" ? (
+        (["read", "reading", "to_read", "skimmed"] as const).map((k) => (
+          <span key={k} className="legend-item legend-chip" style={{ background: byKey[k] }}>{NODE_COLOR_LABELS[k]}</span>
+        ))
+      ) : (
+        <span className="legend-item"><NodeSwatch shape="circle" colour={wide ? undefined : byKey.paper} /> Paper</span>
+      )}
+      <span className="legend-item legend-key"><NodeSwatch shape="round" colour={wide ? undefined : byKey.note} /> Note</span>
+    </div>
+  );
+}
+
 /** Collapsible legend for the graph view: node shapes and colours, then edges. */
 export function GraphLegend({
   settings,
@@ -49,8 +71,8 @@ export function GraphLegend({
             ) : (
               <span className="legend-item"><NodeSwatch shape="circle" /> paper{wide ? "" : `, by ${settings.colorBy}`}</span>
             )}
-            <span className="legend-item"><NodeSwatch shape="diamond" colour={wide ? undefined : byKey.note} /> note</span>
-            <span className="legend-item"><NodeSwatch shape="round" colour={wide ? undefined : byKey.report} /> report</span>
+            <span className="legend-item"><NodeSwatch shape="round" colour={wide ? undefined : byKey.note} /> note</span>
+            <span className="legend-item"><NodeSwatch shape="diamond" colour={wide ? undefined : byKey.report} /> report</span>
             <span className="legend-item"><NodeSwatch shape="ring" colour={wide ? undefined : byKey.experiment} /> experiment</span>
           </div>
           {wide && (

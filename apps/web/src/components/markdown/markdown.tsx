@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fenceHtml, mountCodeBlocks } from "@/lib/code-block-renderers";
 import { readyCore } from "@/lib/rust-core";
 import {
   loadedMathRenderer,
@@ -205,10 +206,16 @@ function displayInline(source: string, options?: MarkdownRenderOptions): string 
   return `<span class="math-display-inline">${renderMath(source, true, options?.mathRenderer)}</span>`;
 }
 
+/** A private-use character standing in for one backslash-escaped character or code span. */
+const ESCAPED = String.fromCharCode(0xe000);
+
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
   const out: string[] = [];
+  // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
+  // Code spans wait there too, so the whole run is escaped in one Rust call.
+  const escaped: string[] = [];
   let text = "";
   const flush = () => {
     if (text) out.push(formatText(text, options));
@@ -216,8 +223,27 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   };
 
   for (let index = 0; index < s.length; index += 1) {
-    if (s[index] === "\\" && s[index + 1] === "$") {
-      text += "$";
+    // `\(…\)` is inline maths; `\[…\]` is display maths kept within the line.
+    // Only after a space or an opening bracket: glued to text, as in a Google
+    // Docs export's `}\[`, it is an escaped bracket.
+    if (s[index] === "\\" && (s[index + 1] === "(" || s[index + 1] === "[") && /[\s([{]/.test(s[index - 1] ?? " ")) {
+      const close = s[index + 1] === "(" ? "\\)" : "\\]";
+      const end = s.indexOf(close, index + 2);
+      const source = end === -1 ? "" : s.slice(index + 2, end);
+      if (source.trim()) {
+        flush();
+        out.push(
+          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
+        );
+        index = end + close.length - 1;
+        continue;
+      }
+    }
+
+    // A backslash before ASCII punctuation is that character, literally (CommonMark).
+    if (s[index] === "\\" && /[!-/:-@[-`{-~]/.test(s[index + 1] ?? "")) {
+      escaped.push(s[index + 1] ?? "");
+      text += ESCAPED;
       index += 1;
       continue;
     }
@@ -237,7 +263,9 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf("`", index + 1);
       if (end !== -1) {
         flush();
-        out.push(`<code>${escapeHtml(s.slice(index + 1, end))}</code>`);
+        // Escaped with the backslash escapes below, in the same one call.
+        escaped.push(s.slice(index + 1, end));
+        out.push(`<code>${ESCAPED}</code>`);
         index = end;
         continue;
       }
@@ -251,21 +279,6 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       text += url;
       index += url.length - 1;
       continue;
-    }
-
-    // `\(…\)` is inline maths; `\[…\]` is display maths kept within the line.
-    if (s[index] === "\\" && (s[index + 1] === "(" || s[index + 1] === "[")) {
-      const close = s[index + 1] === "(" ? "\\)" : "\\]";
-      const end = s.indexOf(close, index + 2);
-      const source = end === -1 ? "" : s.slice(index + 2, end);
-      if (source.trim()) {
-        flush();
-        out.push(
-          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
-        );
-        index = end + close.length - 1;
-        continue;
-      }
     }
 
     // `$$…$$` in the middle of a paragraph: display maths, one line.
@@ -295,7 +308,9 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     text += s[index];
   }
   flush();
-  return out.join("");
+  let next = 0;
+  const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
+  return out.join("").replaceAll(ESCAPED, () => safe[next++] ?? "");
 }
 
 /** Split one table row into cells, honouring `\|` as a literal pipe. */
@@ -644,7 +659,18 @@ export function Markdown({
     () => ({ __html: renderFencedMarkdown(children, { ...options, mathRenderer }) }),
     [children, options, mathRenderer],
   );
-  return <div className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
+  const ref = useModCodeBlocks(markup);
+  return <div ref={ref} className={className ? `markdown ${className}` : "markdown"} dangerouslySetInnerHTML={markup} />;
+}
+
+/**
+ * Fills the mod code-block placeholders in the element after each new body;
+ * returns the ref to put on that element.
+ */
+export function useModCodeBlocks(body: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? mountCodeBlocks(ref.current) : undefined), [body]);
+  return ref;
 }
 
 /** One line of user text (a title) through the same engine, as a span so it fits in a heading or a button. */
@@ -708,9 +734,11 @@ function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): stri
   return splitFences(md)
     .map((segment) => {
       if (segment.kind === "prose") return renderProseMarkdown(segment.text, options);
-      const lang = segment.info.trim().split(/\s+/)[0] ?? "";
-      const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
-      return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;
+      return fenceHtml(segment.info, segment.code, () => {
+        const lang = segment.info.trim().split(/\s+/)[0] ?? "";
+        const langAttr = lang ? ` data-lang="${readyCore().escapeHtml(lang)}"` : "";
+        return `<pre class="md-code"${langAttr}><code>${escapeHtml(segment.code)}</code></pre>`;
+      });
     })
     .join("");
 }
@@ -735,7 +763,7 @@ export async function renderMarkdownWithShiki(
     parts.push(
       segment.kind === "prose"
         ? renderProseMarkdown(segment.text, options)
-        : await highlight(segment.code, segment.info, mode),
+        : await fenceHtml(segment.info, segment.code, () => highlight(segment.code, segment.info, mode)),
     );
   }
   return parts.join("");

@@ -6,7 +6,7 @@
  *
  * Selectors:
  * - features/sync/ui/git-screen.tsx: heading "No repository connected", "Open settings", or "Sync now".
- * - features/wiki/ui/wiki-screen.tsx: "Open review queue", "Choose what to scan…", "Select none", "Select all",
+ * - features/wiki/ui/wiki-screen.tsx: ⋯ "Open review queue", "Choose what to scan…", "Select none", "Select all",
  *   "Scan <n> document(s)", "Cancel", "Re-check", "Rebuild index page"; errors are p.error[role=alert].
  *
  * Bugs are recorded with test.fail() and a one-line reason; a test that starts passing then fails the run.
@@ -57,7 +57,8 @@ test.describe("git and wiki explorer", () => {
 
   test("Open review queue goes to the review screen", async ({ app }) => {
     await openInProject(app, "/wiki");
-    await app.getByRole("link", { name: "Open review queue" }).or(app.getByRole("button", { name: "Open review queue" })).first().click();
+    await app.locator(".screen-head").getByRole("button", { name: "More actions" }).click();
+    await app.getByRole("menuitem", { name: "Open review queue" }).click();
     await expect(app).toHaveURL(/\/ai-review/);
   });
 

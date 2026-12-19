@@ -2,6 +2,7 @@
 
 import { formatError } from "@/lib/format-error";
 import { localOffset } from "@/lib/parts-1";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getContainer } from "@/bootstrap";
 import { useProject } from "@/features/projects";
@@ -15,6 +16,7 @@ import { NavIcon } from "@/app/nav-icon";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
+import { AddButton, MoreMenu } from "@/components/header-actions";
 
 function repoWebUrl(i: Integration): string {
   const { repo } = readyCore().gitConnection(i);
@@ -24,6 +26,7 @@ function repoWebUrl(i: Integration): string {
 
 /** Git tab: pulls the connected repo's branches + commits (git → here). */
 export function GitScreen() {
+  const router = useRouter();
   const { current } = useProject();
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [branches, setBranches] = useState<GitBranch[]>([]);
@@ -123,16 +126,8 @@ export function GitScreen() {
         eyebrow="Code for the experiments"
         search={integration ? { value: search, onChange: setSearch, label: "Search commits" } : undefined}
       >
-        {integration && (
-          <Button href="/settings">
-            Settings
-          </Button>
-        )}
-        {integration && (
-          <Button variant="primary" onClick={() => void load(branch)} disabled={loading}>
-            {loading ? "Syncing…" : "Sync now"}
-          </Button>
-        )}
+        {integration && <AddButton label={loading ? "Syncing…" : "Sync now"} onClick={() => void load(branch)} disabled={loading} />}
+        {integration && <MoreMenu items={[{ id: "settings", label: "Settings", onSelect: () => router.push("/settings") }]} />}
       </ScreenHead>
       {loading && !integration && <ScreenLoader status="Loading git history…" />}
       {!loading && !integration && (

@@ -8,8 +8,20 @@ import { ChevronIcon } from "./chevron-icon";
 import { ComboboxButton, Swatch } from "./controls";
 import { focusFirstControl, focusFirstField } from "./modal";
 import { VIEWPORT_PAD } from "./viewport-pad";
+/**
+ * Where a panel `ph` tall opens for trigger box `tr`: below when it fits, else
+ * above when it fits there, else on the roomier side. `maxHeight` is the room on
+ * that side, so a panel taller than the window scrolls inside it.
+ */
+export function placePopover(tr: { top: number; bottom: number }, ph: number, vh: number, pad: number): { top: number; maxHeight: number } {
+  const below = vh - pad - (tr.bottom + 6);
+  const above = tr.top - 6 - pad;
+  if (ph <= below || above <= below) return { top: tr.bottom + 6, maxHeight: Math.max(0, below) };
+  return { top: Math.max(pad, tr.top - 6 - ph), maxHeight: above };
+}
+
 /** What the trigger is drawn as; each maps to one button primitive. */
-type Trigger = "button" | "icon" | "swatch" | "select";
+type Trigger = "button" | "icon" | "swatch" | "select" | "add";
 
 /**
  * A button that opens an anchored panel (used for filters that we don't want
@@ -23,6 +35,7 @@ export function Popover({
   ariaLabel,
   trigger = "button",
   caret = true,
+  tone,
   colour,
   portal = false,
   disabled = false,
@@ -37,7 +50,8 @@ export function Popover({
   /**
    * What the trigger is drawn as: a secondary `button` with a caret, a square
    * `icon` button, a colour `swatch` (painted with `colour`), or a `select`
-   * field. The icon and swatch take their name from `ariaLabel`.
+   * field, or the header's `add` split (`+`, rule, caret). The icon, swatch and
+   * add take their name from `ariaLabel`.
    */
   trigger?: Trigger;
   /**
@@ -45,6 +59,8 @@ export function Popover({
    * it is named and tipped by `ariaLabel` instead.
    */
   caret?: boolean;
+  /** The `icon` trigger's tone, e.g. `primary` for a header's ▾. */
+  tone?: "default" | "primary";
   /** The swatch trigger's colour. */
   colour?: string;
   /** Greys the trigger; the panel cannot open. */
@@ -88,24 +104,23 @@ export function Popover({
     const place = () => {
       const tr = trigger.getBoundingClientRect();
       const pw = panel.offsetWidth;
-      const ph = panel.offsetHeight;
+      // Full content height: offsetHeight is already capped once maxHeight is set.
+      const ph = panel.scrollHeight || panel.offsetHeight;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
       let left = align === "right" ? tr.right - pw : tr.left;
       left = Math.max(VIEWPORT_PAD, Math.min(left, vw - pw - VIEWPORT_PAD));
 
-      let top = tr.bottom + 6;
-      if (top + ph > vh - VIEWPORT_PAD) {
-        const above = tr.top - ph - 6;
-        if (above >= VIEWPORT_PAD) top = above;
-      }
+      const { top, maxHeight } = placePopover(tr, ph, vh, VIEWPORT_PAD);
 
       setPanelPos({
         position: "fixed",
         top,
         left,
         right: "auto",
+        // Only a panel taller than the room scrolls; others keep overflow for their flyouts.
+        ...(ph > maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
         // Portalled panels can open from inside a modal, so they stack above it.
         zIndex: portal ? "var(--z-menu)" : "var(--z-popover)",
         visibility: "visible",
@@ -162,7 +177,7 @@ export function Popover({
   // An icon or swatch has no words of its own; the primitive gives it a tooltip from `ariaLabel`.
   const triggerButton =
     trigger === "icon" ? (
-      <IconButton {...opens} aria-expanded={open} label={ariaLabel ?? ""}>
+      <IconButton {...opens} aria-expanded={open} label={ariaLabel ?? ""} tone={tone}>
         {label}
         {badge}
       </IconButton>
@@ -171,6 +186,12 @@ export function Popover({
         {label}
         {badge}
       </Swatch>
+    ) : trigger === "add" ? (
+      <Button variant="primary" {...opens} aria-expanded={open} aria-label={ariaLabel} title={ariaLabel}>
+        {label}
+        <span className="add-split-rule" aria-hidden="true" />
+        <ChevronIcon open={open} className="popover-caret" />
+      </Button>
     ) : trigger === "select" ? (
       <ComboboxButton {...opens} expanded={open} aria-label={ariaLabel}>
         {label}

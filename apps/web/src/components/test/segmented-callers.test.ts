@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
 
-test("the shared-with-me type filter is a SegmentedControl", () => {
+// Mock B moved the shared-with-me type filter into the head's ⋯ menu.
+test("the shared-with-me type filter is never a hand-made toggle group", () => {
   const src = read("features/sharing/ui/shared-with-me-screen.tsx");
-  assert.match(src, /<SegmentedControl\b/);
   assert.doesNotMatch(src, /<ToggleButton\b/);
 });
 

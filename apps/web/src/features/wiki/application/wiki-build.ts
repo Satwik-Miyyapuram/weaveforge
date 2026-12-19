@@ -272,12 +272,12 @@ export async function proposeMissingPages(targets: readonly string[]): Promise<n
   return plans.length ? proposeWikiPages(plans) : 0;
 }
 
-/**
- * The wiki pages most recently written, newest first. A page only exists once
- * its proposal was approved, so its creation time is when it was approved.
- */
-export async function recentlyApprovedWikiPages(
-  limit = 5,
-): Promise<{ id: string; title: string; createdAt: string }[]> {
-  return readyCore().recentlyApprovedWikiPages(await notes(), limit);
+/** The wiki's pages, each with how many distinct pages it links to. */
+export async function wikiPageList(): Promise<{ id: string; title: string; links: number }[]> {
+  const core = readyCore();
+  return core.wikiPageRefs(await notes()).map((page) => ({
+    id: page.id,
+    title: page.title,
+    links: new Set(core.extractWikilinks(page.body).map((link) => link.target).filter(Boolean)).size,
+  }));
 }

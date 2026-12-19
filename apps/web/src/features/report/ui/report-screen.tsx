@@ -26,6 +26,7 @@ import { navTransition } from "@/lib/view-transition";
 import { SectionRow, SectionCard } from "./section-card";
 import { progressOf, collectSectionIds, patchSectionInTree, flattenParentOptions, sectionsEyebrow } from "./report-section-tree";
 import { Button } from "@/components/button";
+import { AddButton } from "@/components/header-actions";
 import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
 import { sectionKey } from "./remove-section";
 
@@ -224,13 +225,7 @@ export function ReportScreen() {
   return (
     <section className="screen report-screen">
       <ScreenHead title="Report" eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}>
-        <Button
-          variant="primary"
-         
-          onClick={() => setComposeOpen(true)}
-        >
-          New section
-        </Button>
+        <AddButton label="New section" onClick={() => setComposeOpen(true)} />
       </ScreenHead>
 
       {composeOpen && (

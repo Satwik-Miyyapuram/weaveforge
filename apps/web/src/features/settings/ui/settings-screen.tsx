@@ -19,9 +19,11 @@ import { SearchSettingsPanel } from "./search-settings-panel";
 import { PasteSettingsPanel } from "./paste-settings-panel";
 import { EditorSettingsPanel } from "./editor-settings-panel";
 import { WorkspaceFolderPanel } from "./workspace-folder-panel";
+import { ModulesPanel } from "./modules-panel";
+import { ModsPanel } from "./mods-panel";
 import { AiProviderPanel } from "./ai-provider-panel";
 import { LocalApiPanel } from "./local-api-panel";
-import { AccountInfoPanel } from "./account-info-panel";
+import { AccountHero, AccountInfoPanel } from "./account-info-panel";
 import { PrivacyNotice } from "./privacy-notice";
 import { ExportDataPanel } from "./export-data-panel";
 import { CoreVersion } from "./core-version";
@@ -40,6 +42,7 @@ import { GENERATED_MCP_ENABLED } from "@/deployment/generated-registry";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import { RowButton, TabButton } from "@/components/controls";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/view-icons";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 // Only the Tokens tab paints it, so it stays out of the route's first load.
@@ -63,16 +66,18 @@ const DeleteAccountPanel = dynamic(() => import("./delete-account-panel").then((
  */
 const SETTINGS_TABS = [
   { id: "account", label: "Account" },
-  { id: "org", label: "Org" },
+  { id: "org", label: "Organization" },
   { id: "appearance", label: "Appearance" },
   { id: "search", label: "Search" },
   { id: "paste", label: "Paste" },
   { id: "editor", label: "Editor" },
   { id: "workspace", label: "Workspace" },
+  { id: "modules", label: "Modules" },
+  { id: "mods", label: "Mods" },
   { id: "ai", label: "AI" },
   { id: "tokens", label: "Access tokens" },
   { id: "integrations", label: "Integrations" },
-  { id: "sync", label: "Sync" },
+  { id: "sync", label: "Connections" },
   { id: "calendar", label: "Calendar" },
   { id: "data", label: "Data" },
   { id: "updates", label: "Updates" },
@@ -90,7 +95,7 @@ type RailGroupWords = {
 };
 
 /**
- * The tabs, gathered into the six groups the side rail lists. Choosing a group
+ * The tabs, gathered into the seven groups the side rail lists. Choosing a group
  * opens its first tab; the group's other tabs sit under it while it is open.
  */
 const SETTINGS_GROUPS: readonly (RailGroupWords & {
@@ -99,13 +104,15 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
   tabs: readonly SettingsTabId[];
 })[] = [
   {
-    id: "account", label: "Account and lab", labelWithout: { tab: "org", label: "Account" }, icon: "person",
-    tabs: ["account", "org", "tokens"], hints: [["account", "profile, password"], ["org", "lab"], ["tokens", "tokens"]],
+    id: "account", label: "Account", icon: "person",
+    tabs: ["account", "tokens"], hints: [["account", "profile, password"], ["tokens", "tokens"]],
   },
+  { id: "org", label: "Organization", icon: "people", tabs: ["org"], hints: [["org", "lab, members, roles"]] },
   { id: "appearance", label: "Appearance", icon: "palette", tabs: ["appearance"], hints: [["appearance", "theme, tint, text"]] },
   {
     id: "editor", label: "Editor and writing", icon: "pen",
-    tabs: ["editor", "paste", "workspace"], hints: [["editor", "editor"], ["paste", "paste"], ["workspace", "workspace"]],
+    tabs: ["editor", "paste", "workspace", "modules", "mods"],
+    hints: [["editor", "editor"], ["paste", "paste"], ["workspace", "workspace"], ["modules", "modules"], ["mods", "mods"]],
   },
   { id: "ai", label: "Search and AI", icon: "search", tabs: ["search", "ai"], hints: [["search", "search"], ["ai", "models, API keys"]] },
   {
@@ -117,6 +124,7 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
 
 const GROUP_ICONS = {
   person: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5" /></>,
+  people: <><circle cx="9" cy="8" r="3" /><path d="M3 19c.9-3 3.1-4.6 6-4.6s5.1 1.6 6 4.6" /><circle cx="16.5" cy="9" r="2.5" /><path d="M16 14.4c2.4.1 4.2 1.6 5 4.1" /></>,
   palette: <><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.5-2.1-.6-1.2.2-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.5 8.5 0 0 0 12 3Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="14.5" cy="7" r="1" /></>,
   pen: <><path d="M4 20l1-4L16 5l3 3L8 19l-4 1Z" /><path d="M14 7l3 3" /></>,
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /><path d="M11 8v6M8 11h6" /></>,
@@ -180,11 +188,14 @@ export function SettingsScreen() {
   const aiAccessSnapshot = useRef<UserSettings | null>(null);
   const [tab, setTab] = useState<SettingsTabId>("account");
   const [findQuery, setFindQuery] = useState("");
+  // Phone only: the groups are a list until one is opened (mock B). The CSS
+  // ignores it on a wide screen, where rail and section sit side by side.
+  const [drilled, setDrilled] = useState(false);
 
   // Read on mount and on real hash navigations (the sync badge); `selectTab`'s
   // replaceState fires no `hashchange`, so it never fights the click.
   useEffect(() => {
-    const read = () => { const fromHash = tabFromHash(window.location.hash); if (fromHash) setTab(fromHash); };
+    const read = () => { const fromHash = tabFromHash(window.location.hash); if (fromHash) { setTab(fromHash); setDrilled(true); } };
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
@@ -382,10 +393,19 @@ export function SettingsScreen() {
   return (
     <section className="screen settings-screen">
       <ScreenHead
-        title="Settings"
-        eyebrow={hasAccount ? "Saved on this device and synced to your account" : "Saved on this device"}
-      />
-      <div className="settings-layout">
+        title={tab === "org" ? "Organization" : "Settings"}
+        eyebrow={tab === "org" ? "Settings" : "App"}
+      >
+        {/* The Organization panel portals its ⋯ menu here (mock B). */}
+        {tab === "org" && <span id="settings-head-slot" className="settings-head-slot" />}
+      </ScreenHead>
+      <div className={`settings-layout${drilled ? " is-drilled" : ""}`}>
+      {/* Phone (mock B): the account card heads the list and opens Account. */}
+      {hasAccount && (
+        <a className="settings-account-link" href="#settings-account">
+          <AccountHero />
+        </a>
+      )}
       <nav className="settings-rail" aria-label="Settings sections">
         <SettingsFind
           query={findQuery}
@@ -394,16 +414,17 @@ export function SettingsScreen() {
           onQuery={setFindQuery}
           onPick={(id) => {
             selectTab(id);
+            setDrilled(true);
             setFindQuery("");
           }}
         />
         {!findHits && groups.map((g) => {
           const open = g.tabs.includes(tab);
           return (
-            <div key={g.id} className={`settings-rail-group${open ? " is-open" : ""}`}>
+            <div key={g.id} className={`settings-rail-group${open ? " is-open" : ""}`} data-group={g.id}>
               <RowButton
                 current={open}
-                onClick={() => { if (!open) selectTab(g.tabs[0]!); }}
+                onClick={() => { setDrilled(true); if (!open) selectTab(g.tabs[0]!); }}
               >
                 <span className="settings-rail-icon" aria-hidden>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -419,6 +440,7 @@ export function SettingsScreen() {
                   </span>
                   <span className="settings-rail-hint">{g.hint}</span>
                 </span>
+                <span className="settings-rail-chevron" aria-hidden><ChevronRightIcon /></span>
               </RowButton>
               {open && g.tabs.length > 1 && (
                 <div className="settings-rail-tabs" role="tablist" aria-label={g.label}>
@@ -440,6 +462,11 @@ export function SettingsScreen() {
         })}
       </nav>
       <div className="settings-body">
+      <span className="settings-back">
+        <Button variant="link" onClick={() => setDrilled(false)}>
+          <ChevronLeftIcon /> All settings
+        </Button>
+      </span>
 
       {tab === "updates" && (
         <div id="settings-updates" className="settings-anchor" role="tabpanel" aria-labelledby="settings-tab-updates">
@@ -456,6 +483,8 @@ export function SettingsScreen() {
       )}
 
       {tab === "workspace" && <WorkspaceFolderPanel />}
+      {tab === "modules" && <ModulesPanel />}
+      {tab === "mods" && <ModsPanel />}
 
       {tab === "ai" && <AiProviderPanel />}
 
@@ -514,7 +543,7 @@ export function SettingsScreen() {
           {userIntegrations.length > 0 ? (
             <div id="settings-integrations" className="add-form settings-anchor" role="tabpanel" aria-labelledby="settings-tab-integrations">
               <h3 className="settings-group">Integrations</h3>
-              <p className="muted">Metadata sources for your library. Tap one to configure it.</p>
+              <p className="muted">Metadata sources for your library. Choose one to configure it.</p>
               {isOfflineBuild() ? (
                 // The desktop keeps keys on this machine, signed in or not.
                 // Saying so is the whole point: a reader who has just signed in

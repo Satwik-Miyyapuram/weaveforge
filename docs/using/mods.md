@@ -1,0 +1,124 @@
+---
+covers:
+  - apps/web/src/lib/mods
+  - apps/web/src/features/settings/ui/mods-panel.tsx
+  - apps/web/src/components/mod-page-screen.tsx
+  - packages/mod-api
+  - plugins/create-weaveforge-mod
+checked: 2026-12-12
+---
+# Mods
+
+A mod is a small add-on that someone wrote for WeaveForge. It can add a page,
+a command, a Home card, a button on the ink bar, a right-click menu row, a way
+to open a new kind of file, an importer, an exporter, or a drawing for a kind
+of code block in your notes.
+
+Mods live in your workspace, in `.weaveforge/mods/`, one folder per mod. They
+travel with the workspace, so every computer that opens it has the same mods.
+
+> **Only turn on mods you trust.** A mod is code from another person. It runs
+> with the same access as the app itself: it can read your notes and suggest
+> changes, and nothing keeps it in a box. Changes a mod suggests to your files
+> still wait for you in the review queue.
+
+## Turn mods on
+
+1. Open **Settings**, then the **Mods** tab.
+2. Tick **Allow community mods**. Until you do, no mod runs at all.
+3. Tick each mod you want. A new mod is always off until you tick it.
+
+Each mod shows its version, its author, what it **can use** (for example
+`files:read` to read your workspace, `files:write` to suggest changes, or
+`network:api.example.org` to reach one website) and whether it is running.
+A mod that fails shows its error in red under its name; the rest of the app
+keeps working. **Open** goes to the mod's page.
+
+## Install a mod
+
+In **Settings → Editor and writing → Mods**, under **Install a mod**:
+
+- **Install from GitHub**: type the repository as `owner/repo` or paste its
+  address, then click the button. WeaveForge downloads the mod's files from the
+  repository's default branch.
+- **Install from folder**: pick the mod's folder on your computer.
+
+Either way the mod is copied into `.weaveforge/mods/<its id>/` and starts off.
+Tick it to turn it on. You can also copy a mod's folder into
+`.weaveforge/mods/` yourself; in the desktop app it shows up on its own, and
+elsewhere after **Reload mods**.
+
+To remove a mod, untick it, then delete its folder from `.weaveforge/mods/`.
+
+## Where mods show up
+
+| A mod adds | You find it |
+| --- | --- |
+| A page | In the sidebar under **Mods** (desktop), and from **Open** in Settings → Editor and writing → Mods |
+| A command | In the search box (Ctrl+K, ⌘K on a Mac), and on its own keys if the mod gives it some |
+| A Home card | On Home, under the usual cards |
+| A side panel | Beside the reader or beside a note |
+| An ink bar button | On the ink bar, after the built-in tools |
+| A right-click row | In the right-click menu of what the mod names |
+| An exporter | In a note card's menu, as "Export as …"; the file downloads |
+| An importer | In the Notes menu, as "Import …"; the file becomes a new note |
+| A file view | When you open a file with that ending |
+| A code block drawing | In a note's reading view, in place of a ```` ``` ```` block of that language |
+
+## Make your own mod
+
+A mod is a folder with three files:
+
+- `manifest.json` says who the mod is:
+
+  ```json
+  {
+    "id": "my-mod",
+    "name": "My mod",
+    "version": "0.1.0",
+    "minAppVersion": "0.9.14",
+    "permissions": [],
+    "platforms": ["desktop", "web", "phone"],
+    "entry": "main.js"
+  }
+  ```
+
+  The `id` must match the folder name: 2 to 64 lowercase letters, digits or
+  dashes. `permissions` lists any of `files:read`, `files:write`, `clipboard`,
+  `ai` and `network:<host>`.
+- `main.js` is plain JavaScript. It exports `onload(api)`, which registers what
+  the mod adds. Everything it registers is removed when the mod is turned off.
+- `styles.css` (optional) is loaded with the mod and removed with it.
+
+The quickest start is the template. From a copy of the WeaveForge repository:
+
+```bash
+node plugins/create-weaveforge-mod/bin/create.mjs my-mod --into <workspace>/.weaveforge/mods
+```
+
+Add `--from word-count`, `--from bar-chart` or `--from plain-text-export` to
+start from one of the examples instead:
+
+- **word-count** adds a page that counts the words of pasted text.
+- **bar-chart** draws a ```` ```bars ```` code block with one `label: number`
+  per line as bars.
+- **plain-text-export** adds "Export as Plain text" to a note's menu.
+
+Inside `onload`, `api` has:
+
+| Part | What it does |
+| --- | --- |
+| `api.ui` | `registerPage`, `registerCommand`, `registerHomeCard`, `registerSidePanel`, `registerToolbarButton`, `registerContextMenu` |
+| `api.files` | `registerView`, `registerImporter`, `registerExporter` |
+| `api.markdown` | `registerCodeBlock` |
+| `api.tools.call(name, input)` | The same tools the AI assistant and the MCP plugin use, such as `search_workspace`; `suggest_*` tools need `files:write` |
+| `api.settings` | `get` and `set` for the mod's own settings, kept in the workspace settings file |
+
+The full list of types is in `packages/mod-api/src/api.ts`.
+
+## Limits
+
+- Mods are not sandboxed; see the warning above.
+- The **Mods** group in the sidebar is on desktop only. On a phone, open a
+  mod's page from Settings → Editor and writing → Mods.
+- A theme cannot come from a mod yet.

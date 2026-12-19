@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { DocumentModeSwitch, canSplit, modeOptions } from "../document-mode-switch";
+import { DocumentModeSwitch, DocumentViewToggles, canSplit, modeOptions, previewSideSection } from "../document-mode-switch";
 import { PreviewIcon } from "../view-icons";
 import {
   MD_SPLIT_KEY,
@@ -50,7 +50,7 @@ test("every text document offers Text and Ink; one without ink greys Ink rather 
 });
 
 test("Text and Ink are icons, not words: each named for screen readers and the hover tip", () => {
-  const html = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} />);
+  const html = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} />);
   for (const name of ["Text", "Ink"]) {
     const tag = html.match(new RegExp(`<button[^>]*aria-label="${name}"[^>]*>(.*?)</button>`));
     assert.ok(tag, `${name} is named`);
@@ -60,7 +60,7 @@ test("Text and Ink are icons, not words: each named for screen readers and the h
 });
 
 test("Text and Ink are plain icon buttons like the toolbar's, not boxed segments", () => {
-  const html = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} />);
+  const html = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} />);
   assert.match(html, /role="group" aria-label="Mode"/);
   assert.doesNotMatch(html, /wf-seg/);
   for (const name of ["Text", "Ink"]) assert.match(html, new RegExp(`<button[^>]*class="wf-btn wf-icon wf-sm"[^>]*aria-label="${name}"|<button[^>]*aria-label="${name}"[^>]*class="wf-btn wf-icon wf-sm"`));
@@ -78,10 +78,10 @@ test("Ink does not look like edit, Text is not a bare T, Preview shows the split
   assert.notEqual(icon("Ink"), icon("Text"));
   withStorage(() => {
     setMdSplitSide("side");
-    const beside = renderToStaticMarkup(<DocumentModeSwitch modes={["edit"]} mode="edit" onMode={() => {}} />);
+    const beside = renderToStaticMarkup(<DocumentViewToggles mode="edit" />);
     assert.match(beside, /aria-label="Preview"[^>]*>.*M12 4v16/, "beside: a vertical divider");
     setMdSplitSide("below");
-    const below = renderToStaticMarkup(<DocumentModeSwitch modes={["edit"]} mode="edit" onMode={() => {}} />);
+    const below = renderToStaticMarkup(<DocumentViewToggles mode="edit" />);
     assert.match(below, /aria-label="Preview"[^>]*>.*M3 12h18/, "below: a horizontal divider");
   });
 });
@@ -135,9 +135,11 @@ test("every editor and the header switch share one preview choice", () =>
     assert.equal(heard, 2);
   }));
 
-test("on a page the control is Mode then a Preview toggle, greyed outside Text", () => {
-  const on = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} />);
-  assert.match(on, /aria-label="Mode"/);
+test("the mode switch holds only the modes; Preview is a view toggle of its own", () => {
+  const modes = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} />);
+  assert.match(modes, /aria-label="Mode"/);
+  assert.doesNotMatch(modes, /Preview|Visual editing|Split options/);
+  const on = renderToStaticMarkup(<DocumentViewToggles mode="edit" />);
   const previewBtn = (html: string) => html.match(/<button[^>]*aria-label="Preview"[^>]*>(.*?)<\/button>/);
   const btn = previewBtn(on);
   assert.ok(btn, "Preview is a named button");
@@ -145,7 +147,7 @@ test("on a page the control is Mode then a Preview toggle, greyed outside Text",
   assert.match(btn[1] ?? "", /^<svg/, "Preview is an icon, not a word");
   assert.doesNotMatch(on, />Preview</);
   assert.doesNotMatch(on, />Read</);
-  const ink = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="ink" onMode={() => {}} />);
+  const ink = renderToStaticMarkup(<DocumentViewToggles mode="ink" />);
   assert.match(previewBtn(ink)?.[0] ?? "", /disabled=""/, "Preview greys out on the sheet");
   const noInk = renderToStaticMarkup(<DocumentModeSwitch modes={["edit"]} mode="edit" onMode={() => {}} />);
   assert.match(noInk, /<button[^>]*aria-label="Ink"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Ink"/, "Ink is greyed, not gone");
@@ -154,11 +156,24 @@ test("on a page the control is Mode then a Preview toggle, greyed outside Text",
   assert.doesNotMatch(read("app/styles/editor-workspace.css"), /\.md-live-choice\b/);
 });
 
-test("on a page, where Split is inline, its side lives in the ⋯ menu", () => {
-  const src = read("components/document-mode-switch.tsx");
-  assert.match(src, /<CardMenu\b/);
-  assert.match(src, /Preview beside/);
-  assert.match(src, /Preview below/);
+test("on a page the Preview side lives in the bar's one More, not a second ⋯", () => {
+  assert.doesNotMatch(read("components/document-mode-switch.tsx"), /<CardMenu\b/);
+  withStorage(() => {
+    setMdPreviewMode("off");
+    assert.equal(previewSideSection("edit", "off"), undefined, "no side to pick while Preview is off");
+    assert.equal(previewSideSection("ink", "below"), undefined, "the sheet has no Preview");
+    const section = previewSideSection("edit", "below");
+    assert.deepEqual(section?.items.map((i) => [i.label, i.checked]), [["Preview beside", false], ["Preview below", true]]);
+  });
+});
+
+test("each note page puts Preview and Visual at the bar's end and the side in More", () => {
+  for (const rel of ["features/papers/ui/paper-note.tsx", "features/report/ui/section-note.tsx", "features/vault/ui/vault-screen/page-editor.tsx"]) {
+    const code = read(rel);
+    assert.match(code, /end=\{[\s\S]*?<DocumentViewToggles/, `${rel}: Preview and Visual at the end`);
+    assert.match(code, /usePreviewSideSection\(/, `${rel}: the side in More`);
+    assert.doesNotMatch(code, /<DocumentModeSwitch[^>]*(visual|onVisual)=/, `${rel}: no view toggles in the mode switch`);
+  }
 });
 
 test("the page number has no field box, like the zoom value beside it", () => {
@@ -170,7 +185,7 @@ test("the page number has no field box, like the zoom value beside it", () => {
 
 test("Visual editing is a Text-only toggle that shows whether Live Preview is on", () =>
   withStorage(() => {
-    const on = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    const on = renderToStaticMarkup(<DocumentViewToggles mode="edit" split={false} visual={true} onVisual={() => {}} />);
     const btn = on.match(/<button[^>]*aria-label="Visual editing"[^>]*>/);
     assert.ok(btn, "Visual editing is a named button");
     assert.match(btn[0], /aria-pressed="true"/);
@@ -178,7 +193,7 @@ test("Visual editing is a Text-only toggle that shows whether Live Preview is on
 
 test("Visual editing does not wear the toolbar Preview's eye: one icon, one meaning", () =>
   withStorage(() => {
-    const on = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    const on = renderToStaticMarkup(<DocumentViewToggles mode="edit" split={false} visual={true} onVisual={() => {}} />);
     const visual = on.match(/aria-label="Visual editing"[^>]*>([\s\S]*?)<\/button>/);
     assert.ok(visual);
     // An eye is the almond outline with a pupil, whatever the exact numbers.
@@ -188,12 +203,12 @@ test("Visual editing does not wear the toolbar Preview's eye: one icon, one mean
 
 test("Visual editing is hidden on Ink, where there is no Markdown text to edit", () =>
   withStorage(() => {
-    const ink = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="ink" onMode={() => {}} split={false} visual={true} onVisual={() => {}} />);
+    const ink = renderToStaticMarkup(<DocumentViewToggles mode="ink" split={false} visual={true} onVisual={() => {}} />);
     assert.doesNotMatch(ink, /Visual editing/);
   }));
 
 test("Visual editing is only shown when the caller passes onVisual", () =>
   withStorage(() => {
-    const none = renderToStaticMarkup(<DocumentModeSwitch modes={["edit", "ink"]} mode="edit" onMode={() => {}} split={false} />);
+    const none = renderToStaticMarkup(<DocumentViewToggles mode="edit" split={false} />);
     assert.doesNotMatch(none, /Visual editing/);
   }));

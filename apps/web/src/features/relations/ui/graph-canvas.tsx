@@ -21,11 +21,12 @@ import {
   mergeSimNodes,
   useEscapeToClear,
   useFollowSeed,
+  usePauseWhileHidden,
 } from "./graph-canvas-hooks";
 import { useGraphColours } from "./graph-colours";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { setGravity } from "./graph-gravity";
-import { paintStamp, paintStampLabel, stampRadius, textWidth } from "./graph-stamp";
+import { paintStamp, paintStampLabel, shapeHalf, stampRadius, textWidth } from "./graph-stamp";
 import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
@@ -60,6 +61,7 @@ export function GraphCanvas({
   membership,
   lists,
   fill = false,
+  fitRequest = 0,
   localSeed,
   localDepth,
   pinned,
@@ -81,6 +83,8 @@ export function GraphCanvas({
   membership: Map<string, Set<string>>;
   lists: ReadingList[];
   fill?: boolean;
+  /** Each bump re-frames the whole graph, taking the camera back from the user. */
+  fitRequest?: number;
   localSeed: string | null;
   localDepth: number;
   pinned: Map<string, { x: number; y: number }>;
@@ -136,6 +140,14 @@ export function GraphCanvas({
   // Keep the whole graph in view while the container resizes, until the user
   // takes over. Also fires once the lazy FG instance attaches (fgReady).
   useEffect(() => { autoFit(); }, [autoFit, fgReady]);
+
+  useEffect(() => {
+    if (!fitRequest) return;
+    autoFitRef.current = true;
+    autoFit(400);
+    // Only a new request re-frames; a resize already refits through the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitRequest]);
 
   // Manual pan/zoom/drag hands camera control to the user.
   const stopAutoFit = useCallback(() => { autoFitRef.current = false; }, []);
@@ -309,25 +321,25 @@ export function GraphCanvas({
 
   /** Outlines a node's shape — the same per kind in every theme. */
   const traceShape = useCallback(
-    (node: GNode, ctx: CanvasRenderingContext2D, r: number, dx = 0, dy = 0) => {
+    (node: GNode, ctx: CanvasRenderingContext2D, radius: number, dx = 0, dy = 0) => {
       ctx.beginPath();
+      const r = shapeHalf(node.kind, radius);
       const x = (node.x ?? 0) + dx;
       const y = (node.y ?? 0) + dy;
       if (node.kind === "tag") {
         ctx.rect(x - r, y - r, r * 2, r * 2);
       } else if (node.kind === "note") {
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(x - r, y - r, r * 2, r * 2, 3);
+        } else {
+          ctx.rect(x - r, y - r, r * 2, r * 2);
+        }
+      } else if (node.kind === "report") {
         ctx.moveTo(x, y - r);
         ctx.lineTo(x + r, y);
         ctx.lineTo(x, y + r);
         ctx.lineTo(x - r, y);
         ctx.closePath();
-      } else if (node.kind === "report") {
-        const rr = r * 0.9;
-        if (typeof ctx.roundRect === "function") {
-          ctx.roundRect(x - rr, y - rr, rr * 2, rr * 2, 3);
-        } else {
-          ctx.rect(x - rr, y - rr, rr * 2, rr * 2);
-        }
       } else {
         ctx.arc(x, y, r, 0, 2 * Math.PI);
       }
@@ -345,7 +357,6 @@ export function GraphCanvas({
   );
 
   const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
-  const inkColor = css?.getPropertyValue("--ink").trim() || "#2c2a26";
   const fontFamily = css?.getPropertyValue("--font").trim() || "sans-serif";
 
   const relationById = useMemo(() => new Map(relations.map((e) => [e.id, e])), [relations]);
@@ -446,6 +457,7 @@ export function GraphCanvas({
   }, [searchHits, centerOnSearch]);
 
   useFollowSeed(localSeed, data.nodes, fgRef, autoFitRef);
+  usePauseWhileHidden(fgRef, fgReady);
 
   // warmupTicks stays 0: the library would otherwise run its ticks synchronously
   // before the first paint. Its own animation frames run the layout after it.
@@ -554,7 +566,7 @@ export function GraphCanvas({
               if (colours.stamp) {
                 paintStampLabel(ctx, label, lx, ly, labelBox, colours.stamp);
               } else {
-                ctx.fillStyle = inkColor;
+                ctx.fillStyle = colours.text;
                 ctx.textAlign = "center";
                 ctx.fillText(label, lx, ly);
               }
@@ -562,7 +574,7 @@ export function GraphCanvas({
           }
           if (pinned.has(node.id)) {
             traceShape(node, ctx, r);
-            ctx.strokeStyle = inkColor;
+            ctx.strokeStyle = colours.text;
             ctx.lineWidth = size.line * 0.6;
             ctx.stroke();
           }

@@ -184,6 +184,8 @@ On a Mac, Ctrl means ⌘.
 - An arrow key nudges a selected figure 1 mm; with Shift, 10 mm.
 - Shortcuts are ignored while you are typing in a text box.
 - Each stroke is drawn as one smooth filled outline.
+- Zoomed in, ink keeps as much detail as it does at 100 %, so small fast
+  writing keeps its loops.
 - Ink colours follow the theme: switching between light and dark redraws your
   strokes in the matching shade, and the saved ink stays the same.
 - Ink stays where you wrote it on the page. Editing the text never moves it.

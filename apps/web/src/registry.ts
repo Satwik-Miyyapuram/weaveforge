@@ -5,6 +5,8 @@ import {
   GENERATED_BUILTIN_SHELL_MODULES,
 } from "@/deployment/generated-registry";
 import { type IntegrationConfig, readIntegrationConfig } from "@/integrations/config";
+import { type CombinedView, applyCombinedViews } from "@/lib/combined-views";
+import { type ModulePrefs, switchedOnModules } from "@/lib/module-switches";
 import type { FeatureModule, NavItem } from "@weaveforge/core";
 
 // --- web-feature-module ---
@@ -51,16 +53,24 @@ export interface ModuleRegistry {
 /**
  * Build the feature module registry from deployment config (env + weaveforge.config.ts).
  */
-export function buildModuleRegistry(config: IntegrationConfig = readIntegrationConfig()): ModuleRegistry {
+export function buildModuleRegistry(
+  config: IntegrationConfig = readIntegrationConfig(),
+  prefs: ModulePrefs = { disabled: [] },
+  views: readonly CombinedView[] = [],
+): ModuleRegistry {
   const pluginModules = getAppConfig().pluginModules;
   const pluginMain = pluginModules.filter((m) => !m.shell);
   const pluginShell = pluginModules.filter((m) => m.shell);
-  const modules = [...BUILTIN_MODULES, ...pluginMain].filter((m) => moduleEnabled(m, config));
-  const shellModules = [...BUILTIN_SHELL_MODULES, ...pluginShell].filter((m) => {
+  const builtMain = [...BUILTIN_MODULES, ...pluginMain].filter((m) => moduleEnabled(m, config));
+  const builtShell = [...BUILTIN_SHELL_MODULES, ...pluginShell].filter((m) => {
     if (m.requiresNetwork && isOfflineBuild()) return false;
     const allowlist = getAppConfig().enabledBuiltinFeatureIds;
     return !allowlist || pluginShell.includes(m) || allowlist.includes(m.id);
   });
+  // The person's switches come last: they pick from what the build ships.
+  const switchedOn = new Set(switchedOnModules([...builtMain, ...builtShell], prefs));
+  const modules = builtMain.filter((m) => switchedOn.has(m));
+  const shellModules = builtShell.filter((m) => switchedOn.has(m));
   const allModules = [...modules, ...shellModules];
   const navItems = modules.flatMap((m) => m.navItems);
   const homeNavItem = modules.find((module) => module.id === "dashboard")?.navItems[0] ?? {
@@ -73,7 +83,7 @@ export function buildModuleRegistry(config: IntegrationConfig = readIntegrationC
     .filter((m) => !m.navGroup)
     .flatMap((m) => m.navItems)
     .filter((item) => item.key !== homeNavItem.key);
-  const navGroups = buildNavGroupsFromModules(modules);
+  const navGroups = applyCombinedViews(buildNavGroupsFromModules(modules), views, modules);
   const webModules = [...modules, ...shellModules] as WebFeatureModule[];
   return { modules, shellModules, allModules, navItems, homeNavItem, topNavItems, navGroups, webModules };
 }
@@ -113,9 +123,16 @@ export function groupForPath(
   return groups.find((g) => g.items.some((it) => pathname.startsWith(it.path)) || activeNavItem(g.items, pathname));
 }
 
+/** Mock B's phone strip order; it differs from the sidebar's. Unlisted keys keep their place at the end. */
+const PHONE_TAB_ORDER = ["papers", "vault", "wiki", "graph", "reading-lists", "experiments", "plan", "logbook", "git", "supervision"];
+
 /** The views a phone shows of a group: the strip's tabs and the swipe's stops. */
-export function phoneItems<T extends { mobile?: boolean }>(items: readonly T[]): T[] {
-  return items.filter((it) => it.mobile !== false);
+export function phoneItems<T extends { mobile?: boolean; key?: string }>(items: readonly T[]): T[] {
+  const rank = (it: T) => {
+    const i = PHONE_TAB_ORDER.indexOf(it.key ?? "");
+    return i < 0 ? PHONE_TAB_ORDER.length : i;
+  };
+  return items.filter((it) => it.mobile !== false).sort((a, b) => rank(a) - rank(b));
 }
 
 /** The item a path belongs to: exact or deepest `path/` prefix, so /report/overleaf is not also /report. */

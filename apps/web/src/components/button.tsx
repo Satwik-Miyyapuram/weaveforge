@@ -20,14 +20,14 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "wf-btn wf-primary",
   secondary: "wf-btn",
   ghost: "wf-btn wf-ghost",
-  cancel: "wf-btn wf-danger-ghost",
-  danger: "wf-btn wf-danger",
+  cancel: "wf-btn wf-ghost wf-danger",
+  danger: "wf-btn wf-primary wf-danger",
   link: "wf-link",
 };
 
 type Common = { variant?: ButtonVariant; size?: ButtonSize; children?: ReactNode };
-type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { href?: undefined; ref?: Ref<HTMLButtonElement> };
-type AsLink = Common & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "className"> & { href: string };
+type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "style"> & { href?: undefined; ref?: Ref<HTMLButtonElement> };
+type AsLink = Common & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "className" | "style"> & { href: string };
 
 /** The app's one button. Pass `href` to get a link drawn as a button; it goes through next/link. */
 export function Button(props: AsButton | AsLink) {
@@ -41,20 +41,21 @@ export function Button(props: AsButton | AsLink) {
   return <button type={type} {...attrs} className={cls}>{children}</button>;
 }
 
-type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title" | "className"> & {
+type IconProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title" | "className" | "style"> & {
   /** Names the button for screen readers and the hover tip. */
   label: string;
   /** Replaces the hover text, e.g. to add the shortcut. */
   tip?: string;
-  /** `danger` tints it red, for closing and removing. */
-  tone?: "default" | "danger";
+  /** `danger` tints it red, for closing and removing; `primary` is the header's `+`. */
+  tone?: "default" | "danger" | "primary";
   size?: ButtonSize;
   ref?: Ref<HTMLButtonElement>;
 };
 
 const ICON_CLASS = {
   default: { default: "wf-btn wf-icon", sm: "wf-btn wf-icon wf-sm" },
-  danger: { default: "wf-btn wf-icon wf-danger-ghost", sm: "wf-btn wf-icon wf-danger-ghost wf-sm" },
+  danger: { default: "wf-btn wf-icon wf-danger", sm: "wf-btn wf-icon wf-danger wf-sm" },
+  primary: { default: "wf-btn wf-icon wf-primary", sm: "wf-btn wf-icon wf-primary wf-sm" },
 } as const;
 
 /** A square button with only an icon. */

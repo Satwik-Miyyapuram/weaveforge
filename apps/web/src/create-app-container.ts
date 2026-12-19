@@ -100,7 +100,7 @@ import {
   closeFolder,
 } from "@/features/workspace/application/workspace-folder";
 import { desktop } from "@/lib/desktop/desktop-bridge";
-import { startInputIdleWatch } from "@/lib/desktop/input-idle";
+import { watchInputIdle } from "@/container/input-idle-release";
 import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
@@ -150,9 +150,6 @@ function collabRelay(backend: WiredBackend) {
   return { origin, token: () => backend.auth.getAccessToken(), keys, bringIn: backend.noteBringIn, papers };
 }
 
-/** The page's input-idle watch is started once and lives as long as the page. */
-let inputIdleWatched = false;
-
 export async function createAppContainer(): Promise<CreatedAppContainer> {
   const [
     { wireIntegrations },
@@ -185,12 +182,8 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   // old user with data still on the server is stopped earlier by the Install 0.9.7 gate.
   // No account wires its own folder inside `wireBackend`, so OPFS is not opened for it.
   const shell = desktop();
-  // Desktop only: after 30 s without input the shell drops WebView2 to its lower memory level.
-  // One watch per page: a second container (HMR) must not stack another.
-  if (shell && !inputIdleWatched) {
-    inputIdleWatched = true;
-    startInputIdleWatch((idle) => shell.setInputIdle?.(idle));
-  }
+  // Desktop only: idle input lowers WebView2's memory level and lets read caches go.
+  if (shell) watchInputIdle(shell);
   const personal = shell
     ? wireDesktopFileBackend(shell, workspaceSettings)
     : isLocalMode()

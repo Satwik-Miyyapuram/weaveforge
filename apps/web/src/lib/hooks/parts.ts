@@ -9,9 +9,12 @@ import {
 } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
 import { readStored, readStoredJson, writeStored, writeStoredJson } from "@/lib/safe-storage";
+import { MODULE_PREFS_KEY, type ModulePrefs, parseModulePrefs } from "@/lib/module-switches";
+import { COMBINED_VIEWS_KEY, type CombinedView, parseCombinedViews } from "@/lib/combined-views";
+import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { buildModuleRegistry, type ModuleRegistry } from "@/registry";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 // --- use-citation-format-preference ---
 /**
@@ -76,14 +79,11 @@ export function useIsDetailView(): boolean {
  *
  * Three shell components — the tab bar, the sub-tab strip and the swipe
  * gesture — each carried the same `useMemo(() => buildModuleRegistry(
- * getContainer().integrationConfig), [])`. The computation is pure and its
- * input cannot change without a reload, so building it three times bought
- * nothing but three copies of the wiring to keep in step; the copy is also how
- * the three would drift if the registry ever needed an argument.
+ * getContainer().integrationConfig), [])`. Building it three times bought
+ * nothing but three copies of the wiring to keep in step.
  *
- * The memo has an empty dependency list on purpose, matching what it replaced:
- * `integrationConfig` is fixed at container construction, so it is a constant
- * for the life of the page and re-reading it per render would only add work.
+ * `integrationConfig` is fixed at container construction, so it is not a
+ * dependency; only the module switches are.
  *
  * `getContainer()` during render is safe by contract here and the contract is
  * worth stating: these components only mount inside `AppShell`, below
@@ -91,7 +91,37 @@ export function useIsDetailView(): boolean {
  * that renders above that gate may call this hook.
  */
 export function useModuleRegistry(): ModuleRegistry {
-  return useMemo(() => buildModuleRegistry(getContainer().integrationConfig), []);
+  const prefs = useModulePrefs();
+  const views = useCombinedViews();
+  return useMemo(() => buildModuleRegistry(getContainer().integrationConfig, prefs, views), [prefs, views]);
+}
+
+/** Settings key of the switched-off module ids. */
+export const MODULES_DISABLED_KEY: readonly string[] = [...MODULE_PREFS_KEY, "disabled"];
+
+/**
+ * The module switches in settings.json, the one registry input that changes
+ * while the page lives. The snapshot is the `disabled` list itself: `set`
+ * writes nested keys in place, so the `modules` object keeps its identity while
+ * the list it holds is replaced. Same list, same prefs object.
+ */
+export function useModulePrefs(): ModulePrefs {
+  const rawDisabled = useSyncExternalStore(
+    (listener) => workspaceSettings.subscribe(listener),
+    () => workspaceSettings.get(MODULES_DISABLED_KEY),
+    () => undefined,
+  );
+  return useMemo(() => parseModulePrefs({ disabled: rawDisabled }), [rawDisabled]);
+}
+
+/** The combined views in settings.json; same stored list, same array. */
+export function useCombinedViews(): CombinedView[] {
+  const raw = useSyncExternalStore(
+    (listener) => workspaceSettings.subscribe(listener),
+    () => workspaceSettings.get(COMBINED_VIEWS_KEY),
+    () => undefined,
+  );
+  return useMemo(() => parseCombinedViews(raw), [raw]);
 }
 
 /** The grouped nav items alone, for the components that only read those. */

@@ -137,6 +137,16 @@ pub fn is_rotated_text(transform: &[f64]) -> bool {
     a <= 0.0 || b.abs() > a.abs() * 0.1
 }
 
+/// [`is_rotated_text`] for a page's items at once: `pairs` holds each matrix's `a, b`
+/// in turn, and the result one flag (1 rotated, 0 not) per pair.
+#[must_use]
+pub fn rotated_text_flags(pairs: &[f64]) -> Vec<u8> {
+    pairs
+        .chunks(2)
+        .map(|pair| u8::from(is_rotated_text(pair)))
+        .collect()
+}
+
 /// A line being joined from items; `spread` is its baseline spread.
 struct Joined {
     line: OutlineTextItem,
@@ -588,6 +598,13 @@ mod tests {
         assert!(is_rotated_text(&[0.0, 1.0, -1.0, 0.0, 10.0, 10.0]));
         assert!(is_rotated_text(&[1.0, 0.5]));
         assert!(is_rotated_text(&[]));
+    }
+
+    #[test]
+    fn rotated_text_flags_match_one_call_per_item() {
+        let pairs = [1.0, 0.0, 0.0, 1.0, 1.0, 0.5, -1.0, 0.0];
+        assert_eq!(rotated_text_flags(&pairs), vec![0, 1, 1, 1]);
+        assert!(rotated_text_flags(&[]).is_empty());
     }
 
     #[test]

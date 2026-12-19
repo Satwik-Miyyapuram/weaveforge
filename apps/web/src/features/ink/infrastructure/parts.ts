@@ -402,7 +402,8 @@ export class FolderInkNotes implements InkNoteLocator {
       this.report("warn", `ink: ${dir} holds strokes but there is no note beside it; it was left as it is`);
     }
     for (const id of legacyIds) {
-      if (claims.has(id)) continue;
+      // Already copied (its note lost the id after the copy) or holding no strokes: nothing is owed.
+      if (claims.has(id) || (await legacyInkPages(fs, id)).length === 0) continue;
       const dir = `${LEGACY_INK_DIR}/${id}`;
       this.report("warn", `ink: ${dir} holds strokes but no note has id ${id}; it was left as it is`);
     }

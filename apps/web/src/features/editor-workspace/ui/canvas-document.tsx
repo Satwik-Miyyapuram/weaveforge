@@ -4,20 +4,10 @@ import { useCallback, useMemo } from "react";
 import { LazyCanvasEditor as CanvasEditor } from "@/features/canvas";
 import { resolveCanvasFile } from "@/features/canvas/application/canvas-files";
 import { canvasImages } from "@/features/canvas/application/canvas-images";
-import type { Document } from "../application/parts";
+import type { FileViewProps } from "@/lib/file-views";
 
 /** A canvas note in a pane: the canvas editor, its file nodes resolved against the workspace. */
-export function CanvasDocument({
-  doc,
-  documents,
-  onSave,
-  onOpen,
-}: {
-  doc: Document;
-  documents: readonly Document[];
-  onSave: (body: string, base: string | undefined) => unknown;
-  onOpen: (doc: Document) => void;
-}) {
+export function CanvasDocument({ doc, documents, onSave, onOpen }: FileViewProps) {
   const filePaths = useMemo(() => documents.filter((d) => d !== doc).map((d) => d.path), [documents, doc]);
   const images = useMemo(() => canvasImages(doc.id), [doc.id]);
   const onOpenFile = useCallback(

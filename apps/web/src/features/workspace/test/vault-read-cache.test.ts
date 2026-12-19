@@ -10,7 +10,7 @@ import {
   DesktopWorkspaceFs,
   type VaultFileBridge,
 } from "../infrastructure/parts";
-import { isCacheable, resetVaultCacheForTests } from "../infrastructure/vault-read-cache";
+import { forgetVaultTexts, isCacheable, resetVaultCacheForTests } from "../infrastructure/vault-read-cache";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -340,4 +340,18 @@ test("a removed file is not served from the cache", async () => {
   await a.readText("notes/a.md");
   await a.remove("notes/a.md");
   await assert.rejects(a.readText("notes/a.md"), /ENOENT/);
+});
+
+test("going idle drops the cached texts and keeps the stats", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile("notes/a.md", "hello");
+  const { bridge, calls } = countingBridge(fs);
+  const a = new DesktopWorkspaceFs(bridge);
+  await a.readText("notes/a.md");
+  await a.stat("notes/a.md");
+  forgetVaultTexts();
+  assert.equal(await a.readText("notes/a.md"), "hello");
+  await a.stat("notes/a.md");
+  assert.equal(calls.read, 2);
+  assert.equal(calls.stat, 1);
 });

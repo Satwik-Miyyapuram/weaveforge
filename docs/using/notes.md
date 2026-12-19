@@ -1,8 +1,10 @@
 ---
 covers:
+  - apps/web/src/components/filter-row.tsx
+  - apps/web/src/components/document-toolbar.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-11-21
+checked: 2026-12-14
 ---
 # Notes
 
@@ -15,7 +17,7 @@ with `#hashtags`.
 
 ### Create a note
 
-1. On the Notes screen, click **New note**.
+1. On the Notes screen, click **New note** (the + at the head of the list).
 2. WeaveForge makes a note titled `Untitled`. If that title is taken, it picks
    a unique title.
 3. The note opens with its title selected, so you can type over it.
@@ -34,19 +36,26 @@ ink: it says so and shows an **Open folder** link to the workspace settings.
 
 ### Import notes
 
-1. Drag `.md` files or a `.zip` onto the list, or click **More**.
+1. Drag `.md` files or a `.zip` onto the list, or click **More actions** (⋯).
 2. Choose **Import zip…** or **Import folder…**.
 3. The result line reads, for example, `Imported 3 notes, 1 folder.`
 
 To bring in a OneNote section instead, choose **Import OneNote section…** in the
-same **More** menu. See [Import a OneNote section](onenote-import.md).
+same **More actions** menu. See [Import a OneNote section](onenote-import.md).
 
 ### Find a note
 
 1. Type in the **Search notes** box to search titles and text.
-2. Open the **Lists** or **Tags** filter beside the list and pick values. **Tags** appears
-   once a note has a tag. Click **Clear** to remove the chosen values.
-3. If nothing matches, click **Clear filters**.
+2. Open the **Type**, **Folder** or **Tags** filter beside the list and pick
+   values (**Lists** joins them while a list from the Lists screen filters the notes). **Type** keeps notes, canvases or folders; **Folder** keeps the notes directly
+   in a folder. **Folder** appears once a project has a folder, **Tags** once a note has a
+   tag. Click **Clear** to remove the chosen values.
+3. Pick an order in the sort menu at the start of the row: **Sort: Edited** (newest edit
+   first, the default), **Sort: Added** or **Sort: Title**.
+4. If nothing matches, click **Clear filters**.
+
+On a phone, tap **Filters** under the search box to pick filters and the sort;
+**Reset** clears them.
 
 ### Rename a note
 
@@ -114,18 +123,22 @@ before you open it in WeaveForge.
 
 | Label | Where |
 |---|---|
-| **New note** | Head of the list, and the empty state |
-| **More** | Head of the list. Opens the import and wiki items |
-| **Import zip…** | **More** menu |
-| **Import folder…** | **More** menu |
-| **Wiki** | **More** menu. Opens the wiki |
+| **New note** | The + at the head of the list, and the empty state |
+| **More actions** | The ⋯ at the head of the list. Opens the import and wiki items |
+| **Import zip…** | **More actions** menu |
+| **Import folder…** | **More actions** menu |
+| **Wiki** | **More actions** menu, and Library in the sidebar. Opens the wiki |
 | **Search notes** | Search box in the head |
-| **Lists**, **Tags** | Filter row beside the list. A filter with no values is hidden |
+| **Type**, **Folder**, **Lists**, **Tags** | Filter row beside the list, after the sort menu. A filter with no values is hidden; **Lists** shows only while a list from the Lists screen filters the notes |
+| **Sort: Edited**, **Sort: Added**, **Sort: Title** | Sort menu at the start of the filter row |
 | **Clear** | Filter row, once a filter value is chosen |
 | **Clear filters** | Empty state after a filter matches nothing |
 | **Delete note** | Note bar, and the card action |
 | **Remove from library** | Card action on a note shared with you |
 | **Open in editor** | Note bar. Opens the full Editor |
+| **Preview**, **Visual editing** | Right end of the note bar, in Text. **Preview** shows the drawn note next to the text; **Visual editing** hides Markdown marks except where you type |
+| **Text**, **Ink**, **Focus** | Right end of the note bar, after **Preview**. **Text** and **Ink** switch the mode; **Focus**, in Ink, shows only the page |
+| **Preview beside**, **Preview below** | The note bar's **More** menu, while **Preview** is on |
 | **Undo** | Delete toast |
 
 ### Messages

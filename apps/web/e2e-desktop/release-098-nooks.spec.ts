@@ -67,11 +67,12 @@ async function badToasts(app: Page): Promise<string[]> {
 }
 
 /** Trashes each test note so runs do not pile files into the Dev workspace. */
-async function trashNotes(app: Page, titles: string[]) {
+async function trashNotes(app: Page, titles: string[], paths: string[] = []) {
   for (const title of titles) {
     const path = await findNoteFile(app, title);
-    if (path) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path);
+    if (path) paths.push(path);
   }
+  for (const path of new Set(paths)) await app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path);
 }
 
 test.describe("release 0.9.8 nooks", () => {
@@ -164,8 +165,11 @@ test.describe("release 0.9.8 nooks", () => {
     const target = `e2e-nooks-target-${stamp}`;
     const renamed = `e2e-nooks-moved-${stamp}`;
     const linker = `e2e-nooks-linker-${stamp}`;
+    // A rename changes the title but keeps the file name, so findNoteFile cannot find it after.
+    let targetPath: string | null = null;
     try {
       await createNote(app, target);
+      await expect.poll(async () => (targetPath = await findNoteFile(app, target)) ?? "", { timeout: 10_000 }).not.toBe("");
       await createNote(app, linker);
       await visibleEditor(app).click();
       // insertText skips bracket auto-close, so the file holds exactly this.
@@ -194,7 +198,7 @@ test.describe("release 0.9.8 nooks", () => {
       const issues = errors.take("nooks-rename");
       expect(issues, formatIssues(issues)).toEqual([]);
     } finally {
-      await trashNotes(app, [target, renamed, linker]);
+      await trashNotes(app, [target, linker], targetPath ? [targetPath] : []);
     }
   });
 });

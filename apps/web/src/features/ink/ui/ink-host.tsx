@@ -79,7 +79,7 @@ import { useInkRecognition } from "./use-ink-recognition";
 import { InkPrintPreview } from "./ink-print-preview";
 import { usePageExport } from "./use-page-export";
 import { pageGapPx } from "./ink-bar-more";
-import { reachesPastBottom, seamOverflowInto } from "./ink-seam-overflow";
+import { seamOverflowInto, wantsSheetAfter } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
 import { pasteFromClipboard } from "./ink-paste-menu";
@@ -483,10 +483,10 @@ export function InkHost({
   // `backend` so a renderer that came up later is told too.
   useEffect(() => send({ type: "seamless", on: seamless }), [pen.backend, send, seamless]);
 
-  // A flowing note's last sheet always has room below: ink past its bottom gets a sheet to land on.
+  // A flowing note grows as it is written on: once its last sheet holds ink, a blank sheet follows.
   useEffect(() => {
-    if (seamless && reachesPastBottom(strokesMap?.get(pageCount - 1), pageSize.height)) ensurePageCount(pageCount + 1);
-  }, [ensurePageCount, pageCount, pageSize.height, seamless, strokesMap]);
+    if (seamless && wantsSheetAfter(strokesMap?.get(pageCount - 1))) ensurePageCount(pageCount + 1);
+  }, [ensurePageCount, pageCount, seamless, strokesMap]);
 
   /** A figure let go of after a move: kept on its page, or moved to the one it was dropped on. */
   const onFigureDrop = useFigureDrop({

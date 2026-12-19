@@ -4,7 +4,7 @@
  * one finger draws on a freeform page while two fingers pan it, and a paper paints in the reader.
  */
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, openInProject, openRoute, test } from "./dev-app";
+import { expect, openInProject, openRoute as navigate, test } from "./dev-app";
 import { formatIssues, scanPage, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
@@ -23,7 +23,19 @@ async function phone(app: Page) {
   cdp = await app.context().newCDPSession(app);
   await cdp.send("Emulation.setDeviceMetricsOverride", PHONE);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await dropDesktopMark(app);
   await expect.poll(() => app.evaluate(() => matchMedia("(pointer: coarse)").matches && innerWidth === 390)).toBe(true);
+}
+
+/** A phone is not the desktop app: drop its mark so the touch floor applies. */
+function dropDesktopMark(app: Page) {
+  return app.evaluate(() => document.documentElement.removeAttribute("data-desktop"));
+}
+
+/** Every load reruns the boot script, which marks the desktop app again. */
+async function openRoute(app: Page, route: string) {
+  await navigate(app, route);
+  await dropDesktopMark(app);
 }
 
 type Point = { x: number; y: number; id?: number };
@@ -67,6 +79,7 @@ test.describe.serial("phone mode", () => {
   test.afterEach(async ({ app }) => {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => undefined);
     await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await app.evaluate(() => document.documentElement.setAttribute("data-desktop", "")).catch(() => undefined);
     await cdp.detach().catch(() => undefined);
     for (const path of made.splice(0)) await trash(app, path);
   });
@@ -142,7 +155,9 @@ test.describe.serial("phone mode", () => {
     await openRoute(app, `/notes?page=${encodeURIComponent(path)}`);
     const bar = app.getByRole("toolbar", { name: "Canvas", exact: true }).first();
     await expect(bar).toBeVisible({ timeout: 30_000 });
-    expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(60);
+    // Tools are at least 44px on a touch screen, so a second row would make the bar twice a tool's height.
+    const tool = (await bar.getByRole("button").first().boundingBox())!.height;
+    expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(tool * 2);
     const surface = app.locator(".canvas-surface").first();
     const strokes = surface.locator("path.canvas-ink__stroke:not(.canvas-ink__stroke--draft)");
     const box = (await surface.boundingBox())!;
@@ -187,8 +202,9 @@ test.describe.serial("phone mode", () => {
     // Each rail group, then each tab inside it; the same ids the settings explorer walks.
     await openRoute(app, "/settings");
     // evaluateAll does not wait, so wait for the rail first.
-    await expect(app.locator(".settings-rail-group .settings-rail-label").first()).toBeVisible({ timeout: 30_000 });
-    const groups = await app.locator(".settings-rail-group .settings-rail-label").evaluateAll((els) => [...new Set(els.map((e) => e.firstChild?.textContent?.trim() ?? "").filter(Boolean))]);
+    // Mock B phone hides the Account row (its card sits above the list), so walk the visible rows.
+    await expect(app.locator(".settings-rail-group .settings-rail-label:visible").first()).toBeVisible({ timeout: 30_000 });
+    const groups = await app.locator(".settings-rail-group .settings-rail-label:visible").evaluateAll((els) => [...new Set(els.map((e) => e.firstChild?.textContent?.trim() ?? "").filter(Boolean))]);
     expect(groups.length, "settings rail groups").toBeGreaterThan(2);
     for (const group of groups) {
       await openRoute(app, "/settings");
