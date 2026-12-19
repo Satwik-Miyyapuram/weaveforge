@@ -1,6 +1,6 @@
-//! Stored documents behind the MiniSearch index for JavaScript (wf-core
-//! `search::minisearch_doc`). The JS names match
-//! `apps/web/src/features/search/infrastructure/minisearch-index.ts`, which keeps MiniSearch.
+//! The workspace keyword index for JavaScript (wf-core `search::minisearch_doc`): stored
+//! documents plus the BM25+ index. The JS names match
+//! `apps/web/src/features/search/infrastructure/minisearch-index.ts`.
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -12,7 +12,7 @@ use serde::Serialize;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::search::excerpt::Excerpt;
-use wf_core::search::minisearch_doc::{Candidate, DocRecord, DocStore, SearchHit};
+use wf_core::search::minisearch_doc::{DocRecord, DocStore, SearchHit, SearchOptions};
 use wf_core::search::query::{ParsedQuery, SearchKind};
 use wf_core::search::search_settings;
 
@@ -73,7 +73,7 @@ fn hits_to_js(hits: &[SearchHit]) -> Result<JsValue, JsValue> {
     Ok(out.into())
 }
 
-/// The stored documents of one MiniSearch index, with filters, document boosts and hit mapping.
+/// One workspace keyword index: stored documents, BM25+ ranking, filters and hit mapping.
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct MiniSearchDocs {
@@ -160,21 +160,6 @@ impl MiniSearchDocs {
         encode(&self.inner.entries())
     }
 
-    /// Every document's boost in one call: `{ ids, boosts }` as parallel arrays.
-    ///
-    /// # Errors
-    ///
-    /// Fails only if the table cannot be encoded.
-    pub fn boosts(&self, now: f64) -> Result<JsValue, JsValue> {
-        #[derive(Serialize)]
-        struct Table {
-            ids: Vec<String>,
-            boosts: Vec<f64>,
-        }
-        let (ids, boosts) = self.inner.boosts(now);
-        encode(&Table { ids, boosts })
-    }
-
     /// Filter-only hits, best first, up to `limit`. `kinds` is the caller's kind list or `null`.
     ///
     /// # Errors
@@ -196,35 +181,38 @@ impl MiniSearchDocs {
         hits_to_js(&hits)
     }
 
-    /// Ranked hits from MiniSearch `candidates` that pass the filters, up to `limit`. Returns
-    /// an empty array when nothing passes, which is the TS retry signal.
+    /// The whole query in one call: BM25+ ranking, filters, document boost, fuzzy retry and
+    /// excerpts. `fuzzy` is a number, `false` (off) or `undefined`/`null` (per term, with retry).
     ///
     /// # Errors
     ///
     /// Fails when an argument cannot be read, or when a hit's terms exceed the excerpt cap.
-    pub fn finish(
+    #[allow(clippy::too_many_arguments, reason = "mirrors the TS search call")]
+    pub fn search(
         &self,
-        candidates: JsValue,
         query: JsValue,
         kinds: JsValue,
         limit: u32,
         now: f64,
         excerpts: bool,
+        prefix: bool,
+        fuzzy: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let candidates: Vec<Candidate> = read(candidates)?;
         let query: ParsedQuery = read(query)?;
         let kinds: Option<Vec<SearchKind>> = read(kinds)?;
-        let excerpt_units = excerpts.then(crate::max_index_text_utf16);
+        let fuzzy = match fuzzy.as_f64() {
+            Some(value) => Some(value),
+            None if fuzzy.as_bool() == Some(false) => Some(0.0),
+            None => None,
+        };
+        let options = SearchOptions {
+            prefix,
+            fuzzy,
+            excerpt_units: excerpts.then(crate::max_index_text_utf16),
+        };
         let hits = self
             .inner
-            .finish(
-                &candidates,
-                &query,
-                kinds.as_deref(),
-                width_from(limit),
-                now,
-                excerpt_units,
-            )
+            .search(&query, kinds.as_deref(), width_from(limit), now, options)
             .map_err(|error| JsValue::from_str(&error))?;
         hits_to_js(&hits)
     }

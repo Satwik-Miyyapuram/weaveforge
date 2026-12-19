@@ -1,15 +1,14 @@
-import MiniSearch, { type AsPlainObject, type Options, type SearchResult } from "minisearch";
 import { type IWorkspaceSearchIndex, type IWorkspaceSearchIndexFactory, type SearchDoc, type SearchHit, type SearchSettings, type SearchKind, type SearchQueryOptions } from "@weaveforge/core";
-import type { MiniSearchDocs, ParsedQuery } from "@weaveforge/wasm";
-import { type RustCore, readyCore, typedCore } from "@/lib/rust-core";
+import type { MiniSearchDocs } from "@weaveforge/wasm";
+import type { RustCore } from "@/lib/rust-core";
 
 /** The Rust core calls this index makes that depend on the injected core. */
-type SearchCore = Pick<RustCore, "parseQuery" | "planFuzzyRetry" | "MiniSearchDocs">;
+type SearchCore = Pick<RustCore, "parseQuery" | "MiniSearchDocs">;
 
 /**
- * BM25 index over the workspace snapshot. The only module that imports
- * MiniSearch — the ranking rules themselves live in `@weaveforge/core` so they stay
- * testable without a library and can later be exposed as user settings.
+ * BM25+ index over the workspace snapshot. Indexing, ranking, filters, document
+ * boosts, fuzzy retry and excerpts all run in Rust (`MiniSearchDocs`); this
+ * class only feeds it documents and persists them.
  */
 
 /**
@@ -21,23 +20,23 @@ type SearchCore = Pick<RustCore, "parseQuery" | "planFuzzyRetry" | "MiniSearchDo
  * 4: terms come from the Rust tokenizer (P1.8).
  * 5: the engine stores no fields; the text is kept once, in the Rust store.
  * 6: the engine is an object in the payload, so a load parses the JSON once.
+ * 7: BM25+ inverted index lives in Rust (MiniSearchDocs), no JS MiniSearch
  */
-export const SEARCH_SCHEMA_VERSION = 6;
+export const SEARCH_SCHEMA_VERSION = 7;
 
 interface PersistedIndex {
   schemaVersion: number;
   revision: string;
-  index: AsPlainObject;
-  /** Stored alongside so document boosts survive a reload. */
+  /** The stored documents; a load re-indexes them in Rust. */
   docs: Record<string, StoredFields>;
 }
 
 /**
  * The fields kept per document, in the order the persisted snapshot writes
- * them. One list for the type, the MiniSearch options and `add`.
+ * them. Holds every `SEARCH_FIELDS` entry, since the Rust index reads them.
  */
 const STORED_FIELDS = [
-  "kind", "entityId", "title", "href", "updatedAt", "degree", "path", "tags", "body", "page",
+  "kind", "entityId", "title", "aliases", "headings", "href", "updatedAt", "degree", "path", "tags", "body", "page",
 ] as const satisfies readonly (keyof SearchDoc)[];
 
 type StoredFields = Pick<SearchDoc, (typeof STORED_FIELDS)[number]>;
@@ -56,71 +55,24 @@ function recordOf(id: string, fields: StoredFields): DocRecordInput {
   return { ...fields, id, updatedMs: Number.isNaN(updatedMs) ? null : updatedMs };
 }
 
-/** No terms: only filters, if any. */
-function isFilterOnly(parsed: ParsedQuery): boolean {
-  return parsed.text.length === 0;
-}
-
-/** Nothing to search or filter on. */
-function isEmptyQuery(parsed: ParsedQuery): boolean {
-  return isFilterOnly(parsed) && parsed.kinds.length === 0 && parsed.paths.length === 0 &&
-    parsed.tags.length === 0 && parsed.exclude.length === 0 && parsed.modifiedWithinDays === null;
-}
-
-function miniSearchOptions(): Options<SearchDoc> {
-  return {
-    idField: "id",
-    fields: [...typedCore().SEARCH_FIELDS],
-    // Nothing stored here: the Rust store keeps the fields that filters and
-    // excerpts read, so a second copy of every body would only cost memory.
-    storeFields: [],
-    // Arrays would otherwise stringify with commas glued to terms.
-    extractField: (doc, field) => {
-      const value = (doc as unknown as Record<string, unknown>)[field];
-      return Array.isArray(value) ? value.join(" ") : ((value as string) ?? "");
-    },
-    // indexTermsOf already processes terms; MiniSearch also tokenizes queries with
-    // this, so index and query share one tokenizer or terms never match.
-    tokenize: (text) => readyCore().indexTermsOf(text),
-    processTerm: (term) => term,
-  };
-}
-
-/**
- * MiniSearch scores the text; the Rust store holds the stored documents and
- * applies filters, document boosts, hit mapping and excerpts.
- */
+/** Thin wrapper over the Rust store, which indexes, ranks, filters and builds excerpts. */
 class MiniSearchWorkspaceIndex implements IWorkspaceSearchIndex {
-  /** User ranking preferences; defaults apply when unset. Field boosts stay here, for MiniSearch. */
+  /** User ranking preferences; defaults apply when unset. */
   settings: SearchSettings | undefined;
-  /** Document boosts by id, read by MiniSearch's `boostDocument`; filled by `refreshBoosts`. */
-  private readonly boostMap = new Map<string, number>();
-  /** Set whenever the store or the settings change; cleared once `boostMap` is rebuilt. */
-  private boostsDirty = true;
-  /** The `now` the table was built at: recency decays with time, so the table follows it. */
-  private boostsAt = NaN;
 
   constructor(
     private readonly core: SearchCore,
-    private readonly engine: MiniSearch<SearchDoc>,
     private readonly store: MiniSearchDocs,
     public revision: string,
   ) {}
 
   replaceAll(docs: readonly SearchDoc[]): void {
-    this.engine.removeAll();
     this.store.clear();
     this.add(docs);
   }
 
   add(docs: readonly SearchDoc[]): void {
-    // Re-adding an existing id throws in MiniSearch, so replace explicitly.
-    for (const doc of docs) {
-      if (this.store.has(doc.id)) this.engine.discard(doc.id);
-    }
     this.store.put(docs.map((doc) => recordOf(doc.id, storedFieldsOf(doc))));
-    this.boostsDirty = true;
-    this.engine.addAll(docs as SearchDoc[]);
   }
 
   idsOfKind(kinds: readonly SearchKind[]): string[] {
@@ -132,107 +84,44 @@ class MiniSearchWorkspaceIndex implements IWorkspaceSearchIndex {
   }
 
   remove(ids: readonly string[]): void {
-    for (const id of ids) {
-      if (!this.store.has(id)) continue;
-      this.engine.discard(id);
-      this.store.remove(id);
-      this.boostsDirty = true;
-    }
+    for (const id of ids) this.store.remove(id);
   }
 
   search(query: string, options: SearchQueryOptions = {}): readonly SearchHit[] {
     const parsed = this.core.parseQuery(query);
-    if (isEmptyQuery(parsed)) return [];
-
     const limit = Math.max(1, Math.min(options.limit ?? 30, 200));
-    const now = Date.now();
     // Caller-supplied kinds and `kind:` in the query intersect in the store — a
     // screen scoped to notes must not be widened by typing `kind:paper`.
     const kinds = options.kinds ?? null;
-
-    // A filter-only query ("kind:note", "tag:vae") has nothing to rank, so the
-    // store enumerates its documents and applies the filters to all of them.
-    if (isFilterOnly(parsed)) {
-      return this.store.filterOnly(parsed, kinds, limit, now) as SearchHit[];
-    }
-
-    this.refreshBoosts(now);
-
-    const run = (fuzzyFor: (term: string) => number) =>
-      this.engine.search(parsed.text, {
-        boost: typedCore().effectiveFieldBoosts(this.settings ?? {}),
-        prefix: (term) => (options.prefix === false ? false : term.length >= typedCore().MIN_PREFIX_LENGTH),
-        fuzzy: fuzzyFor,
-        // Document-level signal: link degree first, recency only as a tiebreak.
-        boostDocument: (id) => this.boostMap.get(String(id)) ?? 1,
-      });
-
-    // Filters, the document boost, the limit and excerpts all happen in the store.
-    // An empty array means nothing passed the filters.
-    const rank = (results: readonly SearchResult[]) =>
-      this.store.finish(results, parsed, kinds, limit, now, !!options.excerpts) as SearchHit[];
-
-    const firstPass = (term: string) =>
-      typeof options.fuzzy === "number"
-        ? options.fuzzy
-        : options.fuzzy === false
-          ? 0
-          : typedCore().fuzzinessForTerm(term);
-
-    let hits = rank(run(firstPass));
-
-    // Nothing matched. Before reporting an empty result, allow one more edit
-    // per term — which is what a transposition costs under Levenshtein, and the
-    // reason "nerual" cannot reach "neural" on the first pass. Only queries that
-    // already failed pay for this, so the common path is untouched.
-    if (hits.length === 0 && options.fuzzy !== false && typeof options.fuzzy !== "number") {
-      const plan = this.core.planFuzzyRetry({
-        resultCount: 0,
-        termCount: parsed.text.split(/\s+/).filter(Boolean).length,
-      });
-      if (plan.retry) hits = rank(run((term) => plan.fuzzinessFor(term)));
-    }
-
-    return hits;
+    // One call: an empty query finds nothing, a filter-only query lists matches by
+    // document boost, anything else is ranked, filtered, retried once with one
+    // more edit per term when nothing matched ("nerual" → "neural"), and excerpted.
+    return this.store.search(
+      parsed, kinds, limit, Date.now(), !!options.excerpts, options.prefix !== false, options.fuzzy,
+    ) as SearchHit[];
   }
 
-  /** Apply ranking preferences: MiniSearch keeps the field boosts, the store keeps the rest. */
+  /** Apply ranking preferences; the store keeps them. */
   applySettings(settings: SearchSettings | undefined): void {
     this.settings = settings;
     this.store.setSettings(settings);
-    this.boostsDirty = true;
-  }
-
-  /**
-   * One wasm call rebuilds every document's boost, instead of one call per candidate
-   * per term. Skipped while the store is unchanged and `now` has not moved.
-   */
-  private refreshBoosts(now: number): void {
-    if (!this.boostsDirty && this.boostsAt === now) return;
-    const { ids, boosts } = this.store.boosts(now) as { ids: string[]; boosts: number[] };
-    this.boostMap.clear();
-    ids.forEach((id, i) => this.boostMap.set(id, boosts[i] ?? 1));
-    this.boostsDirty = false;
-    this.boostsAt = now;
   }
 
   serialize(): string {
     const payload: PersistedIndex = {
       schemaVersion: SEARCH_SCHEMA_VERSION,
       revision: this.revision,
-      index: this.engine.toJSON(),
       docs: Object.fromEntries(this.store.entries() as [string, StoredFields][]),
     };
     return JSON.stringify(payload);
   }
 }
 
-/** Factory bound to the Rust core that tokenizes and parses for this index. */
+/** Factory bound to the Rust core that indexes and parses for this index. */
 export function createMiniSearchIndexFactory(core: SearchCore): IWorkspaceSearchIndexFactory {
   return {
     create(docs: readonly SearchDoc[]): IWorkspaceSearchIndex {
-      const engine = new MiniSearch<SearchDoc>(miniSearchOptions());
-      const index = new MiniSearchWorkspaceIndex(core, engine, new core.MiniSearchDocs(), "");
+      const index = new MiniSearchWorkspaceIndex(core, new core.MiniSearchDocs(), "");
       index.replaceAll(docs);
       return index;
     },
@@ -249,10 +138,9 @@ export function createMiniSearchIndexFactory(core: SearchCore): IWorkspaceSearch
         if (payload.schemaVersion !== SEARCH_SCHEMA_VERSION) return null;
         if (payload.revision !== revision) return null;
 
-        const engine = MiniSearch.loadJS<SearchDoc>(payload.index, miniSearchOptions());
         const store = new core.MiniSearchDocs();
         store.put(Object.entries(payload.docs ?? {}).map(([id, fields]) => recordOf(id, fields)));
-        return new MiniSearchWorkspaceIndex(core, engine, store, payload.revision);
+        return new MiniSearchWorkspaceIndex(core, store, payload.revision);
       } catch {
         return null;
       }

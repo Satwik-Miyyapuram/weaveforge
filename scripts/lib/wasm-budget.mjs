@@ -179,7 +179,9 @@ export const WASM_BUDGET_FILES = ["packages/wf-wasm/pkg/wf_wasm_bg.wasm", "packa
 //   (metricCsvEncode/History, thinSeries). 2700 KB is this lane's ceiling.
 // - Prune 43 dead wasm-bindgen exports (20 modules + 3 in search_vector_store_paths):
 //   ~2,642.6 KB gzipped, Windows build (-38.3 KB gz vs 2,680.9 KB). 2660 KB ceiling.
-export const WASM_GZIP_BUDGET = 2660 * 1024;
+// - Replace JS minisearch (-17.9 KB gz JS) with pure-Rust BM25+ inverted index:
+//   ~2,662.5 KB gzipped (+10.0 KB gz WASM, net -7.9 KB gz total download). 2672 KB ceiling.
+export const WASM_GZIP_BUDGET = 2672 * 1024;
 
 /**
  * Gzipped byte length of a module, with zlib's default options.

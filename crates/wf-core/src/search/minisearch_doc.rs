@@ -1,6 +1,6 @@
-//! The stored-document half of the MiniSearch index: filters, filter-only ranking, document
-//! boosts, hit mapping and excerpts. MiniSearch itself (the inverted index) stays in TS, which
-//! hands its candidates here. Replaces the non-engine logic of
+//! The workspace keyword index: stored documents plus the BM25+ inverted index
+//! ([`super::bm25_index`]), with filters, filter-only ranking, document boosts, fuzzy retry, hit
+//! mapping and excerpts. Replaces the MiniSearch engine and the non-engine logic of
 //! `apps/web/src/features/search/infrastructure/minisearch-index.ts`.
 
 use std::cmp::Ordering;
@@ -8,10 +8,13 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::bm25_index::{Bm25Index, FIELD_COUNT, Ranked, SearchParams};
 use super::excerpt::{Excerpt, ExcerptOptions, build_excerpt};
+use super::js_text::is_js_whitespace;
 use super::query::{ParsedQuery, SearchKind};
+use super::search_retry::{retry_fuzziness_for_term, should_retry};
 use super::search_settings::{self, SearchSettings};
-use super::search_tuning::{DocumentBoostOptions, RankedDoc, document_boost};
+use super::search_tuning::{DocumentBoostOptions, RankedDoc, document_boost, fuzziness_for_term};
 
 const DAY_MS: f64 = 86_400_000.0;
 const EXCERPT_CHARS: usize = 200;
@@ -30,6 +33,12 @@ pub struct DocRecord {
     pub entity_id: String,
     /// Display title.
     pub title: String,
+    /// Alternative titles (paper authors are indexed here too).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
+    /// Section headings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headings: Option<Vec<String>>,
     /// Link target for the hit.
     pub href: String,
     /// Last-updated timestamp as an ISO string, when known.
@@ -55,18 +64,16 @@ pub struct DocRecord {
     pub updated_ms: Option<f64>,
 }
 
-/// A MiniSearch result, as TS passes it in for `finish`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Candidate {
-    /// Document id.
-    pub id: String,
-    /// Raw MiniSearch score.
-    pub score: f64,
-    /// Index terms that matched the document.
-    pub terms: Vec<String>,
-    /// Query terms that produced the match.
-    pub query_terms: Vec<String>,
+/// Matching options for a ranked [`DocStore::search`].
+#[derive(Clone, Copy, Debug)]
+pub struct SearchOptions {
+    /// Whether terms of at least `MIN_PREFIX_LENGTH` UTF-16 units also match as prefixes.
+    pub prefix: bool,
+    /// Fuzziness for every term (0 is off); `None` picks it per term and retries a query that
+    /// found nothing with one more edit.
+    pub fuzzy: Option<f64>,
+    /// UTF-16 cap for excerpts; `None` leaves them out.
+    pub excerpt_units: Option<usize>,
 }
 
 /// A search hit. `excerpt` is filled by the wasm layer, which keeps its text as UTF-16.
@@ -107,6 +114,7 @@ pub struct DocStore {
     slots: Vec<Option<DocRecord>>,
     positions: HashMap<String, usize>,
     settings: Option<SearchSettings>,
+    index: Bm25Index,
 }
 
 impl DocStore {
@@ -123,6 +131,18 @@ impl DocStore {
 
     /// Insert, or replace in place when the id is already held.
     pub fn put(&mut self, record: DocRecord) {
+        let aliases = record.aliases.as_deref().unwrap_or_default().join(" ");
+        let headings = record.headings.as_deref().unwrap_or_default().join(" ");
+        let tags = record.tags.as_deref().unwrap_or_default().join(" ");
+        let fields: [&str; FIELD_COUNT] = [
+            &record.title,
+            &aliases,
+            &headings,
+            &tags,
+            record.path.as_deref().unwrap_or(""),
+            record.body.as_deref().unwrap_or(""),
+        ];
+        self.index.put(&record.id, &fields);
         if let Some(&slot) = self.positions.get(&record.id) {
             self.slots[slot] = Some(record);
         } else {
@@ -135,6 +155,7 @@ impl DocStore {
     /// the held documents, so add/remove churn cannot grow `slots` without bound.
     pub fn remove(&mut self, id: &str) {
         if let Some(slot) = self.positions.remove(id) {
+            self.index.remove(id);
             self.slots[slot] = None;
             if self.slots.len() > 2 * self.positions.len() {
                 self.compact();
@@ -160,6 +181,7 @@ impl DocStore {
     pub fn clear(&mut self) {
         self.slots.clear();
         self.positions.clear();
+        self.index.clear();
     }
 
     /// Every held `(id, document)` pair in insertion order.
@@ -202,19 +224,68 @@ impl DocStore {
         })
     }
 
-    /// Every held document's boost in one pass: `ids[i]` has `boosts[i]`, in insertion order.
-    #[must_use]
-    pub fn boosts(&self, now: f64) -> (Vec<String>, Vec<f64>) {
-        self.slots
-            .iter()
-            .flatten()
-            .map(|record| {
-                (
-                    record.id.clone(),
-                    score_of(record, self.settings.as_ref(), now),
-                )
-            })
-            .unzip()
+    /// The whole query in one call: an empty query finds nothing, a filter-only query goes to
+    /// [`Self::filter_only`], anything else is ranked by BM25+ with field and document boosts,
+    /// filtered, cut to `limit` and given excerpts. With automatic fuzziness, a query that
+    /// found nothing is retried once with one more edit per term (what a transposition costs).
+    ///
+    /// # Errors
+    ///
+    /// Fails when a hit's terms together need more than `excerpt_units` UTF-16 units.
+    pub fn search(
+        &self,
+        query: &ParsedQuery,
+        caller_kinds: Option<&[SearchKind]>,
+        limit: usize,
+        now: f64,
+        options: SearchOptions,
+    ) -> Result<Vec<SearchHit>, String> {
+        if query.text.is_empty() {
+            return Ok(self.filter_only(query, caller_kinds, limit, now));
+        }
+        let ranked = |fuzzy: &dyn Fn(&str) -> f64| -> Result<Vec<SearchHit>, String> {
+            let candidates = self.rank(&query.text, options.prefix, fuzzy, now);
+            self.finish(
+                candidates,
+                query,
+                caller_kinds,
+                limit,
+                now,
+                options.excerpt_units,
+            )
+        };
+        let hits = match options.fuzzy {
+            Some(fuzzy) => return ranked(&|_: &str| fuzzy),
+            None => ranked(&fuzziness_for_term)?,
+        };
+        let term_count = query
+            .text
+            .split(is_js_whitespace)
+            .filter(|term| !term.is_empty())
+            .count();
+        if hits.is_empty() && should_retry(0, term_count) {
+            return ranked(&|term| retry_fuzziness_for_term(term, true));
+        }
+        Ok(hits)
+    }
+
+    /// BM25+ candidates for `text`, best first, before any filter.
+    fn rank(&self, text: &str, prefix: bool, fuzzy: &dyn Fn(&str) -> f64, now: f64) -> Vec<Ranked> {
+        let settings = self.settings.as_ref();
+        let boosts = search_settings::effective_field_boosts(settings);
+        let doc_boost = |id: &str| {
+            self.get(id)
+                .map_or(1.0, |fields| score_of(fields, settings, now))
+        };
+        self.index.search(
+            text,
+            &SearchParams {
+                boosts: &boosts,
+                prefix,
+                fuzzy,
+                doc_boost: &doc_boost,
+            },
+        )
     }
 
     /// Filter-only query: enumerate every document, keep the matches, order by the document
@@ -258,15 +329,11 @@ impl DocStore {
         scored.into_iter().take(limit).map(|(_, hit)| hit).collect()
     }
 
-    /// Ranked query: keep the MiniSearch candidates that pass the filters, best first, up to
-    /// `limit`. `excerpt_units` is the UTF-16 cap for excerpts; `None` leaves them out.
-    ///
-    /// # Errors
-    ///
-    /// Fails when a hit's terms together need more than `excerpt_units` UTF-16 units.
-    pub fn finish(
+    /// Keep the ranked candidates that pass the filters, best first, up to `limit`.
+    /// `excerpt_units` is the UTF-16 cap for excerpts; `None` leaves them out.
+    fn finish(
         &self,
-        candidates: &[Candidate],
+        candidates: Vec<Ranked>,
         query: &ParsedQuery,
         caller_kinds: Option<&[SearchKind]>,
         limit: usize,
@@ -293,7 +360,6 @@ impl DocStore {
                 None => None,
             };
             hits.push(SearchHit {
-                id: candidate.id.clone(),
                 kind: fields.kind,
                 entity_id: fields.entity_id.clone(),
                 title: fields.title.clone(),
@@ -301,8 +367,9 @@ impl DocStore {
                 score: candidate.score,
                 page: fields.page,
                 updated_at: non_empty(fields),
-                terms: candidate.terms.clone(),
-                query_terms: Some(candidate.query_terms.clone()),
+                id: candidate.id,
+                terms: candidate.terms,
+                query_terms: Some(candidate.query_terms),
                 excerpt,
             });
         }
@@ -457,6 +524,8 @@ mod tests {
             kind,
             entity_id: id.to_owned(),
             title: title.to_owned(),
+            aliases: None,
+            headings: None,
             href: format!("/{id}"),
             updated_at: None,
             degree: None,
@@ -495,18 +564,6 @@ mod tests {
         limit: usize,
     ) -> Vec<SearchHit> {
         store.filter_only(&parse_query(query), kinds, limit, NOW)
-    }
-
-    #[test]
-    fn boosts_scores_every_document() {
-        let store = corpus();
-        let (ids, boosts) = store.boosts(NOW);
-        assert_eq!(ids.len(), 4);
-        assert_eq!(ids.len(), boosts.len());
-        for (id, boost) in ids.iter().zip(&boosts) {
-            let fields = store.get(id).expect("held document");
-            assert_eq!(*boost, score_of(fields, store.settings.as_ref(), NOW));
-        }
     }
 
     // it: "kind: restricts results to that entity kind"
