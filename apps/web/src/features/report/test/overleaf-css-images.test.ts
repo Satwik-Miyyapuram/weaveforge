@@ -12,6 +12,13 @@ test("image urls point next to the stylesheet and list the files to copy", () =>
   assert.deepEqual(images, ["ol-brand/overleaf-o.svg", "x/y.png"]);
 });
 
+test("the upsell pattern image is dropped, not copied", () => {
+  assert.deepEqual(rebaseImages(`a{b:url("../../public/img/website-redesign/overleaf-pattern-purple.png")}`), {
+    css: `a{b:none}`,
+    images: [],
+  });
+});
+
 test("other urls are left alone", () => {
   assert.deepEqual(rebaseImages(`a{b:url(fonts/x.woff2)}`), { css: `a{b:url(fonts/x.woff2)}`, images: [] });
 });
