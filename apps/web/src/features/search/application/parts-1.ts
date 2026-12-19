@@ -178,16 +178,16 @@ export interface LibraryIndexResult {
 export async function papersNeedingIndex(): Promise<Paper[]> {
   const container = getContainer();
   const snapshot = await container.workspace.snapshot();
-  const { loadPdfTexts } = await import("../infrastructure/parts-2");
-  const already = new Set(
-    (await loadPdfTexts(container.projects.context.projectId)).map((entry) => entry.paperId),
-  );
+  const { storedPdfTextIds } = await import("../infrastructure/parts-2");
   // Whether a paper can be read, asked of the thing that does the reading (not `pdfPath`, which nothing writes).
-  return snapshot.papers.filter(
-    (paper) =>
-      !already.has(paper.id) &&
-      readyCore().resolvePaperPdfUrl({ url: paper.url, arxivId: paper.arxivId }) !== null,
+  const readable = snapshot.papers.filter(
+    (paper) => readyCore().resolvePaperPdfUrl({ url: paper.url, arxivId: paper.arxivId }) !== null,
   );
+  const already = await storedPdfTextIds(
+    container.projects.context.projectId,
+    readable.map((paper) => paper.id),
+  );
+  return readable.filter((paper) => !already.has(paper.id));
 }
 
 /**
@@ -217,21 +217,12 @@ async function keptHtmlPage(paperId: string): Promise<PaperHtmlPage | null> {
 }
 
 async function extractPages(bytes: ArrayBuffer): Promise<DocumentPageText[]> {
-  const lib = await import("pdfjs-dist");
-  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-  const doc = await lib.getDocument({ data: bytes }).promise;
-  try {
-    const pages: DocumentPageText[] = [];
-    for (let n = 1; n <= doc.numPages; n += 1) {
-      const page = await doc.getPage(n);
-      const content = await page.getTextContent();
-      pages.push({ pageIndex: n - 1, text: readyCore().pdfPageText(content.items) });
-    }
-    return pages;
-  } finally {
-    // Release the worker even when a page fails; a few hundred documents otherwise accumulate.
-    await doc.destroy();
-  }
+  const { readWithPdfium } = await import("@/lib/pdfium");
+  const pages = await readWithPdfium(new Uint8Array(bytes), (doc) =>
+    Array.from({ length: doc.pageCount() }, (_, pageIndex) => ({ pageIndex, text: doc.pageText(pageIndex) })),
+  );
+  if (!pages) throw new Error("PDFium could not read the file");
+  return pages;
 }
 
 /**

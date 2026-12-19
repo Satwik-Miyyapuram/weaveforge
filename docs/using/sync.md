@@ -37,7 +37,7 @@ Device-only files never go to the repository: the workspace's `.weaveforge/local
 and each project's `<project>/.weaveforge/local/` (share keys and shared-copy
 history) stay on this device.
 
-The status dot shows **Synced <time>**, **Syncing…**, **Offline** (it syncs when you are back online) or **Sync failed**, with the time of the next try. After a failure the app waits 30 seconds, then 1 minute, then 5 minutes before it tries again. **Retry** on a **Sync failed** dot clears that wait and runs the sync at once.
+The status dot shows **Synced <time>**, **Syncing…**, **Offline** (no internet, or the remote cannot be reached; it syncs when it can reach it again, and notes keep opening meanwhile) or **Sync failed**, with the time of the next try. After a failure the app waits 30 seconds, then 1 minute, then 5 minutes before it tries again. **Retry** on a **Sync failed** dot clears that wait and runs the sync at once.
 
 ### Token and sign-in
 

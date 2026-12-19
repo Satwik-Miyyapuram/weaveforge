@@ -6,11 +6,7 @@ import { type IWorkspaceFs } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import type { ListFile, ListFilesPort } from "./file-screening-repository";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+import { sha256Hex } from "@/lib/hex";
 
 export class WorkspaceListFilesPort implements ListFilesPort {
   constructor(

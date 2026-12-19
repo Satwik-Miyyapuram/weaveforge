@@ -167,8 +167,15 @@
 .record-doc:is(.record-doc--edit, .record-doc--ink) > .document-toolbar { border: 1px solid var(--border); }
 /* A canvas on a record page: a fixed reading-height board, as it has no text height to grow with. */
 .record-doc--canvas {
+  display: flex;
+  flex-direction: column;
   height: min(78vh, 1100px);
   border: 1px solid var(--border);
+}
+.record-doc--canvas > .document-toolbar { border-bottom: 1px solid var(--border); }
+.record-doc--canvas > .canvas-editor {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .record-main .summary,
 .record-note { font-size: var(--fs-lg); line-height: 1.75; margin: 0; }

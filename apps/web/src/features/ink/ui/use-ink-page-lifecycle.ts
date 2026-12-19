@@ -75,6 +75,8 @@ export interface InkPageLifecycleDeps {
   seamless?: boolean;
   /** One sheet's height in page units, for the merged page. */
   sheetHeight?: number;
+  /** A board (the canvas page): one square page this many units a side. */
+  boardSize?: number;
 }
 
 export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
@@ -98,6 +100,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     recognitionReset,
     recognitionOnModelLoaded,
     seamless = false,
+    boardSize,
     sheetHeight = 0,
   } = deps;
   // The page the worker holds: a flowing note's sheets are all page 0.
@@ -178,6 +181,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
             pageIndex: workerPage,
             chunk: current.chunk,
             shown: decodedStrokeCount(current.chunk),
+            ...(boardSize ? { size: { width: boardSize, height: boardSize } } : {}),
           },
     );
     setStrokes(0);
@@ -199,6 +203,7 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     workerPage,
     seamless,
     sheetHeight,
+    boardSize,
     reload,
     pagesRef,
     metaRef,

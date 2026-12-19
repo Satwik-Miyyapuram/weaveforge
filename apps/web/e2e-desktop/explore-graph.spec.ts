@@ -45,6 +45,12 @@ async function openGraph(app: Page, keepHidden = false): Promise<void> {
     await openInProject(app, "/graph");
   }
   await expect(canvas(app)).toBeVisible({ timeout: 30_000 });
+  if (keepHidden) {
+    // Graph settings outlive a run, so an earlier run's Show unlinked may have turned the default off.
+    const hide = (await openDrawerTab(app, "Filters")).getByRole("checkbox", { name: "Hide unlinked items" });
+    if (!(await hide.isChecked())) await hide.check();
+    await drawer(app).getByRole("button", { name: "Close settings" }).click();
+  }
   if (!keepHidden && (await showUnlinked(app).isVisible())) await showUnlinked(app).click();
   // A node click seeds the local graph, which persists and draws the node off the canvas centre.
   // Local reads pressed only once the saved state has loaded; All clicked before that would race the load.

@@ -11,9 +11,11 @@ Each composited layer costs GPU tiles. Keep layer counts and per-input DOM work 
 | Renderer `cc/tile_memory`, reader | < 55 MB |
 | Renderer `cc/tile_memory`, other screens | < 40 MB |
 | GPU `gpu/shared_images` | < 50 MB |
-| Dev idle working set, minimized (WebView2 + shell, no Postgres, no tracing service) | < 250 MB |
+| Dev total private bytes, idle (minimized 90 s) | < 300 MB |
+| Dev total private bytes, any screen (peak) | < 500 MB |
 
 Tile and GPU budgets scale by `(dpr / 1.5)²` (`scripts/lib/ui-budget.mjs`).
+Private bytes total every WebView2 process plus the shell (not Postgres or the CDP tracing service); minimizing trims working set, not private bytes. 2026-12-16: 296 MB fresh dashboard; reader 497–592 MB and graph 541–567 MB, both still over the peak budget.
 
 ## Input budget (per keystroke, per pen move)
 

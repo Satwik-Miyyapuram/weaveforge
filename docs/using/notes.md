@@ -4,7 +4,7 @@ covers:
   - apps/web/src/components/document-toolbar.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-12-14
+checked: 2026-12-16
 ---
 # Notes
 
@@ -116,6 +116,16 @@ before you open it in WeaveForge.
 1. Write `#tag` in the body. WeaveForge reads it as a tag.
 2. In **Read** mode, remove a tag with its chip. This deletes the `#tag` text
    from the body.
+
+### Write HTML in a note
+
+1. Type HTML in the body, as in Obsidian: `<kbd>Ctrl</kbd>`,
+   `<span style="color:red">red</span>`, `<details>` or `<img width="200">`.
+2. **Preview**, **Read** mode and **Visual editing** draw it. In **Visual
+   editing**, the tags show again when the cursor is on them.
+3. Scripts, event handlers, frames, forms and styles that load a URL are
+   removed before the note draws.
+4. A block such as `<details>` runs until the next blank line.
 
 ## Reference
 

@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { readyCore } from "@/lib/rust-core";
 import { nearestFirst, type PageExtent } from "./render-order";
-import type { PdfDocument } from "./types";
 
 /** Pages farther than this from the window lose their bitmap; text layers keep the core's wider radius. */
 const CANVAS_KEEP_RADIUS = 1;
 
 export interface UsePdfPageWindowOpts {
   rootRef: RefObject<HTMLElement | null>;
-  pdf: PdfDocument | null;
+  pdf: unknown;
   numPages: number;
   /** The screen is hidden: hold no painted pages. */
   released: boolean;
@@ -34,30 +33,16 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
   useEffect(() => {
     renderPageRef.current = renderPage;
   });
-  // PDF.js rejects getPage/render while its worker-side cleanup is still running.
-  const cleanupRef = useRef<Promise<void> | null>(null);
-  const renderAfterCleanup = useCallback(async (n: number) => {
-    if (cleanupRef.current) await cleanupRef.current;
-    return renderPageRef.current(n);
-  }, []);
+  const paint = useCallback((n: number) => renderPageRef.current(n), []);
   const nearRef = useRef<ReadonlySet<number>>(new Set());
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !pdf || numPages === 0) return;
     if (released) {
-      // Free every painted page and PDF.js's font and page caches; the pages in view
-      // paint again when the observers below start over on return.
+      // Free every painted page; the pages in view paint again when the
+      // observers below start over on return.
       for (let n = 1; n <= numPages; n++) evictPage(n);
-      const done: Promise<void> = pdf
-        .cleanup()
-        .catch(() => {
-          /* a render still winding down; its page is freed on the next release */
-        })
-        .then(() => {
-          if (cleanupRef.current === done) cleanupRef.current = null;
-        });
-      cleanupRef.current = done;
       return;
     }
 
@@ -83,7 +68,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
             near.delete(n);
           }
         }
-        paintNearestFirst(root, entering, renderAfterCleanup);
+        paintNearestFirst(root, entering, paint);
         for (const p of readyCore().pagesToEvict([...held], [...near])) {
           evictPage(p);
           held.delete(p);
@@ -119,7 +104,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
       windowObserver.disconnect();
       visibleObserver.disconnect();
     };
-  }, [rootRef, pdf, numPages, released, renderAfterCleanup, evictPage, evictCanvas]);
+  }, [rootRef, pdf, numPages, released, paint, evictPage, evictCanvas]);
 
   const firstRender = useRef(true);
   useEffect(() => {
@@ -136,8 +121,8 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
       const box = el.getBoundingClientRect();
       entering.push({ page: n, top: box.top, bottom: box.bottom });
     }
-    paintNearestFirst(root, entering, renderAfterCleanup);
-  }, [renderPage, rootRef, released, renderAfterCleanup]);
+    paintNearestFirst(root, entering, paint);
+  }, [renderPage, rootRef, released, paint]);
 }
 
 /** Repaints after a zoom run one at a time, so the page in view goes first. */

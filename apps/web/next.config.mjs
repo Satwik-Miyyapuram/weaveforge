@@ -237,8 +237,8 @@ const nextConfig = {
 
     // The Overleaf IDE is the `third_party/overleaf` submodule, unmodified.
     // What it needs from the app is said here, for its tree only: its `@/` and
-    // `@ol-types/` roots, the packages Overleaf pins (pdfjs-dist 5 where the
-    // app keeps 4, CodeMirror releases patched by the build script), stand-ins
+    // `@ol-types/` roots, the packages Overleaf pins (pdfjs-dist 5, which only
+    // the IDE uses, CodeMirror releases patched by the build script), stand-ins
     // for the server, add-on modules and packages the app does not ship, and
     // no add-on modules in place of its babel macro.
     const overleaf = path.resolve(__dirname, "../../third_party/overleaf");

@@ -31,7 +31,7 @@ await cp(
 );
 console.log("copied og.png");
 
-// The pdf.js worker, for the page that renders a real paper.
+// The PDFium WASM, for the page that renders a real paper.
 //
 // Resolved from the package, not from apps/web/public. The web app copies it
 // there in its own prebuild and the result is gitignored, so on a clean
@@ -39,12 +39,12 @@ console.log("copied og.png");
 // this line. The dependency is always installed; the copy in public is a
 // build artefact of a different workspace.
 const require = createRequire(import.meta.url);
-const worker = "pdf.worker.min.mjs";
+const wasm = "pdfium.wasm";
 await cp(
-  require.resolve("pdfjs-dist/build/pdf.worker.min.mjs"),
-  path.resolve(here, "../public", worker),
+  require.resolve("@embedpdf/pdfium/pdfium.wasm"),
+  path.resolve(here, "../public", wasm),
 );
-console.log(`copied ${worker}`);
+console.log(`copied ${wasm}`);
 
 /**
  * The custom domain GitHub Pages serves this export from.

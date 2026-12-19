@@ -4,6 +4,7 @@ export * from "./ui/ink-bar-fold";
 export * from "./ui/ink-bar-menus";
 export * from "./ui/ink-bar-more";
 export * from "./ui/ink-bar-view";
+export type { InkBoardView } from "./ui/ink-board-layer";
 export * from "./ui/ink-figures";
 export * from "./ui/ink-idle-bar";
 export * from "./ui/ink-page-pointer";

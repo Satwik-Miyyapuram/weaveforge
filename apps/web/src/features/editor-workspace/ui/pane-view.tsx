@@ -333,7 +333,7 @@ function PaneLeafView({
           <Breadcrumbs crumbs={crumbs} suffix={suffixFor(showing)} onOpen={onOpenCrumb} />
           {/* In Ink the mode switch lives here, in the note, not in the toolbar. */}
           {!focus && !readyCore().isPreviewTab(showing) && showing.kind !== "overleaf" ? (
-            <PaneModeSwitch tab={showing} onSetMode={onSetMode} />
+            <PaneModeSwitch tab={showing} canvas={suffixFor(showing) === ".canvas"} onSetMode={onSetMode} />
           ) : null}
         </div>
       ) : null}

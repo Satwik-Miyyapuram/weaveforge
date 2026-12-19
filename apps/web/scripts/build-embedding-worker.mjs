@@ -25,15 +25,15 @@
  * and no mention of workers at all. Every model load failed there, before a byte
  * was fetched — which is why the model cache stayed empty.
  *
- * **This project already knew.** `copy-pdf-worker.mjs` serves the pdf.js worker
- * from `public/` for the same reason, and says so:
+ * **This project already knew.** The pdf.js worker the reader once used was
+ * served from `public/` for the same reason, and its copy script said so:
  *
  *   > Why not `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url)`:
  *   > that makes webpack emit + re-run the already-minified worker through
  *   > Terser, which fails the production build. Serving it as a static asset also
  *   > keeps the worker out of every route's JS graph.
  *
- * The embedding worker is worse served by the bundler than the pdf.js one: it
+ * The embedding worker is worse served by the bundler than the pdf.js one was: it
  * pulls in Transformers.js and onnxruntime-web, tens of megabytes of runtime that
  * only somebody who switches semantic search on should ever download. As a
  * `public/` asset it is fetched by the worker itself, on demand, and stays out of
@@ -131,7 +131,7 @@ await build({
  * shipped; if a future build asks for one, the error will name it exactly as it
  * named this one.
  *
- * This is the same move as `copy-pdf-worker.mjs`: an asset the bundler will not
+ * This is the same move as `copy-pdfium.mjs`: an asset the bundler will not
  * carry, served same-origin from `public/`.
  */
 /*

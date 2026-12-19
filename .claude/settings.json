@@ -12,7 +12,7 @@
       "Read(**/.next-desktop/**)",
       "Read(**/*.tsbuildinfo)",
       "Read(/apps/web/public/embedding-worker.js)",
-      "Read(/apps/web/public/pdf.worker.min.mjs)",
+      "Read(/apps/web/public/pdfium.wasm)",
       "Read(/apps/web/public/ort-wasm-*)"
     ]
   }

@@ -21,6 +21,7 @@ import {
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { FileEntityStore, type ProjectRoot } from "./file-entity-store";
+import { sha256Hex } from "@/lib/hex";
 
 /** Points from the app go to one run, as the SDK's default. */
 const RUN = "main";
@@ -34,8 +35,7 @@ interface Row {
 }
 
 async function batchId(text: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return `l${[...digest.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `l${(await sha256Hex(text)).slice(0, 16)}`;
 }
 
 export class FileMetricRepository implements IMetricRepository {

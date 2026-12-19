@@ -91,7 +91,7 @@ cd apps\web; npm run test:e2e:desktop
 Targets are at `http://127.0.0.1:9223/json` (`type === "page"`). Copy the reusable `cdp.mjs` helper from [skills/weaveforge-verify/references/cdp-helper.md](skills/weaveforge-verify/references/cdp-helper.md) into your scratchpad (not the repo).
 
 Repo perf scripts (Dev running):
-- `node scripts/perf/memory.mjs` — JS heap, wasm, DOM, canvases, workers, WebView2 + shell working set.
+- `node scripts/perf/memory.mjs` — JS heap, wasm, DOM, canvases, workers, WebView2 + shell working set and private bytes (plus private total).
 - `node scripts/perf/budget.mjs [--idle]` — checks `.agents/ui-layers.md` budgets (exits 1 on violation).
 
 CDP conventions:

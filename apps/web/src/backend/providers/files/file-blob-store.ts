@@ -10,6 +10,7 @@ import { moveToTrash } from "@/lib/workspace-trash";
 import { conflictCopyPath, dayStamp } from "./conflict-path";
 import { tempPathFor } from "@/lib/temp-path";
 import { rootOf, type RootLike } from "./file-entity-store";
+import { sha256Hex } from "@/lib/hex";
 
 /** `ASSET_DIR` in crates/wf-core/src/sync/folder_layout.rs. */
 const ASSET_DIR = "assets";
@@ -82,11 +83,6 @@ const IMAGE_TYPES: Record<string, string> = {
   avif: "image/avif",
 };
 const typeOf = (path: string): string => IMAGE_TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "";
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 export class FileBlobStore implements IBlobFetcher {
   /** `root` is the project folder `assets/` sits in ("" for the workspace root). */

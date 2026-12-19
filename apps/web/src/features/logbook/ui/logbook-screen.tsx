@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type LabSnapshot, type LogEntry, type LogKind } from "@weaveforge/core";
+import { type LabSnapshot, localIsoDate, type LogEntry, type LogKind } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { removeLater, useHiddenKeys } from "@/lib/toast/index";
 import { Modal } from "@/components/modal";
@@ -173,7 +173,7 @@ export function LogbookScreen() {
               <li key={date} id={`log-day-${date}`} className="log-day">
                 <DayMark
                   date={date}
-                  showMonth={date.slice(0, 7) !== (i === 0 ? ymdOf(new Date()) : days[i - 1]![0]).slice(0, 7)}
+                  showMonth={date.slice(0, 7) !== (i === 0 ? localIsoDate(new Date()) : days[i - 1]![0]).slice(0, 7)}
                 />
                 <ul className="log-list">
                   {dayEntries.map((e) => (
@@ -455,12 +455,6 @@ function localDate(ymd: string): Date {
   return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1);
 }
 
-function ymdOf(date: Date): string {
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${m}-${d}`;
-}
-
 /** The clock time an entry was written, as the card shows it beside its kind. */
 function timeOf(iso: string): string {
   const at = new Date(iso);
@@ -479,7 +473,7 @@ function splitHeadline(body: string): { headline: string; rest: string } {
 /** The day number and weekday; the month too where it changes down the timeline. */
 function DayMark({ date, showMonth }: { date: string; showMonth: boolean }) {
   const day = localDate(date);
-  const today = ymdOf(new Date()) === date;
+  const today = localIsoDate(new Date()) === date;
   const weekday = day.toLocaleDateString(undefined, { weekday: "short" });
   return (
     <div className="log-day-mark">
@@ -519,7 +513,7 @@ function LogCalendar({
     ...Array.from({ length: lead }, () => null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ];
-  const monthKey = ymdOf(month).slice(0, 7);
+  const monthKey = localIsoDate(month).slice(0, 7);
   const loggedThisMonth = [...byDay.keys()].filter((d) => d.startsWith(monthKey)).length;
   const isCurrent = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
   const kindsByDay = useMemo(
@@ -551,7 +545,7 @@ function LogCalendar({
         ))}
         {cells.map((d, i) => {
           if (d == null) return <span key={`e${i}`} />;
-          const ymd = ymdOf(new Date(month.getFullYear(), month.getMonth(), d));
+          const ymd = localIsoDate(new Date(month.getFullYear(), month.getMonth(), d));
           const today = isCurrent && d === now.getDate();
           const dayEntries = byDay.get(ymd);
           if (!dayEntries) {

@@ -23,7 +23,7 @@ afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
 });
 
-function mount() {
+function mount(extra: { boardSize?: number } = {}) {
   const sent: InkWorkerMessage[] = [];
   const pagesRef: { current: InkStoredPage[] | null } = { current: [{ chunk: new Uint8Array([1]) } as InkStoredPage] };
   const deps = {
@@ -43,7 +43,7 @@ function mount() {
     recognitionOnModelLoaded: () => {},
   };
   function Probe({ reload }: { reload: number }) {
-    useInkPageLifecycle({ ...deps, pageIndex: 0, pageCount: 1, reload });
+    useInkPageLifecycle({ ...deps, ...extra, pageIndex: 0, pageCount: 1, reload });
     return null;
   }
   let root: ReturnType<typeof create>;
@@ -98,4 +98,9 @@ test("a page change hands over its figures before paint, not a frame after the s
   act(() => void mounted.push((root = create(createElement(Probe, { pageIndex: 0 })))));
   act(() => root.update(createElement(Probe, { pageIndex: 1 })));
   assert.deepEqual(atLayout, [1, 2]);
+});
+
+test("a board hands the worker its square size with the chunk; a page does not", () => {
+  assert.equal(mount().loads()[0]!.size, undefined);
+  assert.deepEqual(mount({ boardSize: 32767 }).loads()[0]!.size, { width: 32767, height: 32767 });
 });

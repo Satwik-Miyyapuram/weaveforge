@@ -12,7 +12,7 @@ import { deletedMessage, removeLater, useHiddenKeys } from "@/lib/toast/index";
 import { EntityCard } from "@/components/entity-card";
 import { EntityCardMenu } from "@/components/entity-card-menu";
 import { CommentsToggle, PinnedPaperBadge } from "@/features/sharing";
-import { localIsoDay } from "@/features/plan/application/parts";
+import { localIsoDate } from "@weaveforge/core";
 import { formatError } from "@/lib/format-error";
 import { localOffset } from "@/lib/parts-1";
 import { logToApp } from "@/lib/error-report/app-log";
@@ -115,7 +115,7 @@ export function MilestoneCard({
     );
   }
 
-  const due = m.targetDate ? readyCore().daysUntilDate(m.targetDate, localIsoDay()) : null;
+  const due = m.targetDate ? readyCore().daysUntilDate(m.targetDate, localIsoDate()) : null;
   const progress = next ? depsProgress(m, milestones, experiments, papers) : null;
 
   // A row: date, title, status. The next milestone opens up instead: a chip

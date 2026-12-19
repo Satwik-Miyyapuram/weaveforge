@@ -1,5 +1,3 @@
-import { loadPdfLib } from "@/lib/parts";
-import { openPdfDocument } from "@/lib/pdf-worker";
 import { readyCore } from "@/lib/rust-core";
 import {
   INK_A4_HEIGHT,
@@ -340,14 +338,20 @@ export interface OpenPdf {
 
 /** Parse `bytes` once; the caller renders what it needs, then closes. */
 export async function openPdf(bytes: ArrayBuffer): Promise<OpenPdf> {
-  const lib = await loadPdfLib();
-  const pdf = await openPdfDocument(lib, { data: copyOf(bytes) }).promise;
+  // Loaded on first use so routes that only draw ink don't ship the PDF engine.
+  const [{ loadPdfium, openPdfiumDocument, paintPdfiumPage }, { pageViewport }] = await Promise.all([
+    import("@/lib/pdfium"),
+    import("@/lib/pdf-viewport"),
+  ]);
+  // PDFium copies the bytes into its own heap, so the caller's buffer stays usable.
+  const pdf = openPdfiumDocument(await loadPdfium(), new Uint8Array(bytes));
+  if (!pdf) throw new Error("This file could not be read as a PDF.");
   return {
-    numPages: pdf.numPages,
+    numPages: pdf.pageCount(),
     render: async (pageNumber, widthPx) => {
-      const page = await pdf.getPage(pageNumber);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: widthPx / base.width });
+      const box = pdf.pageBox(pageNumber - 1);
+      const base = pageViewport(box.view, { scale: 1, rotation: box.rotate });
+      const viewport = pageViewport(box.view, { scale: widthPx / base.width, rotation: box.rotate });
       const width = Math.max(1, Math.round(viewport.width));
       const height = Math.max(1, Math.round(viewport.height));
       const canvas = createCanvas(width, height);
@@ -356,10 +360,10 @@ export async function openPdf(bytes: ArrayBuffer): Promise<OpenPdf> {
         throw new Error("A 2D context could not be created for the PDF page.");
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, width, height);
-      await page.render({ canvasContext: context, viewport }).promise;
+      paintPdfiumPage(pdf, context, pageNumber - 1, width, height, 0);
       return canvas;
     },
-    close: () => pdf.destroy(),
+    close: async () => pdf.close(),
   };
 }
 
@@ -385,11 +389,6 @@ export async function renderPdfPage(
   } finally {
     await pdf.close();
   }
-}
-
-// pdf.js transfers (detaches) the buffer it is given, so each call needs its own copy.
-function copyOf(bytes: ArrayBuffer): Uint8Array {
-  return new Uint8Array(bytes.slice(0));
 }
 
 export function createCanvas(

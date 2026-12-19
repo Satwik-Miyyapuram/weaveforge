@@ -59,28 +59,39 @@ test("gpu shared images fails at exactly 50 MB", () => {
   ]);
 });
 
-test("idle false ignores working set even when the renderer is at 900 MB", () => {
-  const r = report({
-    processes: { renderer: { workingSetMB: 900 }, gpu: { workingSetMB: 60 }, postgres: { workingSetMB: 500 } },
+test("idle false checks private bytes against the 500 MB peak budget, not working set", () => {
+  const under = report({
+    processes: { renderer: { privateMB: 420, workingSetMB: 900 }, gpu: { privateMB: 60, workingSetMB: 60 } },
   });
-  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: false }), []);
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: under, idle: false }), []);
+  const over = report({
+    processes: { renderer: { privateMB: 900, workingSetMB: 100 }, gpu: { privateMB: 60 }, postgres: { privateMB: 500 } },
+  });
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: over, idle: false }), [
+    "private 960 MB >= 500 MB",
+  ]);
 });
 
-test("idle sums working set of every process except postgres and the tracing service", () => {
-  // Default report: 120 + 60 + 20 = 200 without tracing (60 more with it), so it passes only if tracing is left out.
+test("idle sums private bytes of every process except postgres and the tracing service", () => {
+  // Default report: 120 + 60 + 20 = 200 without tracing (12 more with it), so it passes only if tracing is left out.
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: report(), idle: true }), []);
   const r = report({
     processes: {
-      renderer: { workingSetMB: 180 },
-      gpu: { workingSetMB: 60 },
-      shell: { workingSetMB: 20 },
-      postgres: { workingSetMB: 500 },
-      "tracing.mojom.TracingService": { workingSetMB: 60, privateMB: 12 },
+      renderer: { privateMB: 220, workingSetMB: 50 },
+      gpu: { privateMB: 60, workingSetMB: 20 },
+      shell: { privateMB: 20, workingSetMB: 10 },
+      postgres: { privateMB: 500, workingSetMB: 500 },
+      "tracing.mojom.TracingService": { workingSetMB: 60, privateMB: 120 },
     },
   });
   assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: true }), [
-    "idle working set 260 MB >= 250 MB",
+    "idle private 300 MB >= 300 MB",
   ]);
+});
+
+test("a process without private bytes counts as 0", () => {
+  const r = report({ processes: { renderer: { workingSetMB: 900 }, gpu: { privateMB: 60 } } });
+  assert.deepEqual(checkUiBudget({ path: "/reader/", layerCount: 6, report: r, idle: true }), []);
 });
 
 test("a report without an allocator dump says so", () => {
@@ -106,7 +117,7 @@ test("several failures come back in order: layers, tile, gpu, idle", () => {
     "layers 7 > 6 on /reader/",
     "cc/tile_memory 60 MB >= 55 MB",
     "gpu/shared_images 60 MB >= 50 MB",
-    "idle working set 300 MB >= 250 MB",
+    "idle private 300 MB >= 300 MB",
   ]);
 });
 

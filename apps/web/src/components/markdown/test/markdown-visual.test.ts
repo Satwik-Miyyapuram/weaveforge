@@ -4,7 +4,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { inlineMathSpans, markdownVisual, visualBlocks, visualDecorations, visualRanges } from "@/components/markdown/markdown-visual";
+import { inlineHtmlSpans, inlineMathSpans, markdownVisual, visualBlocks, visualDecorations, visualRanges } from "@/components/markdown/markdown-visual";
 
 function stateOf(doc: string, cursor: "start" | "end" | number = "end"): EditorState {
   const at = cursor === "start" ? 0 : cursor === "end" ? doc.length : cursor;
@@ -163,4 +163,21 @@ test("Live Preview styles apply in every Markdown editor, not only the field edi
   const css = readFileSync(fileURLToPath(new URL("../../../app/styles/markdown.css", import.meta.url)), "utf8");
   assert.match(css, /^\.cm-md-visual \.cm-mdv-h1 \{/m);
   assert.doesNotMatch(css, /\.markdown-code-editor \.cm-md-visual/);
+});
+
+test("inline HTML spans: paired tags on one line and void tags, not comparisons or autolinks", () => {
+  const spans = (t: string) => inlineHtmlSpans(t).map((s) => t.slice(s.from, s.to));
+  assert.deepEqual(spans("press <kbd>Ctrl</kbd> and <br> then <span style=\"x\">a <b>b</b></span>"), [
+    "<kbd>Ctrl</kbd>",
+    "<br>",
+    '<span style="x">a <b>b</b></span>',
+  ]);
+  assert.deepEqual(spans("a < b > c <https://x.y> `<kbd>x</kbd>` <b>open"), []);
+});
+
+test("an HTML block off the cursor renders as a block; on the cursor it shows source", () => {
+  const doc = "<details>\n<summary>More</summary>\nbody\n</details>\n\ntext";
+  const off = visualBlocks(stateOf(doc, "end")).map((b) => doc.slice(b.from, b.to));
+  assert.deepEqual(off, ["<details>\n<summary>More</summary>\nbody\n</details>"]);
+  assert.deepEqual(visualBlocks(stateOf(doc, 3)), []);
 });

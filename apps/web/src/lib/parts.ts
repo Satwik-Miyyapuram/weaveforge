@@ -344,32 +344,6 @@ export function isHydratedPage(page: VaultPageSummary | VaultPage): page is Vaul
   return readyCore().isHydratedPage(body, preview);
 }
 
-// --- pdf-lib ---
-/**
- * Loading pdf.js, shared by the reader and the ink editor's PDF backgrounds. The loader is shared
- * state on purpose: the bundle is a megabyte, and whichever feature asks first pays for it.
- */
-export type PdfLib = typeof import("pdfjs-dist");
-
-/** The pdf.js bundle is a megabyte; it is fetched once, on the first open. */
-let pdfLibPromise: Promise<PdfLib> | null = null;
-
-export async function loadPdfLib(
-  importPdfJs: () => Promise<PdfLib> = () => import("pdfjs-dist"),
-): Promise<PdfLib> {
-  if (!pdfLibPromise) {
-    pdfLibPromise = importPdfJs().then((lib) => {
-      lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-      return lib;
-    });
-    // A failed load is retried on the next open, not kept until a reload.
-    pdfLibPromise.catch(() => {
-      pdfLibPromise = null;
-    });
-  }
-  return pdfLibPromise;
-}
-
 // --- perf ---
 /**
  * Dev-only timings for responsive UI work; values hold no user content, IDs or URLs.

@@ -5,7 +5,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { glassOwner, holesUnder, stripsAround, type Rect } from "@/lib/theme/crt-glass";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { glassOwner, holesUnder, offScreen, stripsAround, type Rect } from "@/lib/theme/crt-glass";
 
 const area = (r: Rect) => r.width * r.height;
 const overlaps = (a: Rect, b: Rect) =>
@@ -89,6 +92,23 @@ test("a canvas under a modal is no hole, so the glass runs over the modal unbrok
   assert.deepEqual(glassOwner([note], [true]), { owner: 0, holes: [] });
   const other = { left: 0, top: 0, width: 100, height: 100 };
   assert.deepEqual(glassOwner([note, other], [true, false]), { owner: 1, holes: [other] });
+});
+
+// The workspace stays mounted behind other screens at full size, hidden with
+// `visibility: hidden` (workspace-host.tsx): its canvas has a box but is not seen.
+test("a canvas that is laid out but not seen is no hole", () => {
+  const seen = (shown: boolean) => ({ checkVisibility: () => shown }) as unknown as HTMLElement;
+  assert.equal(offScreen(seen(false)), true);
+  assert.equal(offScreen(seen(true)), false);
+  const workspace = { left: 320, top: 147, width: 1110, height: 727 };
+  const note = { left: 302, top: 413, width: 711, height: 607 };
+  assert.deepEqual(glassOwner([note, workspace], [false, true]), { owner: 0, holes: [note] });
+});
+
+test("the glass is measured again when the workspace is shown or hidden", () => {
+  const source = readFileSync(fileURLToPath(new URL("../theme/crt-glass.tsx", import.meta.url)), "utf8");
+  assert.match(source, /attributeFilter: \[[^\]]*"data-shown"/);
+  assert.match(source, /covered\(element\) \|\| offScreen\(element\)/);
 });
 
 // A menu, popover or tooltip opened over a canvas is opaque DOM in the hole, so

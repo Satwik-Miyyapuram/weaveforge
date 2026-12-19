@@ -3,13 +3,14 @@
 /**
  * The CRT glass around the ink canvases.
  *
- * The glass is one fixed overlay (`body::after`, brutal.css), but no DOM may
+ * The glass is one fixed overlay (the `.crt-glass` canvas, crt-glass-canvas.tsx), but no DOM may
  * sit over a desynchronized ink canvas (ink-host.tsx), so the overlay is off
  * while a canvas is mounted. In its place one canvas (the first visible one)
  * draws the same glass as fixed strips that tile the window around every
  * visible canvas; under it each ink sheet carries the lines
  * (`.ink-sheet::before`). Note tabs kept alive in the background keep
- * their canvas mounted at 0x0; those are not holes. With every canvas hidden,
+ * their canvas mounted at 0x0, and the workspace kept alive behind another
+ * screen keeps its canvas at full size but unseen; those are not holes. With every canvas hidden,
  * the first one draws the whole window. A canvas under an open modal that
  * does not hold it (the print preview) is covered, so it is no hole either:
  * its own lines sit under the modal. A menu, popover or tooltip open over a
@@ -19,8 +20,10 @@
  * CRT theme with scanlines on, so elsewhere they are inert.
  */
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+
+import { drawGlassSlice, glassSliceSize } from "./crt-glass-canvas";
 
 export interface Rect {
   left: number;
@@ -93,7 +96,7 @@ const visible = (rect: Rect) => rect.width > 0 && rect.height > 0;
 
 /**
  * Which canvas draws the glass (the first visible one, else the first), and
- * the holes it cuts. A covered canvas counts as hidden.
+ * the holes it cuts. A covered or unseen canvas counts as hidden.
  */
 export function glassOwner(canvases: Rect[], covered: boolean[] = []): { owner: number; holes: Rect[] } | null {
   if (canvases.length === 0) return null;
@@ -101,6 +104,9 @@ export function glassOwner(canvases: Rect[], covered: boolean[] = []): { owner: 
   const first = open.indexOf(true);
   return { owner: Math.max(first, 0), holes: canvases.filter((_, i) => open[i]) };
 }
+
+/** Laid out but not seen: under `visibility: hidden` or `content-visibility: hidden`. */
+export const offScreen = (element: HTMLElement) => !element.checkVisibility({ visibilityProperty: true });
 
 /** Under an open modal that does not hold it. */
 function covered(element: HTMLElement) {
@@ -113,7 +119,8 @@ const mounted = new Map<HTMLElement, (strips: Rect[]) => void>();
 let frame = 0;
 let observer: ResizeObserver | null = null;
 // Modals portal into the body, so opening one adds a child there; a bar menu
-// opens from a button that flips its aria-expanded.
+// opens from a button that flips its aria-expanded; the workspace host flips
+// data-shown as it is shown or hidden.
 let modals: MutationObserver | null = null;
 
 function measureAll() {
@@ -121,7 +128,7 @@ function measureAll() {
   const elements = [...mounted.keys()];
   const plan = glassOwner(
     elements.map((element) => element.getBoundingClientRect()),
-    elements.map(covered),
+    elements.map((element) => covered(element) || offScreen(element)),
   );
   elements.forEach((element, index) => {
     const strips =
@@ -141,7 +148,7 @@ function mount(element: HTMLElement, setStrips: (strips: Rect[]) => void) {
     modals = new MutationObserver(schedule);
     modals.observe(document.body, { childList: true });
     // A second target, since observing the body again would replace its options.
-    modals.observe(document.documentElement, { subtree: true, attributeFilter: ["aria-expanded"] });
+    modals.observe(document.documentElement, { subtree: true, attributeFilter: ["aria-expanded", "data-shown"] });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
   }
@@ -212,21 +219,28 @@ export function CrtGlassAround({ target }: { target: RefObject<HTMLElement | nul
 
   if (!active || strips.length === 0) return null;
   return createPortal(
-    strips.map((strip) => (
-      <div
-        key={`${strip.left},${strip.top}`}
-        className="crt-glass-strip"
-        aria-hidden
-        style={{
-          left: strip.left,
-          top: strip.top,
-          width: strip.width,
-          height: strip.height,
-          // Line the strip's slice of the glass up with the window, so the strips read as one sheet.
-          backgroundPosition: `${-strip.left}px ${-strip.top}px`,
-        }}
-      />
-    )),
+    strips.map((strip) => <GlassStripCanvas key={`${strip.left},${strip.top}`} strip={strip} />),
     document.body,
   );
+}
+
+/**
+ * One strip as a canvas holding its slice of the glass. A gradient here was
+ * rastered at window size and grew whatever layer it squashed into (about 11 MB
+ * at 1.5x); the canvas keeps an eighth-width backing like the overlay.
+ */
+function GlassStripCanvas({ strip }: { strip: Rect }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { left, top, width, height } = strip;
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const size = glassSliceSize({ left, top, width, height }, dpr);
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const g = canvas.getContext("2d");
+    if (g) drawGlassSlice(g, { left, top, width, height }, window.innerWidth, window.innerHeight, dpr);
+  }, [left, top, width, height]);
+  return <canvas ref={ref} className="crt-glass-strip" aria-hidden style={{ left, top, width, height }} />;
 }

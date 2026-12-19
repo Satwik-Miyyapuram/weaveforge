@@ -153,7 +153,7 @@ export function FoldedItems({
     <>
       <div className="ink-menu-section ink-menu-folded" role="group" aria-label="Moved from the bar">
         {has("history") ? <FoldRow label="Undo · Redo">{history}</FoldRow> : null}
-        {has("pages-out") ? <FoldRow label="Page">{page}</FoldRow> : null}
+        {has("pages-out") && page ? <FoldRow label="Page">{page}</FoldRow> : null}
         {has("zoom-out") ? <FoldRow label="Zoom">{zoom}</FoldRow> : null}
         {has("find") ? (
           <MenuItemButton disabled={!onFind} onClick={onFind ? choose(onFind) : undefined}>
