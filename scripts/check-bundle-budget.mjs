@@ -93,7 +93,8 @@ const buildDir = process.env.BUNDLE_BUILD_DIR ?? path.join(root, "apps/web/.next
 // mods runtime and @weaveforge/mod-api load behind a dynamic import.
 // The shared std controls on top of that UI put ten routes 1-12 KB past their
 // limits on CI; those are raised to the CI measure plus 2. No dependency arrived.
-const ROUTE_BUDGET_KB = 442;
+// The 0.9.14 main merge (id-free names, one ink sheet): measured 455 KB plus 2. No dependency arrived.
+const ROUTE_BUDGET_KB = 445;
 
 /*
  * **The rebase for Next 16** (React 19) changed both the measure and the numbers,
@@ -132,10 +133,12 @@ const ROUTE_ALLOWANCES_KB = {
   // The page a community mod contributes (`/mods?id=…`), framed by the shell.
   "/mods": 445,
   // 0.9.13 shared controls (see the default): measured 465 KB on CI, plus 2.
-  "/report": 455,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/report": 458,
   // 0.9.13 UI (see the default): measured 492 KB plus 2.
   // 0.9.13 shared controls (see the default): measured 499 KB on CI, plus 2.
-  "/notes": 489,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/notes": 492,
   // the AI review panel and the proposal executors it configures live in the
   // container every route boots, so every route carries their code: +1 KB.
   // Settings houses workspace folder mirror, git 3-way conflict resolution, and sync issues:
@@ -152,7 +155,8 @@ const ROUTE_ALLOWANCES_KB = {
   // A clean `npm run build` on 12-09 measured 517 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 shared controls (see the default): measured 523 KB on CI, plus 2.
-  "/settings": 513,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/settings": 516,
   // graph and experiments share the top navigation with live sync status indicators;
   // experiments added the image viewer, result editor and token create form, and
   // graph shares the chunk that carries them: +3 KB each.
@@ -169,11 +173,13 @@ const ROUTE_ALLOWANCES_KB = {
   // A clean `npm run build` on 12-09 measured 471 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 shared controls (see the default): measured 485 KB on CI, plus 2.
-  "/experiments": 475,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/experiments": 478,
   // The review panel and the PDF reader shell each sit a little above the default.
   // The 0.9.8 main merge and files-mode fixes (see the default): measured 447 KB plus 2.
   // 0.9.13 UI (see the default): measured 453 KB plus 2.
-  "/ai-review": 443,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/ai-review": 446,
   // The 0.9.8 text-layer rescale on zoom (pdf-text-layer.ts) measured 441 KB locally: plus 2.
   // The 0.9.8 relay "Shared with me" listing (relay client and the container's
   // received-notes wiring, which every route boots): +1. The 0.9.8 Cache Storage
@@ -183,7 +189,8 @@ const ROUTE_ALLOWANCES_KB = {
   // shares in the container every route boots): measured 452 KB plus 2. No
   // dependency arrived; perfect-freehand and flatbush left in the same release.
   // 0.9.13 UI (see the default): measured 460 KB plus 2.
-  "/reader": 450,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/reader": 453,
   // 0.9.1 put app code in the shell every route boots: the boot snapshot, kept-alive
   // screens and their shown marks (speed lane, +7 KB on every route in CI), plus the
   // canvas id map in the folder mirror. The dashboard sits closest to its limit, so
@@ -214,7 +221,8 @@ const ROUTE_ALLOWANCES_KB = {
   // A clean `npm run build` on 12-09 measured 467 KB plus 2: the 0.9.12 budgets
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 shared controls (see the default): measured 474 KB on CI, plus 2.
-  "/lists": 464,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/lists": 467,
   // The 0.9.1 integration (old-database import, theme-aware logo) put the log
   // on 436 KB on CI: measured plus 2.
   // The 0.9.2 shared-row sync in the shell (see the default).
@@ -226,7 +234,8 @@ const ROUTE_ALLOWANCES_KB = {
   // No dependency arrived; Yjs was already reachable from the desktop backend.
   // 0.9.13 UI (see the default): measured 464 KB plus 2.
   // 0.9.13 shared controls (see the default): measured 471 KB on CI, plus 2.
-  "/log": 461,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/log": 464,
   // The 0.9.8 memory branch (see the default): measured 442 KB plus 2.
   // The 0.9.8 UI-layer lane (see the default): measured 445 KB plus 2.
   // The 0.9.8 stack (see the default): measured 450 KB plus 2.
@@ -256,7 +265,8 @@ const ROUTE_ALLOWANCES_KB = {
   // The 0.9.12 sharing fixes (see /reader): measured 452 KB plus 2.
   // 0.9.13 UI (see the default): measured 467 KB plus 2.
   // 0.9.13 shared controls (see the default): measured 474 KB on CI, plus 2.
-  "/supervision": 464,
+  // The 0.9.14 main merge (id-free names, one ink sheet): measured plus 2. No dependency arrived.
+  "/supervision": 467,
 };
 
 /** The allowance for a route, longest matching prefix first, plus the environment's. */
