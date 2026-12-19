@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
-import { localMapOf, migrateShareFiles, migrateShareKeyMaps, moveRows, noteSlot } from "../project-local-maps";
+import { migrateShareFiles, migrateShareKeyMaps } from "../migrate-share-keys";
+import { localMapOf, moveRows, noteSlot } from "../project-local-maps";
 
 const OLD_NOTES = ".weaveforge/local/share-keys.json";
 const OLD_PAPERS = ".weaveforge/local/paper-share-keys.json";

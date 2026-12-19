@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { MemorySettings } from "./memory-settings";
 import { FileProjectSettings } from "../project-settings";
-import { migrateProjectSettings, migratedOnOpen, oncePerOpen } from "../project-settings-migration";
+import { migrateProjectSettings } from "../migrate-project-settings";
+import { migratedOnOpen, oncePerOpen } from "../project-settings-migration";
 
 const fileOf = (project: string) => `${project}/.weaveforge/settings.json`;
 
