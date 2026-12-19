@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn bundle_reads_the_shell_info_and_installs_the_bridge() {
         assert!(BRIDGE_BUNDLE.contains("__WEAVEFORGE_SHELL__"));
-        assert!(BRIDGE_BUNDLE.contains(".weaveforge = desktopBridge("));
+        assert!(BRIDGE_BUNDLE.contains(".weaveforge="));
     }
 
     fn url(text: &str) -> tauri::Url {

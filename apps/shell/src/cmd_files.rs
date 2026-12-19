@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::Emitter as _;
 use wf_core::index::IndexStore;
-use wf_core::index::scan::{apply_file, index_files};
+use wf_core::index::scan::apply_file;
 use wf_core::sync::frontmatter::{FileKind, file_kind};
 use wf_core::sync::git_policy::is_local_meta;
 use wf_store::vault::{EntryKind, Vault};
@@ -130,22 +130,34 @@ pub fn changes_index(path: &str) -> bool {
 /// `.weaveforge/` files and files over the text cap are skipped.
 #[must_use]
 pub fn build_index(vault: &Vault) -> IndexStore {
-    let files: Vec<(String, String)> = vault
-        .walk("")
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|entry| entry.kind == EntryKind::File && !is_local_meta(&entry.path))
-        .filter(|entry| indexable(&entry.path))
-        .filter_map(|entry| {
-            let bytes = vault.read_file_max(&entry.path, MAX_TEXT_BYTES).ok()?;
-            Some((entry.path, String::from_utf8(bytes).ok()?))
-        })
-        .collect();
-    index_files(
-        files
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str())),
-    )
+    let mut store = IndexStore::new();
+    for entry in vault.walk("").unwrap_or_default() {
+        if entry.kind != EntryKind::File || is_local_meta(&entry.path) || !indexable(&entry.path) {
+            continue;
+        }
+        if let Ok(bytes) = vault.read_file_max(&entry.path, MAX_TEXT_BYTES)
+            && let Ok(text) = String::from_utf8(bytes)
+        {
+            apply_file(&mut store, &entry.path, Some(&text));
+        }
+    }
+    store
+}
+
+/// Runs `job` with the chosen folder's vault under a shared read lock in a blocking task.
+pub(crate) async fn on_vault_read<T, F>(state: &VaultState, job: F) -> Result<T, ShellError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Vault) -> Result<T, String> + Send + 'static,
+{
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let session = state.read();
+        job(session.vault()?)
+    })
+    .await
+    .unwrap_or_else(|_| Err(TASK_FAILED.to_owned()))
+    .map_err(ShellError::from)
 }
 
 /// Runs `job` with the chosen folder's vault in a blocking task.
@@ -211,7 +223,7 @@ pub async fn watcher_rescan(
 ) -> Result<RescanReply, ShellError> {
     let index = index.inner().clone();
     let dir = scope.strip_prefix("dir:").unwrap_or("").to_owned();
-    let paths = on_vault(state.inner(), move |vault| {
+    let paths = on_vault_read(state.inner(), move |vault| {
         index.invalidate();
         let entries = vault.walk(&dir).map_err(|e| e.to_string())?;
         Ok(entries

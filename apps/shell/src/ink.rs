@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,6 +23,10 @@ const OUTBOX_CAPACITY: usize = 256;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the helper has to print its ready line.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Close the .NET helper process after this long with no requests, reclaiming its RSS.
+const IDLE_EVICT: Duration = Duration::from_secs(300);
+/// How often the idle watcher checks `last_used`.
+const IDLE_WATCH_EVERY: Duration = Duration::from_secs(60);
 /// Longest protocol line accepted from the helper, in bytes.
 pub const INK_MAX_LINE_BYTES: usize = 1024 * 1024;
 
@@ -362,6 +366,7 @@ struct State {
     version: Option<String>,
     haptics: Option<bool>,
     pending: HashMap<u64, oneshot::Sender<Reply>>,
+    last_used: Instant,
 }
 
 struct Shared {
@@ -452,6 +457,7 @@ impl InkRecogniser {
             return;
         }
         if let Some(line) = haptics_line(message) {
+            lock(&session.shared.state).last_used = Instant::now();
             let _ = session.send(line);
         }
     }
@@ -532,7 +538,10 @@ impl InkRecogniser {
         )
         .await;
         match outcome {
-            Ok(Ok(state)) if *state == Ready::Up && session.shared.is_open() => Some(session),
+            Ok(Ok(state)) if *state == Ready::Up && session.shared.is_open() => {
+                lock(&session.shared.state).last_used = Instant::now();
+                Some(session)
+            }
             Ok(_) => None,
             Err(_) => {
                 (self.diagnostic)(INK_NO_READY);
@@ -558,6 +567,7 @@ impl InkRecogniser {
                 return Err(INK_STOPPED.to_owned());
             }
             state.next_id += 1;
+            state.last_used = Instant::now();
             let id = state.next_id;
             let (sender, receiver) = oneshot::channel();
             let _ = state.pending.insert(id, sender);
@@ -596,6 +606,26 @@ impl Session {
         let (outbox, lines) = mpsc::channel(OUTBOX_CAPACITY);
         let _writer = tokio::spawn(write_lines(writer, lines));
         let _reader = tokio::spawn(read_replies(Arc::clone(&shared), reader, diagnostic));
+        let weak = Arc::downgrade(&shared);
+        let _idle = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(IDLE_WATCH_EVERY).await;
+                let Some(shared) = weak.upgrade() else {
+                    return;
+                };
+                let evict = {
+                    let state = lock(&shared.state);
+                    if !state.open {
+                        return;
+                    }
+                    state.pending.is_empty() && state.last_used.elapsed() >= IDLE_EVICT
+                };
+                if evict {
+                    shared.close(INK_STOPPED);
+                    return;
+                }
+            }
+        });
         Arc::new(Self { shared, outbox })
     }
 
@@ -616,6 +646,7 @@ impl Shared {
                 version: None,
                 haptics: None,
                 pending: HashMap::new(),
+                last_used: Instant::now(),
             }),
             ready,
         }

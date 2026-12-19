@@ -19,6 +19,7 @@ const { build } = await import(pathToFileURL(req.resolve("esbuild")).href);
 const result = await build({
   entryPoints: [path.join(here, "inject.ts")],
   bundle: true,
+  minify: true,
   write: false,
   format: "iife",
   platform: "browser",

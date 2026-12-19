@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
@@ -99,13 +100,32 @@ impl VaultError {
 /// A workspace folder on disk; every path is checked before it is touched.
 pub struct Vault {
     root: PathBuf,
+    real_root: OnceLock<PathBuf>,
 }
 
 impl Vault {
     /// A vault rooted at `root`. Nothing is touched until an operation runs.
     #[must_use]
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            real_root: OnceLock::new(),
+        }
+    }
+
+    fn real_root(&self) -> Result<&Path, VaultError> {
+        if let Some(real) = self.real_root.get() {
+            return Ok(real);
+        }
+        let real = fs::canonicalize(&self.root).map_err(|source| {
+            io_err(
+                "open workspace folder",
+                &self.root.to_string_lossy(),
+                source,
+            )
+        })?;
+        let _ = self.real_root.set(real);
+        Ok(self.real_root.get().expect("real_root just set"))
     }
 
     /// The folder this vault is confined to.
@@ -131,7 +151,12 @@ impl Vault {
     pub fn read_file_max(&self, rel: &str, max: u64) -> Result<Vec<u8>, VaultError> {
         let target = self.resolve(rel)?;
         let file = fs::File::open(&target).map_err(|source| io_err("read", rel, source))?;
-        let mut buf = Vec::new();
+        let cap = file
+            .metadata()
+            .ok()
+            .and_then(|meta| usize::try_from(meta.len().min(max)).ok())
+            .unwrap_or(0);
+        let mut buf = Vec::with_capacity(cap);
         let _read = file
             .take(max.saturating_add(1))
             .read_to_end(&mut buf)
@@ -153,7 +178,7 @@ impl Vault {
     /// Same as [`Vault::read_file`].
     pub fn read_text(&self, rel: &str) -> Result<String, VaultError> {
         let bytes = self.read_file(rel)?;
-        Ok(decode_text(&bytes))
+        Ok(decode_text(bytes))
     }
 
     /// [`Vault::read_text`] for a file refusing one over `max` bytes; the byte order mark counts.
@@ -162,7 +187,7 @@ impl Vault {
     /// Same as [`Vault::read_file_max`].
     pub fn read_text_max(&self, rel: &str, max: u64) -> Result<String, VaultError> {
         let bytes = self.read_file_max(rel, max)?;
-        Ok(decode_text(&bytes))
+        Ok(decode_text(bytes))
     }
 
     /// Replace a file's bytes, creating parent folders; never leaves a torn file behind.
@@ -252,7 +277,26 @@ impl Vault {
             } else {
                 format!("{at}/{name}")
             };
-            if let Some(entry) = self.stat(&rel) {
+            // Inside an already-verified folder, non-symlink entries cannot escape via a link;
+            // read metadata directly instead of re-canonicalizing root + target per child.
+            let direct = match child.file_type() {
+                Ok(ft) if !ft.is_symlink() => safe_workspace_path(&rel).ok().and_then(|safe| {
+                    let meta = child.metadata().ok()?;
+                    let modified = meta.modified().ok()?;
+                    Some(Entry {
+                        path: safe,
+                        size: meta.len(),
+                        modified,
+                        kind: if meta.is_dir() {
+                            EntryKind::Dir
+                        } else {
+                            EntryKind::File
+                        },
+                    })
+                }),
+                _ => None,
+            };
+            if let Some(entry) = direct.or_else(|| self.stat(&rel)) {
                 out.push(entry);
             }
         }
@@ -377,10 +421,12 @@ impl Vault {
             out.push(entry);
             return;
         }
-        let is_link = self
-            .resolve(&entry.path)
+        let joined = entry
+            .path
+            .split('/')
+            .fold(self.root.clone(), |acc, segment| acc.join(segment));
+        let is_link = fs::symlink_metadata(&joined)
             .ok()
-            .and_then(|p| fs::symlink_metadata(p).ok())
             .is_some_and(|meta| meta.file_type().is_symlink());
         if is_link {
             links.push_back((entry, depth));
@@ -423,15 +469,21 @@ impl Vault {
         let target = safe
             .split('/')
             .fold(self.root.clone(), |acc, segment| acc.join(segment));
-        assert_inside(&self.root, &target, rel)?;
+        let real_root = self.real_root()?;
+        assert_inside(real_root, &target, rel)?;
         Ok(target)
     }
 }
 
 /// UTF-8 text without a leading byte order mark; invalid bytes become U+FFFD.
-fn decode_text(bytes: &[u8]) -> String {
-    let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    String::from_utf8_lossy(body).into_owned()
+fn decode_text(bytes: Vec<u8>) -> String {
+    if bytes.starts_with(b"\xEF\xBB\xBF") {
+        return String::from_utf8_lossy(&bytes[3..]).into_owned();
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    }
 }
 
 pub(crate) fn io_err(op: &'static str, path: &str, source: io::Error) -> VaultError {
@@ -499,13 +551,11 @@ fn nearest_existing(target: &Path) -> Option<(PathBuf, PathBuf)> {
 /// `..` and absolute paths are already refused, so the only way out left is a link planted
 /// inside the folder. A write `mkdir -p`s the rest, which follows a linked ancestor, so the
 /// nearest existing ancestor is what gets checked.
-fn assert_inside(root: &Path, target: &Path, shown: &str) -> Result<(), VaultError> {
+fn assert_inside(real_root: &Path, target: &Path, shown: &str) -> Result<(), VaultError> {
     let Some((existing, tail)) = nearest_existing(target) else {
         return Ok(());
     };
-    let real_root = fs::canonicalize(root)
-        .map_err(|source| io_err("open workspace folder", &root.to_string_lossy(), source))?;
-    if existing.join(tail).strip_prefix(&real_root).is_err() {
+    if existing.join(tail).strip_prefix(real_root).is_err() {
         return Err(VaultError::Escape(shown.to_owned()));
     }
     Ok(())

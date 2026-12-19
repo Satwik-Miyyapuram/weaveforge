@@ -75,20 +75,39 @@ impl LocalMcp {
 
     /// One tool call. `Err` is the message shown to the agent.
     async fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, String> {
-        if canonical_ai_tool_name(name) != "search_workspace" {
-            let session = self.vault.lock();
-            let projects = resolve_projects(&session);
-            return call_tool(&session, name, args, &projects);
+        let canonical = canonical_ai_tool_name(name);
+        if canonical != "search_workspace" {
+            let vault = self.vault.clone();
+            let name = name.to_owned();
+            let args = args.clone();
+            let is_write = canonical.starts_with("suggest_");
+            return tokio::task::spawn_blocking(move || {
+                if is_write {
+                    let session = vault.lock();
+                    let projects = resolve_projects(&session);
+                    call_tool(&session, &name, &args, &projects)
+                } else {
+                    let session = vault.read();
+                    let projects = resolve_projects(&session);
+                    call_tool(&session, &name, &args, &projects)
+                }
+            })
+            .await
+            .map_err(|_| "The tool call did not finish.".to_owned())?;
         }
-        let (query, hits) = {
-            let session = self.vault.lock();
+        let vault = self.vault.clone();
+        let args = args.clone();
+        let (query, hits) = tokio::task::spawn_blocking(move || {
+            let session = vault.read();
             let projects = resolve_projects(&session);
             search_hits(&Ctx {
                 session: &session,
-                params: args,
+                params: &args,
                 projects: &projects,
-            })?
-        };
+            })
+        })
+        .await
+        .map_err(|_| "The search did not finish.".to_owned())??;
         let ordered = match &self.ranker {
             Some(ranker) if !hits.is_empty() => {
                 ranker

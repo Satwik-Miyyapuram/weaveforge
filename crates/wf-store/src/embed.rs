@@ -167,11 +167,17 @@ pub fn pool_mean(
                     continue;
                 }
                 count += 1.0;
-                for (s, v) in
-                    sum.iter_mut()
-                        .zip(read_or_zero(hidden, token.saturating_mul(dim), dim))
+                let start = token.saturating_mul(dim);
+                if let Some(end) = start.checked_add(dim)
+                    && let Some(slice) = hidden.get(start..end)
                 {
-                    *s += v;
+                    for (s, &v) in sum.iter_mut().zip(slice) {
+                        *s += v;
+                    }
+                } else {
+                    for (d, s) in sum.iter_mut().enumerate() {
+                        *s += hidden.get(start.saturating_add(d)).copied().unwrap_or(0.0);
+                    }
                 }
             }
             if count > 0.0 {
@@ -372,8 +378,16 @@ fn read_dimensions(path: &Path) -> Result<usize, EmbedError> {
 /// Builds the ONNX session for the quantized encoder at `path`.
 fn load_session(path: &Path) -> Result<Session, EmbedError> {
     let env = environment()?;
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4));
     let mut builder = Session::builder(&env)
         .map_err(|e| EmbedError(format!("ONNX Runtime could not create a session: {e}")))?;
+    builder = builder
+        .with_intra_threads(threads)
+        .map_err(|e| EmbedError(format!("ONNX Runtime thread setup failed: {e}")))?
+        .with_inter_threads(1)
+        .map_err(|e| EmbedError(format!("ONNX Runtime thread setup failed: {e}")))?
+        .with_memory_pattern(false)
+        .map_err(|e| EmbedError(format!("ONNX Runtime memory setup failed: {e}")))?;
     builder.commit_from_file(path).map_err(|e| {
         EmbedError(format!(
             "the model could not be loaded from onnx/model_quantized.onnx: {e}"

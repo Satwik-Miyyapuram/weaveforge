@@ -185,9 +185,10 @@ fn relation_row(row: &Value) -> Option<Relation> {
 
 /// Drop repeats, keeping first-seen order.
 fn unique(items: Vec<String>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::with_capacity(items.len());
+    let mut out: Vec<String> = Vec::with_capacity(items.len());
     for item in items {
-        if !out.contains(&item) {
+        if seen.insert(item.clone()) {
             out.push(item);
         }
     }

@@ -146,19 +146,30 @@ fn meta_content(head: &str, wanted: &str) -> Option<String> {
     None
 }
 
+static ATTR_PAIR: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let space = space_class();
+    compile(&format!(
+        r#"(?i)\b([a-z][a-z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^{space}>]+))"#
+    ))
+    .ok()
+});
+
 /// An attribute's value in any quoting style, or the bare token.
 fn attribute(tag: &str, name: &str) -> Option<String> {
-    capture(&format!(r#"(?i)\b{name}\s*=\s*"([^"]*)""#), tag)
-        .or_else(|| capture(&format!(r"(?i)\b{name}\s*=\s*'([^']*)'"), tag))
-        .or_else(|| {
-            let space = space_class();
-            capture(&format!(r"(?i)\b{name}\s*=\s*([^{space}>]+)"), tag)
-        })
-}
-
-fn capture(pattern: &str, text: &str) -> Option<String> {
-    let re = compile(pattern).ok()?;
-    re.captures(text)?.get(1).map(|m| m.as_str().to_owned())
+    let re = ATTR_PAIR.as_ref()?;
+    for caps in re.captures_iter(tag) {
+        if caps
+            .get(1)
+            .is_some_and(|m| m.as_str().eq_ignore_ascii_case(name))
+        {
+            return caps
+                .get(2)
+                .or_else(|| caps.get(3))
+                .or_else(|| caps.get(4))
+                .map(|m| m.as_str().to_owned());
+        }
+    }
+    None
 }
 
 #[cfg(test)]

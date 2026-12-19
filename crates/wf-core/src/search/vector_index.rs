@@ -185,7 +185,7 @@ impl VectorIndex {
             });
         }
         for (id, vector) in ids.iter().zip(values.chunks_exact(self.dimensions)) {
-            self.upsert(id, &normalize_vector(vector));
+            self.upsert_normalized(id, vector);
         }
         Ok(())
     }
@@ -270,7 +270,8 @@ impl VectorIndex {
     /// The stored bytes; see the module docs for the layout.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let ids_bytes: usize = self.ids.iter().map(|id| 8 + id.len()).sum();
+        let mut out = Vec::with_capacity(16 + ids_bytes + self.data.len() * 4);
         put_length(&mut out, self.dimensions);
         put_length(&mut out, self.ids.len());
         for id in &self.ids {
@@ -327,17 +328,21 @@ impl VectorIndex {
         Ok(())
     }
 
-    fn upsert(&mut self, id: &str, vector: &[f32]) {
+    fn upsert_normalized(&mut self, id: &str, vector: &[f32]) {
+        let length = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let inv = if length == 0.0 { 1.0 } else { 1.0 / length };
         if let Some(&slot) = self.slots.get(id) {
             let start = slot * self.dimensions;
             if let Some(target) = self.data.get_mut(start..start + self.dimensions) {
-                target.copy_from_slice(vector);
+                for (dst, &src) in target.iter_mut().zip(vector) {
+                    *dst = src * inv;
+                }
             }
             return;
         }
         let _previous = self.slots.insert(id.to_owned(), self.ids.len());
         self.ids.push(id.to_owned());
-        self.data.extend_from_slice(vector);
+        self.data.extend(vector.iter().map(|&v| v * inv));
     }
 
     /// Frees `slot` by moving the last vector and id into it.

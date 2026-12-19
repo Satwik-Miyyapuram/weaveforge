@@ -435,9 +435,11 @@ fn decode(s: &str) -> Option<String> {
 
 /// The first `<tag>` in an arXiv entry, trimmed and decoded.
 fn pick(entry: &str, tag: &str) -> Option<String> {
-    let re = compile(&format!(r"<{tag}>([\s\S]*?)</{tag}>")).ok()?;
-    let raw = re.captures(entry)?.get(1)?.as_str().trim();
-    decode(raw)
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = entry.find(&open)? + open.len();
+    let end = entry[start..].find(&close)?;
+    decode(entry[start..start + end].trim())
 }
 
 /// The first `<entry>` of an arXiv Atom feed as a paper. An unknown id answers with no entry,
