@@ -1,6 +1,6 @@
 /** What the sweep counts as wrong on a page: errors, error text, stray scrollbars, broken images, long tasks, slow opens, too many layers. */
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { maxLayers } from "../../../scripts/lib/ui-budget.mjs";
 
@@ -177,11 +177,17 @@ const PICTURE_LINE = /^\s*!\[[^\]]*\]\([^)]+\)\s*$/;
 export function workspaceLeftovers(root: string, where: string): Issue[] {
   const named: string[] = [];
   const repeated: string[] = [];
+  // A shared paper's PDF is named by the paper's share key (its `weaveforge-id`), which is the one id a name may hold.
+  const shareKeys = new Set<string>();
   const walk = (dir: string) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name.startsWith(".")) continue;
       const p = join(dir, e.name);
       if (UUID_OR_ULID.test(e.name)) named.push(p);
+      if (e.isFile() && e.name.endsWith(".paper.md")) {
+        const key = /^weaveforge-id:\s*"?([^"\s]+)"?\s*$/m.exec(readFileSync(p, "utf8"))?.[1];
+        if (key) shareKeys.add(key);
+      }
       if (e.isDirectory()) walk(p);
       else if (e.isFile() && e.name.endsWith(".md")) {
         const seen = new Set<string>();
@@ -197,8 +203,9 @@ export function workspaceLeftovers(root: string, where: string): Issue[] {
     }
   };
   walk(root);
+  const idNamed = named.filter((p) => !(/[\\/]papers[\\/]pdf[\\/]/.test(p) && shareKeys.has(basename(p, ".pdf"))));
   return [
-    ...(named.length ? [{ where, kind: "id-name", detail: `${named.length} named by an id: ${named.slice(0, 5).join(", ")}` }] : []),
+    ...(idNamed.length ? [{ where, kind: "id-name", detail: `${idNamed.length} named by an id: ${idNamed.slice(0, 5).join(", ")}` }] : []),
     ...(repeated.length ? [{ where, kind: "repeated-picture", detail: `same picture line twice: ${repeated.slice(0, 5).join(", ")}` }] : []),
   ];
 }

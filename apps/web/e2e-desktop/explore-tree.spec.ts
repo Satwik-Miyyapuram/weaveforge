@@ -495,8 +495,9 @@ test.describe("editor tabs", () => {
     await toast.getByRole("button", { name: "Dismiss" }).click();
     await expect.poll(() => findNoteFile(app, "Tab B"), { timeout: 10_000 }).toBeNull();
     await openRoute(app, "/workspace");
-    await expect(tabs(app).filter({ hasText: "Tab B" })).toHaveCount(0, { timeout: 5_000 });
-    await expect(tabs(app)).toHaveCount(2);
+    // The workspace restores its tabs once it has loaded, as after a reload.
+    await expect(tabs(app)).toHaveCount(2, { timeout: 30_000 });
+    await expect(tabs(app).filter({ hasText: "Tab B" })).toHaveCount(0);
     expect(errors.take("delete open")).toEqual([]);
   });
 });

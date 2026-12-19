@@ -93,6 +93,8 @@ export function clippedText(page: Page): Promise<string[]> {
     const out: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>("body *")) {
       if (!el.offsetParent || el.closest(drawn)) continue;
+      // Screen-reader-only text is clipped to a 1px box on purpose.
+      if (el.clientWidth <= 1 && el.clientHeight <= 1) continue;
       const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       if (!own) continue;
       const s = getComputedStyle(el);
