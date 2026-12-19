@@ -247,7 +247,9 @@ const ROUTE_ALLOWANCES_KB = {
   // above were read from a stale .next. No dependency arrived.
   // 0.9.13 UI (see the default): measured 465 KB plus 2.
   // 0.9.13 shared controls (see the default): measured 469 KB on CI, plus 2.
-  "/plan": 459,
+  // The 0.9.14 release (note page rename looks only in old ink folders): measured 472 KB on CI, plus 2.
+  // No dependency arrived.
+  "/plan": 462,
   // The pitch page itself did not change; it sits on the shell, and the 0.9
   // shell (Rust port wasm loading, release-notice banner) put it at 423 KB on
   // CI, 1 KB over the default. Measured plus 2 KB. No dependency arrived.
