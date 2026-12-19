@@ -673,5 +673,9 @@ fn a_projects_local_folder_stays_on_this_machine() {
 fn exclude_lines_keep_every_projects_local_folder_out() {
     use wf_core::sync::git_policy::{PROJECT_LOCAL_EXCLUDE, meta_exclude_lines};
     assert_eq!(PROJECT_LOCAL_EXCLUDE, "**/.weaveforge/local/");
-    assert!(meta_exclude_lines().iter().any(|l| l == PROJECT_LOCAL_EXCLUDE));
+    assert!(
+        meta_exclude_lines()
+            .iter()
+            .any(|l| l == PROJECT_LOCAL_EXCLUDE)
+    );
 }
