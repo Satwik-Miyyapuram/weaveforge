@@ -35,6 +35,7 @@ import {
   pdfPageBackgrounds,
 } from "../application/parts-2";
 import { figureBoxForImage } from "./ink-figures";
+import { isStrokeClipHtml } from "./ink-stroke-clip";
 
 /** How a page's media gets written; the host owns the sidecar and the saves. */
 export interface InkPageMediaDeps {
@@ -79,6 +80,8 @@ export interface InkPageMediaDeps {
   onBackgroundCleared: () => void;
   /** A page was appended: the host's page count and page index follow it. */
   onPageAppended: (count: number) => void;
+  /** Show the note as pages again, its ink saved first: a page image needs its own page. */
+  leaveSeamless?: () => Promise<void>;
   /**
    * The pane, for the paste door: a paste goes to the focused element and
    * the pane is what takes focus, so a paste is only ours when it did.
@@ -180,6 +183,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
       );
       setInserting(true);
       try {
+        await deps.leaveSeamless?.();
         let number = 1;
         if (isPdf(file)) {
           const count = await pdfPageCount(await file.arrayBuffer());
@@ -397,6 +401,8 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
         void pasteFigure(clip);
         return;
       }
+      // Copied strokes carry a picture too; the lasso's paste takes them as strokes.
+      if (isStrokeClipHtml(event.clipboardData?.getData("text/html"))) return;
       const file = imageFileFromClipboard(event.clipboardData);
       if (!file) return;
       event.preventDefault();
@@ -425,6 +431,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
       }
       setInserting(true);
       try {
+        await deps.leaveSeamless?.();
         let numbers = [1];
         const bytes = isPdf(file) ? await file.arrayBuffer() : null;
         if (bytes) {
@@ -453,7 +460,7 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
             deps.metaRef.current,
             typedCore().joinInkTextLayer(nextTextPages),
           );
-          const chunkId = typedCore().newInkChunkId();
+          const chunkId = typedCore().nextInkChunkId(pages.map((page) => page.chunkId));
           const chunk = await encodeInkChunk({
             ...typedCore().blankInkPage(deps.metaRef.current.paper),
             width: size.width,

@@ -47,6 +47,7 @@ import { InkSelectionChip } from "./ink-selection-chip";
 import { InkFigures } from "./ink-figures";
 import { InkSheetTextUnderlay } from "./ink-sheet-underlay";
 import { useInkSelection } from "./use-ink-selection";
+import { useLiftedSelection } from "./use-lifted-selection";
 import { InkPage } from "./ink-page";
 import { useSheetProjection } from "./use-sheet-projection";
 import { useUnmountEndsStroke } from "./use-unmount-ends-stroke";
@@ -81,6 +82,7 @@ import { pageGapPx } from "./ink-bar-more";
 import { seamOverflowInto, wantsSheetAfter } from "./ink-seam-overflow";
 import { usePageGap } from "./use-page-gap";
 import type { InkHostProps } from "./ink-host-types";
+import { pasteFromClipboard } from "./ink-paste-menu";
 
 export type { InkHostDeps, InkHostPage, InkHostProps } from "./ink-host-types";
 
@@ -221,6 +223,8 @@ export function InkHost({
     loadError,
     canInk,
     flowingSheets,
+    seamless: oneSheet,
+    leaveSeamless,
     reload,
   } = useInkNoteStore({
       noteId,
@@ -237,10 +241,12 @@ export function InkHost({
       setPageIndex,
       rowsOfLine,
       backup: deps.backup,
+      seamless: true,
     });
 
-  // A flowing note is one surface: a stroke crosses a seam whole (ink-seam-overflow.ts).
-  const seamless = flowingSheets !== null;
+  // A flowing note, or a paged one with no page image, is one surface: a
+  // stroke crosses a seam whole (ink-seam-overflow.ts).
+  const seamless = flowingSheets !== null || oneSheet;
   /**
    * A flowing note's sheets are one page in the worker (ink-flowing-surface.ts),
    * sheet i starting `i * height` down it: what goes to the worker is moved
@@ -266,13 +272,15 @@ export function InkHost({
     version: chunkVersion,
     live: seamless ? null : sheetInk,
   });
+  /** The selection leaves the SVG only while a drag carries it (§use-lifted-selection). */
+  const lifted = useLiftedSelection({ selection, sheetInk, sendRef });
   /** A flowing note's sheets cut from the worker's one page (§use-flowing-sheet-ink). */
   const strokesMap = useFlowingSheetInk({
     sheetInk: seamless ? sheetInk : null,
     saved: savedStrokes,
     count: pageCount,
     height: pageSize.height,
-    selection,
+    selection: lifted.hidden,
     sendRef,
   });
 
@@ -281,7 +289,7 @@ export function InkHost({
     sheetInk: seamless ? null : sheetInk,
     pageIndex,
     saved: strokesMap.get(pageIndex),
-    selection,
+    selection: lifted.hidden,
     sendRef,
   });
   const sheetStrokes = liveSheet.strokes;
@@ -404,6 +412,7 @@ export function InkHost({
       setPageCount(count);
       setPageIndex(count - 1);
     },
+    leaveSeamless,
     wrapRef,
   });
   const {
@@ -579,6 +588,32 @@ export function InkHost({
       wrapRef,
       onError: setUnavailable,
     });
+  const { lift, land } = lifted;
+  const onDragLifted = useCallback(
+    (dx: number, dy: number) => {
+      lift();
+      onDragSelection(dx, dy);
+    },
+    [lift, onDragSelection],
+  );
+  const onMoveLanded = useCallback(
+    (dx: number, dy: number) => {
+      land(dx, dy);
+      onMoveSelection(dx, dy);
+    },
+    [land, onMoveSelection],
+  );
+
+  const pasteClipboard = useCallback(() => {
+    void pasteFromClipboard(wrapRef.current).then(
+      (pasted) => pasted || setUnavailable("Nothing to paste: the clipboard is empty."),
+      (error: unknown) => setUnavailable(`Could not paste: ${String(error)}`),
+    );
+  }, [setUnavailable]);
+  const clearSelection = useCallback(() => {
+    send({ type: "select-clear" });
+    setSelection([]);
+  }, [send, setSelection]);
 
   /** Pan, pinch, erase, undo, redo (§use-ink-edit-actions). */
   const { onPan, onPinch, onErase: onWorkerErase, onUndo, onRedo } = useInkEditActions({
@@ -762,8 +797,10 @@ export function InkHost({
           onLasso={onLasso}
           selectionBounds={sheetSelectionBounds}
           selectionActions={<InkSelectionChip count={selection.length} onCopy={() => void onCopyStrokes()} onCopyAsText={() => void onCopyAsText()} onDelete={onDeleteSelection} />}
-          onMoveSelection={onMoveSelection}
-          onDragSelection={onDragSelection}
+          onMoveSelection={onMoveLanded}
+          onClearSelection={clearSelection}
+          onPaste={pasteClipboard}
+          onDragSelection={onDragLifted}
           penOnly={pen.penOnly}
           penSeen={pen.penSeen}
           onPan={onPan}

@@ -58,7 +58,8 @@ pub fn ink_page_marker_js(page: f64) -> String {
     ink_page::ink_page_marker(page)
 }
 
-/// [`join_ink_text_layer`](ink_page::join_ink_text_layer): one text layer per page, joined.
+/// [`join_note_text_layer`](wf_core::ink::text_layer::join_note_text_layer): one text
+/// layer per page, joined into one column with no page markers where it can be.
 ///
 /// # Errors
 ///
@@ -68,7 +69,7 @@ pub fn join_ink_text_layer_js(
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] pages: JsValue,
 ) -> JsResult<String> {
     let pages: Vec<String> = serde_wasm_bindgen::from_value(pages)?;
-    Ok(ink_page::join_ink_text_layer(&pages))
+    Ok(wf_core::ink::text_layer::join_note_text_layer(&pages))
 }
 
 /// [`ink_page_background`](ink_page::ink_page_background): the background path, or `null`.

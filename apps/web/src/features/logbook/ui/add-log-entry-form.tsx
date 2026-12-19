@@ -43,9 +43,8 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
   latestBody.current = body;
 
   const [imageError, setImageError] = useState<string | null>(null);
-  // The entry has no id until Create, so its images go under a folder of
-  // their own, made once per form.
-  const [imagePaste] = useState(() => logImageUpload(crypto.randomUUID(), setImageError));
+  // The entry has no file until Create, so its pictures stage as a draft's and move beside it on save.
+  const [imagePaste] = useState(() => logImageUpload(null, setImageError));
 
   // Today's entry, if one exists: saving then appends to it rather than
   // creating a second entry for the same day.
@@ -70,7 +69,7 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
 
   const { busy, error, submit } = useSubmit(async () => {
     const logbook = getContainer().logbook;
-    const { entry, appended } = await saveLogDraft(
+    const saved = await saveLogDraft(
       {
         loadEntries: () => logbook.loadEntries(),
         update: (id, patch) => logbook.addLogEntry.update(id, patch),
@@ -80,6 +79,12 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
       localDayOf(new Date()),
       intent.current === "append",
     );
+    const { appended } = saved;
+    // The saved entry stands even if its pictures cannot move: their staged refs still read.
+    let entry = saved.entry;
+    await bestEffort("Moving pictures", async () => {
+      entry = await logbook.adoptDraftImages(saved.entry);
+    });
     await bestEffort("Git push", () => logbook.pushLog(entry));
     if (!appended) await bestEffort("Chat post", () => logbook.notifyNewLog(entry));
     setDraft(EMPTY_LOG_DRAFT);

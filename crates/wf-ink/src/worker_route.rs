@@ -23,6 +23,7 @@ const PASS_THROUGH: &[&str] = &[
     "add-strokes",
     "drag-selection",
     "move-selection",
+    "selection-settled",
     "palette",
     "set-background",
     "export-page",
@@ -188,6 +189,10 @@ mod tests {
     fn seamless_and_dispose_reach_the_worker() {
         assert_eq!(route("seamless", None, None, None, None).action, "seamless");
         assert_eq!(route("dispose", None, None, None, None).action, "dispose");
+        assert_eq!(
+            route("selection-settled", None, None, None, None).action,
+            "selection-settled"
+        );
     }
 
     #[test]

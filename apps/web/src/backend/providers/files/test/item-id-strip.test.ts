@@ -185,10 +185,45 @@ test("a failed write leaves that item stamped, maps it first, and the next run f
 });
 
 test("a done marker stops the pass", async () => {
-  const fs = await fsWith({ [NOTE]: file(N, "vault_page"), [itemStripMarkerPath(ROOT)]: "{}\n" });
+  const fs = await fsWith({ [NOTE]: file(N, "vault_page"), [itemStripMarkerPath(ROOT)]: '{"version":2}\n' });
   const result = await stripItemIds({ fs, root: ROOT, inkUncopied: noInk });
   assert.equal(result.status, "already-done");
   assert.match(await fs.readText(NOTE), /weaveforge-id/);
+});
+
+const TWIN = `${ROOT}/notes/idea.ink.md`;
+const INK_HEADER = "<!-- weaveforge-ink ink-pages=2 ink-paper=blank ink-page-order=01M7TPBBNGXZGDP4N0SEMH600E,01M7TPBBNTGTPZFJRBXC87SHFH ink-recognised=0 ink-hand=right -->\n";
+
+test("a version-1 marker runs the pass once more; a twin .ink.md with the note's text goes to trash and the note drops its id", async () => {
+  const fs = await fsWith({
+    [itemStripMarkerPath(ROOT)]: '{"version":1}\n',
+    [NOTE]: file(N, "vault_page", "", `${INK_HEADER}line one\n\nline two\n`),
+    [TWIN]: file(N, "ink_page", "ink-pages: 2\n", "line one\n\nline two\n\n<!-- page 2 -->\n"),
+    [LOG]: file(null, "log_entry", `links: ["${N}"]\n`),
+  });
+  const result = await stripItemIds({ fs, root: ROOT, inkUncopied: noInk });
+  assert.equal(result.status, "done");
+  assert.equal(result.stripped, 1);
+  assert.deepEqual(result.skipped, []);
+  assert.equal(await fs.stat(TWIN), null);
+  const trashed: string[] = [];
+  for await (const entry of fs.walk(".weaveforge/trash")) trashed.push(entry.path);
+  assert.ok(trashed.some((p) => p.endsWith("notes/idea.ink.md")), trashed.join());
+  assert.doesNotMatch(await fs.readText(NOTE), /weaveforge-id/);
+  assert.match(await fs.readText(LOG), new RegExp(NOTE));
+  assert.match(await fs.readText(itemStripMarkerPath(ROOT)), /"version":2/);
+});
+
+test("a twin .ink.md with other text, or strokes of its own, keeps both files stamped", async () => {
+  const cases: Record<string, string>[] = [{ [TWIN]: file(N, "ink_page", "", "other text\n") }, { [TWIN]: file(N, "ink_page", "", "body\n"), [`${ROOT}/notes/idea.ink/page-1.inkb`]: "x" }];
+  for (const extra of cases) {
+    const fs = await fsWith({ [NOTE]: file(N, "vault_page"), ...extra });
+    const result = await stripItemIds({ fs, root: ROOT, inkUncopied: noInk });
+    assert.equal(result.stripped, 0);
+    assert.deepEqual([...result.skipped].sort(), [NOTE, TWIN].sort());
+    assert.match(await fs.readText(NOTE), /weaveforge-id/);
+    assert.match(await fs.readText(TWIN), /weaveforge-id/);
+  }
 });
 
 test("the item id map is per device, under .weaveforge/local", () => {

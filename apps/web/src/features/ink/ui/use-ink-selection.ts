@@ -7,6 +7,7 @@ import type { InkWorkerMessage } from "../application/capture-protocol";
 import { shiftY } from "../application/ink-flowing-surface";
 import type { InkSheetInk } from "./use-ink-worker-rpc";
 import { reportFailure } from "./report-failure";
+import { strokeClipFromHtml, writeStrokeClip } from "./ink-stroke-clip";
 
 export interface UseInkSelectionOptions {
   send: (message: InkWorkerMessage) => void;
@@ -111,7 +112,7 @@ export function useInkSelection({
         async () => {
           const strokes = selectedStrokes();
           if (strokes.length > 0 && typeof navigator !== "undefined" && navigator.clipboard) {
-            await navigator.clipboard.writeText(readyCore().strokeClipText(toWasmInkStrokes(strokes)));
+            await writeStrokeClip(strokes);
           }
         },
         "The strokes could not be copied",
@@ -126,12 +127,17 @@ export function useInkSelection({
       if (!forInk(event, wrapRef.current)) return;
       const strokes = selectedStrokes();
       if (strokes.length === 0 || !event.clipboardData) return;
+      // The clip text now, then the picture with it inside once it is drawn.
       event.clipboardData.setData("text/plain", readyCore().strokeClipText(toWasmInkStrokes(strokes)));
       event.preventDefault();
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        void reportFailure(() => writeStrokeClip(strokes), "The strokes could not be copied", onError);
+      }
     };
     const onPaste = (event: ClipboardEvent) => {
       if (!forInk(event, wrapRef.current)) return;
-      const clip = readyCore().parseStrokeClip(event.clipboardData?.getData("text/plain"));
+      const data = event.clipboardData;
+      const clip = readyCore().parseStrokeClip(strokeClipFromHtml(data?.getData("text/html")) ?? data?.getData("text/plain"));
       if (!clip) return;
       const strokes = fromWasmInkStrokes(clip);
       event.preventDefault();
@@ -149,7 +155,7 @@ export function useInkSelection({
       window.removeEventListener("copy", onCopy);
       window.removeEventListener("paste", onPaste);
     };
-  }, [pageSize, scheduleSave, selectedStrokes, send, sheetInk, sheetOriginY, wrapRef]);
+  }, [onError, pageSize, scheduleSave, selectedStrokes, send, sheetInk, sheetOriginY, wrapRef]);
 
   return {
     onLasso,

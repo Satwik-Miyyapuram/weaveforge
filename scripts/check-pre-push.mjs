@@ -9,7 +9,7 @@
  * 4. Architectural & code boundaries (check:boundaries - 10 gates)
  * 5. Generate the bindings and WASM package (generate:rust), then its tests, size budget and typecheck
  * 6. Linter (lint)
- * 7. Bundle budget (bundle:budget, when .next build exists)
+ * 7. Bundle budget (bundle:budget, when a .next build manifest exists)
  * 8. Memory budgets (test:memory, ~5 s)
  * 9. Design page guards (test:e2e:design: targets and overflow, D20 G5/G6)
  * 10. Rust gates (check:rust --local: fmt, clippy, nextest, doctest, deny; scripts/lib/rust-gates.mjs)
@@ -70,17 +70,16 @@ run("npm run typecheck", "Typechecking all workspace packages");
 // 6. Linter
 run("npm run lint", "Running linter");
 
-// 7. Bundle budget (if web build output exists)
-if (existsSync(path.join(root, "apps/web/.next"))) {
+// 7. Bundle budget (if a web build exists; `next dev` leaves a .next with no manifest)
+if (existsSync(path.join(root, "apps/web/.next/build-manifest.json"))) {
   run("npm run bundle:budget", "Checking bundle budget");
 }
 
 // 8. Memory budgets: local database RSS and ink page open/close leaks
 run("npm run test:memory", "Checking memory budgets");
 
-// 9. Design page guards: targets and clipped text on planted pages, then on the
-// real screens when the e2e account is configured (the screen spec skips itself
-// otherwise).
+// 9. Design page guards: targets and clipped text on planted pages. The real
+// screens are checked in the Dev app by test:e2e:desktop.
 run("npm run test:e2e:design --workspace @weaveforge/web", "Checking design page guards (D20 G5/G6)");
 
 // 10. Rust gates for crates/, the same script CI runs.

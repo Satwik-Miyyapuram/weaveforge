@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, openInProject, test } from "./dev-app";
-import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLayers, revisitReplay, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, type Issue } from "./sweep-checks";
+import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLayers, revisitReplay, scanPage, slowOpen, takeLongTasks, waitReady, watchErrors, workspaceLeftovers, type Issue } from "./sweep-checks";
 
 // What each test covers:
 // - every route: loads with no console/page errors, long tasks, overflow, stray scrollbars, error text, broken images,
@@ -237,6 +237,12 @@ test.describe("sweep", () => {
       }
     }
     console.log(`explorer kinds visited: ${JSON.stringify(visited)}`);
+    // Every item opened, so every open-time migration ran: no id names or pasted-twice pictures remain.
+    if (root) {
+      const left = workspaceLeftovers(root, "workspace");
+      ALL.push(...left);
+      found.push(...left);
+    }
     expect(found, formatIssues(found)).toEqual([]);
   });
 

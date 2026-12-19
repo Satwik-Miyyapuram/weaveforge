@@ -209,11 +209,18 @@ export function InkSheetTextUnderlay({
  * source under the text.
  */
 export function pureInkPageText(text: string): string {
-  const BACKGROUND = /^!\[page background\]\((?:vault:|paperimg:)[^)\s]+\)$/;
-  const FIGURE = /^!\[figure ([^\]]*)\]\((?:vault:|paperimg:)[^)\s]+\)$/;
   return text
     .split(/\r?\n/)
-    .filter((line) => !BACKGROUND.test(line.trim()) && !FIGURE.test(line.trim()))
+    .filter((line) => !INK_BACKGROUND_LINE.test(line.trim()) && !INK_FIGURE_LINE.test(line.trim()))
     .join("\n")
     .trim();
 }
+
+/**
+ * An image path may hold spaces and balanced brackets (`Untitled (2).note.md/…`);
+ * a pattern that stopped at either left such lines in the text as markdown.
+ */
+const IMAGE_PATH = String.raw`((?:[^()\n]|\([^()\n]*\))+)`;
+export const INK_BACKGROUND_LINE = new RegExp(String.raw`^!\[page background\]\((?:vault:|paperimg:)${IMAGE_PATH}\)$`);
+/** A placed figure; the path is group 2. */
+export const INK_FIGURE_LINE = new RegExp(String.raw`^!\[figure ([^\]]*)\]\((?:vault:|paperimg:)${IMAGE_PATH}\)$`);

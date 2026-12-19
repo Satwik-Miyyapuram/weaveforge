@@ -56,7 +56,7 @@ function blankSheet(meta: InkNoteMeta): InkPage {
 }
 
 /** Every old stroke has one new stroke within the pack tolerance of it. */
-function sameStrokes(before: InkPage, after: InkPage): boolean {
+export function sameStrokes(before: InkPage, after: InkPage): boolean {
   if (before.strokes.length !== after.strokes.length) return false;
   const used = new Set<number>();
   return before.strokes.every((stroke) => {

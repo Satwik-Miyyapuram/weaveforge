@@ -1,14 +1,14 @@
 //! Ink note stroke paths and chunk ids. Port of the path and id half of
-//! `packages/core/src/ink/parts-2.ts` (`isInkNoteId` to `newInkChunkId`).
+//! `packages/core/src/ink/parts-2.ts` (`isInkNoteId` to `nextInkChunkId`).
 //!
 //! Every markdown note can hold ink. Its strokes live in a folder named after the
-//! note's file: `notes/foo.note.md` keeps its pages in `notes/foo.note.ink/<ulid>.inkb`,
+//! note's file: `notes/foo.note.md` keeps its pages in `notes/foo.note.ink/page-<n>.inkb`,
 //! and a legacy `notes/foo.ink.md` in `notes/foo.ink/`. The pair is made by file
 //! name alone, so a note whose id changes still finds its strokes.
 
 use serde::Serialize;
 
-use crate::sync::ink_note::is_ink_chunk_id;
+use crate::sync::ink_note::{ink_page_number, is_ink_chunk_id};
 use crate::workspace::safe_workspace_path;
 
 /// The old top-level `.ink/<weaveforge-id>/` folder. Read only by the one-time
@@ -23,9 +23,6 @@ pub const INK_STROKES_DIR_EXT: &str = ".ink";
 
 /// Chunk file extension: one page, columnar binary, compressed.
 pub const INK_CHUNK_EXT: &str = ".inkb";
-
-/// Crockford base32 alphabet: one character per five bits.
-const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// The note and chunk a strokes path names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -93,7 +90,7 @@ pub fn ink_strokes_dir_sharer(note_path: &str) -> Result<Option<String>, String>
     Ok(other.filter(|other| ink_strokes_dir(other).as_deref() == Ok(dir.as_str())))
 }
 
-/// `x/foo.ink/<ulid>.inkb`, one page of one note.
+/// `x/foo.ink/page-<n>.inkb`, one page of one note.
 ///
 /// # Errors
 ///
@@ -188,7 +185,7 @@ pub fn ink_chunk_blob_spec() -> InkChunkBlobSpec {
     }
 }
 
-/// `<user>/<weaveforge-id>/ink/<ulid>.inkb`: where one chunk sits in the blob bucket, under the
+/// `<user>/<weaveforge-id>/ink/<chunk id>.inkb`: where one chunk sits in the blob bucket, under the
 /// user's prefix, beside the vault's other assets.
 ///
 /// # Errors
@@ -204,7 +201,8 @@ pub fn ink_chunk_blob_key(user_id: &str, note_id: &str, chunk_id: &str) -> Resul
     Ok(format!("{user_id}/{note_id}/ink/{chunk_id}{INK_CHUNK_EXT}"))
 }
 
-/// The chunk ids named by a folder listing: the `<ulid>.inkb` files among `paths`, sorted.
+/// The chunk ids named by a folder listing: the `<chunk id>.inkb` files among `paths`, with
+/// `page-<n>` ids in number order first and any legacy ULID ids after them, sorted.
 /// Anything else in the folder, such as a thumbnail, is skipped.
 #[must_use]
 pub fn ink_chunk_ids_in_listing(paths: &[String]) -> Vec<String> {
@@ -215,50 +213,23 @@ pub fn ink_chunk_ids_in_listing(paths: &[String]) -> Vec<String> {
             chunk_id_of_file_name(name).map(str::to_owned)
         })
         .collect();
-    ids.sort();
+    ids.sort_by(|a, b| {
+        let key = |id: &str| (ink_page_number(id).unwrap_or(u32::MAX), id.to_owned());
+        key(a).cmp(&key(b))
+    });
     ids
 }
 
-/// The character for a 0..32 digit value; `0` for anything out of range.
-fn digit(value: usize) -> u8 {
-    CROCKFORD.get(value).copied().unwrap_or(b'0')
-}
-
-/// A fresh chunk id: a ULID, sortable by creation and collision-free in practice.
-///
-/// `now_ms` is the epoch time in milliseconds (`Date.now()` in JS). `random_bytes` are the
-/// random bytes JS fills from `crypto.getRandomValues`: pass a 10-byte buffer. A missing byte
-/// counts as `0`, as in the TypeScript.
-///
-/// # Errors
-///
-/// Fails when `now_ms` is not finite.
-pub fn new_ink_chunk_id(now_ms: f64, random_bytes: &[u8]) -> Result<String, String> {
-    if !now_ms.is_finite() {
-        return Err(format!("ink: unusable time {now_ms}"));
-    }
-
-    let mut time = [b'0'; 10];
-    let mut remaining = now_ms.floor().max(0.0);
-    for slot in time.iter_mut().rev() {
-        *slot = digit((remaining % 32.0) as usize);
-        remaining = (remaining / 32.0).floor();
-    }
-
-    // Eighty random bits, five per character, most significant bit first.
-    let byte = |index: usize| u16::from(random_bytes.get(index).copied().unwrap_or(0));
-    let mut random = [b'0'; 16];
-    for (i, slot) in random.iter_mut().enumerate() {
-        let start = i * 5;
-        let window = (byte(start >> 3) << 8) | byte((start >> 3) + 1);
-        *slot = digit(usize::from((window >> (11 - (start & 7))) & 31));
-    }
-
-    Ok(time
+/// The id for a new page: `page-<n>` one past the highest page number among `existing`
+/// (`page-1` when there is none). Legacy ULID ids do not count.
+#[must_use]
+pub fn next_ink_chunk_id(existing: &[String]) -> String {
+    let top = existing
         .iter()
-        .chain(random.iter())
-        .map(|b| char::from(*b))
-        .collect())
+        .filter_map(|id| ink_page_number(id))
+        .max()
+        .unwrap_or(0);
+    format!("page-{}", top.saturating_add(1))
 }
 
 #[cfg(test)]
@@ -266,7 +237,7 @@ mod tests {
     use super::{
         InkChunkBlobSpec, InkChunkPath, ink_chunk_blob_key, ink_chunk_blob_spec,
         ink_chunk_ids_in_listing, ink_chunk_path, ink_strokes_dir, ink_strokes_dir_sharer,
-        is_ink_note_id, is_ink_strokes_segment, legacy_ink_dir, new_ink_chunk_id,
+        is_ink_note_id, is_ink_strokes_segment, legacy_ink_dir, next_ink_chunk_id,
         parse_ink_chunk_path,
     };
     use crate::sync::ink_note::is_ink_chunk_id;
@@ -413,30 +384,18 @@ mod tests {
     }
 
     #[test]
-    fn chunk_id_is_a_ulid_sortable_by_creation() {
-        let fixed = new_ink_chunk_id(1_700_000_000_000.0, &[7; 10]).unwrap_or_default();
-        assert_eq!(fixed.len(), 26);
-        assert!(is_ink_chunk_id(&fixed));
+    fn a_new_page_is_numbered_one_past_the_highest() {
+        assert_eq!(next_ink_chunk_id(&[]), "page-1");
+        let ids = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(next_ink_chunk_id(&ids(&["page-1", "page-2"])), "page-3");
+        assert_eq!(next_ink_chunk_id(&ids(&["page-7", "page-2"])), "page-8");
         assert_eq!(
-            new_ink_chunk_id(1_700_000_000_000.0, &[7; 10]),
-            Ok(fixed.clone())
+            next_ink_chunk_id(&ids(&[CHUNK_A, "page-1"])),
+            "page-2",
+            "a legacy id does not count"
         );
-
-        let later = new_ink_chunk_id(1_700_000_001_000.0, &[7; 10]).unwrap_or_default();
-        assert!(later > fixed, "ids sort by the time they were made");
-        assert_ne!(
-            new_ink_chunk_id(1_700_000_000_000.0, &[9; 10]),
-            Ok(fixed),
-            "and differ when the randomness does"
-        );
-    }
-
-    #[test]
-    fn zero_time_and_zero_bytes_encode_as_all_zeros() {
-        assert_eq!(
-            new_ink_chunk_id(0.0, &[0; 10]),
-            Ok("00000000000000000000000000".to_owned())
-        );
+        assert_eq!(next_ink_chunk_id(&ids(&[CHUNK_A])), "page-1");
+        assert!(is_ink_chunk_id(&next_ink_chunk_id(&ids(&["page-41"]))));
     }
 
     #[test]
@@ -451,12 +410,7 @@ mod tests {
         );
         assert_eq!(super::chunk_id_of_file_name(".inkb"), None);
         assert_eq!(super::chunk_id_of_file_name("not-a-chunk.inkb"), None);
-    }
-
-    #[test]
-    fn non_finite_time_is_refused() {
-        assert!(new_ink_chunk_id(f64::NAN, &[0; 10]).is_err());
-        assert!(new_ink_chunk_id(f64::INFINITY, &[0; 10]).is_err());
+        assert_eq!(super::chunk_id_of_file_name("page-3.inkb"), Some("page-3"));
     }
 
     #[test]
@@ -495,10 +449,17 @@ mod tests {
             "notes/a.ink/thumb.png".to_owned(),
             format!("notes/a.ink/{CHUNK_A}.inkb"),
             "notes/a.ink/notes.inkb".to_owned(),
+            "notes/a.ink/page-10.inkb".to_owned(),
+            "notes/a.ink/page-2.inkb".to_owned(),
         ];
         assert_eq!(
             ink_chunk_ids_in_listing(&paths),
-            vec![CHUNK_A.to_owned(), later.to_owned()]
+            vec![
+                "page-2".to_owned(),
+                "page-10".to_owned(),
+                CHUNK_A.to_owned(),
+                later.to_owned()
+            ]
         );
         assert!(ink_chunk_ids_in_listing(&[]).is_empty());
     }

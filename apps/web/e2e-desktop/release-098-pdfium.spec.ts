@@ -4,13 +4,18 @@ import type { Page } from "@playwright/test";
 
 const PAPER = "ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md";
 
-/** Ink share and a 16x16 grey thumbnail of a page's canvas; ink = pixels darker than 200. */
+/** Ink share and a 16x16 grey thumbnail of a page's bitmap; ink = pixels darker than 200. */
 function look(app: Page, index: number) {
   return app.evaluate((i) => {
-    const canvas = document.querySelectorAll<HTMLElement>(".pdf-reader-page-row")[i]?.querySelector("canvas");
-    if (!canvas) return null;
+    // The page is an <img> (pdf-reader.tsx): copy it into a scratch canvas to read its pixels.
+    const img = document.querySelectorAll<HTMLElement>(".pdf-reader-page-row")[i]?.querySelector<HTMLImageElement>("img.pdf-reader-bitmap[src]");
+    if (!img || !img.complete || !img.naturalWidth) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
     const ctx = canvas.getContext("2d");
-    if (!ctx || !canvas.width) return null;
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     let ink = 0;
     const thumb = new Array(256).fill(0);
@@ -45,7 +50,7 @@ test.describe("0.9.8 PDFium reader", () => {
         // page=1: else the reader reopens where the last run left it, the last page, and page 1 never paints.
         await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
         const rows = app.locator(".pdf-reader-page-row");
-        await expect(rows.first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+        await expect(rows.first().locator("img.pdf-reader-bitmap[src]").first()).toBeVisible({ timeout: 60_000 });
         await expect.poll(async () => (await look(app, 0))?.ink ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.005);
         if (engine === "pdfium") {
           expect(await fetched("/pdfium.wasm"), "PDFium never loaded").toBe(true);
@@ -65,7 +70,7 @@ test.describe("0.9.8 PDFium reader", () => {
         // The text layer comes from pdf.js under both engines: selection and search need it.
         await expect.poll(() => rows.first().locator(".pdf-reader-textlayer span").count(), { timeout: 20_000 }).toBeGreaterThan(20);
 
-        // Zoom in: the canvas repaints wider and still holds the page.
+        // Zoom in: the bitmap repaints wider and still holds the page.
         const width = (await look(app, 0))!.width;
         await rows.first().click({ position: { x: 5, y: 5 } });
         await app.keyboard.press("Control+=");
@@ -98,8 +103,9 @@ test.describe("0.9.8 PDFium reader", () => {
     await openInProject(app, "/papers");
     await app.evaluate(() => localStorage.removeItem("wf:pdfEngine"));
     const fetched = await recordFetches(app);
-    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
-    await expect(app.locator(".pdf-reader-page-row").first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+    // page=1: else the reader reopens where the last run left it, and page 1 never paints.
+    await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
+    await expect(app.locator(".pdf-reader-page-row").first().locator("img.pdf-reader-bitmap[src]").first()).toBeVisible({ timeout: 60_000 });
     await expect
       .poll(() => fetched("/pdfium.wasm"), { timeout: 20_000 })
       .toBe(true);

@@ -223,3 +223,41 @@ test("a remount paints the cached settings on its first render (T2 graph build r
     if (!had) delete host.localStorage;
   }
 });
+
+test("a cache left by a deleted project of the same name is dropped once the store has nothing, with an edit made on it", async () => {
+  const host = globalThis as { localStorage?: Storage };
+  const had = host.localStorage;
+  const items = new Map<string, string>();
+  host.localStorage ??= {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+  } as Storage;
+  try {
+    const project = freshProject();
+    writeGraphStateCache(project, {
+      settings: { hideOrphans: false },
+      selectedLists: [],
+      selectedTags: [],
+      localSeed: null,
+      localDepth: 1,
+      pinned: {},
+    } as unknown as GraphPersistedState);
+    let settle: (v: GraphPersistedState | null) => void = () => {};
+    const saves: { projectId: string; state: GraphPersistedState }[] = [];
+    const graph: GraphSettingsStore = {
+      getSettings: () => new Promise((resolve) => (settle = resolve)),
+      saveSettings: async (projectId, state) => void saves.push({ projectId, state }),
+    };
+    const view = mount(graph, project);
+    assert.equal(view.handle().settings.hideOrphans, false, "the cache paints first");
+    act(() => view.handle().setLocalDepth(3));
+    await act(async () => { settle(null); });
+    assert.equal(view.handle().settings.hideOrphans, true, "the defaults replace the stale cache");
+    await wait(700);
+    view.unmount();
+    assert.deepEqual(saves.filter((s) => s.state.settings.hideOrphans === false), [], "the stale settings are never saved");
+  } finally {
+    if (!had) delete host.localStorage;
+  }
+});

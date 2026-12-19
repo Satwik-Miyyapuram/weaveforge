@@ -189,8 +189,7 @@ export function useInkLayout(deps: InkLayoutDeps) {
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || pageCount < 2) return;
-    const onScroll = () => {
-      if (deps.sessionActive() || pressHeld()) return;
+    const flip = () => {
       const scrollerBox = scroller.getBoundingClientRect();
       const scrollerCenterY = scrollerBox.top + scrollerBox.height / 2;
       // Only the slots — direct children of the scroller. Static slots carry
@@ -221,7 +220,9 @@ export function useInkLayout(deps: InkLayoutDeps) {
         setPageIndex(bestIndex);
       }
     };
-    recheckRef.current = onScroll;
+    const held = deferWhileHeld(flip, () => deps.sessionActive() || pressHeld());
+    const onScroll = held.run;
+    recheckRef.current = held.release;
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       recheckRef.current = () => {};
@@ -356,6 +357,30 @@ export function useInkLayout(deps: InkLayoutDeps) {
   useMeasuredPane(scrollRef, setContainerWidth, setView);
 
   return { ensurePageAt, goToPage, pageSlotAt };
+}
+
+/**
+ * A check that waits out a press: while `held()`, a call is only noted, and
+ * `release` runs it once if one was noted. A press that saw no scroll leaves
+ * the page the pen chose live: checking anyway flipped it back to the page at
+ * the pane's centre after every stroke near a page edge.
+ */
+export function deferWhileHeld(check: () => void, held: () => boolean) {
+  let missed = false;
+  return {
+    run() {
+      if (held()) {
+        missed = true;
+        return;
+      }
+      check();
+    },
+    release() {
+      if (!missed) return;
+      missed = false;
+      check();
+    },
+  };
 }
 
 /**

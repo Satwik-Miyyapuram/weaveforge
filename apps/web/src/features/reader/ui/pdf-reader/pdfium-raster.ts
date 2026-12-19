@@ -1,8 +1,9 @@
 /**
  * PDFium (WASM) page rasteriser, the desktop default since 0.9.8 (6b).
  * pdf.js still loads every document for text, links, find and annotations;
- * only the page bitmap comes from PDFium, drawn with putImageData so the page
- * canvas stays a plain CPU bitmap (spike, 11 pages: GPU 193 -> 71 MB).
+ * only the page bitmap comes from PDFium, drawn with putImageData into the
+ * offscreen scratch canvas (spike, 11 pages: GPU 193 -> 71 MB); the page
+ * itself shows it as an <img> (page-bitmap.ts).
  */
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 

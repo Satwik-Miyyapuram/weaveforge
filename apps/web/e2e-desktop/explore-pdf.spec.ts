@@ -39,7 +39,7 @@ async function openPaper(app: Page): Promise<void> {
   await openInProject(app, "/papers");
   // page=1: else the reader reopens where the last run left it.
   await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
-  await expect(rows(app).first().locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+  await expect(rows(app).first().locator("img.pdf-reader-bitmap[src]").first()).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => rows(app).first().locator(".pdf-reader-textlayer span").count(), { timeout: 30_000 }).toBeGreaterThan(20);
   await rows(app).first().click({ position: { x: 5, y: 5 } });
 }
@@ -148,7 +148,7 @@ test.describe("PDF reader explorer", () => {
       await expect(menu, "choosing closes the menu").toHaveCount(0);
       await expect(viewButton(app)).not.toHaveText(/^400%/);
 
-      const box = async () => (await rows(app).first().locator("canvas").first().boundingBox())!;
+      const box = async () => (await rows(app).first().locator("img.pdf-reader-bitmap[src]").first().boundingBox())!;
       await viewButton(app).click();
       await menu.getByText("Fit page", { exact: true }).click();
       await expect(menu).toHaveCount(0);

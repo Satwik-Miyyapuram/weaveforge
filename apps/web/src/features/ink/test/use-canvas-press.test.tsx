@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { renderHook } from "@/lib/test/react-harness";
-import { useCanvasPress } from "../ui/use-ink-layout";
+import { deferWhileHeld, useCanvasPress } from "../ui/use-ink-layout";
 
 type Listener = (event: unknown) => void;
 const g = globalThis as { window?: unknown; requestAnimationFrame?: unknown };
@@ -93,5 +93,31 @@ test("two fingers: held until the last one lifts; a cancel lifts too", async () 
 
 test("the scroll flip waits for the press", () => {
   const layout = readFileSync(fileURLToPath(new URL("../ui/use-ink-layout.ts", import.meta.url)), "utf8");
-  assert.match(layout, /if \(deps\.sessionActive\(\) \|\| pressHeld\(\)\) return;/);
+  assert.match(layout, /deferWhileHeld\(flip, \(\) => deps\.sessionActive\(\) \|\| pressHeld\(\)\)/);
+  assert.match(layout, /recheckRef\.current = held\.release;/);
+});
+
+test("a press that saw no scroll leaves the pen's page live after it lifts", () => {
+  // The pen flipped to the page under it; the centre page must not win it back.
+  let held = true;
+  const checks: number[] = [];
+  const flip = deferWhileHeld(() => checks.push(1), () => held);
+  held = false;
+  flip.release();
+  assert.deepEqual(checks, []);
+});
+
+test("a scroll held off by a press is checked once when it lifts", () => {
+  let held = true;
+  const checks: number[] = [];
+  const flip = deferWhileHeld(() => checks.push(1), () => held);
+  flip.run();
+  flip.run();
+  assert.deepEqual(checks, []);
+  held = false;
+  flip.release();
+  flip.release();
+  assert.deepEqual(checks, [1]);
+  flip.run();
+  assert.deepEqual(checks, [1, 1]);
 });

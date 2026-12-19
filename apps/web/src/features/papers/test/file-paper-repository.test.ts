@@ -619,3 +619,73 @@ test("save with seen never brings back a paper whose file is gone", async () => 
   await assert.rejects(repo.save(paper({ summary: "mine" }), paper()), ConflictError);
   for await (const entry of fs.walk(`${ROOT}/papers`)) assert.fail(`wrote ${entry.path}`);
 });
+
+test("opening the papers renames a paper's old ULID stroke pages to page-<n> and rewrites its header", async () => {
+  const { fs, repo } = setup();
+  const ulid = "01M515E812RHRT9VFH0B4FCK83";
+  const path = `${ROOT}/papers/causalforge.paper.md`;
+  const header = `<!-- weaveforge-ink ink-pages=1 ink-paper=blank ink-page-order=${ulid} -->`;
+  await fs.writeFile(path, `---\nweaveforge-type: paper\ntitle: causalforge\nstatus: reading\n---\n${header}\n# causalforge\n`);
+  await fs.writeFile(`${ROOT}/papers/causalforge.paper.ink/${ulid}.inkb`, "ink");
+  const [read] = await repo.list();
+  assert.ok(read);
+  assert.doesNotMatch(await fs.readText(path), new RegExp(ulid));
+  assert.match(await fs.readText(path), /ink-page-order=page-1 -->/);
+  assert.equal(await fs.readText(`${ROOT}/papers/causalforge.paper.ink/page-1.inkb`), "ink");
+  assert.equal(await fs.stat(`${ROOT}/papers/causalforge.paper.ink/${ulid}.inkb`), null);
+});
+
+const USER = "00000000-0000-4000-8000-000000000001";
+const PID = "74a82fc5-49db-4e4f-ab29-ec41f68e5712";
+
+test("opening the papers moves old paperimg: pictures into the paper's ink folder; the summary reads them by workspace path", async () => {
+  const { fs, repo } = setup();
+  const path = `${ROOT}/papers/attention.paper.md`;
+  const old = `${ROOT}/assets/paper-images/${USER}/${PID}/attention-arch.png`;
+  await fs.writeFile(path, `---\nweaveforge-type: paper\ntitle: attention\nstatus: reading\nsummary: "![arch](paperimg:${USER}/${PID}/attention-arch.png)"\n---\n`);
+  await fs.writeFile(old, "ARCH");
+  const [read] = await repo.list();
+  assert.equal(read?.summary, "![arch](paperimg:thesis/papers/attention.paper.ink/image-1.png)");
+  assert.match(await fs.readText(path), /summary: "!\[arch\]\(attention\.paper\.ink\/image-1\.png\)"/);
+  assert.equal(await fs.readText(`${ROOT}/papers/attention.paper.ink/image-1.png`), "ARCH");
+  assert.equal(await fs.stat(old), null);
+});
+
+test("opening the papers moves a picture only the body links, by its exported ../../assets/papers/ path", async () => {
+  const { fs, repo } = setup();
+  const path = `${ROOT}/papers/attention.paper.md`;
+  const old = `${ROOT}/assets/paper-images/${USER}/${PID}/attention-arch.png`;
+  await fs.writeFile(path, `---\nweaveforge-type: paper\ntitle: attention\nstatus: reading\n---\n![arch](../../assets/papers/${USER}/${PID}/attention-arch.png)\n`);
+  await fs.writeFile(old, "ARCH");
+  await repo.list();
+  assert.match(await fs.readText(path), /---\n!\[arch\]\(attention\.paper\.ink\/image-1\.png\)\n$/);
+  assert.equal(await fs.readText(`${ROOT}/papers/attention.paper.ink/image-1.png`), "ARCH");
+  assert.equal(await fs.stat(old), null);
+});
+
+test("a saved summary keeps its pictures linked relative to the paper on disk", async () => {
+  const { fs, repo } = setup();
+  const id = await repo.save(paper({ title: "Attention" }));
+  const summary = "Fig:\n\n![](paperimg:thesis/papers/Attention.paper.ink/image-2.webp)";
+  await repo.save(paper({ id, title: "Attention", summary }));
+  const file = await onlyFile(fs);
+  assert.equal(file, `${ROOT}/papers/Attention.paper.md`);
+  assert.match(await fs.readText(file), /\]\(Attention\.paper\.ink\/image-2\.webp\)/);
+  assert.doesNotMatch(await fs.readText(file), /paperimg:/);
+  assert.equal((await repo.getById(id))?.summary, summary);
+  assert.equal(await repo.replaceSummary(id, summary, `${summary}\nmore`, "2026-02-01T00:00:00.000Z"), true);
+  assert.doesNotMatch(await fs.readText(file), /paperimg:/);
+});
+
+test("delete trashes the paper's ink folder with it", async () => {
+  const { fs, repo } = setup();
+  const id = await repo.save(paper({ title: "Attention" }));
+  await fs.writeFile(`${ROOT}/papers/Attention.paper.ink/image-1.png`, "P");
+  await fs.writeFile(`${ROOT}/papers/Attention.paper.ink/page-1.inkb`, "I");
+  await repo.delete(id);
+  assert.equal(await fs.stat(`${ROOT}/papers/Attention.paper.ink/image-1.png`), null);
+  assert.equal(await fs.stat(`${ROOT}/papers/Attention.paper.ink/page-1.inkb`), null);
+  const trashed: string[] = [];
+  for await (const entry of fs.walk(".weaveforge/trash")) if (entry.kind === "file") trashed.push(entry.path);
+  assert.ok(trashed.some((p) => p.endsWith("Attention.paper.ink/image-1.png")), trashed.join(", "));
+});

@@ -3,33 +3,10 @@ import assert from "node:assert/strict";
 import type { VaultPage } from "@weaveforge/core";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { EMPTY_CANVAS_TEXT } from "@/features/canvas/application/canvas-doc";
 import { FileNoteRepository } from "../file-note-repo";
+import { files, page, setup } from "./file-note-repo-fixture";
 
 before(loadTestCore);
-
-function page(over: Partial<VaultPage> = {}): VaultPage {
-  return {
-    id: "n-1",
-    title: "Methods",
-    body: "# Methods\n\nWe measure things.\n",
-    sortOrder: 0,
-    createdAt: "2026-11-01T00:00:00Z",
-    updatedAt: "2026-11-02T00:00:00Z",
-    ...over,
-  };
-}
-
-function setup() {
-  const fs = new MemoryWorkspaceFs();
-  return { fs, repo: new FileNoteRepository(fs, "thesis") };
-}
-
-async function files(fs: MemoryWorkspaceFs): Promise<string[]> {
-  const out: string[] = [];
-  for await (const entry of fs.walk("")) out.push(entry.path);
-  return out.sort();
-}
 
 test("note_body_round_trip: a saved note reads back unchanged", async () => {
   const { repo } = setup();
@@ -258,95 +235,6 @@ test("a filesystem without a checked write refuses the save rather than overwrit
   assert.equal(await fs.readText(path ?? ""), before);
 });
 
-test("canvas: add writes <Title>.canvas holding the empty JSON Canvas, or the given body", async () => {
-  const { fs, repo } = setup();
-  const added = await repo.add({ title: "Board", kind: "canvas" });
-  assert.equal(added.id, "thesis/notes/Board.canvas");
-  assert.equal(added.title, "Board");
-  assert.equal(added.kind, "canvas");
-  assert.equal(added.body, EMPTY_CANVAS_TEXT);
-  assert.deepEqual(await files(fs), ["thesis/notes/Board.canvas"]);
-  assert.equal(await fs.readText("thesis/notes/Board.canvas"), EMPTY_CANVAS_TEXT);
-  await repo.add({ title: "Sketch", kind: "canvas", body: '{"nodes":[],"edges":[]}' });
-  assert.equal(await fs.readText("thesis/notes/Sketch.canvas"), '{"nodes":[],"edges":[]}');
-});
-
-test("canvas: a title Windows cannot hold as a file name gets the same safe name a note gets", async () => {
-  const { repo } = setup();
-  assert.equal((await repo.add({ title: "CON", kind: "canvas" })).id, "thesis/notes/CON-.canvas");
-  assert.equal((await repo.add({ title: "Plan. ", kind: "canvas" })).id, "thesis/notes/Plan.canvas");
-  assert.equal((await repo.add({ title: "a/b", kind: "canvas" })).id, "thesis/notes/a-b.canvas");
-});
-
-test("canvas: a hand-written .canvas file is listed as a canvas page titled by its name", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan.canvas", '{"nodes":[],"edges":[]}');
-  assert.deepEqual(await repo.getById("thesis/notes/Plan.canvas"), {
-    id: "thesis/notes/Plan.canvas",
-    title: "Plan",
-    body: '{"nodes":[],"edges":[]}',
-    kind: "canvas",
-    sortOrder: 0,
-    createdAt: "",
-    updatedAt: "",
-  });
-  assert.deepEqual((await repo.list()).map((p) => p.id), ["thesis/notes/Plan.canvas"]);
-});
-
-test("canvas: saving a new body writes it verbatim (CRLF as LF); the same body again writes nothing", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan.canvas", '{"nodes":[],"edges":[]}');
-  const loaded = (await repo.getById("thesis/notes/Plan.canvas"))!;
-  await repo.save({ ...loaded, body: '{\r\n"nodes":[{"id":"a"}],\r\n"edges":[]\r\n}' }, loaded);
-  assert.equal(await fs.readText("thesis/notes/Plan.canvas"), '{\n"nodes":[{"id":"a"}],\n"edges":[]\n}');
-  assert.deepEqual(await files(fs), ["thesis/notes/Plan.canvas"]);
-  let writes = 0;
-  const real = fs.writeTextIf.bind(fs);
-  fs.writeTextIf = async (p, text, expected) => {
-    writes += 1;
-    return real(p, text, expected);
-  };
-  const fresh = (await repo.getById("thesis/notes/Plan.canvas"))!;
-  await repo.save({ ...fresh, body: '{\n"nodes":[{"id":"a"}],\n"edges":[]\n}' });
-  assert.equal(writes, 0);
-});
-
-test("canvas: a title taken by a note or another canvas is refused, both ways; writes nothing", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
-  await repo.add({ title: "Methods" });
-  const before = await files(fs);
-  await assert.rejects(repo.add({ title: "plan" }), /already exists/);
-  await assert.rejects(repo.add({ title: "Methods", kind: "canvas" }), /already exists/);
-  assert.deepEqual(await files(fs), before);
-});
-
-test("canvas: renaming through update is refused and writes nothing", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
-  await assert.rejects(repo.update("thesis/notes/Plan.canvas", { title: "Other" }), /rename/i);
-  assert.equal(await fs.readText("thesis/notes/Plan.canvas"), "{}");
-  assert.deepEqual(await files(fs), ["thesis/notes/Plan.canvas"]);
-});
-
-test("canvas: delete moves the .canvas file out of notes", async () => {
-  const { fs, repo } = setup();
-  await fs.writeFile("thesis/notes/Plan.canvas", "{}");
-  await repo.delete("thesis/notes/Plan.canvas");
-  assert.equal((await files(fs)).includes("thesis/notes/Plan.canvas"), false);
-  assert.equal(await repo.getById("thesis/notes/Plan.canvas"), null);
-});
-
-test("canvas: a parentId is ignored, a canvas file stores no parent", async () => {
-  const { fs, repo } = setup();
-  const note = await repo.add({ title: "Chapter" });
-  const board = await repo.add({ title: "Board", kind: "canvas", parentId: note.id });
-  assert.equal(board.id, "thesis/notes/Board.canvas");
-  assert.equal(board.parentId, undefined);
-  assert.notEqual(await fs.stat("thesis/notes/Board.canvas"), null);
-  assert.equal(await fs.readText("thesis/notes/Board.canvas"), EMPTY_CANVAS_TEXT);
-});
-
 // --- IVaultPageManager: add / update / remove (files mode had none: HIGH 1) ---
 
 test("add writes a note file with a trimmed title, order 0 and the given body", async () => {
@@ -498,6 +386,24 @@ test("guarded update: theirs equal to base or mine, or a session digest, writes 
   assert.equal(c.body, "mine 2\n");
   assert.equal(c.conflictCopyId, undefined);
   assert.equal((await files(fs)).length, 1);
+});
+
+test("guarded update: a file git checked out with CRLF is not someone else's edit", async () => {
+  const { fs, repo } = setup();
+  const note = await repo.add({ title: "Eol", body: "base\n" });
+  const [path] = await files(fs);
+  // core.autocrlf=true rewrites the file with CRLF on checkout; the text is the same.
+  const crlf = async () => fs.writeFile(path ?? "", (await fs.readText(path ?? "")).replace(/\n/g, "\r\n"));
+  await crlf();
+  const a = await repo.update(note.id, { body: "mine\n", baseBody: "base\n" });
+  assert.equal(a.conflictCopyId, undefined);
+  await crlf();
+  // The editor's base read from the CRLF file is CRLF too.
+  const loaded = (await repo.getById(note.id))!;
+  const b = await repo.update(note.id, { body: "mine 2\n", baseBody: loaded.body });
+  assert.equal(b.conflictCopyId, undefined);
+  assert.equal((await files(fs)).length, 1);
+  assert.equal((await repo.getById(note.id))?.body, "mine 2\n");
 });
 
 test("guarded update: an outside edit is kept as a conflict copy, then mine is written", async () => {

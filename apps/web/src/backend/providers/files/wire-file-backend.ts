@@ -1,4 +1,4 @@
-import type { IWorkspaceFs } from "@weaveforge/core";
+import { LEGACY_INK_DIR, type IWorkspaceFs } from "@weaveforge/core";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
 import { paperIdStripOnOpen, rekeyMovedFolder, rekeyPaperKey, shareArtifactClash } from "@/features/papers/infrastructure/paper-id-strip";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
@@ -113,8 +113,10 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
         inkUncopied: async (id) => (await (await inkParts()).legacyInkPages(fs, id)).length > 0,
         before: async () => {
           await paperOpen();
-          // A done strip no longer waits on ink; a lookup miss still copies what is owed.
+          // A done strip no longer waits on ink: old `.ink/` folders are settled in the background,
+          // once per session, and a lookup miss still copies what is owed.
           if (!(await fs.stat(itemStripMarkerPath(root)))) await inkOpen();
+          else if (await fs.stat(LEGACY_INK_DIR)) void inkOpen().catch(() => {});
         },
       })
     : fs;

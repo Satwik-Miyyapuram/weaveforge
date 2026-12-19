@@ -16,7 +16,7 @@
  * which is why this component sends coordinates and not stroke indices.
  */
 
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { InkGesture, StrokeEdgeSplit } from "../application/parts-1";
 import { readInkTuning } from "../application/ink-tuning";
@@ -32,6 +32,7 @@ import {
 import { joinPoint, samplesToEdge } from "./ink-edge-join";
 import type { InkPageProps } from "./ink-page-props";
 import { inkSheetRuleStyle } from "./ink-sheet-underlay";
+import { openPasteMenu, useLongPress } from "./ink-paste-menu";
 import { cachedRect } from "./rect-cache";
 import { InkPageBreak } from "./ink-page-static";
 import { readyCore, typedCore } from "@/lib/rust-core";
@@ -62,6 +63,7 @@ export function InkPage({
   onLasso,
   selectionBounds,
   onMoveSelection,
+  onClearSelection,
   onDragSelection,
   penOnly,
   penSeen,
@@ -81,7 +83,10 @@ export function InkPage({
   seamless = false,
   cursorMode = false,
   loading = false,
+  onPaste,
 }: InkPageProps) {
+  /** In cursor mode a held press opens the Paste menu, the way a right-click does. */
+  const longPress = useLongPress(cursorMode && onPaste ? (at) => openPasteMenu(at, onPaste) : null);
   /** The last erase position, so a sweep is one segment per move and not a point. */
   const lastErase = useRef<{ x: number; y: number } | null>(null);
   /** Whether an image or PDF file is currently being dragged over the sheet. */
@@ -287,6 +292,7 @@ export function InkPage({
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      longPress.down(event);
       if (event.pointerType === "touch" && touchDown(event)) return;
       edge.current.begin({ x: event.clientX, y: event.clientY });
       // Before anything projects: the page under the pointer becomes the live
@@ -318,6 +324,9 @@ export function InkPage({
           return !!(at && b && at.x >= b[0] - p && at.x <= b[2] + p && at.y >= b[1] - p && at.y <= b[3] + p);
         },
       });
+      // Any press but a drag of the box ends the selection: a new loop, a tap
+      // outside it, or the pen writing elsewhere never leaves the old box up.
+      if (boundsRef.current && route !== "drag") onClearSelection?.();
       if (route === "erase") {
         const at = project(event.clientX, event.clientY);
         if (!at) return;
@@ -367,6 +376,8 @@ export function InkPage({
       ensurePage,
       figureAt,
       figures,
+      longPress,
+      onClearSelection,
       onErase,
       onFigureActivate,
       onFigureChange,
@@ -381,6 +392,7 @@ export function InkPage({
   const onPointerMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       inkGesture.current.hover(event);
+      longPress.move(event);
       if (event.pointerType === "touch" && touchMove(event)) return;
       if (figureTap.current) return;
       const route = inkGesture.current.route(event.pointerId);
@@ -501,6 +513,7 @@ export function InkPage({
     },
     [
       ensurePage,
+      longPress,
       penActive,
       seamless,
       sheetRef,
@@ -518,6 +531,7 @@ export function InkPage({
 
   const onPointerUp = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      longPress.up();
       const route = inkGesture.current.up(event.pointerId);
       edge.current.end();
       setWetLayerAbove(event.currentTarget.parentElement, false, true);
@@ -557,6 +571,8 @@ export function InkPage({
           const dy = to ? to.y - from.y : 0;
           // Always, even by nothing: it ends the worker's drag preview.
           onMoveSelection?.(dx, dy);
+          // A move is the selection's job done; a tap inside keeps it for the chip.
+          if (dx !== 0 || dy !== 0) onClearSelection?.();
           return;
         }
         const path = lasso.current;
@@ -573,7 +589,7 @@ export function InkPage({
         penHandlers.onPointerUp(event);
       }
     },
-    [cursorMode, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
+    [cursorMode, longPress, onClearSelection, onFigureDrop, onLasso, onMoveSelection, penHandlers, project, publishLasso, tool, touchUp],
   );
 
   // One table for both surfaces that carry ink (`ink-page-pointer.ts`), so the
@@ -624,10 +640,7 @@ export function InkPage({
         preventing Chromium from dispatching pointercancel and dropping ink
         strokes (§3.3).
       */}
-      <div
-        className="ink-canvas-dock"
-        style={{ "--ink-view-width": `${viewWidth}px`, "--ink-view-height": `${viewHeight}px` } as CSSProperties}
-      >
+      <div className="ink-canvas-dock">
         <CrtGlassAround target={canvasRef} />
         <canvas
           ref={canvasRef}
@@ -654,7 +667,7 @@ export function InkPage({
             const hit = readyCore().doubleClickFigure(figures, [...presses.current, at], editingFigure);
             if (hit !== null) onFigureActivate?.(hit);
           }}
-          onContextMenu={(event) => event.preventDefault()}
+          onContextMenu={(event) => (onPaste ? openPasteMenu(event, onPaste) : event.preventDefault())}
           aria-label={`Ink page ${pageIndex + 1}, drawing surface`}
           role="img"
         />
@@ -666,7 +679,7 @@ export function InkPage({
         className={`ink-sheet paper-${paper}${isDragOver ? " is-drag-over" : ""}`}
         style={{ width: `${width}px`, height: `${height}px`, ...inkSheetRuleStyle(scale) }}
       >
-      <InkPageBreak index={pageIndex} width={width} />
+      <InkPageBreak index={pageIndex} width={width} seamless={seamless} />
       {below}
       {above}
       {(lassoPath || box) && (

@@ -5,6 +5,7 @@ import {
   type WorkspaceStat,
 } from "@weaveforge/core";
 import { logToApp } from "@/lib/error-report/app-log";
+import { moveFolderToTrash } from "@/lib/workspace-trash";
 import type { InkChunkStore, InkMigrationMarks } from "../application/parts-1";
 
 export { BlobInkChunkStore, CopyOnReadInkChunkStore, UnavailableInkChunkStore } from "./parts-2";
@@ -46,8 +47,9 @@ export interface FolderInkNotesOptions {
  *
  * A scan also runs the one-time move out of the old `.ink/<weaveforge-id>/`
  * folder: it COPIES the pages beside the note, checks each copy by hash, and
- * never writes, moves or deletes anything in the old folder. Stroke folders no
- * note owns are reported, never deleted.
+ * moves the old folder to the trash only once every page in it has its bytes in
+ * a strokes folder. An old folder holding no page goes to the trash too. Stroke
+ * folders with bytes found nowhere else are reported, never deleted.
  */
 export class FolderInkNotes implements InkNoteLocator {
   private readonly paths = new Map<string, string>();
@@ -142,8 +144,10 @@ export class FolderInkNotes implements InkNoteLocator {
     const claims = new Map<string, string[]>();
     const unpaired: string[] = [];
     const notePaths: string[] = [];
+    const paired: string[] = [];
     await walkNotes(fs, "", async (entry, kind) => {
-      (kind === "unpaired" ? unpaired : notePaths).push(entry.path);
+      if (kind === "note") notePaths.push(entry.path);
+      else (kind === "unpaired" ? unpaired : paired).push(entry.path);
     });
     // The walk just listed each file, so it is read without a stat, several at once: a big
     // folder is hundreds of notes, and one call at a time made the first ink page wait seconds.
@@ -188,9 +192,61 @@ export class FolderInkNotes implements InkNoteLocator {
         await this.migrate(fs, id, path);
       } catch (err) {
         this.report("error", `ink: could not copy ${typedCore().legacyInkDir(id)} beside ${path}`, String(err));
+        continue;
+      }
+      try {
+        if (await this.trashCopied(fs, id, path)) legacyIds.delete(id);
+      } catch (err) {
+        this.report("warn", `ink: could not move ${typedCore().legacyInkDir(id)} to the trash`, String(err));
       }
     }
+    await this.trashLeftovers(fs, legacyIds, claims, notes, [...paired, ...unpaired]);
     await this.reportStrays(fs, claims, unpaired, legacyIds);
+  }
+
+  /**
+   * An old `.ink/<id>/` the copy cannot reach: one holding no page (only the `migrated` marker, or
+   * nothing), whoever claims the id, or one no note claims any more (the id was stripped, or the note
+   * renamed before the copy's record named it) whose every page has its bytes in some strokes folder.
+   * Each goes to the trash; a sub-folder, or one page found nowhere else, keeps the folder.
+   */
+  private async trashLeftovers(
+    fs: IWorkspaceFs,
+    legacyIds: Set<string>,
+    claims: ReadonlyMap<string, readonly string[]>,
+    notes: ReadonlyMap<string, string>,
+    inkDirs: readonly string[],
+  ): Promise<void> {
+    let known: Set<string> | null = null;
+    let trashed = false;
+    for (const id of [...legacyIds]) {
+      const legacy = `${LEGACY_INK_DIR}/${id}`;
+      try {
+        const entries = await fs.list(legacy);
+        if (entries.some((entry) => entry.kind !== "file")) continue;
+        const pages = entries.filter((entry) => baseName(entry.path) !== MIGRATED_MARKER);
+        if (pages.length > 0) {
+          if (notes.has(id) || claims.has(id)) continue;
+          known ??= await hashesIn(fs, inkDirs);
+          let copied = true;
+          for (const page of pages) {
+            if (!known.has(await sha256(await fs.readFile(page.path)))) {
+              copied = false;
+              break;
+            }
+          }
+          if (!copied) continue;
+        }
+        if (entries.length === 0) await fs.remove(legacy, { recursive: true });
+        else await moveFolderToTrash(fs, legacy, Date.now());
+        legacyIds.delete(id);
+        trashed = true;
+        this.report("info", pages.length > 0 ? `ink: every file of ${legacy} is in a strokes folder; moved ${legacy} to the trash` : `ink: ${legacy} holds no page; moved it to the trash`);
+      } catch (err) {
+        this.report("warn", `ink: could not move ${legacy} to the trash`, String(err));
+      }
+    }
+    if (trashed) await removeIfEmpty(fs, LEGACY_INK_DIR);
   }
 
   /**
@@ -277,8 +333,34 @@ export class FolderInkNotes implements InkNoteLocator {
     await fs.mkdirp(INK_MIGRATED_RECORDS);
     await fs.writeFile(record, `${target}\n`);
     if (copy.length > 0) {
-      this.report("info", `ink: copied ${copy.length} file(s) from ${legacy} to ${target}; ${legacy} is left as it was`);
+      this.report("info", `ink: copied ${copy.length} file(s) from ${legacy} to ${target}`);
     }
+  }
+
+  /**
+   * Moves `.ink/<id>/` to the trash once its record says it was copied and every file in it,
+   * bar the `migrated` marker, has its bytes in the note's folder under any name (pages are
+   * renamed `page-<n>` later). A sub-folder, or bytes found nowhere beside the note, keep it.
+   * True when the folder went to the trash.
+   */
+  private async trashCopied(fs: IWorkspaceFs, id: string, notePath: string): Promise<boolean> {
+    const legacy = typedCore().legacyInkDir(id);
+    // The scan listed `.ink/<id>/` already: only the record needs a look.
+    if (!(await fs.stat(`${INK_MIGRATED_RECORDS}/${id}`))) return false;
+    const target = typedCore().inkStrokesDir(notePath);
+    const have = new Set<string>();
+    if (await fs.stat(target)) {
+      for (const entry of await fs.list(target)) if (entry.kind === "file") have.add(await sha256(await fs.readFile(entry.path)));
+    }
+    for (const entry of await fs.list(legacy)) {
+      if (entry.kind !== "file") return false;
+      if (baseName(entry.path) === MIGRATED_MARKER) continue;
+      if (!have.has(await sha256(await fs.readFile(entry.path)))) return false;
+    }
+    await moveFolderToTrash(fs, legacy, Date.now());
+    await removeIfEmpty(fs, LEGACY_INK_DIR);
+    this.report("info", `ink: every file of ${legacy} is beside ${notePath}; moved ${legacy} to the trash`);
+    return true;
   }
 
   /**
@@ -340,7 +422,7 @@ export class FolderInkNotes implements InkNoteLocator {
 const KEPT_CHUNKS = 64;
 
 /**
- * Chunks in the workspace folder, beside their note: `notes/foo.ink/<ulid>.inkb`.
+ * Chunks in the workspace folder, beside their note: `notes/foo.note.ink/page-<n>.inkb`.
  *
  * The folder is the mirror the user can see, sync and put under git, so this
  * is the store that makes an ink note an ordinary file. It lists the directory,
@@ -502,14 +584,14 @@ const SCAN_READS_AT_ONCE = 16;
  * Every `*.md` under `dir` (as "note"; any note can take ink), and every
  * `*.ink/` folder with no note beside it (as "unpaired"). A strokes folder
  * beside its note -- `foo.note.ink/` by `foo.note.md`, `foo.ink/` by
- * `foo.md` or the legacy `foo.ink.md` -- is not entered; an unpaired one may
+ * `foo.md` or the legacy `foo.ink.md`, `foo.canvas.ink/` by `foo.canvas` -- is visited as "paired" but not entered; an unpaired one may
  * be a user's own folder, so it is entered too. Hidden entries -- `.git`, the
  * old `.ink/` -- are not entered.
  */
 async function walkNotes(
   fs: IWorkspaceFs,
   dir: string,
-  visit: (entry: WorkspaceStat, kind: "note" | "unpaired") => Promise<void>,
+  visit: (entry: WorkspaceStat, kind: "note" | "paired" | "unpaired") => Promise<void>,
 ): Promise<void> {
   const entries = await fs.list(dir);
   const files = new Set(entries.filter((entry) => entry.kind === "file").map((entry) => baseName(entry.path)));
@@ -519,7 +601,10 @@ async function walkNotes(
     if (entry.kind === "dir") {
       if (name.endsWith(INK_STROKES_SUFFIX)) {
         const stem = name.slice(0, -INK_STROKES_SUFFIX.length);
-        if (files.has(`${name}.md`) || files.has(`${stem}.md`)) continue;
+        if (files.has(`${name}.md`) || files.has(`${stem}.md`) || (stem.endsWith(CANVAS) && files.has(stem))) {
+          await visit(entry, "paired");
+          continue;
+        }
         await visit(entry, "unpaired");
       }
       await walkNotes(fs, entry.path, visit);
@@ -531,6 +616,7 @@ async function walkNotes(
 
 const INK_STROKES_SUFFIX = ".ink";
 const LEGACY_INK_NOTE = ".ink.md";
+const CANVAS = ".canvas";
 
 /** The old id to path map the id strip keeps, relative to its project folder ("" = the workspace root). */
 const ITEM_ID_MAP = ".weaveforge/local/item-id-map.json";
@@ -599,6 +685,15 @@ async function copyByHash(fs: IWorkspaceFs, source: string, destination: string)
     await fs.remove(destination).catch(() => {});
     throw new Error(`${destination} did not read back the same as ${source}`);
   }
+}
+
+/** The sha256 of every file directly in `dirs`. */
+async function hashesIn(fs: IWorkspaceFs, dirs: readonly string[]): Promise<Set<string>> {
+  const hashes = new Set<string>();
+  for (const dir of dirs) {
+    for (const entry of await fs.list(dir)) if (entry.kind === "file") hashes.add(await sha256(await fs.readFile(entry.path)));
+  }
+  return hashes;
 }
 
 async function removeIfEmpty(fs: IWorkspaceFs, dir: string): Promise<void> {

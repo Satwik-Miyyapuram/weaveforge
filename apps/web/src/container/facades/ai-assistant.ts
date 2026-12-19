@@ -96,6 +96,8 @@ export class AiAssistantFacade {
       proposals: IAiProposalStore;
       isEncryptionUnlocked: () => boolean;
       newId: () => string;
+      /** Ids of proposals, which name their folder files; `newId` when left out. */
+      newRecordId?: () => string;
       now: () => string;
       /** Deployment MCP allowlist; falls back to core AI_TOOL_NAMES when omitted. */
       allowedTools?: readonly AiToolName[];
@@ -324,9 +326,10 @@ export class AiAssistantFacade {
       if (!paper) throw new Error("This paper does not exist, so no edit to it can be drafted.");
       expectedRevision = paper.updatedAt;
     }
+    const recordId = this.deps.newRecordId ?? this.deps.newId;
     const proposal = await this.createProposal.execute({
-      id: this.deps.newId(), kind: input.kind, tool: input.tool,
-      resourceId: input.resourceId ?? this.deps.newId(), resourceType: input.resourceType,
+      id: recordId(), kind: input.kind, tool: input.tool,
+      resourceId: input.resourceId ?? recordId(), resourceType: input.resourceType,
       content: input.content, payload: input.payload, expectedRevision,
       evidence: input.evidence, settings: input.settings, grant: session.grant,
       encryptionUnlocked: this.deps.isEncryptionUnlocked(), now: this.deps.now(),

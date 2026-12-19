@@ -650,6 +650,11 @@ function handleMessage(message: InkWorkerMessage): void {
         ensureLoop();
         break;
       }
+      case "selection-settled": {
+        state.renderer?.settleSelection();
+        ensureLoop();
+        break;
+      }
       case "viewport": {
         state.renderer?.setTransform(message.transform);
         break;

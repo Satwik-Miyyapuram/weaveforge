@@ -8,6 +8,7 @@ import { conflictBasePath } from "./conflict-path";
 import { frontmatterString, setFrontmatterKeys } from "./member-frontmatter";
 import { rememberItemIds } from "./legacy-item-ids";
 import { markerPath as paperStripMarkerPath } from "@/features/papers/infrastructure/paper-id-strip";
+import { moveToTrash } from "@/lib/workspace-trash";
 
 export { legacyItemIds, rememberItemIds } from "./legacy-item-ids";
 
@@ -21,7 +22,8 @@ export { legacyItemIds, rememberItemIds } from "./legacy-item-ids";
  * 2. References in the item files (`parent`, `links`, `dependencies`) that name an old id of an
  *    item or paper that is now id-less are rewritten to its path.
  *
- * Skipped, never changed: conflict copies, unreadable files, two files with the same id, and
+ * An old `.ink.md` twin of a `.note.md` (same id, same text, no strokes of its own) goes to trash
+ * and the note is stripped. Skipped, never changed: conflict copies, unreadable files, other files with the same id, and
  * notes whose legacy `.ink/<id>/` is not copied beside them yet (it is found by the id). The
  * marker `.weaveforge/item-id-strip.json` is written only when nothing failed or waits, so such
  * a run is retried on the next open.
@@ -74,7 +76,7 @@ export async function stripItemIds(options: ItemIdStripOptions): Promise<ItemIdS
   const { fs, inkUncopied } = options;
   const root = rootOf(options.root);
   const result: ItemIdStripResult = { status: "done", stripped: 0, skipped: [], deferred: [] };
-  if (await fs.stat(itemStripMarkerPath(root))) return { ...result, status: "already-done" };
+  if ((await markerVersion(fs, root)) >= MARKER_VERSION) return { ...result, status: "already-done" };
 
   const files = await scan(fs, root, result.skipped);
   const byId = new Map<string, Scanned[]>();
@@ -82,8 +84,13 @@ export async function stripItemIds(options: ItemIdStripOptions): Promise<ItemIdS
 
   const targets: Scanned[] = [];
   const stamped = new Set<string>();
+  const trashed = new Set<string>();
   for (const [id, copies] of byId) {
-    if (copies.length > 1) {
+    const keeper = copies.length > 1 ? await trashInkTwins(fs, copies) : null;
+    if (keeper) {
+      targets.push(keeper);
+      for (const f of copies) if (f !== keeper) trashed.add(f.path);
+    } else if (copies.length > 1) {
       result.skipped.push(...copies.map((f) => f.path));
       stamped.add(id);
     } else if (await inkUncopied(id)) {
@@ -122,6 +129,7 @@ export async function stripItemIds(options: ItemIdStripOptions): Promise<ItemIdS
   const moved = new Map(Object.entries({ ...(await readLegacyIdMap(fs, root)), ...(await readItemIdMap(fs, root)) }));
   for (const id of stamped) moved.delete(id);
   for (const f of files) {
+    if (trashed.has(f.path)) continue;
     try {
       const text = await fs.readText(f.path);
       const next = rewriteRefs(text, moved);
@@ -137,8 +145,55 @@ export async function stripItemIds(options: ItemIdStripOptions): Promise<ItemIdS
   if (failed > 0 || result.deferred.length > 0 || !papersDone) return { ...result, status: "incomplete" };
   const marker = itemStripMarkerPath(root);
   await fs.mkdirp(marker.slice(0, marker.lastIndexOf("/")));
-  await fs.writeFile(marker, `${JSON.stringify({ version: 1, stripped: result.stripped, at: new Date().toISOString() })}\n`);
+  await fs.writeFile(marker, `${JSON.stringify({ version: MARKER_VERSION, stripped: result.stripped, at: new Date().toISOString() })}\n`);
   return result;
+}
+
+/** 2: a run that also settles `.ink.md` twins, so a folder done at 1 runs once more. */
+const MARKER_VERSION = 2;
+
+/** The marker's version; 0 when there is none, 1 for one written before versions counted. */
+async function markerVersion(fs: IWorkspaceFs, root: string): Promise<number> {
+  const marker = itemStripMarkerPath(root);
+  if (!(await fs.stat(marker))) return 0;
+  try {
+    const version = (JSON.parse(await fs.readText(marker)) as { version?: unknown }).version;
+    return typeof version === "number" ? version : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/**
+ * One `.note.md` and old `.ink.md` twins with its id (an old mirror's copy, which the note list
+ * already hides): each twin that holds the note's text and no strokes of its own goes to trash,
+ * and the note is returned to strip. Null, with nothing changed, when any twin holds more.
+ */
+async function trashInkTwins(fs: IWorkspaceFs, copies: readonly Scanned[]): Promise<Scanned | null> {
+  const notes = copies.filter((f) => !f.path.endsWith(".ink.md"));
+  const note = notes.length === 1 && notes[0]!.path.endsWith(".note.md") ? notes[0]! : null;
+  if (!note) return null;
+  const twins = copies.filter((f) => f !== note);
+  for (const twin of twins) {
+    if (textLines(twin.text) !== textLines(note.text)) return null;
+    // A twin `x.ink.md` keeps its strokes in `x.ink`, not in the note's `x.note.ink`.
+    const strokes = twin.path.slice(0, -".md".length);
+    if ((await fs.stat(strokes)) && (await fs.list(strokes)).some((e) => e.path.endsWith(".inkb"))) return null;
+  }
+  for (const twin of twins) await moveToTrash(fs, twin.path, Date.now());
+  return note;
+}
+
+/** A note's text without its frontmatter, ink header, page markers or blank lines. */
+function textLines(text: string): string {
+  const core = readyCore();
+  const body = core.readFrontmatter(text).body;
+  const plain = core.isInkNoteBody(body) ? core.readInkNoteBody(body).text : body;
+  return plain
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== "" && !/^<!-- page \d+ -->$/.test(line))
+    .join("\n");
 }
 
 /** The item files of the project, minus conflict copies and papers; unreadable files go to `skipped`. */

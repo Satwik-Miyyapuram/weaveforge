@@ -2871,8 +2871,17 @@
   z-index: 0;
   pointer-events: none;
 }
+/* A one-sheet note's seam is only a helper line for where print cuts the
+   page, so it is drawn over the ink (static 1, live 2, wet dock 1), under the
+   selection chip (4) and the wet ink while the pen is down (5). */
+.ink-page-break.is-overlay {
+  z-index: 3;
+}
 /* A page's committed strokes, over its figures and the seam below them. */
 .ink-strokes-static { z-index: 1; }
+/* The wet canvas draws over the live sheet's committed ink. Painted above the
+   canvas, the strokes' SVG overlaps it and is lifted to a GPU layer of its own. */
+.ink-page-live .ink-strokes-static { z-index: 0; }
 .ink-page-break-label {
   position: absolute;
   top: 2px;

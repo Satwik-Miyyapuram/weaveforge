@@ -47,7 +47,7 @@ test("more contrast, reduced motion and print drop the overlay", () => {
 });
 
 const STRIP = ':root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip';
-const UNDERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) .ink-canvas-dock::before';
+const UNDERLAY = ':root[data-theme="crt"]:not([data-scanlines="off"]) .ink-sheet::before';
 
 test("with an ink canvas mounted the glass goes on around it, not off", () => {
   assert.match(rule(':root[data-theme="crt"] body:has(.ink-canvas)::after'), /display:\s*none/);
@@ -62,16 +62,19 @@ test("with an ink canvas mounted the glass goes on around it, not off", () => {
   assert.match(strip, /background-size:\s*100vw 100vh/);
 });
 
-test("the canvas gets the lines underneath it, never over it", () => {
+test("each ink sheet carries the lines under its ink, not a layer under the canvas", () => {
+  // Under the canvas (z-index -1 on the dock) the lines were a GPU layer of
+  // their own; on the sheet they paint with it.
   const underlay = rule(UNDERLAY);
-  assert.match(underlay, /z-index:\s*-1/);
+  assert.match(underlay, /position:\s*absolute/);
+  assert.match(underlay, /inset:\s*0/);
   assert.match(underlay, /pointer-events:\s*none/);
-  assert.match(underlay, /width:\s*var\(--ink-view-width/);
-  assert.match(underlay, /height:\s*var\(--ink-view-height/);
   assert.match(underlay, /repeating-linear-gradient\(/);
+  assert.doesNotMatch(underlay, /z-index/);
+  assert.doesNotMatch(css, /\.ink-canvas-dock::before/);
 });
 
 test("more contrast, reduced motion and print drop the strips and the underlay too", () => {
   const rules = css.split("@media (prefers-contrast: more), (prefers-reduced-motion: reduce), print")[1] ?? "";
-  assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] \.crt-glass-strip,\s*:root\[data-theme="crt"\] \.ink-canvas-dock::before\s*\{\s*display:\s*none/);
+  assert.match(rules, /^\s*\{\s*:root\[data-theme="crt"\] \.crt-glass-strip,\s*:root\[data-theme="crt"\] \.ink-sheet::before\s*\{\s*display:\s*none/);
 });

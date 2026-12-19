@@ -54,6 +54,16 @@ export interface InkPageProps {
    * new loop.
    */
   selectionBounds?: readonly [number, number, number, number] | null;
+  /**
+   * The selection ends: at any press that does not drag it (a new loop, a tap
+   * outside, a plain stroke) and when a drag of it moves it.
+   */
+  onClearSelection?: () => void;
+  /**
+   * Paste the clipboard onto the page. With it, a right-click — or, in cursor
+   * mode, a press held still — opens a menu with Paste.
+   */
+  onPaste?: () => void;
   /** The drag ended: the selection moved by `dx, dy` page units. */
   onMoveSelection?: (dx: number, dy: number) => void;
   /** A drag in progress: the selection is shown `dx, dy` page units from where it is. */

@@ -145,7 +145,8 @@ export function projectScopedKey(key: string, projectId: string | null | undefin
  *
  * When `key` changes the value is read again from the new key, or reset to
  * `initial` when nothing is stored there. Nothing is written to a key until it
- * has been read, so the old key's value never lands under the new one.
+ * has been read, so the old key's value never lands under the new one; only
+ * the setter writes.
  */
 export function usePersistedState<T>(key: string, initial: T): [T, (v: T) => void] {
   const [value, setValue] = useState<T>(initial);
@@ -161,12 +162,19 @@ export function usePersistedState<T>(key: string, initial: T): [T, (v: T) => voi
     setLoadedKey(key);
   }, [key]);
 
-  useEffect(() => {
-    if (loadedKey !== key) return;
-    writeStoredJson(key, value);
-  }, [key, value, loadedKey]);
+  // The setter writes at once, not in an effect: a set in the same batch that
+  // unmounts the owner (a form clearing its draft as its dialog closes) never renders.
+  const loaded = useRef<string | null>(null);
+  loaded.current = loadedKey;
+  const setAndStore = useCallback(
+    (next: T) => {
+      setValue(next);
+      if (loaded.current === key) writeStoredJson(key, next);
+    },
+    [key],
+  );
 
-  return [value, setValue];
+  return [value, setAndStore];
 }
 
 // --- use-submit ---

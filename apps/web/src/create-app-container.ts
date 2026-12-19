@@ -5,6 +5,8 @@
  * Heavy optional graphs (integrations, AI executors, collab) load via dynamic import.
  */
 
+import { NoteImageAssetStore } from "@/features/vault/infrastructure/note-image-store";
+import type { IVaultAssetStore } from "@/features/vault/domain/vault-assets";
 import {
   ImportPaperUseCase,
   AddRelationUseCase,
@@ -103,6 +105,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { showToast } from "@/lib/toast/index";
 import { loadCore } from "@/lib/rust-core";
 import type { ProjectContext } from "@/lib/parts-2";
+import { timeId } from "@/lib/time-id";
 import { collabRelayOrigin, randomBytes, readInkHapticsOn, systemClock, uuidIds } from "@/lib/parts";
 import type { ProjectLwwInvalidator } from "@/lib/cache/parts-1";
 import { FetchingBlobStore } from "@/storage/fetching-blob-store";
@@ -212,13 +215,21 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   // Personal AI data: folder files in files mode, PostgREST otherwise (wired in wirePostgrestBackend).
   const aiProposalStore = backend.aiProposalStore;
   const aiAuditStore = backend.aiAuditStore;
+  // Folder records (AI proposals and their audit lines) are named by time, not a uuid; the server keeps uuids.
+  const recordId = filesMode ? () => timeId() : () => uuidIds.newId();
 
   // Pictures go to the folder, which needs no account: signed out, they file under the local user.
   const assetSession = localUserSession(backend.session);
-  const paperImageStore = new PaperImageStore(encryptedBlobStore, assetSession);
-  const vaultAssetStore = new VaultAssetStore(encryptedBlobStore, assetSession);
-  const reportImageStore = new ReportImageStore(encryptedBlobStore, assetSession);
-  const logImageStore = new LogImageStore(encryptedBlobStore, assetSession);
+  // In a folder, an item's new pictures sit in its ink folder as image-<n>; old refs and pathless repos keep the bucket.
+  const besideItsFile = <S extends IVaultAssetStore>(repo: object, bucket: S): S | NoteImageAssetStore => {
+    const pathOf = (repo as { pathOf?: (id: string) => Promise<string | null> }).pathOf?.bind(repo);
+    return filesMode && pathOf ? new NoteImageAssetStore(activeWorkspaceFs, pathOf, bucket) : bucket;
+  };
+  const paperImageStore = besideItsFile(paperRepository, new PaperImageStore(encryptedBlobStore, assetSession));
+  const notePaths = { pathOf: (id: string) => noteFileLocator.pathOf(id) }; // the locator is built further down
+  const vaultAssetStore = besideItsFile(notePaths, new VaultAssetStore(encryptedBlobStore, assetSession));
+  const reportImageStore = besideItsFile(reportSectionRepository, new ReportImageStore(encryptedBlobStore, assetSession));
+  const logImageStore = besideItsFile(logEntryRepository, new LogImageStore(encryptedBlobStore, assetSession));
   // Signs artifact paths on read. Nothing stores a signed URL: SigV4 caps one
   // at seven days, so a stored link is a link with a deadline.
   const experimentArtifactStore = new ExperimentArtifactStore(encryptedBlobStore, backend.session);
@@ -624,6 +635,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       logSync,
       notifications,
       images: logImageStore,
+      draftImagePage: (logEntryRepository as { draftImagePage?: () => string }).draftImagePage?.bind(logEntryRepository),
       readingMarks: backend.readerAnnotationRepository,
     }),
     report: new ReportFacade({
@@ -703,6 +715,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       proposals: aiProposalStore,
       isEncryptionUnlocked: () => true,
       newId: () => uuidIds.newId(),
+      newRecordId: recordId,
       now: () => systemClock.nowIso(),
       allowedTools: allowedAiTools,
     }),
@@ -710,7 +723,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       proposals: aiProposalStore,
       audit: aiAuditStore,
       executors: aiProposalExecutors,
-      newId: () => uuidIds.newId(),
+      newId: recordId,
       now: () => systemClock.nowIso(),
       revisionSources: {
         papers: paperRepository,

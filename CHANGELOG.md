@@ -31,6 +31,22 @@ tracks at once.
 
 ### iOS
 
+## [0.9.14] - 2026-12-19
+
+### Desktop
+- **Changed:** Every ink note is one seamless sheet; page breaks show as helper lines over the ink, and pages appear only when you print or save a PDF.
+- **Changed:** An ink note's header lives in `ink.json` beside its strokes, and its text is written as one column with no page markers.
+- **Changed:** Files are no longer named by ids. Stroke pages are `page-<n>`, pictures are `image-<n>` beside their note, and old id-named pages, pictures, PDFs and `.ink` folders are renamed, moved beside their note, or sent to the trash once their contents are safe elsewhere.
+- **Added:** Copy ink strokes as a picture (300 dpi) that pastes back as strokes; paste from a right-click or a long press.
+- **Fixed:** Ink stays at its place on the page after scrolling, figure lines and edits near a page edge; figures are no longer duplicated.
+- **Fixed:** A lasso selection ends at any press that does not drag it, scrolls with the page, and its Delete shows as the bin icon.
+- **Fixed:** The note header counts the words you just typed, not "0 words".
+- **Fixed:** CRLF notes no longer make conflict copies or "Folder changed" reloads.
+- **Fixed:** Offline with a cached acceptance, the app starts.
+- **Fixed:** A new project with a deleted project's name starts on the default graph settings, so unlinked items are hidden again.
+- **Fixed:** A saved log entry clears the new-entry draft, and its pasted pictures move beside it.
+- **Changed:** PDF pages show as images and static ink pages as SVG, using fewer GPU layers; the analysis worker ends 30 s after its last request.
+
 ## [0.9.13] - 2026-12-14
 
 ### Desktop

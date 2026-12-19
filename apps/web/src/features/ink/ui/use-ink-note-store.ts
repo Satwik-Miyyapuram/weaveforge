@@ -22,13 +22,15 @@ import { readyCore, typedCore } from "@/lib/rust-core";
 import { awaitInkWrites, beginInkSave, getInkSaveStatus, trackInkWrite } from "../application/parts";
 import { decideInkWrite } from "./ink-save-decision";
 import type { InkSave } from "./use-ink-worker-rpc";
-import { type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
+import { decodeInkFlowChunk, type InkNoteLayout, type InkNoteMeta } from "@weaveforge/core";
 import { inkFlowingPages } from "../application/ink-flowing-flag";
 import { flowingNoteText, flowingSheetChunk, flowingSheetsFromSave, loadFlowingNote, sameChunk } from "./ink-flowing-note";
 import { migrateToFlowingNote } from "./ink-flowing-migrate";
+import { migrateFlowingToPaged } from "./ink-paged-migrate";
 
 import {
   InkNoFolderError,
+  availableInkChunkCodec,
   loadInkPages,
   type InkChunkStore,
   type InkStoredPage,
@@ -62,8 +64,13 @@ export interface InkNoteStoreDeps {
   setPageIndex: (index: number | ((index: number) => number)) => void;
   /** The rows a source line wraps to on an A4 sheet; with it, the note may load flowing. */
   rowsOfLine?: (line: string) => number;
-  /** Where a paged note's old body and chunks are copied before it moves to flowing; without it, none moves. */
+  /** Where a note's old body and chunks are copied before it moves between paged and flowing; without it, none moves. */
   backup?: InkNoteBackup;
+  /**
+   * Show a paged note with no page image as one sheet: the worker holds every
+   * page as one surface and each save is cut back into the pages' own chunks.
+   */
+  seamless?: boolean;
 }
 
 /** Copies a note's body and chunks aside, keyed by chunk id; throws when it cannot. */
@@ -85,15 +92,55 @@ export const INK_SAVE_FAILED =
 export const INK_PAGES_UNREADABLE =
   "Some pages could not be read. They show empty, and nothing drawn on them will be saved until the note is reopened.";
 
-/** Notes being moved to flowing: a second load of one waits for the first move. */
-const migrations = new Map<string, Promise<string[] | null>>();
+/** Notes being moved between flowing and paged: a second load of one waits for the first move. */
+const migrations = new Map<string, Promise<unknown>>();
 
-function migrateOnce(noteId: string, migrate: () => Promise<string[] | null>): Promise<string[] | null> {
-  const running = migrations.get(noteId);
+function migrateOnce<T>(noteId: string, migrate: () => Promise<T>): Promise<T> {
+  const running = migrations.get(noteId) as Promise<T> | undefined;
   if (running) return running;
   const next = migrate().finally(() => migrations.delete(noteId));
   migrations.set(noteId, next);
   return next;
+}
+
+/**
+ * A flowing chunk still on a page shown paged (its move back failed) reads as
+ * unreadable: its strokes are relative to text, and a save would replace them.
+ */
+/** The note's pages as the one-sheet save sees them: any ink in any page, any page unreadable. */
+function mergedRecord(pages: InkStoredPage[]): InkStoredPage {
+  const chunk = pages.find((page) => page.chunk)?.chunk ?? null;
+  return { ...pages[0]!, chunk, unreadable: pages.some((page) => page.unreadable) || undefined };
+}
+
+/**
+ * Blank pages after the last one with ink or text: a one-sheet note shows no
+ * page ends, so an empty page there is only empty paper. One page always stays.
+ */
+function trimBlankTail(pages: InkStoredPage[], texts: string[]): void {
+  while (pages.length > 1) {
+    const last = pages.length - 1;
+    const page = pages[last]!;
+    if (page.chunk || page.unreadable || (texts[last] ?? "").trim()) break;
+    pages.pop();
+    if (texts.length > pages.length) texts.length = pages.length;
+  }
+}
+
+async function guardFlowChunks(pages: InkStoredPage[]): Promise<InkStoredPage[]> {
+  const out: InkStoredPage[] = [];
+  for (const page of pages) {
+    if (!page.chunk) {
+      out.push(page);
+      continue;
+    }
+    const flow = await decodeInkFlowChunk(page.chunk, availableInkChunkCodec()).then(
+      () => true,
+      () => false,
+    );
+    out.push(flow ? { ...page, chunk: null, unreadable: true } : page);
+  }
+  return out;
 }
 
 export function useInkNoteStore(deps: InkNoteStoreDeps) {
@@ -112,6 +159,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     setPageIndex,
     rowsOfLine,
     backup,
+    seamless: oneSheet = false,
   } = deps;
 
   /**
@@ -191,6 +239,9 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   const [chunkVersion, setChunkVersion] = useState(0);
   /** Each flowing sheet's source lines, for the host to show; null while paged. */
   const [flowingSheets, setFlowingSheets] = useState<string[] | null>(null);
+  /** A paged note shown as one sheet (`deps.seamless`); the save reads the ref. */
+  const [seamless, setSeamless] = useState(false);
+  const seamlessRef = useRef(false);
   // Read at load only: a new measure (the sheet resized) must not reload the note.
   const rowsOfLineRef = useRef(rowsOfLine);
   rowsOfLineRef.current = rowsOfLine;
@@ -238,16 +289,17 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
       try {
         const saved = await requestSave();
         const layout = layoutRef.current;
-        // A flowing note: the worker holds every sheet as one page (page 0).
-        const decision = layout ? decideInkWrite(pages[0], saved, 0) : decideInkWrite(current, saved, pageIndex);
-        if (layout) {
+        // A flowing or one-sheet note: the worker holds every sheet as one page (page 0).
+        const merged = layout !== null || seamlessRef.current;
+        const decision = merged ? decideInkWrite(mergedRecord(pages), saved, 0) : decideInkWrite(current, saved, pageIndex);
+        if (merged) {
           if (decision.action !== "none") {
             const sheets = await flowingSheetsFromSave(saved.bytes, pages.length);
             let changed = false;
             for (const [k, page] of pages.entries()) {
               const bytes = sheets[k] ?? null;
               if (sameChunk(page.chunk, bytes)) continue;
-              const stored = await flowingSheetChunk(bytes, k, layout);
+              const stored = layout ? await flowingSheetChunk(bytes, k, layout) : bytes;
               if (stored) await chunks.write(noteId, page.chunkId, stored);
               else await chunks.remove(noteId, page.chunkId);
               page.chunk = bytes;
@@ -373,16 +425,50 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
           );
           if (text) textPagesRef.current = text;
         }
+        if (rowsOfLine && !inkFlowingPages() && backupInk && save) {
+          const meta = metaRef.current;
+          const oldBody = readyCore().writeInkNoteBody(meta, typedCore().joinInkTextLayer([...textPagesRef.current]));
+          const paged = await migrateOnce(noteId, () =>
+            migrateFlowingToPaged(
+              chunks,
+              noteId,
+              meta,
+              textPagesRef.current,
+              rowsOfLine,
+              (old) => backupInk(noteId, oldBody, old),
+              (nextMeta, texts) => {
+                const next = readyCore().writeInkNoteBody(nextMeta, typedCore().joinInkTextLayer(texts));
+                markOwn(next);
+                return save(next);
+              },
+            ),
+          );
+          if (paged) {
+            metaRef.current = paged.meta;
+            textPagesRef.current = paged.textPages;
+          }
+        }
         const flowing =
           rowsOfLine && inkFlowingPages()
             ? await loadFlowingNote(chunks, noteId, metaRef.current, textPagesRef.current, rowsOfLine)
             : null;
-        return flowing ?? { pages: await loadInkPages(chunks, noteId, metaRef.current), layout: null };
+        return flowing ?? { pages: await guardFlowChunks(await loadInkPages(chunks, noteId, metaRef.current)), layout: null };
       })
       .then(({ pages, layout }) => {
         if (!live) return;
         layoutRef.current = layout;
         setFlowingSheets(layout?.sheets ?? null);
+        const one =
+          oneSheet &&
+          !layout &&
+          !pages.some((page) => page.unreadable) &&
+          !textPagesRef.current.some((text) => typedCore().inkPageBackground(text));
+        if (one) trimBlankTail(pages, textPagesRef.current);
+        // A body writes no text for blank pages at its end: give each page one, so a
+        // page's text is never written past a gap.
+        while (!layout && textPagesRef.current.length < pages.length) textPagesRef.current.push("");
+        seamlessRef.current = one;
+        setSeamless(one);
         pagesRef.current = pages;
         setPlacedReload(reload);
         setPageCount(pages.length);
@@ -397,7 +483,21 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     return () => {
       live = false;
     };
-  }, [chunks, noteId, metaRef, pagesRef, textPagesRef, setPageCount, setPageIndex, markOwn, reload]);
+  }, [chunks, noteId, metaRef, pagesRef, textPagesRef, setPageCount, setPageIndex, markOwn, reload, oneSheet]);
+
+  /**
+   * Back to pages, before a page gets an image: the one sheet draws only the
+   * first page's. Its ink is saved into the pages first, so the canvas loads
+   * each page from what the one sheet held.
+   */
+  const leaveSeamless = useCallback(async () => {
+    if (!seamlessRef.current) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    await persistRef.current().catch(reportSaveFailure);
+    seamlessRef.current = false;
+    setSeamless(false);
+  }, [reportSaveFailure]);
 
   /**
    * A new blank page after the last, in the note's order, and the index it
@@ -410,7 +510,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   /** One blank page, with its text page, after the last (21-11). */
   const pushBlankPage = useCallback(
     (pages: InkStoredPage[]) => {
-      pages.push({ chunkId: typedCore().newInkChunkId(), chunk: null, paper: metaRef.current.paper });
+      pages.push({ chunkId: typedCore().nextInkChunkId(pages.map((page) => page.chunkId)), chunk: null, paper: metaRef.current.paper });
       // A flowing note keeps its text on one page: a text page here would write a page marker.
       // Text already ahead of the ink (more page markers than ink pages) gets none either:
       // the text flow asks for a page per text page, so one more each time never catches up.
@@ -477,5 +577,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
     loadError,
     canInk,
     flowingSheets,
+    seamless,
+    leaveSeamless,
   };
 }

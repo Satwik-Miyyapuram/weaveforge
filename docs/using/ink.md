@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/ink
   - crates/wf-core/src/ink
-checked: 2026-12-14
+checked: 2026-12-18
 ---
 # Handwriting
 
@@ -22,9 +22,11 @@ Every note can hold handwriting; there is no separate kind of note for it.
 
 A note that already has handwriting opens on its page.
 
-The note grows as you write: once there is ink on the last page, a blank page
-appears under it, so you can keep scrolling down and writing without adding
-pages yourself. That blank page at the end is left out when you print.
+The page is one long sheet: keep writing down and it keeps growing, and a
+stroke can run anywhere on it. You only see pages when you print or save a
+PDF. A note with a page image (a PDF page or a picture added as a page) shows
+its pages one by one, because each image sits on its own page; adding the
+first page image turns a long sheet into pages, with your ink where it was.
 
 ## Where your ink is kept
 
@@ -56,12 +58,23 @@ need to open the swatch at all.
 ## Selecting strokes
 
 Pick the **Lasso (L)** tool and draw a loop around the strokes you want. A small
-chip appears at the top right of the selection with three buttons: one copies
-the strokes so you can paste them into any note, one copies their recognised
-text, and one deletes them.
+chip appears at the top right of the selection with three buttons: **Copy**,
+**Copy as text** and a bin that deletes the strokes.
+
+**Copy** (or Ctrl+C) copies the strokes as a sharp picture, so you can paste
+them into a chat, an email or a document. Pasted back into a note, they land
+as strokes again, not as a picture. **Copy as text** copies their recognised
+text.
 
 Press Delete or Backspace to remove the selected strokes. Press Esc to clear the
 selection without deleting anything.
+
+With a pen, hold its side button and draw the loop: you get the same selection
+without leaving the pen. Let go and write anywhere, and the selection goes.
+
+Drag the selection to move it; once you let go of the move, the selection ends.
+A tap or a new loop outside it ends it too. A tap inside keeps it, so you can
+still use the chip.
 
 ## Undo and redo
 
@@ -78,7 +91,10 @@ ink and leaves the picture alone. A pen writes over a figure (unless **Select (V
 mouse dragged inside a figure moves it.
 
 To add one, click **Insert**, then **Image from file…**. You can also drop a
-picture onto the page or paste one. Big pictures arrive shrunk so that they fill
+picture onto the page or paste one. To paste without the keyboard, right-click
+the page, or in **Select (V)** hold a finger, the pen or the mouse still on it
+for half a second, and pick **Paste**: a screenshot or copied picture becomes a
+figure, and copied strokes land as ink. Big pictures arrive shrunk so that they fill
 at most half the page's width and height, and they are centred where they land.
 
 Click a figure to select it. Handles appear round it: drag the middle to move it,
@@ -103,11 +119,23 @@ correct a line in that column, it is marked as certain and saved.
 Recognition needs a handwriting engine. Where this copy of WeaveForge does not
 have one, the column says so and your page is left as it is.
 
+## One long page
+
+A note scrolls as one long sheet: you never run out of room at the bottom,
+and the note is only cut into A4 pages when you print or export it. Faint
+helper lines show where those A4 page breaks will fall, so you can keep a
+figure or a sum off the cut. They are not part of the note and never print.
+
+The note's text stays plain markdown you can open anywhere. Its ink settings
+(page count, paper, which hand you write with) are kept in `ink.json` inside
+the note's strokes folder, beside the strokes, not in the text.
+
 ## Paper, printing and exporting
 
 Open **More ink options** to change the look of the page. Under **Paper** you can
 pick **Blank**, **Dotted**, **Ruled**, **Grid** or **Wide**. Under **Page spacing**
-you can pick **None**, **Small** or **Large**, which puts a gap between pages.
+you can pick **None**, **Small** or **Large**, which puts a gap between pages
+in a note that shows its pages.
 
 Under **Print** there are two layouts, both on A4:
 
@@ -160,6 +188,12 @@ On a Mac, Ctrl means ⌘.
   writing keeps its loops.
 - Ink colours follow the theme: switching between light and dark redraws your
   strokes in the matching shade, and the saved ink stays the same.
+- Ink stays where you wrote it on the page. Editing the text never moves it.
+- Empty paper at the end of a long sheet is dropped when the note opens.
+  A note made while ink flowed with its text opens on fixed pages again, with
+  every stroke where you last saw it; a copy of the old ink is kept first.
+- A picture whose file name has spaces or brackets, such as
+  `Untitled (2).note.md`, is placed once and stays a figure.
 
 ## Stuck?
 

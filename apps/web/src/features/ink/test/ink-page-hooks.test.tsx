@@ -19,6 +19,7 @@ import type { InkStoredPage } from "../application/parts-1";
 import { useInkPageLifecycle } from "../ui/use-ink-page-lifecycle";
 import { useInkRecognition } from "../ui/use-ink-recognition";
 import { typedCore } from "@/lib/rust-core";
+import { testChunkId } from "./test-chunk-id";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,7 +69,7 @@ function mountLifecycle() {
   return { render, loads, pagesRef };
 }
 
-const page = (): InkStoredPage => ({ chunkId: typedCore().newInkChunkId(), chunk: null, paper: "blank" });
+const page = (): InkStoredPage => ({ chunkId: testChunkId(), chunk: null, paper: "blank" });
 
 test("the page loads once the sidecar answers, and again when the page changes", async () => {
   const { render, loads, pagesRef } = mountLifecycle();

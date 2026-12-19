@@ -132,6 +132,12 @@ export function useGraphPersistedState(
           }
         }
         if (!active) return;
+        // A cache the store has nothing for was left by a deleted project of
+        // the same name: drop it, with any edit made on top of it.
+        if (!stored && cached) {
+          dirty.current = false;
+          lastEdit.current = null;
+        }
         // An edit made while the load was in flight wins over the stored
         // state; a fresh object so the debounced save sees a change (P2-219).
         const edit = dirty.current && lastEdit.current?.projectId === projectId ? lastEdit.current.state : null;

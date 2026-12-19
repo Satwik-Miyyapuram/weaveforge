@@ -14,7 +14,7 @@ import {
   type NewLogEntryInput,
 } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
-import { FileEntityStore, type ProjectRoot } from "./file-entity-store";
+import { FileEntityStore, rootOf, type ProjectRoot } from "./file-entity-store";
 
 /** Newest entryDate first, then newest createdAt (the PostgREST order). */
 function newestFirst(a: LogEntry, b: LogEntry): number {
@@ -24,12 +24,26 @@ function newestFirst(a: LogEntry, b: LogEntry): number {
 export class FileLogEntryRepository implements ILogEntryRepository, ILogEntryManager {
   private readonly store: FileEntityStore<LogEntry>;
 
-  constructor(fs: IWorkspaceFs, root: ProjectRoot) {
+  constructor(
+    fs: IWorkspaceFs,
+    private readonly root: ProjectRoot,
+  ) {
     this.store = new FileEntityStore<LogEntry>(fs, root, "log_entry");
+  }
+
+  /** Where a new entry's pictures wait until it has a file: hidden, so the ink scan does not call them strays. */
+  draftImagePage(): string {
+    const folder = rootOf(this.root);
+    return `${folder ? `${folder}/` : ""}.weaveforge/log-draft.md`;
   }
 
   getById(id: string): Promise<LogEntry | null> {
     return this.store.get(id);
+  }
+
+  /** The file that holds entry `id`; null for one not saved yet. Its pictures sit beside it. */
+  async pathOf(id: string): Promise<string | null> {
+    return (await this.store.find(id))?.path ?? null;
   }
 
   async list(filter: LogEntryFilter = {}): Promise<LogEntry[]> {

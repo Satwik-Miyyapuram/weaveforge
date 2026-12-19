@@ -195,10 +195,12 @@ if (facadeWiredSnapshot.length) {
  * B59 moved `AiProposalFacade` into `ai-proposals.ts`, leaving 32 members. Its
  * old `deps: 5` was the proposal facade's constructor, read because it was the
  * last class in the file; 11 is what `AiAssistantFacade` has always taken.
+ * The 12th is `newRecordId`: proposals name their folder files, so they take
+ * file-name ids while session grants keep uuids from `newId`.
  */
 const FACADE_DEFAULT_LIMITS = { members: 16, deps: 16 };
 const FACADE_LIMITS = {
-  "ai-assistant.ts": { members: 32, deps: 11 },
+  "ai-assistant.ts": { members: 32, deps: 12 },
   "papers.ts": { members: 25, deps: 13 },
   "sharing.ts": { members: 15, deps: 15 },
 };

@@ -35,54 +35,62 @@ const EMPTY_ANALYSIS: DocumentAnalysis = {
   fingerprint: "",
 };
 
+/**
+ * How long the analysis worker outlives its last request. Its heap (2-13 MB)
+ * and thread used to stay for the whole session; a paper sends its requests
+ * within seconds (text, then measured links), so they still share one worker.
+ */
+export const ANALYSIS_WORKER_IDLE_MS = 30_000;
+
 let workerInstance: Worker | null = null;
+let workerUsers = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let currentRequestId = 1;
 
-function getWorker(): Worker | null {
+/** The shared worker, held until `releaseAnalysisWorker`; null without Worker support. */
+export function acquireAnalysisWorker(): Worker | null {
   if (typeof Worker === "undefined") return null;
   try {
     workerInstance ??= new Worker(
       new URL("../../infrastructure/analysis.worker.ts", import.meta.url),
     );
-    return workerInstance;
   } catch {
     return null;
   }
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  workerUsers++;
+  return workerInstance;
 }
 
-let workerHolders = 0;
-
-/** Holds the worker for one reader; the worker lives while any reader holds it. */
-export function acquireAnalysisWorker(): Worker | null {
-  workerHolders += 1;
-  return getWorker();
-}
-
-/**
- * Lets go of the worker. The last reader to let go stops it, so the wasm core
- * it loaded does not stay in memory on screens without a reader.
- */
+/** Hands back one hold; the worker ends once nothing holds it for the idle timeout. */
 export function releaseAnalysisWorker(): void {
-  if (workerHolders === 0) return;
-  workerHolders -= 1;
-  if (workerHolders > 0) return;
-  workerInstance?.terminate();
-  workerInstance = null;
+  if (workerUsers === 0) return;
+  workerUsers--;
+  if (workerUsers > 0) return;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    workerInstance?.terminate();
+    workerInstance = null;
+  }, ANALYSIS_WORKER_IDLE_MS);
 }
 
 /**
- * The outline guessed from the text runs, built in the worker a reader holds
- * so the wasm pass does not stall the pages. Built here when no reader holds
- * one or it fails.
+ * The outline guessed from the text runs, built in the analysis worker while
+ * it is alive so the wasm pass does not stall the pages. Built here when no
+ * worker is alive or it fails.
  */
 export function outlineOffThread(pages: OutlineTextItem[][]): Promise<ReaderOutlineItem[]> {
-  const worker = workerInstance;
+  // Hold the live worker for this request so its idle timeout cannot end it mid-way.
+  const worker = workerInstance ? acquireAnalysisWorker() : null;
   if (!worker) return Promise.resolve(readyCore().outlineFromText(pages));
   const id = ++currentRequestId;
   return new Promise((resolve) => {
     const finish = (outline: ReaderOutlineItem[] | null) => {
       worker.removeEventListener("message", onMessage);
       worker.removeEventListener("error", onError);
+      releaseAnalysisWorker();
       resolve(outline ?? readyCore().outlineFromText(pages));
     };
     const onMessage = (event: MessageEvent<AnalysisResponse>) => {
@@ -153,10 +161,10 @@ export function useDocumentAnalyzer({
   const activeId = useRef<number>(0);
 
   // Start the worker while the PDF is still being read, so the first
-  // analysis does not also pay for spawning it and loading its bundle.
+  // analysis does not also pay for spawning it and loading its bundle. It lets
+  // go at once, so an open paper does not keep the worker past its analysis.
   useEffect(() => {
-    acquireAnalysisWorker();
-    return releaseAnalysisWorker;
+    if (acquireAnalysisWorker()) releaseAnalysisWorker();
   }, []);
 
   useEffect(() => {
@@ -173,7 +181,7 @@ export function useDocumentAnalyzer({
     setIsAnalyzing(true);
     setProgress(5);
 
-    const worker = getWorker();
+    const worker = acquireAnalysisWorker();
 
     if (!worker) {
       // No Worker in this environment: analyse here.
@@ -224,9 +232,13 @@ export function useDocumentAnalyzer({
       cleanup();
     };
 
+    let released = false;
     const cleanup = () => {
       worker.removeEventListener("message", handleMessage);
       worker.removeEventListener("error", handleError);
+      if (released) return;
+      released = true;
+      releaseAnalysisWorker();
     };
 
     worker.addEventListener("message", handleMessage);

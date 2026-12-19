@@ -10,7 +10,7 @@ import {
 /**
  * Chunks in the encrypted blob bucket the vault's assets already use.
  *
- * The key (bucket, content type and `<userId>/<noteId>/ink/<ulid>.inkb` layout)
+ * The key (bucket, content type and `<userId>/<noteId>/ink/<chunkId>.inkb` layout)
  * is built by Rust, so the row the bucket's policy keys on is the same one every
  * other vault asset uses. The bucket cannot be listed from here, so `list`
  * answers `null` and the note's declared order is the whole truth; a chunk this

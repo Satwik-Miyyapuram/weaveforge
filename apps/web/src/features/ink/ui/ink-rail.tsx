@@ -204,6 +204,7 @@ export function InkRail(props: InkRailProps) {
             }
             palette={palette}
             covered={index === pageIndex}
+            seamless={seamless}
           />
         ))}
         {/* The live layer: rendered once, moved per flip, never remounted. Its

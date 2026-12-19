@@ -391,7 +391,10 @@
 /* Mock B grid cards: a head with an optional page link, rows, chips and big numbers. */
 .dashboard-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 .dashboard-card-head .dashboard-card-heading { min-width: 0; }
-.dashboard-card-head .home-row-action { font-size: var(--fs); color: var(--muted); text-decoration: none; }
+.dashboard-card-head .home-row-action {
+  display: inline-flex; align-items: center; min-height: 24px;
+  font-size: var(--fs); color: var(--muted); text-decoration: none;
+}
 .dashboard-card-head .home-row-action:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .hg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
 .hg-list.dashboard-list--all { overflow-y: auto; }

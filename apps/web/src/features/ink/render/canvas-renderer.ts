@@ -100,6 +100,11 @@ export class CanvasInkRenderer implements InkRenderer {
   /** Strokes below this index are on the sheet's SVG; see `setShown`. */
   private shown = 0;
   private shift: InkShift = { x: 0, y: 0 };
+  /**
+   * The selection is on the canvas only from its first drag until the SVG
+   * shows it at rest again; resting, it is the SVG's, which scrolls natively.
+   */
+  private lifted = false;
   private readonly shape: () => FreedrawShape | undefined;
 
   constructor(options: CanvasInkRendererOptions) {
@@ -225,8 +230,15 @@ export class CanvasInkRenderer implements InkRenderer {
   }
 
   setSelection(indices: readonly number[], shift: InkShift): void {
+    const same = indices.length === this.selected.size && indices.every((i) => this.selected.has(i));
+    if (!same) this.lifted = false;
+    if (shift.x !== 0 || shift.y !== 0) this.lifted = true;
     this.selected = new Set(indices);
     this.shift = { x: shift.x, y: shift.y };
+  }
+
+  settleSelection(): void {
+    this.lifted = false;
   }
 
   dispose(): void {
@@ -308,7 +320,10 @@ export class CanvasInkRenderer implements InkRenderer {
     // The selection's halo first, under everything: the same outlines grown
     // by a few device pixels in the accent colour, shifted by the drag.
     const haloPageUnits = INK_SELECTION_HALO_PX / Math.max(k, 0.0001);
-    if (this.selected.size > 0) {
+    // On screen a resting selection is the SVG's: drawn here it would lag a
+    // frame behind every scroll. Lifted by a drag, it is the canvas's.
+    const lifted = this.lifted || !wetOnly;
+    if (lifted && this.selected.size > 0) {
       for (const index of this.order) {
         const stroke = this.strokes.get(index);
         if (!stroke || !this.selected.has(index)) continue;
@@ -331,7 +346,7 @@ export class CanvasInkRenderer implements InkRenderer {
         if (!stroke) continue;
         const highlighter = stroke.tool === "highlighter";
         if ((pass === "highlighter") !== highlighter) continue;
-        const held = this.selected.has(index);
+        const held = lifted && this.selected.has(index);
         if (wetOnly && !held && index < this.shown) continue;
         if (held) {
           context.save();

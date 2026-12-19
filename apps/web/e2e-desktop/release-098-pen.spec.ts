@@ -423,9 +423,11 @@ test.describe.serial("0.9.8 simulated pen", () => {
           const clean = JSON.stringify((JSON.parse(saved) as { type: string }[]).filter((a) => a.type !== "ink"));
           await app.evaluate(([p, t]) => (window as any).weaveforge.writeVaultFile(p, t), [annotations, clean] as const);
         }
-        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER));
+        // page=1: else the reader reopens where the paper was last read, and page 1 never paints.
+        await openRoute(app, "/reader?paper=" + encodeURIComponent(PAPER) + "&page=1");
         const page = app.locator(".pdf-reader-page-row").first();
-        await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000 });
+        // The page is an <img> (pdf-reader.tsx); the pen's canvas only mounts with the Pen tool.
+        await expect(page.locator("img.pdf-reader-bitmap[src]").first()).toBeVisible({ timeout: 60_000 });
         await app.waitForTimeout(2_000);
         if (engine === "pdfium") {
           expect(await fetched("/pdfium.wasm"), "PDFium never loaded").toBe(true);
@@ -441,8 +443,8 @@ test.describe.serial("0.9.8 simulated pen", () => {
         await app.waitForTimeout(1_000);
         await recordPointers(app);
         scale = await dpr(app);
-        // The row also holds the ruled margin beside the page; draw on the page's own canvas.
-        const pb = (await page.locator("canvas").first().boundingBox())!;
+        // The row also holds the ruled margin beside the page; draw on the page's own bitmap.
+        const pb = (await page.locator("img.pdf-reader-bitmap[src]").first().boundingBox())!;
         const b: Box = { x: Math.round(pb.x + pb.width / 2 - 150), y: Math.round(pb.y + 40), width: 300, height: 60 };
         const before = await shot(app, b);
         await pen(cdp, "mouseMoved", b.x + 20, b.y + 30);

@@ -1,7 +1,7 @@
 // In-app tab switches (click -> wf:screen:<x>:shown + 2 rAF), then per-screen memory (private per process + allocator dump).
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/wf-098-e2e/apps/web/package.json")("@playwright/test");
+const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/weaveforge/repo/apps/web/package.json")("@playwright/test");
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 15 * 60000);
 const b = await chromium.connectOverCDP("http://127.0.0.1:9223");
 const p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith("https://app.localhost"));
@@ -58,7 +58,7 @@ for (const round of [1, 2, 3]) {
   }
 }
 if (process.argv.includes("tabs")) process.exit(0);
-const mem = (dump) => JSON.parse(execFileSync("node", ["C:/Users/Satwik/Documents/MSc/wf-098-e2e/scripts/perf/memory.mjs", "--json", ...(dump ? ["--dump"] : [])], { encoding: "utf8", maxBuffer: 1 << 26 }));
+const mem = (dump) => JSON.parse(execFileSync("node", ["C:/Users/Satwik/Documents/MSc/weaveforge/repo/scripts/perf/memory.mjs", "--json", ...(dump ? ["--dump"] : [])], { encoding: "utf8", maxBuffer: 1 << 26 }));
 const screens = [
   ["dashboard", "/dashboard"], ["notes", "/notes"], ["papers", "/papers"],
   ["reader", "/reader?paper=" + encodeURIComponent("ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md")],

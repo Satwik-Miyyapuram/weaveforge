@@ -1,36 +1,11 @@
 /** FileNoteRepository on files written before 0.9.7: legacy `.ink.md` notes and relative image links. */
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import type { VaultPage } from "@weaveforge/core";
-import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readyCore as core } from "@/lib/rust-core";
-import { FileNoteRepository } from "../file-note-repo";
+import { files, page, setup } from "./file-note-repo-fixture";
 
 before(loadTestCore);
-
-function page(over: Partial<VaultPage> = {}): VaultPage {
-  return {
-    id: "n-1",
-    title: "Methods",
-    body: "# Methods\n\nWe measure things.\n",
-    sortOrder: 0,
-    createdAt: "2026-11-01T00:00:00Z",
-    updatedAt: "2026-11-02T00:00:00Z",
-    ...over,
-  };
-}
-
-function setup() {
-  const fs = new MemoryWorkspaceFs();
-  return { fs, repo: new FileNoteRepository(fs, "thesis") };
-}
-
-async function files(fs: MemoryWorkspaceFs): Promise<string[]> {
-  const out: string[] = [];
-  for await (const entry of fs.walk("")) out.push(entry.path);
-  return out.sort();
-}
 
 // 0.9.7 upgrade: a note that was ink only stays its legacy `.ink.md` file (type ink_page); the app must list it.
 const INK = "thesis/notes/distill.ink.md";

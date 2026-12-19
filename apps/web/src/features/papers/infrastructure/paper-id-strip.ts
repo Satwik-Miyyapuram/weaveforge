@@ -392,6 +392,12 @@ export function paperIdStripOnOpen(
         onNotice,
       });
       rememberLegacyIds(await readLegacyIdMap(pinnedFs, at));
+      // Loaded here, not at the top: one-off repairs stay out of every screen's first load.
+      const { moveStrandedPaperFiles, trashCopiedIdFiles } = await import("./stranded-paper-files");
+      // Papers moved between projects before their ids were dropped left their PDFs behind.
+      await moveStrandedPaperFiles(pinnedFs, at, logToApp);
+      // Id-named copies no map names, whose bytes a paper's own file already holds.
+      await trashCopiedIdFiles(pinnedFs, logToApp);
     } catch (error) {
       logToApp({
         level: "warn",

@@ -16,7 +16,7 @@ before(loadTestCore);
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { window?: unknown }).window ??= { requestAnimationFrame: () => 0, cancelAnimationFrame() {} };
 
-function mount(pageIndex: number) {
+function mount(pageIndex: number, seamless = false) {
   const props: InkPageProps = {
     pageIndex,
     pageSize: { width: 1000, height: 1400 },
@@ -31,6 +31,7 @@ function mount(pageIndex: number) {
     onErase: () => {},
     penOnly: true,
     penSeen: true,
+    seamless,
   };
   let renderer!: ReactTestRenderer;
   act(() => {
@@ -40,7 +41,7 @@ function mount(pageIndex: number) {
 }
 
 const seams = (renderer: ReactTestRenderer) =>
-  renderer.root.findAll((node) => node.type === "div" && node.props.className === "ink-page-break");
+  renderer.root.findAll((node) => node.type === "div" && String(node.props.className).startsWith("ink-page-break"));
 
 test("the live sheet of a later page draws its seam, as wide as the sheet", () => {
   const renderer = mount(2);
@@ -53,4 +54,10 @@ test("the live sheet of a later page draws its seam, as wide as the sheet", () =
 
 test("the first page has no seam", () => {
   assert.equal(seams(mount(0)).length, 0);
+});
+
+test("a one-sheet note's live sheet draws its seam as a helper line over the ink", () => {
+  const [seam] = seams(mount(2, true));
+  assert.ok(seam, "no helper line on the live sheet");
+  assert.equal(seam.props.className, "ink-page-break is-overlay");
 });

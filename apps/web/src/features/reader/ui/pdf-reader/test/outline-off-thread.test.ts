@@ -3,13 +3,13 @@
  * reader holds, so its wasm pass stays off the main thread. Without a held
  * worker, or when the worker fails, it is built here as before.
  */
-import { afterEach, before, test } from "node:test";
+import { afterEach, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import type { OutlineTextItem } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 
-import { acquireAnalysisWorker, outlineOffThread, releaseAnalysisWorker } from "../use-document-analyzer";
+import { ANALYSIS_WORKER_IDLE_MS, acquireAnalysisWorker, outlineOffThread, releaseAnalysisWorker } from "../use-document-analyzer";
 
 type Listener = (event: { data: unknown }) => void;
 const spawned: FakeWorker[] = [];
@@ -40,7 +40,14 @@ before(async () => {
   await loadTestCore();
 });
 
+beforeEach(() => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+});
+
 afterEach(() => {
+  // Let the idle worker end, so the next test starts with none.
+  mock.timers.tick(ANALYSIS_WORKER_IDLE_MS);
+  mock.timers.reset();
   spawned.length = 0;
 });
 
@@ -69,6 +76,24 @@ test("with a held worker the outline comes back from it", async () => {
   assert.deepEqual(await pending, outline);
   assert.equal(worker.listeners.get("message")!.size, 0);
   releaseAnalysisWorker();
+});
+
+test("an outline request holds the worker past its idle timeout", async () => {
+  acquireAnalysisWorker();
+  releaseAnalysisWorker();
+  const worker = spawned[0]!;
+  let ended = false;
+  worker.terminate = () => {
+    ended = true;
+  };
+  const pending = outlineOffThread(pages);
+  mock.timers.tick(ANALYSIS_WORKER_IDLE_MS * 2);
+  assert.equal(ended, false);
+  const request = worker.posted[0] as { id: number };
+  worker.emit("message", { id: request.id, type: "outline", outline: [] });
+  await pending;
+  mock.timers.tick(ANALYSIS_WORKER_IDLE_MS);
+  assert.equal(ended, true);
 });
 
 test("a worker error builds the outline here", async () => {

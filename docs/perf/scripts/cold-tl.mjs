@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/wf-098-e2e/apps/web/package.json")("@playwright/test");
+const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/weaveforge/repo/apps/web/package.json")("@playwright/test");
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 60000);
 const launch = Number(process.argv[2]);
 const b = await chromium.connectOverCDP("http://127.0.0.1:9223");

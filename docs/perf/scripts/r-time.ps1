@@ -1,4 +1,4 @@
-param([string]$Repo = "C:/Users/Satwik/Documents/MSc/wf-098-mem")
+param([string]$Repo = "C:/Users/Satwik/Documents/MSc/weaveforge/repo")
 # Rust build timing: warm rebuild, then a one-line touch rebuild, under release+incremental and dev.
 # Prints "step <name> secs <s> peakRustcMB <mb>" lines. One cargo at a time.
 $ErrorActionPreference = "Continue"

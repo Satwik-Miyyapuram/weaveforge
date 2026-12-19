@@ -752,10 +752,10 @@ export function PdfReader({
         const { width, height } = pageRenderSize(size, at, rotation);
         box.style.width = `${width}px`;
         box.style.height = `${height}px`;
-        const canvas = box.querySelector("canvas");
-        if (canvas) {
-          canvas.style.width = `${width}px`;
-          canvas.style.height = `${height}px`;
+        const bitmap = box.querySelector<HTMLElement>("img.pdf-reader-bitmap");
+        if (bitmap) {
+          bitmap.style.width = `${width}px`;
+          bitmap.style.height = `${height}px`;
         }
       }
     },
@@ -2003,8 +2003,10 @@ export function PdfReader({
                 // came up pages short of its target.
                 style={pageSize && !pageGeometries.current.has(n) ? unpaintedPageSize(pageSize, scale, rotation) : undefined}
               >
-                {/* No bitmap until painted: the default is 300x150. */}
-                <canvas width={0} height={0} />
+                {/* An img, not a canvas: a canvas is a GPU layer and lifts every
+                    overlay above it into one too (page-bitmap.ts). No src until painted. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="pdf-reader-bitmap" alt="" draggable={false} />
                 {pageSize && (
                   <AnnotationOverlay
                     annotations={pageAnnotations(n)}

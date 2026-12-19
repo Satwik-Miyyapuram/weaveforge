@@ -390,7 +390,7 @@ fn resolving_keep_both_gives_a_note_copy_the_notes_ink() {
 
 #[test]
 fn resolving_keep_both_keeps_their_ink_page_as_a_readable_page() {
-    const PAGE: &str = "notes/n.note.ink/01J0000000000000000000000A.inkb";
+    const PAGE: &str = "notes/n.note.ink/page-1.inkb";
     let (_bare_dir, url) = bare();
     let (_a_dir, a) = folder();
     write(a.root(), PAGE, "page one");
@@ -425,6 +425,10 @@ fn resolving_keep_both_keeps_their_ink_page_as_a_readable_page() {
         "their page is a page of the same note: {theirs}"
     );
     assert_eq!(read(&b, theirs).as_deref(), Some("strokes from a"));
+    assert_eq!(
+        theirs, "notes/n.note.ink/page-2.inkb",
+        "the next free page number"
+    );
 }
 
 #[test]

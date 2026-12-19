@@ -3,6 +3,7 @@
  * (0.9.7). Mirrors `ai_audit_chunk_path` in crates/wf-core/src/sync/folder_layout.rs.
  */
 import type { AiAuditRecord, IAiAuditStore, IWorkspaceFs } from "@weaveforge/core";
+import { timeId } from "@/lib/time-id";
 
 /** One audit line, or null for a blank or corrupt (for example torn mid-append) line. */
 function parseAuditLine(line: string): AiAuditRecord | null {
@@ -15,8 +16,8 @@ function parseAuditLine(line: string): AiAuditRecord | null {
 }
 
 export class FileAiAuditStore implements IAiAuditStore {
-  /** One batch per store instance, so a process appends to one file per month. */
-  private readonly batchId = crypto.randomUUID();
+  /** One batch per store instance, so a process appends to one file per month, named by when it started. */
+  private readonly batchId = timeId();
 
   /** Saves run one at a time, so two appends never read the same old text and drop a line. */
   private queue: Promise<void> = Promise.resolve();

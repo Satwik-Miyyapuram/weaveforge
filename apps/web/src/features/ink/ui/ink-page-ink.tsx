@@ -16,7 +16,7 @@ import { useMemo } from "react";
 import type { InkStroke } from "@weaveforge/core";
 import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import { InkStrokes } from "./ink-strokes";
-import { readyCore } from "@/lib/rust-core";
+import { renderStrokesFor } from "./ink-page-canvas";
 
 export interface InkPageInkProps {
   strokes?: readonly InkStroke[];
@@ -39,7 +39,6 @@ const FILL: React.CSSProperties = {
   width: "100%",
   height: "100%",
   pointerEvents: "none",
-  zIndex: 1,
 };
 
 export function InkPageInk({
@@ -49,7 +48,8 @@ export function InkPageInk({
   hidden,
   scale,
 }: InkPageInkProps) {
-  const drawn = useMemo(() => readyCore().toRenderStrokes(strokes, palette, hidden), [strokes, palette, hidden]);
+  // Cached per decoded page, so a remounted page finds its outlines already built.
+  const drawn = useMemo(() => renderStrokesFor(strokes, palette, hidden), [strokes, palette, hidden]);
 
   if (drawn.length === 0) return null;
   return (

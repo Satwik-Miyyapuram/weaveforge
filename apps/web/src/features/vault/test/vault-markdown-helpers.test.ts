@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { withAppLogs } from "@/lib/error-report/test/capture-app-logs";
-import { assetOrNull, hashTargetId } from "../ui/vault-markdown-helpers";
+import { assetOrNull, hashTargetId, figurePathsInBody, withFigureUrls } from "../ui/vault-markdown-helpers";
 
 test("a percent-encoded hash decodes to the heading id (34-14)", () => {
   assert.equal(hashTargetId("Caf%C3%A9%20notes"), "Café notes");
@@ -30,4 +30,16 @@ test("an asset that fails is dropped and logged with its path (34-15)", async ()
     assert.equal(logs[0]?.source, "vault");
     assert.match(logs[0]?.detail ?? "", /a\/b\.png.*403 Forbidden/);
   });
+});
+
+test("a figure whose path holds spaces and parentheses reads as its picture, or not at all", () => {
+  const path = "notes/Untitled (2).note.md/f.webp";
+  const body = `![figure x=1 y=2 w=3 h=4](vault:${path})\n![figure x=5 y=2 w=3 h=4](vault:notes/a b.note.md/g.webp)\n\nhello`;
+  assert.deepEqual(figurePathsInBody(body), [path, "notes/a b.note.md/g.webp"]);
+  // Loaded: the line points at the picture. Not loaded yet: the line is left out, never shown as text.
+  assert.equal(
+    withFigureUrls(body, new Map([[path, "blob:one"]])),
+    "![figure x=1 y=2 w=3 h=4](blob:one)\n\nhello",
+  );
+  assert.equal(withFigureUrls("plain ![a](vault:x.png)", new Map()), "plain ![a](vault:x.png)");
 });

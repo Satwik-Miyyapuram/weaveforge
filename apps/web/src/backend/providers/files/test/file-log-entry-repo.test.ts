@@ -181,3 +181,17 @@ test("add returns the id it is stored under: a path ending .log.md, found and up
   assert.equal((await repo.getById(made.id))?.body, "edited");
   assert.deepEqual(await files(fs), [made.id]);
 });
+
+test("pathOf names the file that holds an entry, and null for one not saved yet", async () => {
+  const { repo } = setup();
+  const e = entry();
+  await repo.save(e);
+  const path = await repo.pathOf(e.id);
+  assert.match(path ?? "", /^thesis\/logbook\/.*\.log\.md$/);
+  assert.equal(await repo.pathOf(crypto.randomUUID()), null);
+});
+
+test("a new entry's pictures stage in its project's hidden draft page, which no entry and no ink scan sees", async () => {
+  assert.equal(new FileLogEntryRepository(new MemoryWorkspaceFs(), () => "thesis").draftImagePage(), "thesis/.weaveforge/log-draft.md");
+  assert.equal(new FileLogEntryRepository(new MemoryWorkspaceFs(), () => "").draftImagePage(), ".weaveforge/log-draft.md");
+});

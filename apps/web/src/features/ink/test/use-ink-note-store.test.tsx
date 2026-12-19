@@ -17,7 +17,10 @@ import { InkNoFolderError, MemoryInkChunkStore, type InkStoredPage } from "../ap
 import { awaitInkWrites } from "../application/parts";
 import { INK_NEEDS_FOLDER, INK_SAVE_DELAY_MS, INK_SAVE_FAILED, useInkNoteStore } from "../ui/use-ink-note-store";
 import { useInkWorkerRpc, type InkSave } from "../ui/use-ink-worker-rpc";
+import { migrateToFlowingNote } from "../ui/ink-flowing-migrate";
+import { decodeInkChunk, decodeInkFlowChunk, encodeInkChunk, pageFromChunk, type InkPage } from "@weaveforge/core";
 import { readyCore, typedCore } from "@/lib/rust-core";
+import { testChunkId } from "./test-chunk-id";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,6 +65,7 @@ function mount(
   save = { bytes: new Uint8Array([9]) as Uint8Array | null, cleared: false },
   requestSave: () => Promise<InkSave> = async () => ({ ...save, pageIndex: 0 }),
   onSaveBody?: (body: string) => Promise<void>,
+  more: Pick<Parameters<typeof useInkNoteStore>[0], "rowsOfLine" | "backup" | "seamless"> = {},
 ) {
   const saved: string[] = [];
   const pagesRef: { current: InkStoredPage[] | null } = { current: null };
@@ -84,6 +88,7 @@ function mount(
       pageCount: 1,
       setPageCount: noop,
       setPageIndex: noop,
+      ...more,
     });
     return null;
   }
@@ -102,7 +107,7 @@ async function settle(): Promise<void> {
 
 test("a sidecar load that fails says so and saves nothing (21-17)", async () => {
   const chunks = new RecordingStore({ list: true });
-  const { handle, pagesRef, saved } = mount(chunks, [typedCore().newInkChunkId()]);
+  const { handle, pagesRef, saved } = mount(chunks, [testChunkId()]);
   await settle();
   assert.match(handle().loadError ?? "", /could not be loaded/);
   assert.equal(pagesRef.current, null);
@@ -118,7 +123,7 @@ test("a note with no workspace folder takes no ink (F97 no-folder loss)", async 
       throw new InkNoFolderError();
     }
   }
-  const { handle } = mount(new NoFolderStore(), [typedCore().newInkChunkId()]);
+  const { handle } = mount(new NoFolderStore(), [testChunkId()]);
   // Before the load answers, nothing is known to be saveable either.
   assert.equal(handle().canInk, false);
   await settle();
@@ -127,13 +132,13 @@ test("a note with no workspace folder takes no ink (F97 no-folder loss)", async 
 });
 
 test("a note whose pages loaded takes ink", async () => {
-  const { handle } = mount(new RecordingStore(), [typedCore().newInkChunkId()]);
+  const { handle } = mount(new RecordingStore(), [testChunkId()]);
   await settle();
   assert.equal(handle().canInk, true);
 });
 
 test("a page that could not be read is never written over (18-01)", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore({ read: new Set([id]) });
   await chunks.write(NOTE, id, new Uint8Array([1, 2, 3]));
   chunks.writes = [];
@@ -148,7 +153,7 @@ test("a page that could not be read is never written over (18-01)", async () => 
 });
 
 test("an unreadable page is not removed when the worker reports it cleared", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore({ read: new Set([id]) });
   await chunks.write(NOTE, id, new Uint8Array([1]));
   const { handle, pagesRef } = mount(chunks, [id], { bytes: null, cleared: true });
@@ -161,7 +166,7 @@ test("an unreadable page is not removed when the worker reports it cleared", asy
 });
 
 test("a page that read cleanly is saved as before", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore();
   await chunks.write(NOTE, id, new Uint8Array([1]));
   chunks.writes = [];
@@ -212,7 +217,7 @@ test("a worker that goes away settles its pending save and export (21-14)", asyn
 });
 
 test("a save the worker never made removes nothing (21-14)", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore();
   await chunks.write(NOTE, id, new Uint8Array([1]));
   chunks.writes = [];
@@ -227,7 +232,7 @@ test("a save the worker never made removes nothing (21-14)", async () => {
 });
 
 test("a save that fails is logged and said, and its write still settles (21-18)", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore();
   let logs: Log[] = [];
   let message: string | null = null;
@@ -249,7 +254,7 @@ test("a save that fails is logged and said, and its write still settles (21-18)"
 
 test("added and filled-in pages each get a text page and the note's paper (21-11)", async () => {
   const chunks = new RecordingStore();
-  const { handle, pagesRef, textPagesRef, metaRef } = mount(chunks, [typedCore().newInkChunkId()]);
+  const { handle, pagesRef, textPagesRef, metaRef } = mount(chunks, [testChunkId()]);
   await settle();
   act(() => void handle().onAddPage());
   act(() => handle().ensurePageCount(4));
@@ -267,7 +272,7 @@ test("a note with more text pages than ink pages gets ink pages to match, not on
   // The text flow asks for as many pages as there is text; a text page per added page kept
   // the text one ahead, and the note grew blank pages without end.
   const chunks = new RecordingStore();
-  const { handle, pagesRef, textPagesRef } = mount(chunks, [typedCore().newInkChunkId()]);
+  const { handle, pagesRef, textPagesRef } = mount(chunks, [testChunkId()]);
   await settle();
   textPagesRef.current = ["Page one text.", "Page two text."];
   act(() => handle().ensurePageCount(textPagesRef.current.length));
@@ -283,7 +288,7 @@ test("a body save that fails is logged and resolves, so a loop of them goes on (
   let calls = 0;
   const unhandled = await withAppLog(async (captured) => {
     logs = captured;
-    const { handle } = mount(chunks, [typedCore().newInkChunkId()], undefined, undefined, async () => {
+    const { handle } = mount(chunks, [testChunkId()], undefined, undefined, async () => {
       calls += 1;
       throw new Error("offline");
     });
@@ -300,7 +305,7 @@ test("a body save that fails is logged and resolves, so a loop of them goes on (
 });
 
 test("F97-P1-3: a save pending at a note switch lands in the old note, not the new one", async () => {
-  const id = typedCore().newInkChunkId();
+  const id = testChunkId();
   const chunks = new RecordingStore();
   await chunks.write(NOTE, id, new Uint8Array([1]));
   chunks.writes = [];
@@ -343,7 +348,7 @@ test("ink still on its debounce is written when the window goes away (quit loses
   const win = new EventTarget();
   g.window = win;
   try {
-    const id = typedCore().newInkChunkId();
+    const id = testChunkId();
     const chunks = new RecordingStore();
     await chunks.write(NOTE, id, new Uint8Array([1]));
     chunks.writes = [];
@@ -371,7 +376,7 @@ test("ink still on its debounce is written when the app goes to the background (
   // A browser has both; no pagehide fires here, so only the background flush can write.
   g.window = new EventTarget();
   try {
-    const id = typedCore().newInkChunkId();
+    const id = testChunkId();
     const chunks = new RecordingStore();
     await chunks.write(NOTE, id, new Uint8Array([1]));
     chunks.writes = [];
@@ -393,7 +398,7 @@ test("ink still on its debounce is written when the app goes to the background (
 });
 /** Mount the hook on a body the test can change, as the pane does on a file edit. */
 function mountOnBody(chunks: RecordingStore, text: string) {
-  const meta = { ...typedCore().defaultInkNoteMeta(), pageOrder: [typedCore().newInkChunkId()] };
+  const meta = { ...typedCore().defaultInkNoteMeta(), pageOrder: [testChunkId()] };
   const bodyOf = (t: string) => readyCore().writeInkNoteBody(meta, t);
   const metaRef = { current: meta };
   const textPagesRef = { current: [text] };
@@ -488,4 +493,153 @@ test("an outside edit bumps the reload count so the canvas loads its page again,
   edit(bodyOf("edited elsewhere"));
   await settle();
   assert.ok(handle().reload > first, "outside edit");
+});
+
+/** A one-sheet flowing note, made as the app made them: paged, then moved. */
+async function flowingChunk(chunks: RecordingStore): Promise<string> {
+  const id = testChunkId();
+  const page: InkPage = {
+    width: 2100,
+    height: 2970,
+    paper: "blank",
+    background: 0,
+    strokes: [{ points: [400, 300, 420, 310], pressures: [128, 128], width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 }],
+    lines: [],
+  };
+  await chunks.write(NOTE, id, await encodeInkChunk(page));
+  const meta = { ...typedCore().defaultInkNoteMeta(), pages: 1, pageOrder: [id] };
+  assert.ok(await migrateToFlowingNote(chunks, NOTE, meta, [""], () => 1, async () => {}, async () => {}));
+  chunks.writes = [];
+  chunks.removes = [];
+  return id;
+}
+
+test("a flowing note opens paged again: its chunk goes back to version 1 after a backup, and the body is saved", async () => {
+  const chunks = new RecordingStore();
+  const id = await flowingChunk(chunks);
+  const backups: string[][] = [];
+  const { pagesRef, saved } = mount(chunks, [id], undefined, undefined, undefined, {
+    rowsOfLine: () => 1,
+    backup: async (_note, _body, old) => void backups.push([...old.keys()]),
+  });
+  await settle();
+  assert.deepEqual(backups, [[id]]);
+  assert.equal(saved.length, 1);
+  const chunk = pagesRef.current?.[0]?.chunk;
+  assert.ok(chunk);
+  await assert.rejects(decodeInkFlowChunk(chunk));
+  assert.equal(pagesRef.current?.[0]?.unreadable, undefined);
+});
+
+test("a flowing chunk that could not move back is shown unreadable and never written over", async () => {
+  const chunks = new RecordingStore();
+  const id = await flowingChunk(chunks);
+  // No backup: the move back does not run.
+  const { handle, pagesRef } = mount(chunks, [id]);
+  await settle();
+  assert.equal(pagesRef.current?.[0]?.unreadable, true);
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(chunks.writes, []);
+  assert.deepEqual(chunks.removes, []);
+});
+
+const A4 = 2970;
+
+function strokePage(points: number[]): InkPage {
+  return {
+    width: 2100,
+    height: A4,
+    paper: "blank",
+    background: 0,
+    strokes: [{ points, pressures: points.filter((_, i) => i % 2 === 0).map(() => 128), width: 20, tool: "pen", colour: "blue", t0: 0, shape: "none", lineIndex: 0 }],
+    lines: [],
+  };
+}
+
+async function pointsIn(chunks: RecordingStore, id: string): Promise<(readonly number[])[]> {
+  const bytes = await chunks.read(NOTE, id);
+  return bytes ? pageFromChunk(await decodeInkChunk(bytes)).strokes.map((s) => s.points) : [];
+}
+
+/** A paged note: one stroke on page 0, one on page 1, each in its page's own units. */
+async function pagedNote(chunks: RecordingStore): Promise<string[]> {
+  const ids = [testChunkId(), testChunkId()];
+  await chunks.write(NOTE, ids[0]!, await encodeInkChunk(strokePage([400, 100, 420, 110])));
+  await chunks.write(NOTE, ids[1]!, await encodeInkChunk(strokePage([400, 200, 420, 210])));
+  chunks.writes = [];
+  return ids;
+}
+
+test("a paged note with no page image opens as one sheet, and its one-sheet save goes back into each page's chunk", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  // The worker's save of the one sheet: page 1's stroke now sits a page further down, plus a new one on page 1.
+  const merged = await encodeInkChunk({
+    ...strokePage([]),
+    strokes: [
+      strokePage([400, 100, 420, 110]).strokes[0]!,
+      strokePage([400, A4 + 200, 420, A4 + 210]).strokes[0]!,
+      strokePage([50, A4 + 900, 60, A4 + 905]).strokes[0]!,
+    ],
+  });
+  const { handle } = mount(chunks, ids, { bytes: merged, cleared: false }, undefined, undefined, { seamless: true });
+  await settle();
+  assert.equal(handle().seamless, true);
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(await pointsIn(chunks, ids[0]!), [[400, 100, 420, 110]]);
+  // Stored version 1, in page 1's own units: the note still opens as pages anywhere else.
+  assert.deepEqual(await pointsIn(chunks, ids[1]!), [[400, 200, 420, 210], [50, 900, 60, 905]]);
+});
+
+test("a note with a page image stays paged", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const { handle, textPagesRef } = mount(chunks, ids, undefined, undefined, undefined, { seamless: true });
+  textPagesRef.current = ["", "![page background](vault:attachments/a.png)"];
+  await settle();
+  assert.equal(handle().seamless, false);
+});
+
+test("a cleared one-sheet save removes every page's ink, even when the first page had none", async () => {
+  const chunks = new RecordingStore();
+  const ids = [testChunkId(), testChunkId()];
+  await chunks.write(NOTE, ids[1]!, await encodeInkChunk(strokePage([400, 200, 420, 210])));
+  const { handle } = mount(chunks, ids, { bytes: null, cleared: true }, undefined, undefined, { seamless: true });
+  await settle();
+  handle().flushSave(true);
+  await settle();
+  assert.deepEqual(chunks.removes, [ids[1]!]);
+  assert.equal(await chunks.read(NOTE, ids[1]!), null);
+});
+
+test("leaving the one sheet saves its ink first, then the note is paged", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const merged = await encodeInkChunk({
+    ...strokePage([]),
+    strokes: [strokePage([400, 100, 420, 110]).strokes[0]!, strokePage([7, A4 + 8, 9, A4 + 10]).strokes[0]!],
+  });
+  const { handle } = mount(chunks, ids, { bytes: merged, cleared: false }, undefined, undefined, { seamless: true });
+  await settle();
+  handle().scheduleSave();
+  await act(async () => {
+    await handle().leaveSeamless();
+  });
+  await settle();
+  assert.equal(handle().seamless, false);
+  assert.deepEqual(await pointsIn(chunks, ids[1]!), [[7, 8, 9, 10]]);
+});
+
+test("blank pages after the last page with ink or text are dropped from a one-sheet note", async () => {
+  const chunks = new RecordingStore();
+  const ids = await pagedNote(chunks);
+  const blanks = [testChunkId(), testChunkId(), testChunkId()];
+  const { handle, pagesRef, textPagesRef } = mount(chunks, [...ids, ...blanks], undefined, undefined, undefined, { seamless: true });
+  textPagesRef.current = ["", "", "some text", "", ""];
+  await settle();
+  assert.equal(handle().seamless, true);
+  assert.equal(pagesRef.current?.length, 3);
+  assert.equal(textPagesRef.current.length, 3);
 });
