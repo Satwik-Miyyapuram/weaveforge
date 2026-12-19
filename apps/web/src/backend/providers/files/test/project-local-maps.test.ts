@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
-import { localMapOf, migrateShareKeyMaps, moveRows, noteSlot } from "../project-local-maps";
+import { localMapOf, migrateShareFiles, migrateShareKeyMaps, moveRows, noteSlot } from "../project-local-maps";
 
 const OLD_NOTES = ".weaveforge/local/share-keys.json";
 const OLD_PAPERS = ".weaveforge/local/paper-share-keys.json";
@@ -91,4 +91,44 @@ test("moveRows moves a folder's rows to another map and replaces a clash there",
   await moveRows(fs, { map: "from.json", key: "d" }, { map: "to.json", key: "e" });
   assert.deepEqual(await rows(fs, "from.json"), [{ path: "dd/b.md", shareKey: "k2" }]);
   assert.deepEqual(await rows(fs, "to.json"), [{ path: "e/a.md", shareKey: "k1" }]);
+});
+
+async function shared() {
+  const fs = await setup("A", "B");
+  await migrateShareKeyMaps(fs, "B");
+  await fs.writeFile(".weaveforge/local/share-base/k1.md", "base 1");
+  await fs.writeFile(".weaveforge/local/share-base/pap-2.md", "base 2");
+  await fs.writeFile(".weaveforge/local/share-base/k3.md", "orphan");
+  await fs.writeFile(".weaveforge/local/share-history/k1/1700000000000-shared.md", "v1");
+  await fs.writeFile(".weaveforge/local/share-history/k1/1700000001000-opened.md", "v2");
+  return fs;
+}
+
+test("each share's base and history move into the project whose map holds its key", async () => {
+  const fs = await shared();
+  await migrateShareFiles(fs);
+  assert.equal(await fs.readText("A/.weaveforge/local/share-base/k1.md"), "base 1");
+  assert.equal(await fs.readText("B/.weaveforge/local/share-base/pap-2.md"), "base 2");
+  assert.equal(await fs.readText("A/.weaveforge/local/share-history/k1/1700000000000-shared.md"), "v1");
+  assert.equal(await fs.readText("A/.weaveforge/local/share-history/k1/1700000001000-opened.md"), "v2");
+  assert.equal(await fs.stat(".weaveforge/local/share-history"), null, "an emptied old folder goes");
+  assert.equal(await fs.readText(".weaveforge/local/share-base/k3.md"), "orphan", "a key no project holds stays");
+});
+
+test("a file already in the project wins, and a second run changes nothing", async () => {
+  const fs = await shared();
+  await fs.writeFile("A/.weaveforge/local/share-base/k1.md", "mine");
+  await migrateShareFiles(fs);
+  assert.equal(await fs.readText("A/.weaveforge/local/share-base/k1.md"), "mine");
+  const once = fs.toRecord();
+  await migrateShareFiles(fs);
+  assert.deepEqual(fs.toRecord(), once);
+});
+
+test("with no old share files nothing is written", async () => {
+  const fs = await setup("A");
+  await migrateShareKeyMaps(fs, "A");
+  const once = fs.toRecord();
+  await migrateShareFiles(fs);
+  assert.deepEqual(fs.toRecord(), once);
 });

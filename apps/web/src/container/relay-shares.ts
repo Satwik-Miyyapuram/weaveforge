@@ -20,7 +20,8 @@ import { republishExperiments } from "@/features/sharing/infrastructure/republis
 import { rekeyOldPapers, rekeyOnSignIn } from "@/features/sharing/infrastructure/rekey-old-papers";
 import { logToApp } from "@/lib/error-report/app-log";
 import type { RootLike } from "@/backend/providers/files/file-entity-store";
-import { migrateShareKeyMaps } from "@/backend/providers/files/project-local-maps";
+import { migrateShareFiles, migrateShareKeyMaps } from "@/backend/providers/files/project-local-maps";
+import { paperSlot } from "@/backend/providers/files/project-settings";
 import { oncePerOpen } from "@/backend/providers/files/project-settings-migration";
 
 /**
@@ -55,15 +56,31 @@ export function relayShares(
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: orgShares };
   // 0.9.15: share keys live in each project's `.weaveforge/local/`; the old workspace maps move in first.
-  const ready = oncePerOpen(root, (open) => migrateShareKeyMaps(fs, open), "Moving share keys into project folders did not finish.");
+  const ready = oncePerOpen(
+    root,
+    async (open) => {
+      await migrateShareKeyMaps(fs, open);
+      await migrateShareFiles(fs);
+    },
+    "Moving share keys into project folders did not finish.",
+  );
   const keys = new FileNoteShareKeys(fs, notes, undefined, ready);
-  const bases = new ShareBases(fs);
-  const history = new ShareHistory(fs);
+  // Each item's bring-in base and copy history sit in its project's local folder too.
+  const placed = (project: () => Promise<string>) => ({
+    bases: new ShareBases(fs, project),
+    history: new ShareHistory(fs, undefined, undefined, project),
+  });
+  const noteProject = (id: string) => async () => {
+    const path = (await notes.pathOf(id)) ?? "";
+    return path.indexOf("/") > 0 ? path.slice(0, path.indexOf("/")) : "";
+  };
+  const paperProject = (id: string) => async () => paperSlot(id, root).project;
   const client = new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() });
   const paperKeys = new FilePaperShareKeys(fs, papers, root, undefined, ready);
   const summaries = paperSummaryBodies(papers);
-  const seed = (bodies: NoteBodies) => async (id: string, key: string) => {
+  const seed = (bodies: NoteBodies, projectOf: typeof noteProject) => async (id: string, key: string) => {
     const body = (await bodies.getById(id))?.body ?? "";
+    const { bases, history } = placed(projectOf(id));
     // The merge base for "Bring changes in" (0.9.12).
     // Only the first share starts the copy; a later grant must not log a start version.
     if (await bases.keepFirst(key, body)) await history.keep(key, "shared", body);
@@ -72,8 +89,8 @@ export function relayShares(
   const relay = new RelayShareRepository({
     client,
     keys,
-    seed: seed(notes),
-    papers: { keys: paperKeys, seed: seed(summaries) },
+    seed: seed(notes, noteProject),
+    papers: { keys: paperKeys, seed: seed(summaries, paperProject) },
     experiments: { keys: new FileExperimentShareKeys(fs, root, undefined, ready), snapshot: (id) => experiments.getById(id) },
     fallback: orgShares,
   });
@@ -101,7 +118,7 @@ export function relayShares(
     supervisionFeed: supervision,
     noteShareKeys: keys,
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
-    noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),
+    noteBringIn: (noteId) => noteBringIn({ keys, notes, ...placed(noteProject(noteId)), relay: client }, noteId),
     paperShareKeys: paperKeys,
     // Each project open re-keys the old papers that project holds.
     rekeyOldPaperShares: rekey.now,
@@ -111,6 +128,6 @@ export function relayShares(
       (error) => logToApp({ level: "warn", source: "share-experiment", message: `snapshot not republished: ${String(error)}` }),
     ),
     readSharedExperiment: (key) => relay.readSharedExperiment(key),
-    paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, bases, history, relay: client }, paperId),
+    paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, ...placed(paperProject(paperId)), relay: client }, paperId),
   };
 }

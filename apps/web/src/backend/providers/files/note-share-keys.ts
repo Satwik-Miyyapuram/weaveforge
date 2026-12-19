@@ -8,7 +8,7 @@ import { isShareKey, newShareKey } from "@/features/sharing/infrastructure/relay
 import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
 import { changeJsonRows, readJsonRows, type JsonRow } from "@/lib/json-rows-file";
 import { frontmatterString } from "./member-frontmatter";
-import { localMapOf, moveRows, NOTE_SHARE_KEYS, noteSlot } from "./project-local-maps";
+import { localMapOf, moveRows, moveShareFiles, NOTE_SHARE_KEYS, noteSlot } from "./project-local-maps";
 
 const KEY = "weaveforge-share";
 
@@ -86,7 +86,16 @@ export class FileNoteShareKeys implements NoteShareKeys {
 export async function moveNoteShareKeys(fs: IWorkspaceFs, from: string, to: string): Promise<void> {
   const workspace = localMapOf("", NOTE_SHARE_KEYS);
   await moveRows(fs, { map: workspace, key: from }, { map: workspace, key: to });
-  if (from.includes("/")) await moveRows(fs, noteSlot(from), noteSlot(to));
+  if (!from.includes("/")) return;
+  // A note or folder moved to another project takes its bring-in bases and copy history along.
+  const taken = await moveRows(fs, noteSlot(from), noteSlot(to));
+  const keys = taken.flatMap((row) => (typeof row.shareKey === "string" ? [row.shareKey] : []));
+  if (keys.length > 0) await moveShareFiles(fs, projectOf(from), projectOf(to), keys);
+}
+
+function projectOf(path: string): string {
+  const slash = path.indexOf("/");
+  return slash > 0 ? path.slice(0, slash) : "";
 }
 
 function withoutPath(rows: JsonRow[], path: string): JsonRow[] {

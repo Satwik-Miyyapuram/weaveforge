@@ -92,6 +92,18 @@ test("a note moved to another project takes its key into that project's map", as
   assert.deepEqual(JSON.parse(await fs.readText("Q/.weaveforge/local/share-keys.json")), [{ path: "A.note.md", shareKey: "k-new" }]);
 });
 
+test("a note moved to another project takes its bring-in base and copy history along", async () => {
+  const { fs, keys } = await setup();
+  await keys.ensure("n1");
+  await fs.writeFile("P/.weaveforge/local/share-base/k-new.md", "base");
+  await fs.writeFile("P/.weaveforge/local/share-history/k-new/1700000000000-shared.md", "v1");
+  await keys.move(PATH, "Q/A.note.md");
+  assert.equal(await fs.readText("Q/.weaveforge/local/share-base/k-new.md"), "base");
+  assert.equal(await fs.readText("Q/.weaveforge/local/share-history/k-new/1700000000000-shared.md"), "v1");
+  assert.equal(await fs.stat("P/.weaveforge/local/share-base/k-new.md"), null);
+  assert.equal(await fs.stat("P/.weaveforge/local/share-history/k-new"), null);
+});
+
 test("every use waits for the move of the old workspace map", async () => {
   const fs = new MemoryWorkspaceFs();
   await fs.writeFile(PATH, NOTE);
