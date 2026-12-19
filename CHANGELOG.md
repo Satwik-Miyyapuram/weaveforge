@@ -13,6 +13,16 @@ tracks at once.
 
 ## [Unreleased]
 
+### Desktop
+- **Changed:** PDFium is the one PDF engine outside Overleaf: the reader's pages, text layer, find, links and bookmarks all come from it, and highlights keep their shape. PDFium loads only when a PDF page is drawn.
+- **Changed:** Code blocks in notes are coloured by CodeMirror's highlighter instead of Shiki, with the same token colours.
+- **Changed:** The CRT scanlines and vignette are drawn into one small canvas instead of a window-sized gradient, and around ink pages as small canvases. The glass holds no memory under other themes or with scanlines off.
+- **Changed:** The freeform canvas is an ink board: the same ink bar, pens, highlighter, eraser, lasso, wet ink, zoom and undo as an ink page, on one large page. Strokes live in `<name>.canvas.ink/`; older canvas strokes move there once.
+- **Changed:** Search uses a Rust BM25+ index instead of MiniSearch, and colour maths uses a Rust port of culori.
+- **Fixed:** Overleaf images keep their own quote style when their urls are rebased.
+- **Fixed:** The workspace folder's real path is cached without a crash path.
+- **Fixed:** Closing the graph frees its canvases.
+
 ### Web
 - **Changed:** Everything that belongs to one project now lives in its folder: project settings in `<project>/.weaveforge/settings.json`, library pins in `<project>/.weaveforge/library-pins.json`, and share keys and shared-copy history in `<project>/.weaveforge/local/` (never committed to Git). Older workspace settings move in the first time each project opens. Sign-in, Overleaf, trash and the AI log stay workspace-wide. See [Projects](docs/using/projects.md).
 - **Removed:** The web "Install 0.9.7 first." gate.
