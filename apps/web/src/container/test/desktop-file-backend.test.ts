@@ -3,6 +3,7 @@ import type { IBlobFetcher } from "@weaveforge/core";
 import { before, test } from "node:test";
 
 import type { BackendConfig } from "../../backend/parts";
+import type { SettingsSection } from "../../backend/providers/files/file-tag-repo";
 import { DeviceSecretsStore } from "../../backend/device-secrets-store";
 import type { VaultFileBridge } from "../../features/workspace/infrastructure/parts";
 import { loadTestCore } from "@/lib/test/load-test-core";
@@ -19,7 +20,7 @@ const config = {
   dataUrl: "http://127.0.0.1:9",
 } as BackendConfig;
 
-const settings = { load: async () => ({}), save: async () => {} } as never;
+const settings: SettingsSection = { get: () => undefined, set: () => {} };
 
 /** Credentials in an in-memory keychain: this machine has no OS keychain under test. */
 function keychainSecrets() {
