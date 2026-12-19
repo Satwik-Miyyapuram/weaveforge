@@ -15,11 +15,11 @@
  *     npm run build:wasm
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WASM_ARTIFACT, WASM_PKG_DIR, cliVersion, lockedVersion, remapFlags } from "./lib/wasm-build.mjs";
+import { WASM_ARTIFACT, WASM_PKG_DIR, cliVersion, lockedVersion, remapFlags, wasmOptArgs } from "./lib/wasm-build.mjs";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, stdio, env = process.env) =>
@@ -74,6 +74,23 @@ const bindgen = run(
 if (bindgen.error || bindgen.status !== 0) {
   console.error("FAIL: wasm-bindgen failed.");
   process.exit(1);
+}
+
+const wasmFile = path.join(repoRoot, WASM_PKG_DIR, "wf_wasm_bg.wasm");
+if (process.env.WF_SKIP_WASM_OPT !== "1") {
+  const optProbe = run("wasm-opt", ["--version"], ["ignore", "pipe", "ignore"]);
+  if (optProbe.error || optProbe.status !== 0) {
+    console.log("NOTE: wasm-opt not found on PATH; skipping post-bindgen size pass.");
+  } else {
+    const beforeBytes = statSync(wasmFile).size;
+    const opt = run("wasm-opt", wasmOptArgs(wasmFile), "inherit");
+    if (opt.error || opt.status !== 0) {
+      console.error("FAIL: wasm-opt failed.");
+      process.exit(1);
+    }
+    const afterBytes = statSync(wasmFile).size;
+    console.log(`wasm-opt -Os: ${beforeBytes} -> ${afterBytes} bytes (${beforeBytes - afterBytes} saved)`);
+  }
 }
 
 console.log(`OK: built ${WASM_PKG_DIR} (wasm-bindgen ${want})`);

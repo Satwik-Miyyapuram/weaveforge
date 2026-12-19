@@ -70,17 +70,17 @@ await build({
   platform: "browser",
   target: "es2022",
   /*
-   * **Not minified, and that is deliberate.**
+   * **Identifier mangling stays off.**
    *
    * With `minify: true` the worker failed at `this.tokenizer is not a function`
    * — from inside the library, at a frame that explained nothing, while the very
    * same call in Node returned `dims: [1, 384]`. Whatever esbuild's mangling does
-   * to that class's member, the result is a worker that loads its runtime,
-   * downloads its weights, and then cannot tokenize. A feature that is two-thirds
-   * working and fails on the last step is worse than one that fails at the start,
-   * so the 1.4 MB is worth paying.
+   * to that class's member, stripping whitespace/comments and dead syntax without
+   * mangling identifiers is safe and trims the bundle significantly.
    */
-  minify: false,
+  minifyWhitespace: true,
+  minifySyntax: true,
+  minifyIdentifiers: false,
   sourcemap: false,
   logLevel: "warning",
 });

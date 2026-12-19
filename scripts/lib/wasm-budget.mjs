@@ -177,7 +177,9 @@ export const WASM_BUDGET_FILES = ["packages/wf-wasm/pkg/wf_wasm_bg.wasm", "packa
 //   ~7.6 KB from the entity file codecs (reading lists, log entries,
 //   experiments, report sections) and the metrics CSV chunks
 //   (metricCsvEncode/History, thinSeries). 2700 KB is this lane's ceiling.
-export const WASM_GZIP_BUDGET = 2700 * 1024;
+// - Prune 43 dead wasm-bindgen exports (20 modules + 3 in search_vector_store_paths):
+//   ~2,642.6 KB gzipped, Windows build (-38.3 KB gz vs 2,680.9 KB). 2660 KB ceiling.
+export const WASM_GZIP_BUDGET = 2660 * 1024;
 
 /**
  * Gzipped byte length of a module, with zlib's default options.

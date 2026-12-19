@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { cliVersion, lockedVersion, remapFlags } from "../wasm-build.mjs";
+import { WASM_OPT_ARGS, cliVersion, lockedVersion, remapFlags, wasmOptArgs } from "../wasm-build.mjs";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -55,4 +55,9 @@ test("remapFlags maps cargo home and repo root", () => {
     "--remap-path-prefix=C:\\h\\.cargo=/cargo",
     "--remap-path-prefix=C:\\repo=/weaveforge",
   ]);
+});
+
+test("wasmOptArgs runs -Os in-place with required wasm32 feature flags", () => {
+  assert.deepEqual(wasmOptArgs("pkg/wf_wasm_bg.wasm"), [...WASM_OPT_ARGS, "-o", "pkg/wf_wasm_bg.wasm", "pkg/wf_wasm_bg.wasm"]);
+  assert.ok(WASM_OPT_ARGS.includes("-Os"));
 });
