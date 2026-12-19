@@ -52,8 +52,9 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
   private renamed: Promise<void> | null = null;
 
   /**
-   * `onFolderMoved` re-keys records kept by folder (paper field definitions) when a 0.9.7 folder is renamed;
-   * `onDeleted` drops them when a project is deleted, and before one is created under a name a deleted folder had.
+   * `onFolderMoved` re-keys what is kept by path outside the project's own settings (share keys, paper keys,
+   * keychain sync secrets) when a folder is renamed; `onDeleted` drops what sits outside the folder (keychain sync
+   * secrets) when a project is deleted, and before one is created under a name a deleted folder had.
    */
   constructor(
     private readonly fs: IWorkspaceFs,

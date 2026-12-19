@@ -2,8 +2,8 @@
  * Custom paper fields from files (0.9.7 L3). Same contract as the `paper_fields`
  * repo; laws in test/file-paper-field-repo.test.ts.
  *
- * - Definitions live in `.weaveforge/settings.json` under `paperFields`, each tagged with its `projectId` (the project folder); a project lists only its own:
- *   `{ "<field id>": { "projectId", "name", "kind", "options", "sortOrder" } }`.
+ * - Definitions live in the project's own `<project>/.weaveforge/settings.json` (0.9.15) under `paperFields`:
+ *   `{ "<field id>": { "name", "kind", "options", "sortOrder" } }`.
  * - A paper's values live in its `fields` frontmatter, keyed by field id:
  *   `fields: {"f1": "text", "f2": 4.5, "f3": ["nlp"]}`. A `relation` field names
  *   its papers by `[[link]]`, never by id.
@@ -21,7 +21,7 @@ import {
 } from "@weaveforge/core";
 import type { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
 import type { ProjectRoot } from "./file-entity-store";
-import type { SettingsSection } from "./file-tag-repo";
+import type { ProjectSettings } from "./project-settings";
 import { LinkIndex, type Links } from "./link-index";
 
 const DEFS = "paperFields";
@@ -42,40 +42,26 @@ export class FilePaperFieldRepository implements IPaperFieldRepository {
 
   constructor(
     private readonly papers: FieldedPapers,
-    private readonly settings: SettingsSection,
+    private readonly projects: ProjectSettings,
     fs: IWorkspaceFs,
     private readonly root: ProjectRoot,
   ) {
     this.links = new LinkIndex(fs, root);
   }
 
-  listDefs(): Promise<PaperFieldDef[]> {
-    return Promise.resolve(
-      [...this.defs().values()].sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+  async listDefs(): Promise<PaperFieldDef[]> {
+    return [...(await this.defs()).values()].sort(
+      (a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     );
   }
 
   async saveDef({ id, name, kind, options, sortOrder }: PaperFieldDef): Promise<void> {
-    await this.settings.set([DEFS, id], { projectId: this.root(), name, kind, options: [...options], sortOrder });
+    await this.projects.set(this.root(), [DEFS, id], { name, kind, options: [...options], sortOrder });
   }
 
-  /** Drops the definition; papers keep their values in the file, unlisted. A definition of another project is left alone. */
+  /** Drops the definition; papers keep their values in the file, unlisted. */
   async deleteDef(id: string): Promise<void> {
-    if (this.defs().has(id)) await this.settings.set([DEFS, id], undefined);
-  }
-
-  /** Re-tags this project's definitions when its folder moves from `from` to `to`; other projects' are left alone. */
-  async moveProjectFolder(from: string, to: string): Promise<void> {
-    const raw = this.settings.get([DEFS]);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-    let moved = false;
-    for (const [id, d] of Object.entries(raw as Record<string, Record<string, unknown>>)) {
-      if (d && typeof d === "object" && (typeof d.projectId === "string" ? d.projectId : "") === from) {
-        await this.settings.set([DEFS, id, "projectId"], to);
-        moved = true;
-      }
-    }
-    if (moved) await this.settings.flush?.();
+    if ((await this.defs()).has(id)) await this.projects.set(this.root(), [DEFS, id], undefined);
   }
 
   async listValuesForPaper(paperId: string): Promise<PaperFieldValue[]> {
@@ -83,7 +69,7 @@ export class FilePaperFieldRepository implements IPaperFieldRepository {
   }
 
   async listValuesForProject(): Promise<PaperFieldValue[]> {
-    const defs = this.defs();
+    const defs = await this.defs();
     const out: PaperFieldValue[] = [];
     let links: Links | undefined;
     for (const { paperId, extras } of await this.papers.listExtras()) {
@@ -99,7 +85,7 @@ export class FilePaperFieldRepository implements IPaperFieldRepository {
   }
 
   async setValue({ paperId, fieldId, value }: SetPaperFieldValueInput): Promise<PaperFieldValue> {
-    const def = this.defs().get(fieldId);
+    const def = (await this.defs()).get(fieldId);
     if (!def) throw new NotFoundError(`No paper field with id "${fieldId}".`);
     const stored = def.kind === "relation" && Array.isArray(value) ? linksFor(await this.links.snapshot(), value) : value;
     const written = await this.papers.updateExtras(paperId, ({ fields }) => ({ fields: { ...fields, [fieldId]: stored } }));
@@ -114,15 +100,12 @@ export class FilePaperFieldRepository implements IPaperFieldRepository {
     });
   }
 
-  private defs(): Map<string, PaperFieldDef> {
-    const raw = this.settings.get([DEFS]);
+  private async defs(): Promise<Map<string, PaperFieldDef>> {
+    const raw = await this.projects.get(this.root(), [DEFS]);
     const out = new Map<string, PaperFieldDef>();
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-    const project = this.root();
     for (const [id, d] of Object.entries(raw as Record<string, Record<string, unknown>>)) {
       if (!d || typeof d !== "object" || typeof d.name !== "string" || typeof d.kind !== "string") continue;
-      // A definition without a projectId belongs to the workspace root ("").
-      if ((typeof d.projectId === "string" ? d.projectId : "") !== project) continue;
       out.set(id, {
         id,
         name: d.name,

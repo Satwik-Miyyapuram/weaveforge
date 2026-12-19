@@ -6,7 +6,7 @@ import { loadTestCore } from "@/lib/test/load-test-core";
 import { FilePaperRepository } from "../infrastructure/file-paper-repository";
 import { PaperShareKeyRepository } from "../infrastructure/paper-share-key-repository";
 import { stripPaperIds } from "../infrastructure/paper-id-strip";
-import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
+import type { ProjectSettings } from "@/backend/providers/files/project-settings";
 
 before(async () => {
   await loadTestCore();
@@ -117,7 +117,7 @@ test("share: a note (vault_page) grant passes through untouched", async () => {
 test("share: a shared stamped paper keeps its id through the id-strip pass", async () => {
   const text = stamped("p-1", "Alpha");
   const fs = await fsWith(text);
-  const settings = { get: () => undefined, set: () => undefined } as unknown as SettingsSection;
+  const settings: ProjectSettings = { get: async () => undefined, set: async () => undefined };
   const result = await stripPaperIds({
     fs,
     root: ROOT,

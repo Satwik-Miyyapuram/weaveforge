@@ -48,12 +48,13 @@ afterEach(() => {
   (globalThis as { window?: unknown }).window = realWindow;
 });
 
-async function setup() {
+async function setup(projectRoot?: string) {
   const fs = new MemoryWorkspaceFs();
+  if (projectRoot) await fs.mkdirp(projectRoot);
   const core = typedCore();
   await fs.writeFile(A, core.writePaperRow(null, { id: "a", title: "A" }) + "Body.\n");
   const settings = new MemorySettings();
-  const repos = wireFileBackend({ fs, settings, secrets: SECRETS });
+  const repos = wireFileBackend({ fs, settings, secrets: SECRETS, ...(projectRoot ? { projectRoot: () => projectRoot } : {}) });
   return { repos };
 }
 
@@ -79,7 +80,8 @@ test("a library pin works over files, with zero queryLocalDb and zero fetch call
 
 test("a citation alert track works over files, with zero queryLocalDb and zero fetch calls", async () => {
   installSpies();
-  const { repos } = await setup();
+  // Alerts live in the open project's settings file, so the paper's project must be open.
+  const { repos } = await setup("P");
   const track = await repos.citationAlertTrackRepository.track({ paperId: "a" });
   assert.equal((await repos.citationAlertTrackRepository.getByPaperId("a"))?.id, track.id);
   assert.equal(localDbCalls, 0, "queryLocalDb never called");

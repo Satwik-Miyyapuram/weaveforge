@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { FileNoteShareKeys } from "../note-share-keys";
 
-const PATH = "notes/A.note.md";
+const PATH = "P/notes/A.note.md";
 const NOTE = "---\nweaveforge-id: n1\ntitle: A\n---\nBody\n";
 
 async function setup(text = NOTE) {

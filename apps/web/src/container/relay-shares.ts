@@ -19,6 +19,9 @@ import { FileExperimentShareKeys } from "@/backend/providers/files/experiment-sh
 import { republishExperiments } from "@/features/sharing/infrastructure/republish-experiments";
 import { rekeyOldPapers, rekeyOnSignIn } from "@/features/sharing/infrastructure/rekey-old-papers";
 import { logToApp } from "@/lib/error-report/app-log";
+import type { RootLike } from "@/backend/providers/files/file-entity-store";
+import { migrateShareKeyMaps } from "@/backend/providers/files/project-local-maps";
+import { oncePerOpen } from "@/backend/providers/files/project-settings-migration";
 
 /**
  * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
@@ -32,6 +35,7 @@ export function relayShares(
   notes: FileNoteRepository,
   papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
   experiments: IExperimentRepository & IExperimentManager,
+  root: RootLike,
 ): {
   shareRepository: IShareRepository;
   relayLinks?: RelayLinks;
@@ -50,11 +54,13 @@ export function relayShares(
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: orgShares };
-  const keys = new FileNoteShareKeys(fs, notes);
+  // 0.9.15: share keys live in each project's `.weaveforge/local/`; the old workspace maps move in first.
+  const ready = oncePerOpen(root, (open) => migrateShareKeyMaps(fs, open), "Moving share keys into project folders did not finish.");
+  const keys = new FileNoteShareKeys(fs, notes, undefined, ready);
   const bases = new ShareBases(fs);
   const history = new ShareHistory(fs);
   const client = new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() });
-  const paperKeys = new FilePaperShareKeys(fs, papers);
+  const paperKeys = new FilePaperShareKeys(fs, papers, root, undefined, ready);
   const summaries = paperSummaryBodies(papers);
   const seed = (bodies: NoteBodies) => async (id: string, key: string) => {
     const body = (await bodies.getById(id))?.body ?? "";
@@ -68,7 +74,7 @@ export function relayShares(
     keys,
     seed: seed(notes),
     papers: { keys: paperKeys, seed: seed(summaries) },
-    experiments: { keys: new FileExperimentShareKeys(fs), snapshot: (id) => experiments.getById(id) },
+    experiments: { keys: new FileExperimentShareKeys(fs, root, undefined, ready), snapshot: (id) => experiments.getById(id) },
     fallback: orgShares,
   });
   // Papers shared before the `pap-` prefix list as notes for their people until re-keyed.

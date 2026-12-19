@@ -35,7 +35,8 @@ test("no-account copy offers no Git-link action and shows no link copy", async (
       workshop: false,
       projectId: "wf1",
       gateway,
-      picks: { get: () => null, set: () => {} },
+      picks: { get: async () => null, set: async () => {} },
+      pins: { get: async () => null, set: async () => {} },
       onExport: () => {},
     }));
   });

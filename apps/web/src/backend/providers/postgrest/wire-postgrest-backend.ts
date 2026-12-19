@@ -180,14 +180,6 @@ export interface PostgrestWiringOptions {
   readonly filesMode?: boolean;
 }
 
-/**
- * A repository that re-tags its records when a project folder moves. Only the
- * file repositories have one; the overlay supplies it in files mode.
- */
-export interface ProjectFolderMovable {
-  moveProjectFolder?(from: string, to: string): Promise<void>;
-}
-
 export interface WiredPostgrestBackend {
   readonly config: BackendConfig;
   readonly db: SupabaseClient;
@@ -231,7 +223,7 @@ export interface WiredPostgrestBackend {
     IReaderAnnotationSink &
     IReaderAnnotationSyncRecorder &
     IReaderAnnotationProjectSource;
-  readonly paperFieldRepository: IPaperFieldRepository & ProjectFolderMovable;
+  readonly paperFieldRepository: IPaperFieldRepository;
   /** Release what this wiring subscribed to (the session's auth listener). */
   dispose(): void;
 }

@@ -3,11 +3,10 @@
  * preferences that were rows in the local database now live in
  * `.weaveforge/settings.json`. Laws in test/file-settings-repos.test.ts.
  *
- * Keys in the settings file:
- * - `dashboard.<project id>`: the dashboard layout, as saved.
- * - `graph.<project id>`: the graph view state, as saved.
- * - `quotationTypes.<paper id>.<annotation key>`: `{ type, createdAt, updatedAt }`.
- * - `integrations.zoteroCollection.<project id>`: the Zotero collection key.
+ * The dashboard, graph, Zotero collection, sync and quotation-type settings of a
+ * project live in the project's own settings file (0.9.15, project-settings.ts).
+ *
+ * Keys in the workspace settings file:
  * - `integrationSettings`: the non-secret integration fields, per provider.
  * - `zoteroLibrary`, `disclaimer` (`{ acceptedAt, version }`), `appearance`,
  *   `aiAccess`, `search`, `releaseNoticeSeen`: the user settings.
@@ -38,6 +37,9 @@ import type { Secrets, SecretsStore, SettingsWrites } from "@/features/settings/
 import { typedCore } from "@/lib/rust-core";
 import type { SettingsSection } from "./file-tag-repo";
 import { assertNoSecret, isSecretValueKey } from "./file-settings-section";
+import { paperSlot, type ProjectSettings } from "./project-settings";
+import type { RootLike } from "./file-entity-store";
+import type { ProjectPrefName, ProjectPrefs } from "@/lib/project-prefs";
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -97,82 +99,61 @@ function applyFields(stored: Integrations | undefined, incoming: Integrations): 
   return out;
 }
 
-/** Reads a key once the settings file has loaded, so a read at launch never sees an empty file. */
-async function readLoaded(settings: SettingsSection, key: readonly string[]): Promise<unknown> {
-  await settings.loaded?.();
-  return settings.get(key);
-}
-
-/** The settings kept per project, each as `<path>.<project id>`. */
-const PROJECT_KEYS: readonly (readonly string[])[] = [
-  ["dashboard"],
-  ["graph"],
-  ["integrations", "sync"],
-  ["integrations", "zoteroCollection"],
-];
-
-/**
- * Moves a renamed project's settings from `from` to `to`, or drops them when `to` is null (a deleted
- * project). The target always ends up with what `from` held, so a key left by an older project of the
- * same name never comes back.
- */
-export async function moveProjectSettings(settings: SettingsSection, from: string, to: string | null): Promise<void> {
-  await settings.loaded?.();
-  for (const path of PROJECT_KEYS) {
-    const value = settings.get([...path, from]);
-    if (to !== null) await settings.set([...path, to], value);
-    if (value !== undefined) await settings.set([...path, from], undefined);
-  }
-}
-
 export class FileDashboardLayoutRepository implements IDashboardLayoutRepository {
-  constructor(private readonly settings: SettingsSection) {}
+  constructor(private readonly projects: ProjectSettings) {}
 
   async get(projectId: string): Promise<DashboardLayout | null> {
-    const raw = await readLoaded(this.settings, ["dashboard", projectId]);
-    return isObject(raw) ? clone(raw as unknown as DashboardLayout) : null;
+    const raw = await this.projects.get(projectId, ["dashboard"]);
+    return isObject(raw) ? (raw as unknown as DashboardLayout) : null;
   }
 
   save(projectId: string, layout: DashboardLayout): Promise<void> {
-    return Promise.resolve(this.settings.set(["dashboard", projectId], clone(layout)));
+    return this.projects.set(projectId, ["dashboard"], clone(layout));
   }
 }
 
 export class FileGraphSettingsRepository implements IGraphSettingsRepository {
-  constructor(private readonly settings: SettingsSection) {}
+  constructor(private readonly projects: ProjectSettings) {}
 
   async get(projectId: string): Promise<GraphPersistedState | null> {
-    const raw = await readLoaded(this.settings, ["graph", projectId]);
-    return isObject(raw) ? clone(raw as unknown as GraphPersistedState) : null;
+    const raw = await this.projects.get(projectId, ["graph"]);
+    return isObject(raw) ? (raw as unknown as GraphPersistedState) : null;
   }
 
   save(projectId: string, state: GraphPersistedState): Promise<void> {
-    return Promise.resolve(this.settings.set(["graph", projectId], clone(state)));
+    return this.projects.set(projectId, ["graph"], clone(state));
   }
 }
 
 const QUOTATION_TYPES: readonly QuotationType[] = ["direct", "paraphrase", "summary"];
 
+/** Quotation types live in the paper's project, under the paper's key there (`paperSlot`). */
 export class FileQuotationTypeRepository implements IAnnotationQuotationTypeRepository {
-  constructor(private readonly settings: SettingsSection) {}
+  constructor(
+    private readonly projects: ProjectSettings,
+    private readonly active: RootLike,
+  ) {}
 
   async save({ paperId, annotationKey, quotationType }: SaveAnnotationQuotationTypeInput): Promise<AnnotationQuotationType> {
     const now = new Date().toISOString();
-    const stored = this.settings.get(["quotationTypes", paperId, annotationKey]);
+    const { project, key } = paperSlot(paperId, this.active);
+    const stored = await this.projects.get(project, ["quotationTypes", key, annotationKey]);
     const createdAt = isObject(stored) && typeof stored.createdAt === "string" ? stored.createdAt : now;
-    await this.settings.set(["quotationTypes", paperId, annotationKey], { type: quotationType, createdAt, updatedAt: now });
+    await this.projects.set(project, ["quotationTypes", key, annotationKey], { type: quotationType, createdAt, updatedAt: now });
     return { id: `${paperId}:${annotationKey}`, paperId, annotationKey, quotationType, createdAt, updatedAt: now };
   }
 
   async remove(paperId: string, annotationKey: string): Promise<void> {
-    if (this.settings.get(["quotationTypes", paperId, annotationKey]) !== undefined) {
-      await this.settings.set(["quotationTypes", paperId, annotationKey], undefined);
+    const { project, key } = paperSlot(paperId, this.active);
+    if ((await this.projects.get(project, ["quotationTypes", key, annotationKey])) !== undefined) {
+      await this.projects.set(project, ["quotationTypes", key, annotationKey], undefined);
     }
   }
 
   /** In file order; an entry with an unknown kind is skipped but kept. */
   async listForPaper(paperId: string): Promise<AnnotationQuotationType[]> {
-    const raw = await readLoaded(this.settings, ["quotationTypes", paperId]);
+    const { project, key } = paperSlot(paperId, this.active);
+    const raw = await this.projects.get(project, ["quotationTypes", key]);
     if (!isObject(raw)) return [];
     const out: AnnotationQuotationType[] = [];
     for (const [annotationKey, entry] of Object.entries(raw)) {
@@ -191,15 +172,15 @@ export class FileQuotationTypeRepository implements IAnnotationQuotationTypeRepo
 }
 
 export class FileBibliographyCollectionStore implements IProjectBibliographyCollectionStore {
-  constructor(private readonly settings: SettingsSection) {}
+  constructor(private readonly projects: ProjectSettings) {}
 
   async getCollection(projectId: string): Promise<string | undefined> {
-    const raw = await readLoaded(this.settings, ["integrations", "zoteroCollection", projectId]);
+    const raw = await this.projects.get(projectId, ["zoteroCollection"]);
     return typeof raw === "string" && raw ? raw : undefined;
   }
 
   setCollection(projectId: string, collectionKey: string | null): Promise<void> {
-    return Promise.resolve(this.settings.set(["integrations", "zoteroCollection", projectId], collectionKey || undefined));
+    return this.projects.set(projectId, ["zoteroCollection"], collectionKey || undefined);
   }
 }
 
@@ -347,14 +328,27 @@ function integrationSecretKey(projectId: string, provider: SyncProvider): string
   return `sync:${projectId}:${provider}`;
 }
 
+/** Small per-project UI choices (0.9.15) in the project's settings file; null drops one. */
+export class FileProjectPrefs implements ProjectPrefs {
+  constructor(private readonly projects: ProjectSettings) {}
+
+  get(projectId: string, name: ProjectPrefName): Promise<unknown> {
+    return this.projects.get(projectId, [name]);
+  }
+
+  set(projectId: string, name: ProjectPrefName, value: unknown): Promise<void> {
+    return this.projects.set(projectId, [name], value === null || value === undefined ? undefined : clone(value));
+  }
+}
+
 /**
- * Sync integrations per project (0.9.7): the non-secret fields live in the settings
- * file under `integrations.sync.<project>.<provider>`; the token goes through the
- * `SecretsStore`, never into the file or the database.
+ * Sync integrations per project (0.9.7): the non-secret fields live in the project's
+ * settings file under `sync.<provider>` (0.9.15); the token goes through the
+ * `SecretsStore` (workspace level, keyed by project), never into a file or the database.
  */
 export class FileIntegrationsStore implements IIntegrationsStore {
   constructor(
-    private readonly settings: SettingsSection,
+    private readonly projects: ProjectSettings,
     private readonly secrets: SecretsStore,
   ) {}
 
@@ -363,7 +357,7 @@ export class FileIntegrationsStore implements IIntegrationsStore {
   private queue: Promise<void> = Promise.resolve();
 
   async get(projectId: string, provider: SyncProvider): Promise<Integration> {
-    const meta = await readLoaded(this.settings, ["integrations", "sync", projectId, provider]);
+    const meta = await this.projects.get(projectId, ["sync", provider]);
     const stored: Partial<Integration> = isObject(meta) ? meta : {};
     const token = (await this.secrets.load()).integrations?.[integrationSecretKey(projectId, provider)]?.token;
     return {
@@ -390,8 +384,28 @@ export class FileIntegrationsStore implements IIntegrationsStore {
     if (token) integrations[key] = { token };
     else delete integrations[key];
     await this.secrets.save({ ...current, integrations });
-    await this.settings.set(["integrations", "sync", projectId, integration.provider], meta);
-    // The meta is only in memory until the settings file is flushed; save resolves once it is on disk.
-    await this.settings.flush?.();
+    await this.projects.set(projectId, ["sync", integration.provider], meta);
+  }
+
+  /**
+   * Moves a renamed project's sync tokens to its new name, or drops them when `to` is null (a deleted
+   * project), so a new project of the old name never signs in with them.
+   */
+  moveProject(from: string, to: string | null): Promise<void> {
+    const run = this.queue.then(async () => {
+      const current = await this.secrets.load();
+      const prefix = integrationSecretKey(from, "" as SyncProvider);
+      const integrations = { ...current.integrations };
+      const moving = Object.keys(integrations).filter((key) => key.startsWith(prefix));
+      if (moving.length === 0) return;
+      for (const key of moving) {
+        const fields = integrations[key];
+        delete integrations[key];
+        if (to !== null && fields) integrations[integrationSecretKey(to, key.slice(prefix.length) as SyncProvider)] = fields;
+      }
+      await this.secrets.save({ ...current, integrations });
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 }

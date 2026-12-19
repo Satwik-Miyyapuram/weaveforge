@@ -79,15 +79,16 @@ class WalkFailingFs extends MemoryWorkspaceFs {
   }
 }
 
-test("wire: a folder rename whose paper walk fails still re-tags the project's paper field definitions", async () => {
+test("wire: a folder rename whose paper walk fails keeps the project's paper field definitions", async () => {
   const fs = new WalkFailingFs();
   const settings = new MemorySettings();
   await fs.writeFile(OLD_PAPER, "---\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n");
-  await settings.set(["paperFields", "field-1"], { projectId: OLD, name: "Status" });
+  await fs.writeFile(`${OLD}/.weaveforge/settings.json`, JSON.stringify({ paperFields: { "field-1": { name: "Status" } } }));
   const files = wireFileBackend({ fs, settings, secrets: new RefusingSecretsStore() });
   fs.failWalkOf = NEW;
 
   await assert.rejects(files.projectRepository.rename(PROJECT, NEW), /walk refused/);
 
-  assert.equal((settings.get(["paperFields", "field-1"]) as { projectId: string }).projectId, NEW, "the definition follows the folder");
+  const moved = JSON.parse(await fs.readText(`${NEW}/.weaveforge/settings.json`)) as { paperFields: Record<string, { name: string }> };
+  assert.equal(moved.paperFields["field-1"]?.name, "Status", "the definition follows the folder");
 });

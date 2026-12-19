@@ -12,7 +12,7 @@ import { FileAiAuditStore } from "./file-ai-audit-store";
 import { FileAiProposalStore } from "./file-ai-proposal-store";
 import { FileCitationAlertTrackRepository } from "./file-citation-alert-track-repo";
 import { FileExperimentRepository } from "./file-experiment-repo";
-import { FileLibraryPinRepository } from "./file-library-pin-repo";
+import { FileLibraryPinRepository, migrateLibraryPins } from "./file-library-pin-repo";
 import { moveNoteShareKeys } from "./note-share-keys";
 import { FileLogEntryRepository } from "./file-log-entry-repo";
 import { FileMetricRepository } from "./file-metric-repo";
@@ -24,12 +24,14 @@ import { FileReportSectionRepository } from "./file-report-section-repo";
 import {
   FileBibliographyCollectionStore,
   FileIntegrationsStore,
+  FileProjectPrefs,
   FileDashboardLayoutRepository,
   FileGraphSettingsRepository,
   FileQuotationTypeRepository,
   FileSettingsRepository,
-  moveProjectSettings,
 } from "./file-settings-repos";
+import { FileProjectSettings } from "./project-settings";
+import { migratedOnOpen, oncePerOpen } from "./project-settings-migration";
 import { FilePaperTagRepository, FileTagRepository, type SettingsSection } from "./file-tag-repo";
 import { rootOf, type ProjectRoot } from "./file-entity-store";
 import { clearScreensOnWrite } from "./clear-screens-on-write";
@@ -70,6 +72,7 @@ export interface FileRepositories {
   readonly bibliographyCollectionStore: FileBibliographyCollectionStore;
   readonly screeningRepository: FileScreeningRepository;
   readonly integrationsStore: FileIntegrationsStore;
+  readonly projectPrefs: FileProjectPrefs;
   readonly aiProposalStore: FileAiProposalStore;
   readonly aiAuditStore: FileAiAuditStore;
 }
@@ -101,8 +104,12 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const { settings, secrets } = parts;
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
+  // Per-project settings live in each project's own folder, so a rename or delete carries them along.
+  // The 0.9.14 workspace keys move in before a project's first read.
+  const projectSettings = migratedOnOpen(new FileProjectSettings(fs), settings, root);
+  const integrations = new FileIntegrationsStore(projectSettings, secrets);
   const paperOpen = parts.paperIdStrip
-    ? oncePerFolder(root, paperIdStripOnOpen(fs, root, settings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice))
+    ? oncePerFolder(root, paperIdStripOnOpen(fs, root, projectSettings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice))
     : undefined;
   const stripHook = paperOpen ? { onOpen: paperOpen } : {};
   // The legacy ink copy runs on open, not on a lookup miss: the id strip keeps an id until its ink is copied.
@@ -121,14 +128,14 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
       })
     : fs;
   // A share moves the paper's key from its path (also its file path) to its new id.
-  const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, settings, rootOf(root), from, to, from);
+  const rekeyKey = (from: string, to: string) => rekeyPaperKey(fs, projectSettings, rootOf(root), from, to, from);
   const checkShare = (from: string, to: string) => shareArtifactClash(fs, rootOf(root), from, to);
   const papers = new FilePaperRepository(fs, root, { ...stripHook, rekeyKey, checkShare });
-  const paperFields = new FilePaperFieldRepository(papers, settings, fs, root);
+  const paperFields = new FilePaperFieldRepository(papers, projectSettings, fs, root);
   return {
     paperRepository: papers,
-    libraryPinRepository: new FileLibraryPinRepository(papers, fs),
-    citationAlertTrackRepository: new FileCitationAlertTrackRepository(settings),
+    libraryPinRepository: new FileLibraryPinRepository(papers, fs, root, oncePerOpen(root, (open) => migrateLibraryPins(fs, open), "Moving library pins into the project folder did not finish.")),
+    citationAlertTrackRepository: new FileCitationAlertTrackRepository(projectSettings, root),
     annotationPinRepository: new FileAnnotationPinRepository(fs, root),
     tagRepository: new FileTagRepository(papers, settings),
     paperTagRepository: new FilePaperTagRepository(papers),
@@ -138,13 +145,12 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
       try {
         // Shared notes keep their share keys at their new paths (0.9.12).
         await moveNoteShareKeys(fs, from, to);
-        await rekeyMovedFolder(fs, settings, from, to);
+        await rekeyMovedFolder(fs, projectSettings, from, to);
       } finally {
-        // The folder has already moved, so its field definitions follow it even when the paper walk fails.
-        await paperFields.moveProjectFolder(from, to);
-        await moveProjectSettings(settings, from, to);
+        // Sync passwords sit in the keychain, outside the folder: they follow it by name.
+        await integrations.moveProject(from, to);
       }
-    }, (id) => moveProjectSettings(settings, id, null)),
+    }, (id) => integrations.moveProject(id, null)),
     experimentRepository: new FileExperimentRepository(items, root),
     metricRepository: new FileMetricRepository(items, root),
     logEntryRepository: new FileLogEntryRepository(items, root),
@@ -160,12 +166,13 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
       () => papers.files(),
     ),
     settingsRepository: new FileSettingsRepository(settings, secrets),
-    dashboardLayoutRepository: new FileDashboardLayoutRepository(settings),
-    graphSettingsRepository: new FileGraphSettingsRepository(settings),
-    quotationTypeRepository: new FileQuotationTypeRepository(settings),
-    bibliographyCollectionStore: new FileBibliographyCollectionStore(settings),
+    dashboardLayoutRepository: new FileDashboardLayoutRepository(projectSettings),
+    graphSettingsRepository: new FileGraphSettingsRepository(projectSettings),
+    quotationTypeRepository: new FileQuotationTypeRepository(projectSettings, root),
+    bibliographyCollectionStore: new FileBibliographyCollectionStore(projectSettings),
     screeningRepository: new FileScreeningRepository(new WorkspaceListFilesPort(fs, root)),
-    integrationsStore: new FileIntegrationsStore(settings, secrets),
+    integrationsStore: integrations,
+    projectPrefs: new FileProjectPrefs(projectSettings),
     aiProposalStore: new FileAiProposalStore(fs),
     aiAuditStore: new FileAiAuditStore(fs),
   };

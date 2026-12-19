@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MemorySettings } from "./memory-settings";
+import { MemoryProjectSettings } from "./memory-settings";
 import { FileCitationAlertTrackRepository } from "../file-citation-alert-track-repo";
 
 function setup() {
-  const settings = new MemorySettings();
-  return { settings, repo: new FileCitationAlertTrackRepository(settings) };
+  const projects = new MemoryProjectSettings();
+  return { settings: projects.of("A"), repo: new FileCitationAlertTrackRepository(projects, "A") };
 }
 
 test("track creates a watch with an id and trackedAt; getByPaperId returns it", async () => {
@@ -109,4 +109,13 @@ test("a lastCheckedAt that is not a string makes the entry malformed", async () 
   assert.deepEqual(await repo.listForProject(), []);
   assert.equal(await repo.getByPaperId("p-bad-check"), null);
   assert.deepEqual((await repo.failures()).map((f) => f.paperId), ["p-bad-check"]);
+});
+
+test("a path paper's watch lives in its own project under its path there", async () => {
+  const projects = new MemoryProjectSettings();
+  const repo = new FileCitationAlertTrackRepository(projects, "A");
+  await repo.track({ paperId: "B/papers/x.paper.md" });
+  assert.ok(projects.of("B").get(["citationAlerts", "papers/x.paper.md"]));
+  assert.equal(projects.files.get("A")?.get(["citationAlerts"]), undefined);
+  assert.equal((await repo.getByPaperId("B/papers/x.paper.md"))?.paperId, "B/papers/x.paper.md");
 });

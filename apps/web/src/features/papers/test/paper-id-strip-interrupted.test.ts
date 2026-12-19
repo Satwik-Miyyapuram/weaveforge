@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 
-import { MemorySettings } from "@/backend/providers/files/test/memory-settings";
+import { MemoryProjectSettings } from "@/backend/providers/files/test/memory-settings";
 import { FileAnnotationPinRepository } from "@/features/papers/infrastructure/file-annotation-pin-repository";
 import { readLegacyIdMap, recordLegacyIds } from "@/features/papers/infrastructure/paper-id-map";
 import { rekeyPaperKey, stripPaperIds } from "@/features/papers/infrastructure/paper-id-strip";
@@ -14,6 +14,8 @@ before(loadTestCore);
 
 const ROOT = "thesis";
 const PATH = `${ROOT}/papers/alpha.paper.md`;
+/** Alpha's key in its project's settings: its path inside the project. */
+const PATH_KEY = "papers/alpha.paper.md";
 const NEW = `${ROOT}/papers/reading/alpha.paper.md`;
 const PDF_BYTES = new Uint8Array([37, 80, 68, 70, 9]);
 
@@ -31,12 +33,12 @@ test("a map that cannot be parsed is not overwritten: recording more ids fails a
 test("a paper whose id was dropped before its rows moved is finished by the next open", async () => {
   const core = readyCore();
   const fs = new MemoryWorkspaceFs();
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   // The id line is gone (the drop ran) but the rows and the PDF still name "p-1": the run stopped in between.
   await fs.writeFile(PATH, "---\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n");
   await recordLegacyIds(fs, ROOT, { "p-1": PATH });
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
-  await settings.set(["citationAlerts", "p-1"], { enabled: true });
+  settings.of(ROOT).set(["citationAlerts", "p-1"], { enabled: true });
   await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
 
   await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
@@ -44,14 +46,14 @@ test("a paper whose id was dropped before its rows moved is finished by the next
   const pins = new FileAnnotationPinRepository(fs, () => ROOT);
   assert.equal((await pins.listForPaper(PATH)).length, 1, "the pin moves to the path");
   assert.equal((await pins.listForPaper("p-1")).length, 0, "no pin is left under the old id");
-  assert.ok(settings.get(["citationAlerts", PATH]), "the alert moves to the path");
+  assert.ok(settings.of(ROOT).get(["citationAlerts", PATH_KEY]), "the alert moves to the path");
   assert.deepEqual(await fs.readFile(core.paperPdfPath(PATH, ROOT)), PDF_BYTES, "the PDF moves to the path");
   assert.equal(await fs.stat(core.paperPdfPath("p-1", ROOT)), null, "the old PDF is removed");
 });
 
 test("moving a paper merges pins that share a key by keeping the newer row", async () => {
   const fs = new MemoryWorkspaceFs();
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   // The moving row (PATH) is the newer one; the destination row (NEW) is stale and must not win.
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: NEW, annotationKey: "k1", reportSectionId: "stale", createdAt: "2026-01-01T00:00:00.000Z" });
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: PATH, annotationKey: "k1", reportSectionId: "newer", createdAt: "2026-02-01T00:00:00.000Z" });
@@ -74,7 +76,7 @@ class DropFailingFs extends MemoryWorkspaceFs {
 test("a crash between the map write and the id drop leaves the paper stamped, and the next pass finishes it", async () => {
   const core = readyCore();
   const fs = new DropFailingFs();
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   await fs.writeFile(PATH, '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n');
   await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
 
@@ -109,7 +111,7 @@ test("a PDF copy that reads back other bytes keeps the paper's id and its old PD
   const core = readyCore();
   const fs = new ReadbackFs();
   fs.raceOn = core.paperPdfPath(PATH, ROOT);
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   await fs.writeFile(PATH, '---\nweaveforge-id: "p-1"\nweaveforge-type: paper\ntitle: Alpha\n---\nbody\n');
   await fs.writeFile(core.paperPdfPath("p-1", ROOT), PDF_BYTES);
 
@@ -136,7 +138,7 @@ class EditBeforeDropFs extends MemoryWorkspaceFs {
 
 test("a paper edited between the scan and the drop drops its id from the edited text", async () => {
   const fs = new EditBeforeDropFs();
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   await fs.writeFile(PATH, STAMPED);
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
 
@@ -152,10 +154,10 @@ test("a paper edited between the scan and the drop drops its id from the edited 
 test("a drop that keeps failing moves the rows back under the id the paper still has", async () => {
   const fs = new EditBeforeDropFs();
   fs.edits = 2;
-  const settings = new MemorySettings();
+  const settings = new MemoryProjectSettings();
   await fs.writeFile(PATH, STAMPED);
   await new FileAnnotationPinRepository(fs, () => ROOT).save({ paperId: "p-1", annotationKey: "k1", reportSectionId: "s1" });
-  await settings.set(["citationAlerts", "p-1"], { enabled: true });
+  settings.of(ROOT).set(["citationAlerts", "p-1"], { enabled: true });
 
   const result = await stripPaperIds({ fs, root: ROOT, settings, isShared: async () => false });
 
@@ -164,6 +166,6 @@ test("a drop that keeps failing moves the rows back under the id the paper still
   const pins = new FileAnnotationPinRepository(fs, () => ROOT);
   assert.equal((await pins.listForPaper("p-1")).length, 1, "the pin is back under the id");
   assert.equal((await pins.listForPaper(PATH)).length, 0, "no pin waits under the path");
-  assert.ok(settings.get(["citationAlerts", "p-1"]), "the alert is back under the id");
-  assert.equal(settings.get(["citationAlerts", PATH]), undefined);
+  assert.ok(settings.of(ROOT).get(["citationAlerts", "p-1"]), "the alert is back under the id");
+  assert.equal(settings.of(ROOT).get(["citationAlerts", PATH_KEY]), undefined);
 });

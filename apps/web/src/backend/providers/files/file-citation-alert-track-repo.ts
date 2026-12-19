@@ -1,11 +1,11 @@
 /**
- * Citation alert watches from files (0.9.7). Personal data (`user_id`-owned in the
- * database), so it lives in the user's settings file under `citationAlerts.<paper id>`,
- * the same place as the other per-paper keys. Files mode has one local user and one
- * project, so `listForProject` returns every watch.
+ * Citation alert watches from files (0.9.7). Since 0.9.15 a watch lives in its paper's
+ * project settings file under `citationAlerts.<paper key>` (`paperSlot`), so it moves
+ * and goes to the trash with the project. `listForProject` returns the open project's watches.
  */
 import type { CitationAlertTrack, ICitationAlertTrackRepository, NewCitationAlertTrackInput } from "@weaveforge/core";
-import type { SettingsSection } from "./file-tag-repo";
+import type { RootLike } from "./file-entity-store";
+import { activeOrNone, paperIdOf, paperSlot, type ProjectSettings } from "./project-settings";
 
 type Stored = { id: string; trackedAt: string; lastCheckedAt?: string; seenCitingIds: string[] };
 
@@ -36,7 +36,10 @@ function toTrack(paperId: string, stored: Stored): CitationAlertTrack {
 export class FileCitationAlertTrackRepository implements ICitationAlertTrackRepository {
   private readonly failureByPaper = new Map<string, string>();
 
-  constructor(private readonly settings: SettingsSection) {}
+  constructor(
+    private readonly projects: ProjectSettings,
+    private readonly active: RootLike,
+  ) {}
 
   /** Malformed stored watches seen so far, one per paper. They are skipped, never thrown. */
   async failures(): Promise<CitationAlertTrackFailure[]> {
@@ -44,7 +47,7 @@ export class FileCitationAlertTrackRepository implements ICitationAlertTrackRepo
   }
 
   async track(input: NewCitationAlertTrackInput): Promise<CitationAlertTrack> {
-    const raw = this.settings.get(["citationAlerts", input.paperId]);
+    const raw = await this.raw(input.paperId);
     if (raw !== undefined && !this.check(input.paperId, raw)) {
       throw new Error(`Citation watch for paper "${input.paperId}" is malformed; it was left as stored.`);
     }
@@ -56,29 +59,31 @@ export class FileCitationAlertTrackRepository implements ICitationAlertTrackRepo
       lastCheckedAt: input.lastCheckedAt ?? existing?.lastCheckedAt,
       seenCitingIds: [...(input.seenCitingIds ?? existing?.seenCitingIds ?? [])],
     };
-    await this.settings.set(["citationAlerts", input.paperId], stored);
+    await this.write(input.paperId, stored);
     return toTrack(input.paperId, stored);
   }
 
   async untrack(paperId: string): Promise<void> {
-    await this.settings.set(["citationAlerts", paperId], undefined);
+    await this.write(paperId, undefined);
   }
 
   async listForProject(): Promise<CitationAlertTrack[]> {
-    const all = this.settings.get(["citationAlerts"]);
+    const project = activeOrNone(this.active);
+    const all = await this.projects.get(project, ["citationAlerts"]);
     if (!all || typeof all !== "object") return [];
     return Object.entries(all as Record<string, unknown>)
+      .map(([key, raw]) => [paperIdOf(project, key), raw] as const)
       .filter(([paperId, raw]) => this.check(paperId, raw))
       .map(([paperId, raw]) => toTrack(paperId, raw as Stored));
   }
 
   async getByPaperId(paperId: string): Promise<CitationAlertTrack | null> {
-    const stored = this.read(paperId);
+    const stored = await this.read(paperId);
     return stored ? toTrack(paperId, stored) : null;
   }
 
   async save(track: CitationAlertTrack): Promise<void> {
-    const raw = this.settings.get(["citationAlerts", track.paperId]);
+    const raw = await this.raw(track.paperId);
     if (raw !== undefined && !this.check(track.paperId, raw)) {
       throw new Error(`Citation watch for paper "${track.paperId}" is malformed; it was left as stored.`);
     }
@@ -88,11 +93,21 @@ export class FileCitationAlertTrackRepository implements ICitationAlertTrackRepo
       lastCheckedAt: track.lastCheckedAt,
       seenCitingIds: [...track.seenCitingIds],
     };
-    await this.settings.set(["citationAlerts", track.paperId], stored);
+    await this.write(track.paperId, stored);
   }
 
-  private read(paperId: string): Stored | null {
-    const raw = this.settings.get(["citationAlerts", paperId]);
+  private raw(paperId: string): Promise<unknown> {
+    const { project, key } = paperSlot(paperId, this.active);
+    return this.projects.get(project, ["citationAlerts", key]);
+  }
+
+  private write(paperId: string, stored: Stored | undefined): Promise<void> {
+    const { project, key } = paperSlot(paperId, this.active);
+    return this.projects.set(project, ["citationAlerts", key], stored);
+  }
+
+  private async read(paperId: string): Promise<Stored | null> {
+    const raw = await this.raw(paperId);
     return this.check(paperId, raw) ? (raw as Stored) : null;
   }
 

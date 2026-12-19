@@ -8,7 +8,9 @@ import {
   parseEditorCitationFormat,
 } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
-import { readStored, readStoredJson, writeStored, writeStoredJson } from "@/lib/safe-storage";
+import { readStored, readStoredJson, removeStored, writeStored, writeStoredJson } from "@/lib/safe-storage";
+import { logToApp } from "@/lib/error-report/app-log";
+import { readProjectPref } from "@/lib/project-prefs";
 import { MODULE_PREFS_KEY, type ModulePrefs, parseModulePrefs } from "@/lib/module-switches";
 import { COMBINED_VIEWS_KEY, type CombinedView, parseCombinedViews } from "@/lib/combined-views";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
@@ -20,6 +22,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 /**
  * Per-project cite-format memory (Phase C2). Follows the active project from
  * {@link useProject} so switching projects loads/saves the correct key.
+ * 0.9.15: a project's choice lives in its settings file (the old browser key seeds it once);
+ * with no project open it stays in the browser.
  * SSR-safe: first render uses the wikilink default until storage is read.
  */
 export function useCitationFormatPreference(): [
@@ -31,13 +35,31 @@ export function useCitationFormatPreference(): [
   const [format, setFormat] = useState<EditorCitationFormat>("wikilink");
 
   useEffect(() => {
-    setFormat(parseEditorCitationFormat(readStored(citationFormatStorageKey(projectId))));
+    const key = citationFormatStorageKey(projectId);
+    if (!projectId) {
+      setFormat(parseEditorCitationFormat(readStored(key)));
+      return;
+    }
+    let live = true;
+    const legacy = { read: () => readStored(key), drop: () => removeStored(key) };
+    readProjectPref(getContainer().settings.projectPrefs, projectId, "citeFormat", legacy)
+      .then((value) => live && setFormat(parseEditorCitationFormat(value)))
+      .catch((err: unknown) => logToApp({ level: "warn", source: "settings", message: "Reading the cite format failed.", detail: formatError(err) }));
+    return () => {
+      live = false;
+    };
   }, [projectId]);
 
   const update = useCallback(
     (value: EditorCitationFormat) => {
       setFormat(value);
-      writeStored(citationFormatStorageKey(projectId), value);
+      if (!projectId) {
+        writeStored(citationFormatStorageKey(projectId), value);
+        return;
+      }
+      getContainer()
+        .settings.projectPrefs.set(projectId, "citeFormat", value)
+        .catch((err: unknown) => logToApp({ level: "warn", source: "settings", message: "Saving the cite format failed.", detail: formatError(err) }));
     },
     [projectId],
   );
