@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
   - apps/web/src/backend/providers/files/experiment-share-keys.ts
   - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
-checked: 2026-12-11
+checked: 2026-12-19
 ---
 # Sharing
 
@@ -95,8 +95,9 @@ dialog shows "Not shared with anyone yet."
 
 On the desktop app your notes are files in your workspace folder. When you
 share one, the app gives the note a share key, kept on your device in
-`.weaveforge/local/share-keys.json`, so the note file is not changed. Renaming
-or moving the note in the app, or renaming its project, keeps the share. The note's text goes to the relay as the shared copy, and the member you picked
+`<project>/.weaveforge/local/share-keys.json`, so the note file is not changed. Renaming
+or moving the note in the app, or renaming its project, keeps the share. A note
+moved to another project takes its share key and history along. The note's text goes to the relay as the shared copy, and the member you picked
 gets access there. A note that is not shared never leaves your folder.
 
 ### Your file stays yours (0.9.12)
@@ -131,7 +132,7 @@ newest one is not kept again, and the newest 50 are kept. **Put back**
 replaces the shared copy with that version as one edit everyone in the note
 sees, after keeping the copy as it was, so putting back can itself be undone
 from History. **Close** goes back to the bar. The versions are kept on your
-device, in `.weaveforge/local/share-history/`, and are deleted when you stop
+device, in `<project>/.weaveforge/local/share-history/`, and are deleted when you stop
 sharing.
 
 Notes shared before 0.9.12 have no starting text kept. Their first bring-in
@@ -168,7 +169,7 @@ A paper in your workspace shares its summary the same way a note does: the
 summary becomes the shared copy on the relay, and **Bring changes in**,
 **Stop sharing** and **History** work the same, writing back to the paper's
 summary. The paper's share key is kept on your device in
-`.weaveforge/local/paper-share-keys.json`, so the paper file is not changed.
+`<project>/.weaveforge/local/paper-share-keys.json`, so the paper file is not changed.
 A paper can be shared for viewing or commenting only. Tags and the other
 fields of the paper are not shared. The person you share with sees it on
 `/shared` like a shared note.
@@ -187,7 +188,7 @@ button: the card itself shows the snapshot. If the relay can't be reached, the
 card is left out until it can.
 
 The experiment's share key is kept on your device in
-`.weaveforge/local/experiment-share-keys.json`, so the experiment file is not
+`<project>/.weaveforge/local/experiment-share-keys.json`, so the experiment file is not
 changed.
 
 Supervision updates also travel over the relay, but they are not listed on

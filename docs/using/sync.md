@@ -7,7 +7,7 @@ covers:
   - apps/shell/src/github_connect.rs
   - apps/web/src/backend/parts.ts
   - crates/wf-core/src/sync
-checked: 2026-11-22
+checked: 2026-12-19
 ---
 # How your work is stored and synced
 
@@ -32,6 +32,10 @@ Once connected, the folder syncs by itself:
 - every 5 minutes,
 - when the window regains focus,
 - when the network comes back.
+
+Device-only files never go to the repository: the workspace's `.weaveforge/local/`
+and each project's `<project>/.weaveforge/local/` (share keys and shared-copy
+history) stay on this device.
 
 The status dot shows **Synced <time>**, **Syncing…**, **Offline** (it syncs when you are back online) or **Sync failed**, with the time of the next try. After a failure the app waits 30 seconds, then 1 minute, then 5 minutes before it tries again. **Retry** on a **Sync failed** dot clears that wait and runs the sync at once.
 

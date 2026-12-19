@@ -14,6 +14,7 @@ tracks at once.
 ## [Unreleased]
 
 ### Web
+- **Changed:** Everything that belongs to one project now lives in its folder: project settings in `<project>/.weaveforge/settings.json`, library pins in `<project>/.weaveforge/library-pins.json`, and share keys and shared-copy history in `<project>/.weaveforge/local/` (never committed to Git). Older workspace settings move in the first time each project opens. Sign-in, Overleaf, trash and the AI log stay workspace-wide. See [Projects](docs/using/projects.md).
 - **Removed:** The web "Install 0.9.7 first." gate.
 - **Changed:** Offline sync is removed; notes are files in the workspace folder. What the server still holds for you, your Overleaf sign-in, stays encrypted.
 - **Changed:** On the desktop and without an account, the app's database client now refuses personal tables before a request is sent, as the web app already did. Organisation, sharing and live-share rows still reach the server.
