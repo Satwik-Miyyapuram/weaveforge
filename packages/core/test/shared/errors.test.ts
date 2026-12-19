@@ -13,14 +13,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  CitationAlertTrackError,
   CommentValidationError,
   ConflictError,
-  ERROR_STATUS_BAD_REQUEST,
-  ERROR_STATUS_CONFLICT,
-  ERROR_STATUS_FORBIDDEN,
-  ERROR_STATUS_INTERNAL,
-  ERROR_STATUS_NOT_FOUND,
   ExperimentValidationError,
   LibraryPinError,
   LogEntryValidationError,
@@ -30,10 +24,6 @@ import {
   MetadataResolutionError,
   MilestoneValidationError,
   NotFoundError,
-  OrgInviteValidationError,
-  OrgNotFoundError,
-  OrgPermissionError,
-  OrgValidationError,
   PaperFieldValidationError,
   PaperRelationValidationError,
   PaperValidationError,
@@ -49,8 +39,6 @@ import {
   WeaveForgeError,
   WorkspacePathError,
   httpStatusForError,
-  isWeaveForgeError,
-  rust,
 } from "../../src/index.js";
 import {
   InMemoryPaperRepository,
@@ -74,8 +62,6 @@ const TAXONOMY: readonly (readonly [string, new (message: string) => Error, unkn
   ["PaperFieldValidationError", PaperFieldValidationError, ValidationError],
   ["ReadingListValidationError", ReadingListValidationError, ValidationError],
   ["ScreeningError", ScreeningError, ValidationError],
-  ["OrgValidationError", OrgValidationError, ValidationError],
-  ["OrgInviteValidationError", OrgInviteValidationError, ValidationError],
   ["MemberValidationError", MemberValidationError, ValidationError],
   ["CommentValidationError", CommentValidationError, ValidationError],
   ["ShareValidationError", ShareValidationError, ValidationError],
@@ -93,52 +79,26 @@ test("every legacy error class keeps its name and gains a typed branch", () => {
     assert.ok(error.message.includes("nope"), `${name} lost its message`);
     assert.ok(error instanceof branch, `${name} is not a ${(branch as { name: string }).name}`);
     assert.ok(error instanceof WeaveForgeError, `${name} is not a WeaveForgeError`);
-    assert.ok(isWeaveForgeError(error));
-  }
-});
-
-test("errors without a clear HTTP meaning still extend the root, not Error", () => {
-  // These two describe a local transport precondition and a metadata fetch
-  // failure: neither has a defensible status of its own, so they claim none.
-  for (const error of [new CitationAlertTrackError("x")]) {
-    assert.ok(error instanceof WeaveForgeError);
-    assert.equal(error instanceof ValidationError, false);
-    assert.equal(error instanceof NotFoundError, false);
   }
 });
 
 test("httpStatusForError maps each branch, and nothing else guesses", () => {
   const cases: readonly (readonly [unknown, number])[] = [
-    [new NotFoundError("gone"), ERROR_STATUS_NOT_FOUND],
-    [new OrgNotFoundError("gone"), ERROR_STATUS_NOT_FOUND],
-    [new PermissionError("no"), ERROR_STATUS_FORBIDDEN],
-    [new OrgPermissionError("no"), ERROR_STATUS_FORBIDDEN],
-    [new MemberPermissionError("no"), ERROR_STATUS_FORBIDDEN],
-    [new ConflictError("busy"), ERROR_STATUS_CONFLICT],
-    [new ValidationError("bad"), ERROR_STATUS_BAD_REQUEST],
-    [new OrgValidationError("bad"), ERROR_STATUS_BAD_REQUEST],
-    [new OrgInviteValidationError("bad"), ERROR_STATUS_BAD_REQUEST],
-    [new WorkspacePathError("../etc/passwd"), ERROR_STATUS_BAD_REQUEST],
+    [new NotFoundError("gone"), 404],
+    [new PermissionError("no"), 403],
+    [new MemberPermissionError("no"), 403],
+    [new ConflictError("busy"), 409],
+    [new ValidationError("bad"), 400],
+    [new WorkspacePathError("../etc/passwd"), 400],
     // A bug is not a rule: anything untaxonomised is a server error.
-    [new Error("boom"), ERROR_STATUS_INTERNAL],
-    [new TypeError("boom"), ERROR_STATUS_INTERNAL],
-    ["not even an error", ERROR_STATUS_INTERNAL],
-    [undefined, ERROR_STATUS_INTERNAL],
+    [new Error("boom"), 500],
+    [new TypeError("boom"), 500],
+    ["not even an error", 500],
+    [undefined, 500],
   ];
   for (const [error, status] of cases) {
     assert.equal(httpStatusForError(error), status, String(error));
   }
-});
-
-test("the same lab condition maps to the same status, whatever throws it", () => {
-  // The org routes both delegate here, which is what makes the 400-vs-403
-  // contradiction impossible: this class answers one number, always.
-  assert.equal(httpStatusForError(new OrgValidationError("Lab name is required.")), 400);
-  assert.equal(httpStatusForError(new OrgNotFoundError("Lab not found.")), 404);
-  assert.equal(
-    httpStatusForError(new OrgPermissionError("Only the lab owner can regenerate codes.")),
-    403,
-  );
 });
 
 // --- not-found is thrown as not-found --------------------------------------
@@ -166,25 +126,14 @@ const NOT_FOUND_CALLS: readonly (readonly [string, () => Promise<unknown>])[] = 
   ],
 ];
 
-test("the ERROR_STATUS constants agree with Rust's kind-to-status map", () => {
-  // The constants stay literals: a module-level const is read at import, before the app has
-  // awaited the wasm load. This keeps the two copies from drifting apart.
-  assert.equal(ERROR_STATUS_BAD_REQUEST, rust().httpStatusForKind("validation"));
-  assert.equal(ERROR_STATUS_FORBIDDEN, rust().httpStatusForKind("permission"));
-  assert.equal(ERROR_STATUS_NOT_FOUND, rust().httpStatusForKind("not-found"));
-  assert.equal(ERROR_STATUS_CONFLICT, rust().httpStatusForKind("conflict"));
-  assert.equal(ERROR_STATUS_INTERNAL, rust().httpStatusForKind("internal"));
-});
-
 test("a missing id throws NotFoundError, never a validation error", async () => {
   for (const [label, call] of NOT_FOUND_CALLS) {
     await assert.rejects(call(), NotFoundError, `${label} did not throw NotFoundError`);
     // And it is *only* a not-found: a route must not answer 400 for it.
     await assert.rejects(call(), (err: unknown) => {
       assert.equal(err instanceof ValidationError, false, `${label} still looks invalid`);
-      assert.equal(httpStatusForError(err), ERROR_STATUS_NOT_FOUND, label);
+      assert.equal(httpStatusForError(err), 404, label);
       return true;
     });
   }
 });
-

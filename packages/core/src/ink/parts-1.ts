@@ -1,5 +1,5 @@
 import { rust } from "../shared/rust.js";
-import type { InkLineRecord, InkPage, InkPaper, InkStroke } from "./parts-2.js";
+import type { InkPage, InkPaper } from "./parts-2.js";
 
 // --- ink-binary ---
 /**
@@ -412,8 +412,6 @@ export function inkChunkBodySize(page: InkPage): number {
  * {@link pageFromChunk} materialises a number per coordinate, which is exactly
  * what a page buffer exists to avoid doing per frame.
  */
-/** One decoder for the module: it holds no state. */
-const decoder = new TextDecoder();
 
 /**
  * One stroke's points as absolute coordinates, in 0.1 mm — the shape the page
@@ -436,13 +434,6 @@ export function chunkStrokePoints(
   return { points, pressures };
 }
 
-/** One line's text, decoded on demand — nothing walks the blob up front. */
-export function chunkLineText(view: InkChunkView, lineIndex: number): string {
-  const offset = view.lineTextOffset[lineIndex] ?? 0;
-  const length = view.lineTextLength[lineIndex] ?? 0;
-  return length === 0 ? "" : decoder.decode(view.texts.subarray(offset, offset + length));
-}
-
 /**
  * The whole page as the model (Rust `page_from_chunk_body`).
  *
@@ -452,16 +443,6 @@ export function chunkLineText(view: InkChunkView, lineIndex: number): string {
  */
 export function pageFromChunk(view: InkChunkView): InkPage {
   return rust().pageFromChunkBody(view.body) as InkPage;
-}
-
-/** One stroke as the model holds it: absolute points, names, real numbers. */
-export function chunkStroke(view: InkChunkView, strokeIndex: number): InkStroke | undefined {
-  return pageFromChunk(view).strokes[strokeIndex];
-}
-
-/** One line of recognised text as the model holds it. */
-export function chunkLine(view: InkChunkView, lineIndex: number): InkLineRecord | undefined {
-  return pageFromChunk(view).lines[lineIndex];
 }
 
 /** Round-trip an uncompressed body back to the model it was packed from. */

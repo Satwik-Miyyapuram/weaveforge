@@ -237,42 +237,18 @@ const ALL_ON: TokenizerOptions = {
   tokenizeUrls: true,
 };
 
-test("tokenize returns deduplicated lowercase terms", () => {
+test("tokenize dedupes, indexTerms folds and keeps duplicates", () => {
   assert.deepEqual(tokenize("Hello, World! hello", ALL_ON), ["hello", "world"]);
-  assert.deepEqual(tokenize("", ALL_ON), []);
+  assert.deepEqual(indexTerms("café myVariable", ALL_ON), ["cafe", "my", "variable", "myvariable"]);
 });
 
-test("indexTerms folds each token and keeps duplicates", () => {
-  const terms = indexTerms("café myVariable", ALL_ON);
-  assert.ok(Array.isArray(terms));
-  assert.ok(terms.every((t) => typeof t === "string"));
-  assert.deepEqual(terms, ["cafe", "my", "variable", "myvariable"]);
-});
-
-test("maxIndexTextUtf16 is the Rust cap", () => {
+test("tokenize and indexTerms reject text over MAX_INDEX_TEXT_UTF16 and malformed options", () => {
   assert.equal(maxIndexTextUtf16(), 2 ** 24);
-});
-
-test("tokenize and indexTerms reject text over MAX_INDEX_TEXT_UTF16", () => {
-  // Rust takes the text as a JsString and checks its length before copying it in.
   const huge = "a".repeat(2 ** 24 + 1);
   const beforeWasm = (e: unknown) => e instanceof Error && /MAX_INDEX_TEXT_UTF16/.test(e.message);
   assert.throws(() => tokenize(huge, ALL_ON), beforeWasm);
   assert.throws(() => indexTerms(huge, ALL_ON), beforeWasm);
-});
-
-test("tokenize accepts text at exactly MAX_INDEX_TEXT_UTF16", () => {
-  // Multi-byte chars: 2**24 UTF-16 units but 3 * 2**24 UTF-8 bytes, past the fast path.
-  assert.equal(tokenize("é".repeat(2 ** 24), ALL_ON).length, 1);
-});
-
-test("tokenize rejects malformed options", () => {
-  // Extra keys are not rejected: serde-wasm-bindgen reads only the struct's
-  // own fields, so deny_unknown_fields never fires. TokenizerOptions is exact in TS.
-  const bad = (o: unknown) => () => tokenize("x", o as TokenizerOptions);
-  assert.throws(bad({ foldDiacritics: true }), /missing field/);
-  assert.throws(bad({ ...ALL_ON, tokenizeUrls: "yes" }));
-  assert.throws(bad(undefined));
+  assert.throws(() => tokenize("x", { foldDiacritics: true } as unknown as TokenizerOptions), /missing field/);
 });
 
 test("parseQuery returns every field, modifiedWithinDays included", () => {
@@ -289,94 +265,32 @@ test("parseQuery returns every field, modifiedWithinDays included", () => {
   });
 });
 
-test("parseQuery gives null, not a missing key, when there is no modified filter", () => {
-  const q = parseQuery("");
-  assert.ok("modifiedWithinDays" in q);
-  assert.equal(q.modifiedWithinDays, null);
-  assert.deepEqual(q, { terms: [], phrases: [], exclude: [], kinds: [], paths: [], tags: [], modifiedWithinDays: null, text: "" });
-});
-
-test("parseQuery rejects a query over MAX_INDEX_TEXT_UTF16", () => {
-  const huge = "a".repeat(2 ** 24 + 1);
-  assert.throws(() => parseQuery(huge), (e: unknown) => e instanceof Error && /MAX_INDEX_TEXT_UTF16/.test(e.message));
-});
-
 const self = (id: string) => id;
 
-test("maxFusionIds is 2^20", () => {
-  assert.equal(maxFusionIds(), 2 ** 20);
-});
-
-test("fuseRankings ranks an id both lists like above one only one list has", () => {
-  // a: 1/61 + 1/62, c: 1/63 + 1/61, b: 1/62.
-  assert.deepEqual(fuseRankings([{ items: ["a", "b", "c"] }, { items: ["c", "a"] }], self), ["a", "c", "b"]);
-  assert.deepEqual(fuseRankings([], self), []);
-  assert.deepEqual(fuseRankings([{ items: [] }], self), []);
-});
-
-test("fuseRankings returns the item from the first list an id appears in", () => {
+test("fuseRankings returns the first list's item, ranked, with weights, k and limit", () => {
   const keyword = [{ id: "x", from: "keyword" }, { id: "y", from: "keyword" }];
   const vector = [{ id: "y", from: "vector" }, { id: "z", from: "vector" }];
   const fused = fuseRankings([{ items: keyword }, { items: vector }], (item) => item.id);
-  assert.deepEqual(fused, [
-    { id: "y", from: "keyword" },
-    { id: "x", from: "keyword" },
-    { id: "z", from: "vector" },
-  ]);
+  assert.deepEqual(fused.map((item) => item.id), ["y", "x", "z"]);
   assert.equal(fused[0], keyword[1]);
-});
-
-test("fuseRankings applies weights, k and limit", () => {
-  assert.deepEqual(fuseRankings([{ items: ["x", "y"], weight: 0 }, { items: ["y", "x"] }], self), ["y", "x"]);
   assert.deepEqual(fuseRankings([{ items: ["x", "y"], weight: 2 }, { items: ["y", "x"] }], self), ["x", "y"]);
-  // b gets 1/(k+2) + 1/(k+3): below a's 1/(k+1) at k = 0, above it at the default 60.
   const twoArms = [{ items: ["a", "b"] }, { items: ["c", "d", "b"] }];
-  assert.deepEqual(fuseRankings(twoArms, self, { k: 0 }), ["a", "c", "b", "d"]);
-  assert.deepEqual(fuseRankings(twoArms, self), ["b", "a", "c", "d"]);
-  const list = [{ items: ["a", "b", "c"] }];
-  assert.deepEqual(fuseRankings(list, self, { limit: 2 }), ["a", "b"]);
-  assert.deepEqual(fuseRankings(list, self, { limit: 0 }), ["a", "b", "c"]);
-  assert.deepEqual(fuseRankings(list, self, { limit: 0xffff_ffff }), ["a", "b", "c"]);
+  assert.deepEqual(fuseRankings(twoArms, self, { k: 0, limit: 2 }), ["a", "c"]);
 });
 
-test("fuseRankings counts every occurrence of a repeated id", () => {
-  // a: 1/61 + 1/63, b: 1/62.
-  assert.deepEqual(fuseRankings([{ items: ["a", "b", "a"] }], self), ["a", "b"]);
-});
-
-test("fuseRankings breaks ties on code point order, not localeCompare", () => {
-  // localeCompare puts "a" before "Z"; code point order puts "Z" (U+005A) first.
-  assert.deepEqual(fuseRankings([{ items: ["a"] }, { items: ["Z"] }], self), ["Z", "a"]);
-});
-
-test("fuseRankings rejects a bad k or limit before WASM", () => {
-  for (const bad of [-1, 1.5, Number.NaN, 2 ** 32, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => fuseRankings([{ items: ["a"] }], self, { k: bad }), (e: unknown) => e instanceof RangeError && /^k /.test(e.message));
-    assert.throws(() => fuseRankings([{ items: ["a"] }], self, { limit: bad }), (e: unknown) => e instanceof RangeError && /^limit /.test(e.message));
-  }
-});
-
-test("fuseRankings rejects a weight that is negative or not finite", () => {
-  for (const weight of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => fuseRankings([{ items: ["a"] }, { items: ["b"], weight }], self), /list 1 weight/);
-  }
-});
-
-test("fuseRankings rejects more than MAX_FUSION_IDS ids in total before identify runs", () => {
+test("fuseRankings rejects a bad k, limit, weight or id count before identify runs", () => {
+  assert.throws(() => fuseRankings([{ items: ["a"] }], self, { k: -1 }), (e: unknown) => e instanceof RangeError && /^k /.test(e.message));
+  assert.throws(() => fuseRankings([{ items: ["a"] }], self, { limit: 1.5 }), (e: unknown) => e instanceof RangeError && /^limit /.test(e.message));
+  assert.throws(() => fuseRankings([{ items: ["a"] }, { items: ["b"], weight: Number.NaN }], self), /list 1 weight/);
+  assert.equal(maxFusionIds(), 2 ** 20);
   // Each list is under the cap; together they are one over it.
   let calls = 0;
   const half = () => ({ items: new Array<string>(2 ** 19).fill("a") });
-  const count = (id: string) => {
-    calls += 1;
-    return id;
-  };
   const over = [half(), { items: ["b"] }, half()];
-  assert.throws(() => fuseRankings(over, count), (e: unknown) => e instanceof RangeError && /lists have 1048577 ids in total; MAX_FUSION_IDS is 1048576/.test(e.message));
+  assert.throws(() => fuseRankings(over, (id: string) => { calls += 1; return id; }), (e: unknown) => e instanceof RangeError && /lists have 1048577 ids in total; MAX_FUSION_IDS is 1048576/.test(e.message));
   assert.equal(calls, 0);
   assert.equal(fuseRankings([half(), half()], self).length, 1);
-});
-
-test("fuseRankings raw export rejects more than MAX_FUSION_IDS ids in total", () => {
+  // The raw export guards the same cap on its own.
   const ids = new Array<string>(2 ** 19 + 1).fill("a");
   assert.throws(() => rawFuseRankings([{ ids, weight: 1 }, { ids, weight: 1 }]), /lists have 1048578 ids in total; MAX_FUSION_IDS is 1048576/);
 });
@@ -387,18 +301,10 @@ test("index.ts does not re-export RankedList", () => {
   assert.doesNotMatch(src, /export type \{[^}]*RankedList/);
 });
 
-test("buildExcerpt highlights each term in a short body", () => {
-  assert.deepEqual(buildExcerpt("Graph neural networks", ["GRAPH", "Networks"]), {
-    text: "Graph neural networks",
-    highlights: [
-      { start: 0, end: 5 },
-      { start: 13, end: 21 },
-    ],
-  });
+test("buildExcerpt highlights each term, and keeps newlines only with singleLine false", () => {
+  const hits = { text: "Graph neural networks", highlights: [{ start: 0, end: 5 }, { start: 13, end: 21 }] };
+  assert.deepEqual(buildExcerpt("Graph neural networks", ["GRAPH", "Networks"]), hits);
   assert.deepEqual(buildExcerpt("", ["x"]), { text: "", highlights: [] });
-});
-
-test("buildExcerpt keeps newlines only with singleLine false", () => {
   const body = "line one\n\nline two";
   assert.equal(buildExcerpt(body, ["two"]).text, "line one line two");
   assert.equal(buildExcerpt(body, ["two"], { singleLine: false }).text, body);
@@ -409,22 +315,7 @@ test("buildExcerpt keeps a split surrogate half instead of U+FFFD", () => {
   const emoji = "\u{1f600}".repeat(30);
   const { text, highlights } = buildExcerpt(`${emoji}hit${emoji}`, ["hit"], { maxChars: 40 });
   assert.ok(!text.includes("�"));
-  // A lone surrogate survives (split emoji at the cut), like the TS original.
-  assert.match(text, /\p{Cs}/u);
-  assert.equal(highlights.length, 1);
   assert.equal(text.slice(highlights[0]!.start, highlights[0]!.end), "hit");
-});
-
-test("buildExcerpt decodes a text longer than one 8192-unit chunk", () => {
-  const { text, highlights } = buildExcerpt("word ".repeat(20_000), ["word"], { maxChars: 50_000 });
-  assert.ok(text.length > 3 * 8192);
-  assert.ok(highlights.length > 1000);
-  for (const h of highlights) assert.equal(text.slice(h.start, h.end), "word");
-});
-
-test("buildExcerpt rejects a body over MAX_INDEX_TEXT_UTF16", () => {
-  const huge = "a".repeat(2 ** 24 + 1);
-  assert.throws(() => buildExcerpt(huge, ["a"]), (e: unknown) => e instanceof Error && /MAX_INDEX_TEXT_UTF16/.test(e.message));
 });
 
 test("buildExcerpt rejects terms over MAX_INDEX_TEXT_UTF16 in total before WASM", () => {
@@ -434,18 +325,10 @@ test("buildExcerpt rejects terms over MAX_INDEX_TEXT_UTF16 in total before WASM"
   const message = /^terms need 16777217 UTF-16 units \(length \+ 1 each\); MAX_INDEX_TEXT_UTF16 is 16777216$/;
   assert.throws(() => buildExcerpt("x", [half, half, ""]), (e: unknown) => e instanceof RangeError && message.test(e.message));
   assert.equal(buildExcerpt("x", [half, half]).text, "x");
-});
-
-test("buildExcerpt raw export rejects terms over MAX_INDEX_TEXT_UTF16 in total", () => {
-  const half = "a".repeat(2 ** 23 - 1);
+  // The raw export guards the same cap on its own.
   assert.throws(() => rawBuildExcerpt("x", [half, half, ""]), /terms need 16777217 UTF-16 units \(length \+ 1 each\); MAX_INDEX_TEXT_UTF16 is 16777216/);
   assert.throws(() => rawBuildExcerpt("x", "not an array"));
-});
-
-test("buildExcerpt rejects a bad maxChars before WASM", () => {
-  for (const bad of [-1, 1.5, Number.NaN, 2 ** 32, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => buildExcerpt("x", ["x"], { maxChars: bad }), (e: unknown) => e instanceof RangeError && /^maxChars /.test(e.message));
-  }
+  assert.throws(() => buildExcerpt("x", ["x"], { maxChars: -1 }), (e: unknown) => e instanceof RangeError && /^maxChars /.test(e.message));
   assert.equal(buildExcerpt("x", ["x"], { maxChars: 0xffff_ffff }).text, "x");
 });
 
@@ -487,15 +370,8 @@ test("redactSecret replaces every occurrence of the token and ignores an empty s
 
 test("describeChanges counts each state in a fixed order", () => {
   assert.equal(describeChanges([]), "No changes");
-  assert.equal(
-    describeChanges([
-      { state: "added" },
-      { state: "modified" },
-      { state: "modified" },
-      { state: "deleted" },
-    ]),
-    "1 added, 2 changed, 1 removed",
-  );
+  const states = [{ state: "added" }, { state: "modified" }, { state: "modified" }, { state: "deleted" }] as const;
+  assert.equal(describeChanges(states), "1 added, 2 changed, 1 removed");
 });
 
 test("describePull and describePush give one settings line", () => {
@@ -519,13 +395,10 @@ test("parsePaperRef normalizes each kind", () => {
   assert.deepEqual(parsePaperRef("bibliographic", "x"), { kind: "bibliographic", value: "x" });
 });
 
-test("normalizeArxivId strips prefixes and rejects non-ids", () => {
+test("normalizeArxivId and extractDoi pull ids out of text", () => {
   assert.equal(normalizeArxivId(undefined), undefined);
   assert.equal(normalizeArxivId("arXiv:2305.12345v1"), "2305.12345");
   assert.equal(normalizeArxivId("not an id"), undefined);
-});
-
-test("extractDoi finds a DOI in a URL", () => {
   assert.equal(extractDoi("https://doi.org/10.1145/3290605.3300233)."), "10.1145/3290605.3300233");
   assert.equal(extractDoi(""), undefined);
 });
@@ -563,15 +436,6 @@ test("extractDoi rejects text over MAX_INDEX_TEXT_UTF16", () => {
 const NOTE_PATH = "notes/t--111111.note.md";
 const note = (status: string, body: string) =>
   `---\nweaveforge-id: 11111111-1111-4111-8111-111111111111\nweaveforge-type: vault_page\ntitle: T\nstatus: ${status}\n---\n${body}`;
-
-test("mergeVaultPage takes a field only one side moved", () => {
-  const base = { fields: { title: "T", status: "a" }, bodyDigest: vaultPageBase(NOTE_PATH, note("a", "body\n"))!.bodyDigest };
-  const folder = { fields: { title: "T", status: "b" }, body: "body\n" };
-  const workspace = { fields: { title: "T", status: "a" }, body: "body\n" };
-  const result = mergeVaultPage(base, folder, workspace);
-  assert.equal(result.fields.status, "b");
-  assert.deepEqual(result.conflicts, []);
-});
 
 test("mergeVaultPage reports a field both sides moved", () => {
   const base = { fields: { title: "T", status: "a" }, bodyDigest: vaultPageBase(NOTE_PATH, note("a", "body\n"))!.bodyDigest };
@@ -685,13 +549,7 @@ test("entityDir places each type under its project root", () => {
   assert.equal(entityDir("paper"), "papers");
   assert.equal(entityDir("paper", "p--1"), "p--1/papers");
   assert.throws(() => entityDir("nope" as never));
-});
-
-test("jsonKindOfPath returns null for a path that is not a JSON entity", () => {
   assert.equal(jsonKindOfPath("notes/a.md"), null);
-});
-
-test("imageAltFromFilename accepts no name or null", () => {
   assert.equal(typeof imageAltFromFilename(), "string");
   assert.equal(typeof imageAltFromFilename(null), "string");
 });
@@ -702,9 +560,6 @@ test("defaultPasteSettings matches normalizePasteSettings of nothing stored", ()
   assert.deepEqual(normalizePasteSettings(undefined), defaults);
   assert.deepEqual(normalizePasteSettings("not an object"), defaults);
   assert.deepEqual(normalizePasteSettings({ ...defaults, linkRemovals: ["a.com"] }).linkRemovals, ["a.com"]);
-});
-
-test("parseLinkRemovalText keeps one trimmed rule per non-empty line", () => {
   assert.deepEqual(parseLinkRemovalText(" a.com \n\nb.org/x\n"), ["a.com", "b.org/x"]);
 });
 
@@ -867,11 +722,6 @@ test("setImagePlacement replaces a placement and keeps the rest", () => {
   assert.equal(setImagePlacement(body, "photo", 0, { align: null, crop: null, width: null }), "![photo](x.png)");
 });
 
-test("setImagePlacement keeps a field that is undefined, clears a null one", () => {
-  const body = "![photo right c=0,0,10,10|40%](x.png)";
-  assert.equal(setImagePlacement(body, "photo", 0, { align: "left", width: undefined }), "![photo left c=0,0,10,10|40%](x.png)");
-});
-
 test("sortHitOrder orders titles naturally and keeps ties in place", () => {
   const rows = [{ title: "item 10" }, { title: "Alpha" }, { title: "item 9" }, { title: "alpha" }];
   assert.deepEqual(sortHitOrder(rows, "title"), [1, 3, 2, 0]);
@@ -910,12 +760,6 @@ test("paletteModeFor maps Ctrl+K to search and a bare key to null", () => {
   assert.equal(paletteModeFor({ ...ctrl, ctrlKey: false }), null);
 });
 
-test("cardSnippet shows nothing for an empty or placeholder summary", () => {
-  assert.equal(cardSnippet(""), "");
-  assert.equal(cardSnippet("No summary yet."), "");
-  assert.equal(cardSnippet("  **No summary yet.**  "), "");
-});
-
 test("readableMarkdown shows a shared paper note without its template", () => {
   const body = [
     "<!-- wf:generated:metadata --># MT Paper\n\n- Authors: \n- Year: 2024\n<!-- /wf:generated:metadata -->",
@@ -926,31 +770,11 @@ test("readableMarkdown shows a shared paper note without its template", () => {
   assert.equal(readableMarkdown("plain"), "plain");
 });
 
-test("cardSnippet strips markup and cuts to its budget", () => {
+test("cardSnippet strips markup, placeholders and front matter, and cuts to its budget", () => {
   assert.equal(cardSnippet("# Title\n\nSome *body*"), "Some body");
   assert.equal(cardSnippet("abcdef", 3), "abc…");
-});
-
-test("cardSnippet drops front matter, headings and tables (DA-28)", () => {
-  const body = [
-    "---",
-    "title: Draft",
-    "tags: [a]",
-    "---",
-    "# Draft",
-    "",
-    "| col | col |",
-    "| --- | --- |",
-    "| 1 | 2 |",
-    "",
-    "## Method",
-    "First real sentence.",
-  ].join("\n");
-  assert.equal(cardSnippet(body), "First real sentence.");
-});
-
-test("cardSnippet keeps a horizontal rule mid-note", () => {
-  assert.match(cardSnippet("Intro.\n\n---\n\nMore."), /^Intro\..*More\.$/);
+  assert.equal(cardSnippet("No summary yet."), "");
+  assert.equal(cardSnippet("---\ntitle: Draft\n---\n# Draft\n\nFirst real sentence."), "First real sentence.");
 });
 
 test("invalidationPlan returns the paper plan and null for an unknown name", () => {

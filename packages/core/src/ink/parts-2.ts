@@ -156,21 +156,6 @@ export interface PackedInkStroke {
 /** The `weaveforge-type` an ink note carries. */
 export const INK_NOTE_TYPE = "ink_page";
 
-/**
- * The ink keys this format writes, by their role rather than their spelling.
- *
- * Flat and prefixed, so a mirror round-trip through `readFrontmatter` keeps
- * them; see this module's header for why the plan's nested map cannot.
- */
-export const INK_KEYS = {
-  pages: "ink-pages",
-  paper: "ink-paper",
-  pageOrder: "ink-page-order",
-  recognised: "ink-recognised",
-  engine: "ink-engine",
-  hand: "ink-hand",
-} as const;
-
 export interface InkNoteMeta {
   /** Page count as declared; the sidecar directory is what actually holds them. */
   pages: number;

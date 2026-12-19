@@ -2,7 +2,6 @@
 
 pub mod archive_limits;
 pub mod coalescer;
-pub mod stored_pages;
 
 /// Hidden folder inside a workspace that marks it as WeaveForge's.
 pub const WORKSPACE_META_DIR: &str = ".weaveforge";
@@ -218,13 +217,5 @@ mod tests {
         }
     }
 }
-pub mod asset_mime;
-pub mod auto_apply;
 pub mod folder_report;
 pub mod git_shim;
-pub mod json_apply;
-pub mod mirror_manifest;
-pub mod outside_edits;
-pub mod preview_read;
-pub mod settle_external;
-pub mod sync_report;

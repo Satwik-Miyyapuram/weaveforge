@@ -609,7 +609,6 @@ fn leaf_port_types(types: Types) -> Types {
         .register::<wf_core::vault::template::Segment>()
         .register::<wf_core::ink::vocab_match::VocabMatch>()
         .register::<wf_core::ink::vocab_match::VocabMatchResult>()
-        .register::<wf_core::workspace::sync_report::SyncReport>()
 }
 
 /// Rust port types, part 4 (sharing rows and Rust-planned repository I/O).
@@ -724,7 +723,6 @@ fn batch_types(t: Types) -> Types {
         .register::<wf_core::reader::find_marks::FindMark>()
         .register::<wf_core::reader::find_marks::FindMarkMatch>()
         .register::<wf_core::reader::find_marks::FindMarkPage>()
-        .register::<wf_core::workspace::outside_edits::HeldReason>()
         .register::<wf_core::ink::page_math::HitBox>()
         .register::<wf_core::account_menu::InboxInput>()
         .register::<wf_core::account_menu::InboxLink>()
@@ -919,9 +917,6 @@ fn batch_types(t: Types) -> Types {
         .register::<wf_core::route_title::NavRoute>()
         .register::<wf_core::reading_lists::reading_list::MembershipKey>()
         .register::<wf_core::plan::milestone_row::MilestoneRow>()
-        .register::<wf_core::workspace::outside_edits::NoteEntry>()
-        .register::<wf_core::workspace::outside_edits::RowEntry>()
-        .register::<wf_core::workspace::outside_edits::SplitVerdict>()
         .register::<wf_core::reader::citation_spans::ItemRange>()
         .register::<wf_core::tag_row::TagRow>()
         .register::<wf_core::tag_row::PaperTagRow>()
@@ -993,7 +988,6 @@ fn wrapper_removal_types(t: Types) -> Types {
         .register::<wf_core::sync::pump_route::PumpRoute>()
         .register::<wf_core::sync::pump_route::SendStatus>()
         .register::<wf_core::sync::send_verdict::SendVerdict>()
-        .register::<wf_core::workspace::outside_edits::SeenFile>()
 }
 
 #[cfg(test)]

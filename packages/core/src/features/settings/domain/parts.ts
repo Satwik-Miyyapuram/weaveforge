@@ -32,9 +32,6 @@ import type { AiAccessSettings } from "../../ai-assistant/domain/parts.js";
 /** Hard cap on an uploaded file. Anything real is well under 8 KB. */
 export const THEME_CONFIG_MAX_BYTES = 64 * 1024;
 
-/** Only this version is understood; a future file must say so explicitly. */
-export const THEME_CONFIG_VERSION = 1;
-
 /**
  * Raw palette tokens a config may override. Mirrors the per-theme token block
  * in `app/themes/`. Aliases (`--ink`, `--line`, …) are deliberately absent:
