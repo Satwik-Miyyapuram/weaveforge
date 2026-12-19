@@ -9,8 +9,7 @@ import { before, test } from "node:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-import { parseHex } from "culori";
-
+import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { INK_RENDER_COLOURS, type InkPalette } from "@/features/ink/render/parts-1";
 import { inkThemeOf, type ThemeInk } from "@/features/ink/render/resolve-ink-colour";
@@ -21,8 +20,7 @@ import { InkLayer } from "../ui/canvas-ink";
 before(loadTestCore);
 
 function darkInk(): ThemeInk {
-  const c = parseHex("#e7ebf1")!;
-  const palette: InkPalette = { ...INK_RENDER_COLOURS, text: [c.r, c.g, c.b] };
+  const palette: InkPalette = { ...INK_RENDER_COLOURS, text: readyCore().parseCssColour("#e7ebf1")! };
   return { palette, theme: inkThemeOf(palette, "#14171c") };
 }
 

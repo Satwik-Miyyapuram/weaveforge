@@ -7,8 +7,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-import { parseHex } from "culori";
-
+import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { INK_RENDER_COLOURS, type InkPalette } from "@/features/ink/render/parts-1";
 import { inkThemeOf, resolveInkColour } from "@/features/ink/render/resolve-ink-colour";
@@ -38,8 +37,7 @@ test("the default pen is a hex the colour input and Excalidraw export accept", (
 });
 
 test("on a dark theme the default pen draws as the theme's light text colour", () => {
-  const c = parseHex("#e7ebf1")!;
-  const palette: InkPalette = { ...INK_RENDER_COLOURS, text: [c.r, c.g, c.b] };
+  const palette: InkPalette = { ...INK_RENDER_COLOURS, text: readyCore().parseCssColour("#e7ebf1")! };
   const drawn = resolveInkColour(DEFAULT_PEN_COLOUR, { palette, theme: inkThemeOf(palette, "#14171c") });
   assert.equal(drawn, "#e7ebf1");
 });

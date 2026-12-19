@@ -13,7 +13,6 @@
  */
 
 import { INK_COLOURS, type InkColour } from "@weaveforge/core";
-import { differenceEuclidean, parseHex } from "culori";
 import { readyCore } from "@/lib/rust-core";
 import type { InkPalette, InkRgb } from "./parts-1";
 import { mapInkColour, PAPER_INK_SLOTS, PAPER_INK_THEME, type InkTheme } from "./map-ink-colour";
@@ -26,12 +25,11 @@ export interface ThemeInk {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const SLOT_RADIUS = 0.02;
-const deltaE = differenceEuclidean("oklab");
 const ACCENT_TOKENS = ["accent", "info", "good", "warn", "danger"] as const satisfies readonly InkColour[];
 
+/** A `#rrggbb` as channels in 0..1; plain TS so the palette builds before the Rust core loads. */
 function rgbOf(hex: string): InkRgb {
-  const c = parseHex(hex)!;
-  return [c.r, c.g, c.b];
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as InkRgb;
 }
 
 /** The Paper slots as a token palette: what a mark stores when its colour must not depend on the theme. */
@@ -52,8 +50,9 @@ export function inkThemeOf(palette: InkPalette, background: string): InkTheme {
 function nearestSlot(hex: string): InkColour | null {
   let best: InkColour | null = null;
   let bestDistance = SLOT_RADIUS;
+  const core = readyCore();
   for (const name of INK_COLOURS) {
-    const d = deltaE(hex, PAPER_INK_SLOTS[name]);
+    const d = core.inkOklabDistance(hex, PAPER_INK_SLOTS[name]);
     if (d < bestDistance) {
       best = name;
       bestDistance = d;

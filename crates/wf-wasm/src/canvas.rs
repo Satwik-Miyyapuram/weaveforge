@@ -54,6 +54,26 @@ pub fn canvas_group_members_js(text: &str, group_id: &str) -> Result<Vec<String>
     Ok(canvas::group_members(&read(text)?, group_id))
 }
 
+/// [`canvas::strokes_hit`]: ids of the strokes within `radius` of (`x`, `y`), counting half
+/// each stroke's width, in drawing order.
+///
+/// # Errors
+///
+/// Fails when `strokes` is not a list of ink strokes.
+#[wasm_bindgen(js_name = canvasStrokesHit)]
+pub fn canvas_strokes_hit_js(
+    #[wasm_bindgen(
+        unchecked_param_type = "readonly { id: string; x: number; y: number; w: number; c: string; t?: string; p: number[]; r?: number[] }[]"
+    )]
+    strokes: JsValue,
+    x: f64,
+    y: f64,
+    radius: f64,
+) -> Result<Vec<String>, JsError> {
+    let strokes: Vec<canvas::FreeStroke> = serde_wasm_bindgen::from_value(strokes)?;
+    Ok(canvas::strokes_hit(&strokes, x, y, radius))
+}
+
 /// An Excalidraw drawing read as canvas text, with the images to upload.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

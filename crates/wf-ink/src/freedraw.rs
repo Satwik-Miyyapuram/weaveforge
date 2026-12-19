@@ -811,6 +811,34 @@ fn svg_path_from_stroke(points: &[[f64; 2]]) -> String {
     to_fixed_precision(&parts.join(" "))
 }
 
+/// A number as it reads back from [`svg_path_from_stroke`]'s text: `String(x)`
+/// cut to two decimals, so the curves trace the same geometry as the path.
+fn path_number(x: f64) -> f64 {
+    to_fixed_precision(&js_number(x))
+        .parse()
+        .unwrap_or(f64::NAN)
+}
+
+/// [`svg_path_from_stroke`] as numbers: the start, then a control and an end
+/// point per quadratic curve. Empty for no points.
+fn curves_from_stroke(points: &[[f64; 2]]) -> Vec<f64> {
+    let Some(&first) = points.first() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(2 + points.len() * 4);
+    out.extend([path_number(first[0]), path_number(first[1])]);
+    for (i, &p) in points.iter().enumerate() {
+        let next = points.get(i + 1).copied().unwrap_or(first);
+        out.extend([
+            path_number(p[0]),
+            path_number(p[1]),
+            path_number(f64::midpoint(p[0], next[0])),
+            path_number(f64::midpoint(p[1], next[1])),
+        ]);
+    }
+    out
+}
+
 /// Excalidraw's `getFreeDrawSvgPath`: the outline of `points` as SVG path
 /// data, with size `stroke_width * 4.25`, thinning 0.6, smoothing 0.5,
 /// streamline 0.5 and easeOutSine, unless `overrides` replace them.
@@ -824,6 +852,25 @@ pub fn get_free_draw_svg_path(
     last: bool,
     overrides: &StrokeOverrides,
 ) -> String {
+    svg_path_from_stroke(&free_draw_outline(
+        points,
+        pressures,
+        stroke_width,
+        simulate_pressure,
+        last,
+        overrides,
+    ))
+}
+
+/// The outline points behind [`get_free_draw_svg_path`].
+fn free_draw_outline(
+    points: &[[f64; 2]],
+    pressures: &[f64],
+    stroke_width: f64,
+    simulate_pressure: bool,
+    last: bool,
+    overrides: &StrokeOverrides,
+) -> Vec<[f64; 2]> {
     let input: Vec<[f64; 3]> = if simulate_pressure {
         points.iter().map(|p| [p[0], p[1], f64::NAN]).collect()
     } else if points.is_empty() {
@@ -847,7 +894,7 @@ pub fn get_free_draw_svg_path(
         taper_end,
         detail: overrides.detail.unwrap_or(1.0),
     };
-    svg_path_from_stroke(&stroke_outline(&stroke_points(&input, &options), &options))
+    stroke_outline(&stroke_points(&input, &options), &options)
 }
 
 // ---- ink strokes ----
@@ -972,6 +1019,25 @@ pub fn ink_freedraw_path(
     last: bool,
     shape: &FreedrawShape,
 ) -> String {
+    svg_path_from_stroke(&ink_outline(
+        points,
+        pressures,
+        width,
+        simulate_pressure,
+        last,
+        shape,
+    ))
+}
+
+/// The outline points behind [`ink_freedraw_path`].
+fn ink_outline(
+    points: &[[f64; 2]],
+    pressures: &[f64],
+    width: f64,
+    simulate_pressure: bool,
+    last: bool,
+    shape: &FreedrawShape,
+) -> Vec<[f64; 2]> {
     let drawn = js_math::max(0.0, width) * WIDTH_RATIO;
     let overrides = StrokeOverrides {
         thinning: Some(if simulate_pressure {
@@ -1006,7 +1072,7 @@ pub fn ink_freedraw_path(
         kept_pressures = smooth_pressures(&kept, &kept_pressures, PRESSURE_SPAN / shape.detail);
     }
     let dense = densify_hermite_at(&kept, &kept_pressures, shape.detail);
-    get_free_draw_svg_path(
+    free_draw_outline(
         &smooth_keeping_corners(&dense.points, &dense.corners, shape.detail),
         &dense.pressures,
         0.0,
@@ -1028,13 +1094,43 @@ pub fn freedraw_path(
     pressure: Option<&[f64]>,
     shape: &FreedrawShape,
 ) -> String {
+    svg_path_from_stroke(&stored_outline(x, y, width, last, pressure, shape))
+}
+
+/// [`freedraw_path`] as numbers, with no SVG text built: `[startX, startY,
+/// cp1x, cp1y, end1x, end1y, ...]`, one control and end point per quadratic
+/// curve, cut to two decimals like the path. Empty for no points.
+#[must_use]
+pub fn freedraw_outline_curves(
+    x: &[f64],
+    y: &[f64],
+    width: f64,
+    last: bool,
+    pressure: Option<&[f64]>,
+    shape: &FreedrawShape,
+) -> Vec<f64> {
+    if x.is_empty() || y.is_empty() {
+        return Vec::new();
+    }
+    curves_from_stroke(&stored_outline(x, y, width, last, pressure, shape))
+}
+
+/// The outline points behind [`freedraw_path`].
+fn stored_outline(
+    x: &[f64],
+    y: &[f64],
+    width: f64,
+    last: bool,
+    pressure: Option<&[f64]>,
+    shape: &FreedrawShape,
+) -> Vec<[f64; 2]> {
     let count = x.len().min(y.len());
     let real = pressure.filter(|p| p.len() == count);
     let points: Vec<[f64; 2]> = (0..count).map(|i| [x[i], y[i]]).collect();
     let pressures: Vec<f64> = (0..count)
         .map(|i| real.map_or(0.5, |p| p[i] / 255.0))
         .collect();
-    ink_freedraw_path(
+    ink_outline(
         &points,
         &pressures,
         width,

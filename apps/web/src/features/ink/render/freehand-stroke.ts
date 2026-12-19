@@ -54,6 +54,28 @@ export function freedrawCurves(d: string): {
 
 export type FreehandCurves = NonNullable<ReturnType<typeof freedrawCurves>>;
 
+/**
+ * The stroke's outline curves straight from the core's packed numbers
+ * (`[start x, start y, cx, cy, ex, ey, ...]`), the same geometry as
+ * `freedrawCurves(freedrawPath(...))` without building or parsing a path. Null for no points.
+ */
+export function freehandCurves(
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  width: number,
+  last: boolean,
+  pressure?: ArrayLike<number>,
+  shape?: FreedrawShape,
+): FreehandCurves | null {
+  const packed = readyCore().freedrawOutline(x, y, width, last, pressure, shape);
+  if (packed.length < 2) return null;
+  const curves: [number, number, number, number][] = [];
+  for (let i = 2; i + 3 < packed.length; i += 4) {
+    curves.push([packed[i]!, packed[i + 1]!, packed[i + 2]!, packed[i + 3]!]);
+  }
+  return { start: [packed[0]!, packed[1]!], curves };
+}
+
 interface OutlineEntry {
   count: number;
   width: number;
@@ -91,7 +113,7 @@ export class FreehandOutlineCache {
       if (at > 0) list.unshift(...list.splice(at, 1));
       return hit.curves;
     }
-    const curves = freedrawCurves(readyCore().freedrawPath(x, y, width, last, pressure, shape));
+    const curves = freehandCurves(x, y, width, last, pressure, shape);
     list.unshift({ count, width, last, shape, curves });
     list.length = Math.min(list.length, 2);
     this.entries.set(id, list);

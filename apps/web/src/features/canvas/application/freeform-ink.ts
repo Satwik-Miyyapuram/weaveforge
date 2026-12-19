@@ -5,10 +5,9 @@
  * (`dx, dy` pairs); `r` holds one pressure per point, 0 to 255. `r` may be
  * missing or short (the Rust core and Excalidraw import write none): those
  * points read at constant pressure. A stroke without `t` is a pen stroke.
- *
- * TODO: the eraser's hit test lives here in TypeScript. Swap `strokeHits` for
- * the Rust `strokes_hit` once the core exposes it through wf-wasm.
  */
+
+import { readyCore } from "@/lib/rust-core";
 
 export interface InkStroke {
   id: string;
@@ -68,40 +67,19 @@ export function decodeStroke(stroke: InkStroke): InkPoint[] {
   return points;
 }
 
-function distanceToSegment(point: { x: number; y: number }, a: InkPoint, b: InkPoint): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const t = lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
-  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
-}
-
 /** Whether the point is within `radius` of the stroke's line, counting half its width. */
 export function strokeHits(stroke: InkStroke, point: { x: number; y: number }, radius: number): boolean {
-  const points = decodeStroke(stroke);
-  const reach = radius + stroke.w / 2;
-  const [only] = points;
-  if (points.length === 1 && only) return Math.hypot(point.x - only.x, point.y - only.y) <= reach;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
-    if (a && b && distanceToSegment(point, a, b) <= reach) return true;
-  }
-  return false;
+  return eraseHits([stroke], point, radius).length > 0;
 }
 
-/** The ids of the strokes the eraser at `point` touches. */
+/** The ids of the strokes the eraser at `point` touches (the Rust core's `strokes_hit`). */
 export function eraseHits(strokes: readonly InkStroke[], point: { x: number; y: number }, radius: number): string[] {
-  return strokes.filter((stroke) => strokeHits(stroke, point, radius)).map((stroke) => stroke.id);
+  return readyCore().canvasStrokesHit(strokes, point.x, point.y, radius);
 }
 
 /** The topmost stroke (drawn last) under a press at `point`, for selecting it. */
 export function strokeAt(strokes: readonly InkStroke[], point: { x: number; y: number }, radius: number): string | undefined {
-  for (let i = strokes.length - 1; i >= 0; i--) {
-    const stroke = strokes[i];
-    if (stroke && strokeHits(stroke, point, radius)) return stroke.id;
-  }
-  return undefined;
+  return eraseHits(strokes, point, radius).at(-1);
 }
 
 function isStroke(value: unknown): value is Omit<InkStroke, "t"> & { t?: string } {

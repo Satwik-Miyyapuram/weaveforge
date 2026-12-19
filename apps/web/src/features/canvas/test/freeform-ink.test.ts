@@ -1,6 +1,7 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 
+import { loadTestCore } from "@/lib/test/load-test-core";
 import {
   decodeStroke,
   encodeStroke,
@@ -11,6 +12,8 @@ import {
   unreadInk,
   type InkStroke,
 } from "../application/freeform-ink";
+
+before(loadTestCore);
 
 const samplePoints = [
   { x: 100.04, y: 200.06, pressure: 0.5 },

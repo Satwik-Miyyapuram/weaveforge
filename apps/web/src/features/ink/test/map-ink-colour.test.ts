@@ -8,14 +8,33 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import fc from "fast-check";
-import { clampChroma, differenceEuclidean, formatHex, oklch } from "culori";
 
+import { readyCore } from "@/lib/rust-core";
+import { loadTestCore } from "@/lib/test/load-test-core";
 import { mapInkColour, PAPER_INK_SLOTS, PAPER_INK_THEME, type InkTheme } from "../render/map-ink-colour";
 
-const deltaE = differenceEuclidean("oklab");
+before(loadTestCore);
+
+interface Lch {
+  l: number;
+  c: number;
+  h: number | undefined;
+}
+const lch = ([l = 0, c = 0, h = Number.NaN]: ArrayLike<number> & Iterable<number>): Lch => ({
+  l,
+  c,
+  h: Number.isNaN(h) ? undefined : h,
+});
+/** The Rust core's OKLCH of a hex; `h` is undefined for a grey. */
+const oklch = (c: string): Lch | undefined => {
+  const out = readyCore().inkHexToOklch(c);
+  return out.length === 0 ? undefined : lch(out);
+};
+const clampChroma = (want: Lch) => lch(readyCore().inkClampChroma(want.l, want.c, want.h ?? Number.NaN));
+const deltaE = (a: string, b: string) => readyCore().inkOklabDistance(a, b);
 
 const DARK: InkTheme = {
   bg: "#14171c",
@@ -51,14 +70,14 @@ function unclamped(c: string, to: InkTheme): boolean {
   if (L(c) < 0.15 || l < 0.15 || l > 0.98) return false;
   const o = oklch(c)!;
   const k = chromaScale(to);
-  const want = { mode: "oklch" as const, l, c: (o.c ?? 0) * k, h: o.h };
-  return Math.abs((clampChroma(want, "oklch").c ?? 0) - want.c) < 1e-4;
+  const want = { l, c: o.c * k, h: o.h };
+  return Math.abs(clampChroma(want).c - want.c) < 1e-4;
 }
 /** In gamut with room to spare: rounding on the way back cannot push it past the sRGB edge. */
 function insideGamut(c: string): boolean {
   const o = oklch(c)!;
-  const want = { ...o, c: (o.c ?? 0) * 1.1 };
-  return Math.abs((clampChroma(want, "oklch").c ?? 0) - want.c) < 1e-4;
+  const want = { ...o, c: o.c * 1.1 };
+  return Math.abs(clampChroma(want).c - want.c) < 1e-4;
 }
 function chromaScale(to: InkTheme): number {
   const mean = (th: InkTheme) => th.accents.reduce((s, a) => s + (oklch(a)!.c ?? 0), 0) / th.accents.length;
@@ -178,6 +197,18 @@ test("a dark theme never boosts chroma (Helmholtz-Kohlrausch cap)", () => {
   assert.ok((oklch(mapInkColour(c, PAPER_INK_THEME, vivid))!.c ?? 0) <= (oklch(c)!.c ?? 0) + 0.005);
 });
 
-test("formatHex sanity: culori is the colour library in use", () => {
-  assert.equal(formatHex("#FF0000"), "#ff0000");
+test("Rust OKLCH mapper sanity: hexes normalise, red has its reference OKLCH, and maps back to itself", () => {
+  const core = readyCore();
+  assert.equal(core.inkNormalizeHex("#FF0000"), "#ff0000");
+  assert.equal(core.inkNormalizeHex("#f00"), "#ff0000");
+  assert.equal(core.inkNormalizeHex("red"), undefined);
+  const red = oklch("#ff0000")!;
+  assert.ok(Math.abs(red.l - 0.627955) < 1e-5, `l ${red.l}`);
+  assert.ok(Math.abs(red.c - 0.257683) < 1e-5, `c ${red.c}`);
+  assert.ok(Math.abs(red.h! - 29.2339) < 1e-3, `h ${red.h}`);
+  assert.equal(oklch("#000000")!.h, undefined);
+  assert.ok(oklch("#808080")!.c < 1e-6, `grey chroma ${oklch("#808080")!.c}`);
+  assert.equal(core.inkOklchToHex(red.l, red.c, red.h!), "#ff0000");
+  const clamped = clampChroma({ l: 0.7, c: 0.4, h: 150 });
+  assert.ok(clamped.c < 0.4 && clamped.h === 150, "out-of-gamut chroma is clamped along the hue");
 });
