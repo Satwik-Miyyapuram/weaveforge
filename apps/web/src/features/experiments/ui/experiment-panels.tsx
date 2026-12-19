@@ -2,12 +2,13 @@
 
 import { isOfflineBuild } from "@/deployment/build-target";
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { type Experiment, type MetricPoint } from "@weaveforge/core";
 import { artifactItems } from "./artifact-items";
 import { ArtifactPlaceholder } from "./artifact-placeholder";
 import { getContainer } from "@/bootstrap";
-import { MetricChart } from "./metric-chart";
+const MetricChart = dynamic(() => import("./metric-chart").then((m) => m.MetricChart), { ssr: false });
 import { MetricGrid } from "./metric-grid";
 import { usePolledLoad } from "./use-polled-load";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";

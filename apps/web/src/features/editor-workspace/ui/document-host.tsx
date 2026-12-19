@@ -34,7 +34,7 @@ import { CollabBodyHost } from "@/features/collab/eager";
 // sibling only through its index (CONTRIBUTING.md § SOLID). A paper's
 // `paperimg:` and a section's `reportimg:` resolve here because the resolvers
 // are theirs, not because this screen learned the prefixes.
-import { InkHost } from "@/features/ink";
+import { InkHost } from "@/features/ink/host";
 import { PaperMarkdown, paperImageMarkdown } from "@/features/papers";
 import { PaneErrorBoundary, PaperPdfPane } from "@/features/reader";
 import {

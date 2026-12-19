@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const src = readFileSync(fileURLToPath(new URL("../../settings/ui/settings-screen.tsx", import.meta.url)), "utf8");
 
 test("settings still imports the Connections panel from features/sync", () => {
-  assert.match(src, /import \{ SyncSettings \} from "@\/features\/sync";/);
+  assert.match(src, /import\("@\/features\/sync"\)\.then\(\(m\) => m\.SyncSettings\)|import \{ SyncSettings \} from "@\/features\/sync";/);
 });
 
 test("settings still renders <SyncSettings /> in the sync tabpanel", () => {

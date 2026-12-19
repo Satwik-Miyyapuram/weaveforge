@@ -5,7 +5,6 @@ export * from "./ui/ink-bar-menus";
 export * from "./ui/ink-bar-more";
 export * from "./ui/ink-bar-view";
 export * from "./ui/ink-figures";
-export * from "./ui/ink-host";
 export * from "./ui/ink-idle-bar";
 export * from "./ui/ink-page-pointer";
 export * from "./ui/ink-print-preview";

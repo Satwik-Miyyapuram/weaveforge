@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { forceCollide } from "d3-force";
 import type {
   GraphViewSettings,
   Paper,
@@ -25,7 +24,6 @@ import {
 } from "./graph-canvas-hooks";
 import { useGraphColours } from "./graph-colours";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
-import { setGravity } from "./graph-gravity";
 import { paintStamp, paintStampLabel, shapeHalf, stampRadius, textWidth } from "./graph-stamp";
 import { useGraphCanvasSize } from "./use-graph-canvas-size";
 import { useGraphHover } from "./use-graph-hover";
@@ -37,6 +35,12 @@ import { filterLocal } from "./local-filter";
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
 // disable d3Force/forceCollide/autoFit/refresh.
 const ForceGraph2D = dynamic(() => import("./force-graph-2d"), { ssr: false });
+
+let forcesPromise: Promise<[typeof import("d3-force"), typeof import("./graph-gravity")]> | null = null;
+function loadGraphForces() {
+  forcesPromise ??= Promise.all([import("d3-force"), import("./graph-gravity")]);
+  return forcesPromise;
+}
 
 const FG = ForceGraph2D as unknown as React.ComponentType<
   Record<string, unknown> & { innerRef?: React.Ref<FgHandle> }
@@ -155,15 +159,22 @@ export function GraphCanvas({
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg?.d3Force) return;
+    let active = true;
     fg.d3Force("charge")?.strength?.(settings.chargeStrength);
     fg.d3Force("link")?.distance?.(settings.linkDistance);
     const center = settings.layout === "timeline" ? settings.centerStrength * 0.2 : settings.centerStrength;
     fg.d3Force("center")?.strength?.(center);
-    setGravity((name, force) => fg.d3Force?.(name, force), center);
-    // Re-energise so the new forces take effect immediately. Reheating only
-    // raises alpha — nodes keep their current positions and re-settle from
-    // there, rather than snapping back to the centre.
-    fg.d3ReheatSimulation?.();
+    void loadGraphForces().then(([, { setGravity }]) => {
+      if (!active || fgRef.current !== fg) return;
+      setGravity((name, force) => fg.d3Force?.(name, force), center);
+      // Re-energise so the new forces take effect immediately. Reheating only
+      // raises alpha — nodes keep their current positions and re-settle from
+      // there, rather than snapping back to the centre.
+      fg.d3ReheatSimulation?.();
+    });
+    return () => {
+      active = false;
+    };
   }, [settings.chargeStrength, settings.linkDistance, settings.centerStrength, settings.layout, fgReady]);
 
   // Rebuild graph data only when a field buildGraphData actually reads changes.
@@ -230,14 +241,11 @@ export function GraphCanvas({
   useEffect(() => {
     const fg = fgRef.current;
     if (!fg) return;
+    let active = true;
     // Keep nodes from piling on top of each other. Overlapping nodes share the
     // same pixels in the pointer buffer, so only the top one stays clickable —
     // spacing them by a hair more than their hit radius keeps every node
     // reachable, including after the user drags things around.
-    fg.d3Force?.(
-      "collide",
-      forceCollide<GNode>().radius((n) => (stampOn ? stampRadius(Math.max(3, n.val ?? 0)) : Math.max(3, n.val ?? 0)) + 3).strength(0.9),
-    );
     const topologyChanged = topologyRef.current !== topologyKey;
     topologyRef.current = topologyKey;
     if (topologyChanged) {
@@ -246,6 +254,18 @@ export function GraphCanvas({
       autoFit();
     }
     fg.refresh?.();
+    void loadGraphForces().then(([{ forceCollide }]) => {
+      if (!active || fgRef.current !== fg) return;
+      fg.d3Force?.(
+        "collide",
+        forceCollide<GNode>().radius((n) => (stampOn ? stampRadius(Math.max(3, n.val ?? 0)) : Math.max(3, n.val ?? 0)) + 3).strength(0.9),
+      );
+      if (topologyChanged) fg.d3ReheatSimulation?.();
+      fg.refresh?.();
+    });
+    return () => {
+      active = false;
+    };
   }, [data, topologyKey, autoFit, fgReady, stampOn]);
 
   useEffect(() => {

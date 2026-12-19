@@ -202,7 +202,10 @@ const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@weaveforge/core", "@weaveforge/mod-api", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
-  experimental: { externalDir: true },
+  experimental: {
+    externalDir: true,
+    optimizePackageImports: ["@weaveforge/core", "@weaveforge/mod-api", "@phosphor-icons/react", "lodash"],
+  },
   // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
   // runs on its own before a refresh, and this one cost ~48 s of each. Every
   // other build, CI and release included, still typechecks.
@@ -277,6 +280,11 @@ const nextConfig = {
             olShims,
             "import-overleaf-module.ts",
           ),
+          // Overleaf Pro upsell modal is unused; stub avoids bundling 1.38 MB of teaser media.
+          [path.join(overleafJs, "features/review-panel/components/upgrade-track-changes-modal")]: path.join(
+            olShims,
+            "upgrade-track-changes-modal.tsx",
+          ),
           // The parsers are generated from the submodule's grammars at build time.
           ...Object.fromEntries([
             lezer("latex", "latex.mjs"),
@@ -326,6 +334,12 @@ const nextConfig = {
     config.module.rules.push({
       test: /pdf\.worker\.mjs$/,
       include: /[\\/]pdfjs-dist-overleaf[\\/]/,
+      parser: { url: false },
+    });
+    // pdfium-raster.ts loads /pdfium.wasm from public/ (copied by copy-pdf-worker.mjs);
+    // suppress webpack's duplicate asset/resource copy of the 4.4 MB binary.
+    config.module.rules.push({
+      include: /[\\/]@embedpdf[\\/]pdfium[\\/]/,
       parser: { url: false },
     });
     // Overleaf's components import their own stylesheets; the build script

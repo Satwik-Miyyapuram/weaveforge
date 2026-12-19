@@ -38,6 +38,7 @@ const pixel = Jersey_10({
   weight: "400",
   variable: "--font-face-pixel",
   display: "swap",
+  preload: false,
 });
 
 /** Put on <html>: the CSS variables styles/base.css reads for its type stack. */

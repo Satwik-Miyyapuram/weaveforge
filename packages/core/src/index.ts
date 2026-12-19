@@ -8,104 +8,42 @@
 
 export * from "./shared/errors.js";
 export * from "./shared/parts.js";
-export * from "./shared/parts.js";
-export * from "./shared/parts.js";
-export * from "./shared/parts.js";
 export * from "./shared/markdown-image.js";
-export * from "./shared/parts.js";
-export * from "./shared/parts.js";
 export { JSON_KINDS, rust, setRustCore, type JsonDiff, type JsonDiffEntry, type JsonRow, type ParsedJsonData, type VaultPageBase, type WorkspaceJsonKind } from "./shared/rust.js";
-export * from "./shared/parts.js";
 export type { OutboundFetchLimits, PageTitle, UrlCheck, UrlRejection } from "./shared/core-contract.js";
 // config
 export * from "./config/parts.js";
-export * from "./config/parts.js";
 // features/papers
 export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/domain/parts.js";
-export * from "./features/papers/application/parts-1.js";
 export * from "./features/papers/application/parts-1.js";
 export * from "./features/papers/application/update-paper.use-case.js";
-export * from "./features/papers/application/parts-1.js";
-export * from "./features/papers/application/parts-1.js";
-export * from "./features/papers/application/parts-1.js";
 // features/logbook
-export * from "./features/logbook/domain/parts.js";
 export * from "./features/logbook/domain/parts.js";
 // features/report
 export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
-export * from "./features/report/domain/parts.js";
 // features/reading-lists
 export * from "./features/reading-lists/domain/parts.js";
-export * from "./features/reading-lists/domain/parts.js";
-export * from "./features/reading-lists/domain/parts.js";
-export * from "./features/reading-lists/domain/parts.js";
-export * from "./features/reading-lists/application/parts.js";
 export * from "./features/reading-lists/application/parts.js";
 // features/relations
 export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/domain/parts.js";
-export * from "./features/relations/application/parts.js";
-export * from "./features/relations/application/parts.js";
 export * from "./features/relations/application/parts.js";
 export { RemoveRelationUseCase } from "./features/relations/application/parts.js";
 // features/settings
 export * from "./features/settings/domain/parts.js";
-export * from "./features/settings/domain/parts.js";
-export * from "./features/settings/domain/parts.js";
-export * from "./features/settings/domain/parts.js";
 export { ManageSettingsUseCase } from "./features/settings/application/manage-settings.use-case.js";
 // features/projects
 export * from "./features/projects/domain/parts.js";
-export * from "./features/projects/domain/parts.js";
 // features/experiments
-export * from "./features/experiments/domain/parts.js";
-export * from "./features/experiments/domain/parts.js";
-export * from "./features/experiments/domain/parts.js";
 export * from "./features/experiments/domain/parts.js";
 // features/plan
 export * from "./features/plan/domain/parts.js";
-export * from "./features/plan/domain/parts.js";
 // features/org
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
-export * from "./features/org/domain/parts.js";
 export * from "./features/org/domain/parts.js";
 // features/sharing
 export type { Comment, CommentAnchor, NewCommentInput, NewShareInput, ResolvedShareLink, Share, ShareAccess, ShareableType, ShareLink, ShareLinkSaveInput, IShareLinkRepository, IShareLinkTokenHasher } from "./shared/core-contract.js";
 export * from "./features/sharing/domain/parts.js";
-export * from "./features/sharing/domain/parts.js";
-export * from "./features/sharing/application/parts.js";
-export * from "./features/sharing/application/parts.js";
-export * from "./features/sharing/application/parts.js";
-export * from "./features/sharing/application/parts.js";
-export * from "./features/sharing/application/parts.js";
 export * from "./features/sharing/application/parts.js";
 // features/tags
-export * from "./features/tags/domain/parts.js";
 export * from "./features/tags/domain/parts.js";
 // features/integrations
 export type {
@@ -125,33 +63,17 @@ export type {
 } from "./features/integrations/domain/parts.js";
 // features/dashboard
 export * from "./features/dashboard/domain/parts.js";
-export * from "./features/dashboard/domain/parts.js";
 // features/vault
 export type { NewVaultPageInput, ParsedFrontmatter, VaultPage, VaultPageFilter, VaultPageSummary, VaultPageTreeNode, WikilinkRef } from "./shared/core-contract.js";
 export * from "./features/vault/domain/vault-page-repository.js";
 // features/library
 export * from "./features/library/domain/parts.js";
-export * from "./features/library/domain/parts.js";
-export * from "./features/library/application/parts.js";
-export * from "./features/library/application/parts.js";
-export * from "./features/library/application/parts.js";
 export * from "./features/library/application/parts.js";
 // features/collab
 export * from "./features/collab/domain/crdt-update-store.js";
 // features/ai-assistant
 export * from "./features/ai-assistant/domain/parts.js";
 export * from "./features/ai-assistant/application/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/application/parts.js";
-export * from "./features/ai-assistant/application/parts.js";
-export * from "./features/ai-assistant/application/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
-export * from "./features/ai-assistant/application/parts.js";
-export * from "./features/ai-assistant/domain/parts.js";
 // storage
 export type { IBlobStore, IBlobFetcher } from "./storage/parts.js";
 export { BlobNotFoundError } from "./storage/parts.js";
@@ -301,18 +223,7 @@ export { INK_ENGINE_MAX_CONFIDENCE, type InkWordReadings } from "./ink/parts.js"
 export * from "./workspace/parts-2.js";
 export * from "./workspace/parts-1.js";
 export * from "./workspace/parts.js";
-export * from "./workspace/parts-1.js";
-export * from "./workspace/parts-2.js";
-export * from "./workspace/parts-1.js";
-export * from "./workspace/parts.js";
-export * from "./workspace/parts-1.js";
-export * from "./workspace/parts.js";
-export * from "./workspace/parts-2.js";
 // search
-export * from "./search/parts.js";
-export * from "./search/parts.js";
-export * from "./search/parts.js";
-export * from "./search/parts.js";
 export * from "./search/parts.js";
 // backend
 export type { AuthUser, AuthChangeCallback, IAuthService } from "./backend/parts.js";
