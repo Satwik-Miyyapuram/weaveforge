@@ -12,17 +12,9 @@ export const INK_TOOLS = ["pen", "highlighter", "shape"] as const;
 export type InkTool = (typeof INK_TOOLS)[number];
 
 /**
- * The palette a stroke's colour indexes into.
- *
- * Names, never hex: the design's palette rule is that no colour is written in
- * code, and a chunk that stored `#b45309` would survive a theme change as the
- * wrong colour. The binary container writes the index, so new colours go on
- * the end: an older reader that meets an index past its own list falls back
- * to the first entry rather than misreading the stroke.
- *
- * The first six are the theme's own tokens. The eight after them are the
- * marker colours the PDF reader's pen offers (`READER_ANNOTATION_COLORS`),
- * named here so a note and a paper draw from one palette.
+ * The palette a stroke's colour indexes into. Names, never hex, so a theme change recolours old ink.
+ * The chunk stores the index: append only (older readers fall back to the first entry).
+ * First six are theme tokens; the rest are the PDF reader's marker colours (`READER_ANNOTATION_COLORS`).
  */
 export const INK_THEME_COLOURS = ["text", "accent", "warn", "good", "info", "danger"] as const;
 
@@ -42,10 +34,8 @@ export const INK_COLOURS = ["text", "accent", "warn", "good", "info", "danger", 
 export type InkColour = (typeof INK_COLOURS)[number];
 
 /**
- * Page backgrounds. Painted from CSS tokens; nothing about them is stored.
- * The order is the binary enum (`ink-binary` byte 20), so new papers go on
- * the end: an older reader that meets an index past its own list falls back
- * to blank rather than misreading the page.
+ * Page backgrounds, painted from CSS tokens. Order is the binary enum (`ink-binary` byte 20):
+ * append only, older readers fall back to blank.
  */
 export const INK_PAPERS = ["blank", "dotted", "ruled", "grid", "wide"] as const;
 
@@ -86,11 +76,8 @@ export const INK_NOTE_MAX_PAGES = 50;
 export const INK_PACK_TOLERANCE = 1.2;
 
 /**
- * Pressure deviation, out of 255, that keeps a point the centreline does not need.
- *
- * A point carrying a heavy press or a lift inside a straight run would
- * otherwise vanish and the taper with it — the stroke would still be in the
- * right place and would no longer look written (§4.4).
+ * Pressure deviation, out of 255, that keeps a point the centreline does not need, so a press or lift
+ * inside a straight run keeps its taper (§4.4).
  */
 export const INK_PACK_PRESSURE_TOLERANCE = 20;
 
@@ -112,11 +99,8 @@ export interface InkStroke {
 }
 
 /**
- * One recognised line of a page.
- *
- * `strokeStart`/`strokeCount` are indices into the page's stroke list rather
- * than stroke objects, because that is what the container stores and because a
- * lasso's "copy as text" needs to map a line back to the strokes that drew it.
+ * One recognised line of a page. Stroke indices, not objects: that is what the container stores and
+ * lets "copy as text" map a line back to its strokes.
  */
 export interface InkLineRecord {
   strokeStart: number;
@@ -174,25 +158,16 @@ export interface InkNoteMeta {
  * ---------------------------------------------------------------------- */
 
 /**
- * The first line of an ink note's stored body.
- *
- * The database keeps a note as `title + body` and nothing else — no type column,
- * no frontmatter — so the ink metadata (§4.2's `ink:` block) has to travel inside
- * the body when the note is a row rather than a file. It travels as one HTML
- * comment on the first line, which markdown renders as nothing, the mirror
- * lifts into frontmatter on the way out (the Rust serializer) and puts back
- * on the way in. Everything after it is the text layer.
+ * The first line of an ink note's stored body: the §4.2 `ink:` metadata as one HTML comment, since a
+ * database note is only `title + body`. The mirror lifts it into frontmatter and back.
  */
 export const INK_BODY_HEADER = "<!-- weaveforge-ink";
 
 const INK_BODY_HEADER_LINE = /^<!--\s*weaveforge-ink\b([^]*?)-->[ \t]*\r?\n?/;
 
 /**
- * A header line that is not the first line is not metadata, it is damage: an
- * earlier build once wrote the header over a body that already had one, and a
- * cut-off copy (no `-->`) can be left at the top of the text layer, where the
- * reader would show it as page 1's text. Only the header line is metadata;
- * whatever else leads the text is dropped here so the next save heals the note.
+ * A header line that is not the first line is damage (e.g. a cut-off copy); only the first is
+ * metadata. Stray ones are dropped here so the next save heals the note.
  */
 const STRAY_HEADER_LINE = /^<!--\s*weaveforge-ink\b[^\n]*(?:\r?\n|$)/;
 
@@ -226,22 +201,9 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 // --- recognise ---
 /**
- * Recognition: the contract every handwriting engine implements, and the order
- * they are preferred in (§5.1–§5.2).
- *
- * This module is **pure types and policy** — it imports no engine, names no
- * platform and does no I/O. The engines live behind {@link InkRecogniser} in the
- * layers that can reach them: Windows Ink through the desktop helper, an online
- * stroke model in the web worker, Chromium's own API when a build has it. That
- * keeps "which engine" a runtime decision and lets an ink note with *no* engine
- * stay a valid note: a title, typed links and strokes.
- *
- * The distinction that is load-bearing is `online`. An online engine consumes
- * the trajectory — direction, order, speed, pen-up gaps, pressure — which is
- * exactly what the digitiser already reports. An image engine re-infers all of
- * that from a raster, which is why it needs hundreds of megabytes and seconds
- * per page. Engines that are online are preferred, and the retracted v1 plan's
- * image OCR is not in the order at all.
+ * Recognition: the contract every handwriting engine implements and their preference order (§5.1–§5.2).
+ * Pure types and policy: no engine, platform or I/O, so a note with no engine stays valid.
+ * Online (trajectory) engines are preferred; image OCR is not in the order.
  */
 /** A line of strokes, as segmentation hands it to an engine. */
 export interface InkLine {
@@ -261,9 +223,8 @@ export interface RecognisedLine {
 /** What an engine is given besides the strokes. */
 export interface InkRecognitionHints {
   /**
-   * Words the note is likely to contain — note titles, paper titles, citation
-   * keys. Windows Ink takes a word list as a recognition guide, which an image
-   * model cannot; where an engine ignores it, `vocab-match.ts` is the post-pass.
+   * Words the note likely contains (titles, citation keys). Windows Ink takes it as a guide; otherwise
+   * `vocab-match.ts` is the post-pass.
    */
   vocabulary: string[];
   /** BCP 47 tag. Engines are told the language rather than guessing. */
@@ -282,35 +243,9 @@ export interface InkRecogniser {
 }
 
 /**
- * The engines this build knows of, in the order they are tried (§5.2).
- *
- * One entry, and that is the honest list. `windows-ink` is the desktop engine and
- * costs nothing: `InkAnalyzer` ships with the OS, offline, with its language
- * models and shape recognisers already installed, reached over stdio by a helper
- * executable.
- *
- * **`stroke-ctc-small` and `chromium-hwr` used to be listed here and are gone.**
- * Neither ever existed: there are no stroke-model weights anywhere in this
- * repository, and `chromium-hwr` was described in this very comment as
- * "verified absent even on Windows Chromium, so it is wrapped and never relied
- * on". Listing them made the settings screen report two engines as
- * *unavailable* — "Built-in stroke model — not shipped in this build" — which is
- * a promise in a registry and an admission in the UI, and the reader rightly
- * asked what it was and why it was in their settings at all. A registry of
- * engines the build cannot run is not a plan; it is a list of noes.
- *
- * Their ids are **not** reserved for a later build. That was the original reason
- * for keeping them, and it bought nothing: an id nobody has ever produced a note
- * with does not need recognizing later. If a stroke model is ever trained, it
- * arrives with its own id and its own entry.
- *
- * `myscript` used to be last: a paid cloud recogniser, opt-in through a key in
- * Settings. It is gone, and its absence is a policy rather than a removal — the
- * app's claim about an ink note is that its text is read on the machine, and an
- * engine that has to be switched on is a claim with an exception in it.
- *
- * `trocr` is deliberately **not** here: revision 1's image OCR cost 240–330 MB
- * and 6–20 s a page, and §0.2 retracts it.
+ * The engines this build knows of, in the order they are tried (§5.2). Only `windows-ink`
+ * (`InkAnalyzer`, offline, via a stdio helper). Engines the build cannot run are not listed, and no
+ * cloud engine is: an ink note's text is read on the machine.
  */
 export const INK_ENGINES = [
   { id: "windows-ink@1", offline: true, online: true, platform: "desktop-windows" },
@@ -322,13 +257,8 @@ export type InkEngineId = (typeof INK_ENGINES)[number]["id"];
 export type InkEnginePlatform = (typeof INK_ENGINES)[number]["platform"];
 
 /**
- * The first engine that says it is available, or `null`.
- *
- * `available()` is asked in preference order and may be slow — it probes a
- * helper process or a model cache — so the winner is the caller's to keep for
- * the session rather than re-probing per page. An opt-in engine is passed in by
- * the caller that decided to opt in; this selector does not enable anything by
- * itself, which is what keeps the privacy line honest.
+ * The first engine that says it is available, or `null`. `available()` may be slow, so the caller
+ * keeps the winner for the session. Opt-in engines are passed in; this enables nothing itself.
  */
 export async function selectInkRecogniser(
   candidates: readonly InkRecogniser[],
@@ -359,11 +289,8 @@ export function isUnsureLine(line: RecognisedLine): boolean {
 }
 
 /**
- * An engine's own score, mapped to `[0, 1]` (Rust `map_ink_confidence`).
- *
- * Engines report confidence on scales of their own; this clamps and normalises
- * so the threshold above means one thing everywhere. An engine with a different
- * calibration passes `scale`.
+ * An engine's own score, mapped to `[0, 1]` (Rust `map_ink_confidence`). Pass `scale` for an engine
+ * with a different calibration.
  */
 export function mapInkConfidence(raw: number, scale = 1): number {
   return rust().mapInkConfidence(raw, scale);

@@ -1,23 +1,9 @@
 "use client";
 
 /**
- * The one place that decides what a document kind *is* on screen.
- *
- * `CollabBodyHost` — the shipped CodeMirror source editor with its Yjs binding —
- * is untouched and stays the renderer for every text kind. It is wrapped here,
- * never replaced, so the collaborative stack and its save policy are exactly
- * what they were. It is imported without its lazy boundary: this whole screen
- * is already loaded on demand.
- *
- * Read mode is each kind's own renderer — `VaultMarkdown` for a note, the
- * paper and report screens' for theirs — reused rather than rewritten, which
- * is what keeps this from being a third editor surface: there is no live
- * preview, no WYSIWYG, no click-to-edit at the caret. Read is read-only (a
- * picture's width is the one thing it writes), and a wikilink click opens a
- * tab.
- *
- * The per-kind decision is `documentKind(kind)` from `kind.ts`. Ink (`.ink.md`)
- * is one more row there and one more case here when it lands.
+ * The one place that decides what a document kind is on screen. `CollabBodyHost` (CodeMirror + Yjs) is
+ * wrapped, never replaced, and renders every text kind. Read mode reuses each kind's own renderer;
+ * it is read-only and a wikilink click opens a tab. Per-kind decision: `documentKind(kind)` in `kind.ts`.
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -146,18 +132,8 @@ export function cursorAt(view: EditorView): { line: number; col: number } {
 export type RendererName = "editor" | "markdown" | "ink" | "pdf_ink" | "ink_reader" | "overleaf";
 
 /**
- * The whole decision, as data.
- *
- * Pulled out of the component so it is testable without a DOM: this is the
- * switch the design's §3.3 table describes, and it is the only place in the
- * screen that knows a kind and a mode can interact.
- *
- * `body` is what makes Read mode honest for a note that carries ink. One note
- * kind holds both — you type in Edit, you draw over it in Ink — so its Read
- * mode is the *same sheet* with the pen put down, not the markdown view. Asking
- * `documentKind` alone answered "text" for every note, so Read dropped the
- * strokes, the figures and the diagrams and showed prose only, which is a
- * different document from the one Ink was drawing on.
+ * The renderer decision, as data (testable without a DOM). `body` matters: a note carrying ink reads as
+ * the same sheet with the pen down, not as markdown that drops the strokes.
  */
 export function rendererFor(kind: string, mode: DocumentMode, body = ""): RendererName {
   // The Overleaf row is a screen, the same in every mode.
@@ -193,11 +169,8 @@ export function documentSuffix(doc: Pick<Document, "kind" | "path"> | undefined,
 }
 
 /**
- * How each kind stores a pasted or dropped image, and the markdown it writes.
- *
- * The per-kind column `ui/kind.ts` cannot hold, because the values are
- * container calls; but it is the same shape of table, and it is the one an
- * ink note adds a row to. A kind with no row accepts no images.
+ * How each kind stores a pasted or dropped image, and the markdown it writes. A kind with no row
+ * accepts no images.
  */
 function imageStore(kind: string, id: string): ImageStore | null {
   switch (kind) {
@@ -256,9 +229,8 @@ export function surfaceBody(saved: string, live: string | null): string {
 }
 
 /**
- * A reader that flattens each document version once. CodeMirror documents are
- * immutable, so the input, keyup and change reports of one keystroke share a
- * single `toString()` of the whole note (0.9.6 N9).
+ * A reader that flattens each document version once: CodeMirror documents are immutable, so one
+ * keystroke's input, keyup and change reports share a single `toString()`.
  */
 export function docText(): (doc: { toString(): string }) => string {
   let last: object | undefined;
@@ -381,14 +353,8 @@ function DocumentHostView({
     [completions, tags, imagePaste, canCreate, citationFormat],
   );
 
-  // The renderers' own click handler pushes a route (`/notes?page=…`), which is
-  // right on their screens and wrong here, where the target is a tab. Caught
-  // in the capture phase, before that handler runs, and only for a link that
-  // resolved: an unresolved one carries `data-create` and is theirs.
-  // A plain `[label](/notes?page=…)` is the same link without the wikilink
-  // mark; left to the browser it is a full navigation, and the workspace
-  // reloads for a document one tab away. Any in-app target opens as a tab;
-  // any other root-relative one goes through the router, never the browser.
+  // Wikilinks and root-relative links open as tabs: caught in capture phase, before the renderers' own
+  // route push. Unresolved links (`data-create`) stay theirs; other root-relative targets go through the router.
   const router = useRouter();
   const onReadClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -413,12 +379,7 @@ function DocumentHostView({
 
   const renderer = rendererFor(tab.kind, mode, body);
 
-  // The read view's renderer, per kind, shared by Read mode and the live
-  // preview so the two never disagree about what a document means (§3.3's
-  // table again — one place, one decision per kind). A paper and a section
-  // read through their own screen's renderer, which is where their image
-  // prefix resolves; a note reads through the vault's, which is the one that
-  // takes this screen's link lists and can create a note.
+  // The read view's renderer per kind, shared by Read mode and live preview so they never disagree.
   const renderMarkdown = useCallback(
     (text: string) =>
       tab.kind === "paper" ? (
@@ -445,13 +406,7 @@ function DocumentHostView({
   const sheetPaperId = tab.kind === "paper" ? tab.id : null;
 
   if (renderer === "ink") {
-    // The one case §3.3 reserved, and the only place this screen mentions ink.
-    //
-    // The sidecar is not loaded here: this component is handed a body and a save
-    // callback by the pane, and an ink note's strokes live beside the note rather
-    // than in it (§4.6). `InkHost` therefore starts on the text layer the body
-    // already holds and asks the container's ink facade for its pages itself,
-    // which keeps the reading of `<name>.ink/` in the feature that owns the format.
+    // Ink: `InkHost` starts on the body's text layer and loads the `<name>.ink/` strokes itself.
     return (
       <InkHost
         noteId={tab.id}

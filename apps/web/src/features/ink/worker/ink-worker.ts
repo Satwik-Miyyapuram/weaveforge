@@ -65,13 +65,7 @@ export {
 // --- ink-background ---
 /// <reference lib="webworker" />
 
-/**
- * Background compositing for the ink worker (§4.8).
- *
- * Extracted from `ink-worker.ts` so background installation stays apart
- * from the worker's message pump.
- */
-
+/** Background compositing for the ink worker (§4.8). */
 
 export interface InkBackgroundState {
   background: ImageBitmap | null;
@@ -99,15 +93,6 @@ export function setBackground(
 
 // --- ink-export ---
 /// <reference lib="webworker" />
-
-/**
- * Page export for the ink worker: render to PNG (or transparent PNG) via the
- * renderer, or reply with null if no renderer is active.
- *
- * Extracted from `ink-worker.ts` so the export path stays apart from the
- * worker's message pump.
- */
-
 
 /** Export a rendered page to PNG (or transparent PNG) via the renderer. */
 export async function exportPage(
@@ -173,32 +158,10 @@ export function addStrokes(
 /// <reference lib="webworker" />
 
 /**
- * The ink worker: it owns the page, the renderer and the pen's render loop.
- *
- * Why the worker is not optional (§6.2.2): this app's main thread runs React,
- * CodeMirror, Yjs, file indexing and wiki lint, and measured tasks there reach
- * **16–74 ms** — one keystroke is 2–9 dropped frames at 120 Hz. Whatever draws ink
- * must not be in that queue. So the whole pipeline is here and the main thread does
- * three things: gate the pointer, filter the sample, forward a batch.
- *
- * What this worker owns:
- *
- * - the canvas, through `transferControlToOffscreen`, and its Canvas 2D context;
- * - the page's geometry ({@link InkPageBuffer}) and the R-tree over it
- *   ({@link InkStrokeIndex}), so a pick never costs the main thread a milisecond;
- * - the live stroke, with its predicted tail **replaced rather than committed**;
- * - the stroke as it is drawn is what is saved, so lifting the pen stores
- *   exactly the last frame drawn;
- * - a one-byte progress counter every frame, which is what the delegated trail
- *   reads to decide whether the worker is rendering behind (§6.2.6).
- *
- * It does not own the *decision* to use the delegated trail: the presenter lives on
- * the main thread, which tells the worker which path it is on through `viewport`
- * and expects a canvas choice made before the first `getContext` — attributes are
- * immutable and the first call wins silently, so a presenter that appears late has
- * to recreate the canvas rather than flip an attribute.
+ * The ink worker: owns the canvas, the page geometry and its R-tree, and the live stroke. The main
+ * thread's tasks reach 16–74 ms, so drawing lives here (§6.2.2). Canvas attributes are immutable after
+ * the first `getContext`, so the presenter choice must arrive first.
  */
-
 
 // The codec lives with the rest of the chunk plumbing rather than here: the
 // host writes a page's chunk too, when its background changes (§4.8).
@@ -236,11 +199,7 @@ const state = {
   renderer: null as InkRenderer | null,
   codec: null as InkChunkCodec | null,
   /**
-   * What undo replays, newest last.
-   *
-   * A step is an erase (restore to undo), a draw (erase to undo), or a move
-   * (translate back). Indices are the buffer's, which is why `replace-page`
-   * clears this: after a reorder they name different strokes.
+   * What undo replays, newest last. Indices are the buffer's, so `replace-page` clears this.
    */
   history: [] as HistoryStep[],
   redone: [] as HistoryStep[],
@@ -331,12 +290,7 @@ function commitStroke(stroke: LiveStroke): void {
 }
 
 /**
- * Fit a shape to a finished mark, and answer the fitted polyline.
- *
- * `null` when the recogniser abstains, which leaves the mark as drawn — a
- * shape tool that guesses is worse than one that sometimes does nothing. An
- * arrow is its shaft and its head joined into one path, which is what one
- * stroke can hold; the head's own doubling back is what draws the barbs.
+ * Fit a shape to a finished mark; `null` when the recogniser abstains, leaving the mark as drawn.
  */
 function snapShape(
   points: readonly number[],

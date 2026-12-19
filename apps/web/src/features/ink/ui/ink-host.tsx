@@ -1,33 +1,13 @@
 "use client";
 
 /**
- * The ink host: what `document-host.tsx` mounts for `kind === "ink_page"`.
- *
- * Everything the ink view is, in one component that the kind table can point
- * at (§6.1). It owns the tool state, the canvas, the pen hook and the
- * worker's non-pen traffic; {@link InkBar}, {@link InkPage} and
- * {@link InkTextLayer} are the presentational parts, and the wiring it used
- * to hold inline is now the hooks it names: the saves and the sidecar
- * (§use-ink-note-store), the pen (§use-ink-pen), the worker's answers
- * (§use-ink-worker-rpc), the layout (§use-ink-layout), page media
- * (§use-ink-page-media), what a page change does (§use-ink-page-lifecycle),
- * recognition (§use-ink-recognition), the ghosts (§use-ghost-images), the
- * keyboard (§use-ink-shortcuts) and the rail (§ink-rail).
- *
- * Three things about *this* layer are load-bearing:
- *
- * - **Stacking.** The canvas is the topmost element of the page area and the
- *   bar and the text column are siblings *outside* the page container. A
- *   translucent `desynchronized` canvas with DOM above it silently loses the
- *   low-latency path (§6.1, §6.2.8); the CSS and this markup are the two
- *   halves of that rule.
- * - **The live stroke is not in React.** The hook hands samples straight to
- *   the worker; the only state that changes during a stroke is the committed
- *   count, which the worker reports once per stroke.
- * - **One worker, one door.** Loading a page, resizing, the viewport
- *   transform, erase, undo, lasso, save and export all go through `pen.send`,
- *   because the pen path owns the worker and a second one would double the
- *   geometry.
+ * The ink host: what `document-host.tsx` mounts for `kind === "ink_page"` (§6.1). Owns tool state,
+ * the canvas, the pen hook and the worker's non-pen traffic; the wiring lives in the hooks it names.
+ * Load-bearing rules:
+ * - **Stacking.** The canvas is topmost in the page area; bar and text column are siblings outside it.
+ *   DOM above a translucent `desynchronized` canvas loses the low-latency path (§6.2.8).
+ * - **The live stroke is not in React.** Samples go straight to the worker.
+ * - **One worker, one door.** Everything goes through `pen.send`; a second worker would double geometry.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -97,13 +77,8 @@ export function InkHost({
 }: InkHostProps) {
   const [pageIndex, setPageIndex] = useState(initialPage);
   /**
-   * The page on screen, for a flow that takes several awaits to finish.
-   *
-   * Putting an image on a page means uploading it first, and by the time the
-   * upload resolves the reader may be looking at the page the flow just made —
-   * so a callback that finished later cannot ask the `pageIndex` it closed over.
-   * This is that question with a live answer: it decides whether the page the
-   * work was for is still the one in front of the user.
+   * The page on screen, live: an upload may resolve after the reader moved on, so async flows check
+   * this rather than the `pageIndex` they closed over.
    */
   const pageIndexRef = useLatestRef(pageIndex);
   const [showTextLayer, setShowTextLayer] = useState<boolean>(false);
@@ -152,10 +127,8 @@ export function InkHost({
   const [palette, setPalette] = useState<InkPalette>(INK_RENDER_COLOURS);
 
   /**
-   * The worker's answers, by request id (§use-ink-worker-rpc): history counts,
-   * the page's size, the lasso's selection, and the three asks. The door is a
-   * ref because the pen hook — which owns it — takes this hook's answer
-   * handler as one of its own inputs.
+   * The worker's answers, by request id (§use-ink-worker-rpc). The door is a ref because the pen hook,
+   * which owns it, takes this hook's answer handler as an input.
    */
   const sendRef = useRef<((message: InkWorkerMessage, transfer?: Transferable[]) => void) | null>(null);
   const rpc = useInkWorkerRpc({
@@ -206,10 +179,8 @@ export function InkHost({
   const { endStrokeRef, unmountedRef } = useUnmountEndsStroke();
 
   /**
-   * The note's own saves (§use-ink-note-store): the header and body written
-   * late, the sidecar loaded once, a blank page appended on ask. Placed here
-   * because the pen below needs `scheduleSave` and the store needs the RPC's
-   * `requestSave` above.
+   * The note's own saves (§use-ink-note-store). Placed here: the pen below needs `scheduleSave` and
+   * the store needs the RPC's `requestSave` above.
    */
   const {
     noteBody,
@@ -351,10 +322,8 @@ export function InkHost({
   const { setPaper, setHand } = useInkMetaSetters({ metaRef, pagesRef, setHandState, setPaperState, scheduleSave });
 
   /**
-   * The current page's recognition, for the column and for corrections
-   * (§use-ink-recognition). Asked for here rather than at the top of the
-   * component because the flow needs `requestModel`, which needs the worker
-   * the pen hook owns.
+   * The current page's recognition (§use-ink-recognition). Placed after the pen: it needs
+   * `requestModel`, which needs the pen hook's worker.
    */
   const recognition = useInkRecognition({
     recogniser: deps.recogniser.bind(deps),
@@ -383,10 +352,7 @@ export function InkHost({
   const { onFiguresChange, onFigureChange } = figureState;
 
   /**
-   * Page media (§use-ink-page-media): a page's background and its figures,
-   * by the three doors they arrive through — the bar's buttons, a drop, a
-   * paste. The flows own their uploads and their dialogs; the host owns the
-   * worker they tell and the page count they grow.
+   * Page media (§use-ink-page-media): backgrounds and figures from the bar, a drop or a paste.
    */
   const media = useInkPageMedia({
     noteId,
@@ -525,12 +491,8 @@ export function InkHost({
   const { recognise, onAccept } = recognition;
 
   /**
-   * The page as a PNG download, the page on paper, and the page as vectors.
-   *
-   * The blob comes from the worker's offscreen target, never a readback of the
-   * live canvas (§6.2.12). Printing uses that raster, not the DOM: the canvas is
-   * a viewport-sized window onto the sheet (§6.2.14), so a screen print crops.
-   * The files are named by the note's title.
+   * The page as PNG, print and SVG. The blob comes from the worker's offscreen target, never a readback
+   * of the live canvas (§6.2.12); print uses that raster since the canvas is viewport-sized (§6.2.14).
    */
   const { onExportPng, onPrint, onExportSvg, printDoc, closePrint } = usePageExport({
     requestExport,
@@ -682,12 +644,8 @@ export function InkHost({
     <div
       ref={wrapRef}
       className={`ink-wrap${showTextLayer ? "" : " ink-text-hidden"}`}
-      // Focusable but not a tab stop: the pane takes focus when it is clicked,
-      // which is what a paste is aimed at and what the keyboard shortcuts above
-      // already assume. A focusable thing inside it — a selected figure's
-      // frame — takes the focus itself, so its own keys (copy, cut, nudge)
-      // reach it: the frame cancels the pointer's default, which would
-      // otherwise have focused it.
+      // Focusable but not a tab stop: a click focuses the pane so paste and shortcuts reach it.
+      // A selected figure's frame takes focus itself for its own keys.
       tabIndex={-1}
       onPointerDownCapture={(event) => {
         const own = (event.target as Element).closest<HTMLElement>("[tabindex]");

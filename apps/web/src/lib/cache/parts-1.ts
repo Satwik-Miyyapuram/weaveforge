@@ -10,16 +10,9 @@ import type { ResourceType } from "@weaveforge/wasm";
 
 // --- app-idb ---
 /**
- * Shared IndexedDB handle for local caches.
- *
- * Both the screen cache and the search index live in this database. They must
- * open it at the same version and declare every store in one upgrade handler —
- * two modules opening the same database at different versions makes whichever
- * asks for the lower one fail with a VersionError, taking its cache with it.
- *
- * One connection, opened on first use and kept. It used to be opened per
- * operation, by five modules across sixteen call sites, so a screen load with a
- * cache miss and a search warm-up opened the same database a dozen times over.
+ * Shared IndexedDB handle for local caches. Screen cache and search index must open it at the same
+ * version with every store in one upgrade handler, or the lower version fails with a VersionError.
+ * One connection, opened on first use and kept.
  */
 const APP_DB_NAME = "thesis-screen-cache";
 export const SCREEN_STORE = "screens";
@@ -56,15 +49,8 @@ export function openAppDb(): Promise<IDBDatabase> {
     req.onsuccess = () => {
       const db = req.result;
       /**
-       * These two handlers are why a memoised handle is safe.
-       *
-       * Another tab opening the database at a newer version fires
-       * `versionchange` here, and the browser then refuses to let this
-       * connection do anything. Without the handlers below, this module would
-       * keep handing out that dead connection, every transaction would throw,
-       * and every caller swallows the failure — so all five caches would stop
-       * working silently, which is precisely what the version comment above
-       * exists to prevent.
+       * Why a memoised handle is safe: another tab upgrading fires `versionchange` and this connection goes
+       * dead; without these handlers every cache would fail silently.
        */
       db.onversionchange = () => {
         db.close();
@@ -85,12 +71,8 @@ export function openAppDb(): Promise<IDBDatabase> {
 }
 
 /**
- * Drop the shared connection.
- *
- * Called at the *end* of a device wipe, never in the middle: the clears
- * themselves open transactions through this same handle, so closing first
- * reopens the connection on the next clear and leaves a live handle behind
- * anyway.
+ * Drop the shared connection. Called at the end of a device wipe: the clears use this handle, so
+ * closing first would just reopen it.
  */
 export function closeAppDb(): void {
   const pending = opening;
@@ -103,11 +85,8 @@ export function closeAppDb(): void {
 
 // --- blob-fetch-cache ---
 /**
- * Cross-hook in-flight + settled cache for blob fetches.
- *
- * Settled blobs are bounded by bytes, least recently used out first: unbounded,
- * every figure fetched in a session stayed in memory for the life of the tab.
- * Map order is insertion order, so a read moves its entry to the end.
+ * Cross-hook in-flight + settled cache for blob fetches. Settled blobs are bounded by bytes, LRU out
+ * first (Map order is insertion order, so a read moves its entry to the end).
  */
 export const BLOB_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
 const settled = new Map<string, Blob>();
@@ -217,12 +196,7 @@ export async function fetchBlobsCached(
 type RepoCache = Map<string, Promise<unknown>>;
 type RepoSettled = Map<string, unknown>;
 
-/**
- * Releases one repository cache's registration.
- *
- * Idempotent, because a container may be disposed and a session reset may run in
- * either order.
- */
+/** Releases one repository cache's registration. Idempotent: dispose and session reset may run in either order. */
 export type RepoCacheDisposer = () => void;
 
 type RepoCacheEntry = {
@@ -232,14 +206,8 @@ type RepoCacheEntry = {
 };
 
 /**
- * Every live repository cache.
- *
- * Module-level, and it only ever grew: a container registers one entry per
- * repository, the entries were never removed, and `invalidateAllRepoCaches`
- * cleared each entry's *contents* while keeping the entry — and its two Map
- * objects — alive for the life of the tab. Rebuilding the container (which
- * happens whenever the backend or storage provider changes) added two dozen more
- * every time, and every write then walked all of them.
+ * Every live repository cache. Entries must be unregistered on dispose, or every container rebuild leaks
+ * two dozen more and every write walks them.
  */
 const allRepoCaches: RepoCacheEntry[] = [];
 
@@ -269,12 +237,8 @@ export function cacheProjectId(): string | null {
 }
 
 /**
- * Register a repository cache, and hand back the way to unregister it.
- *
- * The disposer travels to the caller through the register hook rather than
- * being threaded back through `cacheRepo` → `wireBackend` → twenty-four call
- * sites: the hook is already invoked once per registration, so it is the one
- * channel that costs nothing to widen.
+ * Register a repository cache, and hand back the way to unregister it (via the register hook, already
+ * invoked once per registration).
  */
 export function registerRepoCacheEntry(entry: RepoCacheEntry): RepoCacheDisposer {
   allRepoCaches.push(entry);
@@ -337,12 +301,8 @@ export function configureProjectCacheHooks(opts: {
 }
 
 /**
- * Forget the hooks a container installed.
- *
- * They are module-level slots rather than per-container state, so a container
- * that is disposed has to take its own hooks with it — otherwise the *next*
- * container's repository writes are reported to the previous one's invalidator,
- * which is a realtime channel nobody is listening to any more.
+ * Forget the hooks a container installed. Module-level slots, so a disposed container must take its
+ * hooks with it or the next one's writes reach a dead invalidator.
  */
 export function clearProjectCacheHooks(): void {
   onWriteHook = undefined;
@@ -383,11 +343,8 @@ export class ProjectLwwInvalidator {
         invalidateAllRepoCaches();
       }
     });
-    // Token first, then join. A private channel is authorized against the
-    // caller's identity, and a join that goes out before the socket has a token
-    // is an anonymous one — refused, then retried on a loop.
-    // Nothing awaits the token, so a refusal is logged here. A channel replaced
-    // or disposed while the token was on its way must not join.
+    // Token first, then join: a private channel join without a token is anonymous and refused.
+    // Nothing awaits the token, so a refusal is logged here; a replaced or disposed channel must not join.
     const channel = this.channel;
     void realtime.realtime
       .setAuth()
@@ -400,13 +357,8 @@ export class ProjectLwwInvalidator {
   }
 
   /**
-   * Leave the project's channel.
-   *
-   * `watch(null)` does this too, but only when something remembers to call it:
-   * the session reset nulls the project id without touching this, and a
-   * container rebuilt for a new provider dropped its invalidator with the
-   * channel still joined. A private channel per rebuild, held open for the life
-   * of the tab.
+   * Leave the project's channel. `watch(null)` does too, but session reset and container rebuilds never
+   * call it, which held a private channel open per rebuild.
    */
   dispose(): void {
     if (this.channel) void this.channel.unsubscribe();
@@ -427,22 +379,10 @@ export class ProjectLwwInvalidator {
 
 // --- cache-repo ---
 /**
- * In-memory caching decorator for repositories.
- *
- * Wraps a repository so read methods are memoized per active project, and any
- * write clears the cache. This makes switching tabs instant — screens that call
- * `list()`/`getTree()` on mount hit the cache instead of refetching from
- * the database every time — while writes keep the cache correct (no stale data).
- *
- * The cache lives for the lifetime of the page (the container is a singleton),
- * so it survives client-side tab navigation but not a full reload. Reads are
- * keyed by (projectId, method, args); concurrent identical reads share one
- * in-flight promise (deduped). Settled reads are returned without re-fetching
- * for the core's `revalidateAfterMs` (screen cache policy), the same window the screen cache
- * trusts, so a screen's revalidation reaches the store. Past it the read is
- * refetched; if that fails (offline), the older answer is served instead.
- * A failed read is not cached, and a read in flight when the cache is cleared
- * is not cached either: it started before the write that cleared it.
+ * In-memory caching decorator for repositories: reads memoized per (projectId, method, args), any write
+ * clears the cache. Concurrent identical reads share one promise. Settled reads are trusted for the
+ * core's `revalidateAfterMs`, then refetched (an offline failure serves the older answer). Failed reads,
+ * and reads in flight when the cache is cleared, are not cached.
  */
 export type CacheRepoOpts = {
   resourceType?: ResourceType;
@@ -561,12 +501,7 @@ export function cacheRepo<R extends object>(
 }
 
 // --- prefetch-screen ---
-/**
- * Warm screen data on tab hover (Phase 3).
- *
- * Prefetch is a best-effort guess, so a failed warm-up stays silent: the
- * screen reports its own failure when it is opened.
- */
+/** Warm screen data on tab hover. Best-effort: a failed warm-up stays silent. */
 export function prefetchScreenForPath(pathname: string): void {
   const screen = readyCore().screenForPath(pathname) as ScreenId | null;
   if (!screen) return;
@@ -578,14 +513,8 @@ export function prefetchScreenForPath(pathname: string): void {
 }
 
 /**
- * Start the loads a screen renders from and return them, so the caller owns
- * any failure.
- *
- * The switch is exhaustive over {@link ScreenId}: a screen added to the registry
- * without a case here falls through to the `never` assertion and stops
- * compiling, which is the one thing the three hand-kept lists could not do.
- * Whether a screen *should* prefetch is a decision — one with nothing worth
- * warming belongs in the `no-prefetch` group below, not in a missing case.
+ * Start the loads a screen renders from and return them, so the caller owns any failure. The switch is
+ * exhaustive over {@link ScreenId}: a new screen without a case stops compiling.
  */
 export function warmScreen(c: AppContainer, screen: ScreenId): Promise<unknown> {
   switch (screen) {

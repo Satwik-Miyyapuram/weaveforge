@@ -220,13 +220,8 @@ async function openAlexNeighbours(seed: PaperSummary, kind: RelatedKind, limit: 
 }
 
 /**
- * Work like the seed (S2 recommendations, then its references) or the papers
- * citing it. When Semantic Scholar has nothing — throttled, or the paper is
- * unknown to it — OpenAlex is asked the same question.
- *
- * Both the seed and the library are typed on the summary projection: this only
- * reads a paper's identifiers and title, all of which it carries. A full `Paper`
- * satisfies these types as well, so no existing caller changes.
+ * Work like the seed (S2 recommendations, then its references) or the papers citing it; OpenAlex is
+ * asked when Semantic Scholar has nothing. Seed and library are typed on the summary projection.
  */
 export async function fetchRelatedPapers(
   seed: PaperSummary,
@@ -272,32 +267,13 @@ export async function fetchRelatedPapers(
 
 // --- import-local-zotero.use-case ---
 /**
- * The Zotero running on this computer: its papers, then their annotations.
- *
- * Separate from `syncBibliography`, which reads the cloud library with an API
- * key. This one needs no key and no account: Zotero 7 serves a read-only copy of
- * the same API on loopback, and the desktop shell is what reaches it. Items not
- * yet in the library become papers first — a copy with no account has no other
- * way to fill its shelf — and annotations are then matched by the `zoteroKey`
- * every pulled paper carries.
- *
- * This orchestration used to be a method on `PapersFacade`, which is where the
- * findings against that class come from: a facade is a screen's view of the
- * container, and this is a workflow. Worse, it reached for the desktop bridge
- * itself, so the only way to test any part of it was to have an Electron shell
- * on the other side. The bridge is injected now, which is the whole point — a
- * test passes the object `desktop()` would have returned.
+ * The Zotero running on this computer: its papers, then their annotations. Separate from
+ * `syncBibliography` (cloud, API key): Zotero 7 serves a read-only API on loopback, reached by the
+ * desktop shell. New items become papers first; annotations match by `zoteroKey`. The bridge is injected.
  */
 
 export interface LocalZoteroImportResult {
-  /**
-   * How many items the local library added as papers.
-   *
-   * A count, not the papers: `ZoteroSync.pull()` returns how many it created,
-   * and the screen says "3 new papers". The declaration said otherwise for a
-   * moment during this extraction and the compiler caught it at the call site,
-   * which is the argument for the return type being written down at all.
-   */
+  /** How many items the local library added as papers (a count, as `ZoteroSync.pull()` returns). */
   papers: number;
   /** How many papers the annotations landed on. */
   annotations: number;
@@ -312,26 +288,13 @@ export class ImportLocalZoteroUseCase {
       addPaper: AddPaperUseCase;
       manageTags: ITagManager;
       /**
-       * The desktop bridge, or null anywhere but the desktop shell.
-       *
-       * Async so the composition root can keep importing it lazily: the bridge
-       * is only meaningful inside the shell, and the browser build has no use
-       * for it. A test supplies a fake and never touches Electron.
+       * The desktop bridge, or null anywhere but the desktop shell. Async so the composition root can import
+       * it lazily; a test supplies a fake.
        */
       bridge: () => Promise<DesktopBridge | null>;
       /**
-       * The Zotero collection this project syncs to, or `undefined` for the
-       * whole library.
-       *
-       * The same per-project setting the cloud sync reads — `projects.zotero_collection`,
-       * chosen in Settings — so "read Zotero on this computer" imports the
-       * collection the reader is actually working on rather than all 4,000
-       * items of their library. Absent means the whole library, which is what a
-       * reader who has never picked a collection gets, and is also what the
-       * cloud path does.
-       *
-       * A function rather than a value because the project can change between
-       * mounts, and the import must read the setting as it stands when it runs.
+       * The Zotero collection this project syncs to (`projects.zotero_collection`), or `undefined` for the
+       * whole library. A function: the project can change between mounts, so it is read when the import runs.
        */
       collection?: () => Promise<string | undefined>;
     },
@@ -392,10 +355,8 @@ export class ImportLocalZoteroUseCase {
 // --- load-papers-screen.use-case ---
 export interface PapersScreenData {
   /**
-   * **Summaries**, not full papers: the card grid paints a title, authors and
-   * tags, and the summary projection carries nothing else. Typing these as
-   * `Paper` claimed an `abstract`/`bibtex`/`metadata` every element does not
-   * have, which is how a written-back card could drop them (review-2 F6).
+   * Summaries, not full papers: typing these as `Paper` let a written-back card drop its abstract,
+   * bibtex and metadata.
    */
   papers: PaperSummary[];
   lists: ReadingList[];
@@ -454,32 +415,10 @@ export class PaperMergeRefusedError extends ValidationError {
 }
 
 /**
- * Folds duplicate papers into the one being kept.
- *
- * Everything that points at a duplicate is moved before the duplicate is
- * deleted: its reader annotations (re-created on the kept paper, with their
- * pins and quotation types following), its list memberships, the custom
- * field values the kept paper has no value for, and its relations. Notes link
- * to papers by title, so they need nothing. The duplicate's row goes last, and
- * only when every step before it succeeded — a failure part-way leaves both
- * papers, with the kept one holding more, never neither.
- *
- * Zotero decides which row survives. When a copy is linked to Zotero, a
- * linked row is the one kept whichever copy the reader picked, and the picked
- * copy's details fold into it — the reader chose which *paper* to keep, and
- * gets it, under a row Zotero knows. (The picked copy's row, when it is itself
- * linked; otherwise the first linked one.) Refusing instead left the reader
- * to guess which radio button the app would accept.
- *
- * When several copies are linked, the library is holding Zotero's own
- * duplicate. The extra linked copies are merged like any other and then
- * removed from Zotero too — the same removal Delete does — because a copy
- * deleted only here is still in Zotero, and the next sync would pull it back
- * as a fresh duplicate. Its Zotero annotations are re-created on the kept
- * paper as the app's own, so nothing the reader wrote goes with it. The Zotero
- * removal runs last, after everything has moved, and a failure there stops
- * before the local row goes: retrying the merge then finishes the job instead
- * of the copy coming back.
+ * Folds duplicate papers into the one being kept. Annotations, list memberships, missing custom field
+ * values and relations move first; the duplicate's row goes last, only when every step succeeded.
+ * A Zotero-linked row is the one kept (the picked copy's details fold into it). Extra linked copies are
+ * also removed from Zotero, last, or the next sync would pull them back; a failure there keeps the local row.
  */
 export class MergePapersUseCase {
   constructor(

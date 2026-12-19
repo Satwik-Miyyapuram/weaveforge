@@ -1,48 +1,9 @@
 /// <reference lib="webworker" />
 
 /**
- * Sentence encoder, off the main thread.
- *
- * A worker rather than an idle callback because this is not a task that yields:
- * one forward pass through a transformer is tens of milliseconds of solid
- * arithmetic, and a corpus is thousands of them. On the render thread that is
- * not jank, it is a frozen tab.
- *
- * The library is imported inside the worker and nowhere else, so the encoder
- * runtime never enters the main bundle. Nobody who leaves semantic search off
- * pays a byte for it.
- *
- * ## The `e.replace is not a function` failure, and where it actually comes from
- *
- * Every attempt to enable semantic search failed with that message and no
- * location. Resolved against the installed bundle, the stack is:
- *
- *     at new a.U (chunks/1637.<hash>.js)         ← webpack's Trusted Types URL shim
- *     at chunks/9500.<hash>.js:3:26787           ← onnxruntime-web, 122 KB
- *
- * Chunk 1637's a.U builds a URL from its argument and then strips the query and
- * fragment with a string replace; it throws when that argument is not a string.
- * Chunk 9500 is **onnxruntime-web**, whose WASM bootstrap resolves its own asset
- * URLs:
- *
- *     eA = new URL(new r.U(r(77649)).href, eT).href
- *     n.locateFile = e => new URL(e, u).href
- *
- * So this is not the worker construction, not `env.remoteHost`, and not the
- * library's cache — it is the ONNX runtime resolving a WASM asset path inside a
- * worker on the `app://` origin, where the script URL it is handed is not usable
- * as a base.
- *
- * dtype: "q8" is not the cause either: this happens during initialization,
- * before any weights are fetched, which is why no model bytes ever appear in the
- * cache directory.
- *
- * **What is not yet established:** which of those two calls is the failing one,
- * and therefore whether the fix is to give the runtime an explicit
- * wasmPaths/numThreads configuration or to serve the ORT assets from the app's
- * own host the way the weights already are. Both are testable; neither has been
- * tested. Recorded here so the next attempt starts from the location rather
- * than from the message.
+ * Sentence encoder, off the main thread: one forward pass is tens of ms of solid arithmetic, and a
+ * corpus is thousands. The library is imported only here, so the runtime stays out of the main bundle.
+ * Known failure point: onnxruntime-web resolving its WASM asset URLs inside a worker on `app://`.
  */
 
 export interface EmbedWorkerRequest {
@@ -81,14 +42,8 @@ let dimensions = 0;
 const post = (message: EmbedWorkerResponse) => (self as unknown as Worker).postMessage(message);
 
 /**
- * Absolute base URL for the app's exported assets, as seen from this worker.
- *
- * Derived from the worker's own script URL rather than assumed. This worker is
- * served as `/embedding-worker.js` from the app root — see
- * `scripts/build-embedding-worker.mjs` — so the base is the origin, and
- * onnxruntime-web's `.wasm` resolves to `/_next/static/media/` beneath it.
- * Derived rather than hard-coded because the desktop shell serves the bundle
- * from `app://weaveforge/` and the web build from a deployment root.
+ * Absolute base URL for the app's exported assets, derived from this worker's own script URL
+ * (`/embedding-worker.js` at the app root): desktop serves from `app://weaveforge/`, web from a deployment root.
  */
 function assetBase(): string {
   try {
@@ -124,32 +79,14 @@ async function load(id: number, model: string, host?: string): Promise<void> {
     remoteHost?: string;
   };
   /*
-   * `remoteHost` is deliberately **not** set to `host`.
-   *
-   * It used to be `app://models`, which is this app's real cache — and that is
-   * what broke the tokenizer. The library validates every remote URL as
-   * `http:`/`https:` (`fetch_file_head` returns `null` otherwise), so an `app:`
-   * host makes `get_file_metadata` answer "does not exist" for every file, and the
-   * tokenizer's file list comes back empty. Leaving the default `https://…` host in
-   * place keeps those validators satisfied; `env.fetch` below is what actually
-   * sends the bytes to this app's cache. `host` is still used, as the prefix the
-   * rewrite recognises.
+   * `remoteHost` is deliberately not `host`: the library validates remote URLs as `http:`/`https:` only,
+   * so an `app:` host empties the tokenizer's file list. `env.fetch` below routes the bytes to this app's cache.
    */
   env.allowLocalModels = false;
 
-  // Where onnxruntime-web fetches its own runtime, stated rather than inferred.
-  //
-  // It otherwise works this out from the script URL it was loaded as, and that
-  // inference is the origin of the whole failure this file's header describes.
-  // The runtime assets sit beside the worker at the app root, copied there by
-  // `scripts/build-embedding-worker.mjs` because the Next build bundles
-  // onnxruntime-web without carrying its sidecar files.
-  //
-  // Threads need SharedArrayBuffer. The web build has none (no cross-origin
-  // isolation), and asking for threads there fails at initialization rather
-  // than going faster, so it stays on one. The desktop shell enables it, and a
-  // 110M-parameter encoder on one core is the difference between a corpus
-  // embedding in minutes and in most of an hour.
+  // Where onnxruntime-web fetches its runtime, stated rather than inferred from the script URL. The assets
+  // sit beside the worker (copied by `scripts/build-embedding-worker.mjs`). Threads need SharedArrayBuffer:
+  // off on the web (no cross-origin isolation, init fails), on in the desktop shell.
   const backends = env.backends as { onnx?: { wasm?: Record<string, unknown> } } | undefined;
   const wasm = backends?.onnx?.wasm;
   if (wasm) {
@@ -159,63 +96,14 @@ async function load(id: number, model: string, host?: string): Promise<void> {
   }
 
   /*
-   * ## Why the tokenizer never loaded, and why it needs `https`
-   *
-   * The pipeline arrived with no tokenizer at all — `extractor.tokenizer` was
-   * `undefined` — and the library's factory only sets one `if (tokenizer)`, so
-   * `AutoTokenizer.from_pretrained` had resolved to nothing. Running that call
-   * directly gave the real error:
-   *
-   *     Cannot read properties of undefined (reading 'tokenizer_class')
-   *
-   * `loadTokenizer` destructures `[tokenizerJSON, tokenizerConfig]` from
-   * `get_tokenizer_files(...)`, which returns `["tokenizer.json",
-   * "tokenizer_config.json"]` **only if** `get_file_metadata(model,
-   * "tokenizer_config.json").exists`. That check has two ways to say yes and
-   * neither could be taken here:
-   *
-   *     // local branch
-   *     const response = await getFile(localPath);
-   *     if (typeof response !== "string" && response.status !== 404) → exists
-   *     // remote branch, guarded by:
-   *     if (env.allowRemoteModels && !local_files_only && validModelId) {
-   *
-   * and `fetch_file_head` — the only thing the remote branch asks — begins:
-   *
-   *     if (!isValidUrl(urlOrPath, ["http:", "https:"])) return null;
-   *
-   * **`app://models` is neither `http:` nor `https:`**, so the ranged request was
-   * never made, `exists` was false, the file list came back empty, and the
-   * pipeline was built with no tokenizer. Every file was reachable the whole time:
-   * `tokenizer.json`, `tokenizer_config.json`, `vocab.txt` and
-   * `special_tokens_map.json` all fetch from `app://models` with a 200, which is
-   * what made this take so long to see — the network was fine, the *protocol
-   * scheme* was the wrong shape for one guard.
-   *
-   * (The weights survive the same guard because `PreTrainedModel.from_pretrained`
-   * has a separate `app:`-aware path; the tokenizer has no such path.)
-   *
-   * ## The fix
-   *
-   * `remoteHost` stays `https://huggingface.co` so the library's URL validators
-   * are satisfied, and every request the library makes is redirected to this app's
-   * own cache by wrapping `env.fetch`: `app://models/...` for a file this app
-   * already serves, and the upstream host as the fallback. The cache stays the
-   * only place the bytes actually come from in the normal case, and the scheme the
-   * library insists on is only ever a shape it sees and never follows.
+   * Every library request is redirected to this app's cache by wrapping `env.fetch`: `remoteHost` stays
+   * `https://huggingface.co` to satisfy the library's URL validators, and upstream is only the fallback.
    */
   const upstreamFetch = env.fetch as typeof fetch;
   /*
-   * Where this app actually keeps the weights.
-   *
-   * `host` is the caller's cache, `app://weaveforge/models` in the desktop app:
-   * same-origin, because `app:` is not CORS-enabled and a fetch to the shell's
-   * `app://models` host is blocked as cross-origin before it is sent.
+   * Where this app keeps the weights: `host` is the caller's cache (`app://weaveforge/models` on desktop),
+   * same-origin because `app:` is not CORS-enabled. No host (a browser): weights come straight from upstream.
    */
-  // No host means no cache of this app's own: a browser, where the weights come
-  // straight from upstream. Defaulting to an `app:` host there sent every
-  // download to a scheme no browser can fetch, and enabling search by meaning
-  // on the web failed with a bare "Failed to fetch".
   const cachePrefix = host ? `${host.replace(/\/+$/, "")}/` : null;
   const pinnedHost = (() => {
     try {
@@ -254,18 +142,6 @@ async function load(id: number, model: string, host?: string): Promise<void> {
         }
       },
     });
-
-    /*
-     * Nothing to repair here any more — the tokenizer arrives.
-     *
-     * This block used to exist to diagnose a pipeline built without one, and to
-     * report what `extractor.tokenizer` actually was. That question is answered:
-     * the tokenizer was missing because the library validates remote URLs as
-     * `http:`/`https:` only and `app://models` failed that guard, so its file list
-     * came back empty. See the `env.fetch` rewrite above. A pipeline that arrives
-     * without a tokenizer is now a bug worth seeing rather than papering over, so
-     * the diagnostic is gone and the pipeline is used as it comes.
-     */
   } catch (error) {
     // What the worker could see, for the case where the error names nothing.
     const selfUrl = (self as unknown as { location?: { href?: string } }).location?.href;
@@ -318,12 +194,7 @@ self.addEventListener("message", (event: MessageEvent<EmbedWorkerRequest>) => {
       post({
         id: request.id,
         type: "error",
-        // The stack, not just the message.
-        //
-        // A one-line message from inside a library is a symptom several frames
-        // away from its cause: `e.replace is not a function` names neither the
-        // file nor the value, and reading it as a diagnosis cost a long detour.
-        // Six frames turn it into a location.
+        // The stack, not just the message: a library's one-line error names neither the file nor the value.
         message:
           error instanceof Error
             ? `${error.message}\n${(error.stack ?? "").split("\n").slice(0, 6).join("\n")}`

@@ -30,10 +30,8 @@ const REJOIN_BASE_MS = 1000;
 const REJOIN_MAX_MS = 30_000;
 
 /**
- * The sync handshake, on its own broadcast event. `hello` asks every peer for
- * the state the sender lacks; `state` answers it (and is answered once, with
- * `ack`, so both sides end up with the union). `seeded` says whether the sender
- * has reconciled the document with the row's body.
+ * The sync handshake, on its own broadcast event: `hello` asks peers for missing state, `state`
+ * answers (acked once, so both sides hold the union), `seeded` says the sender reconciled with the body.
  */
 type SyncMessage =
   | { type: "hello"; id: number; seeded: boolean; sv: string }
@@ -52,29 +50,15 @@ export interface RealtimeYjsProviderOptions {
   awareness?: Awareness;
   getSnapshotUpto?: () => Promise<number>;
   /**
-   * Write the document body out, and resolve `true` only when it is durable.
-   *
-   * The body is the other copy of everything compaction is about to delete log
-   * rows for: after a compaction, reconstruction is "the body, then the tail".
-   * The editor writes that body on a debounce and fire-and-forget, so a
-   * compaction could delete rows whose content existed only in memory — the one
-   * way this path can lose an edit rather than merely duplicate work.
-   *
-   * `false` means the write did not land (a rejected save is a real case: the
-   * logbook refuses an empty body). Compaction is then *deferred*, not attempted:
-   * the rows stay, the watermark does not move, and the next successful save
-   * compacts. Absent means the caller has no body to persist — a resource whose
-   * text lives only in the CRDT log — and compaction proceeds.
+   * Write the document body out; resolve `true` only when durable. Compaction deletes log rows the body
+   * must already hold, so on `false` compaction is deferred (rows stay, watermark unmoved).
+   * Absent: the resource's text lives only in the CRDT log, and compaction proceeds.
    */
   awaitBodyPersisted?: () => Promise<boolean>;
   crdtUpdateStore?: Pick<ICrdtUpdateStore, "compact">;
   /**
-   * Puts the row's stored body into an empty document. Runs *after* the CRDT
-   * log is replayed, and only then, because the log already carries the body
-   * for every resource that has been co-edited before: seeding up front and
-   * replaying on top of it concatenated the two, so every reopen doubled the
-   * text. The callback is responsible for its own "is the doc still empty"
-   * check — see `CollaborativeMarkdownEditor`.
+   * Puts the row's stored body into an empty document, only *after* the CRDT log is replayed: seeding
+   * first and replaying on top doubled the text. The callback checks the doc is still empty itself.
    */
   seed?: () => void;
   /** Surfaces transport failures that are otherwise silent. */
@@ -82,13 +66,8 @@ export interface RealtimeYjsProviderOptions {
   /** Fires on every successful join, so a stale failure notice can be cleared. */
   onConnected?: () => void;
   /**
-   * Whether there is anybody to broadcast to.
-   *
-   * False on a copy that works with no account: the document lives in a folder
-   * on one computer, there is no second editor and no socket to reach, and
-   * opening one anyway sent a failing request on every keystroke and put a
-   * "live sync unavailable" notice under a document nobody else can open. The
-   * CRDT log is still written — solo means no transport, not no history.
+   * Whether there is anybody to broadcast to. False on a no-account copy: no transport, but the CRDT
+   * log is still written (solo means no socket, not no history).
    */
   live?: boolean;
   /** Overrides the join timeout and rejoin backoff; tests shorten them. */
@@ -243,15 +222,9 @@ export class RealtimeYjsProvider {
   }
 
   /**
-   * Nobody can be reached, so there is nobody to wait for: seed now if not yet
-   * seeded, so the editor works alone. Seeding alone is safe even when a peer
-   * seeds alone too: the seed is made deterministically from (log state, body)
-   * (`reconcileWithBody`), so two seeds of the same state merge as one copy.
-   *
-   * Peers seen over the connection are forgotten, clock included, rather than
-   * marked removed: `removeAwarenessStates` bumps their clock locally, and the
-   * state they send again on reconnect (at their unchanged clock) would then be
-   * ignored.
+   * Nobody can be reached: seed now so the editor works alone. Safe even if a peer does too, since the
+   * seed is deterministic from (log state, body). Peers are forgotten, not marked removed:
+   * `removeAwarenessStates` bumps their clock, so their state on reconnect would be ignored.
    */
   private down() {
     this.subscribed = false;
@@ -271,22 +244,16 @@ export class RealtimeYjsProvider {
   }
 
   /**
-   * The join failed or stalled, or the joined channel was lost: work alone,
-   * then leave this channel and join a fresh one after a backoff, for as long
-   * as the provider lives. The next join runs the usual hello/state exchange,
-   * which merges both sides; it never seeds again. `closed`: the client has
-   * already dropped the channel, so there is nothing to remove.
+   * The join failed, stalled or was lost: work alone, then leave and rejoin a fresh channel after a
+   * backoff. The rejoin merges via hello/state; it never seeds again. `closed`: already dropped.
    */
   private lost(stage: string, detail: string, closed = false) {
     this.opts.onError?.(stage, detail);
     this.attempt += 1;
     this.clearJoinTimer();
     this.down();
-    // Removed, not only left: supabase-js keys channels by topic and hands back
-    // the registered one, so a channel merely left could come back as the "fresh"
-    // one. The join still waits for the removal, bounded by one join timeout or
-    // the channel's own leave timeout if longer, because realtime-js deregisters
-    // only once the leave settles; one that outlasts it is caught in `joinOnce`.
+    // Removed, not only left: supabase-js keys channels by topic and could hand the old one back as
+    // "fresh". The join waits for the removal (bounded), since realtime-js deregisters on leave settle.
     const old = this.channel;
     this.channel = null;
     if (old) this.retired = old;
@@ -492,16 +459,9 @@ export class RealtimeYjsProvider {
   }
 
   /**
-   * Reconcile the document with the row's body, once, and only when no other
-   * client is about to.
-   *
-   * Two clients that each rebuild one body from different reads of the log
-   * make different operations, and the merge holds the new text twice. So a
-   * client reconciles alone only when it has nobody to wait for: no channel, a
-   * seeded peer's state already merged in (its reconcile is then a no-op), or
-   * the listening window closed with no lower client id still unseeded. The
-   * others wait for that client's state. A peer that leaves unseeded says
-   * "bye"; the fallback covers one that drops without a word.
+   * Reconcile the document with the row's body, once, and only when no other client is about to:
+   * two independent reconciles merge the text twice. Reconcile alone when there is no channel, a seeded
+   * peer's state is merged, or the window closed with no lower unseeded client id ("bye" or fallback).
    */
   private maybeSeed(force = false) {
     if (this.seeded || this.destroyed || !this.booted) return;
@@ -553,15 +513,8 @@ export class RealtimeYjsProvider {
   }
 
   /**
-   * Write the document's current state to the CRDT log.
-   *
-   * `force` is what teardown uses. The `destroyed` guard exists to stop the
-   * idle timer firing into a provider that has gone away — but `destroy()` sets
-   * that flag before it calls this, so the final flush silently did nothing:
-   * every edit made since the last idle persist reached the row body (the
-   * editor saves that on its own debounce) and never reached the log. Reopening
-   * replayed a log that was behind, found a non-empty document so skipped the
-   * seed, and showed text older than what had been typed.
+   * Write the document's current state to the CRDT log. `force` (teardown) bypasses the `destroyed`
+   * guard, which `destroy()` sets before this final flush; otherwise the last edits never reach the log.
    */
   private async persistTail(force = false) {
     this.persistTimer = null;
@@ -637,26 +590,10 @@ export class RealtimeYjsProvider {
       }
     }
 
-    // Leave the channel *before* the awaits below, in this method's synchronous
-    // prologue. Tearing down last meant the `phx_leave` went out after
-    // `persistTail`'s round trip — long enough for React to have mounted the
-    // replacement editor, which joins the same topic. supabase-js keys channels
-    // by topic, so the late leave closed the *new* channel and live sync was
-    // dead for the rest of the session while the editor still looked fine.
-    //
-    // `unsubscribe`, not `removeChannel`: the latter drops the channel from the
-    // client's registry, and supabase-js disconnects the shared socket once the
-    // registry empties — taking the project-wide invalidation channel with it.
-    //
-    // Nothing awaits `destroy()` — React's cleanup fires it and moves on — so
-    // a rejection here is an unhandled one. Offline, both the leave and the
-    // closing persist reject (the socket is closed, the fetch fails), and each
-    // logged "Uncaught (in promise)" on every exit from Edit mode. They are
-    // reported through `onError` instead: the row body has its own save, so
-    // the failure is worth a notice, not a crash.
-    // Unseeded, say so first: a peer waiting on this client's lower id would
-    // otherwise wait out the whole fallback. `broadcast` still runs: only
-    // `onSync` checks `destroyed`.
+    // Leave synchronously, before the awaits: a late `phx_leave` closes the replacement editor's channel
+    // (same topic). `unsubscribe`, not `removeChannel`, which can disconnect the shared socket.
+    // Nothing awaits `destroy()`, so failures go to `onError` rather than unhandled rejections.
+    // Unseeded, say "bye" first so a peer waiting on this lower id does not wait out the fallback.
     if (!this.seeded) this.broadcast("sync", { type: "bye", id: this.opts.doc.clientID });
     this.channel?.unsubscribe().catch((err) => this.opts.onError?.("leave", formatError(err)));
 

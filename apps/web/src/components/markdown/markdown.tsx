@@ -22,24 +22,16 @@ interface WikilinkResolution {
 export type WikilinkResolver = (target: string, heading?: string) => WikilinkResolution;
 
 /**
- * The extra lookups a caller may hand the renderer beyond wikilinks.
- *
- * `resolveImageSrc` exists because an image reference in a note is not always a
- * URL the browser can fetch: a paper note writes `paperimg:<path>` and the bytes
- * behind it come from encrypted storage, so the caller — which knows how to
- * fetch them — resolves the src before render. It returns `null` for an asset it
- * cannot resolve, which drops the reference rather than leaving a broken image.
+ * The extra lookups a caller may hand the renderer beyond wikilinks. `resolveImageSrc` turns
+ * non-URL refs (`paperimg:<path>` from encrypted storage) into a src; `null` drops the reference.
  */
 export interface MarkdownRenderOptions {
   resolveWikilink?: WikilinkResolver;
   /** `paperimg:`/`vault:` src → a fetchable URL, or null to drop the image. */
   resolveImageSrc?: (src: string) => string | null;
   /**
-   * The maths renderer to use, when the caller has one.
-   *
-   * Left undefined in the app: `renderMath` falls back to the lazily-loaded KaTeX
-   * and emits a placeholder until it arrives. A test passes one so that what maths
-   * renders *as* can be asserted without loading KaTeX or standing up a DOM.
+   * The maths renderer, when the caller has one. Undefined in the app (lazy KaTeX with a placeholder);
+   * tests pass one to assert output without KaTeX or a DOM.
    */
   mathRenderer?: MathRenderer | null;
   /**
@@ -84,28 +76,16 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     .replace(/\b_([^_]+)_\b/g, "<em>$1</em>")
     .replace(/~~([^~]+)~~/g, "<del>$1</del>")
     .replace(
-      // Every prefix an image reference may carry. `paperimg:` is a paper
-      // note's figure and `reportimg:` a report section's; both were missing
-      // here, so on the ink sheet — the one surface that renders through this
-      // plain pass — those images came out as their own markdown source while
-      // the same note showed them in Read mode. Which of them the caller can
-      // actually fetch is `resolveImageSrc`'s answer, not this regex's.
+      // Every prefix an image reference may carry; which the caller can fetch is `resolveImageSrc`'s answer.
       /!\[([^\]]*)\]\((blob:[^\s)]+|vault:[^\s)]+|paperimg:[^\s)]+|reportimg:[^\s)]+|https?:\/\/[^\s)]+)\)/g,
       (_m, rawAlt: string, src: string) => {
         // Captures here are already HTML-escaped; only quote-escape for attrs.
-        // A `|50%` suffix on the alt is a display width, `c=` a crop and a
-        // trailing `left|right|center` a column placement
-        // (§markdown-figure-alt) — all placement, not description, so they
-        // become style and class while the bare alt is kept on a data
-        // attribute for the read view's image control to find the
-        // reference they came from.
+        // Alt suffixes (`|50%` width, `c=` crop, `left|right|center`, §markdown-figure-alt) become style and
+        // class; the bare alt stays on a data attribute for the read view's image control.
         const { alt, width, crop, align } = readyCore().parseMdImageAlt(rawAlt);
         const safeAlt = alt.replace(/"/g, "&quot;");
-        // The resolver is handed the src the regex captured. It answers with a
-        // fetchable URL, or null for an asset this note cannot reach — in which
-        // case the reference is dropped rather than left as a broken image.
-        // `??` would be wrong here: it maps that deliberate null back onto the
-        // raw src, which is exactly the broken image the resolver refused.
+        // The resolver answers a fetchable URL or null (drop the reference). Not `??`: that would map the
+        // deliberate null back onto the raw src, the broken image the resolver refused.
         const resolver = options?.resolveImageSrc;
         const resolvedSrc = resolver ? resolver(src) : src;
         if (resolvedSrc == null) return "";
@@ -161,12 +141,8 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
 }
 
 /**
- * One formula: rendered if KaTeX is in memory, a placeholder if it is not.
- *
- * Still synchronous, deliberately. This runs inside a string builder that four
- * screens call, and making it async would change the contract of all of them;
- * `Markdown` re-renders when the chunk lands, which is what turns the placeholder
- * into the formula.
+ * One formula: rendered if KaTeX is in memory, a placeholder if not. Synchronous on purpose: four
+ * screens call this string builder; `Markdown` re-renders when the chunk lands.
  */
 function renderMath(source: string, displayMode: boolean, renderer?: MathRenderer | null): string {
   // `undefined` means "use whatever is loaded", an explicit `null` means "render
@@ -709,12 +685,8 @@ export function splitFences(md: string): FenceSegment[] {
 }
 
 /**
- * A fresh matcher per render. A `g` regex keeps its position on the regex
- * object, and the Shiki pass awaits between matches — so two renders in
- * flight at once (a note opened from a link renders its preview, then its
- * full body a moment later) each reset and advanced the other's cursor. The
- * first came back with its prose pushed twice: the note, rendered twice over,
- * one copy under the other.
+ * A fresh matcher per render: a `g` regex keeps its position on the object, and the Shiki pass awaits
+ * between matches, so concurrent renders advanced each other's cursor (prose rendered twice).
  */
 function fenceMatcher(): RegExp {
   return new RegExp(FENCE_RE.source, FENCE_RE.flags);

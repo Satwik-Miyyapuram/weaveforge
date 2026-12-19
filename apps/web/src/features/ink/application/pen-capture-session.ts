@@ -1,13 +1,8 @@
 "use client";
 
 /**
- * One stroke's capture, in fields rather than in state.
- *
- * Split out of `use-pen-capture.ts` when that file crossed the repository's
- * hygiene ceiling. The session is the part of capture that never touches
- * React: it is driven by pointer events, writes to its own fields, and tells
- * the worker — which draws — as the stroke grows. The hook that mounts one
- * and the React state around it stay in `use-pen-capture.ts`.
+ * One stroke's capture, in fields rather than in state: driven by pointer events, never touching React.
+ * The hook that mounts it lives in `use-pen-capture.ts`.
  */
 
 import { type InkColour } from "@weaveforge/core";
@@ -99,12 +94,8 @@ export interface PenCaptureDeps {
 }
 
 /**
- * One stroke's worth of capture, in fields rather than in state.
- *
- * Every method is driven by a pointer event and writes to ref-held fields;
- * nothing calls into React. The worker is told about the live stroke as it grows
- * and is the thing that draws it, so the main thread's whole job is: gate the
- * pointer, filter the sample, forward the batch.
+ * One stroke's worth of capture. Methods write ref-held fields; the worker draws. The main thread's job:
+ * gate the pointer, filter the sample, forward the batch.
  */
 export class PenCaptureSession {
   private strokeId = 0;
@@ -149,11 +140,8 @@ export class PenCaptureSession {
   }
 
   /**
-   * A pointer went down.
-   *
-   * Returns the claim so the caller can arm the deferral timer and discard a
-   * cancelled stroke. A `defer` is not a stroke yet: nothing is filtered and
-   * nothing is sent until {@link confirmTouch} says the touch moved.
+   * A pointer went down. Returns the claim; a `defer` is not a stroke yet: nothing is sent until
+   * {@link confirmTouch} says the touch moved.
    */
   pointerDown(event: PenPointerEvent): PenClaim {
     const claim = this.deps.gate.begin(event);
@@ -178,14 +166,8 @@ export class PenCaptureSession {
   }
 
   /**
-   * A raw pointer update: the coalesced events *and* the dispatched one.
-   *
-   * The spec's coalesced list always ends with the dispatched event's own
-   * sample, but not always at the same sub-pixel position or the same
-   * `timeStamp` (WebView2 differs in both). So a non-empty list is the whole
-   * update and its last row takes the dispatched flag; the dispatched event
-   * is added on its own only when there is no list (Safari). Kept twice,
-   * every sample is a 1–2 unit zig-zag pair and the stroke wobbles.
+   * A raw pointer update. A non-empty coalesced list is the whole update (its last row takes the
+   * dispatched flag); the dispatched event is added alone only with no list (Safari). Both doubles samples.
    */
   pointerRawUpdate(event: PenPointerEvent): void {
     if (this.pointerId === null || event.pointerId !== this.pointerId) return;
@@ -214,13 +196,8 @@ export class PenCaptureSession {
         this.deps.predictionMs?.() ?? 0,
       );
       if (predicted.length > 0) {
-        // The real samples pending in the writer go out first, as their own
-        // message. A flush carries everything in the buffer under one flag, so
-        // flushing them together with the predicted tail would mark the real
-        // samples predicted too — and the worker discards a predicted tail when
-        // the next samples arrive, so most of the stroke would be lost, leaving
-        // only whatever the per-frame flush happened to send: a polyline of the
-        // few survivors.
+        // Real samples go out first, as their own message: flushed with the predicted tail they would be
+        // flagged predicted too, and the worker discards a predicted tail when new samples arrive.
         this.deps.writer.flush("samples", this.header!);
         // The stream saves the filter before the predicted run and restores it
         // after, so predictions never move the filter the next real samples use.
@@ -231,17 +208,9 @@ export class PenCaptureSession {
   }
 
   /**
-   * The pointer came up: hand the stroke to the worker.
-   *
-   * The up event is not a sample. It repeats the last move's position with a
-   * later time and, with the nib off the glass, zero pressure, so taking it
-   * would pull the filtered end onto it and drop the taper to nothing: the end
-   * would move as the pen lifts. tldraw likewise completes the stroke on
-   * pointer-up without adding a point.
-   *
-   * The one exception is an up that cuts the stroke at a sheet edge: the next
-   * piece begins exactly on the crossing, so this piece must end exactly there.
-   * The filter lags the pen, so it is reset first and the crossing goes in raw.
+   * The pointer came up: hand the stroke to the worker. The up event is not a sample (zero pressure would
+   * kill the taper). Exception: an up cutting the stroke at a sheet edge resets the filter and ends exactly
+   * on the crossing.
    */
   pointerUp(event: PenPointerEvent): void {
     if (this.active && event.pointerId === this.pointerId) {
@@ -322,12 +291,8 @@ export class PenCaptureSession {
     this.realSamples = 0;
     this.newest = event;
     this.deps.stream.resetFilter();
-    // A first sample that does not land on the page yet (the pen came down on the
-    // margin, or the sheet is not measured) must not cost the stroke. The gesture
-    // stays pending on its pointer and begins on the first move that lands; a
-    // gesture that never lands is released on pointer-up with no stroke sent.
-    // Telling the worker to begin before a point exists would leave it waiting
-    // for samples that never arrive.
+    // A first sample off the page must not cost the stroke: it stays pending until a move lands, and is
+    // released on pointer-up if none does. Never tell the worker to begin before a point exists.
     if (this.postBatch([this.rawRow(event, CAPTURE_FLAG_FIRST | CAPTURE_FLAG_DISPATCHED)], event) === 0) {
       this.header = null;
       return;

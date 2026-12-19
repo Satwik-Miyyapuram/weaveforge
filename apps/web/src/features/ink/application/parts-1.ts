@@ -13,18 +13,8 @@ import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 
 // --- eraser-tip ---
 /**
- * The pen's back tip, as an eraser.
- *
- * Windows digitizers report the Slim Pen's inverted end — and the eraser
- * barrel button — through the Pointer Events spec's fifth button: `button`
- * is `5` on the down that starts the contact, and the `buttons` bitmask
- * carries bit 5 (value `32`) for as long as the eraser end is the thing
- * touching the glass. Both spellings are the same fact, so both are read: a
- * driver that only sets one of them still works.
- *
- * A pen in the writing grip never reports either, so this never steals a
- * drawing stroke; and a hover with the pen inverted reports neither, so the
- * back tip erases only where the finger would — on contact.
+ * The pen's back tip, as an eraser: Pointer Events `button` 5 on down, or `buttons` bit 32 while
+ * touching. Both are read since some drivers set only one; a hover reports neither.
  */
 /** The `button` a down reports when the eraser end made the contact. */
 export const PEN_ERASER_BUTTON = 5;
@@ -69,14 +59,8 @@ const styled = (target: unknown): target is Styled =>
   typeof target === "object" && target !== null && "style" in target;
 
 /**
- * One erase sweep, down to up: whether a down erases, which pointer owns the
- * sweep, and the eraser cursor while it lasts. Notes and the reader share it so
- * the back tip behaves the same on a sheet and on a PDF page.
- *
- * A hovering pen reports nothing that tells its ends apart (no button, no bit,
- * same tilt and size), so after a back-tip lift the cursor stays with that
- * pointer until it leaves the surface or the front tip touches down. Windows
- * gives each entry into range a fresh pointerId, so the stickiness ends there.
+ * One erase sweep, down to up, shared by notes and the reader. A hovering pen cannot tell its ends
+ * apart, so the eraser cursor sticks to the pointer until it leaves range (Windows issues a new pointerId).
  */
 export class EraserSweep {
   private wasm: WasmEraserSweepState | undefined;
@@ -153,21 +137,9 @@ export class EraserSweep {
 
 // --- ink-chunk-codec ---
 /**
- * The codec a chunk is read and written with, on both sides of the worker.
- *
- * `deflate-raw` through `CompressionStream`, which every Chromium and Firefox
- * has and Safari 16.4+ does; brotli is **not** reachable from the web at all
- * (`CompressionStream` does not expose it, §4.3), which is why the desktop
- * build passes its own. `identity` — what a `null` here becomes — is for a
- * page small enough to have been stored raw.
- *
- * It is one module rather than two copies because the worker is no longer the
- * only writer: the host writes a page's chunk itself when the page's
- * background changes (§4.8), and a chunk written with one codec has to be
- * readable by the other. Absent `CompressionStream` this falls back to
- * identity, which decodes an uncompressed chunk correctly and refuses a
- * compressed one with the container's own error rather than silently
- * producing nothing.
+ * The codec chunks are read and written with, on both sides of the worker: `deflate-raw` via
+ * `CompressionStream` (the web has no brotli), `identity` for a page stored raw. Without
+ * `CompressionStream` it falls back to identity, which refuses a compressed chunk loudly.
  */
 /** The codec the app stores its chunks with, by name. */
 export const INK_CHUNK_CODEC_NAME = "deflate-raw" as const;
@@ -250,17 +222,8 @@ export async function pipeThrough(
 // --- ink-chunk-store ---
 /**
  * Where a note's stroke chunks live: the port, and the page loader over it.
- *
- * A chunk is one page's strokes, columnar binary, compressed (§4.3), and it is
- * addressed by the note's id and the chunk's name (`page-<n>`, fixed when the
- * page is made, so not its position) — order is the note's metadata and identity is the file (§4.1). The store knows
- * nothing about pages; `loadInkPages` is what turns the note's declared order
- * plus whatever chunks exist into the page list the host shows.
- *
- * Three stores answer this port: the `<name>.note.ink/` folder beside the note's
- * `<name>.note.md` (legacy `<name>.ink/` by `<name>.ink.md`) when a workspace folder is open, the encrypted blob bucket the vault's assets already use
- * otherwise, and memory for tests. The host cannot tell them apart, which is
- * the point — an ink note is an ink note whether it sits on disk or in the database.
+ * A chunk is addressed by note id and its fixed name (`page-<n>`); order is the note's metadata (§4.1).
+ * Stores: the `<name>.note.ink/` folder (legacy `<name>.ink/`), the encrypted blob bucket, and memory for tests.
  */
 export interface InkChunkStore {
   /** The chunk's bytes, or `null` where no such chunk exists. Throws when the read itself failed. */
@@ -313,12 +276,8 @@ export interface InkStoredPage {
 }
 
 /**
- * The pages of a note, in the note's order, with orphans appended (§4.2).
- *
- * A note with no chunks is a valid one-page empty ink note, and gets a fresh
- * chunk id so its first save has somewhere to go. A declared page whose chunk
- * is missing is kept — empty — rather than dropped, since dropping it would
- * silently renumber the pages after it.
+ * The pages of a note, in the note's order, with orphans appended (§4.2). A declared page whose chunk
+ * is missing stays (empty) so later pages are not renumbered.
  */
 export async function loadInkPages(
   store: InkChunkStore,
@@ -345,7 +304,6 @@ export async function loadInkPages(
   );
   return pages;
 }
-
 
 /** A store that forgets on reload. Tests, and the fallback where nothing else is wired. */
 export class MemoryInkChunkStore implements InkChunkStore, InkMigrationMarks {
@@ -534,19 +492,9 @@ export class StrokeEdgeSplit {
 
 // --- ink-trail ---
 /**
- * The Delegated Ink Trail: the OS compositor draws the wet tail between the
- * last frame the worker presented and the pen tip (§6.2.6).
- *
- * This is one of two mutually exclusive low-latency paths, and the choice is
- * made once, before the canvas gets its context: with a presenter the canvas
- * is `desynchronized: false` and prediction is off; without one it is the
- * other way round. So the presenter is requested up front, by the pen hook,
- * and the answer is what the worker's `init` carries.
- *
- * Coded against the WICG shape — `navigator.ink.requestPresenter({
- * presentationArea })` and `updateInkTrailStartPoint(event, { color, diameter
- * })` — and nothing here throws when the API is absent: Firefox, Safari and a
- * test runner all get `null`, which is the fallback path and a no-op trail.
+ * The Delegated Ink Trail: the OS compositor draws the wet tail to the pen tip (§6.2.6). Exclusive
+ * with `desynchronized` canvas + prediction, so it is requested before the canvas gets its context.
+ * Coded against the WICG shape; absent API yields `null`, never a throw.
  */
 /** The presenter, as this code uses it. The real one has more; a test needs this much. */
 export interface InkPresenterLike {

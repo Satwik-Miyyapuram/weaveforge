@@ -145,11 +145,7 @@ export function PdfReader({
     "annotations",
   );
   const [searchOpen, setSearchOpen] = useState(false);
-  /**
-   * Phones: which folded part of the chrome is open. The two rows used to
-   * scroll sideways to reach a dozen controls; now the row holds the page,
-   * zoom and the annotation tools, and find and the rest open on demand.
-   */
+  /** Phones: which folded part of the chrome is open. */
   const [phonePanel, setPhonePanel] = useState<"none" | "search" | "more">("none");
   const [find, setFind] = useState<{ matches: DocumentSearchMatch[]; active: number }>({ matches: [], active: -1 });
   const [flashPage, setFlashPage] = useState<number | null>(null);
@@ -206,14 +202,8 @@ export function PdfReader({
   const pen = usePenPrefs();
   const createTool: ReaderCreateTool = penOpen ? pen.prefs.tool : pickedTool;
   /**
-   * The ink colour, as the literal a stored annotation takes.
-   *
-   * The bar's swatches are the ink note's colour *names* (`INK_COLOURS`), so
-   * the paper's ink is written in the same vocabulary the note is; this is the
-   * one place a name becomes the hex a `ReaderAnnotation` carries. That hex is
-   * canonical: the Paper palette, whatever the theme, because the page under
-   * the mark is white and the stored colour must not depend on the theme the
-   * mark was made in (docs/building/ink-colours.md).
+   * The ink colour as a stored annotation's hex: always the Paper palette, since the page under the mark
+   * is white (docs/building/ink-colours.md).
    */
   const inkPalette: InkPalette = PAPER_INK_PALETTE;
   const hexOf = (colour: InkColour) => readyCore().paletteHex(inkPalette, colour);
@@ -303,9 +293,7 @@ export function PdfReader({
   );
 
   /**
-   * The annotations to paint on one page, with the mark being dragged shifted
-   * to where the pointer has it. Applying the offset at paint time keeps a move
-   * at display rate without rewriting the annotation list on every frame.
+   * The annotations to paint on one page, with the dragged mark offset at paint time.
    */
   /** The writing margin is as wide as the page it sits beside, on screen. */
   function marginWidth(pageNumber: number): number {
@@ -511,9 +499,8 @@ export function PdfReader({
   }, []);
 
   /**
-   * Ctrl+V of an image (a screenshot, a copied picture) lays it on the page in
-   * view, as Insert > Picture does. Only while the reader owns focus and the
-   * paste is not aimed at a text field.
+   * Ctrl+V of an image lays it on the page in view, only while the reader owns focus and the paste is
+   * not aimed at a text field.
    */
   const addPictureRef = useRef(addPicture);
   addPictureRef.current = addPicture;
@@ -534,24 +521,14 @@ export function PdfReader({
     return () => window.removeEventListener("paste", onPaste);
   }, []);
 
-  /**
-   * The pointer the page shows, from the one table both surfaces read
-   * (`inkCursorFor`, `features/ink`): a dot of the ink a nib lays down, at
-   * its on-screen size, and the eraser's block. The pointer tool is left
-   * alone — it is the arrow and the text I-beam the page already gives it.
-   */
+  /** The page's pointer, from `inkCursorFor` (shared with ink notes); the pointer tool is left alone. */
   const nibPoints = createTool === "highlighter" ? readyCore().inkNoteWidthToPdfPoints(markerWidth) : penWidth;
   const pageCursor = canCreate
     ? inkCursorFor(createTool, { hex: createColor, diameterPx: nibPoints * scale })
     : undefined;
 
   /**
-   * Ink is the ink mode's.
-   *
-   * With the pen away the reader is reading: the paper's marks are still drawn
-   * — they are what the page says — but nothing on it takes the pointer, so a
-   * pen or a finger goes to the page's own text instead of to a stroke lying
-   * over it, and a drag across a paragraph is a selection rather than a lasso.
+   * Ink is editable only in ink mode; otherwise the pointer goes to the page's text, so a drag selects.
    */
   const inkEditable = penOpen;
 
@@ -699,41 +676,19 @@ export function PdfReader({
   })();
 
   /**
-   * The pinch, previewed and then committed.
-   *
-   * While the fingers are down the zoom is a **transform** on the pages: paint
-   * only, no layout, no pdf.js — which is what keeps it at the display's rate.
-   * The commit is one change of scale afterwards, so every page is rendered once
-   * at the size it was dragged to instead of once per frame of the drag.
+   * The pinch: a transform while fingers are down (paint only), then one scale commit afterwards.
    */
   const [zoomPreview, setZoomPreview] = useState<{
     factor: number;
     x: number;
     y: number;
   } | null>(null);
-  /**
-   * The pages' boxes as they were before the pinch scaled anything, by page.
-   *
-   * The transform origins are measured against these for the whole gesture —
-   * see the preview effect below for why measuring them again would make the
-   * page drift while it zooms.
-   */
+  /** The pages' boxes before the pinch scaled anything, measured once to stop drift. */
   const pinchBoxes = useRef(new Map<string, { left: number; top: number }>());
 
   /**
-   * Give every page the size a scale means, at once.
-   *
-   * A page's box and its canvas are sized by pdf.js as it repaints — which is
-   * fine for one page at a time and wrong for a zoom, where every page changes
-   * size at the same moment: until each one is repainted its box has no size at
-   * all, so the document goes blank, reflows in pieces and drags the scroll with
-   * it. That is the flashing a pinch ended with.
-   *
-   * Doing it here instead takes the new layout in one step. The **bitmap is left
-   * alone**: the browser stretches the old one to the new size, so the page is
-   * never blank, and pdf.js repaints it sharp a moment later. Landscape is the
-   * rotation the reader already turns the page by, so the width and the height
-   * swap exactly as they do everywhere else.
+   * Give every page the size a scale means, at once, so a zoom does not blank and reflow page by page.
+   * The old bitmap is stretched until pdf.js repaints it.
    */
   const resizePagesFor = useCallback(
     (at: number) => {
@@ -763,15 +718,8 @@ export function PdfReader({
   );
 
   /**
-   * Every page takes the new scale at once, painted or not.
-   *
-   * A zoom, a turn or the pen rail's half share repaints only the pages in
-   * view; a page painted earlier kept its old size until it was scrolled back
-   * to, so the column was a mix of sizes — a page wider than the pane, one a
-   * sliver — and every offset past it, and so every jump to a page, was wrong.
-   * The old bitmap is stretched to the new box until its repaint lands, and
-   * the page at the top of the view stays there, the same share of the way
-   * down it, so switching mode keeps the place.
+   * Every page takes the new scale at once, painted or not, so offsets stay right; the top page keeps
+   * its place.
    */
   useLayoutEffect(() => {
     const scroller = containerRef.current;
@@ -787,22 +735,8 @@ export function PdfReader({
   }, [scale, resizePagesFor, containerRef]);
 
   /**
-   * Take a pinch: the real scale, and the scroll that keeps the point the pinch
-   * was about exactly where it is on screen.
-   *
-   * The layout takes its new size *before* the scale changes, so the frame the
-   * browser paints is the one the fingers were already looking at — the preview
-   * transform comes off at the same instant the pages become that size — and the
-   * scroll is then set against a layout that is already right, rather than
-   * waiting for pdf.js to grow the pages one by one.
-   *
-   * The anchor is **measured, not calculated**. Scaling the scroll offset is the
-   * obvious arithmetic and it is wrong here: the pages are centred in the
-   * scroller, so the content's own origin is not the scroller's, and a scaled
-   * offset drifts the page sideways every zoom. Instead the point's position
-   * *within the page under it* is taken before the resize and looked up again
-   * after — whatever centring, zoom or rotation did to the layout, the page
-   * moves by exactly the difference.
+   * Commit a pinch: resize first, then restore the anchor by measuring the point within the page under it
+   * (scaling the scroll offset drifts, since the pages are centred).
    */
   const commitZoom = useCallback(
     (factor: number, focusX: number, focusY: number) => {
@@ -814,14 +748,8 @@ export function PdfReader({
         return;
       }
       /*
-       * The reader is placing the view itself here. A zoom moves the scroll to
-       * keep the fingers' point still, which can land on another page — and the
-       * reader's own rule is to scroll the page being read to the top, smoothly.
-       * Left alone, that rule smooth-scrolls the whole zoom back out over half a
-       * second of frames: the anchor is set and then animated away from. The
-       * flag is the one the reader already uses when *it* moves the view; the
-       * timeout is only so a zoom that happens not to change the page cannot
-       * leave the next page change unscrolled.
+       * Suppress the reader's scroll-page-to-top rule, or it smooth-scrolls the zoom away from its anchor.
+       * The timeout keeps a non-page-changing zoom from swallowing the next page change.
        */
       suppressPageScroll.current = true;
       window.setTimeout(() => {
@@ -829,13 +757,8 @@ export function PdfReader({
       }, 400);
 
       /*
-       * The preview comes off *first*, and by hand. Its transform is still on
-       * the pages, and a bounding rect reports the transformed box — so a
-       * measurement taken now would be in scaled coordinates and then scaled
-       * again by the resize, which is how a zoom ended up offset from the point
-       * it was about. Clearing it here also means the frame the browser paints
-       * next is the one the hand was looking at: the pages are already the size
-       * the transform was showing.
+       * Clear the preview transform first: a bounding rect reports the transformed box, so measuring under
+       * it would scale twice.
        */
       for (const row of scroller?.querySelectorAll<HTMLElement>(".pdf-reader-page-row") ?? []) {
         row.style.transform = "";
@@ -878,19 +801,8 @@ export function PdfReader({
   );
 
   /**
-   * Show the pinch: the pages, scaled about the point the pinch is about.
-   *
-   * A transform moves nothing and re-renders nothing, so the gesture runs at the
-   * display's rate however many pages are on screen, and the pages off screen
-   * are left alone — there is nothing of theirs to repaint.
-   *
-   * The boxes the origins are measured from are **captured once, before any
-   * transform is applied**, and that is not a micro-optimisation: a bounding
-   * rect reports the *transformed* box, so measuring afresh each frame takes the
-   * origin from an already-scaled rectangle, and the anchor then walks a little
-   * further every frame — which is exactly what "the page drifts while I zoom"
-   * looks like. Nothing rescales the layout for the length of the gesture, so
-   * one measurement of it is the right one.
+   * Show the pinch as a transform about its centre. Boxes are captured once before any transform:
+   * measuring per frame reads already-scaled rects and the page drifts.
    */
   useLayoutEffect(() => {
     const scroller = containerRef.current;
@@ -959,10 +871,8 @@ export function PdfReader({
   );
 
   /**
-   * Two-finger pinch on trackpad/mousepad, or Ctrl/Cmd + mouse wheel scroll.
-   * Browsers emit trackpad pinch as WheelEvents with ctrlKey = true.
-   * Preview runs via CSS transform each animation frame without expensive pdf.js re-renders;
-   * once the gesture pauses (140ms debounce), commitZoom scales the pages and fixes the anchor.
+   * Trackpad pinch (WheelEvent with ctrlKey) or Ctrl/Cmd+wheel: CSS-transform preview per frame, then
+   * commitZoom after a 140ms pause.
    */
   useEffect(() => {
     const scroller = scrollerEl;
@@ -1076,13 +986,7 @@ export function PdfReader({
     };
   }, [scrollerEl]);
 
-  /**
-   * The size a page takes at a scale, rotation included.
-   *
-   * A page turned a quarter turn is as wide as it is tall and the other way
-   * about; the placeholder for a page not yet painted and the resize a zoom does
-   * both read their size from here, so a landscape page zooms as the same shape.
-   */
+  /** The size a page takes at a scale, rotation included. */
   function pageRenderSize(size: ReaderPageSize, at: number, turn: number) {
     const sideways = turn % 180 !== 0;
     // The same snapped size the paint gives the page box, so a page does not shift when it paints.
@@ -1139,7 +1043,6 @@ export function PdfReader({
       stopPrefetch();
     }
   }, [sideCollapsed, activeSideTab, startPrefetch, stopPrefetch]);
-
 
   const printAnnotationsOn = useCallback(
     (pageNumber: number) => annotationsByPage.get(pageNumber) ?? EMPTY_ANNOTATIONS,
@@ -1396,16 +1299,11 @@ export function PdfReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, locus, page, matchOnPage, highlightOnPage, renderPage, clearHighlights]);
 
-
-
-
   /** Where the last press on the page began, so a tap off the create bar dismisses it. */
   const pressRef = useRef<PagePress | null>(null);
 
   /**
-   * The end of a selection — the mouse button up, or the pen lifted — raises
-   * the create popover over the words it covers. A press inside the popover is
-   * the popover's, not a new selection.
+   * The end of a selection raises the create popover; a press inside the popover is not a new selection.
    */
   function onSelectionEnd(event: React.PointerEvent) {
     if (!canCreate || createTool !== "select") return;
@@ -1940,14 +1838,8 @@ export function PdfReader({
             />
           )}
           {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
-            // One row per page: the page itself, plus the blank strip the pen
-            // writes beside it. The row — not the page box — is the drawing
-            // surface. The strip is a sibling of the page, and the page box
-            // ends where it begins, so a pointerdown in the strip never reached
-            // the page's own `onPointerDown`: a stroke that began there was
-            // never captured, saved or painted, while the same stroke starting
-            // on the page worked. `screenToPdf` still measures the page box, so
-            // the coordinates land where they always did.
+            // One row per page: the page plus the pen strip beside it. The row is the drawing surface, or strokes
+            // starting in the strip were never captured; `screenToPdf` still measures the page box.
             <div
               className="pdf-reader-page-row"
               data-page={n}
@@ -1959,11 +1851,7 @@ export function PdfReader({
               // eraser's ring for the tip that rubs out. Set here rather than in
               // CSS because the page's class list cannot carry a data URL.
               style={canCreate && pageCursor ? { cursor: pageCursor } : undefined}
-              // Two fingers are the page's own gesture, so they are asked for
-              // first: a pinch that the tool also saw would draw a stroke and
-              // zoom the paper at once.
-              // A placed picture is asked next: a mouse on one drags it, as
-              // on an ink note, and the pen writes over it.
+              // Two fingers first (a pinch must not also draw), then a placed picture (a mouse drags it).
               onPointerDown={(e) => {
                 if (gestures.begin(e)) return;
                 if (pictures.pointerDown(n, e)) return;
@@ -1996,11 +1884,7 @@ export function PdfReader({
                 }${createTool === "erase" && canCreate ? " pdf-reader-page--erase" : ""}${
                   penSeen ? " pdf-reader-page--pen" : ""
                 }${flashPage === n ? " pdf-reader-flash" : ""}`}
-                // A page not yet painted takes the document's page size, so a
-                // jump to page 11 lands on page 11: with the CSS placeholder,
-                // every unpainted page between here and there was a short
-                // strip that grew as it scrolled into view, and the scroll
-                // came up pages short of its target.
+                // Unpainted pages take the document's page size, so a jump to page N lands on page N.
                 style={pageSize && !pageGeometries.current.has(n) ? unpaintedPageSize(pageSize, scale, rotation) : undefined}
               >
                 {/* An img, not a canvas: a canvas is a GPU layer and lifts every

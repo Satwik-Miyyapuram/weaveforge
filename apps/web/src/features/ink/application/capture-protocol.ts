@@ -1,27 +1,8 @@
 /**
- * The pen's message protocol: samples to the worker, events back, no per-sample
- * allocation (§6.2.13).
- *
- * A 240 Hz digitiser produces thousands of samples a second. Building an object
- * per sample on the main thread and `postMessage`-ing it is real garbage — enough
- * transient allocation to trigger a minor GC on the thread that must not hitch,
- * because a 2–5 ms pause there is a dropped frame on the pen path.
- *
- * So the protocol is a plain `Float32Array` of `[x, y, pressure, t]` quadruples,
- * filled in place and posted **once per animation frame**. `getCoalescedEvents()`
- * has already collapsed the digitiser's burst into one dispatch, so that is ~120
- * transfers a second rather than 240+.
- *
- * **A transferred buffer is gone.** `postMessage(buffer, [buffer])` *neuters* the
- * sender's array: it becomes a zero-length view over a detached buffer, and
- * reading or writing it afterwards fails silently — a stroke that simply stops.
- * The plan names this trap, and {@link InkSamplePool} with {@link InkSampleWriter}
- * is the answer: the writer hands over a buffer and immediately takes another,
- * so it never holds one it does not own, and the buffer it handed over comes back
- * through the pool when the worker is done with it. `capture-protocol.test.ts`
- * asserts all three halves — the handed-over buffer is detached, the writer's next
- * buffer is a different allocation, and the pool refuses to re-issue detached
- * memory.
+ * The pen's message protocol: samples to the worker, events back, no per-sample allocation (§6.2.13).
+ * Samples are a `Float32Array` of `[x, y, pressure, t]`, posted once per animation frame.
+ * A transferred buffer is detached on the sender, so writes fail silently; `InkSamplePool` and
+ * `InkSampleWriter` never hold a buffer they handed over (asserted in `capture-protocol.test.ts`).
  */
 
 import type { InkColour, InkPage, InkStroke } from "@weaveforge/core";
@@ -74,12 +55,8 @@ export type InkWorkerMessage =
        */
       mode: InkTransferMode;
       /**
-       * The codec the worker decodes chunks with.
-       *
-       * A name rather than a function, because a function cannot cross a worker
-       * boundary. `deflate-raw` is what the web build can reach — `CompressionStream`
-       * does not expose brotli — and `identity` decodes a chunk stored raw, which is
-       * what a small page is (§4.3).
+       * The codec the worker decodes chunks with: a name, since functions cannot cross to a worker.
+       * `deflate-raw` (no brotli in `CompressionStream`) or `identity` for a small page stored raw (§4.3).
        */
       codec?: "identity" | "deflate-raw";
       /**
@@ -151,15 +128,8 @@ export type InkWorkerMessage =
    */
   | { type: "export-page"; requestId: number; scale: number; transparent?: boolean }
   /**
-   * The current page's background image — an inserted PDF page's raster
-   * (§4.8) — or `null` for none. Sent by the host after every `load-page`,
-   * since the image lives in the vault and the host is what can fetch it. The
-   * bitmap is transferred; the worker owns it from here.
-   *
-   * `index` is the same attachment's 1-based position in the body
-   * (`inkAttachmentIndex`), which the chunk header carries. The worker keeps
-   * it on the page so a save that follows — the first stroke drawn over the
-   * image — writes the index back instead of zeroing it.
+   * The current page's background image (an inserted PDF page's raster, §4.8) or `null`; transferred.
+   * `index` is its 1-based attachment position, kept so the next save writes it back instead of zeroing it.
    */
   | { type: "set-background"; image: ImageBitmap | null; index?: number }
   /**
@@ -301,14 +271,8 @@ export interface InkSamplePoolOptions {
 }
 
 /**
- * Recycles sample buffers between the main thread and the worker.
- *
- * Both directions matter: the main thread needs a buffer per frame, and the
- * worker hands the memory back rather than letting 120 allocations a second
- * accumulate into a collection pause. A buffer still in flight is simply not in
- * the free list, so it cannot be handed out twice — which is the whole of the
- * "do not reuse a buffer you transferred" rule, expressed as a data structure
- * rather than as a comment.
+ * Recycles sample buffers between the main thread and the worker. A buffer in flight is not in the
+ * free list, so it cannot be handed out twice.
  */
 export class InkSamplePool {
   private readonly free: Float32Array[] = [];
@@ -365,15 +329,8 @@ function safeView(buffer: ArrayBufferLike): Float32Array | null {
 }
 
 /**
- * A buffer being filled with samples, and the discipline that keeps it usable.
- *
- * The writer owns exactly one buffer at a time. {@link flush} either transfers it
- * — and immediately takes another from the pool, so the writer never holds a
- * detached array — or structured-clones it, in which case the same memory is
- * simply refilled. Which of the two is a runtime decision (the plan ships option
- * 1 with option 2's buffer discipline, because `SharedArrayBuffer` needs COOP/COEP
- * headers this app does not send) and the failure both prevent is identical: a
- * stroke that silently stops after one batch.
+ * A buffer being filled with samples. `flush` transfers it and takes a fresh one, or clones and
+ * refills (no `SharedArrayBuffer`: it needs COOP/COEP headers this app does not send).
  */
 export class InkSampleWriter {
   private buffer: Float32Array;
@@ -449,15 +406,8 @@ export class InkSampleWriter {
   }
 
   /**
-   * Hand the pending samples to the worker and start a fresh buffer.
-   *
-   * Called once per animation frame by `use-pen-capture`, and from a full-buffer
-   * push. With nothing pending and `kind === "samples"` this does nothing at all,
-   * so a frame where the pen did not move costs no message.
-   *
-   * The **whole** capacity buffer is what travels, not the used prefix: the
-   * capacity is the unit the pool recycles, and a view shorter than the buffer it
-   * came from would come back as a different size.
+   * Hand the pending samples to the worker and start a fresh buffer; called once per animation frame.
+   * The whole capacity buffer travels, since that is the unit the pool recycles.
    */
   flush(
     kind: "samples" | "stroke-begin" | "stroke-end",

@@ -8,15 +8,8 @@ import type { PaneLayout, SectionState, WorkspaceTreeNode } from "@weaveforge/wa
 
 // --- explorer-state ---
 /**
- * Which explorer rows are expanded, and where that survives a reload.
- *
- * `localStorage`, per device, alongside the theme and paste preferences — an
- * explorer that reopens fully collapsed makes the user re-navigate to the note
- * they were editing every time the app restarts, and "which folders I keep open
- * on this machine" is not something to sync to other devices.
- *
- * The storage handle is a parameter rather than the global so the rules can be
- * tested without a DOM, and so a private-mode failure is one caller's problem.
+ * Which explorer rows are expanded, kept per device in `localStorage` (not synced). The store is a
+ * parameter so the rules test without a DOM.
  */
 export type { SectionState };
 
@@ -84,14 +77,8 @@ export interface KeyValueStore {
 }
 
 /**
- * The rows to open, from storage when there is a record and from the tree when
- * there is not.
- *
- * `roots` is required rather than defaulted so a caller cannot quietly get the
- * old hard-coded behaviour back by forgetting it. `migrate` is the caller saying
- * "this is the read that may correct a record written before a root existed" —
- * it should be true on exactly one read per session, the first one with roots to
- * compare against. See `migratedExpanded` for why it is not done unconditionally.
+ * The rows to open, from storage when there is a record and from the tree when there is not. `migrate`
+ * marks the one read per session that may correct a record written before a root existed.
  */
 export function readExpanded(
   store: KeyValueStore | undefined,
@@ -110,12 +97,8 @@ export function readExpanded(
     // migrated *from*: filling it in would undo the one answer that is a choice
     // rather than a record of a shape.
     if (saved.size === 0) return saved;
-    // The migration runs once per *browser*, not once per session. A per-session
-    // flag is not enough, and believing it was is how the first version of this
-    // shipped: a reader who collapsed the Log got it back on the next launch,
-    // because a fresh session cannot tell "this record predates the root" from
-    // "the reader closed it" — both are an absent key. The flag in storage is
-    // what tells them apart.
+    // Once per browser, not per session: a fresh session cannot tell "record predates the root" from
+    // "the reader collapsed it"; the stored flag does.
     return migrate && !readMigrated(store) ? readyCore().migratedExpanded(saved, roots) : saved;
   } catch {
     return new Set(fallback);
@@ -154,13 +137,8 @@ export function writeExpanded(store: KeyValueStore | undefined, expanded: Iterab
 }
 
 /**
- * The sections the explorer stacks, each collapsible on its own.
- *
- * A section is a view over documents, not a place documents live: Files is the
- * mirror folder, Reading lists is the same papers and notes seen through the
- * lists they belong to, Outline is the headings of the document on screen. That
- * is the VS Code arrangement, and it is why the same paper can appear in two
- * sections without either being a duplicate of the other.
+ * The sections the explorer stacks, each collapsible. A section is a view over documents, not where they
+ * live, so the same paper can appear in two sections.
  */
 export interface ExplorerSection {
   id: string;
@@ -205,17 +183,8 @@ export {
 
 // --- layout-storage ---
 /**
- * The pane layout, across restarts.
- *
- * Stored per device next to the explorer's collapse state, and validated on the
- * way back in rather than trusted: the record outlives the version that wrote
- * it, and a layout is a recursive structure where one wrong field renders as a
- * blank workspace with no way back. Anything that does not parse is one empty
- * pane — which is exactly what a first run looks like, so the failure is
- * survivable rather than a dead screen.
- *
- * The parse is Rust's (`layoutFromRecord`); this module only reads and writes
- * the storage key.
+ * The pane layout, across restarts, per device. Validated on read (Rust `layoutFromRecord`): anything
+ * that does not parse becomes one empty pane rather than a blank workspace.
  */
 export const LAYOUT_STORAGE_KEY = "weaveforge.editor.layout";
 
@@ -223,12 +192,8 @@ export const LAYOUT_STORAGE_KEY = "weaveforge.editor.layout";
 type LayoutStore = KeyValueStore & { removeItem?: (key: string) => void };
 
 /**
- * Each project keeps its own panes (`readyCore().layoutStorageKey`): a tab from
- * project A restored into project B is a document B cannot open.
- *
- * The raw record for a project. Layouts saved before they were per project
- * sit under the plain key: the first project opened adopts that record and
- * the plain key is cleared, so no second project inherits the same tabs.
+ * The raw record for a project (`readyCore().layoutStorageKey`). Layouts under the old plain key are
+ * adopted by the first project opened and the plain key cleared.
  */
 function readRaw(store: LayoutStore, projectId: string | null | undefined): string | null {
   const key = readyCore().layoutStorageKey(projectId ?? undefined);
@@ -266,9 +231,8 @@ export function writeLayout(
 }
 
 /**
- * A saved layout from before the 0.9.8 id strip names papers by their old id; those tabs
- * take the paper's path (`legacy`: old id to path). The layout is returned as is when
- * nothing matches.
+ * Layout tabs naming a paper by its old id take the paper's path (`legacy`: old id to path).
+ * Returned as is when nothing matches.
  */
 export function remapPaperTabs(layout: PaneLayout, legacy: ReadonlyMap<string, string>): PaneLayout {
   if (legacy.size === 0) return layout;
@@ -311,19 +275,13 @@ function remapTabs(layout: PaneLayout, pathOf: (tab: { kind: string; id: string 
 
 // --- workspace-load ---
 /**
- * The workspace's documents, in one load: every note, paper and report
- * section as a `Document`, the `@`/`[[` completion rows, the explorer tree,
- * and the reading lists as a view over the same rows.
- *
- * Out of the screen because it is the one part of it that is not wiring: a
- * reload is a pure function of the container's screen data and the bodies
- * already hydrated, and the screen only has to put the result into state.
+ * The workspace's documents in one load: notes, papers and report sections as `Document`s, completion
+ * rows, the explorer tree and reading lists.
  */
 // --- section-fallback ---
 /**
- * One explorer section's load, isolated: a section that fails falls back (and
- * so hides) without taking the others down, and the failure is logged rather
- * than vanishing.
+ * One explorer section's load, isolated: a failing section falls back without taking the others down,
+ * and the failure is logged.
  */
 export function sectionOr<T, F>(load: Promise<T>, section: string, fallback: F): Promise<T | F> {
   return load.catch((err: unknown) => {
@@ -344,12 +302,8 @@ export interface Document {
   title: string;
   body: string;
   /**
-   * Whether `body` is the whole document. A note arrives from `vault.flat` as
-   * a summary whose `bodyPreview` is the first 320 characters — enough to index
-   * and to label, not enough to edit: an ink note's figure lines and page
-   * breaks sit past that cut, and a save from a preview would write the
-   * truncation over the note. A tab hydrates its document before mounting an
-   * editor on it.
+   * Whether `body` is the whole document. A `vault.flat` summary holds only a 320-char preview; saving from
+   * it would truncate the note, so a tab hydrates before mounting an editor.
    */
   hydrated: boolean;
   /** Where the document sits, for the breadcrumbs. */
@@ -385,12 +339,8 @@ export async function ifSettled<T>(load: Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * Load the workspace. `hydrated` is the full note bodies fetched so far, by
- * id: a reload rebuilds the set from summaries, and a note already hydrated
- * keeps its full body as long as the summary still describes it.
- *
- * The reads and the list-items fetch are the only I/O here. The documents,
- * completions, trees and list membership are one Rust pass (`assembleWorkspace`).
+ * Load the workspace. `hydrated` is the full note bodies fetched so far, by id, kept while the summary
+ * still describes them. Assembly is one Rust pass (`assembleWorkspace`).
  */
 export async function loadWorkspace(hydrated: ReadonlyMap<string, string>): Promise<WorkspaceData> {
   // One lookup for the whole load: the tree, the log rows and every other path

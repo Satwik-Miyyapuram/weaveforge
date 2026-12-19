@@ -19,9 +19,8 @@ import { splitSheets } from "../application/ink-flowing-surface";
 import { reportFailure } from "./report-failure";
 
 /**
- * The app's stylesheets as the print document links them: the linked ones by
- * address, the inline ones by text. A sheet whose rules cannot be read (a
- * cross-origin one) is linked by address or, failing that, left out.
+ * The app's stylesheets for the print document: linked by address, inline by text; unreadable
+ * cross-origin sheets are linked or left out.
  */
 function documentStyleSheets(
   root: Document,
@@ -45,31 +44,18 @@ function documentStyleSheets(
   return sheets;
 }
 
-/**
- * Pixels per 0.1 mm unit in an exported or printed page.
- *
- * 2 is 508 dpi on A4 — enough that a printed page has no visible raster, and
- * what the PNG export has always used. The print lays the same raster over
- * the sheet's text, so paper and file match stroke for stroke.
- */
+/** Pixels per 0.1 mm unit in an exported page: 2 is 508 dpi on A4. */
 export const PNG_EXPORT_SCALE = 2;
 
 /**
- * Pixels per 0.1 mm unit in the print's ink raster: 1.25 is about 317 dpi on
- * A4, above what a printer resolves. The PNG export keeps 2, but a 508 dpi
- * page decodes to about 100 MB, and the print dialog's preview redraws it on
- * every scroll; this is under 40 MB. The print document sizes the image by
- * its page, so only the pixel count changes.
+ * Pixels per 0.1 mm unit in the print's ink raster (~317 dpi): 508 dpi decodes to ~100 MB, which the
+ * print preview redraws on every scroll.
  */
 export const PRINT_INK_SCALE = 1.25;
 
 /** What the three exports need from the editor; the host owns all of it. */
 export interface PageExportDeps {
-  /**
-   * The worker's raster of the current page, or `null` when it has none. The
-   * `transparent` flag asks for the ink without its sheet of white, for the
-   * compose below.
-   */
+  /** The worker's raster of the current page, or `null`; `transparent` omits the white sheet. */
   requestExport: (scale?: number, transparent?: boolean) => Promise<Blob | null>;
   /** The worker's strokes for the current page, for the vector export. */
   requestModel: () => Promise<InkPageModel>;
@@ -118,18 +104,8 @@ export interface PendingPrint {
 }
 
 /**
- * Compose the worker's page raster with the page's figures into one PNG.
- *
- * The worker's export — asked `transparent` — is the ink alone: its strokes,
- * nothing behind them, because this lays the paper down itself. The figures
- * are not ink: they are DOM on the sheet, not geometry the worker knows, so
- * a print or a PNG that spent only the worker's raster would drop every
- * pasted photo from the note. This draws the white sheet, each figure at its
- * own page-unit box with its crop insets, then the ink over them: what comes
- * out is the page as it looks, not the page as the worker knows it.
- *
- * Pure canvas work, deliberately: the DOM is a window onto the sheet
- * (§6.2.14) and printing it would crop the page to the scroll.
+ * Compose the worker's transparent ink raster with the page's figures (DOM, unknown to the worker)
+ * over a white sheet, into one PNG.
  */
 export async function composeWithFigures(
   ink: Blob,
@@ -192,11 +168,8 @@ export async function composeWithFigures(
 }
 
 /**
- * A page the worker is not holding, as the worker's transparent export would
- * draw it: its background image (if any) over the whole page, then its saved
- * strokes, drawn by the same code the page's canvas uses. `null` for a page
- * with neither. With `extent`, the canvas reaches that far so ink past the
- * page's edge is kept; the background still covers the page only.
+ * A page the worker is not holding, drawn as its transparent export would be: background, then saved
+ * strokes. `null` for neither. `extent` keeps ink past the page edge.
  */
 async function savedPageInk(
   strokes: readonly InkStroke[],
@@ -240,15 +213,8 @@ async function savedPageInk(
 }
 
 /**
- * Getting the current page out of the editor: the print preview, a full-page
- * PNG, and the page as vector SVG.
- *
- * Out of the host because none of it is about the drawing surface — it is three
- * readers of state the host already holds, and each one ends in a file rather
- * than in the pane. The pixels come from the worker's raster rather than from
- * the DOM, because what the user sees is a *window* onto the sheet — the
- * canvas is the size of the viewport, not the page (§6.2.14) — so printing the
- * screen would crop the page to whatever happened to be scrolled into view.
+ * Print, PNG and SVG of the current page. Pixels come from the worker's raster: the canvas is only a
+ * viewport-sized window onto the sheet (§6.2.14).
  */
 export function usePageExport(deps: PageExportDeps) {
   const {
@@ -274,14 +240,10 @@ export function usePageExport(deps: PageExportDeps) {
   const fileBase = `${baseName}-page-${pageIndex + 1}`;
 
   /**
-   * The worker's raster with the page's figures composed in, for the PNG. The
-   * raster is asked for transparent whenever there is a figure to compose:
-   * the compose draws the paper itself, and an opaque raster would cover the
-   * figures with its own sheet of white.
+   * The worker's raster with figures composed in; asked transparent whenever there is a figure.
    */
   /**
-   * A flowing note's sheets cut from the worker's one merged page; null for a
-   * paged note, where the worker holds the current page alone.
+   * A flowing note's sheets cut from the worker's one merged page; null for a paged note.
    */
   const flowingSheets = useCallback(async () => {
     if (!seamless) return null;
@@ -315,14 +277,8 @@ export function usePageExport(deps: PageExportDeps) {
   const closePrint = useCallback(() => setPrintDoc(null), []);
 
   /**
-   * The note for paper: every page on its own sheet, every layer of each, not the raster alone.
-   *
-   * The text is the underlay's own markup where the sheet is on screen (so a
-   * Mermaid diagram already upgraded prints as the diagram), or the markdown
-   * rendered afresh where it is not; the figures and the ink are embedded as
-   * data URLs so the document needs no vault. The ink is asked for
-   * transparent, which still carries the page's background image: only the
-   * white is left out, and the print document lays its own paper down.
+   * The note for paper: every page on its own sheet, every layer. Text, figures and ink are embedded as
+   * data URLs so the document needs no vault.
    */
   const print = useCallback(async () => {
     const host = root.current;
@@ -434,11 +390,7 @@ export function usePageExport(deps: PageExportDeps) {
   ]);
 
   /**
-   * The page as SVG: the strokes themselves, not a picture of them.
-   *
-   * The model comes from the worker (it owns the geometry) and the background
-   * comes from the vault, as a data URL — a blob URL would not survive the file
-   * being saved and opened again.
+   * The page as vector SVG. The background is a data URL: a blob URL would not survive save and reopen.
    */
   const exportSvg = useCallback(async () => {
     const sheets = await flowingSheets();

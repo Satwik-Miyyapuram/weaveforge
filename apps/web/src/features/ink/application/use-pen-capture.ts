@@ -1,31 +1,11 @@
 "use client";
 
 /**
- * Pen capture: which pointer may draw, what the samples are, and where they go.
- *
- * This is the reader's palm handling lifted out and made shared — the same rule
- * set, in one place, so the reader and an ink note cannot disagree about what a
- * resting hand is. What the reader has today (`use-page-pointer.ts`: once a pen
- * has been seen, touch never draws again; one pointer owns a stroke) is
- * `InkPenGate`, in `pen-gate.ts`, and its three palm layers are the plan's §3.
- *
- * Two things here are new, and both come from the plan's measurements:
- *
- * - **The live stroke never enters React state.** {@link PenCaptureSession} is a
- *   plain object with plain fields. A 240 Hz digitiser produces more samples per
- *   second than React renders frames, so a `setState` per sample would be a render
- *   per sample; the session therefore contains no state setter at all, which is a
- *   structural guarantee rather than a promise. The only things the screen
- *   re-renders for are `penSeen` — once per session — and a committed stroke,
- *   which the worker reports once.
- * - **Filtering happens once, here, for both consumers.** The delegated trail
- *   needs a diameter now and the worker needs the width it bakes into geometry
- *   (§6.2.5). One `CaptureStream` feeds both.
- *
- * The reader keeps its own React draft preview: it paints the in-progress stroke
- * as an SVG path in its JSX, and moving that into an offscreen worker is a change
- * to the reader's *rendering*, not to its capture. The gate is what the two
- * features share; the ink host is what uses the worker.
+ * Pen capture: which pointer may draw, what the samples are, and where they go. The palm rules
+ * (`InkPenGate`, plan §3) are shared with the reader so both agree on what a resting hand is.
+ * The live stroke never enters React state: a 240 Hz digitiser outpaces renders, so
+ * {@link PenCaptureSession} has no state setter. Filtering happens once, here, for both the
+ * delegated trail and the worker (§6.2.5).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -59,11 +39,7 @@ import {
   type InkTrailStyle,
 } from "./parts-1";
 
-/**
- * The session's names, still found here: `use-pen-capture` is the door the
- * reader, the ink host and the tests have always imported through, and the
- * session is one of its two pieces.
- */
+/** The session's names, re-exported: `use-pen-capture` is the import path consumers use. */
 export {
   PenCaptureSession,
 } from "./pen-capture-session";
@@ -110,7 +86,6 @@ export function writeStoredPenOnly(
   }
 }
 
-
 /* -------------------------------------------------------------------------
  * The React side
  * ------------------------------------------------------------------------- */
@@ -150,11 +125,8 @@ export interface UsePenCaptureOptions {
   /** The newest filtered sample and its width, for a host that draws its own tail. */
   onLive?: (sample: FilteredNibSample, width: number) => void;
   /**
-   * The Delegated Ink Trail (§6.2.6). Given, the hook asks the platform for a
-   * presenter over the canvas before the worker gets it, tells the worker which
-   * path it is on, and moves the trail's start point for every dispatched
-   * sample with the style this returns. Absent, the fallback path: prediction
-   * on, no presenter asked for.
+   * The Delegated Ink Trail (§6.2.6). Given, the hook asks for a presenter before the worker gets the
+   * canvas and updates the trail per dispatched sample. Absent: prediction on, no presenter.
    */
   trail?: {
     /** The style for a live sample of `width` (0.1 mm). */
@@ -172,23 +144,11 @@ export interface UsePenCaptureOptions {
   /** The worker's frame counter, for the trail's "is it behind?" check. */
   onFrame?: (frame: number) => void;
   onBackend?: (backend: "webgl2" | "canvas2d" | "none") => void;
-  /**
-   * Every worker event, after the hook has taken what it needs.
-   *
-   * The hook owns the pen; the host owns the page. Saves, page models, lasso
-   * selections and history depth are the host's business, and threading each
-   * through a named callback would make the hook grow with every tool.
-   */
+  /** Every worker event, after the hook has taken what it needs; the host owns page concerns. */
   onEvent?: (event: InkWorkerEvent) => void;
   /**
-   * The pen came near the screen.
-   *
-   * Fired on a pen pointer-down, which is the earliest signal this hook has: a
-   * hover that never becomes a stroke is not reported by the web platform, and the
-   * native shell's hover events are not bridged. Fired every time rather than once,
-   * because the tool can be moved away from a pen mode between strokes and the
-   * restore has to happen again — see `toolOnPenApproach` for the rule, which is
-   * idempotent when a pen mode is already selected.
+   * The pen came near the screen: fired on every pen pointer-down (hover is not reported), since the
+   * tool may change between strokes. See `toolOnPenApproach`, which is idempotent.
    */
   onPenApproach?: () => void;
   /**
@@ -221,24 +181,13 @@ export interface PenCaptureHandle {
   };
   /** The session, for a screen that wants to ask it anything. */
   session: PenCaptureSession;
-  /**
-   * Post a message to the worker.
-   *
-   * The pen path owns the worker, so everything else the page needs from it —
-   * loading a page's bytes, the viewport transform, resize, erase, undo, export —
-   * goes through this one door rather than the host standing up a second worker.
-   */
+  /** Post a message to the worker: the one door for everything the page needs from it. */
   send: (message: InkWorkerMessage, transfer?: Transferable[]) => void;
 }
 
 /**
- * The pen path, as a hook.
- *
- * A hook because it owns a worker and a canvas and a screen must be able to tear
- * both down; **not** because the samples go through React. Nothing here calls
- * `setState` from a pointer event: the state is `penSeen`, `penOnly`, and the
- * worker's backend — each changes about once per session. The worker's frame
- * counter goes to `onFrame` only: as state it re-rendered the sheet every frame.
+ * The pen path, as a hook: it owns a worker and canvas that must be torn down. No `setState` from
+ * pointer events; the frame counter goes to `onFrame` only (as state it re-rendered every frame).
  */
 export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
   const callbacksRef = useRef(options);
@@ -274,11 +223,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
   const deferTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /**
-   * Messages sent before the worker exists. The presenter is asked for before
-   * the worker starts (§6.2.6) and the answer is a promise, so the host's mount
-   * effects — `load-page`, `viewport`, `resize` — would otherwise land on a
-   * `null` worker and vanish; the page would then render at the renderer's
-   * default transform, with most of it outside the clip volume.
+   * Messages sent before the worker exists. The presenter is awaited first (§6.2.6), so mount messages
+   * (`load-page`, `viewport`, `resize`) are queued rather than lost.
    */
   const pendingRef = useRef<
     { message: InkWorkerMessage; transfer: Transferable[] }[]
@@ -534,10 +480,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
   }, []);
 
   /**
-   * The frame pump: batches reach the worker once per frame, not per sample.
-   * It runs only while a stroke is in progress, because between strokes there
-   * is nothing to send, and an always-on loop per ink page kept the renderer
-   * busy at 60 fps on an idle workspace (M04).
+   * The frame pump: batches reach the worker once per frame, and only while a stroke is in progress
+   * (an always-on loop kept an idle workspace at 60 fps, M04).
    */
   const pumpFrame = useRef(0);
   const startPump = useCallback(() => {
@@ -594,11 +538,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
       startPump();
 
       if (event.pointerType === "pen") {
-        // The pen is here, so a pen mode should be in force. Fired on every pen
-        // pointer-down rather than once, because the tool can be changed away from a
-        // pen mode between strokes — pick the eraser, put the pen down, pick the pen
-        // back up — and the restore has to happen again each time. It is idempotent
-        // when a pen mode is already selected, which is the common case.
+        // Fired on every pen pointer-down: the tool may have left pen mode between strokes. Idempotent.
         callbacksRef.current.onPenApproach?.();
         guardForPen();
       }
@@ -722,13 +662,8 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
 }
 
 /**
- * Which copy discipline the samples use.
- *
- * `SharedArrayBuffer` would make this moot and needs COOP/COEP headers this app
- * deliberately does not send (§6.2.13), so a batch is transferred and its buffer
- * comes back through the pool — the plan's option 1 with option 2's discipline. A
- * runtime without transferable typed arrays falls back to cloning, which costs
- * one small copy per frame.
+ * Which copy discipline the samples use: transfer through the pool (no `SharedArrayBuffer`: needs
+ * COOP/COEP, §6.2.13), or clone where typed arrays are not transferable.
  */
 export function transferMode(): InkTransferMode {
   return typeof structuredClone === "function" ? "transfer" : "clone";

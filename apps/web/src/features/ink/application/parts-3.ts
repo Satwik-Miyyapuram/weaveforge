@@ -14,22 +14,8 @@ import {
 
 // --- page-buffer ---
 /**
- * One page's geometry, as the renderer and the picker need it.
- *
- * The plan's §6.2.3 splits the work deliberately: the sidecar holds `Int16`
- * deltas and the page decodes once, on demand, into parallel arrays the GPU can
- * take as they are. This is that decode plus the two things the pen path needs
- * afterwards — appending a finished stroke without rebuilding anything, and
- * marking a stroke dead without moving memory (§6.2.4's tombstone).
- *
- * **Per-stroke typed arrays rather than one flat buffer.** A flat arena with a
- * stroke table is what §6.2.11's memory budget eventually wants, and it is the
- * right shape for a page whose strokes never change. What it is not good at is
- * this screen's actual pattern: strokes are appended one at a time as the user
- * writes, and removing one must not disturb the others. An array of small typed
- * arrays gives that for free, costs one allocation per stroke at append time
- * (never on the sample path), and keeps `stroke(i)` a single indirection. The
- * flat form stays available behind this interface if a profile ever asks for it.
+ * One page's geometry for the renderer and picker: decoded once into per-stroke typed arrays, so
+ * appends are cheap and an erase marks a stroke dead without moving memory (§6.2.4).
  */
 /** Bounding box as `[minX, minY, maxX, maxY]`, in 0.1 mm. */
 export type InkBounds = [number, number, number, number];
@@ -99,14 +85,8 @@ export interface IncomingStroke {
 }
 
 /**
- * A page's strokes, live.
- *
- * Liveness is a parallel `Uint8Array` rather than a splice, because the eraser
- * runs at 120–240 events a second and removing from the middle of an array of
- * 5 000 strokes is a copy per removal (§6.2.4). Dead strokes stay in place with
- * their bit cleared: `stroke(i)` refuses them, the index skips them, and the
- * renderer stops drawing them the moment the bit goes. Compaction is a rebuild-time
- * concern, not a gesture-time one.
+ * A page's strokes, live. Liveness is a parallel `Uint8Array`, not a splice: the eraser runs at
+ * 120–240 events/s (§6.2.4). Compaction is a rebuild-time concern.
  */
 export class InkPageBuffer {
   readonly width: number;
@@ -126,13 +106,8 @@ export class InkPageBuffer {
   /** Strokes ever added, dead ones included. Monotonic, so indices are stable. */
   private added = 0;
   /**
-   * The page's background as the chunk header records it: the 1-based index of
-   * the attachment in the note's body, or 0 for none (§4.3, §4.8).
-   *
-   * It is a field rather than a constant because the host can change a page's
-   * image while the page is loaded, and the next save has to write the new
-   * index — the strokes are the only thing a save is *about*, not the only
-   * thing it writes.
+   * The page background: 1-based attachment index in the note's body, or 0 for none (§4.3, §4.8).
+   * A field because the host can change it while the page is loaded.
    */
   private background = 0;
 
@@ -156,13 +131,7 @@ export class InkPageBuffer {
     this.background = readyCore().inkClampBackgroundIndex(index);
   }
 
-  /**
-   * The page a buffer wraps, ready to be packed back into a chunk.
-   *
-   * Dead strokes are dropped here rather than in the buffer: this is the save path,
-   * which is allowed to be the expensive one, and a chunk has no concept of a
-   * tombstone — "erased" and "never there" are the same thing on disk.
-   */
+  /** The page, ready to pack into a chunk; dead strokes are dropped here (save path). */
   toPage(): InkPage {
     return {
       width: this.width,
@@ -193,13 +162,7 @@ export class InkPageBuffer {
     return this.alive[index] ? this.strokes[index]! : null;
   }
 
-  /**
-   * Every slot, dead ones as `null`, so position equals buffer index.
-   *
-   * What a renderer is rebuilt from: it keys removal on the buffer's index, and
-   * a list with the dead strokes squeezed out would shift every index after the
-   * first tombstone.
-   */
+  /** Every slot, dead ones as `null`, so position equals buffer index (renderer removal keys on it). */
   allStrokes(): (InkStrokeGeometry | null)[] {
     const out: (InkStrokeGeometry | null)[] = [];
     for (let i = 0; i < this.strokes.length; i += 1) {
@@ -217,13 +180,7 @@ export class InkPageBuffer {
     return out;
   }
 
-  /**
-   * Add a finished stroke and answer its index.
-   *
-   * The index is stable for the life of the buffer: a later erase clears a bit
-   * rather than shifting anything, so the R-tree's leaf order and the renderer's
-   * instance ranges both keep meaning what they meant when they were built.
-   */
+  /** Add a finished stroke and answer its index, stable for the life of the buffer. */
   append(stroke: IncomingStroke | InkStroke): number {
     const geometry = toGeometry(stroke);
     const index = this.strokes.length;
@@ -278,11 +235,8 @@ export class InkPageBuffer {
   }
 
   /**
-   * Drop dead strokes and renumber.
-   *
-   * Called at a gesture boundary and never during one: everything that holds an
-   * index — the R-tree, the GPU instance ranges, an undo record — has to be told
-   * about the new numbering, so it is one deliberate pass rather than a habit.
+   * Drop dead strokes and renumber. Only at a gesture boundary: every index holder (R-tree, GPU ranges,
+   * undo) must be told.
    */
   compact(): Map<number, number> {
     // Rust `kept_indices`: the old index of each live stroke, in order.
@@ -317,15 +271,7 @@ export class InkPageBuffer {
   }
 }
 
-/**
- * Build the buffer's form of a stroke.
- *
- * Two shapes arrive here and both are common: a stroke from the sidecar (already
- * simplified, already absolute) and one from the pen (absolute, and simplified by
- * the worker before it got this far). So this is a copy into typed arrays plus a
- * bounding box, and no simplification — where "simplify before committing" lives
- * is the worker, per §4.4.
- */
+/** Copy a stroke into typed arrays plus a bounding box; simplification happens in the worker (§4.4). */
 export function toGeometry(
   stroke: IncomingStroke | InkStroke,
 ): InkStrokeGeometry {
@@ -377,11 +323,7 @@ export function fromGeometry(stroke: InkStrokeGeometry): InkStroke {
 }
 
 // --- pdf-page-raster ---
-/**
- * A PDF page as a page background (§4.8): one page rasterised to a PNG the
- * vault keeps as an attachment. `lib/pdf-lib` is the shared loader, so the
- * bundle is fetched once on either feature's first use.
- */
+/** A PDF page rasterised to a PNG attachment as a page background (§4.8). */
 export interface RasterisedPdfPage {
   blob: Blob;
   /** The raster's size in pixels; the aspect is the page's. */
@@ -445,11 +387,7 @@ export async function renderPdfPage(
   }
 }
 
-/**
- * pdf.js transfers the buffer it is given to its worker, which detaches the
- * caller's copy. A page count followed by a render must each hand over their
- * own, or the second `Uint8Array` is built on a detached buffer and throws.
- */
+// pdf.js transfers (detaches) the buffer it is given, so each call needs its own copy.
 function copyOf(bytes: ArrayBuffer): Uint8Array {
   return new Uint8Array(bytes.slice(0));
 }
@@ -479,20 +417,8 @@ export function toPngBlob(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<
 }
 
 /**
- * A WebP blob for content that is looked at rather than re-composed: figures,
- * not page rasters. WebP at quality 0.9 is half to two-thirds the size of PNG
- * for photos and screenshots, which is most of what gets pasted onto a page.
- *
- * Chromium's canvas cannot encode *lossless* WebP, so this is lossy — which
- * is why a page background, the layer pen strokes are written over and the
- * note prints from, stays PNG: a lossy artefact would sit under every stroke.
- * A figure sits *on* the page like a photograph pasted in a notebook, and a
- * q=0.9 WebP of one is indistinguishable in place at half the bytes.
- *
- * The blob is verified rather than trusted: Safari's canvas answers a WebP
- * request with a PNG blob, and a `.webp` name on PNG bytes is a note that
- * some reader, somewhere, refuses to open. When the answer is not WebP, the
- * caller is told so through the returned type and names the file honestly.
+ * A WebP blob (q=0.9) for figures. Page backgrounds stay PNG: Chromium cannot encode lossless WebP.
+ * Verified, not trusted: Safari answers with PNG, which the returned type reports.
  */
 export async function toWebpBlob(
   canvas: HTMLCanvasElement | OffscreenCanvas,

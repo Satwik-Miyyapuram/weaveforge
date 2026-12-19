@@ -1,18 +1,8 @@
 "use client";
 
 /**
- * What the desktop build adds, and how the web build asks whether it is there.
- *
- * This file is the entire contract between the two. `apps/shell` implements
- * it in the Electron main process and exposes it on `window.weaveforge` through
- * a preload script; every feature that can take advantage of it does so through
- * a capability interface with a browser implementation beside it, so nothing in
- * the app is desktop-only and nothing is written twice.
- *
- * Keeping the surface this small is deliberate. Each entry is something a
- * browser genuinely cannot do — not a faster path to something it can — because
- * every entry is also a hole in the sandbox that separates the renderer from
- * the machine, and one that has to be reviewed on both sides forever.
+ * The whole contract between the desktop shell and the web build (`window.weaveforge`).
+ * Each entry is something a browser cannot do, and each is a sandbox hole reviewed on both sides.
  */
 
 import type { DesktopStorageArea, DesktopAppLog, DesktopPlanWidget, DesktopMenuGroup, DesktopInkHaptics, DesktopInkRequest, DesktopInkResult, DesktopOverleafSource } from "./desktop-bridge-types";
@@ -20,11 +10,7 @@ import type { DesktopStorageArea, DesktopAppLog, DesktopPlanWidget, DesktopMenuG
 export type * from "./desktop-bridge-types";
 
 export interface DesktopImage {
-  /**
-   * The picture's bytes. An `ArrayBuffer` rather than a typed array because
-   * that is what survives Electron's structured clone unambiguously, and the
-   * renderer wraps it in a `Blob` at the one place that needs one.
-   */
+  /** The picture's bytes; an `ArrayBuffer` because it survives structured clone unambiguously. */
   bytes: ArrayBuffer;
   contentType: string;
   /** Where the redirects ended up. */
@@ -38,11 +24,8 @@ export interface DesktopBridge {
   readonly platform: "darwin" | "win32" | "linux" | "android" | "ios";
 
   /**
-   * Reads a page's title without a server round trip.
-   *
-   * The same guard as the API route — the main process imports the same module
-   * — so a desktop build is not a way around the address checks. What it avoids
-   * is the round trip and the CORS barrier, neither of which exists here.
+   * Reads a page's title without a server round trip or CORS. Uses the same address
+   * guard as the API route, so the desktop is not a way around it.
    */
   fetchTitle(url: string): Promise<{ title: string; url: string }>;
 
@@ -50,14 +33,8 @@ export interface DesktopBridge {
   fetchImage(url: string): Promise<DesktopImage>;
 
   /**
-   * Listens for somebody else changing the mirrored folder.
-   *
-   * Carries the paths that changed and nothing about what happened to them: a
-   * rename arrives as two paths and a delete as one, and telling those apart
-   * from filesystem events is guesswork the reader does better by looking.
-   *
-   * A browser has no equivalent and needs none: it cannot watch a directory it
-   * was handed, which is why the workspace port does not pretend to.
+   * Listens for outside changes to the mirrored folder. Carries only the changed paths
+   * (a rename is two, a delete one); the reader re-reads to tell them apart.
    */
   onVaultChange(cb: (paths: string[]) => void): () => void;
 
@@ -69,17 +46,8 @@ export interface DesktopBridge {
   onVaultWatchLost?(cb: (reason: string) => void): () => void;
 
   /**
-   * Calls back when a provider sign-in returns, with the callback's query
-   * string, and answers with the way to stop listening.
-   *
-   * The sign-in itself happens in the reader's real browser — a provider will
-   * not run inside an embedded window, and this window sends off-origin
-   * navigations out to the browser anyway. The browser is then redirected to a
-   * loopback address the desktop shell is listening on, which is the shape
-   * RFC 8252 asks a native app to use, and the shell forwards what arrived.
-   *
-   * A browser has no equivalent and needs none: there the provider redirects
-   * back to the page itself.
+   * Calls back with the callback query string when a provider sign-in returns.
+   * The sign-in runs in the real browser and redirects to the shell's loopback listener (RFC 8252).
    */
   onSignIn(cb: (query: string) => void): () => void;
 
@@ -91,22 +59,13 @@ export interface DesktopBridge {
   signInListening?(): Promise<boolean>;
 
   /**
-   * Whether a newer desktop release exists, or null if not — which covers
-   * being up to date, being unable to reach GitHub, and running from source.
-   *
-   * A browser has no equivalent and needs none: a browser is never out of
-   * date, because the app it loads is whatever the server is serving. This
-   * asks about the *window*, whose version lives in the shell and nowhere the
-   * page can read it.
+   * Whether a newer desktop release exists, or null (up to date, offline, or run from source).
+   * Asks about the window, whose version lives only in the shell.
    */
   checkUpdate(): Promise<DesktopUpdate | null>;
 
   /**
-   * Keeps one of the shell's own settings. Writing null forgets it.
-   *
-   * These are the few things the *window* remembers rather than the app: they
-   * have to be answerable before there is a session to answer them from. A
-   * browser has no equivalent and needs none.
+   * Keeps one of the shell's own settings (answerable before a session exists). Writing null forgets it.
    */
   writePreference(
     name: DesktopPreferenceName,
@@ -114,49 +73,27 @@ export interface DesktopBridge {
   ): Promise<void>;
 
   /**
-   * The operating system's keychain, for the few credentials worth keeping.
-   *
-   * A browser has no equivalent, and this is the one place that distinction
-   * changes a policy rather than a mechanism. The AI provider key is held in
-   * memory and nowhere else in a browser, deliberately — storage the origin can
-   * read is storage this app manages, and a credential the reader controls
-   * should not become one we hold. On a machine with a keychain the operating
-   * system holds it instead, and what reaches the disk is a blob no other user
-   * account can decrypt, so the reasoning that forbids it in a browser is the
-   * reasoning that permits it here.
-   *
-   * `name` is checked in the main process against a short list; an unknown name
-   * is refused rather than stored. `write` rejects when the machine has no
-   * keychain backend, and it never falls back to something weaker — a refusal
-   * means the credential stays in memory for the session, which is the browser
-   * behaviour and is correct.
+   * The OS keychain, for the few credentials worth keeping. A browser keeps the AI key in memory only;
+   * here the OS encrypts it per user account, so storing it is acceptable.
+   * The main process refuses names not on its list; `write` rejects without a keychain backend and
+   * never falls back to weaker storage (the credential then stays in memory for the session).
    */
   readSecret(name: DesktopSecretName): Promise<string | null>;
   writeSecret(name: DesktopSecretName, value: string): Promise<void>;
   clearSecret(name: DesktopSecretName): Promise<void>;
 
   /**
-   * Attachment bytes as files in the app's data folder, one per `(bucket, path)`.
-   * The shell names each file by a hash of the pair; the page never names a disk path.
-   * Optional, and no page code calls them since 0.9.8.
+   * Attachment bytes as files in the app's data folder, one per `(bucket, path)`, named by hash.
+   * Optional; no page code calls them.
    */
   readLocalFile?(bucket: string, path: string): Promise<Uint8Array | null>;
   writeLocalFile?(bucket: string, path: string, bytes: Uint8Array): Promise<void>;
   removeLocalFile?(bucket: string, path: string): Promise<void>;
 
   /**
-   * The workspace folder on disk: the same markdown the export produces, but
-   * live, so an outside editor can open it while the app is running.
-   *
-   * A browser has no equivalent worth having. The File System Access API can
-   * hold a directory handle, but not across a reinstall and not while the tab
-   * is closed, which is exactly when an outside editor would be used.
-   *
-   * `chooseVaultRoot` is the only way a folder is picked, and it opens a
-   * dialog every time: the page names no path, so a page that is talked into
-   * calling this gets a folder picker in front of a person rather than a
-   * silent write somewhere. It answers with the folder unchanged when the
-   * dialog is dismissed.
+   * The live workspace folder on disk, so an outside editor can open it while the app runs.
+   * `chooseVaultRoot` always opens a dialog (the page names no path), and answers the folder
+   * unchanged when dismissed.
    */
   chooseVaultRoot(): Promise<DesktopVaultRoot | null>;
   /**
@@ -166,9 +103,8 @@ export interface DesktopBridge {
    */
   pickFolder?(): Promise<string | null>;
   /**
-   * Makes the folder the workspace folder, so the next launch opens it. The install gate calls
-   * it only after the folder's 0.9.7 report verified. Absent on shells that predate it, or when
-   * it throws, the gate still opens; the folder is then not kept for the next launch.
+   * Makes the folder the workspace folder for the next launch; the install gate calls it after
+   * the folder's report verified. Absent or throwing: the gate still opens, the folder is not kept.
    */
   setVaultRoot?(path: string): Promise<void>;
   /** The folder currently in use, or null when none has been chosen. */
@@ -219,11 +155,8 @@ export interface DesktopBridge {
   /** Move one file in one step, never replacing one at `to`; answers whether it moved. */
   renameVaultFileNew?(from: string, to: string): Promise<boolean>;
   /**
-   * Commit what the mirror wrote, if folder history is switched on.
-   *
-   * Answers with a reason rather than throwing when it declined -- switched
-   * off, or a folder sitting inside somebody else's repository -- because both
-   * are ordinary and neither should cost the caller its write.
+   * Commit what the mirror wrote, if folder history is on. Answers with a reason when it declined
+   * (switched off, or inside another repository) rather than throwing.
    */
   commitVault(): Promise<DesktopCommitResult>;
   /** The folder's own commits, newest first; empty when it has no repository of its own. */
@@ -243,10 +176,8 @@ export interface DesktopBridge {
    */
   githubConnectStart?(): Promise<DesktopGithubCode>;
   /**
-   * Wait until the code is entered on GitHub, then make (or reuse) the private
-   * repo `weaveforge-<name>`, keep the token in the keychain and set the remote.
-   * `name` is the project slug; null uses the folder's name. Rejects with a
-   * message fit to show: declined, expired, cancelled.
+   * Wait for the code to be entered on GitHub, then make (or reuse) private repo `weaveforge-<name>`,
+   * keep the token in the keychain and set the remote. `name` null uses the folder's name.
    */
   githubConnectFinish?(name: string | null): Promise<DesktopGithubConnected>;
   /** Stop waiting for the code. */
@@ -283,37 +214,24 @@ export interface DesktopBridge {
   /** Hand the install link (Cursor, VS Code) or a .mcpb (Claude Desktop) to the OS; built in the shell. */
   openMcpClient?(client: "cursor" | "vscode" | "claude-desktop"): Promise<void>;
   /**
-   * One read of the Zotero API running on this computer.
-   *
-   * Not a fetch: the shell refuses every URL that is not
-   * `http://127.0.0.1:23119/api/...`, so this cannot be used to reach anything
-   * else the machine can reach. It exists because a plain-HTTP loopback
-   * request from this document is blocked as mixed content.
+   * One read of the local Zotero API. The shell refuses any URL but `http://127.0.0.1:23119/api/...`;
+   * exists because plain-HTTP loopback from this document is blocked as mixed content.
    */
   zoteroLocal(url: string): Promise<DesktopZoteroReply>;
   /**
-   * Opens the Mattermost server's own login page in a window and answers the
-   * session token once the reader has signed in, or null if they closed it.
-   * Optional: builds before 0.8.9 do not have it.
+   * Opens the Mattermost login page in a window; answers the session token, or null if closed. Optional.
    */
   mattermostSignIn?(serverUrl: string): Promise<string | null>;
   /**
-   * Opens overleaf.com's login page in a window and answers an Overleaf Workshop
-   * session id once the reader has signed in, or null if they closed it. The
-   * session cookie stays in the shell. Optional: older builds do not have it.
+   * Opens overleaf.com's login in a window; answers an Overleaf Workshop session id, or null if closed.
+   * The session cookie stays in the shell. Optional.
    */
   overleafSignIn?(): Promise<string | null>;
-  /**
-   * Sends one Mattermost post from the shell, where the server's CORS policy
-   * does not apply. Optional: builds before 0.8.9 do not have it.
-   */
+  /** Sends one Mattermost post from the shell, where CORS does not apply. Optional. */
   mattermostPost?(req: { serverUrl: string; token: string; channelId: string; message: string }): Promise<{ status: number; body: string }>;
   /**
-   * Answer the MCP server's ranking requests while this window is open.
-   *
-   * Returning null means "no opinion", and the server keeps the order its word
-   * search produced -- which is what a copy with semantic search switched off
-   * should say.
+   * Answer the MCP server's ranking requests while this window is open. Null means "no opinion":
+   * the server keeps its word-search order.
    */
   onSemanticRank(
     cb: (
@@ -338,16 +256,8 @@ export interface DesktopBridge {
   onEmbedProgress?(listener: (loaded: number, total: number, model: string) => void): () => void;
 
   /**
-   * The LaTeX source of one linked Overleaf project, cloned on this machine.
-   *
-   * On a server this is an API route: the route holds the sealed token, clones
-   * into a directory it then throws away, and hands back the text. A copy with
-   * no account has no route and no sealing key, so the shell does the same
-   * work with the token from the keychain. The page names the project and the
-   * entry file and never sees the credential either way.
-   *
-   * Requires a token to have been kept under `overleaf-token`; without one
-   * this rejects, and the caller's recourse is to ask for it again.
+   * The LaTeX source of one linked Overleaf project, cloned on this machine with the keychain's
+   * `overleaf-token` (the page never sees it). Rejects without a kept token.
    */
   readOverleafProject(
     projectId: string,
@@ -355,56 +265,34 @@ export interface DesktopBridge {
   ): Promise<DesktopOverleafSource>;
 
   /**
-   * The operating system's handwriting recogniser, where there is one.
-   *
-   * Windows ships `InkAnalyzer` with its language models installed; the shell
-   * reaches it through a helper executable over stdio (§5.2). `inkAvailable`
-   * probes the helper once and caches a yes; `inkRecognise` sends one page's
-   * lines as stroke trajectories and gets text back. Nothing leaves the
-   * machine, which is what lets this be the preferred engine.
-   *
-   * A browser has no equivalent: Chromium's handwriting API was verified absent
-   * even on Windows, so the web build's engine is the in-worker model instead.
+   * The OS handwriting recogniser (Windows `InkAnalyzer` via a stdio helper), where there is one.
+   * Nothing leaves the machine. Browsers have no equivalent; the web build uses the in-worker model.
    */
   inkAvailable(): Promise<boolean>;
   inkRecognise(request: DesktopInkRequest): Promise<DesktopInkResult>;
 
   /**
-   * The pen's own haptics (ink-native-bridges.md §4): a Surface Slim Pen 2
-   * vibrates like graphite on paper, driven per sample from pressure and speed.
-   * `inkHapticsAvailable` is the OS having the API; whether the pen in the hand
-   * has an actuator is only known once it is on the glass, so a yes means the
-   * samples are worth sending. `inkHaptics` never answers.
+   * Pen haptics (Surface Slim Pen 2), driven per sample. `inkHapticsAvailable` is the OS having the
+   * API; whether the pen has an actuator is unknown until it touches. `inkHaptics` never answers.
    */
   inkHapticsAvailable(): Promise<boolean>;
   inkHaptics(message: DesktopInkHaptics): void;
 
   /**
-   * Focus mode (`F11`) at the window's level: on, the menu bar and the
-   * title bar go and the window fills the screen; off, they come back. A
-   * browser has its own full-screen key and this is a no-op there. Optional
-   * because an installed shell may predate it.
+   * Focus mode (`F11`) at the window level: hides menu and title bars and fills the screen. Optional.
    */
   setWindowFocus?(on: boolean): void;
 
   /**
-   * True when the window has gone idle (no input for 30 s), false on the next
-   * input. The shell then drops WebView2 to its lower memory level. Optional
-   * because an installed shell may predate it.
+   * True when the window has gone idle (no input for 30 s), false on the next input; the shell
+   * then lowers WebView2's memory level. Optional.
    */
   setInputIdle?(idle: boolean): void;
 
   /**
-   * Post one line to the shell's application log, and read it back.
-   *
-   * The record has to outlive the window: a page that has died cannot report
-   * why, which is exactly the case the log exists for, so the file is written by
-   * the main process and the page is only a source. Neither call names a path —
-   * see `channels.ts` for why that matters.
-   *
-   * Optional because an installed shell may predate them; the page falls back to
-   * its in-memory console buffer when they are absent, which is what the browser
-   * build has anyway.
+   * Post one line to the shell's application log, and read it back. Written by the main process so
+   * it outlives a dead page; neither call names a path. Optional: without them the page keeps its
+   * in-memory console buffer.
    */
   reportAppLog?(entry: {
     level: "error" | "warn" | "info";
@@ -423,19 +311,9 @@ export interface DesktopBridge {
   deleteLocalArtifacts?(experimentId: string): Promise<void>;
 
   /**
-   * The window's menu, for the menu bar the page draws itself.
-   *
-   * On Windows and Linux the window has no title bar: the page draws one, with
-   * the menu in it. The Rust shell's window has no frame, so the page also
-   * draws the window buttons, running the `window:minimize`, `window:maximize`
-   * and `window:close` entries; Electron's are the system's, drawn over the
-   * right-hand end. The menu stays in the shell, so its shortcuts work whether
-   * or not the bar is showing; `menuModel` is a picture of it, `null` where the
-   * shell keeps the native menu bar (macOS), and `invokeMenuItem` runs one
-   * entry by id. `onMenuChange` fires when the picture is out of date.
-   *
-   * Optional because an installed shell may predate them; without them the
-   * page draws no bar, which is right, since that shell still has its own.
+   * The window's menu, for the menu bar the page draws (Windows/Linux have no native title bar).
+   * The menu stays in the shell so shortcuts always work; `menuModel` is `null` where the shell keeps
+   * the native bar (macOS). Optional: without them the page draws no bar.
    */
   menuModel?(): Promise<DesktopMenuGroup[] | null>;
   invokeMenuItem?(id: string): Promise<void>;
@@ -447,24 +325,16 @@ export interface DesktopBridge {
   osUsesLightTheme?(): Promise<boolean>;
   /** Set the window and taskbar icon to a base64 PNG. Optional, like the colours. */
   setWindowIcon?(pngBase64: string): void;
-  /**
-   * The plan widget on the desktop: whether it is on, and the switch. Optional
-   * because an installed shell may predate it; without it Settings says nothing
-   * about a desktop widget.
-   */
+  /** The desktop plan widget: whether it is on, and the switch. Optional. */
   planWidgetState?(): Promise<DesktopPlanWidget>;
   setPlanWidget?(on: boolean): Promise<DesktopPlanWidget>;
   /** The theme's colours for the widget, each a `#rrggbb`, keyed as the widget's own CSS variables. */
   setPlanWidgetTheme?(palette: Record<string, string>): void;
 
   /**
-   * One-click updates of the installed window. The shell checks on its own
-   * (quietly, shortly after start and every six hours); the page asks for the
-   * current state, asks for a check, and installs a release that was found.
-   *
-   * `installDesktopUpdate` ends with the window restarting, so its answer is
-   * only seen when the install failed. Absent on shells that predate it; those
-   * fall back to `checkUpdate`, which opens the release page instead.
+   * One-click updates of the installed window. The shell checks on its own (after start, then every
+   * six hours). `installDesktopUpdate` restarts the window, so its answer is only seen on failure.
+   * Absent on older shells, which fall back to `checkUpdate`.
    */
   appUpdateStatus?(): Promise<DesktopAppUpdate>;
   appUpdateCheck?(): Promise<DesktopAppUpdate>;
@@ -676,11 +546,8 @@ declare global {
 }
 
 /**
- * The bridge, or null in a browser.
- *
- * Read through a function rather than exported as a value because the preload
- * script runs before the bundle and a module-level read would be evaluated
- * during the server render, where `window` does not exist.
+ * The bridge, or null in a browser. A function, not a value: a module-level read would run during
+ * the server render, where `window` does not exist.
  */
 export function desktop(): DesktopBridge | null {
   if (typeof window === "undefined") return null;

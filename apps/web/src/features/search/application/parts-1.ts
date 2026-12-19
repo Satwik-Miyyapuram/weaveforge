@@ -51,18 +51,9 @@ export async function askLibrary(input: {
 
 // --- pdf-text-folder ---
 /**
- * A copy of the extracted PDF text in the connected workspace folder.
- *
- * IndexedDB is cleared on sign-out and lost with the app's storage; the folder
- * is the reader's own and outlives both. Without this copy the vectors in the
- * folder survived a sign-out but the next sync dropped every PDF passage,
- * because the text they were checked against was gone.
- *
- * IndexedDB stays the working copy, because the index worker reads it directly
- * and has no folder to read. This module keeps the two in step from the main
- * thread: every save and delete goes to both, and each index build first
- * restores into IndexedDB whatever only the folder still holds. One JSON file
- * per paper, written whole by the shell's atomic write.
+ * A copy of the extracted PDF text in the workspace folder, which outlives IndexedDB (cleared on
+ * sign-out). IndexedDB stays the working copy the index worker reads; every save and delete goes to
+ * both, and each build restores what only the folder holds. One JSON file per paper, atomic write.
  */
 
 const folderDir = (projectId: string | null) => `${folderCacheDir()}/pdf-text/${projectId ?? "-"}`;
@@ -156,16 +147,9 @@ export async function reconcilePdfTextFolder(
 
 // --- index-library-pdfs ---
 /**
- * Index every PDF in the library, including ones never opened.
- *
- * This is the one part of search with a real server cost: a PDF the user has
- * not read has to be fetched before it can be parsed — a library of two hundred
- * papers is two hundred downloads. So it runs on its own only where the reader
- * has it switched on (the default in the desktop app; see
- * `auto-index-library.ts`), and otherwise from the button with a count shown.
- *
- * Everything else about it is local: parsing is pdf.js in the browser, and the
- * extracted text goes to IndexedDB, never to a server.
+ * Index every PDF in the library, including ones never opened. The one part of search with a server
+ * cost (each unread PDF is a download), so it runs on its own only where switched on
+ * (`auto-index-library.ts`). Parsing and storage are local.
  */
 
 export interface LibraryIndexProgress {
@@ -184,15 +168,7 @@ export interface LibraryIndexResult {
   failed: number;
   /** Titles that could not be read, so the user can see what was missed. */
   failures: string[];
-  /**
-   * Why each one failed, by title.
-   *
-   * Added because "Indexed 0, 18 could not be read" is not a diagnosis: a host
-   * that refuses cross-origin reads, a 403, a 404 and a PDF that parsed to no
-   * text are four different problems with four different answers, and the catch
-   * block was throwing all four away. Measured on this machine, a run of 18
-   * produced that exact summary and nothing else to act on.
-   */
+  /** Why each one failed, by title: CORS, 403, 404 and empty text need different answers. */
   reasons: Record<string, string>;
   /** Ids of the papers skipped or failed; titles can repeat, ids cannot. */
   unreadIds: string[];
@@ -206,11 +182,7 @@ export async function papersNeedingIndex(): Promise<Paper[]> {
   const already = new Set(
     (await loadPdfTexts(container.projects.context.projectId)).map((entry) => entry.paperId),
   );
-  // Whether a paper can be read, asked of the thing that does the reading.
-  // `pdfPath` looked like the right field and is not: it is reserved for a
-  // storage-backed ladder that does not exist, nothing ever writes it, and
-  // filtering on it meant this returned an empty list for every workspace —
-  // "index the whole library" quietly did nothing at all.
+  // Whether a paper can be read, asked of the thing that does the reading (not `pdfPath`, which nothing writes).
   return snapshot.papers.filter(
     (paper) =>
       !already.has(paper.id) &&
@@ -263,29 +235,14 @@ async function extractPages(bytes: ArrayBuffer): Promise<DocumentPageText[]> {
 }
 
 /**
- * Courtesy pause between fetches.
- *
- * These PDFs come from arXiv and other open-access hosts, not from us — the
- * app stores a URL and the client fetches it. A few hundred papers pulled in a
- * tight loop from one address is exactly the pattern those hosts rate-limit,
- * and arXiv asks for a delay between requests in as many words. Three seconds
- * makes a 200-paper library a fifteen-minute background job, which is the
- * honest price of not being blocked halfway through.
- *
- * Skipped when the copy is already in the local cache: no request is made, so
- * there is nobody to be polite to.
+ * Courtesy pause between fetches: open-access hosts (arXiv asks for it) rate-limit tight loops.
+ * Skipped when the copy is already in the local cache.
  */
 const FETCH_DELAY_MS = 3_000;
 
-
 /**
- * Read and index the given papers, one at a time.
- *
- * Sequential on purpose: parallel downloads of large PDFs would spike memory,
- * give the progress bar nothing meaningful to report, and turn a polite
- * sequence of requests into a burst. A failure on one document is recorded and
- * skipped rather than aborting the run — one unreadable PDF should not cost
- * the other hundred.
+ * Read and index the given papers, one at a time: parallel downloads would spike memory and burst
+ * the hosts. A failure is recorded and skipped, never aborting the run.
  */
 export async function indexLibraryPdfs(
   papers: readonly Paper[],
@@ -347,22 +304,9 @@ export async function indexLibraryPdfs(
 
       const bytes = await pdfBytesForSource(resolution.hit.url);
       /*
-       * Both places a resolved PDF can live, not just the remote one.
-       *
-       * **Two bugs, found one after the other by making the failure say what it
-       * was.** First the indexer fetched the publisher directly from the page,
-       * where CORS applies, so arXiv and OpenReview refused it — exactly as they
-       * refuse the reader, whose own helper says "fetching the publisher directly
-       * is blocked by CORS on every allowlisted host". Routing it through
-       * `fetchPdfBytesForCache` fixed that and immediately exposed the second: the
-       * resolver also hands back `cache://<uuid>` for a paper whose bytes are
-       * **already on this device**, and `fetch` cannot read those. Thirteen of the
-       * seventeen failures were that — the papers that needed no network at all.
-       *
-       * `pdfBytesForSource` is the single door for both shapes. The message names
-       * the source, because a null here means either "not on the proxy's
-       * allowlist" or "the proxy answered non-ok", and those two have different
-       * answers for the reader.
+       * Both places a resolved PDF can live: a remote URL (through the proxy, since CORS blocks the
+       * publisher) or `cache://<uuid>` bytes already on this device, which `fetch` cannot read.
+       * `pdfBytesForSource` is the single door for both; the message names the source.
        */
       if (!bytes) throw new Error(`${readyCore().hostOf(resolution.hit.url)} did not send the file`);
       const pages = await extractPages(bytes);
@@ -404,22 +348,9 @@ export async function indexLibraryPdfs(
 
 // --- auto-index-library ---
 /**
- * Keeping the library's PDFs indexed without being asked each time.
- *
- * The manual "Check what is missing → Index N PDFs" stays, but a reader who
- * has turned search on expects a paper added today to be searchable tomorrow
- * without a visit to settings. So once per session, after the index is built,
- * papers whose text is not yet stored are fetched and read in the background —
- * the same polite, sequential run the button starts.
- *
- * On by default in the desktop app, where the fetch goes through the shell and
- * the text lands on this computer; off by default on the web, where it costs a
- * visitor's bandwidth they did not choose to spend.
- *
- * A paper that could not be read is not retried on every launch: a host that
- * refuses today will refuse tomorrow, and asking daily is exactly the burst the
- * courtesy delay exists to prevent. It is tried again after a week, or at once
- * from the button.
+ * Keeping the library's PDFs indexed without being asked: once per session, after the index is
+ * built, unindexed papers are fetched in the same polite sequential run as the button.
+ * On by default on desktop, off on the web (visitor bandwidth). A failed paper is retried after a week.
  */
 
 const AUTO_KEY = "thesis.search.pdf-auto";
@@ -528,10 +459,7 @@ export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> 
 }
 
 /**
- * Start the background run, once per project per session.
- *
- * Called when the search index first lands; a no-op when turned off, already
- * running, or already done for this project.
+ * Start the background run, once per project per session; a no-op when off, running, or done.
  */
 export async function startAutoIndex(delayMs = START_DELAY_MS, deps: AutoIndexDeps = currentDeps): Promise<void> {
   if (!autoIndexEnabled() || status.running) return;
