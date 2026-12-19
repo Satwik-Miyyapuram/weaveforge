@@ -2,8 +2,10 @@
   "permissions": {
     "deny": [
       "Read(/package-lock.json)",
+      "Read(/Cargo.lock)",
       "Read(/docs/atlas.html)",
       "Read(**/node_modules/**)",
+      "Read(**/target/**)",
       "Read(**/dist/**)",
       "Read(**/release/**)",
       "Read(**/.next/**)",
