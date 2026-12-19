@@ -2,6 +2,7 @@ import { ManageSettingsUseCase } from "@weaveforge/core";
 import { activeProjectFolder } from "@/backend/providers/files/active-project-folder";
 import type { BackendConfig } from "@/backend/parts";
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
+import { shareKeysOnOpen } from "@/backend/providers/files/project-local-maps";
 import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
 import type { SecretsStore } from "@/features/settings/infrastructure/parts";
 import { DeviceSecretsStore } from "@/backend/device-secrets-store";
@@ -43,8 +44,9 @@ export function wireDesktopFileBackend(
       (id) => postgrest.shareRepository.listForResource("paper", id),
       () => postgrest.session.getCurrentUserId(),
     );
-    const files = wireFileBackend({ fs, projectRoot, settings, secrets, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice }, inkRun: (fn) => folderLock.run(fn) });
-    const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository, projectRoot);
+    const shareKeysReady = shareKeysOnOpen(fs, projectRoot);
+    const files = wireFileBackend({ fs, projectRoot, settings, secrets, shareKeysReady, paperIdStrip: { isShared, onStripped: liveStripFollowups(projectContext), onNotice: showStripNotice }, inkRun: (fn) => folderLock.run(fn) });
+    const shares = relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository, projectRoot, shareKeysReady);
     // Settings writes must reach the folder: the use case is rebuilt over the file repository.
     // The container's database client (db) stays live for org and sharing tables only. 0.9.8:
     // guardOrgDb refuses every table and rpc outside the org allowlist, read or write, before any

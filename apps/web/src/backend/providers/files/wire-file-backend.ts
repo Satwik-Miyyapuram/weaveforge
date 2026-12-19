@@ -14,6 +14,7 @@ import { FileCitationAlertTrackRepository } from "./file-citation-alert-track-re
 import { FileExperimentRepository } from "./file-experiment-repo";
 import { FileLibraryPinRepository, migrateLibraryPins } from "./file-library-pin-repo";
 import { moveNoteShareKeys } from "./note-share-keys";
+import { shareKeysOnOpen } from "./project-local-maps";
 import { FileLogEntryRepository } from "./file-log-entry-repo";
 import { FileMetricRepository } from "./file-metric-repo";
 import { FilePaperFieldRepository } from "./file-paper-field-repo";
@@ -91,6 +92,8 @@ export interface FileBackendParts {
   paperIdStrip?: { isShared: (id: string) => Promise<boolean>; onStripped?: (moved: Record<string, string>) => void | Promise<void>; onNotice?: (counts: { skipped: number; failed: number }) => void };
   /** The folder lock the open pass copies legacy ink under; unlocked when left out. */
   inkRun?: InkFolderRun;
+  /** The open project's share-key move (`shareKeysOnOpen`), shared with the relay's key maps; built here when left out. */
+  shareKeysReady?: () => Promise<void>;
 }
 
 /**
@@ -105,8 +108,9 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const fs = clearScreensOnWrite(parts.fs);
   const root: ProjectRoot = parts.projectRoot ?? (() => "");
   // Per-project settings live in each project's own folder, so a rename or delete carries them along.
-  // The 0.9.14 workspace keys move in before a project's first read.
-  const projectSettings = migratedOnOpen(new FileProjectSettings(fs), settings, root);
+  // The 0.9.14 workspace keys move in before a project's first read, and its share keys with them.
+  const shareKeys = parts.shareKeysReady ?? shareKeysOnOpen(fs, root);
+  const projectSettings = migratedOnOpen(new FileProjectSettings(fs), settings, root, shareKeys);
   const integrations = new FileIntegrationsStore(projectSettings, secrets);
   const paperOpen = parts.paperIdStrip
     ? oncePerFolder(root, paperIdStripOnOpen(fs, root, projectSettings, parts.paperIdStrip.isShared, parts.paperIdStrip.onStripped, parts.paperIdStrip.onNotice))

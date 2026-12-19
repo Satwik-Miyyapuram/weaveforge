@@ -6,7 +6,9 @@
  */
 import { renameIfAbsent, type IWorkspaceFs } from "@weaveforge/core";
 import { changeJsonRows, readJsonRows, type JsonRow } from "@/lib/json-rows-file";
+import type { RootLike } from "./file-entity-store";
 import { paperSlot } from "./project-settings";
+import { oncePerOpen } from "./project-settings-migration";
 
 const LOCAL_DIR = ".weaveforge/local";
 
@@ -133,4 +135,16 @@ export async function moveRows(fs: IWorkspaceFs, from: { map: string; key: strin
   await changeJsonRows(fs, to.map, (all) => [...all.filter((row) => !taken.some((t) => t.path === row.path)), ...taken]);
   await changeJsonRows(fs, from.map, (all) => all.filter((row) => !moved(row.path)));
   return taken;
+}
+
+/** Moves the old workspace share maps and files in, once per open project; awaited before any share key is read. */
+export function shareKeysOnOpen(fs: IWorkspaceFs, active: RootLike): () => Promise<void> {
+  return oncePerOpen(
+    active,
+    async (open) => {
+      await migrateShareKeyMaps(fs, open);
+      await migrateShareFiles(fs);
+    },
+    "Moving share keys into project folders did not finish.",
+  );
 }

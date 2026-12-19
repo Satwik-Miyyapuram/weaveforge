@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { MemorySettings } from "./memory-settings";
 import { FileProjectSettings } from "../project-settings";
-import { migrateProjectSettings, migratedOnOpen } from "../project-settings-migration";
+import { migrateProjectSettings, migratedOnOpen, oncePerOpen } from "../project-settings-migration";
 
 const fileOf = (project: string) => `${project}/.weaveforge/settings.json`;
 
@@ -116,4 +116,17 @@ test("the wrapped settings migrate once per open project before the first read",
   open = "B";
   await wrapped.set("B", ["graph"], { zoom: 1 });
   assert.deepEqual(await wrapped.get("B", ["graph"]), { zoom: 1 });
+});
+
+test("another per-project move rides on the first read of each open project", async () => {
+  const { settings, projects } = await setup(OLD, "A", "B");
+  let open = "A";
+  const moved: string[] = [];
+  const move = oncePerOpen(() => open, async (project) => void moved.push(project), "move failed");
+  const wrapped = migratedOnOpen(projects, settings, () => open, move);
+  await wrapped.get("A", ["graph"]);
+  await wrapped.set("A", ["graph"], { zoom: 3 });
+  open = "B";
+  await wrapped.get("B", ["graph"]);
+  assert.deepEqual(moved, ["A", "B"]);
 });

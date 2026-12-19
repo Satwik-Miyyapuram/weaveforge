@@ -92,14 +92,24 @@ export function oncePerOpen(active: RootLike, run: (open: string) => Promise<voi
 
 /**
  * `projects`, migrated once per open project before its first read or write, so no repository (nor the paper id
- * strip) reads a project's file before the old workspace keys are in it.
+ * strip) reads a project's file before the old workspace keys are in it. `alsoOnOpen` (another move into the
+ * project folder) is awaited there too, so it runs when a project opens, not on its own first use.
  */
-export function migratedOnOpen(projects: ProjectSettings, workspace: SettingsSection, active: RootLike): ProjectSettings {
-  const ready = oncePerOpen(
+export function migratedOnOpen(
+  projects: ProjectSettings,
+  workspace: SettingsSection,
+  active: RootLike,
+  alsoOnOpen?: () => Promise<void>,
+): ProjectSettings {
+  const settingsReady = oncePerOpen(
     active,
     (open) => migrateProjectSettings(workspace, projects, open),
     "Moving project settings into project folders did not finish.",
   );
+  const ready = async () => {
+    await settingsReady();
+    await alsoOnOpen?.();
+  };
   return {
     get: async (project, key) => {
       await ready();

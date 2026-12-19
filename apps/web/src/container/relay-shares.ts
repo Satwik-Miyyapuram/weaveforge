@@ -20,9 +20,7 @@ import { republishExperiments } from "@/features/sharing/infrastructure/republis
 import { rekeyOldPapers, rekeyOnSignIn } from "@/features/sharing/infrastructure/rekey-old-papers";
 import { logToApp } from "@/lib/error-report/app-log";
 import type { RootLike } from "@/backend/providers/files/file-entity-store";
-import { migrateShareFiles, migrateShareKeyMaps } from "@/backend/providers/files/project-local-maps";
 import { paperSlot } from "@/backend/providers/files/project-settings";
-import { oncePerOpen } from "@/backend/providers/files/project-settings-migration";
 
 /**
  * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
@@ -37,6 +35,8 @@ export function relayShares(
   papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
   experiments: IExperimentRepository & IExperimentManager,
   root: RootLike,
+  /** The open project's move of the 0.9.14 workspace share maps (`shareKeysOnOpen`), also given to wireFileBackend. */
+  ready: () => Promise<void>,
 ): {
   shareRepository: IShareRepository;
   relayLinks?: RelayLinks;
@@ -56,14 +56,6 @@ export function relayShares(
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: orgShares };
   // 0.9.15: share keys live in each project's `.weaveforge/local/`; the old workspace maps move in first.
-  const ready = oncePerOpen(
-    root,
-    async (open) => {
-      await migrateShareKeyMaps(fs, open);
-      await migrateShareFiles(fs);
-    },
-    "Moving share keys into project folders did not finish.",
-  );
   const keys = new FileNoteShareKeys(fs, notes, undefined, ready);
   // Each item's bring-in base and copy history sit in its project's local folder too.
   const placed = (project: () => Promise<string>) => ({

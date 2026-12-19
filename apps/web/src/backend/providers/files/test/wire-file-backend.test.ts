@@ -102,3 +102,23 @@ test("a note written through the file backend clears the cached screens", async 
   await repos.rawVaultPageRepository.update(page!.id, { title: "Renamed" });
   assert.equal(getScreenCache(key), undefined, "a rename clears it too");
 });
+
+// Dev: the 0.9.14 workspace share-key map stayed put, because only a share read (with a relay) moved it.
+test("opening a project moves its old share keys in, with no relay and no share read", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.mkdirp("P");
+  await fs.writeFile(".weaveforge/local/share-keys.json", JSON.stringify([{ path: "P/notes/x.note.md", shareKey: "k1" }]));
+  const repos = wireFileBackend({ fs, settings: new MemorySettings(), secrets: SECRETS, projectRoot: () => "P" });
+  await repos.graphSettingsRepository.get("P");
+  assert.deepEqual(JSON.parse(await fs.readText("P/.weaveforge/local/share-keys.json")), [{ path: "notes/x.note.md", shareKey: "k1" }]);
+  assert.equal(await fs.stat(".weaveforge/local/share-keys.json"), null);
+});
+
+test("a share-key move handed in is the one a project open awaits, so the relay's maps share it", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.mkdirp("P");
+  let runs = 0;
+  const repos = wireFileBackend({ fs, settings: new MemorySettings(), secrets: SECRETS, projectRoot: () => "P", shareKeysReady: async () => void runs++ });
+  await repos.graphSettingsRepository.get("P");
+  assert.ok(runs > 0);
+});
