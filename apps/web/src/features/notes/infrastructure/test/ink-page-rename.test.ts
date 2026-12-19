@@ -202,3 +202,25 @@ hi
   assert.equal(await fs.readText("thesis/notes/board.canvas.ink/page-1.inkb"), "canvas");
   assert.match(await fs.readText("thesis/notes/Old.ink.md"), /ink-page-order=page-1 -->/);
 });
+
+test("opening the notes renames a page ink.json names with no file, beside only new pages", async () => {
+  const { fs, repo } = setup();
+  await fs.writeFile("thesis/notes/Methods.note.md", "---\nid: n-1\ntitle: Methods\n---\nhello\n");
+  await seed(fs, { "page-1": "ink" }, metaText(["page-1", A]));
+  await repo.list();
+  assert.deepEqual(JSON.parse(await fs.readText(META))["ink-page-order"], ["page-1", "page-2"]);
+});
+
+test("opening the notes looks in no ink folder that holds no old page", async () => {
+  const { fs, repo } = setup();
+  for (let n = 1; n <= 3; n += 1) await fs.writeFile(`thesis/notes/N${n}.note.md`, `---\nid: n-${n}\ntitle: N${n}\n---\nhi\n`);
+  await fs.writeFile("thesis/notes/Methods.note.md", "---\nid: n-9\ntitle: Methods\n---\nhello\n");
+  await seed(fs, { "page-1": "ink" }, metaText(["page-1"]));
+  const looked: string[] = [];
+  const stat = fs.stat.bind(fs);
+  const list = fs.list.bind(fs);
+  fs.stat = (path) => (path.includes(".ink") && looked.push(path), stat(path));
+  fs.list = (path) => (path.includes(".ink") && looked.push(path), list(path));
+  await repo.list();
+  assert.deepEqual(looked, []);
+});

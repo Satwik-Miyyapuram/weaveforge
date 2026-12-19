@@ -96,6 +96,12 @@ function inkMetaRecord(meta: string | undefined): Record<string, unknown> | null
   }
 }
 
+/** True when an `ink.json` orders a page under an old ULID name. */
+function namesOldPage(meta: string | undefined): boolean {
+  const order = inkMetaRecord(meta)?.["ink-page-order"];
+  return Array.isArray(order) && order.some((id) => typeof id === "string" && !id.startsWith("page-"));
+}
+
 /** A note's ink meta as the `ink.json` text it is stored as. */
 function inkMetaText(meta: Parameters<ReturnType<typeof readyCore>["writeInkNoteMeta"]>[0]): string {
   const fields = Object.entries(readyCore().writeInkNoteMeta(meta)).filter(([, value]) => value !== null && value !== undefined);
@@ -225,6 +231,8 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private readonly loaded = new Map<string, string>();
   /** Whether this open already renamed old ULID stroke pages. */
   private renamedPages = false;
+  /** Ink folders the last walk saw an old ULID page in. */
+  private legacyInkDirs = new Set<string>();
   /** Per page id, the conflict copy this repo last wrote for it, its base and its file text: a retry from that base reuses it. */
   private readonly copies = new Map<string, { id: string; base: string; text: string }>();
 
@@ -265,10 +273,13 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
     const found: Found[] = [];
     const paths: string[] = [];
     const metas = new Set<string>();
+    const legacy = new Set<string>();
     for await (const entry of this.fs.walk(this.dir)) {
       if (entry.path.endsWith(SUFFIX) || entry.path.endsWith(INK_SUFFIX) || rawFileExtension(entry.path)) paths.push(entry.path);
       else if (entry.path.endsWith(`/${INK_META}`)) metas.add(entry.path);
+      else if (/\/(?!page-)[^/]+\.inkb$/.test(entry.path)) legacy.add(entry.path.slice(0, entry.path.lastIndexOf("/")));
     }
+    this.legacyInkDirs = legacy;
     // Read together, not one after another: one IPC round trip each held the workspace load.
     const read = (path: string | null) => (path !== null && metas.has(path) ? this.fs.readText(path) : undefined);
     const [texts, metaTexts] = await Promise.all([
@@ -338,9 +349,13 @@ export class FileNoteRepository implements IVaultPageRepository, IVaultPageManag
   private async renameInkPages(found: readonly Found[]): Promise<boolean> {
     const { renameLegacyInkPages, renameLegacyInkPagesNamedIn } = await import("./ink-page-rename");
     let renamed = false;
+    // Only a folder with an old page, or an ink.json naming one, has anything to rename: no look into the rest.
+    const old = (dir: string, meta?: string) => this.legacyInkDirs.has(dir) || namesOldPage(meta);
     for (const f of found) {
       try {
         let changed = false;
+        if (f.path.endsWith(SUFFIX) && !old(readyCore().inkStrokesDir(f.path), f.meta)) continue;
+        if (f.path.endsWith(".canvas") && !old(`${f.path}.ink`)) continue;
         if (f.path.endsWith(SUFFIX)) changed = await renameLegacyInkPages(this.fs, readyCore().inkStrokesDir(f.path), f.meta);
         else if (f.path.endsWith(".canvas")) changed = await renameLegacyInkPages(this.fs, `${f.path}.ink`, undefined);
         else if (f.path.endsWith(INK_SUFFIX)) changed = await renameLegacyInkPagesNamedIn(this.fs, readyCore().inkStrokesDir(f.path), f);
