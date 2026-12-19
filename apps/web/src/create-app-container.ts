@@ -220,19 +220,14 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
 
   // Pictures go to the folder, which needs no account: signed out, they file under the local user.
   const assetSession = localUserSession(backend.session);
-  /** In a folder, an item's new pictures sit in its ink folder as image-<n>; a repo with no file paths keeps the bucket. */
+  // In a folder, an item's new pictures sit in its ink folder as image-<n>; old refs and pathless repos keep the bucket.
   const besideItsFile = <S extends IVaultAssetStore>(repo: object, bucket: S): S | NoteImageAssetStore => {
     const pathOf = (repo as { pathOf?: (id: string) => Promise<string | null> }).pathOf?.bind(repo);
     return filesMode && pathOf ? new NoteImageAssetStore(activeWorkspaceFs, pathOf, bucket) : bucket;
   };
-  // A folder paper's new pictures sit in its `.paper.ink` folder, as a note's do.
   const paperImageStore = besideItsFile(paperRepository, new PaperImageStore(encryptedBlobStore, assetSession));
-  // A folder note's new pictures sit in its ink folder as image-<n>; older refs still read from the bucket store.
-  const bucketVaultAssets = new VaultAssetStore(encryptedBlobStore, assetSession);
-  const vaultAssetStore = filesMode
-    ? new NoteImageAssetStore(activeWorkspaceFs, (id) => noteFileLocator.pathOf(id), bucketVaultAssets)
-    : bucketVaultAssets;
-  // A folder report section's or log entry's new pictures sit in its ink folder as image-<n>, as a note's do.
+  const notePaths = { pathOf: (id: string) => noteFileLocator.pathOf(id) }; // the locator is built further down
+  const vaultAssetStore = besideItsFile(notePaths, new VaultAssetStore(encryptedBlobStore, assetSession));
   const reportImageStore = besideItsFile(reportSectionRepository, new ReportImageStore(encryptedBlobStore, assetSession));
   const logImageStore = besideItsFile(logEntryRepository, new LogImageStore(encryptedBlobStore, assetSession));
   // Signs artifact paths on read. Nothing stores a signed URL: SigV4 caps one
