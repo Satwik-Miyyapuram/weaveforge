@@ -124,8 +124,7 @@ impl Vault {
                 source,
             )
         })?;
-        let _ = self.real_root.set(real);
-        Ok(self.real_root.get().expect("real_root just set"))
+        Ok(self.real_root.get_or_init(|| real))
     }
 
     /// The folder this vault is confined to.
