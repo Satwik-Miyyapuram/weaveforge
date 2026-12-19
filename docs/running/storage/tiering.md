@@ -2,7 +2,7 @@
 
 How the **`storage/`** layer moves infrequently used files from **Cloudflare R2** (hot) to **OCI MinIO** (cold) when the hot quota fills up.
 
-Parent plan: [`../plans/completed/migration-plan.md`](../../internal/plans/completed/migration-plan.md). Layer overview: [`README.md`](README.md).
+Layer overview: [`README.md`](README.md).
 
 ---
 
@@ -13,7 +13,7 @@ Parent plan: [`../plans/completed/migration-plan.md`](../../internal/plans/compl
 | **hot** | Cloudflare R2 | 10 GB free | All new uploads; fast global reads |
 | **cold** | MinIO on OCI block volume | ~100 GB | Evicted blobs; slower first read |
 
-`wireStorage()` returns `TieredBlobStore` when `BLOB_PROVIDER=tiered`. Registry rows live in `blob_objects` (migration `0023`).
+With `BLOB_PROVIDER=tiered`, `wireStorage()` in the browser returns `HttpBlobStore`, which talks to the server's `/api/blobs/*` routes. Registry rows live in `blob_objects` (migration `0023`).
 
 ---
 
@@ -90,8 +90,7 @@ BLOB_COLD_BUCKET=weaveforge-cold
 apps/web/src/storage/
 ├── config.ts
 ├── wire-storage.ts
+├── fetching-blob-store.ts
 └── providers/
-    ├── supabase/blob-store.ts   ← legacy, unused
-    ├── s3/blob-store.ts         ← Phase 1
-    └── tiered/tiered-blob-store.ts
+    └── http/http-blob-store.ts  ← browser; S3 I/O is in apps/relay/server/src/s3.rs
 ```

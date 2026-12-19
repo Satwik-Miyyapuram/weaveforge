@@ -2,16 +2,15 @@
 
 The web app in a `WebView`, with one thing over it: a transparent,
 front-buffered stylus surface (`InkingOverlayView`) that draws the wet stroke
-at the digitiser's rate and refuses the palm before the nib lands. Design:
-[`docs/internal/design/ink-native-bridges.md`](../../docs/internal/design/ink-native-bridges.md) §2.
+at the digitiser's rate and refuses the palm before the nib lands.
 
 **This shell is not the TWA, and it is not a developer toy either.** The stylus
 overlay is the reason it exists: a Trusted Web Activity runs in Chrome Custom Tabs,
 which allow no native view on top. So if you want ink, you install this — which makes
 it a real deliverable, and it has a real release path (signing config and R8, below).
 It is the only Android release: `android.yml` builds it on `android-v*` tags as
-`WeaveForge-<version>-Android.apk`. The Bubblewrap TWA in
-[`apps/web/twa`](../web/twa/README.md) is no longer released.
+`WeaveForge-<version>-Android.apk`. The old Bubblewrap TWA has been removed and
+is no longer released.
 
 ## Installing the APK
 

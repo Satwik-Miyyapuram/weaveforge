@@ -72,19 +72,11 @@ For somebody hosting it.
 - [The Oracle shift](running/oracle-shift.md)
 - [Storage](running/storage/) — tiering, growth, and the R2 setup
 
-## [internal/](internal/)
-
-Working notes: plans, strategy, research, one-off engineering reports. Not
-published on the site, not secret either — it is a public repository. It is
-simply not documentation, and a reader looking for the manual should not have
-to walk past a backlog to find it.
-
 ## Why the split
 
 `CODE_OF_CONDUCT.md` and `SECURITY.md` stay at the top of
 this folder rather than under `building/`: GitHub looks for them in the
 repository root, `.github/`, or `docs/`, and nowhere else. Everything else is
 sorted by its reader, which is also what decides whether it is published — the
-site publishes these three folders and hides `internal/`, so a new document is
-public or not by where it is saved, not by a list somebody has to remember to
-edit.
+site publishes these three folders, so a new document is public or not by
+where it is saved, not by a list somebody has to remember to edit.

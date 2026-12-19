@@ -39,18 +39,11 @@ Code in `apps/web` reads these through `readyCore()` from
 
 - `apps/web/src/storage/config.ts` calls `readyCore().readStorageConfig`.
 - `apps/web/src/storage/wire-storage.ts` calls `readyCore().blobProviderForRuntime`.
-- `apps/web/src/storage/providers/s3/s3-blob-store.ts` calls
-  `readyCore().r2BlobClientConfig`, and the cold-tier config is read the same way.
-  It also calls `readyCore().objectKey`, `uploadContentType` and `readContentType`
-  for each object key and content type.
 
 Call `readyCore()` only after `loadCore()` has resolved.
 
 ## What stays in TypeScript, and why
 
-- **The S3 client and object I/O.** The AWS client, uploads, downloads and
-  deletes live in `apps/web/src/storage/providers/s3/s3-blob-store.ts`. Rust
-  returns the config that the client is built from.
 - **The HTTP routes.** The `/api/blobs/*` handlers read requests and write
   responses in the app. They call the access rules from Rust.
 - **The clock.** The app reads the time and passes `now` in, so the access rules

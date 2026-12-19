@@ -719,7 +719,7 @@ keeps its own number.
   returns attachments and child notes, and only checked that an item had a title
   — so "Preprint PDF" and "Snapshot" arrived as bibliography entries, duplicating
   their own parents because an attachment's URL yields a versioned arXiv id. It
-  reads `/items/top` now. `scripts/prune-zotero-attachment-papers.mjs` removes
+  reads `/items/top` now. A one-off prune script (since removed) cleared the
   rows already written.
 - **Sign out could sit below the bottom of the sidebar, unreachable.** Nothing
   inside the fixed-height nav could scroll. The links scroll now and the account

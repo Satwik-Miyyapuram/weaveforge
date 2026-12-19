@@ -11,7 +11,7 @@ export interface GithubRemoteOptions {
   repo: string;
   branch: string;
   fetch: typeof fetch;
-  /** Runs a call with the in-memory token; see `github-token-memory.ts`. */
+  /** Runs a call with the in-memory token. */
   withToken(call: (token: string) => Promise<Response>): Promise<Response>;
 }
 

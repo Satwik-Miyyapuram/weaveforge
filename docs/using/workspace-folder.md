@@ -166,5 +166,3 @@ private repository for it in one step; see
 
 - [How your work is stored and synced](sync.md)
 - [Git auto-sync](../building/git-auto-sync.md): how the engine works.
-- `docs/internal/plans/future/live-vault-folder.md`: the plan and its phases.
-- `docs/internal/plans/future/interop-surface.md`: what else talks to WeaveForge.

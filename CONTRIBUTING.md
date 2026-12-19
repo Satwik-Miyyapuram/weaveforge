@@ -93,7 +93,7 @@ Object/blob storage (paper images, experiment artifacts, vault assets) is a **se
 
 **Full guide:** [`docs/running/storage/README.md`](docs/running/storage/README.md)
 
-Production runs `BLOB_PROVIDER=tiered`: MinIO on the OCI server, with an optional R2 hot tier in front, and a `blob_objects` registry row as the only index of an object's bucket and path. The older `supabase` storage adapter is still selectable (it is the fallback when the variable is unset), but no deployment stores files there. See [`docs/internal/plans/completed/migration-plan.md`](docs/internal/plans/completed/migration-plan.md).
+Production runs `BLOB_PROVIDER=tiered`: MinIO on the OCI server, with an optional R2 hot tier in front, and a `blob_objects` registry row as the only index of an object's bucket and path. The older `supabase` storage adapter is still selectable (it is the fallback when the variable is unset), but no deployment stores files there.
 
 ## Web integrations (`apps/web/src/integrations/`)
 

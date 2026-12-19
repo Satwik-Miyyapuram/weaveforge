@@ -14,7 +14,6 @@ We use a feature-sliced modular pattern:
 - **`docs/using/integrations.md`**: Third-party providers (Zotero, GitLab, …).
 - **`docs/using/extensions.md`**: Extension seams — integrations, modules, backend, Python sync; links to plugin backlog.
 - **`docs/using/citations-and-overleaf.md`**: User guide for cite/excerpts/Overleaf `\cite` / related papers.
-- **`docs/internal/strategy/competitive-scan.md`** + **`docs/internal/plans/completed/competitive-scan-implementation-plan.md`**: product steal list + phased build plan.
 
 ## Adding a New Component or Feature
 

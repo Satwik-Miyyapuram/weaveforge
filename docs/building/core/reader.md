@@ -135,7 +135,7 @@ Comments on an item sit the same way in `x.comments.json` (`folder_layout::comme
 | A row edited on one side and removed on the other is kept by the merge | `edit_beats_delete_and_conflict_keeps_disk` |
 | A file with two rows of one id is refused | `duplicate_ids_are_refused` |
 | The annotations file sits next to the paper file, under its name | `file_path_sits_next_to_the_paper_under_its_name`; TS "create writes the sidecar next to the paper file, under the paper's name", "a renamed paper file takes its annotations by name, never by id" |
-| The comments file sits next to its item, under its name | `comments_sit_next_to_the_paper_under_its_name`; TS "a comment sits next to its item, under the item's name; no id in the path" (`apps/web/src/features/sharing/test/file-comment-repository.test.ts`) |
+| The comments file sits next to its item, under its name | `comments_sit_next_to_the_paper_under_its_name` |
 
 ## Related
 

@@ -50,4 +50,4 @@ Canonical rules for all coding agents (Claude Code, Antigravity, Codex, Gemini C
 ## Context hygiene
 
 - Search for symbols/patterns first, then read only needed line ranges (avoid reading whole files over ~300 lines).
-- `docs/plans/`, `docs/internal/`, `docs/atlas.html`, `package-lock.json`, and `Cargo.lock` are hidden in `.ignore`; open by explicit path only when asked.
+- `docs/plans/`, `docs/atlas.html`, `package-lock.json`, and `Cargo.lock` are hidden in `.ignore`; open by explicit path only when asked.

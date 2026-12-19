@@ -9,7 +9,7 @@ name: Android keystore fingerprint
 # App Signing, the installed app is signed with Play's app-signing certificate
 # instead, and that fingerprint has to be copied from the Play Console
 # (Release → Setup → App integrity) — no job here can derive it. Both entries
-# belong in assetlinks.json; see apps/web/twa/README.md § Digital Asset Links.
+# belong in apps/web/public/.well-known/assetlinks.json.
 
 on:
   workflow_dispatch:

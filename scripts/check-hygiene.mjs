@@ -111,10 +111,6 @@ const OVERSIZED_ALLOWED = new Map([
     "apps/web/src/features/ink/ui/ink-host.tsx",
     "ink is frozen for the release; the split waits for the wf-ink crate move so the pen path changes once",
   ],
-  [
-    "apps/web/src/features/workspace/infrastructure/parts.ts",
-    "deliberately one file per layer (`// --- module ---` sections); a section moves out when it changes",
-  ],
 ]);
 
 /** Upstream files the app overrides, kept as upstream wrote them so they still diff cleanly. */

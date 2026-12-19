@@ -4,7 +4,8 @@
  * a static import of them shipped the SDK to every visitor (10-03).
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { before } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -63,8 +64,15 @@ test("the browser storage wiring loads no AWS SDK (10-03)", () => {
 });
 
 test("the scan does see the SDK where it is imported, so the check above means something", () => {
-  const packages = runtimePackages(path.join(SRC, "storage/providers/s3/s3-blob-store.ts"));
-  assert.ok([...packages.keys()].some((name) => name.startsWith("@aws-sdk/")));
+  const dir = mkdtempSync(path.join(tmpdir(), "wire-storage-"));
+  try {
+    const entry = path.join(dir, "uses-sdk.ts");
+    writeFileSync(entry, 'import { S3Client } from "@aws-sdk/client-s3";\n');
+    const packages = runtimePackages(entry);
+    assert.ok([...packages.keys()].some((name) => name.startsWith("@aws-sdk/")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const tiered = { provider: "tiered" } as StorageConfig;

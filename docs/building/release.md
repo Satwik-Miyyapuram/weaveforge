@@ -49,9 +49,7 @@ The one check that does exist is per track — each workflow refuses a tag that
 disagrees with its own version file.
 
 Releases before 0.6.0 were cut in lockstep, so `py-v0.5.1` and `v0.5.1` are the
-same commit. From 0.6.0 on they need not be. Older separate SDK history is
-archived in
-[`changelog-sdk-legacy.md`](../internal/reports/changelog-sdk-legacy.md).
+same commit. From 0.6.0 on they need not be.
 
 All changes still land on `main` via pull request (branch protection). Tags are cut **from `main` after merge**.
 
@@ -142,8 +140,8 @@ Prefer Trusted Publishing; `PYPI_API_TOKEN` is the fallback.
 
 One file: `WeaveForge-<version>-Android.apk`, the native app in
 [`apps/android`](../../apps/android/README.md) (`org.weaveforge.ink`), signed
-with the release keystore. The Bubblewrap TWA in `apps/web/twa` is no longer
-built or released.
+with the release keystore. The old Bubblewrap TWA has been removed and is no
+longer built or released.
 
 1. PR: bump `versionName` (the app version) and `versionCode` (must only ever
    go up, or Android refuses the update) in `apps/android/app/build.gradle.kts`.
