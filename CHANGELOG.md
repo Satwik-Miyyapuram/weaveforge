@@ -43,6 +43,7 @@ tracks at once.
 - **Fixed:** The note header counts the words you just typed, not "0 words".
 - **Fixed:** CRLF notes no longer make conflict copies or "Folder changed" reloads.
 - **Fixed:** Offline with a cached acceptance, the app starts.
+- **Fixed:** A new project with a deleted project's name starts on the default graph settings, so unlinked items are hidden again.
 - **Fixed:** A saved log entry clears the new-entry draft, and its pasted pictures move beside it.
 - **Changed:** PDF pages show as images and static ink pages as SVG, using fewer GPU layers; the analysis worker ends 30 s after its last request.
 
