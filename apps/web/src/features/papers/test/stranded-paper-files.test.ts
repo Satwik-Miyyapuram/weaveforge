@@ -201,3 +201,30 @@ test("an id a paper only lists as merged from does not keep its copied PDF", asy
   assert.deepEqual(await trashed(fs), { [`thesis/papers/pdf/${OTHER}.pdf`]: "%PDF barlow" });
   assert.equal(await fs.readText(BESIDE), "%PDF barlow");
 });
+
+test("a share-keyed file and paper files of other sizes: only the same-size copy is read", async () => {
+  const fs = await fsWith({
+    [PAPER]: `---
+share-key: ${ID}
+title: Barlow
+---
+`,
+    [`thesis/papers/pdf/${ID}.pdf`]: "%PDF shared",
+    [BESIDE]: "%PDF barlow",
+    ["thesis/papers/other.pdf"]: "%PDF a much longer paper",
+    ["causal/papers/third.pdf"]: "%PDF 3rd",
+    [`causal/papers/pdf/${OTHER}.pdf`]: "%PDF barlow",
+  });
+  // Paper texts and the trash move read too; only PDF byte reads count.
+  const reads = new Set<string>();
+  const readFile = fs.readFile.bind(fs);
+  fs.readFile = async (path) => {
+    if (path.endsWith(".pdf") && !path.startsWith(".weaveforge/")) reads.add(path);
+    return readFile(path);
+  };
+  await trashCopiedIdFiles(fs, silent);
+  fs.readFile = readFile;
+  assert.deepEqual([...reads].sort(), [`causal/papers/pdf/${OTHER}.pdf`, BESIDE].sort());
+  assert.equal(await fs.readText(`thesis/papers/pdf/${ID}.pdf`), "%PDF shared");
+  assert.deepEqual(await trashed(fs), { [`causal/papers/pdf/${OTHER}.pdf`]: "%PDF barlow" });
+});

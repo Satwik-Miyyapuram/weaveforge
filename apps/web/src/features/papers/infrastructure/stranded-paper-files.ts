@@ -87,20 +87,29 @@ export async function trashCopiedIdFiles(fs: IWorkspaceFs, report: (entry: AppLo
       else if (/\.(pdf|html)$/i.test(entry.path)) own.push(entry.path);
     }
   }
-  const ownBytes: Uint8Array[] = [];
-  for (const path of own) ownBytes.push(await fs.readFile(path));
   for (const path of idFiles) {
     const id = nameOf(path).replace(/\.[^.]+$/, "");
     if (papers.some((text) => text.includes(id))) continue;
     try {
-      const bytes = await fs.readFile(path);
-      if (ownBytes.some((kept) => sameBytes(kept, bytes))) await moveToTrash(fs, path, Date.now());
+      if (await hasCopy(fs, path, own)) await moveToTrash(fs, path, Date.now());
       else report({ level: "warn", source: "papers", message: `Old paper file kept: no paper holds a copy of ${path}.` });
     } catch (error) {
       report({ level: "warn", source: "papers", message: `Old paper file kept: ${path}`, detail: error instanceof Error ? error.message : String(error) });
     }
   }
   for (const dir of dirs) await removeIfEmpty(fs, dir);
+}
+
+/** Whether a file in `own` holds `path`'s bytes; reads only files of the same size, stopping at the first match. */
+async function hasCopy(fs: IWorkspaceFs, path: string, own: string[]): Promise<boolean> {
+  const size = (await fs.stat(path))?.size;
+  let bytes: Uint8Array | undefined;
+  for (const candidate of own) {
+    if ((await fs.stat(candidate))?.size !== size) continue;
+    bytes ??= await fs.readFile(path);
+    if (sameBytes(await fs.readFile(candidate), bytes)) return true;
+  }
+  return false;
 }
 
 /** Puts the first copy at `target` when the paper has none there, then trashes every copy holding the target's bytes. */
