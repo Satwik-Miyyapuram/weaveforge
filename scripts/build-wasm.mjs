@@ -26,8 +26,11 @@ const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, stdio, env = process.env) =>
   spawnSync(cmd, args, { cwd: repoRoot, stdio, encoding: "utf8", env });
 
-const optProbe = run("wasm-opt", ["--version"], ["ignore", "pipe", "ignore"]);
-const hasWasmOpt = !optProbe.error && optProbe.status === 0;
+// wasm-opt is opt-in: -Os/-Oz/-O2 raised the gzipped module by ~300 KB
+// (2525.7 -> 2826.7 KB gz) and broke wasm:budget.
+const wantWasmOpt = process.env.WF_WASM_OPT === "1";
+const optProbe = wantWasmOpt ? run("wasm-opt", ["--version"], ["ignore", "pipe", "ignore"]) : null;
+const hasWasmOpt = optProbe !== null && !optProbe.error && optProbe.status === 0;
 const pkgDir = path.join(repoRoot, WASM_PKG_DIR);
 const stampFile = path.join(pkgDir, ".stamp.json");
 const fingerprint = buildFingerprint({
@@ -48,7 +51,7 @@ const fingerprint = buildFingerprint({
     "scripts/lib/build-stamp.mjs",
   ].map((p) => path.join(repoRoot, p)),
   keys: {
-    WF_SKIP_WASM_OPT: process.env.WF_SKIP_WASM_OPT ?? "",
+    WF_WASM_OPT: process.env.WF_WASM_OPT ?? "",
     CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? "",
     wasmOpt: String(hasWasmOpt),
   },
@@ -111,7 +114,7 @@ if (bindgen.error || bindgen.status !== 0) {
 }
 
 const wasmFile = path.join(repoRoot, WASM_PKG_DIR, "wf_wasm_bg.wasm");
-if (process.env.WF_SKIP_WASM_OPT !== "1") {
+if (wantWasmOpt) {
   if (!hasWasmOpt) {
     console.log("NOTE: wasm-opt not found on PATH; skipping post-bindgen size pass.");
   } else {
