@@ -5,7 +5,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { drawGlass, drawGlassSlice, glassSliceSize, isScanlineRow } from "@/lib/theme/crt-glass-canvas";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import {
+  drawGlass,
+  drawGlassSlice,
+  glassBackingSize,
+  glassSliceSize,
+  isScanlineRow,
+} from "@/lib/theme/crt-glass-canvas";
 
 const rows = (height: number, dpr: number) =>
   Array.from({ length: height }, (_, r) => r).filter((r) => isScanlineRow(r, dpr));
@@ -44,6 +53,18 @@ test("drawGlass paints the vignette, then one full-width bar per line row", () =
 test("a strip's canvas is its slice of the glass at the same backing scale", () => {
   assert.deepEqual(glassSliceSize({ left: 0, top: 0, width: 1440, height: 900 }, 1.5), { width: 270, height: 1350 });
   assert.deepEqual(glassSliceSize({ left: 100, top: 40, width: 2, height: 0.2 }, 1), { width: 1, height: 1 });
+});
+
+test("the overlay holds the window's glass only while it is shown", () => {
+  assert.deepEqual(glassBackingSize(true, 1440, 900, 1.5), { width: 270, height: 1350 });
+  assert.deepEqual(glassBackingSize(false, 1440, 900, 1.5), { width: 0, height: 0 });
+});
+
+test("the overlay re-checks on a theme or scanlines switch and drops its pixels on unmount", () => {
+  const source = readFileSync(fileURLToPath(new URL("../theme/crt-glass-canvas.tsx", import.meta.url)), "utf8");
+  assert.match(source, /getComputedStyle\(canvas\)\.display !== "none"/);
+  assert.match(source, /attributeFilter: \["data-theme", "data-scanlines"\]/);
+  assert.match(source, /themeObserver\.disconnect\(\);\s*canvas\.width = 0;\s*canvas\.height = 0;/);
 });
 
 test("a strip draws the window's glass shifted to its place, so the strips read as one sheet", () => {

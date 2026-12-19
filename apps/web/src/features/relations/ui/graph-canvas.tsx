@@ -231,6 +231,17 @@ export function GraphCanvas({
   // Keep the last settled layout when the canvas unmounts mid-simulation.
   useEffect(() => () => rememberPositions(projectIdRef.current, dataRef.current.nodes), []);
 
+  // An unmounted force-graph canvas keeps its pixels until GC unless they are dropped here.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    return () => {
+      wrap?.querySelectorAll("canvas").forEach((canvas) => {
+        canvas.width = 0;
+        canvas.height = 0;
+      });
+    };
+  }, []);
+
   const colours = useGraphColours(settings);
   const stampOn = colours.stamp != null;
   useEffect(() => {

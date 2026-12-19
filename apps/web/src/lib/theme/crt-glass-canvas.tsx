@@ -82,6 +82,23 @@ export function drawGlassSlice(
   g.restore();
 }
 
+/**
+ * The overlay's backing size: the window's glass while brutal.css shows it,
+ * else 0 x 0 so a hidden overlay (other themes, scanlines off) holds no pixels.
+ */
+export function glassBackingSize(
+  shown: boolean,
+  viewWidth: number,
+  viewHeight: number,
+  dpr: number,
+): { width: number; height: number } {
+  if (!shown) return { width: 0, height: 0 };
+  return {
+    width: Math.max(1, Math.round((viewWidth * dpr) / GLASS_X_DIVISOR)),
+    height: Math.max(1, Math.round(viewHeight * dpr)),
+  };
+}
+
 export function CrtGlass() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -90,13 +107,13 @@ export function CrtGlass() {
     let dprQuery: MediaQueryList | null = null;
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
-      const height = Math.max(1, Math.round(window.innerHeight * dpr));
-      const width = Math.max(1, Math.round((window.innerWidth * dpr) / GLASS_X_DIVISOR));
+      const shown = getComputedStyle(canvas).display !== "none";
+      const { width, height } = glassBackingSize(shown, window.innerWidth, window.innerHeight, dpr);
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
       }
-      const g = canvas.getContext("2d");
+      const g = shown ? canvas.getContext("2d") : null;
       if (g) drawGlass(g, width, height, dpr);
       // A zoom or a move to another screen changes the ratio without always resizing.
       dprQuery?.removeEventListener("change", draw);
@@ -105,9 +122,18 @@ export function CrtGlass() {
     };
     draw();
     window.addEventListener("resize", draw);
+    // A theme or scanlines switch shows or hides the overlay without a resize.
+    const themeObserver = new MutationObserver(draw);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-scanlines"],
+    });
     return () => {
       window.removeEventListener("resize", draw);
       dprQuery?.removeEventListener("change", draw);
+      themeObserver.disconnect();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, []);
   return <canvas ref={ref} className="crt-glass" aria-hidden="true" />;

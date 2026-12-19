@@ -241,6 +241,11 @@ function GlassStripCanvas({ strip }: { strip: Rect }) {
     canvas.height = size.height;
     const g = canvas.getContext("2d");
     if (g) drawGlassSlice(g, { left, top, width, height }, window.innerWidth, window.innerHeight, dpr);
+    // A removed strip keeps its pixels until GC unless they are dropped here.
+    return () => {
+      canvas.width = 0;
+      canvas.height = 0;
+    };
   }, [left, top, width, height]);
   return <canvas ref={ref} className="crt-glass-strip" aria-hidden style={{ left, top, width, height }} />;
 }
