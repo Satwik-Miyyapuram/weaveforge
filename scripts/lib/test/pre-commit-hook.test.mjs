@@ -57,7 +57,9 @@ function scratchRepo() {
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "core.autocrlf", "false");
   git(dir, "add", ".");
-  git(dir, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "init");
+  const emptyHooks = join(dir, ".empty-hooks");
+  mkdirSync(emptyHooks, { recursive: true });
+  git(dir, "-c", `core.hooksPath=${emptyHooks}`, "commit", "-q", "-m", "init");
   git(dir, "config", "core.hooksPath", ".githooks");
   return dir;
 }

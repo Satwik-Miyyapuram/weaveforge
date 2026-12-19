@@ -37,7 +37,6 @@
     "test:e2e:desktop": "playwright test -c playwright.desktop.config.ts",
     "test:e2e:install": "playwright install chromium",
     "record:demos": "tsx e2e/demo-clips/record.ts",
-    "migrate": "./scripts/migrate-to-oracle.sh",
     "build:embedding-worker": "node scripts/build-embedding-worker.mjs"
   },
   "dependencies": {

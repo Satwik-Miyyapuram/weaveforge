@@ -103,12 +103,19 @@ const selectedIntegrations = select(integrations, userConfig.builtins?.integrati
 const mcpEnabled = userConfig.mcp?.enabled !== false;
 const selectedMcpTools = select(mcpTools.map((id) => [id]), userConfig.mcp?.tools, "MCP tool").map(([id]) => id);
 
-const imports = [];
+const importsBySource = new Map();
 for (const [, source, name] of [...selectedFeatures, ...selectedIntegrations]) {
-  if (!imports.some((entry) => entry.source === source && entry.name === name)) imports.push({ source, name });
+  let names = importsBySource.get(source);
+  if (!names) {
+    names = [];
+    importsBySource.set(source, names);
+  }
+  if (!names.includes(name)) names.push(name);
 }
 
-const importLines = imports.map(({ source, name }) => `import { ${name} } from "${source}";`).join("\n");
+const importLines = [...importsBySource.entries()]
+  .map(([source, names]) => `import { ${names.join(", ")} } from "${source}";`)
+  .join("\n");
 const mcpImport = mcpEnabled
   ? `import { createAiProposalExecutors } from "@/features/ai-assistant/application/parts";`
   : "";
