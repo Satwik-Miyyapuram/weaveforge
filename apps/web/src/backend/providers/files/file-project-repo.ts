@@ -53,7 +53,7 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
 
   /**
    * `onFolderMoved` re-keys records kept by folder (paper field definitions) when a 0.9.7 folder is renamed;
-   * `onDeleted` drops them when a project is deleted.
+   * `onDeleted` drops them when a project is deleted, and before one is created under a name a deleted folder had.
    */
   constructor(
     private readonly fs: IWorkspaceFs,
@@ -77,6 +77,8 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
   async create(input: NewProjectInput): Promise<Project> {
     const name = projectFolderName(input.name ?? "");
     if (await this.fs.stat(name)) throw new ProjectValidationError(`"${name}" is already in the workspace folder.`);
+    // A folder of this name deleted outside the app left its settings: a new project starts on the defaults.
+    await this.onDeleted(name);
     for (const dir of PROJECT_FOLDERS) await this.fs.mkdirp(`${name}/${dir}`);
     const project: Project = { id: name, name, ...(input.color ? { color: input.color } : {}), createdAt: new Date().toISOString() };
     await this.writeExtras(name, { color: input.color, createdAt: project.createdAt });

@@ -59,6 +59,15 @@ test("create makes the folder with the standard subfolders and its extras file",
   assert.deepEqual(await repo.list(), [created]);
 });
 
+test("create drops settings left at its name by a folder deleted outside the app; a refused name drops nothing", async () => {
+  const { fs, repo, deleted } = setup();
+  await repo.create({ name: "Thesis" });
+  assert.deepEqual(deleted, ["Thesis"]);
+  await fs.mkdirp("Taken");
+  await assert.rejects(repo.create({ name: "Taken" }), ProjectValidationError);
+  assert.deepEqual(deleted, ["Thesis"]);
+});
+
 test("a second project does not replace the first", async () => {
   const { repo } = setup();
   await repo.create({ name: "One" });
