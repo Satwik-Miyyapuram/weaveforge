@@ -50,12 +50,39 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "../../../scripts/lib/build-stamp.mjs";
 
 const require = createRequire(import.meta.url);
-const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const self = fileURLToPath(import.meta.url);
+const webRoot = join(dirname(self), "..");
+const repoRoot = join(webRoot, "..", "..");
 const entry = join(webRoot, "src", "features", "search", "infrastructure", "embedding-worker.ts");
 const publicDir = join(webRoot, "public");
 const outfile = join(publicDir, "embedding-worker.js");
+const ORT_ASSETS = ["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"];
+
+// The library version changes the bundle; its `exports` map hides package.json
+// from require.resolve, so look for it in the node_modules the app sees.
+const transformersPkg = [webRoot, repoRoot]
+  .map((d) => join(d, "node_modules", "@huggingface", "transformers", "package.json"))
+  .find((p) => existsSync(p));
+if (!transformersPkg) throw new Error("@huggingface/transformers is not installed; run npm ci");
+const ortDir = ortDistDir();
+const stampFile = join(publicDir, ".embedding-worker.stamp.json");
+const fingerprint = buildFingerprint({
+  root: repoRoot,
+  inputs: [
+    entry,
+    transformersPkg,
+    ...ORT_ASSETS.map((name) => join(ortDir, name)),
+    self,
+    join(repoRoot, "scripts/lib/build-stamp.mjs"),
+  ],
+});
+if (isBuildCurrent({ stampFile, fingerprint, outputs: [outfile, ...ORT_ASSETS.map((name) => join(publicDir, name))] })) {
+  console.log("build-embedding-worker: up to date (stamp hit)");
+  process.exit(0);
+}
 
 mkdirSync(publicDir, { recursive: true });
 
@@ -128,11 +155,7 @@ function ortDistDir() {
   throw new Error("could not locate onnxruntime-web's dist directory from its webgpu export");
 }
 
-const ortDir = ortDistDir();
-for (const name of [
-  "ort-wasm-simd-threaded.asyncify.mjs",
-  "ort-wasm-simd-threaded.asyncify.wasm",
-]) {
+for (const name of ORT_ASSETS) {
   const from = join(ortDir, name);
   if (!existsSync(from)) {
     throw new Error(`onnxruntime-web did not ship ${name}; the worker cannot start without it`);
@@ -142,3 +165,4 @@ for (const name of [
 
 console.log(`Bundled the encoder worker → ${outfile}`);
 console.log(`Copied the onnxruntime-web wasm runtime → ${publicDir}`);
+writeBuildStamp({ stampFile, fingerprint });

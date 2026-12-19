@@ -25,6 +25,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "../../../scripts/lib/build-stamp.mjs";
 import { rebaseImages, scopeRoots } from "./lib/overleaf-css-scope.mjs";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,13 +47,48 @@ const packageDir = (name) => {
 // The submodule may be checked out with CRLF line endings; the patches and the
 // grammars are read as LF so they apply and generate the same everywhere.
 const readLf = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+const PATCHED = [
+  ["codemirror-autocomplete", "codemirror-autocomplete-overleaf", "@codemirror-autocomplete-npm-6.18.4.patch"],
+  ["codemirror-search", "codemirror-search-overleaf", "@codemirror-search-npm-6.5.8.patch"],
+];
+const grammarFile = (name) => join(overleafWeb, "frontend/js/features/source-editor", `lezer-${name}`, `${name}.grammar`);
+
+const repoRoot = join(web, "../..");
+const self = fileURLToPath(import.meta.url);
+const stampFile = join(out, ".stamp.json");
+const fingerprint = buildFingerprint({
+  root: repoRoot,
+  inputs: [
+    ...PATCHED.map(([, , patch]) => join(overleaf, ".yarn/patches", patch)),
+    ...PATCHED.map(([, pkg]) => join(packageDir(pkg), "package.json")),
+    grammarFile("latex"),
+    grammarFile("bibtex"),
+    join(report, "ol-host/ide.scss"),
+    join(report, "ol-host/theme.scss"),
+    join(web, "scripts/lib/overleaf-css-scope.mjs"),
+    self,
+    join(repoRoot, "scripts/lib/build-stamp.mjs"),
+    join(packageDir("pdfjs-dist-overleaf"), "package.json"),
+  ],
+  // ide.scss pulls in the submodule's own stylesheets, so a submodule bump rebuilds.
+  keys: { overleafHead: execFileSync("git", ["-C", overleaf, "rev-parse", "HEAD"], { encoding: "utf8" }).trim() },
+});
+const outputs = [
+  join(out, "codemirror-autocomplete"),
+  join(out, "codemirror-search"),
+  join(out, "lezer-latex/latex.mjs"),
+  join(out, "lezer-bibtex/bibtex.mjs"),
+  join(pub, "overleaf/ide.css"),
+  join(pub, "js/pdfjs-dist/wasm"),
+];
+if (isBuildCurrent({ stampFile, fingerprint, outputs })) {
+  console.log("build-overleaf-assets: up to date (stamp hit)");
+  process.exit(0);
+}
 
 // `git apply` inside a work tree takes paths from its root, so each package is
 // patched in a scratch directory outside any repository.
-for (const [name, pkg, patch] of [
-  ["codemirror-autocomplete", "codemirror-autocomplete-overleaf", "@codemirror-autocomplete-npm-6.18.4.patch"],
-  ["codemirror-search", "codemirror-search-overleaf", "@codemirror-search-npm-6.5.8.patch"],
-]) {
+for (const [name, pkg, patch] of PATCHED) {
   const scratch = mkdtempSync(join(tmpdir(), `${name}-`));
   try {
     cpSync(packageDir(pkg), join(scratch, "pkg"), { recursive: true, dereference: true });
@@ -68,7 +104,7 @@ for (const [name, pkg, patch] of [
 const { buildParserFile } = require("@lezer/generator");
 for (const name of ["latex", "bibtex"]) {
   const dir = `lezer-${name}`;
-  const grammar = readLf(join(overleafWeb, "frontend/js/features/source-editor", dir, `${name}.grammar`));
+  const grammar = readLf(grammarFile(name));
   const { parser, terms } = buildParserFile(grammar, { fileName: `${name}.grammar`, moduleStyle: "es" });
   mkdirSync(join(out, dir), { recursive: true });
   writeFileSync(join(out, dir, `${name}.mjs`), parser);
@@ -109,4 +145,5 @@ for (const [from, to] of [
 ]) {
   cpSync(join(pdfjs, from), join(pub, to), { recursive: true });
 }
+writeBuildStamp({ stampFile, fingerprint });
 console.log(`Built the Overleaf IDE's packages, parsers, stylesheet and assets → ${out}, ${pub}`);

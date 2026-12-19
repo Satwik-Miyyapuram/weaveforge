@@ -33,6 +33,7 @@
     "record:demos": "npm run record:demos --workspace @weaveforge/web",
     "seed:showcase": "node --import tsx scripts/seed-showcase-data.mjs",
     "setup:local-dev": "node scripts/setup-local-dev.mjs",
+    "setup:overleaf-sparse": "node scripts/setup-overleaf-sparse.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check:solid": "node scripts/check-solid.mjs",
     "check:dry": "node scripts/check-dry.mjs",

@@ -8,7 +8,7 @@ on:
     # protected from until it is finished, so the pull requests into it need
     # the same checks main's do — otherwise the branch merges to main in one
     # untested lump. `feat/rust-port` is the same kind of branch for the Rust
-    # port (docs/plans/current/rust-port/plan.md).
+    # port.
     branches: [main, feat/offline-first, feat/rust-port]
   # Nightly paused: burns private-repo Actions minutes and was red on Playwright.
   # Re-enable after billing/minutes are healthy:
@@ -23,7 +23,41 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # One Node for every job, the same one release-desktop.yml ships with.
+  NODE_VERSION: 24.14.1
+
 jobs:
+  changes:
+    # Which slow shell bundles this run needs. Pushes to main and manual runs
+    # build everything; a pull request builds them only when it touches the
+    # shell, the crates it links, or this workflow.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shell: ${{ steps.diff.outputs.shell }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "shell=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "$files"
+          if echo "$files" | grep -qE '^(apps/shell/|apps/android/|crates/wf-store/|crates/wf-core/|crates/wf-ink/|\.github/actions/generate/)|^(Cargo\.toml|Cargo\.lock|\.github/workflows/ci\.yml)$'; then
+            echo "shell=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "shell=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-test:
     runs-on: ubuntu-latest
     env:
@@ -41,7 +75,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Restore Next.js build cache
@@ -95,10 +129,7 @@ jobs:
       # public table has RLS, every RLS table has a policy, every `security
       # definer` function pins `search_path`, and no definer function is
       # anon-executable outside its documented allowlist. That is the coverage the
-      # review wanted wired in (finding G5); it needs no workflow of its own, and
-      # the script that previously asserted the first of those
-      # (`scripts/verify-migration.mjs`) still needs two live databases and so
-      # still runs nowhere.
+      # review wanted wired in (finding G5); it needs no workflow of its own.
       - name: Run schema and RLS tests
         run: npm run test:integration:web
 
@@ -305,7 +336,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -477,7 +508,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24.14.1
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -580,7 +611,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24.14.1
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -608,8 +639,10 @@ jobs:
     # export, and their sizes in the step summary (phase 2 done-when: installer
     # size measured on x64). This is the release product ("WeaveForge"), built
     # only to measure; the installers are not uploaded or installed anywhere.
-    # Skipped on fork PRs, which get no secrets for the web export.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Skipped on fork PRs, which get no secrets for the web export, and on PRs
+    # that do not touch the shell (see `changes`).
+    needs: changes
+    if: needs.changes.outputs.shell == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -636,7 +669,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24.14.1
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
@@ -690,7 +723,10 @@ jobs:
   shell-android:
     # The phone build of the Tauri shell (phase-4-phones.md, step 4.6): Android
     # clippy, the ink plugin's Kotlin unit tests, and a debug APK. gen/android is
-    # git-ignored, so `tauri android init` makes it fresh on every run.
+    # git-ignored, so `tauri android init` makes it fresh on every run. Skipped
+    # on PRs that do not touch the shell (see `changes`).
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -734,7 +770,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24.14.1
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Install dependencies
