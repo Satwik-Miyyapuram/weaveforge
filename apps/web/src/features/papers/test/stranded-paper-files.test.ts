@@ -228,3 +228,22 @@ title: Barlow
   assert.equal(await fs.readText(`thesis/papers/pdf/${ID}.pdf`), "%PDF shared");
   assert.deepEqual(await trashed(fs), { [`causal/papers/pdf/${OTHER}.pdf`]: "%PDF barlow" });
 });
+
+test("a share-keyed file with no same-size paper file: no paper or file is read", async () => {
+  const fs = await fsWith({
+    [PAPER]: `---\nshare-key: ${ID}\ntitle: Barlow\n---\n`,
+    [`thesis/papers/pdf/${ID}.pdf`]: "%PDF shared copy",
+    [BESIDE]: "%PDF barlow",
+  });
+  const reads: string[] = [];
+  const readFile = fs.readFile.bind(fs);
+  const readText = fs.readText.bind(fs);
+  fs.readFile = async (path) => (reads.push(path), readFile(path));
+  fs.readText = async (path) => (reads.push(path), readText(path));
+  await trashCopiedIdFiles(fs, silent);
+  fs.readFile = readFile;
+  fs.readText = readText;
+  assert.deepEqual(reads, []);
+  assert.equal(await fs.readText(`thesis/papers/pdf/${ID}.pdf`), "%PDF shared copy");
+  assert.deepEqual(await trashed(fs), {});
+});

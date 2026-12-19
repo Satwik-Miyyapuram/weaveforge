@@ -1,4 +1,4 @@
-import type { IWorkspaceFs } from "@weaveforge/core";
+import type { IWorkspaceFs, WorkspaceStat } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
 import type { AppLogInput } from "@/lib/error-report/app-log";
 import { moveToTrash } from "@/lib/workspace-trash";
@@ -65,33 +65,37 @@ const ID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.
 export async function trashCopiedIdFiles(fs: IWorkspaceFs, report: (entry: AppLogInput) => void): Promise<void> {
   const core = typedCore();
   const projects = ["", ...(await fs.list("")).filter((e) => e.kind === "dir" && !nameOf(e.path).startsWith(".")).map((e) => e.path)];
-  const idFiles: string[] = [];
+  const idFiles: WorkspaceStat[] = [];
   const dirs: string[] = [];
   for (const project of projects) {
     for (const dir of [parentOf(core.paperPdfPath("_", project)), parentOf(core.paperHtmlPath("_", project))]) {
       if ((await fs.stat(dir))?.kind !== "dir") continue;
       dirs.push(dir);
-      for (const entry of await fs.list(dir)) if (entry.kind === "file" && ID_FILE.test(nameOf(entry.path))) idFiles.push(entry.path);
+      for (const entry of await fs.list(dir)) if (entry.kind === "file" && ID_FILE.test(nameOf(entry.path))) idFiles.push(entry);
     }
   }
   if (!idFiles.length) return;
-  const papers: string[] = [];
-  const own: string[] = [];
+  const paperFiles: string[] = [];
+  const own: WorkspaceStat[] = [];
   for (const project of projects) {
     const dir = project ? `${project}/papers` : "papers";
     if ((await fs.stat(dir))?.kind !== "dir") continue;
     for (const entry of await fs.list(dir)) {
       if (entry.kind !== "file") continue;
-      // A `mergedFrom` list records ids a merge folded in; it names no file.
-      if (entry.path.endsWith(".paper.md")) papers.push((await fs.readText(entry.path).catch(() => "")).replace(/"mergedFrom"\s*:\s*\[[^\]]*\]/g, ""));
-      else if (/\.(pdf|html)$/i.test(entry.path)) own.push(entry.path);
+      if (entry.path.endsWith(".paper.md")) paperFiles.push(entry.path);
+      else if (/\.(pdf|html)$/i.test(entry.path)) own.push(entry);
     }
   }
-  for (const path of idFiles) {
+  // Only a file with a same-size copy can go; a kept share-key file alone costs no reads on each open.
+  if (!idFiles.some((file) => own.some((kept) => kept.size === file.size))) return;
+  const papers: string[] = [];
+  // A `mergedFrom` list records ids a merge folded in; it names no file.
+  for (const path of paperFiles) papers.push((await fs.readText(path).catch(() => "")).replace(/"mergedFrom"\s*:\s*\[[^\]]*\]/g, ""));
+  for (const { path, size } of idFiles) {
     const id = nameOf(path).replace(/\.[^.]+$/, "");
     if (papers.some((text) => text.includes(id))) continue;
     try {
-      if (await hasCopy(fs, path, own)) await moveToTrash(fs, path, Date.now());
+      if (await hasCopy(fs, path, size, own)) await moveToTrash(fs, path, Date.now());
       else report({ level: "warn", source: "papers", message: `Old paper file kept: no paper holds a copy of ${path}.` });
     } catch (error) {
       report({ level: "warn", source: "papers", message: `Old paper file kept: ${path}`, detail: error instanceof Error ? error.message : String(error) });
@@ -101,13 +105,12 @@ export async function trashCopiedIdFiles(fs: IWorkspaceFs, report: (entry: AppLo
 }
 
 /** Whether a file in `own` holds `path`'s bytes; reads only files of the same size, stopping at the first match. */
-async function hasCopy(fs: IWorkspaceFs, path: string, own: string[]): Promise<boolean> {
-  const size = (await fs.stat(path))?.size;
+async function hasCopy(fs: IWorkspaceFs, path: string, size: number, own: readonly WorkspaceStat[]): Promise<boolean> {
   let bytes: Uint8Array | undefined;
   for (const candidate of own) {
-    if ((await fs.stat(candidate))?.size !== size) continue;
+    if (candidate.size !== size) continue;
     bytes ??= await fs.readFile(path);
-    if (sameBytes(await fs.readFile(candidate), bytes)) return true;
+    if (sameBytes(await fs.readFile(candidate.path), bytes)) return true;
   }
   return false;
 }
