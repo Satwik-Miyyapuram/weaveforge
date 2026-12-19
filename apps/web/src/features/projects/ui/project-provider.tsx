@@ -116,6 +116,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     // The background PDF run belongs to the project it started in (xstate-03).
     if (getContainer().projects.context.projectId !== id) {
       void import("@/features/search/application/parts-1").then((m) => m.stopAutoIndex());
+      getContainer().search?.invalidate();
     }
     clearAllScreenCaches();
     getContainer().projects.context.projectId = id;

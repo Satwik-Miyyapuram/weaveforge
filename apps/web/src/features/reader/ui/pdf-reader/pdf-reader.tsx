@@ -2079,7 +2079,7 @@ export function PdfReader({
               </div>
               {/* The notes' pen, over the row (page and margin strip), on the
                   pages on screen only: each one is a worker and a canvas context. */}
-              {pageSize && pdfPenMounts(canCreate, true, createTool) && penPages.has(n) && (
+              {pageSize && screenActive && tabShown && pdfPenMounts(canCreate, true, createTool) && penPages.has(n) && (
                 <PdfInkPen
                   pageNumber={n}
                   scale={scale}

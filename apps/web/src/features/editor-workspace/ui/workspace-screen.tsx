@@ -24,24 +24,20 @@ import {
   writeLayout,
 } from "../application/parts";
 import { creationKindFor, creationTarget, type Draft, draftMakes, duplicatePlan, hasInkView, hasLazyBody, isCreatableKind } from "@weaveforge/wasm";
-import { isDocumentKind, kindOwner, openingTab, openModeFor, segmentsFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
+import { isDocumentKind, kindOwner, openingTab, openModeFor, type PaneLayout, type PaneSplit, type TabRef, type WorkspaceTreeNode } from "@weaveforge/wasm";
 import { usePaneChrome } from "./use-pane-chrome";
-import type { ExplorerSection } from "../application/parts";
 import type { SaveBody } from "@/features/collab";
 import { DocumentHost, rawDocumentExtension, type DocumentMetrics } from "./document-host";
-import { statusValues } from "./status-values";
 import { FileViewHost } from "./builtin-file-views";
-import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, keepHydratedBodies, keepOpen, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { CLOSED_TABS_KEPT, keepHydratedBodies, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { documentWriters } from "./document-writers";
 import { useLinkTargets } from "./use-link-targets";
 import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
-import { useOutline } from "./use-outline";
 import { requestedTab, useReturnRefresh } from "./use-return-refresh";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useScreenShown } from "@/lib/screen-shown";
@@ -53,7 +49,9 @@ import { useInkSaveStatus } from "./use-ink-save-status";
 import { handBackRenamedBody } from "../application/rename-hand-back";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
-import { StatusBar, saveState } from "./status-bar";
+import { saveState } from "./status-bar";
+import { LiveExplorerPanel, LivePreviewDocument, LiveStatusBar } from "./workspace-live-slots";
+import { createMetricsStore, type WorkspaceMetricsStore } from "./workspace-metrics-store";
 import { FormError } from "@/components/form-error";
 import { isMacPlatform } from "@/lib/parts";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -125,15 +123,17 @@ export function WorkspaceScreen() {
   const hostCallbacks = useRef(
     new Map<string, { slot?: string; onSave: SaveBody; onMetrics: (metrics: DocumentMetrics) => void }>(),
   );
-  const [metrics, setMetrics] = useState<Record<string, DocumentMetrics>>({});
+  const metricsStoreRef = useRef<WorkspaceMetricsStore | null>(null);
+  metricsStoreRef.current ??= createMetricsStore();
+  const metricsStore = metricsStoreRef.current;
   // A closed tab's editor unmounts, so its handle and metrics go with it; a
   // tab switch hides rather than unmounts, and keeps both.
   useEffect(() => {
     const open = readyCore().openTabKeys(layout);
     for (const key of handles.current.keys()) if (!open.has(key)) handles.current.delete(key);
     for (const key of hostCallbacks.current.keys()) if (!open.has(key)) hostCallbacks.current.delete(key);
-    setMetrics((current) => keepOpen(current, open));
-  }, [layout]);
+    metricsStore.keepOpen(open);
+  }, [layout, metricsStore]);
   const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
   const { bodies: hydrated, hydrate, unavailable, retry: retryBody, forgetGone } = useNoteBodies(setDocuments, setError);
@@ -504,27 +504,26 @@ export function WorkspaceScreen() {
       callbacks = {
         slot,
         onSave: (body, meta) => saveRef.current(tab, body, meta, slot),
-        onMetrics: (next) => setMetrics((current) => ({ ...current, [key]: next })),
+        onMetrics: (next) => metricsStore.set(key, next),
       };
       hostCallbacks.current.set(key, callbacks);
     }
     return callbacks;
-  }, []);
-  // Only the previewed document's live text, so typing elsewhere leaves
-  // renderDocument as it was.
-  const previewText = previewOf ? metrics[readyCore().tabKey(previewOf)]?.text : undefined;
+  }, [metricsStore]);
 
   const renderDocument = useCallback(
     (tab: TabRef) => {
       if (readyCore().isPreviewTab(tab)) {
-        const source = previewOf ? byKey.get(readyCore().tabKey(previewOf)) : undefined;
-        if (!previewOf || !source?.hydrated) return <p className="muted">Open a note to preview it.</p>;
+        const previewKey = previewOf ? readyCore().tabKey(previewOf) : undefined;
+        const source = previewKey ? byKey.get(previewKey) : undefined;
+        if (!previewOf || !previewKey || !source?.hydrated) return <p className="muted">Open a note to preview it.</p>;
         return (
-          <DocumentHost
-            key={readyCore().tabKey(previewOf)}
-            tab={previewOf}
-            mode="read"
-            body={previewText ?? source.body}
+          <LivePreviewDocument
+            key={previewKey}
+            store={metricsStore}
+            sourceKey={previewKey}
+            previewOf={previewOf}
+            fallbackBody={source.body}
             links={links}
             onSave={(body: string) => save(previewOf, body)}
             onOpenLink={openLink}
@@ -579,7 +578,7 @@ export function WorkspaceScreen() {
     },
     // `reseeds` is a trigger: editorBases mutates in place, so a reseed must rebuild this callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, callbacksFor, hydrate, unavailable, retryBody, previewOf, previewText, overleafPending, editorBases, reseeds],
+    [byKey, documents, openDoc, links, completions, tags, openLink, save, createMode, createFromLink, handleFor, callbacksFor, hydrate, unavailable, retryBody, previewOf, overleafPending, editorBases, reseeds, metricsStore],
   );
 
   // Insert ▾ → Picture in Text: a picture on disk at the caret of the focused
@@ -603,20 +602,35 @@ export function WorkspaceScreen() {
   const documentNodes = useMemo(() => readyCore().flattenTree(tree), [tree]);
   folderIdsRef.current = useMemo(() => readyCore().folderIdsOf(tree), [tree]);
 
-  const { outline, jumpToHeading } = useOutline(activeKeyOf ? metrics[activeKeyOf]?.text ?? byKey.get(activeKeyOf)?.body ?? "" : "");
-
-  // The explorer's sections. Files is the mirror folder; Reading lists is a
-  // view over the same documents; Outline is a view over the one on screen.
-  const sections: ExplorerSection[] = useMemo(
-    () => [
-      { id: "files", title: "Files", tree },
-      { id: "lists", title: "Reading lists", tree: listsTree },
-      { id: "outline", title: "Outline", tree: outline, collapsedByDefault: true },
-    ],
-    [tree, listsTree, outline],
-  );
-
   const { crumbsFor, suffixFor, iconFor } = usePaneChrome(tree, listsTree, previewOf, byKey);
+
+  const onExplorerOpen = useCallback(
+    (selection: { kind: string; id: string }) => {
+      const doc = (documents ?? []).find((d) => d.kind === selection.kind && d.id === selection.id);
+      if (phone) setExplorerHidden(true);
+      apply(readyCore().openTab(layoutRef.current, openingTab(selection.kind, selection.id, doc?.body)));
+    },
+    [documents, phone, setExplorerHidden, apply],
+  );
+  const onStartNote = useCallback(
+    (paperId: string) => apply(readyCore().openTab(layoutRef.current, { kind: "paper", id: paperId })),
+    [apply],
+  );
+  const onOpenCrumb = useCallback((crumb: { key?: string }) => {
+    if (!crumb.key) return;
+    const [kind, ...rest] = crumb.key.split(":");
+    const id = rest.join(":");
+    if (kind && id) apply(readyCore().openTab(layoutRef.current, { kind, id }));
+  }, [apply]);
+  const onActivateTab = useCallback((paneId: string, index: number) => apply(readyCore().activateTab(layoutRef.current, paneId, index)), [apply]);
+  const onCloseTab = useCallback((paneId: string, index: number) => apply(readyCore().closeTab(layoutRef.current, paneId, index)), [apply]);
+  const onFocusPane = useCallback((paneId: string) => apply(readyCore().focusPane(layoutRef.current, paneId)), [apply]);
+  const onSplitPane = useCallback((paneId: string, direction: "row" | "column") => apply(readyCore().splitPane(layoutRef.current, paneId, direction)), [apply]);
+  const onTabMenu = useCallback((paneId: string, index: number, command: Parameters<ReturnType<typeof readyCore>["layoutForTabMenu"]>[3]) => apply(readyCore().layoutForTabMenu(layoutRef.current, paneId, index, command)), [apply]);
+  const onDropTab = useCallback((from: Parameters<ReturnType<typeof readyCore>["moveTab"]>[1], toPaneId: string, toIndex?: number) => apply(readyCore().moveTab(layoutRef.current, from, toPaneId, toIndex)), [apply]);
+  const onRatio = useCallback((split: PaneSplit, ratio: number) => apply(readyCore().setRatio(layoutRef.current, split, ratio)), [apply]);
+  const onTogglePreview = useCallback(() => apply(readyCore().togglePreview(layoutRef.current)), [apply]);
+  const onSetMode = useCallback((tab: TabRef, mode: Parameters<ReturnType<typeof readyCore>["setTabMode"]>[2]) => apply(readyCore().setTabMode(layoutRef.current, tab, mode)), [apply]);
 
   const openNode = useCallback(
     (node: WorkspaceTreeNode, options: { split: boolean }) => {
@@ -688,8 +702,7 @@ export function WorkspaceScreen() {
   activeDocRef.current = activeDoc;
   const activeTab = readyCore().activeTabRef(layout);
   const activeMode = activeTab ? readyCore().tabMode(activeTab) : undefined;
-  const activeMetrics = activeKeyOf ? metrics[activeKeyOf] : undefined;
-  const values = statusValues(activeDoc, activeMetrics);
+  const saveSummary = saveState({ pending: pending + inkSave.pending, dirty: dirty || inkSave.failed });
 
   return (
     <div
@@ -713,29 +726,17 @@ export function WorkspaceScreen() {
           </IconButton>
         </span>
       ) : null}
-      <ExplorerPanel
-        sections={sections}
+      <LiveExplorerPanel
+        store={metricsStore}
+        activeBody={activeDoc?.body ?? ""}
+        tree={tree}
+        listsTree={listsTree}
         activeKey={activeKeyOf}
         activeDoc={activeDoc}
         renameRequest={renameRequest}
         listNames={membership}
-        onOpen={(selection) => {
-          // Opening a document reads it: a note with ink in it opens on the
-          // sheet (§4.1), every other note or document in Read, and the PDF row
-          // in the reader. `openModeFor` is that one answer, so this click and
-          // `pane-tree`'s restore cannot disagree. The tab remembers whatever
-          // mode you leave it in.
-          const doc = (documents ?? []).find((d) => d.kind === selection.kind && d.id === selection.id);
-          if (phone) setExplorerHidden(true);
-          apply(readyCore().openTab(layout, openingTab(selection.kind, selection.id, doc?.body)));
-        }}
-        onStartNote={(paperId) => {
-          // The paper document exists for every paper (it is the summary), so
-          // "start note" is simply opening that tab — the same call the row's
-          // own click makes. No new data path, and the button finally renders.
-          apply(readyCore().openTab(layout, { kind: "paper", id: paperId }));
-        }}
-        onRelease={jumpToHeading}
+        onOpen={onExplorerOpen}
+        onStartNote={onStartNote}
         draft={draft}
         onDraft={setDraft}
         onCreate={createFromDraft}
@@ -755,31 +756,24 @@ export function WorkspaceScreen() {
         crumbsFor={crumbsFor}
         suffixFor={suffixFor}
         iconFor={iconFor}
-        onOpenCrumb={(crumb) => {
-          if (!crumb.key) return;
-          const [kind, ...rest] = crumb.key.split(":");
-          const id = rest.join(":");
-          if (kind && id) apply(readyCore().openTab(layout, { kind, id }));
-        }}
-        onActivate={(paneId, index) => apply(readyCore().activateTab(layout, paneId, index))}
-        onClose={(paneId, index) => apply(readyCore().closeTab(layout, paneId, index))}
-        onFocus={(paneId) => apply(readyCore().focusPane(layout, paneId))}
-        onSplit={(paneId, direction) => apply(readyCore().splitPane(layout, paneId, direction))}
-        onTabMenu={(paneId, index, command) => apply(readyCore().layoutForTabMenu(layout, paneId, index, command))}
+        onOpenCrumb={onOpenCrumb}
+        onActivate={onActivateTab}
+        onClose={onCloseTab}
+        onFocus={onFocusPane}
+        onSplit={onSplitPane}
+        onTabMenu={onTabMenu}
         onToggleFocus={toggleFocus}
-        onDropTab={(from, toPaneId, toIndex) => apply(readyCore().moveTab(layout, from, toPaneId, toIndex))}
-        onRatio={(split: PaneSplit, ratio) => apply(readyCore().setRatio(layout, split, ratio))}
-        onTogglePreview={() => apply(readyCore().togglePreview(layout))}
-        onSetMode={(tab, mode) => apply(readyCore().setTabMode(layout, tab, mode))}
+        onDropTab={onDropTab}
+        onRatio={onRatio}
+        onTogglePreview={onTogglePreview}
+        onSetMode={onSetMode}
       />
-      <StatusBar
-        save={saveState({ pending: pending + inkSave.pending, dirty: dirty || inkSave.failed })}
-        segments={
-          activeDoc
-            ? segmentsFor(activeMode === "ink" && hasInkView(activeDoc.kind) ? "ink_page" : activeDoc.kind)
-            : []
-        }
-        values={values}
+      <LiveStatusBar
+        store={metricsStore}
+        docKey={activeKeyOf}
+        activeDoc={activeDoc}
+        activeMode={activeMode}
+        save={saveSummary}
       />
       {error ? <p className="error workspace-error">{error}</p> : null}
       {paletteOpen ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useRef, useState, type ReactNode } from "react";
 
 import { NavIcon } from "@/app/nav-icon";
 import { Select } from "@/components/select";
@@ -122,7 +122,7 @@ function draggedTab(data: DataTransfer): { paneId: string; index: number } | nul
   return paneId && index ? { paneId, index: Number(index) } : null;
 }
 
-export function PaneView(props: PaneViewProps) {
+export const PaneView = memo(function PaneView(props: PaneViewProps) {
   // The toolbar's document slot, where the focused document puts its own tools.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
@@ -140,7 +140,7 @@ export function PaneView(props: PaneViewProps) {
       </div>
     </div>
   );
-}
+});
 
 type TreeProps = PaneViewProps & { slot: HTMLElement | null };
 

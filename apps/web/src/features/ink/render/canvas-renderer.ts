@@ -213,16 +213,25 @@ export class CanvasInkRenderer implements InkRenderer {
     const target = this.createCanvas(width, height);
     const context = target.getContext("2d");
     if (!context || !target.convertToBlob) return null;
-    this.paint(
-      context,
-      { scale, offsetX: 0, offsetY: 0, devicePixelRatio: 1 },
-      width,
-      height,
-      // White paper behind the ink, unless the caller is composing the page
-      // over the paper itself (figures first, then this).
-      !transparent,
-    );
-    return target.convertToBlob({ type: "image/png" });
+    try {
+      this.paint(
+        context,
+        { scale, offsetX: 0, offsetY: 0, devicePixelRatio: 1 },
+        width,
+        height,
+        // White paper behind the ink, unless the caller is composing the page
+        // over the paper itself (figures first, then this).
+        !transparent,
+      );
+      return await target.convertToBlob({ type: "image/png" });
+    } finally {
+      try {
+        target.width = 0;
+        target.height = 0;
+      } catch {
+        /* ignore test doubles */
+      }
+    }
   }
 
   setShown(count: number): void {
@@ -247,6 +256,12 @@ export class CanvasInkRenderer implements InkRenderer {
     this.order = [];
     this.live = null;
     this.background = null;
+    try {
+      this.canvas.width = 0;
+      this.canvas.height = 0;
+    } catch {
+      /* ignore detached canvases */
+    }
     this.context = null;
   }
 

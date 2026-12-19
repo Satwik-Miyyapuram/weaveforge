@@ -665,8 +665,21 @@ function handleMessage(message: InkWorkerMessage): void {
         state.disposed = true;
         state.live = null;
         state.returns.length = 0;
+        state.index?.free?.();
+        state.index = null;
+        state.background?.close?.();
+        state.background = null;
         state.renderer?.dispose();
         state.renderer = null;
+        if (state.canvas) {
+          try {
+            state.canvas.width = 0;
+            state.canvas.height = 0;
+          } catch {
+            /* ignore detached OffscreenCanvas */
+          }
+          state.canvas = null;
+        }
         // A save the host flushed on its way out is still encoding here; the
         // worker closes only once it has been posted, and says so.
         void Promise.allSettled([...state.saving]).then(() => {

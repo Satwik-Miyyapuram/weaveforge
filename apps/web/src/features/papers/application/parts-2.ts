@@ -298,6 +298,11 @@ export class PreviewCache {
     return preview;
   }
 
+  clear(): void {
+    for (const preview of this.entries.values()) this.drop(preview);
+    this.entries.clear();
+  }
+
   private drop(preview: PaperPreview): void {
     if (preview.kind === "pdf") this.revoke(preview.imageUrl);
   }

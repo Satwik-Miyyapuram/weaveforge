@@ -167,17 +167,50 @@ function unmount(element: HTMLElement) {
   window.removeEventListener("scroll", schedule, { capture: true });
 }
 
+function isCrtGlassActive(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return root.dataset.theme === "crt" && root.dataset.scanlines !== "off";
+}
+
+function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.left !== y.left || x.top !== y.top || x.width !== y.width || x.height !== y.height) return false;
+  }
+  return true;
+}
+
 export function CrtGlassAround({ target }: { target: RefObject<HTMLElement | null> }) {
+  const [active, setActive] = useState<boolean>(isCrtGlassActive);
   const [strips, setStrips] = useState<Rect[]>([]);
 
   useEffect(() => {
-    const element = target.current;
-    if (!element) return;
-    mount(element, setStrips);
-    return () => unmount(element);
-  }, [target]);
+    if (typeof document === "undefined") return;
+    const sync = () => setActive(isCrtGlassActive());
+    sync();
+    const themeObserver = new MutationObserver(sync);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-scanlines"],
+    });
+    return () => themeObserver.disconnect();
+  }, []);
 
-  if (strips.length === 0) return null;
+  useEffect(() => {
+    const element = target.current;
+    if (!active || !element) {
+      setStrips((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    const update = (next: Rect[]) => setStrips((prev) => (sameRects(prev, next) ? prev : next));
+    mount(element, update);
+    return () => unmount(element);
+  }, [active, target]);
+
+  if (!active || strips.length === 0) return null;
   return createPortal(
     strips.map((strip) => (
       <div

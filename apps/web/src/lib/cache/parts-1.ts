@@ -283,6 +283,7 @@ export function registerRepoCacheEntry(entry: RepoCacheEntry): RepoCacheDisposer
     if (index >= 0) allRepoCaches.splice(index, 1);
     entry.cache.clear();
     entry.settled.clear();
+    settledTimes.get(entry.settled)?.clear();
   };
   registerHook?.(entry.cache, dispose);
   return dispose;
@@ -293,6 +294,7 @@ export function clearRepoCaches(): void {
   for (const { cache, settled } of allRepoCaches) {
     cache.clear();
     settled.clear();
+    settledTimes.get(settled)?.clear();
   }
 }
 
@@ -319,6 +321,7 @@ export function invalidateForWrite(resourceType?: string, projectId: string | nu
     if (!entry.resourceType || !repoTypes.has(entry.resourceType)) continue;
     entry.cache.clear();
     entry.settled.clear();
+    settledTimes.get(entry.settled)?.clear();
   }
 
   clearScreenCachesForScreens(projectId, scope.screens);
@@ -457,6 +460,9 @@ function normalizeOpts(
   return opts ?? {};
 }
 
+/** Cap settled entries per repository cache so per-item reads cannot grow unbounded. */
+const MAX_SETTLED = 512;
+
 /** When each settled key was stored, per settled map (shared maps share it). */
 const settledTimes = new WeakMap<Map<string, unknown>, Map<string, number>>();
 
@@ -496,11 +502,15 @@ export function cacheRepo<R extends object>(
           if (cur !== lastPid) {
             cache.clear();
             settled.clear();
+            settledAt.clear();
             lastPid = cur;
           }
           const key = `${cur ?? "-"}|${name}|${JSON.stringify(args)}`;
           if (settled.has(key) && Date.now() - (settledAt.get(key) ?? 0) < readyCore().screenCachePolicy().revalidateAfterMs) {
-            return Promise.resolve(settled.get(key));
+            const hitValue = settled.get(key);
+            settled.delete(key);
+            settled.set(key, hitValue);
+            return Promise.resolve(hitValue);
           }
           // `cache` holds reads in flight only. A clear removes `p`, and a read
           // that finds itself gone was overtaken by a write: answer, don't keep.
@@ -510,8 +520,15 @@ export function cacheRepo<R extends object>(
             (v) => {
               if (cache.get(key) === p) {
                 cache.delete(key);
+                settled.delete(key);
                 settled.set(key, v);
                 settledAt.set(key, Date.now());
+                while (settled.size > MAX_SETTLED) {
+                  const oldest = settled.keys().next().value;
+                  if (oldest === undefined) break;
+                  settled.delete(oldest);
+                  settledAt.delete(oldest);
+                }
               }
               return v;
             },
@@ -532,6 +549,7 @@ export function cacheRepo<R extends object>(
           const result = await fn.apply(target, args);
           cache.clear();
           settled.clear();
+          settledAt.clear();
           cacheWriteNotify(resourceType);
           return result;
         };

@@ -90,15 +90,18 @@ export function paperCiteLabel(
  */
 const sharedCatalog: Map<string, Promise<unknown>> = new Map();
 let sharedFor: unknown;
+let sharedDisposers: (() => void)[] = [];
 
 /** Load note/paper/report titles for cite autocomplete and wikilink resolution. */
 export function loadCiteLinkCatalog(): Promise<CiteLinkCatalog> {
   const c = getContainer();
   if (sharedFor !== c) {
+    for (const dispose of sharedDisposers) dispose();
+    sharedDisposers = [];
     sharedFor = c;
     sharedCatalog.clear();
     for (const resourceType of ["paper", "vault_page", "report_section"] as const) {
-      registerRepoCacheEntry({ resourceType, cache: sharedCatalog, settled: new Map() });
+      sharedDisposers.push(registerRepoCacheEntry({ resourceType, cache: sharedCatalog, settled: new Map() }));
     }
   }
   const key = cacheProjectId() ?? "";

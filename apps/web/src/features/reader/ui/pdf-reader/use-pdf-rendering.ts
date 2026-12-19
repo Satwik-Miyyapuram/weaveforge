@@ -127,7 +127,7 @@ export function usePdfRendering({
   // away does not reopen the file.
   const tabShown = usePaneTabShown();
   const onShow = useScreenActive() && tabShown;
-  const keepDoc = useHeldWhileHidden();
+  const keepDoc = useHeldWhileHidden(undefined, onShow);
   // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
   const [pdf, setPdf] = useState<PdfDocument | null>(null);

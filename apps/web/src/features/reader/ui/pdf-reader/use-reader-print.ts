@@ -73,14 +73,14 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
       if (!pdf || printing) return;
       setPrinting(true);
       revokePageUrls();
+      const pictures = new Map<string, Promise<ImageBitmap | null>>();
+      const canvas = document.createElement("canvas");
       try {
-        const pictures = new Map<string, Promise<ImageBitmap | null>>();
         const pages: ReaderPrintPage[] = [];
         for (let n = 1; n <= numPages; n += 1) {
           const pdfPage = await pdf.getPage(n);
           const base = pdfPage.getViewport({ scale: 1, rotation: 0 });
           const viewport = pdfPage.getViewport({ scale: PRINT_SCALE, rotation });
-          const canvas = document.createElement("canvas");
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
           const ctx = canvas.getContext("2d");
@@ -160,9 +160,13 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
           });
           pdfPage.cleanup();
         }
-        for (const bitmap of await Promise.all(pictures.values())) bitmap?.close();
         setPrintDoc({ title, html: readyCore().readerPrintDocument({ title, pages, withComments }) });
       } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        for (const bitmap of await Promise.allSettled(pictures.values())) {
+          if (bitmap.status === "fulfilled") bitmap.value?.close();
+        }
         setPrinting(false);
       }
     },

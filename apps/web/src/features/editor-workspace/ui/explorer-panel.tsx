@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@weaveforge/core";
 import { ChevronIcon } from "@/components/chevron-icon";
@@ -83,7 +83,7 @@ export interface ExplorerSelection {
  * glyph left in this file: every mark is an SVG on the app's 24 grid, at the
  * stroke weight of the set it belongs to.
  */
-export function ExplorerPanel({
+export const ExplorerPanel = memo(function ExplorerPanel({
   sections,
   activeKey,
   activeDoc,
@@ -786,5 +786,5 @@ export function ExplorerPanel({
       </div>
     </nav>
   );
-}
+});
 

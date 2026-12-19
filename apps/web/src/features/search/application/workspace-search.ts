@@ -125,6 +125,8 @@ export class WorkspaceSearch {
   private indexSliceQueue: Promise<void> = Promise.resolve();
   /** Per-document prints of what is indexed, so a refresh skips unchanged ones. */
   private prints: ReadonlyMap<string, string> = new Map();
+  /** The project id `this.index` was built for, so a project switch cannot reuse stale results. */
+  private builtForProject: string | null | undefined = undefined;
   /** The index worker failed to start, so the last build ran on the main thread. */
   private workerFailed = false;
 
@@ -150,6 +152,9 @@ export class WorkspaceSearch {
    * screen mounting at once must not each tokenize the whole corpus.
    */
   async ensure(): Promise<IWorkspaceSearchIndex> {
+    if (this.index && this.builtForProject !== this.deps.projectId()) {
+      this.invalidate();
+    }
     if (this.index) {
       await this.refreshStale();
       return this.index;
@@ -157,12 +162,14 @@ export class WorkspaceSearch {
     if (this.building) return this.building;
 
     const generation = this.generation;
+    const projectId = this.deps.projectId();
     const building: Promise<IWorkspaceSearchIndex> = this.build()
       .then((index) => {
         // Invalidated while building: this index read the old corpus, so it
         // is dropped and the next build (shared or new) answers instead.
         if (generation !== this.generation) return this.ensure();
         this.index = index;
+        this.builtForProject = projectId;
         this.state.adopt(this.state.documentCount);
         return index;
       })
@@ -692,6 +699,8 @@ export class WorkspaceSearch {
     this.building = null;
     this.state.forget();
     this.index = null;
+    this.builtForProject = undefined;
+    this.pdfTexts = null;
     this.graph = null;
     this.density = null;
     this.prints = new Map();
