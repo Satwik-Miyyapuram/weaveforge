@@ -67,12 +67,12 @@ export class FileAiProposalStore implements IAiProposalStore {
 
   /** Every proposal, whatever its status, newest first. */
   async listAll(): Promise<AiWriteProposal[]> {
-    const all: AiWriteProposal[] = [];
-    for (const entry of await this.fs.list(DIR)) {
-      if (entry.kind !== "file" || !entry.path.endsWith(".json")) continue;
-      const proposal = await this.read(entry.path);
-      if (proposal) all.push(proposal);
-    }
+    const paths = (await this.fs.list(DIR))
+      .filter((entry) => entry.kind === "file" && entry.path.endsWith(".json"))
+      .map((entry) => entry.path);
+    // Read together: each read is an IPC round trip on desktop, and one after another
+    // they held the review screen's loader ~190 ms.
+    const all = (await Promise.all(paths.map((path) => this.read(path)))).filter((p): p is AiWriteProposal => p !== null);
     return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
