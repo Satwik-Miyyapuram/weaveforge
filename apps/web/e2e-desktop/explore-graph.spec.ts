@@ -133,6 +133,16 @@ test.describe("graph explorer", () => {
     const filters = await openDrawerTab(app, "Filters");
     await expect(filters.getByRole("checkbox", { name: "Hide unlinked items" })).not.toBeChecked();
     await drawer(app).getByRole("button", { name: "Close settings" }).click();
+    // The choice saves after a short debounce; the next test's page load would otherwise drop it.
+    await expect
+      .poll(async () => {
+        const text = await app.evaluate(
+          (p) => (window as any).weaveforge.readVaultFile(p) as Promise<string | null>,
+          `${SCRATCH}/.weaveforge/settings.json`,
+        );
+        return (JSON.parse(text || "{}") as { graph?: { settings?: { hideOrphans?: boolean } } }).graph?.settings?.hideOrphans;
+      }, { timeout: 10_000 })
+      .toBe(false);
     const issues = errors.take("graph-unlinked");
     expect(issues, formatIssues(issues)).toEqual([]);
   });
