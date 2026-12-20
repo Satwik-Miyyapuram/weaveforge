@@ -175,9 +175,12 @@
      label lines up with the account links and the project chip below it. */
   .nav-links {
     display: flex; flex-direction: column; justify-content: flex-start; gap: 4px;
-    flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; overflow-x: hidden; overscroll-behavior: contain;
+    flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; overflow-x: hidden;
     padding: 0 16px;
   }
+  /* `contain` only while the list overflows (the overlay thumb renders only then):
+     on a list that fits it chains nothing yet still costs a composited layer on every screen. */
+  .nav-links-wrap:has(> .overlay-scrollbar-nav) .nav-links { overscroll-behavior: contain; }
   :root:root .nav .wf-nav {
     flex: none; flex-direction: row; justify-content: flex-start; gap: 12px;
     font-size: var(--fs); letter-spacing: normal;
