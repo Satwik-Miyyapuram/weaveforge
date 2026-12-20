@@ -4,7 +4,7 @@
  * one finger draws on a freeform page while two fingers pan it, and a paper paints in the reader.
  */
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, openInProject, openRoute as navigate, test } from "./dev-app";
+import { currentProject, expect, openInProject, openProject, openRoute as navigate, test } from "./dev-app";
 import { formatIssues, scanPage, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
@@ -99,6 +99,8 @@ test.describe.serial("phone mode", () => {
 
   test.beforeEach(async ({ app }) => {
     await openInProject(app, "/dashboard");
+    // The fixtures live in PROJECT; Dev may have another project open.
+    if ((await currentProject(app)) !== PROJECT) await openProject(app, PROJECT);
     await phone(app);
   });
 
