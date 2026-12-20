@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { __test, isScreenCacheFresh, setScreenCache } from "../parts-2";
+import { __test, expireAllScreenCaches, getScreenCache, isScreenCacheFresh, setScreenCache } from "../parts-2";
 
 const { unwrap, ENVELOPE_VERSION, MAX_AGE_MS } = __test;
 const NOW = 1_700_000_000_000;
@@ -36,5 +36,13 @@ describe("persisted screen cache staleness", () => {
     setScreenCache("p:screen", { rows: 3 }, Date.now() - 5000);
     assert.equal(isScreenCacheFresh("p:screen", 10_000), true);
     assert.equal(isScreenCacheFresh("p:screen", 1_000), false);
+  });
+
+  // E2E sweep: a note save cleared every stored screen, so each next open was a cold load.
+  it("expiring keeps every payload but makes it stale", () => {
+    setScreenCache("p:expire", { rows: 3 }, Date.now());
+    expireAllScreenCaches();
+    assert.deepEqual(getScreenCache("p:expire"), { rows: 3 });
+    assert.equal(isScreenCacheFresh("p:expire", 10_000), false);
   });
 });

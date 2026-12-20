@@ -6,7 +6,7 @@ import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { wireFileBackend } from "../wire-file-backend";
 import { MemorySettings } from "./memory-settings";
-import { getScreenCache, screenCacheKey, setScreenCache } from "@/lib/cache/parts-2";
+import { getScreenCache, isScreenCacheFresh, screenCacheKey, setScreenCache } from "@/lib/cache/parts-2";
 
 before(loadTestCore);
 
@@ -90,17 +90,19 @@ test("a citation alert track works over files, with zero queryLocalDb and zero f
 
 // E2E: New note then a rename reopened the card grid. The vault screen's reload painted its
 // cached list from before the new file, and skipped the load while that list was "fresh".
-test("a note written through the file backend clears the cached screens", async () => {
+// E2E sweep: deleting the payloads instead made every next open a cold load.
+test("a note written through the file backend makes the cached screens stale", async () => {
   const { repos } = await setup();
   const key = screenCacheKey(null, "vault");
   setScreenCache(key, { flat: [] }, Date.now());
   await repos.rawVaultPageRepository.add({ title: "New one", body: "" });
-  assert.equal(getScreenCache(key), undefined, "the vault list from before the note is gone");
+  assert.equal(isScreenCacheFresh(key), false, "the vault list from before the note reloads");
+  assert.deepEqual(getScreenCache(key), { flat: [] }, "and still paints while it does");
 
   setScreenCache(key, { flat: [] }, Date.now());
   const [page] = await repos.rawVaultPageRepository.list();
   await repos.rawVaultPageRepository.update(page!.id, { title: "Renamed" });
-  assert.equal(getScreenCache(key), undefined, "a rename clears it too");
+  assert.equal(isScreenCacheFresh(key), false, "a rename makes it stale too");
 });
 
 // Dev: the 0.9.14 workspace share-key map stayed put, because only a share read (with a relay) moved it.

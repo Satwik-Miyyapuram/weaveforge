@@ -1,12 +1,13 @@
 import { renameIfAbsent, type IWorkspaceFs } from "@weaveforge/core";
-import { clearAllScreenCaches } from "@/lib/cache/parts-2";
+import { expireAllScreenCaches } from "@/lib/cache/parts-2";
 
 /**
- * The folder with every write clearing the cached screens. File repositories are not
+ * The folder with every write expiring the cached screens. File repositories are not
  * wrapped in `cacheRepo`, so nothing else tells a screen its payload went stale: its
  * next reload would repaint the old list and skip the load while that list is fresh.
+ * Expired, not deleted: deleting made every screen opened after a note save a cold load.
  */
-export function clearScreensOnWrite(fs: IWorkspaceFs, onWrite: () => void = clearAllScreenCaches): IWorkspaceFs {
+export function clearScreensOnWrite(fs: IWorkspaceFs, onWrite: () => void = expireAllScreenCaches): IWorkspaceFs {
   const after = async <T>(write: Promise<T>): Promise<T> => {
     try {
       return await write;

@@ -209,6 +209,15 @@ export function clearAllScreenCaches(): void {
 }
 
 /**
+ * Keep every payload but mark it stale: the next reload paints it and loads
+ * again. The stored copies stay, since a page reload always loads after
+ * restoring one.
+ */
+export function expireAllScreenCaches(): void {
+  for (const entry of store.values()) entry.fetchedAt = 0;
+}
+
+/**
  * The stored-payload deletes finish after the in-memory ones. A restore that
  * overlaps a delete of its key (or of every key) reads nothing, so it never
  * paints a payload a write just made stale; the network load fills the screen.
