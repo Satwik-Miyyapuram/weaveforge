@@ -15,7 +15,7 @@ Each composited layer costs GPU tiles. Keep layer counts and per-input DOM work 
 | Dev total private bytes, any screen (peak) | < 500 MB |
 
 Tile and GPU budgets scale by `(dpr / 1.5)²` (`scripts/lib/ui-budget.mjs`).
-Private bytes total every WebView2 process plus the shell (not Postgres or the CDP tracing service); minimizing trims working set, not private bytes. 2026-12-16: 296 MB fresh dashboard; reader 497–592 MB and graph 541–567 MB, both still over the peak budget.
+Private bytes total every WebView2 process plus the shell (not Postgres or the CDP tracing service); minimizing trims working set, not private bytes. 2026-12-16: 296 MB fresh dashboard; reader 497–592 MB and graph 541–567 MB, both still over the peak budget. 2026-12-20: idle 285 MB; reader 407 MB open but 635 MB peak after scrolling every page (GPU raster cache); graph 461 MB, its shadow canvas 0×0 once you leave. Reader 6 and graph 8 layers when the nav list fits; an overflowing nav list adds its own scroller layer (+1).
 
 ## Input budget (per keystroke, per pen move)
 
@@ -29,7 +29,7 @@ Private bytes total every WebView2 process plus the shell (not Postgres or the C
 ## Checking & measurement gotchas
 
 - `node scripts/perf/budget.mjs [--idle]` — checks layer/memory budgets against running Dev (`--idle` requires Dev minimized for 90 s; minimizing trims working set, not private bytes).
-- `node scripts/perf/input-budget.mjs key` or `pen` — checks input budgets with a note open in Dev.
+- `node scripts/perf/input-budget.mjs key` or `pen` — checks input budgets with a note open in Dev. Run `key` with the note's Preview toggle off: Split preview re-renders the note on every keystroke by design (1 outside mutation per key).
 - `node scripts/perf/memory.mjs` — breaks down JS heap, wasm, DOM, canvases, workers, and process working sets.
 - The desktop sweep tab test checks layer counts per rail tab (`.agents/testing.md`).
 - **Measure idle on a fresh start:** long-running sessions and cached ink canvases inflate working set.
