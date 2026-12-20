@@ -15,9 +15,12 @@ export function sanitizePaperSort(raw: unknown): PaperSortKey {
   return PAPER_SORTS.some((s) => s.value === raw) ? (raw as PaperSortKey) : "added";
 }
 
+// A paper file may lack its stamps (read as missing, not ""), so a missing one is oldest.
+const stamp = (value: string | undefined) => value ?? "";
+
 const byKey: Record<PaperSortKey, (a: PaperSummary, b: PaperSummary) => number> = {
-  added: (a, b) => b.createdAt.localeCompare(a.createdAt),
-  edited: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+  added: (a, b) => stamp(b.createdAt).localeCompare(stamp(a.createdAt)),
+  edited: (a, b) => stamp(b.updatedAt).localeCompare(stamp(a.updatedAt)),
   title: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
   // Newest year first; papers without a year go last.
   year: (a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity) || 0,
