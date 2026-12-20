@@ -219,10 +219,11 @@ export function InkHost({
       pageCount,
       setPageCount,
       setPageIndex,
-      // A board is one square page, never flowed into A4 sheets.
+      // A board is one square page, never flowed into A4 sheets nor shown as
+      // one A4-wide seamless sheet (which drops ink right of A4).
       rowsOfLine: board ? undefined : rowsOfLine,
       backup: deps.backup,
-      seamless: true,
+      seamless: !board,
     });
 
   // A flowing note, or a paged one with no page image, is one surface: a
