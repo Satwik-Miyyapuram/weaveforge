@@ -80,6 +80,20 @@ test("the folder store writes beside the note file, in <name>.ink/, and lists on
   assert.equal(await new FsInkChunkStore(() => null, new FolderInkNotes(() => null)).read(NOTE, id), null);
 });
 
+test("a canvas board is known by its path and keeps its strokes in <name>.canvas.ink/", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const board = "p/plan.canvas";
+  await fs.writeFile(board, '{"nodes":[],"edges":[]}');
+  await fs.writeFile("p/plan.md", "a note of the same name\n");
+  const store = folderStore(fs);
+  const id = testChunkId();
+  await store.write(board, id, new Uint8Array([5]));
+  assert.notEqual(await fs.stat(`p/plan.canvas.ink/${id}.inkb`), null);
+  assert.deepEqual(await store.list(board), [id]);
+  assert.deepEqual(await store.list("p/plan.md"), []);
+  assert.equal(await store.read("p/gone.canvas", id), null);
+});
+
 test("the routed store delegates each call to whichever store is picked now", async () => {
   const first = new MemoryInkChunkStore();
   const second = new MemoryInkChunkStore();

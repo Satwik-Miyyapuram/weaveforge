@@ -6,6 +6,7 @@
 //! the stacking order (`z=`) after the alt text.
 
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -22,19 +23,19 @@ use crate::sync::ink_note::js_number_of;
 
 /// `![picture((?:\s+[a-z]=[^\s\]]+)*)](path)` as one anchored pattern. `\s` outside a class is
 /// rewritten by `js_regex::compile`; inside a class it is spelled out from `space_class()`.
-fn picture_pattern() -> Option<regex_lite::Regex> {
+static PICTURE_PATTERN: LazyLock<Option<regex_lite::Regex>> = LazyLock::new(|| {
     let sp = space_class();
     compile(&format!(
         r"^!\[picture((?:\s+[a-z]=[^{sp}\]]+)*)\]\(([^(){sp}]+)\)$"
     ))
     .ok()
-}
+});
 
 /// One `c=` or `z=` token inside a picture comment, matched globally.
-fn token_pattern() -> Option<regex_lite::Regex> {
+static TOKEN_PATTERN: LazyLock<Option<regex_lite::Regex>> = LazyLock::new(|| {
     let sp = space_class();
     compile(&format!(r"\s([a-z])=([^{sp}\]]+)")).ok()
-}
+});
 
 /// What a picture's comment says about it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,13 +108,13 @@ pub fn picture_meta(kind: &str, comment: Option<&str>) -> Option<PictureMeta> {
         return None;
     }
     let trimmed = comment.unwrap_or("").trim_matches(is_js_space);
-    let captures = picture_pattern()?.captures(trimmed)?;
+    let captures = PICTURE_PATTERN.as_ref()?.captures(trimmed)?;
     let mut meta = PictureMeta {
         path: captures.get(2)?.as_str().to_owned(),
         crop: None,
         z: 0.0,
     };
-    if let (Some(tokens), Some(token_re)) = (captures.get(1), token_pattern()) {
+    if let (Some(tokens), Some(token_re)) = (captures.get(1), TOKEN_PATTERN.as_ref()) {
         for token in token_re.captures_iter(tokens.as_str()) {
             let (Some(key), Some(value)) = (token.get(1), token.get(2)) else {
                 continue;

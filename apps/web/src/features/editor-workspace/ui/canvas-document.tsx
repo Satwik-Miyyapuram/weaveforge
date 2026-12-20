@@ -18,5 +18,5 @@ export function CanvasDocument({ doc, documents, onSave, onOpen }: FileViewProps
     },
     [documents, onOpen],
   );
-  return <CanvasEditor body={doc.body} onSave={onSave} filePaths={filePaths} onOpenFile={onOpenFile} images={images} />;
+  return <CanvasEditor path={doc.id} body={doc.body} onSave={onSave} filePaths={filePaths} onOpenFile={onOpenFile} images={images} />;
 }

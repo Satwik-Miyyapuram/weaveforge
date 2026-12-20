@@ -4,6 +4,7 @@
 
 pub mod acronyms;
 pub mod ask_library;
+pub mod bm25_index;
 pub mod embedding;
 pub mod embedding_models;
 pub mod embedding_runtime;

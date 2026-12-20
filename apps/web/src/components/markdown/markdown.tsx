@@ -7,10 +7,11 @@ import {
   mathPlaceholder,
   type MathRenderer,
 } from "./math-renderer";
+import { alignClass, endsTable, isTableStart, splitRow, tableCells } from "./markdown-table";
 
 /**
  * Minimal markdown-to-HTML for prose blocks (headings, lists, inline). Fenced
- * code blocks are handled separately by Shiki in display mode.
+ * code blocks are highlighted separately in display mode.
  */
 const escapeHtml = (value: string): string => readyCore().escapeHtml(value);
 
@@ -22,24 +23,16 @@ interface WikilinkResolution {
 export type WikilinkResolver = (target: string, heading?: string) => WikilinkResolution;
 
 /**
- * The extra lookups a caller may hand the renderer beyond wikilinks.
- *
- * `resolveImageSrc` exists because an image reference in a note is not always a
- * URL the browser can fetch: a paper note writes `paperimg:<path>` and the bytes
- * behind it come from encrypted storage, so the caller — which knows how to
- * fetch them — resolves the src before render. It returns `null` for an asset it
- * cannot resolve, which drops the reference rather than leaving a broken image.
+ * The extra lookups a caller may hand the renderer beyond wikilinks. `resolveImageSrc` turns
+ * non-URL refs (`paperimg:<path>` from encrypted storage) into a src; `null` drops the reference.
  */
 export interface MarkdownRenderOptions {
   resolveWikilink?: WikilinkResolver;
   /** `paperimg:`/`vault:` src → a fetchable URL, or null to drop the image. */
   resolveImageSrc?: (src: string) => string | null;
   /**
-   * The maths renderer to use, when the caller has one.
-   *
-   * Left undefined in the app: `renderMath` falls back to the lazily-loaded KaTeX
-   * and emits a placeholder until it arrives. A test passes one so that what maths
-   * renders *as* can be asserted without loading KaTeX or standing up a DOM.
+   * The maths renderer, when the caller has one. Undefined in the app (lazy KaTeX with a placeholder);
+   * tests pass one to assert output without KaTeX or a DOM.
    */
   mathRenderer?: MathRenderer | null;
   /**
@@ -47,6 +40,11 @@ export interface MarkdownRenderOptions {
    * page view and print need it, so each line's text stays under its strokes.
    */
   lineBlocks?: boolean;
+  /**
+   * Cleans raw HTML written in the note (`<kbd>`, `<details>`, `<span style>`…) so it
+   * can render. Without one, raw HTML stays escaped text.
+   */
+  sanitizeHtml?: (html: string) => string;
 }
 
 /** Render one `[[inner]]` (inner already stripped of the brackets) to an anchor. */
@@ -84,28 +82,16 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     .replace(/\b_([^_]+)_\b/g, "<em>$1</em>")
     .replace(/~~([^~]+)~~/g, "<del>$1</del>")
     .replace(
-      // Every prefix an image reference may carry. `paperimg:` is a paper
-      // note's figure and `reportimg:` a report section's; both were missing
-      // here, so on the ink sheet — the one surface that renders through this
-      // plain pass — those images came out as their own markdown source while
-      // the same note showed them in Read mode. Which of them the caller can
-      // actually fetch is `resolveImageSrc`'s answer, not this regex's.
-      /!\[([^\]]*)\]\((blob:[^\s)]+|vault:[^\s)]+|paperimg:[^\s)]+|reportimg:[^\s)]+|https?:\/\/[^\s)]+)\)/g,
+      // Every prefix an image reference may carry; which the caller can fetch is `resolveImageSrc`'s answer.
+      /!\[([^\]\uE001]*)\]\((blob:[^\s)\uE001]+|vault:[^\s)\uE001]+|paperimg:[^\s)\uE001]+|reportimg:[^\s)\uE001]+|https?:\/\/[^\s)\uE001]+)\)/g,
       (_m, rawAlt: string, src: string) => {
         // Captures here are already HTML-escaped; only quote-escape for attrs.
-        // A `|50%` suffix on the alt is a display width, `c=` a crop and a
-        // trailing `left|right|center` a column placement
-        // (§markdown-figure-alt) — all placement, not description, so they
-        // become style and class while the bare alt is kept on a data
-        // attribute for the read view's image control to find the
-        // reference they came from.
+        // Alt suffixes (`|50%` width, `c=` crop, `left|right|center`, §markdown-figure-alt) become style and
+        // class; the bare alt stays on a data attribute for the read view's image control.
         const { alt, width, crop, align } = readyCore().parseMdImageAlt(rawAlt);
         const safeAlt = alt.replace(/"/g, "&quot;");
-        // The resolver is handed the src the regex captured. It answers with a
-        // fetchable URL, or null for an asset this note cannot reach — in which
-        // case the reference is dropped rather than left as a broken image.
-        // `??` would be wrong here: it maps that deliberate null back onto the
-        // raw src, which is exactly the broken image the resolver refused.
+        // The resolver answers a fetchable URL or null (drop the reference). Not `??`: that would map the
+        // deliberate null back onto the raw src, the broken image the resolver refused.
         const resolver = options?.resolveImageSrc;
         const resolvedSrc = resolver ? resolver(src) : src;
         if (resolvedSrc == null) return "";
@@ -127,7 +113,7 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // The target may hold one level of parentheses of its own
     // (`…/wiki/Foo_(bar)`), so a `)` only ends the link once they balance.
     .replace(
-      /\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g,
+      /\[([^\]]+)\]\((https?:\/\/(?:[^\s()\uE001]|\([^\s()\uE001]*\))+)\)/g,
       (_m, label: string, href: string) => {
         const safeHref = href.replace(/"/g, "&quot;");
         return `<a href="${safeHref}" target="_blank" rel="noreferrer">${label}</a>`;
@@ -138,10 +124,10 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // tag (an `href`, an `src`, a label that is itself a URL) is left alone by
     // the lookbehind, as is the page origin inside a picture's `blob:` src;
     // trailing sentence punctuation stays outside the link.
-    .replace(/&lt;(https?:\/\/[^\s&<>]+)&gt;/g, (_m, href: string) => {
+    .replace(/&lt;(https?:\/\/[^\s&<>\uE001]+)&gt;/g, (_m, href: string) => {
       return `<a href="${href}" target="_blank" rel="noreferrer">${href}</a>`;
     })
-    .replace(/(?<![="'>\w/])(?<!blob:)(https?:\/\/[^\s<]+)/g, (m: string) => {
+    .replace(/(?<![="'>\w/])(?<!blob:)(https?:\/\/[^\s<\uE001]+)/g, (m: string) => {
       let url = m;
       let tail = "";
       while (/[.,;:!?)]$/.test(url)) {
@@ -154,19 +140,16 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
     // A root-relative target stays in the app, so it gets no new tab. Only a
     // leading slash qualifies: `foo.md` beside the file means nothing once the
     // text is on a route, and is left as plain text rather than guessed at.
-    .replace(/\[([^\]]+)\]\((\/[^\s)]*)\)/g, (_m, label: string, href: string) => {
+    // No URL, src or alt above may hold a rendered piece (U+E001): it would become markup in an attribute.
+    .replace(/\[([^\]]+)\]\((\/[^\s)\uE001]*)\)/g, (_m, label: string, href: string) => {
       const safeHref = href.replace(/"/g, "&quot;");
       return `<a href="${safeHref}">${label}</a>`;
     });
 }
 
 /**
- * One formula: rendered if KaTeX is in memory, a placeholder if it is not.
- *
- * Still synchronous, deliberately. This runs inside a string builder that four
- * screens call, and making it async would change the contract of all of them;
- * `Markdown` re-renders when the chunk lands, which is what turns the placeholder
- * into the formula.
+ * One formula: rendered if KaTeX is in memory, a placeholder if not. Synchronous on purpose: four
+ * screens call this string builder; `Markdown` re-renders when the chunk lands.
  */
 function renderMath(source: string, displayMode: boolean, renderer?: MathRenderer | null): string {
   // `undefined` means "use whatever is loaded", an explicit `null` means "render
@@ -208,18 +191,27 @@ function displayInline(source: string, options?: MarkdownRenderOptions): string 
 
 /** A private-use character standing in for one backslash-escaped character or code span. */
 const ESCAPED = String.fromCharCode(0xe000);
+/**
+ * A private-use character standing in for a piece already rendered (maths, a wikilink, a code span),
+ * so the text around it is formatted as one run and `**` on either side of it still pairs up.
+ */
+const RENDERED = String.fromCharCode(0xe001);
+
+/** One HTML tag, open or close, with its attributes. Not `<https://…>`, `<a@b.c>` or `a < b`. */
+const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*?)?\/?>/y;
 
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
-  const out: string[] = [];
+  const rendered: string[] = [];
   // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
   // Code spans wait there too, so the whole run is escaped in one Rust call.
   const escaped: string[] = [];
   let text = "";
-  const flush = () => {
-    if (text) out.push(formatText(text, options));
-    text = "";
+  let hasHtml = false;
+  const push = (html: string) => {
+    rendered.push(html);
+    text += RENDERED;
   };
 
   for (let index = 0; index < s.length; index += 1) {
@@ -231,10 +223,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf(close, index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        flush();
-        out.push(
-          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
-        );
+        push(s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options));
         index = end + close.length - 1;
         continue;
       }
@@ -252,8 +241,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     if (resolve && s[index] === "[" && s[index + 1] === "[") {
       const end = s.indexOf("]]", index + 2);
       if (end !== -1) {
-        flush();
-        out.push(renderWikilink(s.slice(index + 2, end), resolve));
+        push(renderWikilink(s.slice(index + 2, end), resolve));
         index = end + 1;
         continue;
       }
@@ -262,11 +250,22 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
     if (s[index] === "`") {
       const end = s.indexOf("`", index + 1);
       if (end !== -1) {
-        flush();
         // Escaped with the backslash escapes below, in the same one call.
         escaped.push(s.slice(index + 1, end));
-        out.push(`<code>${ESCAPED}</code>`);
+        push(`<code>${ESCAPED}</code>`);
         index = end;
+        continue;
+      }
+    }
+
+    // Raw HTML the caller can sanitize passes through whole; the run is cleaned below.
+    if (options?.sanitizeHtml && s[index] === "<") {
+      INLINE_TAG.lastIndex = index;
+      const tag = INLINE_TAG.exec(s);
+      if (tag) {
+        push(tag[0]);
+        hasHtml = true;
+        index += tag[0].length - 1;
         continue;
       }
     }
@@ -286,8 +285,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf("$$", index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        flush();
-        out.push(displayInline(source, options));
+        push(displayInline(source, options));
         index = end + 1;
         continue;
       }
@@ -298,8 +296,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = closingDollar(s, index + 1);
       const source = end === -1 ? "" : s.slice(index + 1, end);
       if (source && !source.includes("\n")) {
-        flush();
-        out.push(renderMath(source, false, options?.mathRenderer));
+        push(renderMath(source, false, options?.mathRenderer));
         index = end;
         continue;
       }
@@ -307,43 +304,12 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
 
     text += s[index];
   }
-  flush();
+  let piece = 0;
+  const html = (text ? formatText(text, options) : "").replaceAll(RENDERED, () => rendered[piece++] ?? "");
   let next = 0;
   const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
-  return out.join("").replaceAll(ESCAPED, () => safe[next++] ?? "");
-}
-
-/** Split one table row into cells, honouring `\|` as a literal pipe. */
-function splitRow(line: string): string[] {
-  // Only an unescaped trailing pipe closes the row; `\|` at the end is a cell's text.
-  const trimmed = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
-  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
-}
-
-/** A pipe that separates cells, not one written `\|`. */
-function hasCellPipe(line: string): boolean {
-  return /(?<!\\)\|/.test(line);
-}
-
-const DIVIDER_CELL = /^:?-+:?$/;
-
-/** The `|---|:--:|` line that turns the row above it into a header. With or without leading pipes. */
-function isTableDivider(line: string | undefined): boolean {
-  if (line === undefined || !hasCellPipe(line)) return false;
-  const cells = splitRow(line);
-  return cells.length > 0 && cells.every((cell) => DIVIDER_CELL.test(cell));
-}
-
-/** A header row over a divider with the same number of cells is a table. */
-function isTableStart(lines: readonly string[], index: number): boolean {
-  const header = lines[index];
-  if (header === undefined || !hasCellPipe(header) || !isTableDivider(lines[index + 1])) return false;
-  return splitRow(header).length === splitRow(lines[index + 1]!).length;
-}
-
-/** A line that ends a table: blank, or the start of another block. */
-function endsTable(trimmed: string): boolean {
-  return trimmed === "" || /^(#{1,6}\s|```|>|\$\$|[-*]\s|\d+[.)]\s)/.test(trimmed);
+  const out = html.replaceAll(ESCAPED, () => safe[next++] ?? "");
+  return hasHtml && options?.sanitizeHtml ? options.sanitizeHtml(out) : out;
 }
 
 /** The line that closes a `$$` block opened at `index`, or -1 if a blank line comes first. */
@@ -354,35 +320,6 @@ function displayBlockEnd(lines: readonly string[], index: number): number {
     if (trimmed.endsWith("$$")) return candidate;
   }
   return -1;
-}
-
-/** Alignment as a class, not an inline style — the page's CSP has no `unsafe-inline`. */
-function alignClass(cell: string): string {
-  const left = cell.startsWith(":");
-  const right = cell.endsWith(":");
-  if (left && right) return ' class="md-center"';
-  if (right) return ' class="md-right"';
-  return "";
-}
-
-/**
- * The cells of each body row. A line that is not a row of its own (no leading
- * pipe in a pipe-led table, no separator in a bare one) is the rest of the cell
- * above it, wrapped onto a new line.
- */
-function tableCells(lines: readonly string[], leadingPipe: boolean): string[][] {
-  const rows: string[][] = [];
-  for (const line of lines) {
-    const isRow = leadingPipe ? line.trim().startsWith("|") : hasCellPipe(line);
-    if (isRow || rows.length === 0) {
-      rows.push(splitRow(line));
-      continue;
-    }
-    const row = rows[rows.length - 1]!;
-    const rest = line.trim().replace(/(?<!\\)\|$/, "").trim();
-    row[row.length - 1] = `${row[row.length - 1] ?? ""} ${rest}`.trim();
-  }
-  return rows;
 }
 
 /** `lines` runs from the header row through the last body row. */
@@ -412,6 +349,10 @@ function commentEnd(lines: readonly string[], from: number, column: number): { l
   }
   return null;
 }
+
+/** A line opening an HTML block (CommonMark's block tags): raw HTML up to the next blank line. */
+const HTML_BLOCK =
+  /^<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|figcaption|figure|footer|h[1-6]|header|hr|ol|p|pre|section|summary|table|ul)(?:[\s/>]|$)/i;
 
 const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
 
@@ -509,6 +450,14 @@ export function renderProseMarkdown(md: string, options?: MarkdownRenderOptions)
         }
         continue;
       }
+    }
+    if (options?.sanitizeHtml && HTML_BLOCK.test(trimmed)) {
+      closeList();
+      let end = index;
+      while (end + 1 < lines.length && lines[end + 1]!.trim() !== "") end += 1;
+      out.push(options.sanitizeHtml(lines.slice(index, end + 1).join("\n")));
+      index = end;
+      continue;
     }
     // The body may not contain `$$`: `$$a$$ and $$b$$` is two formulas, not one.
     const singleLineDisplay = /^\$\$((?:(?!\$\$)[\s\S])+)\$\$$/.exec(trimmed);
@@ -642,7 +591,7 @@ function useMathRenderer(text: string, options?: MarkdownRenderOptions): MathRen
   return options?.mathRenderer !== undefined ? options.mathRenderer : mathReady ? loadedMathRenderer() : null;
 }
 
-/** Simple synchronous renderer (logbook, paper summaries — no Shiki). */
+/** Simple synchronous renderer (logbook, paper summaries — no highlighting). */
 export function Markdown({
   children,
   className,
@@ -692,7 +641,7 @@ export type FenceSegment =
 
 /**
  * Splits markdown into prose and fenced-code segments, in document order.
- * Synchronous, so the async Shiki pass never holds a matcher across an await.
+ * Synchronous, so the async highlight pass never holds a matcher across an await.
  */
 export function splitFences(md: string): FenceSegment[] {
   const segments: FenceSegment[] = [];
@@ -709,12 +658,8 @@ export function splitFences(md: string): FenceSegment[] {
 }
 
 /**
- * A fresh matcher per render. A `g` regex keeps its position on the regex
- * object, and the Shiki pass awaits between matches — so two renders in
- * flight at once (a note opened from a link renders its preview, then its
- * full body a moment later) each reset and advanced the other's cursor. The
- * first came back with its prose pushed twice: the note, rendered twice over,
- * one copy under the other.
+ * A fresh matcher per render: a `g` regex keeps its position on the object, and the highlight pass awaits
+ * between matches, so concurrent renders advanced each other's cursor (prose rendered twice).
  */
 function fenceMatcher(): RegExp {
   return new RegExp(FENCE_RE.source, FENCE_RE.flags);
@@ -722,7 +667,7 @@ function fenceMatcher(): RegExp {
 
 /**
  * Synchronous full render: prose through `renderProseMarkdown`, fenced code as
- * a plain escaped `<pre>` (no Shiki). For surfaces that must render in one
+ * a plain escaped `<pre>` (no highlighting). For surfaces that must render in one
  * pass with no async highlight round trip, such as the ink sheet's text layer.
  */
 export function renderMarkdownPlain(md: string, options?: MarkdownRenderOptions): string {
@@ -743,7 +688,7 @@ function renderFencedMarkdown(md: string, options?: MarkdownRenderOptions): stri
     .join("");
 }
 
-/** Split markdown into prose and fenced-code segments for Shiki display. */
+/** Split markdown into prose and fenced-code segments for highlighted display. */
 export async function renderMarkdownWithShiki(
   md: string,
   mode: "light" | "dark",

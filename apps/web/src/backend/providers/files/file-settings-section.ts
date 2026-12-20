@@ -197,6 +197,53 @@ export async function openFileSettingsSection(fs: IWorkspaceFs, root: string): P
   };
 }
 
+/**
+ * Reads one key of `<root>/.weaveforge/settings.json` from disk, after every write queued on that file in this
+ * process. Nothing is kept in memory, so a file changed by a pull or another app is read as it is now. A missing
+ * or corrupt file reads as empty.
+ */
+export async function readSettingsKey(fs: IWorkspaceFs, root: string, key: readonly string[]): Promise<unknown> {
+  const path = `${root === "" ? ".weaveforge" : `${root}/.weaveforge`}/settings.json`;
+  await (writeQueues.get(path) ?? Promise.resolve());
+  if (!(await fs.stat(path))) return undefined;
+  return readAt(parseObject(await fs.readText(path)) ?? {}, key);
+}
+
+/**
+ * Writes one key of `<root>/.weaveforge/settings.json` on disk (undefined drops it), queued with every other write
+ * to that file in this process. The file is re-read under the queue, so what other writers put there is kept.
+ */
+export function writeSettingsKey(fs: IWorkspaceFs, root: string, key: readonly string[], value: unknown): Promise<void> {
+  assertNoSecret(key, value);
+  const dir = root === "" ? ".weaveforge" : `${root}/.weaveforge`;
+  const path = `${dir}/settings.json`;
+  const partPath = `${path}.part`;
+  const write = async (): Promise<void> => {
+    for (let attempt = 1; attempt <= MAX_WRITE_TRIES; attempt++) {
+      const raw = (await fs.stat(path)) ? await fs.readText(path) : null;
+      const parsed = raw === null ? {} : parseObject(raw);
+      if (!parsed) throw new Error(`${path} is not readable JSON; left as it is`);
+      setAt(parsed, key, structuredClone(value));
+      await fs.mkdirp(dir);
+      let committedNow = false;
+      try {
+        await fs.writeFile(partPath, `${JSON.stringify(parsed, null, 2)}
+`);
+        if (((await fs.stat(path)) ? await fs.readText(path) : null) !== raw) continue;
+        await fs.rename(partPath, path);
+        committedNow = true;
+        return;
+      } finally {
+        if (!committedNow) await discardPart(fs, partPath);
+      }
+    }
+    throw new Error(`settings.json was changed by another writer on every try (gave up after ${MAX_WRITE_TRIES})`);
+  };
+  const next = (writeQueues.get(path) ?? Promise.resolve()).then(write);
+  writeQueues.set(path, next.catch(() => undefined));
+  return next;
+}
+
 /** Tries per write before giving up when another writer keeps changing settings.json. */
 const MAX_WRITE_TRIES = 3;
 

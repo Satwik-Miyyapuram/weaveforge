@@ -30,7 +30,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
  * @param {number} options.viewportHeight
  */
 export async function startInkHarness({ name, title, paneHeight, port, viewportHeight }) {
-  const SHOTS = path.resolve(ROOT, "..", "local-dev", name);
+  const SHOTS = path.resolve(ROOT, "..", "..", "local-dev", name);
   const HEADED = process.argv.includes("--headed");
 
   /* ---------------------------------------------------------------- bundling */

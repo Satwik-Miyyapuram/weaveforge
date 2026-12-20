@@ -1,12 +1,12 @@
 /**
- * One page's text content is asked for by the extraction pass, the link
- * measure, the text layer and the locus match. Each ask is a round trip to the
- * pdf.js worker, so a few recent pages are kept per document.
+ * One page's text items are asked for by the extraction pass, the link
+ * measure, the text layer and the locus match. Each ask walks the page in
+ * PDFium again, so a few recent pages are kept per document.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { pageTextContent, TEXT_CONTENT_PAGES } from "../text-content-cache";
+import { pageTextItems, TEXT_CONTENT_PAGES } from "../text-content-cache";
 
 function fakeDoc() {
   const calls: number[] = [];
@@ -14,58 +14,58 @@ function fakeDoc() {
   return {
     calls,
     failNext: () => (fail = true),
-    getPage: async (n: number) => ({
-      getTextContent: async () => {
-        calls.push(n);
-        if (fail) {
-          fail = false;
-          throw new Error("worker gone");
-        }
-        return { items: [n] };
-      },
-    }),
+    pageTextItems: (pageIndex: number) => {
+      calls.push(pageIndex + 1);
+      if (fail) {
+        fail = false;
+        throw new Error("PDFium document is closed");
+      }
+      return [pageIndex + 1];
+    },
   };
 }
 
-test("the same page twice asks the worker once", async () => {
+test("the same page twice reads it once", () => {
   const doc = fakeDoc();
-  const [a, b] = await Promise.all([pageTextContent(doc, 3), pageTextContent(doc, 3)]);
+  const a = pageTextItems(doc, 3);
+  const b = pageTextItems(doc, 3);
   assert.equal(a, b);
+  assert.deepEqual(a, [3]);
   assert.deepEqual(doc.calls, [3]);
 });
 
-test("each document keeps its own pages", async () => {
+test("each document keeps its own pages", () => {
   const one = fakeDoc();
   const two = fakeDoc();
-  await pageTextContent(one, 1);
-  await pageTextContent(two, 1);
+  pageTextItems(one, 1);
+  pageTextItems(two, 1);
   assert.deepEqual(one.calls, [1]);
   assert.deepEqual(two.calls, [1]);
 });
 
-test("only the most recent pages are kept", async () => {
+test("only the most recent pages are kept", () => {
   const doc = fakeDoc();
-  for (let n = 1; n <= TEXT_CONTENT_PAGES + 1; n++) await pageTextContent(doc, n);
-  await pageTextContent(doc, TEXT_CONTENT_PAGES + 1);
-  await pageTextContent(doc, 1);
-  // Page 1 was the oldest, so it was dropped and is fetched again.
+  for (let n = 1; n <= TEXT_CONTENT_PAGES + 1; n++) pageTextItems(doc, n);
+  pageTextItems(doc, TEXT_CONTENT_PAGES + 1);
+  pageTextItems(doc, 1);
+  // Page 1 was the oldest, so it was dropped and is read again.
   assert.equal(doc.calls.filter((n) => n === 1).length, 2);
   assert.equal(doc.calls.filter((n) => n === TEXT_CONTENT_PAGES + 1).length, 1);
 });
 
-test("a recently used page stays when an older one is dropped", async () => {
+test("a recently used page stays when an older one is dropped", () => {
   const doc = fakeDoc();
-  for (let n = 1; n <= TEXT_CONTENT_PAGES; n++) await pageTextContent(doc, n);
-  await pageTextContent(doc, 1);
-  await pageTextContent(doc, TEXT_CONTENT_PAGES + 1);
-  await pageTextContent(doc, 1);
+  for (let n = 1; n <= TEXT_CONTENT_PAGES; n++) pageTextItems(doc, n);
+  pageTextItems(doc, 1);
+  pageTextItems(doc, TEXT_CONTENT_PAGES + 1);
+  pageTextItems(doc, 1);
   assert.equal(doc.calls.filter((n) => n === 1).length, 1);
 });
 
-test("a failed fetch is not kept", async () => {
+test("a read that throws is not kept", () => {
   const doc = fakeDoc();
   doc.failNext();
-  await assert.rejects(pageTextContent(doc, 2));
-  assert.deepEqual(await pageTextContent(doc, 2), { items: [2] });
+  assert.throws(() => pageTextItems(doc, 2));
+  assert.deepEqual(pageTextItems(doc, 2), [2]);
   assert.deepEqual(doc.calls, [2, 2]);
 });

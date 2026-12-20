@@ -8,7 +8,7 @@ import type { RelayLinks } from "./facades/sharing";
 import type { RelaySupervisionFeed } from "@/features/sharing/infrastructure/relay-supervision-feed";
 
 export type PersonalBackend = WiredPostgrestBackend &
-  Pick<FileRepositories, "integrationsStore"> & {
+  Pick<FileRepositories, "integrationsStore" | "projectPrefs"> & {
     /** Present when the build names a relay: where a check-in publishes the plan and logbook (0.9.12). */
     supervisionFeed?: Pick<RelaySupervisionFeed, "publish">;
     /** Present when the build names a relay: view links for relay-shared items (0.9.12). */
@@ -60,6 +60,7 @@ export const PERSONAL_REPOSITORY_KEYS: Record<keyof FileRepositories, true> = {
   bibliographyCollectionStore: true,
   screeningRepository: true,
   integrationsStore: true,
+  projectPrefs: true,
   aiProposalStore: true,
   aiAuditStore: true,
 };

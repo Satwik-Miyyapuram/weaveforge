@@ -8,7 +8,7 @@
  * (`ink-nav-owner`), so two views on show do not scroll together.
  */
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
@@ -203,4 +203,45 @@ export function useInkScrollNav(
     // Registered once on mount, as the wheel zoom is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+}
+
+/**
+ * Zoom to a level about the middle of the view, as the bar's buttons and presets
+ * do: what is on show stays on show, as Ctrl+wheel keeps what is under the pointer.
+ */
+export function useCentredZoom(
+  scrollRef: { current: HTMLDivElement | null },
+  setZoom: (next: number) => void,
+): (next: number) => void {
+  return useCallback(
+    (next: number) => {
+      const element = scrollRef.current;
+      if (!element) {
+        setZoom(next);
+        return;
+      }
+      const before: ScrollSnapshot = {
+        scrollTop: element.scrollTop,
+        scrollLeft: element.scrollLeft,
+        scrollHeight: element.scrollHeight,
+        scrollWidth: element.scrollWidth,
+      };
+      const middle: ScrollPoint = { x: element.clientWidth / 2, y: element.clientHeight / 2 };
+      setZoom(next);
+      let tries = 0;
+      // Waits for React to commit the new zoom, then keeps the middle still.
+      const apply = () => {
+        if (element.scrollHeight === before.scrollHeight && element.scrollWidth === before.scrollWidth && tries < 3) {
+          tries++;
+          requestAnimationFrame(apply);
+          return;
+        }
+        const to = anchoredScroll(before, { scrollHeight: element.scrollHeight, scrollWidth: element.scrollWidth }, middle);
+        element.scrollTop = to.top;
+        element.scrollLeft = to.left;
+      };
+      requestAnimationFrame(apply);
+    },
+    [scrollRef, setZoom],
+  );
 }

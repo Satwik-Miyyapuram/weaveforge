@@ -186,7 +186,6 @@ impl VaultSession {
     /// No root, a refused path, or a file over the cap.
     pub fn read_text(&self, rel: &str) -> Result<Option<String>, String> {
         let vault = self.vault()?;
-        check_cap(vault, rel, MAX_TEXT_BYTES)?;
         absent_is_none(vault.read_text_max(rel, MAX_TEXT_BYTES))
     }
 
@@ -196,7 +195,6 @@ impl VaultSession {
     /// No root, a refused path, or a file over the cap.
     pub fn read_bytes(&self, rel: &str) -> Result<Option<Vec<u8>>, String> {
         let vault = self.vault()?;
-        check_cap(vault, rel, MAX_BLOB_BYTES)?;
         absent_is_none(vault.read_file_max(rel, MAX_BLOB_BYTES))
     }
 
@@ -304,7 +302,12 @@ impl VaultSession {
                 RootState::Existing => RootKind::Existing,
             },
         };
-        let _ = sweep_temp_files(&path, SWEEP_AGE);
+        let sweep_path = path.clone();
+        let _ = std::thread::Builder::new()
+            .name("wf-temp-sweep".to_owned())
+            .spawn(move || {
+                let _ = sweep_temp_files(&sweep_path, SWEEP_AGE);
+            });
         self.current = Some((root.clone(), Vault::new(path)));
         root
     }
@@ -342,6 +345,10 @@ pub fn sweep_temp_files(root: &Path, older_than: Duration) -> usize {
                 continue;
             };
             if kind.is_dir() {
+                let name = child.file_name();
+                if name == ".git" || name == ".weaveforge" {
+                    continue;
+                }
                 if depth < WALK_DEPTH_MAX {
                     folders.push((child.path(), depth + 1));
                 }
@@ -398,14 +405,6 @@ fn absent_is_none<T>(result: Result<T, VaultError>) -> Result<Option<T>, String>
         Err(err) if err.io_kind() == Some(io::ErrorKind::NotFound) => Ok(None),
         Err(VaultError::TooLarge { max, .. }) => Err(too_large(max)),
         Err(err) => Err(message(&err)),
-    }
-}
-
-/// Refuses a file over `cap` by its size on disk, before any of it is read.
-fn check_cap(vault: &Vault, rel: &str, cap: u64) -> Result<(), String> {
-    match vault.stat(rel) {
-        Some(entry) if entry.size > cap => Err(too_large(cap)),
-        _ => Ok(()),
     }
 }
 

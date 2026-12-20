@@ -42,6 +42,22 @@ test("listPending returns only pending proposals, newest first", async () => {
   assert.deepEqual((await store.listPending()).map((p) => p.id), [newer.id, old.id]);
 });
 
+test("listPending reads the proposal files together, not one after another", async () => {
+  const { fs, store } = setup();
+  for (let i = 0; i < 5; i++) await store.save(proposal());
+  // Each read is an IPC round trip on desktop; one after another they held the review screen's loader ~190 ms.
+  let inFlight = 0;
+  let most = 0;
+  const readText = fs.readText.bind(fs);
+  fs.readText = async (path) => {
+    most = Math.max(most, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    try { return await readText(path); } finally { inFlight -= 1; }
+  };
+  assert.equal((await store.listPending()).length, 5);
+  assert.equal(most, 5);
+});
+
 test("claimPending is true once, then false", async () => {
   const { store } = setup();
   const p = proposal();

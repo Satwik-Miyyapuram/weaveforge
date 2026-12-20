@@ -92,7 +92,7 @@ type Extra = {
 /** A picks store in memory; `ids` is what it holds. */
 function memoryPicks(initial: string[] | null = null) {
   const box = { ids: initial };
-  const picks: ProjectPicksStore = { get: () => box.ids, set: (ids) => void (box.ids = ids) };
+  const picks: ProjectPicksStore = { get: async () => box.ids, set: async (ids) => void (box.ids = ids) };
   return { picks, box };
 }
 

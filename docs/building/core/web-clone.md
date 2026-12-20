@@ -2,11 +2,10 @@
 
 TS home (web only, no desktop path): `apps/web/src/features/workspace/infrastructure/`
 `opfs-clone.ts` (`WebClone`, the `GitRemote` port, `gitBlobSha`), `github-remote.ts`
-(`createGithubRemote`), `github-token-memory.ts` (`createGithubToken`) and the OPFS adapter
+(`createGithubRemote`) and the OPFS adapter
 `BrowserWorkspaceFs` in `parts.ts`.
 Tests: `apps/web/src/features/workspace/test/` `opfs-clone.test.ts`, `github-remote.test.ts`,
-`github-token-memory.test.ts`, `browser-workspace-fs.test.ts`.
-Plan: decision D-1a and lane L12 in `docs/plans/current/files-first-093.md`.
+`browser-workspace-fs.test.ts`.
 
 ## What it does
 
@@ -64,5 +63,4 @@ Each law is a fast-check property test over random inputs.
 | --- | --- |
 | A pull never loses a local edit: after any history of local and remote edits, deletes and pulls, every local edit is at its path or in a conflict copy. | `opfs-clone.test.ts` "law: a pull never loses a local edit; it stays at its path or in a conflict copy" |
 | After `sync`, local files match the remote and nothing is unpushed. | `opfs-clone.test.ts` "law: after a sync, every local file matches the remote and nothing is unpushed" |
-| A token handed out never runs out within the next minute. | `github-token-memory.test.ts` "law: a token handed out never runs out within the next minute" |
 | The last write to each OPFS path is what a read returns. | `browser-workspace-fs.test.ts` "law: the last write to each path is what a read returns" |

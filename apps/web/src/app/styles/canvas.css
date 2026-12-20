@@ -1,4 +1,4 @@
-/* Canvas notes (JSON Canvas, drawn as a freeform page): the toolbar, the pannable surface, cards, ink and edges. */
+/* Canvas notes (JSON Canvas, drawn as a freeform page on the ink board): cards and edges. */
 .canvas-editor {
   position: relative;
   display: flex;
@@ -8,61 +8,25 @@
   background: var(--bg);
 }
 .canvas-editor:focus { outline: none; }
-/* One row everywhere (decided): a narrow page scrolls the bar sideways instead of wrapping it. */
-.canvas-editor__bar {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  align-items: center;
-  gap: 4px;
-  padding: var(--s1) var(--s2);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-/* A squeezed group (the nib widths wrap) would stack its tools; it keeps its width and the bar scrolls. */
-.canvas-editor__bar > * { flex-shrink: 0; }
-/* In the Editor's top toolbar: flat and on one row, like the ink bar there. */
-.workspace-toolbar-doc > .canvas-editor__bar {
-  flex: 1 1 auto;
-  flex-wrap: nowrap;
-  min-width: 0;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  gap: 4px;
-}
 .canvas-editor > .canvas-editor__status { padding: var(--s1) var(--s2); }
-.canvas-editor__modes { display: flex; gap: var(--s1); }
-.canvas-editor__modes button[aria-pressed="true"] {
-  background: var(--surface2);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-/* The global input and select rules are full width; on the bar they stay compact. */
-.canvas-editor__bar > input[type="color"] { width: 2rem; height: 2rem; padding: 0; }
-.canvas-editor__bar > .custom-select-container { width: auto; }
-.canvas-editor__zoom { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .canvas-editor__add { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .canvas-editor__add input { width: 12rem; max-width: 100%; }
 .canvas-editor__status { margin-left: auto; font-size: 0.85em; }
 .canvas-editor--broken { padding: var(--s4); }
 
-/* The pannable area: the page layer moves and scales inside it. */
-.canvas-surface {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  touch-action: none;
-  user-select: none;
-  background-color: var(--bg);
-  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
-  background-size: 24px 24px;
-  cursor: default;
+/* The cards' layer over the ink board: it fills the board, and the page layer
+   inside it is placed and scaled like the board's own canvas units. */
+.canvas-board { position: absolute; inset: 0; }
+/* Cards take the pointer only while the select or Text tool is in hand; the pen draws through them. */
+.ink-board-layer.is-pointer .canvas-node,
+.ink-board-layer.is-box-tool .canvas-node { pointer-events: auto; }
+/* The box a Text tool drag is drawing. */
+.canvas-board__draft {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--accent);
+  pointer-events: none;
 }
-.canvas-surface[data-mode="pen"],
-.canvas-surface[data-mode="eraser"] { cursor: crosshair; }
-.canvas-surface[data-mode="type"] { cursor: text; }
 .canvas-page {
   position: absolute;
   left: 0;
@@ -129,26 +93,6 @@
   border-top-left-radius: var(--r-control);
   cursor: nwse-resize;
 }
-
-/* Pen strokes sit above the cards and pass clicks through to them. */
-.canvas-ink {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  overflow: visible;
-  pointer-events: none;
-}
-.canvas-ink__stroke {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* A highlighter shows the text under it. */
-.canvas-ink__stroke--highlighter { stroke-opacity: 0.35; fill-opacity: 0.35; mix-blend-mode: multiply; }
-.canvas-ink__stroke--selected { opacity: 0.6; }
-.canvas-ink__stroke--draft { opacity: 0.85; }
 
 /* Straight edges sit under the cards. */
 .canvas-edges {

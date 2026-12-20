@@ -12,8 +12,6 @@ checked: 2026-12-11
 
 How WeaveForge connects reading (Zotero) → notes → report writing → LaTeX.
 
-See also: [competitive scan](../internal/strategy/competitive-scan.md) · [implementation plan](../internal/plans/completed/competitive-scan-implementation-plan.md)
-
 ---
 
 ## Cite while writing

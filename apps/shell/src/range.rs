@@ -133,7 +133,7 @@ pub fn serve_file_capped(
                 return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge));
             }
             // Bounded by the length checked above, so a file growing mid-read stays capped.
-            let mut body = Vec::new();
+            let mut body = Vec::with_capacity(usize::try_from(len_bytes).unwrap_or(0));
             let _ = f.take(len_bytes).read_to_end(&mut body)?;
             headers.push(("accept-ranges", "bytes".to_owned()));
             Ok(Reply {
@@ -149,7 +149,7 @@ pub fn serve_file_capped(
             let end_byte = end_byte.min(start_byte.saturating_add(PART_BYTES_MAX - 1));
             let count = end_byte - start_byte + 1;
             let _ = f.seek(SeekFrom::Start(start_byte))?;
-            let mut body = Vec::new();
+            let mut body = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
             let _ = f.take(count).read_to_end(&mut body)?;
             if u64::try_from(body.len()).ok() != Some(count) {
                 return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));

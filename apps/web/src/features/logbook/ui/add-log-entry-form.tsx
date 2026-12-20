@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { projectScopedKey, usePersistedState, useSubmit } from "@/lib/hooks/parts";
-import { type LogEntry, type LogKind } from "@weaveforge/core";
+import { localIsoDate, type LogEntry, type LogKind } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { Select } from "@/components/select";
 import { FormError } from "@/components/form-error";
@@ -11,7 +11,6 @@ import {
   EMPTY_LOG_DRAFT,
   appendToEntryBody,
   findEntryForDay,
-  localDayOf,
   saveLogDraft,
   type LogDraft,
 } from "../application/log-draft";
@@ -54,7 +53,7 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
     getContainer()
       .logbook.loadEntries()
       .then((entries) => {
-        if (!cancelled) setToday(findEntryForDay(entries, localDayOf(new Date())));
+        if (!cancelled) setToday(findEntryForDay(entries, localIsoDate(new Date())));
       })
       .catch(() => {
         // Offline: no today entry to offer, so saving creates one.
@@ -76,7 +75,7 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
         add: (draft) => logbook.addLogEntry.add(draft),
       },
       { body, kind },
-      localDayOf(new Date()),
+      localIsoDate(new Date()),
       intent.current === "append",
     );
     const { appended } = saved;

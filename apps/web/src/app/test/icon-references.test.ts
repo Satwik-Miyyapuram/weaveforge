@@ -23,19 +23,9 @@ const add = (from: string, target: string) => refs.push({ from, target });
 // Origin-relative URLs ("/icons/x.png") resolve against apps/web/public.
 const addPublic = (from: string, url: string) => add(from, path.join(publicDir, url.replace(/^\//, "")));
 
-// Web app manifest and the TWA copy of it.
+// Web app manifest.
 const manifest = path.join(publicDir, "manifest.webmanifest");
 for (const icon of JSON.parse(read(manifest)).icons as { src: string }[]) addPublic(rel(manifest), icon.src);
-const twaManifest = path.join(webRoot, "twa/app/src/main/res/raw/web_app_manifest.json");
-for (const icon of JSON.parse(read(twaManifest)).icons as { src: string }[]) addPublic(rel(twaManifest), icon.src);
-
-// TWA store listing URLs point at the deployed origin, so map them to public/.
-const twaConfig = path.join(webRoot, "twa/twa-manifest.json");
-const twaJson = JSON.parse(read(twaConfig)) as Record<string, string>;
-for (const key of ["iconUrl", "maskableIconUrl"]) {
-  const url = new URL(twaJson[key] ?? "");
-  addPublic(rel(twaConfig), url.pathname);
-}
 
 // Page metadata and the offline page.
 const layout = path.join(webRoot, "src/app/layout.tsx");
@@ -61,7 +51,7 @@ for (const img of JSON.parse(read(iosContents)).images as { filename?: string }[
 
 // Android: every @mipmap/ and @drawable/ the manifests use needs a file in some
 // density folder of the module's res directory.
-for (const appModule of ["apps/android/app", "apps/web/twa/app"]) {
+for (const appModule of ["apps/android/app"]) {
   const manifestPath = path.join(repoRoot, appModule, "src/main/AndroidManifest.xml");
   const res = path.join(repoRoot, appModule, "src/main/res");
   for (const m of read(manifestPath).matchAll(/@(mipmap|drawable)\/([A-Za-z0-9_]+)/g)) {

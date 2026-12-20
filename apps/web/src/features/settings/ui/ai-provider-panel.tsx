@@ -13,7 +13,8 @@ import {
   setActiveProvider,
 } from "@/features/ai-assistant/application/parts";
 import { getContainer } from "@/bootstrap";
-import { PROVIDER_PRESETS, type ProviderApi } from "@/container/facades";
+import { PROVIDER_PRESETS } from "@/container/facades/ai-assistant";
+import type { ProviderApi } from "@/container/facades";
 import { FormError } from "@/components/form-error";
 import { logToApp } from "@/lib/error-report/app-log";
 import { Button } from "@/components/button";

@@ -6,6 +6,7 @@ import type {
 } from "@weaveforge/core";
 import { relayUrl } from "@/lib/parts";
 import type { IIntegrationsStore } from "@/features/sync/domain/parts";
+import { noProjectPrefs, type ProjectPrefs } from "@/lib/project-prefs";
 import type { IReleaseNoticesRepository, SettingsWrites } from "@/features/settings/infrastructure/parts";
 import { formatError, GENERIC_ERROR, httpContext, readJsonBody } from "@/lib/format-error";
 
@@ -64,6 +65,8 @@ export class SettingsFacade {
       bibliography: IBibliographyIntegration;
       projectBibliography: IProjectBibliographyCollectionStore;
       integrations: IIntegrationsStore;
+      /** Optional so existing test fakes still compile; absent keeps nothing. */
+      projectPrefs?: ProjectPrefs;
       /**
        * Overridable so a test can hand in a stub and so the composition root
        * can pass its own auth service. Omitting it falls back to the container's
@@ -84,6 +87,10 @@ export class SettingsFacade {
   }
   get integrations() {
     return this.deps.integrations;
+  }
+  /** Small per-project UI choices, in the project's settings file (0.9.15). */
+  get projectPrefs(): ProjectPrefs {
+    return this.deps.projectPrefs ?? noProjectPrefs;
   }
 
   /**

@@ -4,7 +4,7 @@
  * one finger draws on a freeform page while two fingers pan it, and a paper paints in the reader.
  */
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, openInProject, openRoute as navigate, test } from "./dev-app";
+import { currentProject, expect, openInProject, openProject, openRoute as navigate, test } from "./dev-app";
 import { formatIssues, scanPage, waitReady, watchErrors, type Issue } from "./sweep-checks";
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true };
@@ -15,6 +15,8 @@ const PAPER = `${PROJECT}/papers/barlow-twins-self-supervised-learning-via-redun
 const STAMP = Date.now();
 // A tab tap must show its screen this fast (the sweep's TAB_MS); a first open may load its code.
 const TAB_MS = 300;
+/** The ink page's stored wrist guard (`INK_PEN_ONLY_STORAGE_KEY`): "1" lets only a pen write. */
+const PEN_ONLY_KEY = "weaveforge.ink.penOnly";
 
 let cdp: CDPSession;
 
@@ -52,10 +54,11 @@ async function tap(x: number, y: number) {
   await touch("touchEnd", []);
 }
 
-/** Fingers moved together from `from` to `to` (one point per finger), in small steps like a hand. */
-async function swipe(from: Point[], to: Point[], steps = 15) {
+/** Fingers moved together from `from` to `to` (one point per finger), in small steps like a hand, `stepMs` apart. */
+async function swipe(from: Point[], to: Point[], steps = 15, stepMs = 0) {
   await touch("touchStart", from);
   for (let s = 1; s <= steps; s++) {
+    if (stepMs) await new Promise((r) => setTimeout(r, stepMs));
     await touch("touchMove", from.map((f, i) => ({ id: i, x: f.x + ((to[i]!.x - f.x) * s) / steps, y: f.y + ((to[i]!.y - f.y) * s) / steps })));
   }
   await touch("touchEnd", []);
@@ -68,11 +71,36 @@ const read = (app: Page, path: string) =>
 const trash = (app: Page, path: string) =>
   app.evaluate((p) => (window as any).weaveforge.trashVaultFile(p), path).catch(() => undefined);
 
+/** `.inkb` stroke files under the page's `<page>.ink/` folder. */
+function inkFiles(app: Page, path: string): Promise<number> {
+  return app.evaluate(async (dir) => {
+    const wf = (window as any).weaveforge;
+    let count = 0;
+    const walk = async (d: string, depth: number) => {
+      if (depth > 3) return;
+      let entries: { path: string; kind: string }[] = [];
+      try {
+        entries = (await wf.listVaultFiles(d)) ?? [];
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (e.kind === "dir") await walk(e.path, depth + 1);
+        else if (e.path.endsWith(".inkb")) count++;
+      }
+    };
+    await walk(dir, 0);
+    return count;
+  }, `${path}.ink`);
+}
+
 test.describe.serial("phone mode", () => {
   const made: string[] = [];
 
   test.beforeEach(async ({ app }) => {
     await openInProject(app, "/dashboard");
+    // The fixtures live in PROJECT; Dev may have another project open.
+    if ((await currentProject(app)) !== PROJECT) await openProject(app, PROJECT);
     await phone(app);
   });
 
@@ -150,30 +178,43 @@ test.describe.serial("phone mode", () => {
 
   test("one finger draws on a freeform page, two fingers pan it without ink", async ({ app }) => {
     const path = `${PROJECT}/notes/e2e-phone-${STAMP}.canvas`;
-    made.push(path);
+    made.push(`${path}.ink`, path);
     await write(app, path, JSON.stringify({ nodes: [], edges: [] }));
+    // A pen seen by an earlier spec stores "pen only" on this device, and then a finger pans: let the finger draw.
+    const penOnly = await app.evaluate((key) => {
+      const was = localStorage.getItem(key);
+      localStorage.setItem(key, "0");
+      return was;
+    }, PEN_ONLY_KEY);
     await openRoute(app, `/notes?page=${encodeURIComponent(path)}`);
-    const bar = app.getByRole("toolbar", { name: "Canvas", exact: true }).first();
+    const bar = app.getByRole("toolbar", { name: "Ink tools", exact: true }).first();
     await expect(bar).toBeVisible({ timeout: 30_000 });
     // Tools are at least 44px on a touch screen, so a second row would make the bar twice a tool's height.
     const tool = (await bar.getByRole("button").first().boundingBox())!.height;
     expect((await bar.boundingBox())!.height, "bar on one row").toBeLessThan(tool * 2);
-    const surface = app.locator(".canvas-surface").first();
-    const strokes = surface.locator("path.canvas-ink__stroke:not(.canvas-ink__stroke--draft)");
-    const box = (await surface.boundingBox())!;
+    const box = (await app.locator(".canvas-editor").first().boundingBox())!;
     const p = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
+    // Strokes are pixels on the ink canvas and files under `<page>.ink/`, so both are read that way.
+    const band = { x: Math.round(p(0.1, 0).x), y: Math.round(p(0, 0.2).y), width: Math.round(box.width * 0.8), height: Math.round(box.height * 0.3) };
+    const shot = () => app.screenshot({ clip: band, animations: "disabled" });
+    const strokes = () => inkFiles(app, path);
+    const blank = await shot();
 
-    await bar.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Pen", exact: true }).click();
-    await swipe([p(0.2, 0.3)], [p(0.7, 0.4)]);
-    await expect(strokes).toHaveCount(1);
-    await expect.poll(async () => JSON.parse((await read(app, path)) ?? "{}").wfInk?.length ?? 0, { timeout: 10_000 }).toBe(1);
+    await bar.getByRole("radiogroup", { name: "Drawing tools" }).getByRole("button", { name: "Pen (P)", exact: true }).click();
+    // A touch draws once it has moved for 120 ms (shorter is a palm or a flick), so the finger moves at a hand's pace.
+    await swipe([p(0.2, 0.3)], [p(0.7, 0.4)], 15, 16);
+    await expect.poll(strokes, { timeout: 10_000 }).toBeGreaterThan(0);
+    const inked = await shot();
+    expect(inked.equals(blank), "stroke shows").toBe(false);
+    const files = await strokes();
 
-    const before = (await strokes.first().boundingBox())!;
     // The surface runs under the bottom bar on a phone, so the fingers stay in its top part.
     await swipe([p(0.3, 0.1), p(0.6, 0.1)], [p(0.3, 0.25), p(0.6, 0.25)]);
-    await expect(strokes).toHaveCount(1);
-    await expect.poll(async () => Math.abs((await strokes.first().boundingBox())!.y - before.y)).toBeGreaterThan(20);
-    expect(JSON.parse((await read(app, path)) ?? "{}").wfInk?.length).toBe(1);
+    await expect.poll(async () => (await shot()).equals(inked), { message: "the pan moves the stroke" }).toBe(false);
+    await app.waitForTimeout(800);
+    expect(await strokes(), "two fingers draw nothing").toBe(files);
+    expect(JSON.parse((await read(app, path)) ?? "{}").nodes, "no cards").toEqual([]);
+    await app.evaluate(([key, was]) => (was === null ? localStorage.removeItem(key) : localStorage.setItem(key, was)), [PEN_ONLY_KEY, penOnly] as const);
   });
 
   test("a paper paints in the reader on the phone", async ({ app }) => {

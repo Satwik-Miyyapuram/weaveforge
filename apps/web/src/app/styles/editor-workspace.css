@@ -2268,6 +2268,20 @@
   outline-offset: -2px;
 }
 
+/* A board's layer over the ink (the canvas's cards): the pen goes through it
+   unless the select tool (its items take the pointer, canvas.css) or the Text
+   tool (the whole layer does, to drag out a box) is in hand. */
+.ink-board-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.ink-board-layer.is-box-tool {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
 /* The lasso and the selection box, drawn over the canvas in page units. */
 .ink-overlay {
   position: absolute;

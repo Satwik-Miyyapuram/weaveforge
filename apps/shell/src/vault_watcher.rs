@@ -28,7 +28,7 @@ pub const WATCH_LOST: &str = "The workspace folder is gone (renamed, moved or un
 
 /// How often the watch thread checks the folder is still there; a rename of the folder
 /// itself reports nothing inside it.
-const ROOT_CHECK: Duration = Duration::from_secs(1);
+const ROOT_CHECK: Duration = Duration::from_secs(5);
 
 /// Largest file whose content is read to tell our own write from someone else's: the
 /// vault's largest write (`MAX_BLOB_BYTES`). A bigger file is always reported.

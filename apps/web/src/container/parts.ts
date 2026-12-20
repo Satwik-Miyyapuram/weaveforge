@@ -57,11 +57,8 @@ function withoutPassword(input: NewMemberInput & { password?: unknown }): NewMem
   return body;
 }
 /**
- * Provisions accounts by POSTing to our own privileged server route
- * (/api/admin/create-user), which holds the Supabase service-role key. The
- * caller's access token authenticates the request so the server can re-check
- * permissions. The server invites the member by email, so no password is sent.
- * This is the only adapter that talks to that route.
+ * Provisions accounts via our privileged server route (/api/admin/create-user), authenticated by the
+ * caller's access token. The server invites by email; no password is sent.
  */
 
 export class HttpAccountProvisioner implements IAccountProvisioner {
@@ -99,13 +96,7 @@ export class HttpAccountProvisioner implements IAccountProvisioner {
 // --- library-tidy ---
 type MergeDeps = ConstructorParameters<typeof MergePapersUseCase>[0];
 
-/**
- * The library tidy-up, wired.
- *
- * A piece of the composition root pulled out for the same reason as
- * `lifecycle.ts`: the root sits at the size cap, and a merge touches every
- * store that can point at a paper, which is a list worth reading in one place.
- */
+/** The library tidy-up, wired: every store that can point at a paper, in one place. */
 export function createLibraryTidy(deps: {
   papers: IPaperRepository;
   updatePaper: UpdatePaperUseCase;
@@ -171,20 +162,8 @@ export class OpenAlexMetadataSource implements IMetadataSource {
 
 // --- prefetch-paper-pdf.use-case ---
 /**
- * Adding a paper, with its PDF fetched in the background once there is a
- * folder to put it in.
- *
- * The bulk walk (`downloadLibraryPdfs`) runs when a folder is adopted, so a
- * paper added *afterwards* — a local Zotero pull, a DOI resolved from the add
- * form, a duplicate shared into the library — would otherwise wait for the
- * next adoption to reach `papers/pdf/`. Every one of those paths creates its
- * paper through {@link AddPaperUseCase}, so decorating it here covers them
- * all, including the ones added by integrations that never see the papers
- * screen.
- *
- * A subclass rather than a wrapper because the use-case is injected as its own
- * class in a dozen places — and a subclass *is* one, which a hand-rolled
- * wrapper over a class with private fields would not be.
+ * Adding a paper, with its PDF fetched in the background once there is a folder. Every add path goes
+ * through {@link AddPaperUseCase}; a subclass because the use-case is injected as its own class.
  */
 /** How a paper's PDF is asked for; injected so a test needs no container. */
 export type PaperPdfPrefetcher = (paperId: string) => void;
@@ -197,13 +176,7 @@ export class PrefetchingAddPaperUseCase extends AddPaperUseCase {
     super(deps);
   }
 
-  /**
-   * The paper, and then its PDF — never the other way round.
-   *
-   * `addManual` answers with an existing paper when the input is a duplicate,
-   * and asking for that paper's PDF again is free: the store is checked first
-   * and, where it already holds the bytes, nothing is fetched.
-   */
+  /** The paper, then its PDF. A duplicate's PDF request is free: the store is checked first. */
   override async addManual(input: NewPaperInput): Promise<Paper> {
     const paper = await super.addManual(input);
     try {
@@ -219,13 +192,8 @@ export class PrefetchingAddPaperUseCase extends AddPaperUseCase {
 
 // --- reference-lookup-cache ---
 /**
- * IndexedDB backing for `ReferenceLookupService`: a resolved bibliography entry
- * survives a reload, so reopening a paper paints "in library" and Scholar-like
- * records without a second round of Crossref and Semantic Scholar calls.
- *
- * Every operation is best-effort. A profile with no IndexedDB (private window,
- * quota exhausted) degrades to the service's in-memory map — slower, never
- * broken.
+ * IndexedDB backing for `ReferenceLookupService`, so resolved entries survive a reload. Best-effort:
+ * without IndexedDB it degrades to the in-memory map.
  */
 export class IdbReferenceLookupCache implements ReferenceLookupCache {
   async get(key: string): Promise<ResolvedReference | undefined> {
@@ -272,21 +240,8 @@ export function reportCitationAlertError(paperId: string, error: unknown): void 
 
 // --- routed-ink-chunk-store ---
 /**
- * The store the app hands the host: the folder while one is open, the bucket
- * otherwise, decided per call rather than per session because a folder can be
- * opened or closed while a note is on screen.
- *
- * `ready` holds every call until the remembered folder has been taken back up
- * at launch. Without it a note opened straight away was read from the bucket,
- * found nothing there, and showed its pages empty until it was opened again.
- *
- * One home per stroke set, and it is whichever store the call picks. A page
- * drawn with a folder open is written to the folder and is not also written to
- * the bucket, so two devices' pages meet where their homes meet -- a folder
- * both machines can see, or one account's bucket. They do not meet by
- * themselves across a folder and a bucket, which is the one thing about
- * overlapping handwriting that a reader can be surprised by: the note's text
- * merges across devices, its strokes stay where they were drawn.
+ * The folder store while a folder is open, the bucket otherwise, decided per call. `ready` holds calls
+ * until the remembered folder is restored at launch, or early reads hit the empty bucket.
  */
 export class RoutedInkChunkStore implements InkChunkStore {
   constructor(
@@ -317,9 +272,7 @@ export class RoutedInkChunkStore implements InkChunkStore {
 }
 
 /**
- * Which ink store answers now. On the desktop ink is folder-only: the folder
- * store when a folder is open, otherwise nothing. Elsewhere the folder store
- * is used when a folder is open and the bucket otherwise, as before.
+ * Which ink store answers now. Desktop: folder only. Elsewhere: folder when open, else the bucket.
  */
 export function inkChunkStoreFor(
   state: { folderOpen: boolean; desktop: boolean },
@@ -390,42 +343,17 @@ export function wireBackend(
   }
 }
 
-
 // --- lifecycle ---
 /**
- * Everything a container registers, and the way it takes it all back.
- *
- * This is a piece of the composition root with its own subject, pulled out for
- * the same reason the gate insists on: the root had grown past the size where a
- * reader can find the part they came for, and this is a self-contained part.
- *
- * The subject is ownership. A container registers about two dozen repository
- * caches, a session-reset hook and a joined realtime channel, and until this
- * existed none of them could be released — which is invisible until something
- * rebuilds the container, and `bootstrap.ts` rebuilds it whenever the backend or
- * storage provider changes. So each generation left its registrations behind,
- * every generation's reset hook ran on one sign-out, and each left a private
- * channel open. The hooks are module-level single slots as well, so a container
- * that goes without clearing them leaves the *next* container's writes being
- * reported to its invalidator.
+ * Everything a container registers, and the way to release it. `bootstrap.ts` rebuilds the container
+ * on backend/storage change; without disposal each generation leaked caches, reset hooks and channels.
  */
 export interface ContainerLifecycle {
   /** The peer-invalidation channel and local invalidation entry point. */
   readonly projectLww: ProjectLwwInvalidator;
-  /**
-   * Install the write hook and start collecting disposers.
-   *
-   * Must run before the backend is wired: registering the repository caches is
-   * what fills the list, and `wireBackend` is what registers them.
-   */
+  /** Install the write hook and start collecting disposers. Must run before `wireBackend`. */
   installHooks(onWrite: (resourceType?: ResourceType) => void): void;
-  /**
-   * Register the sign-out reset.
-   *
-   * Called once everything the reset reaches exists — it closes over the
-   * workspace facade, and registering it before that was a `const` used above
-   * its declaration.
-   */
+  /** Register the sign-out reset, once everything it closes over exists. */
   registerReset(reset: () => void): void;
   /** Release every registration, the reset hook, the channel, and the hooks. */
   dispose(): void;
@@ -466,69 +394,4 @@ export function createContainerLifecycle(
 }
 
 // --- rebuild-slot ---
-/**
- * Holds one built value per key and rebuilds it when the key changes.
- *
- * The app container is the user: its key is the backend and storage provider,
- * and a build is slow (a dynamic import, then the wiring). Builds can overlap
- * when the config changes mid-build, so each build takes a generation number
- * and only the newest may install itself. An older build that finishes later is
- * disposed instead, so it neither puts a stale key in place nor leaves the
- * newer build's channel and cache registrations undisposed.
- */
-export interface RebuildSlot<T> {
-  /** The value built for `key`, or null if none is installed for it. */
-  get(key: string): T | null;
-  /** The value for `key`, building it (once, however many callers) if needed. */
-  ensure(key: string): Promise<T>;
-}
-
-export function createRebuildSlot<T extends { dispose(): void }>(build: () => Promise<T>): RebuildSlot<T> {
-  let current: T | null = null;
-  let currentKey: string | null = null;
-  let pending: Promise<T> | null = null;
-  let pendingKey: string | null = null;
-  let generation = 0;
-
-  function get(key: string): T | null {
-    return current && currentKey === key ? current : null;
-  }
-
-  async function ensure(key: string): Promise<T> {
-    const ready = get(key);
-    if (ready) return ready;
-    if (pending && pendingKey === key) return pending;
-
-    const mine = ++generation;
-    const run = (async () => {
-      const created = await build();
-      if (mine !== generation) {
-        // A newer build started meanwhile; it owns the slot.
-        created.dispose();
-        const newer = pending ?? current;
-        if (!newer) throw new Error("The container was rebuilt for a newer configuration, and that build failed.");
-        return newer;
-      }
-      // Disposed after the new one is built, so a failure to build leaves the
-      // working one in place rather than tearing down the app on a bad config.
-      const previous = current;
-      current = created;
-      currentKey = key;
-      if (previous && previous !== created) previous.dispose();
-      return created;
-    })();
-    pending = run;
-    pendingKey = key;
-
-    try {
-      return await run;
-    } finally {
-      if (pending === run) {
-        pending = null;
-        pendingKey = null;
-      }
-    }
-  }
-
-  return { get, ensure };
-}
+export { createRebuildSlot, type RebuildSlot } from "./rebuild-slot";

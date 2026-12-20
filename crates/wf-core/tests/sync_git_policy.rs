@@ -648,3 +648,34 @@ fn local_meta_is_an_allowlist() {
         assert!(is_local_meta(local), "{local}");
     }
 }
+
+#[test]
+fn a_projects_local_folder_stays_on_this_machine() {
+    use wf_core::sync::git_policy::is_local_meta;
+    for local in [
+        "thesis/.weaveforge/local/share-keys.json",
+        r"Thesis\.WeaveForge\Local\paper-share-keys.json",
+        "thesis/.weaveforge/local/x/y.json",
+    ] {
+        assert!(is_local_meta(local), "{local}");
+        assert_eq!(
+            reason_for(local, SMALL),
+            Some(GitSyncSkipReason::IgnoredDirectory)
+        );
+    }
+    // The project's synced records and a note folder named `local` still travel.
+    assert!(included("thesis/.weaveforge/settings.json"));
+    assert!(included("thesis/local/a.md"));
+    assert!(included("thesis/.weaveforge/local"));
+}
+
+#[test]
+fn exclude_lines_keep_every_projects_local_folder_out() {
+    use wf_core::sync::git_policy::{PROJECT_LOCAL_EXCLUDE, meta_exclude_lines};
+    assert_eq!(PROJECT_LOCAL_EXCLUDE, "**/.weaveforge/local/");
+    assert!(
+        meta_exclude_lines()
+            .iter()
+            .any(|l| l == PROJECT_LOCAL_EXCLUDE)
+    );
+}

@@ -1,5 +1,7 @@
 //! Overleaf Workshop rules: request body checks, error redaction, project page meta and CDN URLs.
 
+use std::sync::LazyLock;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -241,11 +243,18 @@ fn is_project_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+static META_CONTENT: LazyLock<Option<regex_lite::Regex>> =
+    LazyLock::new(|| regex_lite::Regex::new(r#"<meta\s+name="([^"]+)"\s+content="([^"]*)">"#).ok());
+
 /// Captured content of `<meta name="{name}" content="...">`.
 fn meta_content(html: &str, name: &str) -> Option<String> {
-    let pattern = format!(r#"<meta\s+name="{name}"\s+content="([^"]*)">"#);
-    let re = regex_lite::Regex::new(&pattern).ok()?;
-    re.captures(html)?.get(1).map(|m| m.as_str().to_owned())
+    let re = META_CONTENT.as_ref()?;
+    for caps in re.captures_iter(html) {
+        if caps.get(1).is_some_and(|m| m.as_str() == name) {
+            return caps.get(2).map(|m| m.as_str().to_owned());
+        }
+    }
+    None
 }
 
 /// Replaces every `https?://` run of non-space characters with its credential-free form.

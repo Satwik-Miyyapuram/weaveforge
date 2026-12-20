@@ -37,9 +37,10 @@ export function scopeRoots(text) {
  */
 export function rebaseImages(text) {
   const images = new Set();
-  const css = text.replace(/(?:\.\.\/)+public\/img\/([^"')\s]+)/g, (_, file) => {
+  const css = text.replace(/url\(\s*(["']?)(?:\.\.\/)+public\/img\/([^"')\s]+)\1\s*\)/g, (_, quote, file) => {
+    if (file === "website-redesign/overleaf-pattern-purple.png") return "none";
     images.add(file);
-    return `img/${file}`;
+    return `url(${quote}img/${file}${quote})`;
   });
   return { css, images: [...images] };
 }

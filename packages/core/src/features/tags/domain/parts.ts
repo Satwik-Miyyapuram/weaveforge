@@ -1,6 +1,5 @@
 import type { Paper } from "../../papers/domain/parts.js";
 import type { Identifiable } from "../../../shared/parts.js";
-import { rust } from "../../../shared/rust.js";
 
 // --- tag ---
 /** Where a paper–tag link originated. */
@@ -31,10 +30,6 @@ export interface PaperTag {
 
 export interface TagWithPaperCount extends Tag {
   paperCount: number;
-}
-
-export function normalizeTagName(raw: string): string {
-  return rust().normalizeTags([raw])[0] ?? "";
 }
 
 // --- tag-repository ---

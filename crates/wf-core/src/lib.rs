@@ -105,7 +105,6 @@ pub mod experiment_rows;
 pub mod export_files;
 pub mod figure_label;
 pub mod github_connect;
-pub mod home_config;
 pub mod lab_snapshot_rows;
 pub mod library_pin_rows;
 pub mod library_pins;

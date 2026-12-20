@@ -178,7 +178,7 @@ async fn simple_search(vault: &VaultState, query: &str) -> LocalApiResponse {
         return LocalApiResponse::fail(400, "A search needs a query.");
     }
     let (vault, query) = (vault.clone(), query.to_owned());
-    match tokio::task::spawn_blocking(move || search_vault(&vault.lock(), &query, "")).await {
+    match tokio::task::spawn_blocking(move || search_vault(&vault.read(), &query, "")).await {
         Ok(hits) => LocalApiResponse::json(200, &serde_json::to_value(&hits).unwrap_or_default()),
         Err(_) => LocalApiResponse::fail(500, "The search did not finish."),
     }

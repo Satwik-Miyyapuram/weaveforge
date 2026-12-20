@@ -123,3 +123,12 @@ test("the ink note's read view draws the one bar, not a bar of its own", () => {
   assert.match(reader, /\breadOnly\b/);
   assert.doesNotMatch(reader, /ink-reader-bar|Reset zoom/);
 });
+
+test("a pageless bar (the canvas board) has no page switcher and no add page", () => {
+  const labels = (extra: object) =>
+    controls(createElement(InkBar, { ...greyed, readOnly: false, onAddPage: noop, ...extra })).map((c) => c.label);
+  assert.ok(labels({}).includes("Add a blank page"));
+  const board = labels({ pageless: true });
+  for (const gone of ["Previous page", "Next page", "Add a blank page"]) assert.ok(!board.includes(gone), gone);
+  assert.ok(board.includes("Undo"), "the rest of the bar stays");
+});

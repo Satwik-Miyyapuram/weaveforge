@@ -288,7 +288,7 @@ export class WorkerEmbedder implements IEmbedder {
      * `/embedding-worker.js` is same-origin and absolute, which is also what lets
      * onnxruntime-web resolve its own `.wasm` next to it, and it keeps
      * Transformers.js — tens of megabytes — out of every route's JS graph.
-     * `copy-pdf-worker.mjs` serves the pdf.js worker the same way, for the same
+     * `copy-pdfium.mjs` serves the PDFium WASM the same way, for the same
      * reason.
      */
     this.worker = new Worker("/embedding-worker.js", { type: "module" });

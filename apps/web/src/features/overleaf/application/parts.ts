@@ -13,7 +13,6 @@ import {
   type Paper,
   type ReportSectionTreeNode,
 } from "@weaveforge/core";
-import { strToU8, zipSync } from "fflate";
 
 // --- build-overleaf-export ---
 export interface OverleafExportOptions {
@@ -198,6 +197,7 @@ export async function downloadOverleafExportPackage(
   }
 
   // The manifest lists only what is in the ZIP and names what is not.
+  const { strToU8, zipSync } = await import("fflate");
   for (const f of withMissingFigures(result.files, missing)) {
     files[`${root}/${f.path}`] = strToU8(f.contents);
   }

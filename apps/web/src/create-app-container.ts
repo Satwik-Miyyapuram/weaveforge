@@ -588,8 +588,6 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
     }),
     paperFields: new PaperFieldsFacade({
       paperFields: managePaperFields,
-      // Present only in files mode (the overlay supplies it); PostgREST leaves it undefined.
-      moveProjectFolder: fieldRepo.moveProjectFolder?.bind(fieldRepo),
     }),
     libraryTidy: createLibraryTidy({ papers: paperRepository, updatePaper, resolver, backend, bibliography, newId: uuidIds.newId }),
     zotero: new ZoteroFacade({
@@ -704,6 +702,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       bibliography,
       projectBibliography: wiredIntegrations.projectBibliographyCollection,
       integrations: backend.integrationsStore,
+      projectPrefs: backend.projectPrefs,
     }),
     aiAssistant: new AiAssistantFacade({
       papers: paperRepository,

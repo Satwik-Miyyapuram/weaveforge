@@ -49,14 +49,28 @@ pub fn is_ink_strokes_segment(segment: &str) -> bool {
     segment.ends_with(INK_STROKES_DIR_EXT)
 }
 
+/// A canvas board's file extension; its strokes sit in `<name>.canvas.ink`.
+const CANVAS_EXT: &str = ".canvas";
+
 /// The folder beside a note that holds its pages: drop `.md`, then add `.ink`
 /// unless the name already ends in it. `x/foo.note.md` -> `x/foo.note.ink`,
 /// `x/foo.md` -> `x/foo.ink`, and a legacy `x/foo.ink.md` -> `x/foo.ink`.
+/// A canvas keeps its whole name: `x/foo.canvas` -> `x/foo.canvas.ink`.
 ///
 /// # Errors
 ///
-/// Fails when `note_path` is not a normalized, workspace-relative `<name>.md` path.
+/// Fails when `note_path` is not a normalized, workspace-relative `<name>.md`
+/// or `<name>.canvas` path.
 pub fn ink_strokes_dir(note_path: &str) -> Result<String, String> {
+    if let Some(name) = note_path.strip_suffix(CANVAS_EXT) {
+        let usable = !name.is_empty()
+            && !name.ends_with('/')
+            && safe_workspace_path(note_path).as_deref() == Ok(note_path);
+        if !usable {
+            return Err(unusable("note path", note_path));
+        }
+        return Ok(format!("{note_path}{INK_STROKES_DIR_EXT}"));
+    }
     let stem = note_path.strip_suffix(".md").unwrap_or_default();
     let name = stem.rsplit('/').next().unwrap_or_default();
     let usable = !name.is_empty()
@@ -138,7 +152,9 @@ pub fn parse_ink_chunk_path(path: &str) -> Option<InkChunkPath> {
     // `foo.note.ink` belongs to `foo.note.md`; a bare `foo.ink` to the legacy
     // `foo.ink.md` (a plain `foo.md` shares that folder, so the name is ambiguous).
     let stem = dir.strip_suffix(INK_STROKES_DIR_EXT)?;
-    let note_path = if stem.rsplit('/').next().is_some_and(|n| n.contains('.')) {
+    let note_path = if stem.ends_with(CANVAS_EXT) {
+        stem.to_owned()
+    } else if stem.rsplit('/').next().is_some_and(|n| n.contains('.')) {
         format!("{stem}.md")
     } else {
         format!("{dir}.md")
@@ -314,6 +330,27 @@ mod tests {
                 chunk_id: CHUNK_A.to_owned(),
             })
         );
+    }
+
+    #[test]
+    fn a_canvas_keeps_its_strokes_in_a_folder_of_its_own() {
+        // `foo.canvas.ink`, so a `foo.md` beside it keeps its own `foo.ink`.
+        assert_eq!(
+            ink_strokes_dir("p/foo.canvas"),
+            Ok("p/foo.canvas.ink".to_owned())
+        );
+        let path = ink_chunk_path("p/foo.canvas", CHUNK_A).unwrap_or_default();
+        assert_eq!(path, format!("p/foo.canvas.ink/{CHUNK_A}.inkb"));
+        assert_eq!(
+            parse_ink_chunk_path(&path),
+            Some(InkChunkPath {
+                note_path: "p/foo.canvas".to_owned(),
+                chunk_id: CHUNK_A.to_owned(),
+            })
+        );
+        for bad in ["p/.canvas", "../foo.canvas", "p//foo.canvas"] {
+            assert!(ink_strokes_dir(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -47,6 +47,8 @@ export interface PageTextItem {
   hasEOL?: boolean;
   /** pdf.js font name, when the caller carries it. */
   fontName?: string;
+  /** CSS family the text layer draws the run in (serif, sans-serif or monospace). */
+  fontFamily?: string;
 }
 
 /** Page text items plus page size, the input to selection-to-anchor. */

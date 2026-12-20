@@ -8,10 +8,12 @@ import {
   FileDashboardLayoutRepository,
   FileGraphSettingsRepository,
   FileIntegrationsStore,
+  FileProjectPrefs,
   FileQuotationTypeRepository,
   FileSettingsRepository,
-  moveProjectSettings,
 } from "../file-settings-repos";
+import { FileProjectSettings } from "../project-settings";
+import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { MemorySettings } from "./memory-settings";
 
 before(loadTestCore);
@@ -30,8 +32,17 @@ class MemorySecrets implements SecretsStore {
 type Layout = Parameters<FileDashboardLayoutRepository["save"]>[1];
 type GraphState = Parameters<FileGraphSettingsRepository["save"]>[1];
 
-test("T4: dashboard layout and graph state round-trip per project; save replaces", async () => {
-  const settings = new MemorySettings();
+async function projects(...names: string[]): Promise<{ fs: MemoryWorkspaceFs; settings: FileProjectSettings }> {
+  const fs = new MemoryWorkspaceFs();
+  for (const name of names) await fs.mkdirp(name);
+  return { fs, settings: new FileProjectSettings(fs) };
+}
+
+const projectFile = async (fs: MemoryWorkspaceFs, project: string) =>
+  JSON.parse(await fs.readText(`${project}/.weaveforge/settings.json`)) as Record<string, unknown>;
+
+test("T4: dashboard layout and graph state round-trip per project, in the project's own file; save replaces", async () => {
+  const { fs, settings } = await projects("p1", "p2");
   const dashboard = new FileDashboardLayoutRepository(settings);
   const graph = new FileGraphSettingsRepository(settings);
   assert.equal(await dashboard.get("p1"), null);
@@ -46,32 +57,13 @@ test("T4: dashboard layout and graph state round-trip per project; save replaces
   const state = { layout: "force", zoom: 1.5 } as unknown as GraphState;
   await graph.save("p1", state);
   assert.deepEqual(await graph.get("p1"), state);
-  assert.deepEqual(settings.doc, { dashboard: { p1: second }, graph: { p1: state } });
-});
-
-test("a read made before the settings file has loaded waits for it, so a launch read never sees an empty file", async () => {
-  let finish!: () => void;
-  const settings = new (class extends MemorySettings {
-    readonly first = new Promise<void>((r) => (finish = r));
-    loaded(): Promise<void> {
-      return this.first;
-    }
-  })();
-  const state = { settings: { showAutoStyle: false } } as unknown as GraphState;
-  const layout = { widgets: [] } as unknown as Layout;
-  const graph = new FileGraphSettingsRepository(settings).get("p1");
-  const dashboard = new FileDashboardLayoutRepository(settings).get("p1");
-  const collection = new FileBibliographyCollectionStore(settings).getCollection("p1");
-  settings.doc = { graph: { p1: state }, dashboard: { p1: layout }, integrations: { zoteroCollection: { p1: "K" } } };
-  finish();
-  assert.deepEqual(await graph, state);
-  assert.deepEqual(await dashboard, layout);
-  assert.equal(await collection, "K");
+  assert.deepEqual(await projectFile(fs, "p1"), { dashboard: second, graph: state });
+  assert.equal(await fs.stat("p2/.weaveforge/settings.json"), null);
 });
 
 test("T4: quotation types round-trip per paper and annotation; save keeps createdAt; remove drops one", async () => {
-  const settings = new MemorySettings();
-  const repo = new FileQuotationTypeRepository(settings);
+  const { settings } = await projects("A");
+  const repo = new FileQuotationTypeRepository(settings, "A");
   assert.deepEqual(await repo.listForPaper("a"), []);
   const first = await repo.save({ paperId: "a", annotationKey: "K1", quotationType: "direct" });
   assert.equal(first.id, "a:K1");
@@ -93,15 +85,24 @@ test("T4: quotation types round-trip per paper and annotation; save keeps create
   assert.equal((await repo.listForPaper("b")).length, 1);
 });
 
+test("a path paper's quotation types live in its own project under its path there", async () => {
+  const { fs, settings } = await projects("A", "B");
+  const repo = new FileQuotationTypeRepository(settings, "A");
+  await repo.save({ paperId: "B/papers/x.paper.md", annotationKey: "K", quotationType: "direct" });
+  assert.deepEqual(Object.keys((await projectFile(fs, "B")).quotationTypes as object), ["papers/x.paper.md"]);
+  assert.equal(await fs.stat("A/.weaveforge/settings.json"), null);
+  assert.deepEqual((await repo.listForPaper("B/papers/x.paper.md")).map((q) => q.id), ["B/papers/x.paper.md:K"]);
+});
+
 test("a hand-edited quotation type with an unknown kind is not listed", async () => {
-  const settings = new MemorySettings();
-  settings.doc = { quotationTypes: { a: { K: { type: "quote" }, L: { type: "direct" } } } };
-  const listed = await new FileQuotationTypeRepository(settings).listForPaper("a");
+  const { fs, settings } = await projects("A");
+  await fs.writeFile("A/.weaveforge/settings.json", JSON.stringify({ quotationTypes: { a: { K: { type: "quote" }, L: { type: "direct" } } } }));
+  const listed = await new FileQuotationTypeRepository(settings, "A").listForPaper("a");
   assert.deepEqual(listed, [{ id: "a:L", paperId: "a", annotationKey: "L", quotationType: "direct", createdAt: "", updatedAt: "" }]);
 });
 
 test("T4: the bibliography collection round-trips per project; null clears it", async () => {
-  const settings = new MemorySettings();
+  const { settings } = await projects("p1", "p2");
   const store = new FileBibliographyCollectionStore(settings);
   assert.equal(await store.getCollection("p1"), undefined);
   await store.setCollection("p1", "ABCD1234");
@@ -111,44 +112,16 @@ test("T4: the bibliography collection round-trips per project; null clears it", 
   assert.equal(await store.getCollection("p1"), undefined);
 });
 
-test("a renamed project's dashboard, graph, sync and Zotero keys follow it; a stale key at the new name goes", async () => {
-  const settings = new MemorySettings();
-  settings.set(["dashboard", "old"], { widgets: [] });
-  settings.set(["graph", "old"], { settings: { hideOrphans: false } });
-  settings.set(["integrations", "sync", "old", "github"], { repo: "r" });
-  settings.set(["integrations", "zoteroCollection", "old"], "ABCD1234");
-  settings.set(["graph", "new"], { settings: { hideOrphans: true } });
-  settings.set(["dashboard", "new"], { widgets: ["stale"] });
-  settings.set(["graph", "other"], { settings: {} });
-  await moveProjectSettings(settings, "old", "new");
-  assert.deepEqual(settings.get(["dashboard", "new"]), { widgets: [] });
-  assert.deepEqual(settings.get(["graph", "new"]), { settings: { hideOrphans: false } });
-  assert.deepEqual(settings.get(["integrations", "sync", "new"]), { github: { repo: "r" } });
-  assert.equal(settings.get(["integrations", "zoteroCollection", "new"]), "ABCD1234");
-  for (const key of [["dashboard"], ["graph"], ["integrations", "sync"], ["integrations", "zoteroCollection"]]) {
-    assert.equal(settings.get([...key, "old"]), undefined, key.join("."));
-  }
-  assert.deepEqual(settings.get(["graph", "other"]), { settings: {} });
-
-  // Moving again from a name with nothing stored clears what the target held.
-  settings.set(["graph", "third"], { settings: { hideOrphans: false } });
-  await moveProjectSettings(settings, "gone", "third");
-  assert.equal(settings.get(["graph", "third"]), undefined);
-});
-
-test("a deleted project's keys go, so a new project of the same name starts on the defaults", async () => {
-  const settings = new MemorySettings();
-  settings.set(["graph", "p"], { settings: { hideOrphans: false } });
-  settings.set(["dashboard", "p"], { widgets: [] });
-  settings.set(["integrations", "sync", "p", "github"], { repo: "r" });
-  settings.set(["integrations", "zoteroCollection", "p"], "K");
-  settings.set(["graph", "q"], { settings: {} });
-  await moveProjectSettings(settings, "p", null);
+test("a deleted project's settings go with its folder, so a new project of the same name starts on the defaults", async () => {
+  const { fs, settings } = await projects("p");
+  await new FileGraphSettingsRepository(settings).save("p", { settings: { hideOrphans: false } } as unknown as GraphState);
+  await new FileDashboardLayoutRepository(settings).save("p", { widgets: [] } as unknown as Layout);
+  await new FileBibliographyCollectionStore(settings).setCollection("p", "K");
+  await fs.remove("p", { recursive: true });
+  await fs.mkdirp("p");
   assert.equal(await new FileGraphSettingsRepository(settings).get("p"), null);
   assert.equal(await new FileDashboardLayoutRepository(settings).get("p"), null);
-  assert.equal(settings.get(["integrations", "sync", "p"]), undefined);
-  assert.equal(settings.get(["integrations", "zoteroCollection", "p"]), undefined);
-  assert.deepEqual(settings.get(["graph", "q"]), { settings: {} });
+  assert.equal(await new FileBibliographyCollectionStore(settings).getCollection("p"), undefined);
 });
 
 test("T4: user settings round-trip; secrets go to the secrets store and never into the file", async () => {
@@ -227,7 +200,7 @@ test("a failed secrets read fails get, so a save cannot wipe stored keys", async
 });
 
 test("a sync integration round-trips per project; its token goes to the secrets store, never into the file", async () => {
-  const settings = new MemorySettings();
+  const { fs, settings } = await projects("p1", "p2");
   const secrets = new MemorySecrets();
   const store = new FileIntegrationsStore(settings, secrets);
   assert.deepEqual(await store.get("p1", "github"), {
@@ -244,20 +217,20 @@ test("a sync integration round-trips per project; its token goes to the secrets 
     branch: "dev",
   });
   assert.deepEqual(await store.get("p2", "github"), { provider: "github", enabled: false, branch: "main" });
-  assert.equal(JSON.stringify(settings).includes("SECRET-gh"), false);
+  assert.deepEqual(await projectFile(fs, "p1"), { sync: { github: { provider: "github", enabled: true, repo: "me/lab", branch: "dev" } } });
   assert.equal((await secrets.load()).integrations?.["sync:p1:github"]?.token, "SECRET-gh");
 });
 
 test("a failed secrets write leaves the integration unchanged, not half-written", async () => {
-  const settings = new MemorySettings();
+  const { settings } = await projects("p1");
   const failing: SecretsStore = { load: () => Promise.resolve({}), save: () => Promise.reject(new Error("keychain locked")) };
   const store = new FileIntegrationsStore(settings, failing);
   await assert.rejects(store.save("p1", { provider: "github", enabled: true, token: "SECRET-gh", branch: "dev" }), /keychain locked/);
-  assert.equal(settings.get(["integrations", "sync", "p1", "github"]), undefined);
+  assert.equal(await settings.get("p1", ["sync", "github"]), undefined);
 });
 
 test("concurrent saves for different providers both keep their tokens", async () => {
-  const settings = new MemorySettings();
+  const { settings } = await projects("p1");
   const secrets = new MemorySecrets();
   const store = new FileIntegrationsStore(settings, secrets);
   await Promise.all([
@@ -270,7 +243,7 @@ test("concurrent saves for different providers both keep their tokens", async ()
 });
 
 test("clearing a token removes it from the secrets store", async () => {
-  const settings = new MemorySettings();
+  const { settings } = await projects("p1");
   const secrets = new MemorySecrets();
   const store = new FileIntegrationsStore(settings, secrets);
   await store.save("p1", { provider: "gitlab", enabled: true, token: "SECRET-gl", branch: "main" });
@@ -279,23 +252,22 @@ test("clearing a token removes it from the secrets store", async () => {
   assert.equal((await store.get("p1", "gitlab")).token, undefined);
 });
 
-test("an integration's meta is on disk when save resolves, not only in memory", async () => {
-  // A settings section that stages set() and commits only on flush(), like the real file.
-  const staged = new Map<string, unknown>();
-  const committed = new Map<string, unknown>();
-  const settings = {
-    get: () => undefined,
-    set: (key: readonly string[], value: unknown) => {
-      staged.set(key.join("/"), value);
-    },
-    flush: async () => {
-      for (const [key, value] of staged) committed.set(key, value);
-    },
-  };
-  const store = new FileIntegrationsStore(settings, new MemorySecrets());
-  await store.save("p1", { provider: "github", enabled: true, branch: "dev" });
-  assert.deepEqual(committed.get("integrations/sync/p1/github"), { provider: "github", enabled: true, branch: "dev" });
+test("a renamed project's sync tokens follow it; a deleted project's go; other projects keep theirs", async () => {
+  const { settings } = await projects("old", "other");
+  const secrets = new MemorySecrets();
+  const store = new FileIntegrationsStore(settings, secrets);
+  await store.save("old", { provider: "github", enabled: true, token: "SECRET-gh", branch: "main" });
+  await store.save("old", { provider: "gitlab", enabled: true, token: "SECRET-gl", branch: "main" });
+  await store.save("other", { provider: "github", enabled: true, token: "SECRET-other", branch: "main" });
+  await store.moveProject("old", "new");
+  assert.deepEqual(Object.keys((await secrets.load()).integrations ?? {}).sort(), ["sync:new:github", "sync:new:gitlab", "sync:other:github"]);
+  await store.moveProject("new", null);
+  assert.deepEqual(Object.keys((await secrets.load()).integrations ?? {}), ["sync:other:github"]);
+  // A name with nothing stored changes nothing.
+  await store.moveProject("gone", "third");
+  assert.equal((await secrets.load()).integrations?.["sync:other:github"]?.token, "SECRET-other");
 });
+
 test("clearing a key with an empty string removes it from the secrets store", async () => {
   const settings = new MemorySettings();
   const secrets = new MemorySecrets();
@@ -377,4 +349,18 @@ test("P2: an accessToken-named field is a secret for both split and refusal, so 
   });
   assert.deepEqual(secrets.value.integrations, { github: { accessToken: "SECRET-T" } });
   assert.doesNotMatch(JSON.stringify(settings.doc), /SECRET/);
+});
+
+test("project prefs live in the project's own file; null drops one; a project with no folder keeps nothing", async () => {
+  const { fs, settings } = await projects("p1");
+  const prefs = new FileProjectPrefs(settings);
+  assert.equal(await prefs.get("p1", "citeFormat"), undefined);
+  await prefs.set("p1", "citeFormat", "latex");
+  await prefs.set("p1", "overleafShown", ["a", "b"]);
+  assert.deepEqual(await projectFile(fs, "p1"), { citeFormat: "latex", overleafShown: ["a", "b"] });
+  await prefs.set("p1", "overleafShown", null);
+  assert.deepEqual(await projectFile(fs, "p1"), { citeFormat: "latex" });
+  await prefs.set("gone", "citeFormat", "latex");
+  assert.equal(await prefs.get("gone", "citeFormat"), undefined);
+  assert.equal(await fs.stat("gone"), null);
 });

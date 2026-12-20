@@ -120,8 +120,34 @@ export function OverlayScrollbar({
     const resizeObserver = new ResizeObserver(scheduleUpdate);
     resizeObserver.observe(el);
 
-    const mutationObserver = new MutationObserver(scheduleUpdate);
-    mutationObserver.observe(el, { childList: true, subtree: true });
+    const isRoot = typeof document !== "undefined" && el === document.documentElement;
+    let contentObserver: MutationObserver | null = null;
+    if (isRoot && document.body) {
+      resizeObserver.observe(document.body);
+    } else if (!isRoot) {
+      const observed = new Set<Element>();
+      const syncChildren = () => {
+        const next = new Set(el.children ? Array.from(el.children) : []);
+        for (const child of observed) {
+          if (!next.has(child)) {
+            resizeObserver.unobserve(child);
+            observed.delete(child);
+          }
+        }
+        for (const child of next) {
+          if (!observed.has(child)) {
+            resizeObserver.observe(child);
+            observed.add(child);
+          }
+        }
+      };
+      syncChildren();
+      contentObserver = new MutationObserver(() => {
+        syncChildren();
+        scheduleUpdate();
+      });
+      contentObserver.observe(el, { childList: true });
+    }
 
     updateThumb();
 
@@ -130,7 +156,7 @@ export function OverlayScrollbar({
       clearHideTimer();
       scrollTarget.removeEventListener("scroll", onScroll);
       resizeObserver.disconnect();
-      mutationObserver.disconnect();
+      contentObserver?.disconnect();
     };
   }, [scrollRef, updateThumb, scheduleHide, clearHideTimer]);
 

@@ -6,7 +6,7 @@ import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper
 import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { FilePaperFieldRepository } from "../file-paper-field-repo";
-import { MemorySettings } from "./memory-settings";
+import { MemoryProjectSettings } from "./memory-settings";
 
 before(loadTestCore);
 
@@ -19,8 +19,8 @@ async function setup() {
   await fs.writeFile(A, core.writePaperRow(null, { id: "a", title: "A", tags: ["x"] }) + "Body.\n");
   await fs.writeFile(`${ROOT}/papers/ünïcode b.paper.md`, core.writePaperRow(null, { id: "b", title: "Ünïcode B" }));
   const papers = new FilePaperRepository(fs, ROOT);
-  const settings = new MemorySettings();
-  return { fs, papers, settings, fields: new FilePaperFieldRepository(papers, settings, fs, () => ROOT) };
+  const projects = new MemoryProjectSettings();
+  return { fs, papers, settings: projects.of(ROOT), fields: new FilePaperFieldRepository(papers, projects, fs, () => ROOT) };
 }
 
 function def(over: Partial<PaperFieldDef> = {}): PaperFieldDef {
@@ -34,7 +34,7 @@ test("T4: definitions round-trip through settings, ordered by sortOrder then nam
   await fields.saveDef(venue);
   await fields.saveDef(note);
   assert.deepEqual(await fields.listDefs(), [note, venue]);
-  assert.deepEqual(settings.get(["paperFields", venue.id]), { projectId: ROOT, name: "Venue", kind: "select", options: ["NeurIPS", "ICML"], sortOrder: 2 });
+  assert.deepEqual(settings.get(["paperFields", venue.id]), { name: "Venue", kind: "select", options: ["NeurIPS", "ICML"], sortOrder: 2 });
   await fields.deleteDef(venue.id);
   assert.deepEqual(await fields.listDefs(), [note]);
 });
@@ -90,7 +90,7 @@ test("setValue refuses a missing paper or field; values of a deleted field stay 
 
 test("an empty folder and settings have no fields", async () => {
   const fs = new MemoryWorkspaceFs();
-  const fields = new FilePaperFieldRepository(new FilePaperRepository(fs, ROOT), new MemorySettings(), fs, () => ROOT);
+  const fields = new FilePaperFieldRepository(new FilePaperRepository(fs, ROOT), new MemoryProjectSettings(), fs, () => ROOT);
   assert.deepEqual(await fields.listDefs(), []);
   assert.deepEqual(await fields.listValuesForProject(), []);
 });
@@ -118,50 +118,31 @@ test("a value write keeps the body and every other frontmatter line byte-equal",
   for (const line of otherLines) assert.ok(after.slice(0, afterEnd).split("\n").includes(line), `frontmatter line kept: ${line}`);
 });
 
-test("defs carry their project, so two projects' same-named fields stay separate", async () => {
+test("each project's defs live in its own settings file, so two projects' same-named fields stay separate", async () => {
   const fs = new MemoryWorkspaceFs();
-  const settings = new MemorySettings();
+  const projects = new MemoryProjectSettings();
   const papers = new FilePaperRepository(fs, ROOT);
-  const mine = new FilePaperFieldRepository(papers, settings, fs, () => ROOT);
-  const other = new FilePaperFieldRepository(papers, settings, fs, () => `${ROOT}/other`);
+  const mine = new FilePaperFieldRepository(papers, projects, fs, () => ROOT);
+  const other = new FilePaperFieldRepository(papers, projects, fs, () => "other");
   const a = def({ name: "Venue" });
   const b = def({ name: "Venue" });
   await mine.saveDef(a);
   await other.saveDef(b);
   assert.deepEqual(await mine.listDefs(), [a]);
   assert.deepEqual(await other.listDefs(), [b]);
-  assert.equal(settings.get(["paperFields", a.id, "projectId"]), ROOT);
+  assert.deepEqual(Object.keys(projects.of(ROOT).get(["paperFields"]) as object), [a.id]);
+  assert.deepEqual(Object.keys(projects.of("other").get(["paperFields"]) as object), [b.id]);
   await assert.rejects(mine.setValue({ paperId: "a", fieldId: b.id, value: "x" }), NotFoundError);
 });
 
 test("deleteDef skips a definition that belongs to another project", async () => {
   const fs = new MemoryWorkspaceFs();
-  const settings = new MemorySettings();
+  const projects = new MemoryProjectSettings();
   const papers = new FilePaperRepository(fs, ROOT);
-  const mine = new FilePaperFieldRepository(papers, settings, fs, () => ROOT);
-  const other = new FilePaperFieldRepository(papers, settings, fs, () => `${ROOT}/other`);
+  const mine = new FilePaperFieldRepository(papers, projects, fs, () => ROOT);
+  const other = new FilePaperFieldRepository(papers, projects, fs, () => "other");
   const b = def({ name: "Venue" });
   await other.saveDef(b);
   await mine.deleteDef(b.id);
   assert.deepEqual(await other.listDefs(), [b]);
-  assert.equal(settings.get(["paperFields", b.id, "projectId"]), `${ROOT}/other`);
-});
-
-test("moving a project folder rewrites its defs' projectId; another project's defs stay", async () => {
-  const fs = new MemoryWorkspaceFs();
-  const settings = new MemorySettings();
-  const papers = new FilePaperRepository(fs, ROOT);
-  const mine = new FilePaperFieldRepository(papers, settings, fs, () => ROOT);
-  const other = new FilePaperFieldRepository(papers, settings, fs, () => `${ROOT}/other`);
-  const a = def({ name: "Venue" });
-  const b = def({ name: "Venue" });
-  await mine.saveDef(a);
-  await other.saveDef(b);
-
-  await mine.moveProjectFolder(ROOT, "thesis-final");
-
-  assert.equal(settings.get(["paperFields", a.id, "projectId"]), "thesis-final");
-  assert.equal(settings.get(["paperFields", b.id, "projectId"]), `${ROOT}/other`);
-  const moved = new FilePaperFieldRepository(papers, settings, fs, () => "thesis-final");
-  assert.deepEqual(await moved.listDefs(), [a]);
 });

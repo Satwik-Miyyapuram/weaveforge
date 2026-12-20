@@ -29,18 +29,8 @@ import type { SemanticIndex } from "./parts-2";
 
 // --- pdf-text-pruning ---
 /**
- * The PDF text worth indexing, and the text that has to go.
- *
- * Extracted text outlives the papers it came from: nothing deletes it when a
- * paper is removed, so the store slowly becomes a corpus of documents whose
- * reader would open nothing. Reading it back without pruning means search
- * answers with hits that cannot be opened — the failure is not an error, it is a
- * result that looks fine and goes nowhere.
- *
- * Pulled out of `WorkspaceSearch` because it is the one part of the build that
- * does I/O of its own, and it is worth reading on its own terms: it *returns*
- * what survives and *deletes* what does not, in that order, so a failed write
- * leaves the read still correct for this build.
+ * The PDF text worth indexing, and the text to delete (text of removed papers would give hits that
+ * open nothing). Returns what survives before deleting, so a failed write leaves this build correct.
  */
 export interface PdfTextForIndex {
   /** Text whose paper still exists, in stored order. */
@@ -68,17 +58,8 @@ export async function pruneMissingPaperTexts(
 
 // --- workspace-search ---
 /**
- * Owns the lifecycle of the workspace search index: build from a snapshot,
- * persist it, and rehydrate it on the next load.
- *
- * The index is a projection of the database, not of the optional folder mirror,
- * so search works for everyone regardless of whether the folder is enabled.
- *
- * What is left here is the lifecycle and the queries. The four things this class
- * also used to hold live beside it now: the projection
- * (Rust `project_search_documents`, via `readyCore()`), the extracted-text pruning (`pdf-text-pruning.ts`),
- * the fields and their transitions (Rust `SearchIndexStateCore`, via `readyCore()`), and the
- * related-document helper (`search-result-dedupe.ts`, in wf-wasm).
+ * Owns the lifecycle of the workspace search index: build from a snapshot, persist, rehydrate.
+ * The index projects the database, not the folder mirror, so search works without the folder.
  */
 /** Most documents the vector arm may add to one answer. */
 const SEMANTIC_MAX_HITS = 30;
@@ -87,12 +68,8 @@ const SEMANTIC_MIN_SCORE = 0.3;
 
 export class WorkspaceSearch {
   /**
-   * The bookkeeping of the index and what it was built from (Rust
-   * `SearchIndexStateCore`, exposed as the wasm class `SearchIndexState`).
-   *
-   * The invariant that matters is about the relationship between the index and
-   * its stale kinds: a kind stays marked stale until a refresh that *read*
-   * successfully has replaced its documents.
+   * Index bookkeeping (Rust `SearchIndexStateCore`). Invariant: a kind stays stale until a refresh
+   * that read successfully has replaced its documents.
    */
   private readonly state = new (readyCore().SearchIndexState)();
   /** The keyword index. JS handle, so it stays here rather than in the wasm state. */
@@ -125,6 +102,8 @@ export class WorkspaceSearch {
   private indexSliceQueue: Promise<void> = Promise.resolve();
   /** Per-document prints of what is indexed, so a refresh skips unchanged ones. */
   private prints: ReadonlyMap<string, string> = new Map();
+  /** The project id `this.index` was built for, so a project switch cannot reuse stale results. */
+  private builtForProject: string | null | undefined = undefined;
   /** The index worker failed to start, so the last build ran on the main thread. */
   private workerFailed = false;
 
@@ -150,6 +129,9 @@ export class WorkspaceSearch {
    * screen mounting at once must not each tokenize the whole corpus.
    */
   async ensure(): Promise<IWorkspaceSearchIndex> {
+    if (this.index && this.builtForProject !== this.deps.projectId()) {
+      this.invalidate();
+    }
     if (this.index) {
       await this.refreshStale();
       return this.index;
@@ -157,12 +139,14 @@ export class WorkspaceSearch {
     if (this.building) return this.building;
 
     const generation = this.generation;
+    const projectId = this.deps.projectId();
     const building: Promise<IWorkspaceSearchIndex> = this.build()
       .then((index) => {
         // Invalidated while building: this index read the old corpus, so it
         // is dropped and the next build (shared or new) answers instead.
         if (generation !== this.generation) return this.ensure();
         this.index = index;
+        this.builtForProject = projectId;
         this.state.adopt(this.state.documentCount);
         return index;
       })
@@ -274,17 +258,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * Bring stale kinds back in line, leaving everything else alone.
-   *
-   * The snapshot read is not the cost it looks like: repository caches are
-   * cleared per resource type on write, so only the repository that changed
-   * actually goes to the network. What this avoids is the expensive half —
-   * re-tokenizing PDF page text, which is most of the index and is untouched by
-   * editing a note.
-   *
-   * Refreshes run one after another, like `building` is shared: two at once
-   * could land out of order and leave the older snapshot indexed (P2-231).
-   * Each reads the stale kinds only when its turn comes.
+   * Bring stale kinds back in line, leaving everything else alone (avoids re-tokenizing PDF text).
+   * Refreshes run one after another: two at once could land out of order and index the older snapshot.
    */
   private refreshStale(): Promise<void> {
     const run = this.refreshing.then(() => this.refreshStaleNow());
@@ -380,23 +355,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * The corpus as it stands now, for the semantic arm to embed.
-   *
-   * Projected on demand rather than kept from the build, which is a correctness
-   * fix before it is a memory one. The kept copy went stale the moment anything
-   * was refreshed — `refreshStale` and `indexPdf` add documents to the keyword
-   * index and neither touched it — and the vector store's revision is derived
-   * from this projection, so a stale copy produced a revision matching vectors
-   * built from older text: a note added after the build could never be found by
-   * the semantic arm, and nothing anywhere said so.
-   *
-   * Dropping the copy is what makes re-enabling work, too. The audit's patch
-   * cleared it when the arm was switched off, which broke turning it back on:
-   * `ensure()` returns the existing index without rebuilding, so there would
-   * have been nothing left to embed and the arm would answer nothing.
-   *
-   * It is also a second copy of every note body and paper abstract, held for the
-   * life of the tab, for a feature most readers never switch on.
+   * The corpus as it stands now, for the semantic arm to embed. Projected on demand: a kept copy went
+   * stale after `refreshStale`/`indexPdf`, so vectors matched older text, and it doubled memory.
    */
   async projectionForSemantic(): Promise<readonly SearchDoc[]> {
     const snapshot = await this.deps.snapshot();
@@ -405,15 +365,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * Keyword and semantic results, fused.
-   *
-   * Async because embedding the query is a forward pass through the encoder.
-   * The synchronous `search` stays for callers that type into a palette on
-   * every keystroke; this is for the ones that can await an answer.
-   *
-   * With no semantic arm this is the keyword ranking, unchanged — the fusion
-   * has to be invisible when there is nothing to fuse, or turning the feature
-   * off would quietly become a different product.
+   * Keyword and semantic results, fused (async: embedding the query is a forward pass).
+   * With no semantic arm this is the keyword ranking, unchanged.
    */
   async searchHybrid(query: string, options: SearchQueryOptions = {}): Promise<readonly SearchHit[]> {
     const keyword = this.search(query, options);
@@ -422,12 +375,8 @@ export class WorkspaceSearch {
 
     let nearest: { id: string; score: number }[] = [];
     try {
-      // Capped and floored. The fused list is also a *filter* (the papers list
-      // shows only what it returns), and with MiniLM nearly every document in a
-      // topical corpus clears the index's 0.2 floor — asking for 500 made every
-      // query "match" most of the library. The floor is the encoder's own
-      // (see `embedding-models.ts`): cosine scales differ by model.
-      // A confident best hit also keeps its next few neighbours; see `gateVectorHits`.
+      // Capped and floored: the fused list also filters the papers list, and MiniLM puts nearly every
+      // topical document over 0.2. The floor is per encoder (`embedding-models.ts`); see `gateVectorHits`.
       nearest = typedCore().gateVectorHits(
         await semantic.search(query, Math.min(options.limit ?? 30, SEMANTIC_MAX_HITS)),
         semantic.minScore ?? SEMANTIC_MIN_SCORE,
@@ -511,16 +460,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * `related`, with documents close in meaning added to it.
-   *
-   * Links and wording each find a kind of related document; meaning finds
-   * another — a note titled "Tuesday" whose body is about attention heads has
-   * no title words to match and may have no links yet. So when the semantic arm
-   * is on, the seed's nearest passages by meaning are fused with whatever links
-   * or wording found. Graph answers used to be returned untouched, which hid
-   * every semantically close paper on any seed with three links; now they are
-   * fused too, and each entry says which methods found it (`arms`), so a
-   * reader can tell a linked paper from one that is only about the same thing.
+   * `related`, with documents close in meaning fused in when the semantic arm is on. Each entry says
+   * which methods found it (`arms`), so a linked paper is distinguishable from a merely similar one.
    */
   async relatedHybrid(seedId: string, limit = 8): Promise<RelatedResult[]> {
     const base = this.related(seedId, limit);
@@ -579,17 +520,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * Fold a freshly extracted PDF into the live index.
-   *
-   * Opening a PDF extracts its pages for the in-document search bar anyway;
-   * this makes that text findable straight away instead of on the next reload.
-   * The paper's existing pages are retracted first, so a re-extraction replaces
-   * rather than accumulates.
-   *
-   * The result is deliberately not written to the index cache. Its revision is
-   * computed from the corpus a build read, and an incremental change no longer
-   * matches it — the next build will read the same text from storage and
-   * produce a cache entry that is honestly labelled.
+   * Fold a freshly extracted PDF into the live index, replacing the paper's earlier pages.
+   * Not written to the index cache: its revision no longer matches; the next build relabels it honestly.
    */
   indexPdf(source: PdfIndexSource): void {
     if (!this.index) return;
@@ -629,12 +561,8 @@ export class WorkspaceSearch {
   }
 
   /**
-   * Fold a freshly extracted PDF into the live index in cooperative slices so
-   * tokenizing many pages yields the main thread instead of stalling the UI.
-   *
-   * `isCancelled` (P2-202): a run cancelled before it starts touches nothing; one
-   * cancelled midway stops waiting and adds the rest at once, so the index is
-   * never left with half a paper.
+   * `indexPdf` in cooperative slices so tokenizing yields the main thread. A run cancelled midway adds
+   * the rest at once, so the index never holds half a paper.
    */
   async indexPdfInSlices(
     source: PdfIndexSource,
@@ -692,6 +620,8 @@ export class WorkspaceSearch {
     this.building = null;
     this.state.forget();
     this.index = null;
+    this.builtForProject = undefined;
+    this.pdfTexts = null;
     this.graph = null;
     this.density = null;
     this.prints = new Map();

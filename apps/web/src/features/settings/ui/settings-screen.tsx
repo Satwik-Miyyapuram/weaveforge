@@ -14,25 +14,13 @@ import { ScreenHead } from "@/components/screen-head";
 import { ConnectionState } from "@/components/connection-state";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { useProject } from "@/features/projects";
-import { SyncSettings } from "@/features/sync";
-import { SearchSettingsPanel } from "./search-settings-panel";
-import { PasteSettingsPanel } from "./paste-settings-panel";
-import { EditorSettingsPanel } from "./editor-settings-panel";
-import { WorkspaceFolderPanel } from "./workspace-folder-panel";
-import { ModulesPanel } from "./modules-panel";
-import { ModsPanel } from "./mods-panel";
-import { AiProviderPanel } from "./ai-provider-panel";
-import { LocalApiPanel } from "./local-api-panel";
 import { AccountHero, AccountInfoPanel } from "./account-info-panel";
 import { PrivacyNotice } from "./privacy-notice";
-import { ExportDataPanel } from "./export-data-panel";
 import { CoreVersion } from "./core-version";
 import { GitHubLinkCard } from "./github-link-card";
 import { Select } from "@/components/select";
 import { userIntegrationsForConfig } from "@/integrations/descriptors-resolve";
 import { isOfflineBuild } from "@/deployment/build-target";
-import { AiAccessPanel } from "./ai-access-panel";
-import { AppearancePanel } from "./appearance-panel";
 import { DesktopUpdatePanel, useDesktopUpdate } from "./desktop-update-panel";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { formatError } from "@/lib/format-error";
@@ -59,6 +47,19 @@ const AppLogPanel = dynamic(() => import("./app-log-panel").then((m) => m.AppLog
 const StoragePanel = dynamic(() => import("./storage-panel").then((m) => m.StoragePanel), { ssr: false });
 const CalendarFeedPanel = dynamic(() => import("./calendar-feed-panel").then((m) => m.CalendarFeedPanel), { ssr: false });
 const DeleteAccountPanel = dynamic(() => import("./delete-account-panel").then((m) => m.DeleteAccountPanel), { ssr: false });
+// Non-default tab panels stay out of /settings' first-load JS.
+const SyncSettings = dynamic(() => import("@/features/sync").then((m) => m.SyncSettings), { ssr: false });
+const SearchSettingsPanel = dynamic(() => import("./search-settings-panel").then((m) => m.SearchSettingsPanel), { ssr: false });
+const PasteSettingsPanel = dynamic(() => import("./paste-settings-panel").then((m) => m.PasteSettingsPanel), { ssr: false });
+const EditorSettingsPanel = dynamic(() => import("./editor-settings-panel").then((m) => m.EditorSettingsPanel), { ssr: false });
+const WorkspaceFolderPanel = dynamic(() => import("./workspace-folder-panel").then((m) => m.WorkspaceFolderPanel), { ssr: false });
+const ModulesPanel = dynamic(() => import("./modules-panel").then((m) => m.ModulesPanel), { ssr: false });
+const ModsPanel = dynamic(() => import("./mods-panel").then((m) => m.ModsPanel), { ssr: false });
+const AiProviderPanel = dynamic(() => import("./ai-provider-panel").then((m) => m.AiProviderPanel), { ssr: false });
+const LocalApiPanel = dynamic(() => import("./local-api-panel").then((m) => m.LocalApiPanel), { ssr: false });
+const ExportDataPanel = dynamic(() => import("./export-data-panel").then((m) => m.ExportDataPanel), { ssr: false });
+const AiAccessPanel = dynamic(() => import("./ai-access-panel").then((m) => m.AiAccessPanel), { ssr: false });
+const AppearancePanel = dynamic(() => import("./appearance-panel").then((m) => m.AppearancePanel), { ssr: false });
 
 /**
  * Settings sections, as tabs: only the selected one renders, in the app's one

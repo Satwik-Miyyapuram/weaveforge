@@ -34,7 +34,7 @@ startup.
 
 | | In a browser | Desktop, signed in | Desktop, no account |
 | --- | --- | --- | --- |
-| Where data lives | Hosted Postgres | Hosted Postgres | PGlite, in the app's folder |
+| Where data lives | Hosted Postgres | Hosted Postgres | Markdown and files in the project folder |
 | Who you are | Your account | Your account | One local user |
 | Attachments | Object storage | Object storage | A local table |
 | Integration tokens | Sealed with a server key | Sealed with a server key | This computer's keychain |
@@ -89,16 +89,18 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 
 | Where | Size | What lives there |
 | --- | --- | --- |
-| `packages/core` | 25,061 lines | Domain and application logic shared by every surface |
-| `apps/web` | 314,482 lines | The app itself: screens, features, API routes, backend wiring |
-| `apps/shell` | 6,196 lines | The Tauri shell — what only an installed app can do |
+| `packages/core` | 22,508 lines | Domain and application logic shared by every surface |
+| `apps/web` | 307,598 lines | The app itself: screens, features, API routes, backend wiring |
+| `apps/shell` | 50,191 lines | The Tauri shell — what only an installed app can do |
+| `crates` | 230,092 lines | Rust core, store, WASM, bindings, and ink crates |
+| `apps/relay` | 41,661 lines | Collaboration and sync relay server |
 | `apps/pitch` | 425 lines | The public site and this documentation |
 | `python/weaveforge` | 3,421 lines | The SDK training scripts import |
 | `python/tests` | 2,347 lines | Its tests |
 | `db/migrations` | 164 files | The schema, as an ordered sequence |
-| `docs` | 218 files | Documentation, this page included |
+| `docs` | 157 files | Documentation, this page included |
 
-**351,932 lines of code in all**, across 2,875 source files.
+**658,243 lines of code in all**, across 3,999 source files.
 
 <!-- /generated:code-map -->
 

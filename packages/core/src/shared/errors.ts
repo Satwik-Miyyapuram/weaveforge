@@ -102,19 +102,6 @@ export class WorkspacePathError extends ValidationError {
 }
 
 /**
- * Status codes, named so no route spells a number out.
- *
- * Literals rather than `rust().httpStatusForKind(...)`: these are read at import, and the app
- * only registers the wasm after an async load. Rust's kind map is the source of truth; a core
- * test pins these values to it.
- */
-export const ERROR_STATUS_BAD_REQUEST = 400;
-export const ERROR_STATUS_FORBIDDEN = 403;
-export const ERROR_STATUS_NOT_FOUND = 404;
-export const ERROR_STATUS_CONFLICT = 409;
-export const ERROR_STATUS_INTERNAL = 500;
-
-/**
  * The HTTP status for anything a use case or service threw.
  *
  * Anything that is not one of the four branches is a server error — including a
@@ -145,11 +132,6 @@ const RUST_VALIDATION_NAMES: ReadonlySet<string> = new Set([
   "ShareValidationError",
   "VaultPageValidationError",
 ]);
-
-/** True for anything thrown on purpose by this domain. */
-export function isWeaveForgeError(error: unknown): error is WeaveForgeError {
-  return error instanceof WeaveForgeError;
-}
 
 /**
  * The text to show for anything thrown: an `Error`'s own message, else

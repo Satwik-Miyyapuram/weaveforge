@@ -3,6 +3,7 @@
 type Stat = { path: string; kind: "file" | "dir"; size: number; modifiedAt: string } | null;
 
 const TEXT_BUDGET = 8_000_000; // chars kept across all cached texts; oldest dropped first
+const MAX_STATS = 5_000; // cap cached stat entries across long sessions
 const texts = new Map<string, Promise<string | null>>();
 const sizes = new Map<string, number>(); // chars of each settled text entry
 let total = 0;
@@ -61,7 +62,13 @@ export function cachedText(
 
 function evict(): void {
   while (total > TEXT_BUDGET) {
-    const oldest = [...texts.keys()].find((key) => sizes.has(key));
+    let oldest: string | undefined;
+    for (const key of texts.keys()) {
+      if (sizes.has(key)) {
+        oldest = key;
+        break;
+      }
+    }
     if (oldest === undefined) return;
     forgetText(oldest);
   }
@@ -70,9 +77,18 @@ function evict(): void {
 export function cachedStat(path: string, load: () => Promise<Stat>): Promise<Stat> {
   if (!enabled || !isCacheable(path)) return load();
   const hit = stats.get(path);
-  if (hit) return hit;
+  if (hit) {
+    stats.delete(path);
+    stats.set(path, hit);
+    return hit;
+  }
   const p = load();
   stats.set(path, p);
+  while (stats.size > MAX_STATS) {
+    const oldest = stats.keys().next().value;
+    if (oldest === undefined) break;
+    stats.delete(oldest);
+  }
   p.then(undefined, () => {
     if (stats.get(path) === p) stats.delete(path);
   });

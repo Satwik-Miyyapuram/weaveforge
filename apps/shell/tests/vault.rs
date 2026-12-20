@@ -495,6 +495,13 @@ fn adopt_sweeps_old_temp_files_and_keeps_fresh_ones() {
     let mut session = VaultSession::new();
     assert!(session.adopt(Some(dir.path())).unwrap().is_some());
 
+    // adopt sweeps on a background thread; poll up to 2 s.
+    for _ in 0..200 {
+        if !old.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(!old.exists());
     assert!(fresh.exists());
 }

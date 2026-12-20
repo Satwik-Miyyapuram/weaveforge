@@ -213,3 +213,13 @@ test("stopping drops the history with the base", async () => {
   await bringIn.stop();
   assert.deepEqual(await history.list("k1"), []);
 });
+
+test("a project's base lives in that project's local folder (0.9.15)", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const bases = new ShareBases(fs, async () => "Thesis");
+  await bases.keepFirst("k1", "first");
+  assert.equal(await fs.readText("Thesis/.weaveforge/local/share-base/k1.md"), "first");
+  assert.equal(await fs.stat(".weaveforge/local/share-base"), null);
+  await bases.drop("k1");
+  assert.equal(await bases.read("k1"), null);
+});

@@ -19,6 +19,8 @@ import { FileExperimentShareKeys } from "@/backend/providers/files/experiment-sh
 import { republishExperiments } from "@/features/sharing/infrastructure/republish-experiments";
 import { rekeyOldPapers, rekeyOnSignIn } from "@/features/sharing/infrastructure/rekey-old-papers";
 import { logToApp } from "@/lib/error-report/app-log";
+import type { RootLike } from "@/backend/providers/files/file-entity-store";
+import { paperSlot } from "@/backend/providers/files/project-settings";
 
 /**
  * 0.9.8: notes share over the relay when the build names one; 0.9.12 adds a paper's
@@ -32,6 +34,9 @@ export function relayShares(
   notes: FileNoteRepository,
   papers: PaperShareKeys & Pick<FilePaperRepository, "getById" | "replaceSummary">,
   experiments: IExperimentRepository & IExperimentManager,
+  root: RootLike,
+  /** The open project's move of the 0.9.14 workspace share maps (`shareKeysOnOpen`), also given to wireFileBackend. */
+  ready: () => Promise<void>,
 ): {
   shareRepository: IShareRepository;
   relayLinks?: RelayLinks;
@@ -50,14 +55,24 @@ export function relayShares(
   const orgShares = new PaperShareKeyRepository(postgrest.shareRepository, papers);
   const relayOrigin = collabRelayOrigin();
   if (!relayOrigin) return { shareRepository: orgShares };
-  const keys = new FileNoteShareKeys(fs, notes);
-  const bases = new ShareBases(fs);
-  const history = new ShareHistory(fs);
+  // 0.9.15: share keys live in each project's `.weaveforge/local/`; the old workspace maps move in first.
+  const keys = new FileNoteShareKeys(fs, notes, undefined, ready);
+  // Each item's bring-in base and copy history sit in its project's local folder too.
+  const placed = (project: () => Promise<string>) => ({
+    bases: new ShareBases(fs, project),
+    history: new ShareHistory(fs, undefined, undefined, project),
+  });
+  const noteProject = (id: string) => async () => {
+    const path = (await notes.pathOf(id)) ?? "";
+    return path.indexOf("/") > 0 ? path.slice(0, path.indexOf("/")) : "";
+  };
+  const paperProject = (id: string) => async () => paperSlot(id, root).project;
   const client = new RelayShareClient({ relayOrigin, token: () => postgrest.auth.getAccessToken() });
-  const paperKeys = new FilePaperShareKeys(fs, papers);
+  const paperKeys = new FilePaperShareKeys(fs, papers, root, undefined, ready);
   const summaries = paperSummaryBodies(papers);
-  const seed = (bodies: NoteBodies) => async (id: string, key: string) => {
+  const seed = (bodies: NoteBodies, projectOf: typeof noteProject) => async (id: string, key: string) => {
     const body = (await bodies.getById(id))?.body ?? "";
+    const { bases, history } = placed(projectOf(id));
     // The merge base for "Bring changes in" (0.9.12).
     // Only the first share starts the copy; a later grant must not log a start version.
     if (await bases.keepFirst(key, body)) await history.keep(key, "shared", body);
@@ -66,9 +81,9 @@ export function relayShares(
   const relay = new RelayShareRepository({
     client,
     keys,
-    seed: seed(notes),
-    papers: { keys: paperKeys, seed: seed(summaries) },
-    experiments: { keys: new FileExperimentShareKeys(fs), snapshot: (id) => experiments.getById(id) },
+    seed: seed(notes, noteProject),
+    papers: { keys: paperKeys, seed: seed(summaries, paperProject) },
+    experiments: { keys: new FileExperimentShareKeys(fs, root, undefined, ready), snapshot: (id) => experiments.getById(id) },
     fallback: orgShares,
   });
   // Papers shared before the `pap-` prefix list as notes for their people until re-keyed.
@@ -95,7 +110,7 @@ export function relayShares(
     supervisionFeed: supervision,
     noteShareKeys: keys,
     receivedRelayNotes: () => relay.listReceivedRelayNotes(),
-    noteBringIn: (noteId) => noteBringIn({ keys, notes, bases, history, relay: client }, noteId),
+    noteBringIn: (noteId) => noteBringIn({ keys, notes, ...placed(noteProject(noteId)), relay: client }, noteId),
     paperShareKeys: paperKeys,
     // Each project open re-keys the old papers that project holds.
     rekeyOldPaperShares: rekey.now,
@@ -105,6 +120,6 @@ export function relayShares(
       (error) => logToApp({ level: "warn", source: "share-experiment", message: `snapshot not republished: ${String(error)}` }),
     ),
     readSharedExperiment: (key) => relay.readSharedExperiment(key),
-    paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, bases, history, relay: client }, paperId),
+    paperBringIn: (paperId) => noteBringIn({ keys: paperKeys, notes: summaries, ...placed(paperProject(paperId)), relay: client }, paperId),
   };
 }

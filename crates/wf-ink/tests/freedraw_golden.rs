@@ -6,9 +6,9 @@
 
 use serde_json::Value;
 use wf_ink::freedraw::{
-    DEFAULT_FREEDRAW_SHAPE, FreedrawShape, StrokeOverrides, densify_hermite, freedraw_path,
-    get_free_draw_svg_path, ink_freedraw_path, is_simulated_pressure, js_number,
-    smooth_keeping_corners, turn_degrees,
+    DEFAULT_FREEDRAW_SHAPE, FreedrawShape, StrokeOverrides, densify_hermite,
+    freedraw_outline_curves, freedraw_path, get_free_draw_svg_path, ink_freedraw_path,
+    is_simulated_pressure, js_number, smooth_keeping_corners, turn_degrees,
 };
 
 fn golden() -> Value {
@@ -139,6 +139,40 @@ fn freedraw_path_matches_ts() {
         check(case, &got, &mut failures);
     }
     report(&failures, cases.len());
+}
+
+/// The numbers of a `freedraw_path` string, without the closing `L` point.
+fn path_curves(d: &str) -> Vec<f64> {
+    let mut out: Vec<f64> = d
+        .split(' ')
+        .filter(|t| t.contains(','))
+        .flat_map(|t| t.split(',').map(|n| n.parse::<f64>().expect("number")))
+        .collect();
+    out.truncate(out.len().saturating_sub(2));
+    out
+}
+
+#[test]
+fn freedraw_outline_curves_match_freedraw_path() {
+    let g = golden();
+    let cases = g["cases"].as_array().expect("cases");
+    for case in cases {
+        let (x, y) = stroke(&g, str_of(case, "stroke"));
+        let variant = str_of(case, "pressure");
+        let pressure = (variant != "none").then(|| {
+            nums(str_of(
+                &g["strokes"][str_of(case, "stroke")]["pressures"],
+                variant,
+            ))
+        });
+        let shape = shape(&g, str_of(case, "shape"));
+        let width = case["width"].as_f64().expect("width");
+        let last = case["last"].as_bool().expect("last");
+        let d = freedraw_path(&x, &y, width, last, pressure.as_deref(), &shape);
+        let curves = freedraw_outline_curves(&x, &y, width, last, pressure.as_deref(), &shape);
+        assert_eq!(curves, path_curves(&d), "{}", str_of(case, "name"));
+    }
+    assert!(freedraw_outline_curves(&[], &[], 2.0, true, None, &DEFAULT_FREEDRAW_SHAPE).is_empty());
 }
 
 #[test]

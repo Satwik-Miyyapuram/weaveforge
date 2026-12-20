@@ -1,4 +1,4 @@
-import { NotFoundError, PermissionError, ValidationError } from "../../../shared/errors.js";
+import { PermissionError, ValidationError } from "../../../shared/errors.js";
 import type { Identifiable } from "../../../shared/parts.js";
 import type { ExperimentStatus } from "../../experiments/domain/parts.js";
 import type { LogEntry, LogKind } from "../../logbook/domain/parts.js";
@@ -26,20 +26,12 @@ export interface IAccountProvisioner {
 
 // --- invite-code ---
 /**
- * Org invite roles and the invite error type. The invite-code rules (Crockford
- * base32 format, typo-tolerant normalization, join assignment) are Rust, in
- * wf-core `org`.
+ * Org invite roles. The invite-code rules (Crockford base32 format,
+ * typo-tolerant normalization, join assignment) are Rust, in wf-core `org`.
  */
 export const ORG_INVITE_ROLES = ["professor", "phd", "masters"] as const;
 
 export type OrgInviteRole = (typeof ORG_INVITE_ROLES)[number];
-
-export class OrgInviteValidationError extends ValidationError {
-  constructor(message: string) {
-    super(message);
-    this.name = "OrgInviteValidationError";
-  }
-}
 
 // --- lab-snapshot ---
 /** Types for lab-snapshot. Its logic is in Rust (crates/wf-core, exposed by wf-wasm). */
@@ -282,34 +274,4 @@ export interface OrgMembershipView {
 export interface OrgInviteCodePlaintext {
   targetRole: OrgInviteRole;
   code: string;
-}
-
-/**
- * A lab rule the caller broke: a missing name, a name that is too long.
- *
- * Distinct from the two below on purpose: a missing lab is
- * {@link OrgNotFoundError} (404) and a non-owner is {@link OrgPermissionError}
- * (403), so each org route answers the same condition with the same status.
- */
-export class OrgValidationError extends ValidationError {
-  constructor(message: string) {
-    super(message);
-    this.name = "OrgValidationError";
-  }
-}
-
-/** The lab named does not exist. Maps to 404 wherever it is thrown. */
-export class OrgNotFoundError extends NotFoundError {
-  constructor(message: string) {
-    super(message);
-    this.name = "OrgNotFoundError";
-  }
-}
-
-/** The caller is a member of the lab but may not do this. Maps to 403. */
-export class OrgPermissionError extends PermissionError {
-  constructor(message: string) {
-    super(message);
-    this.name = "OrgPermissionError";
-  }
 }

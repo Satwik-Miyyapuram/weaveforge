@@ -271,6 +271,7 @@ fn commit_all_excludes_policy_refused_files() {
     write(dir.path(), "keep.md", b"k");
     write(dir.path(), "node_modules/x.js", b"x");
     write(dir.path(), ".weaveforge/db", b"db");
+    write(dir.path(), "p/.weaveforge/local/share-keys.json", b"{}");
     write(dir.path(), "big.bin", &[0; 11]);
     let _ = repo.commit_all("mixed", me()).unwrap();
     assert_eq!(tree_files(dir.path(), "HEAD"), ["keep.md"]);
@@ -405,6 +406,7 @@ fn write_excludes_is_idempotent() {
         "node_modules/",
         "desktop.ini",
         "*.aux",
+        "**/.weaveforge/local/",
     ] {
         assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{line}");
     }

@@ -15,15 +15,52 @@
  *     npm run build:wasm
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WASM_ARTIFACT, WASM_PKG_DIR, cliVersion, lockedVersion, remapFlags } from "./lib/wasm-build.mjs";
+import { WASM_ARTIFACT, WASM_PKG_DIR, cliVersion, lockedVersion, remapFlags, wasmOptArgs } from "./lib/wasm-build.mjs";
+import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "./lib/build-stamp.mjs";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, stdio, env = process.env) =>
   spawnSync(cmd, args, { cwd: repoRoot, stdio, encoding: "utf8", env });
+
+// wasm-opt is opt-in: -Os/-Oz/-O2 raised the gzipped module by ~300 KB
+// (2525.7 -> 2826.7 KB gz) and broke wasm:budget.
+const wantWasmOpt = process.env.WF_WASM_OPT === "1";
+const optProbe = wantWasmOpt ? run("wasm-opt", ["--version"], ["ignore", "pipe", "ignore"]) : null;
+const hasWasmOpt = optProbe !== null && !optProbe.error && optProbe.status === 0;
+const pkgDir = path.join(repoRoot, WASM_PKG_DIR);
+const stampFile = path.join(pkgDir, ".stamp.json");
+const fingerprint = buildFingerprint({
+  root: repoRoot,
+  inputs: [
+    "Cargo.lock",
+    "Cargo.toml",
+    // The pinned compiler changes the module too.
+    "rust-toolchain.toml",
+    "crates/wf-wasm/Cargo.toml",
+    "crates/wf-wasm/src",
+    "crates/wf-core/Cargo.toml",
+    "crates/wf-core/src",
+    "crates/wf-ink/Cargo.toml",
+    "crates/wf-ink/src",
+    "scripts/build-wasm.mjs",
+    "scripts/lib/wasm-build.mjs",
+    "scripts/lib/build-stamp.mjs",
+  ].map((p) => path.join(repoRoot, p)),
+  keys: {
+    WF_WASM_OPT: process.env.WF_WASM_OPT ?? "",
+    CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? "",
+    wasmOpt: String(hasWasmOpt),
+  },
+});
+const outputs = ["wf_wasm_bg.wasm", "wf_wasm.js", "wf_wasm.d.ts"].map((f) => path.join(pkgDir, f));
+if (isBuildCurrent({ stampFile, fingerprint, outputs })) {
+  console.log(`build-wasm: up to date (stamp hit) — ${WASM_PKG_DIR}`);
+  process.exit(0);
+}
 
 const want = lockedVersion(readFileSync(path.join(repoRoot, "Cargo.lock"), "utf8"), "wasm-bindgen");
 if (want === null) {
@@ -76,4 +113,21 @@ if (bindgen.error || bindgen.status !== 0) {
   process.exit(1);
 }
 
+const wasmFile = path.join(repoRoot, WASM_PKG_DIR, "wf_wasm_bg.wasm");
+if (wantWasmOpt) {
+  if (!hasWasmOpt) {
+    console.log("NOTE: wasm-opt not found on PATH; skipping post-bindgen size pass.");
+  } else {
+    const beforeBytes = statSync(wasmFile).size;
+    const opt = run("wasm-opt", wasmOptArgs(wasmFile), "inherit");
+    if (opt.error || opt.status !== 0) {
+      console.error("FAIL: wasm-opt failed.");
+      process.exit(1);
+    }
+    const afterBytes = statSync(wasmFile).size;
+    console.log(`wasm-opt -Os: ${beforeBytes} -> ${afterBytes} bytes (${beforeBytes - afterBytes} saved)`);
+  }
+}
+
+writeBuildStamp({ stampFile, fingerprint });
 console.log(`OK: built ${WASM_PKG_DIR} (wasm-bindgen ${want})`);

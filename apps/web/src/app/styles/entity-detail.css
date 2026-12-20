@@ -143,6 +143,8 @@ a.related-paper-url:hover { text-decoration: underline; }
 /* A chip longer than the whole line ends in an ellipsis instead of spilling.
    It outranks `:root:root .wf-chip`, whose inline-flex ignores text-overflow. */
 :root:root .chip-row--capped > :is(*, .wf-chip) { min-width: 0; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As a block the chip loses inline-flex centring; a line as tall as the pill puts its text back in the middle. */
+:root:root .chip-row--capped > .wf-chip { line-height: 24px; }
 .chip-row--capped > .chip-more { flex: none; }
 
 .chip-more { color: var(--muted); font-style: italic; flex: 0 0 auto; }

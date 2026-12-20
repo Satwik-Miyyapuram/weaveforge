@@ -1,4 +1,4 @@
-import { ValidationError, WeaveForgeError } from "../../../shared/errors.js";
+import { ValidationError } from "../../../shared/errors.js";
 import type {
   Identifiable,
   IReadableRepository,
@@ -205,13 +205,6 @@ export interface NewCitationAlertTrackInput {
   paperId: string;
   seenCitingIds?: string[];
   lastCheckedAt?: string;
-}
-
-export class CitationAlertTrackError extends WeaveForgeError {
-  constructor(message: string) {
-    super(message);
-    this.name = "CitationAlertTrackError";
-  }
 }
 
 // --- citation-alert-track-repository ---

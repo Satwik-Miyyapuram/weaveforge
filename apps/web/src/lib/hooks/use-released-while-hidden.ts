@@ -13,8 +13,9 @@ export const HIDDEN_RELEASE_MS = 60_000;
  * `delayMs`. True means: free what can be rebuilt (painted pages, caches). It is
  * false again as soon as the screen is shown.
  */
-export function useReleasedWhileHidden(delayMs: number = HIDDEN_RELEASE_MS): boolean {
-  const active = useScreenActive();
+export function useReleasedWhileHidden(delayMs: number = HIDDEN_RELEASE_MS, activeOverride?: boolean): boolean {
+  const screenActive = useScreenActive();
+  const active = activeOverride ?? screenActive;
   const [released, setReleased] = useState(false);
   useEffect(() => {
     if (active) return;
@@ -32,9 +33,10 @@ export function useReleasedWhileHidden(delayMs: number = HIDDEN_RELEASE_MS): boo
  * hide shorter than `delayMs`, false before it was first shown and once
  * `useReleasedWhileHidden` says release.
  */
-export function useHeldWhileHidden(delayMs: number = HIDDEN_RELEASE_MS): boolean {
-  const active = useScreenActive();
-  const released = useReleasedWhileHidden(delayMs);
+export function useHeldWhileHidden(delayMs: number = HIDDEN_RELEASE_MS, activeOverride?: boolean): boolean {
+  const screenActive = useScreenActive();
+  const active = activeOverride ?? screenActive;
+  const released = useReleasedWhileHidden(delayMs, active);
   const [held, setHeld] = useState(active);
   if (active && !held) setHeld(true);
   if (released && held) setHeld(false);

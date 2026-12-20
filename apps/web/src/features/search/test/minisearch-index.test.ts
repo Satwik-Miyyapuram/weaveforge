@@ -336,11 +336,10 @@ test("the snapshot round trip keeps every stored field in the same shape (27-16)
   const payload = JSON.parse(first.serialize()) as { docs: Record<string, Record<string, unknown>> };
   const doc = docs[0]!;
   assert.deepEqual(Object.keys(payload.docs[doc.id]!), [
-    "kind", "entityId", "title", "href", "updatedAt", "degree", "path", "tags", "body", "page",
+    "kind", "entityId", "title", "aliases", "headings", "href", "updatedAt", "degree", "path", "tags", "body", "page",
   ]);
   assert.equal(payload.docs[doc.id]!.body, doc.body);
   const loaded = createMiniSearchIndexFactory(core).load(first.serialize(), "rev")!;
-  // MiniSearch reorders its term table on load, so compare the stored docs only.
   assert.deepEqual(JSON.parse(loaded.serialize()).docs, payload.docs);
   assert.deepEqual(loaded.hitById(doc.id), first.hitById(doc.id));
 });
@@ -359,33 +358,36 @@ test("modified:Nd keeps only documents updated within N days", () => {
   assert.deepEqual(index.search("modified:7d").map((hit) => hit.entityId), ["fresh"]);
 });
 
-test("a schema-5 cache is rebuilt", () => {
+test("a schema-6 cache (with a JS MiniSearch engine) is rebuilt", () => {
   const docs = corpus();
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
-  payload.schemaVersion = 5;
-  payload.index = JSON.stringify(payload.index);
+  payload.schemaVersion = 6;
+  payload.index = {};
 
   assert.equal(createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision), null);
-  assert.equal(SEARCH_SCHEMA_VERSION, 6);
+  assert.equal(SEARCH_SCHEMA_VERSION, 7);
 });
 
-test("the engine is stored as an object, not a JSON string inside JSON", () => {
+test("malformed JSON is rejected", () => {
+  assert.equal(createMiniSearchIndexFactory(core).load("{not json", "rev"), null);
+});
+
+test("the payload holds only the version, revision and stored docs", () => {
   const docs = corpus();
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
 
-  assert.equal(typeof payload.index, "object");
+  assert.deepEqual(Object.keys(payload), ["schemaVersion", "revision", "docs"]);
   const restored = createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision)!;
   assert.equal(restored.search("message passing")[0]?.entityId, "n2");
 });
 
-test("the text is kept once, in the store, not again in the MiniSearch engine", () => {
+test("a restored index re-indexes the stored text and still builds excerpts", () => {
   const docs = corpus();
   const revision = searchRevision(docs);
   const payload = JSON.parse(buildSearchIndex(core, docs, revision).serialize());
 
-  assert.ok(!JSON.stringify(payload.index).includes("Message passing over graphs."));
   assert.ok(JSON.stringify(payload.docs).includes("Message passing over graphs."));
   const restored = createMiniSearchIndexFactory(core).load(JSON.stringify(payload), revision)!;
   const hit = restored.search("message passing", { excerpts: true })[0]!;

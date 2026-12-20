@@ -185,12 +185,15 @@ export function PaperPdfPane({
           },
           { skipCache: cacheSkippedFor === paper.id },
         );
+        const resolutionRevoke =
+          resolution.ok && "revokeUrl" in resolution && resolution.revokeUrl
+            ? resolution.revokeUrl
+            : null;
         if (cancelled) {
-          if (resolution.ok && "revokeUrl" in resolution && resolution.revokeUrl) {
-            URL.revokeObjectURL(resolution.revokeUrl);
-          }
+          if (resolutionRevoke) URL.revokeObjectURL(resolutionRevoke);
           return;
         }
+        revokeOnCancel = resolutionRevoke;
         const hash = (resolution.ok ? resolution.hit.contentHash?.trim() : "") || "";
         setContentHash(hash);
 
@@ -242,16 +245,14 @@ export function PaperPdfPane({
         if (resolution.ok && route === "open") {
           // Bytes already fetched for a GitHub guess open from a blob URL; it is
           // revoked on cancel, on the next paper, or on unmount (pdfRevokeUrl).
-          const ownUrl =
-            servedBytes !== null
-              ? URL.createObjectURL(servedBytes)
-              : "revokeUrl" in resolution && resolution.revokeUrl
-                ? resolution.revokeUrl
-                : null;
+          if (servedBytes !== null && resolutionRevoke) URL.revokeObjectURL(resolutionRevoke);
+          const ownUrl = servedBytes !== null ? URL.createObjectURL(servedBytes) : resolutionRevoke;
           setPdfUrl(servedBytes !== null && ownUrl ? ownUrl : resolution.hit.url);
           revokeOnCancel = ownUrl;
           setPdfRevokeUrl(ownUrl);
         } else {
+          if (resolutionRevoke) URL.revokeObjectURL(resolutionRevoke);
+          revokeOnCancel = null;
           // No PDF: a full-text page kept earlier is the paper's text.
           let kept: PaperHtmlPage | null = null;
           try {

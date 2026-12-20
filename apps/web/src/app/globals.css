@@ -7,6 +7,5 @@
  * theme. Both have an index.css that fixes the cascade order — read those
  * before adding a file to either.
  */
-@import "katex/dist/katex.min.css";
 @import "./themes/index.css";
 @import "./styles/index.css";

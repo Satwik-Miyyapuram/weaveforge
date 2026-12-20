@@ -64,14 +64,19 @@ with AGPL-3.0 may not.
 
   Bundled and redistributed:
 
-  pdf.js (npm package `pdfjs-dist`)
+  PDFium (npm package `@embedpdf/pdfium`)
+    https://github.com/embedpdf/embed-pdf-viewer
+    MIT License (the package); PDFium itself is BSD-3-Clause / Apache-2.0
+    (https://pdfium.googlesource.com/pdfium).
+    The PDF engine of the reader and the ink editor's page backgrounds. The
+    pre-built `pdfium.wasm` is copied verbatim into apps/web/public/pdfium.wasm
+    by apps/web/scripts/copy-pdfium.mjs and is therefore redistributed as part
+    of any deployment of this application. Not modified.
+
+  pdf.js (npm package `pdfjs-dist`, aliased `pdfjs-dist-overleaf`)
     https://github.com/mozilla/pdf.js
     Apache License 2.0
-    Used by the read-only reader. The pre-built worker
-    `build/pdf.worker.min.mjs` is copied verbatim into
-    apps/web/public/pdf.worker.min.mjs by
-    apps/web/scripts/copy-pdf-worker.mjs and is therefore redistributed as
-    part of any deployment of this application. Not modified.
+    Used only by the vendored Overleaf IDE's PDF preview. Not modified.
 
   Excalidraw freedraw path (copied code)
     https://github.com/excalidraw/excalidraw

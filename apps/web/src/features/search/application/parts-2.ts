@@ -86,6 +86,11 @@ export class SemanticIndex {
 
   constructor(private readonly embedder: IEmbedder) {}
 
+  private freeIndex(): void {
+    (this.index as { free?(): void } | null)?.free?.();
+    this.index = null;
+  }
+
   get ready(): boolean {
     return this.index !== null;
   }
@@ -119,7 +124,7 @@ export class SemanticIndex {
     }
 
     if (passages.length === 0) {
-      this.index = null;
+      this.freeIndex();
       this.embedded.clear();
       return;
     }
@@ -128,30 +133,36 @@ export class SemanticIndex {
     const embedded = new Map<string, string>();
     let finished = 0;
     let lastCheckpoint = Date.now();
-    for (let start = 0; start < passages.length; start += BATCH) {
-      if (options.signal?.aborted) throw new Error("Indexing was cancelled.");
-      const batch = passages.slice(start, start + BATCH);
-      const vectors = await this.embedder.embed({
-        texts: batch.map((passage) => passage.text),
-        kind: "passage",
-        signal: options.signal,
-      });
-      index.add(
-        batch.map((passage) => passage.id),
-        flatten(vectors),
-      );
-      const done = Math.min(start + BATCH, passages.length);
-      while (finished < ends.length && ends[finished]!.end <= done) {
-        const { doc } = ends[finished++]!;
-        embedded.set(doc.id, hashOf(doc));
+    try {
+      for (let start = 0; start < passages.length; start += BATCH) {
+        if (options.signal?.aborted) throw new Error("Indexing was cancelled.");
+        const batch = passages.slice(start, start + BATCH);
+        const vectors = await this.embedder.embed({
+          texts: batch.map((passage) => passage.text),
+          kind: "passage",
+          signal: options.signal,
+        });
+        index.add(
+          batch.map((passage) => passage.id),
+          flatten(vectors),
+        );
+        const done = Math.min(start + BATCH, passages.length);
+        while (finished < ends.length && ends[finished]!.end <= done) {
+          const { doc } = ends[finished++]!;
+          embedded.set(doc.id, hashOf(doc));
+        }
+        options.onProgress?.({ done, total: passages.length });
+        if (options.onCheckpoint && done < passages.length && Date.now() - lastCheckpoint > CHECKPOINT_MS) {
+          lastCheckpoint = Date.now();
+          options.onCheckpoint(readyCore().packVectorIndex(this.embedder.id, index, embedded));
+        }
       }
-      options.onProgress?.({ done, total: passages.length });
-      if (options.onCheckpoint && done < passages.length && Date.now() - lastCheckpoint > CHECKPOINT_MS) {
-        lastCheckpoint = Date.now();
-        options.onCheckpoint(readyCore().packVectorIndex(this.embedder.id, index, embedded));
-      }
+    } catch (err) {
+      (index as { free?(): void }).free?.();
+      throw err;
     }
 
+    this.freeIndex();
     this.index = index;
     this.embedderId = this.embedder.id;
     this.embedded = embedded;
@@ -304,8 +315,11 @@ earest_docs).
       // Records written before the blob format have no `bytes`: this throws, and the caller rebuilds.
       const index = readyCore().vectorIndexFromBytes(stored.bytes);
       // The width must match what was stored and, once the encoder is up, what it produces.
-      if (index.dimensions !== stored.dimensions) return false;
-      if (this.embedder.dimensions && index.dimensions !== this.embedder.dimensions) return false;
+      if (index.dimensions !== stored.dimensions || (this.embedder.dimensions && index.dimensions !== this.embedder.dimensions)) {
+        (index as { free?(): void }).free?.();
+        return false;
+      }
+      this.freeIndex();
       this.index = index;
       this.embedderId = stored.model;
       this.embedded = stored.hashes
@@ -318,7 +332,7 @@ earest_docs).
   }
 
   clear(): void {
-    this.index = null;
+    this.freeIndex();
     this.embedded.clear();
   }
 }

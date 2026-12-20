@@ -33,7 +33,7 @@ which is unbounded and unrelated to anything a person typed.
 
 | Table | Bounded by | Status |
 |---|---|---|
-| `experiment_metrics` | downsampling on write, then chunked storage | **Done** — see [the plan](../../internal/future-work/metrics-storage-plan.md). 448.7 → 22.5 B/point, and a run's footprint is now logarithmic in its length |
+| `experiment_metrics` | downsampling on write, then chunked storage | **Done** — 448.7 → 22.5 B/point, and a run's footprint is now logarithmic in its length |
 | `ai_mcp_relay_requests` | `purge_ai_mcp_relay_requests()`, swept from the claim RPC | **Done** — migration `0116` |
 | `share_link_rate_limits` | rows older than 2 hours deleted inside `check_share_link_rate` | Bounded since `0049` |
 | `crdt_updates` | compaction to a snapshot once a document's tail passes `COMPACT_THRESHOLD` | Bounded — tracks document *size*, not edit count |

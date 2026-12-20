@@ -20,6 +20,10 @@ use wf_store::vault::TEMP_SUFFIX;
 /// Generous: a real folder event can take a moment to arrive on a loaded machine.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// Longer than one of the watch thread's folder checks (every 5 s): a lost folder is only
+/// seen on the next check, and a quiet window shorter than one check proves nothing.
+const ROOT_WAIT: Duration = Duration::from_secs(7);
+
 /// Starts a watcher on `root`; the returned sender keeps the batch channel open.
 fn start(root: &Path) -> (VaultWatcher, Receiver<Vec<String>>, Sender<Vec<String>>) {
     let (tx, rx) = mpsc::channel();
@@ -297,8 +301,8 @@ fn a_renamed_folder_is_said_lost_once() {
     let (slot, lost) = losing_slot();
     slot.set(Some(watcher));
     fs::rename(&root, dir.path().join("moved")).unwrap();
-    assert_eq!(lost.recv_timeout(WAIT).unwrap(), WATCH_LOST);
-    let again = lost.recv_timeout(Duration::from_millis(2500));
+    assert_eq!(lost.recv_timeout(WAIT + ROOT_WAIT).unwrap(), WATCH_LOST);
+    let again = lost.recv_timeout(ROOT_WAIT);
     assert!(matches!(again, Err(RecvTimeoutError::Timeout)));
 }
 
@@ -309,7 +313,7 @@ fn a_folder_still_there_is_not_said_lost() {
     let (slot, lost) = losing_slot();
     slot.set(Some(watcher));
     fs::write(dir.path().join("a.md"), b"x").unwrap();
-    let got = lost.recv_timeout(Duration::from_millis(2500));
+    let got = lost.recv_timeout(ROOT_WAIT);
     assert!(matches!(got, Err(RecvTimeoutError::Timeout)));
 }
 
@@ -324,7 +328,7 @@ fn a_halted_watch_does_not_say_its_folder_is_lost() {
     let taken = slot.take().unwrap();
     taken.halt();
     fs::rename(&root, dir.path().join("moved")).unwrap();
-    let got = lost.recv_timeout(Duration::from_millis(2500));
+    let got = lost.recv_timeout(ROOT_WAIT);
     assert!(matches!(got, Err(RecvTimeoutError::Timeout)));
     drop(taken);
 }

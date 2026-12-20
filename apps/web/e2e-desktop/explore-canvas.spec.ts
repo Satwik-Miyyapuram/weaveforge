@@ -5,12 +5,16 @@
  * Excalidraw Import and Export are left alone: they open the system file dialogs.
  * Writes only inside the scratch project `e2e-explore-canvas`, made on the first test and deleted after the last.
  *
- * Selectors (apps/web/src/features/canvas/ui):
- * - canvas-editor.tsx: toolbar "Canvas", group "Mode" (Select/Type/Pen/Eraser), Undo, Redo, Zoom out, Zoom in,
- *   `.canvas-editor__zoom` percent, add forms "Note or file path" + "Add file" and "Web address" + "Add link".
- * - canvas-bar.tsx: More menu items "Text card", "Group", "Note or file…", "Link…".
- * - features/ink/ui/ink-bar-more.tsx: More button "More ink options", menu "More ink options".
- * - application/freeform-geometry.ts: zoom is held between 10% and 400%.
+ * Selectors:
+ * - canvas/ui/canvas-editor.tsx: page "Freeform page" (`.canvas-editor`) holding the add forms
+ *   "Note or file path" + "Add file" and "Web address" + "Add link". The ink bar sits in the tab's
+ *   toolbar "Document", outside the page.
+ * - canvas/ui/canvas-bar.tsx: More menu items "Text card", "Group", "Note or file…", "Link…".
+ * - ink/ui/ink-bar.tsx: toolbar "Ink tools", group "Drawing tools" (Select (V), Pen (P), Highlighter (H),
+ *   Eraser (E), Lasso (L)), Undo, Redo. ink/ui/ink-bar-view.tsx: Zoom out, Zoom in, level "Zoom, fit and rotate".
+ * - ink/ui/ink-bar-more.tsx: More button "More ink options", menu "More ink options".
+ * - crates/wf-ink/src/zoom.rs: ink zoom is held between 50% and 400%.
+ * - Strokes live in `<page>.canvas.ink/`, not in the `.canvas` file.
  *
  * Bugs are recorded with test.fail() and a one-line reason; a test that starts passing then fails the run.
  */
@@ -22,11 +26,11 @@ import { formatIssues, watchErrors } from "./sweep-checks";
 const SCRATCH = "e2e-explore-canvas";
 const PAGE = "Explore page";
 
-type Saved = { nodes: { type: string; file?: string; url?: string }[]; wfInk?: unknown[] };
+type Saved = { nodes: { type: string; file?: string; url?: string }[] };
 
-const bar = (app: Page) => app.getByRole("toolbar", { name: "Canvas", exact: true }).first();
+const bar = (app: Page) => app.getByRole("toolbar", { name: "Document" }).getByRole("toolbar", { name: "Ink tools", exact: true }).first();
 const button = (app: Page, name: string) => bar(app).getByRole("button", { name, exact: true });
-const zoomText = (app: Page) => bar(app).locator(".canvas-editor__zoom");
+const zoomText = (app: Page) => button(app, "Zoom, fit and rotate");
 
 /** The scratch page's `.canvas` file, found by walking the scratch project. */
 function pageFile(app: Page): Promise<string | null> {
@@ -45,6 +49,19 @@ function pageFile(app: Page): Promise<string | null> {
     }
     return null;
   }, SCRATCH);
+}
+
+/** Files in the page's stroke folder; none while nothing is drawn. */
+async function inkFiles(app: Page): Promise<number> {
+  const path = await pageFile(app);
+  if (!path) return 0;
+  return app.evaluate(async (dir) => {
+    try {
+      return ((await (window as any).weaveforge.listVaultFiles(dir)) as unknown[]).length;
+    } catch {
+      return 0;
+    }
+  }, `${path}.ink`);
 }
 
 async function saved(app: Page): Promise<Saved> {
@@ -105,10 +122,10 @@ test.describe("freeform page explorer", () => {
 
   test("on an empty page every mode turns on, and Undo, Delete and Select all change nothing", async ({ app }) => {
     const errors = watchErrors(app);
-    const mode = bar(app).getByRole("group", { name: "Mode" });
-    for (const name of ["Select", "Type", "Pen", "Eraser", "Select"]) {
-      await mode.getByRole("button", { name, exact: true }).click();
-      await expect(mode.getByRole("button", { name, exact: true }), `${name} pressed`).toHaveAttribute("aria-pressed", "true");
+    const tools = bar(app).getByRole("radiogroup", { name: "Drawing tools" });
+    for (const name of ["Select (V)", "Pen (P)", "Highlighter (H)", "Eraser (E)", "Lasso (L)", "Select (V)"]) {
+      await tools.getByRole("button", { name, exact: true }).click();
+      await expect(tools.getByRole("button", { name, exact: true }), `${name} pressed`).toHaveAttribute("aria-pressed", "true");
     }
     await expect(button(app, "Undo")).toBeDisabled();
     await expect(button(app, "Redo")).toBeDisabled();
@@ -117,15 +134,15 @@ test.describe("freeform page explorer", () => {
     await app.waitForTimeout(800);
     const file = await saved(app);
     expect(file.nodes, "no nodes").toEqual([]);
-    expect(file.wfInk ?? [], "no ink").toEqual([]);
+    expect(await inkFiles(app), "no ink").toBe(0);
     const issues = errors.take("canvas-empty-keys");
     expect(issues, formatIssues(issues)).toEqual([]);
   });
 
-  test("zoom stops at 10% and 400%, and never touches the file", async ({ app }) => {
+  test("zoom stops at 50% and 400%, and never touches the file", async ({ app }) => {
     const before = JSON.stringify(await saved(app));
     for (let i = 0; i < 15; i++) await button(app, "Zoom out").click();
-    await expect(zoomText(app)).toHaveText("10%");
+    await expect(zoomText(app)).toHaveText("50%");
     for (let i = 0; i < 25; i++) await button(app, "Zoom in").click();
     await expect(zoomText(app)).toHaveText("400%");
     await app.waitForTimeout(800);

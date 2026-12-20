@@ -14,7 +14,8 @@ use wf_core::ink::PackedInkStroke;
 use wf_core::ink::curve::{Side, ink_curve_at, ink_tangent_at};
 use wf_core::ink::decode::{HelperLine, InkWordReadings, decode_ink_words, helper_line};
 use wf_core::ink::freedraw::{
-    DEFAULT_FREEDRAW_SHAPE, FreedrawShape, freedraw_path, ink_freedraw_path, is_simulated_pressure,
+    DEFAULT_FREEDRAW_SHAPE, FreedrawShape, freedraw_outline_curves, freedraw_path,
+    ink_freedraw_path, is_simulated_pressure,
 };
 use wf_core::ink::recognise::{
     INK_UNSURE_CONFIDENCE, INK_VOCABULARY_LIMIT, RecognisedLine, bands_coincide,
@@ -776,6 +777,33 @@ pub fn freedraw_path_js(
         .filter(|p| !p.is_undefined() && !p.is_null())
         .map(|p| f64s(&p));
     Ok(freedraw_path(
+        &f64s(x),
+        &f64s(y),
+        width,
+        last,
+        pressure.as_deref(),
+        &freedraw_shape(shape)?,
+    ))
+}
+
+/// [`freedraw_outline_curves`]: [`freedraw_path`] as packed numbers
+/// `[startX, startY, cp1x, cp1y, end1x, end1y, ...]`, with no SVG text built.
+#[wasm_bindgen(js_name = freedrawOutline)]
+pub fn freedraw_outline_js(
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &JsValue,
+    width: f64,
+    last: bool,
+    #[wasm_bindgen(unchecked_optional_param_type = "ArrayLike<number>")] pressure: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
+    )]
+    shape: Option<JsValue>,
+) -> JsResult<Vec<f64>> {
+    let pressure = pressure
+        .filter(|p| !p.is_undefined() && !p.is_null())
+        .map(|p| f64s(&p));
+    Ok(freedraw_outline_curves(
         &f64s(x),
         &f64s(y),
         width,

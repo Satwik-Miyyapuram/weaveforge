@@ -3,12 +3,8 @@ import type { WorkspaceAnnotation } from "../workspace/parts-2.js";
 
 // --- pdf-source-ladder ---
 /**
- * PDF source-resolution ladder.
- *
- * Each ladder step is an `IPdfSourceResolver`. Adding a source is a new class,
- * never an edit to the chain runner (Open/Closed). Callers supply resolvers in
- * priority order; the runner never reorders them — cost-bearing sources
- * (e.g. server blob) must be registered last by the composition root.
+ * PDF source-resolution ladder: each step is an `IPdfSourceResolver`, tried in the caller's order.
+ * Cost-bearing sources (e.g. server blob) must be registered last by the composition root.
  */
 /** Minimal paper shape the ladder needs — callers map from domain Paper. */
 export interface PdfSourcePaper {
@@ -44,11 +40,8 @@ export type PdfSourceResolution =
   | { ok: false; reason: "no_source" };
 
 /**
- * Try resolvers in the given order. Skips unsupported papers, continues past
- * failures/throws, returns the first hit with the winning resolver id.
- * Does not reorder — callers must put cost-bearing sources last. The order of
- * the supporting resolvers comes from the Rust core (`ladderOrder`); the
- * fetching stays here.
+ * Try resolvers in the given order: skip unsupported papers, continue past failures, return the first
+ * hit with its resolver id. Order of supporting resolvers comes from Rust (`ladderOrder`).
  */
 export async function resolvePdfSource(
   paper: PdfSourcePaper,
@@ -145,13 +138,8 @@ export interface IReaderAnnotationSource {
 }
 
 /**
- * Project-wide read port.
- *
- * Separate from `IReaderAnnotationSource` because the two answer different
- * questions: the reader asks "what is on this paper" and already knows which
- * one, while the search index asks for everything and needs each row to say
- * where it came from. Folding both into one interface would force every reader
- * call site to carry a paper id it does not have.
+ * Project-wide read port. Separate from `IReaderAnnotationSource`: search needs every row with its
+ * origin, while the reader already knows its paper id.
  */
 export interface IReaderAnnotationProjectSource {
   listForProject(): Promise<WorkspaceAnnotation[]>;
@@ -175,12 +163,8 @@ export interface ReaderAnnotationSyncRecord {
 }
 
 /**
- * Write-back bookkeeping port.
- *
- * Separate from `IReaderAnnotationSink.update` on purpose: an edit by the
- * reader marks a synced row `pending`, while this is the sync itself saying
- * the row is now in step with Zotero. Routing it through `update` would flag
- * every successful write-back as owing another one.
+ * Write-back bookkeeping port. Separate from `IReaderAnnotationSink.update`, which marks a row
+ * `pending`; routing the sync through it would flag every write-back as owing another.
  */
 export interface IReaderAnnotationSyncRecorder {
   recordZoteroSync(id: string, record: ReaderAnnotationSyncRecord): Promise<void>;
@@ -282,17 +266,8 @@ export class GitHubRepoPdfResolver implements IPdfSourceResolver {
 // --- ink-lasso ---
 /** Types for ink-lasso. Its logic is in Rust (crates/wf-core, exposed by wf-wasm). */
 /**
- * The lasso: which strokes a loop drawn round them has caught.
- *
- * The sheet's lasso is a polygon the hand draws, and the worker decides what is
- * inside it. A PDF page has the same gesture, so the rule lives here rather
- * than in the worker: one definition of "caught", callable from either surface
- * and testable without a canvas or a document.
- *
- * OneNote's rule is the one implemented: a stroke is caught when **most of its
- * points** are inside the loop, not when any part of it touches. A loop drawn
- * round a sentence must take the sentence, not every stroke whose tail happens
- * to cross the loop on its way somewhere else.
+ * The lasso: which strokes a drawn loop has caught, shared by the sheet and PDF pages.
+ * OneNote's rule: caught when **most of its points** are inside, not when any part touches.
  */
 
 /** The share of a stroke's points a loop must hold for it to be caught. */
@@ -301,9 +276,8 @@ export const LASSO_CAUGHT_SHARE = 0.6;
 // --- ink-stroke ---
 /** Types for ink-stroke. Its logic is in Rust (crates/wf-core, exposed by wf-wasm). */
 /**
- * Hardest cap on one stroke. Reached only by a stroke that is genuinely long
- * and wiggly; the tolerance is raised until the stroke fits rather than the
- * tail being cut, so the shape degrades gracefully instead of losing its end.
+ * Hardest cap on one stroke's points. The tolerance is raised until the stroke fits, rather than
+ * cutting the tail.
  */
 export const INK_MAX_POINTS = 400;
 
@@ -322,24 +296,12 @@ export const INK_DEFAULT_WIDTH = 2;
  */
 export const INK_NIB_WIDTHS_PT: readonly number[] = [0.28, 0.85, 1.42, 1.98];
 
-/**
- * The rail's default nib, 0.5 mm. One step up from the ink note's 0.3 mm
- * (`INK_PEN_WIDTH`): a page of 10 pt type is read at a smaller scale than a
- * sheet of ruled paper, and 0.3 mm on it reads as a hairline.
- */
-export const INK_NIB_DEFAULT_PT: number = 1.42;
-
 /** Nib width of the highlighter tool, in PDF units. */
 export const HIGHLIGHTER_WIDTH = 14;
 
 /**
- * At or above this width an ink stroke is painted as a highlighter: translucent
- * and multiplied over the page rather than drawn on top of it.
- *
- * Zotero's ink annotation carries a `width` and nothing else — there is no
- * "tool" field to write back, and inventing one would either be dropped on sync
- * or corrupt the item for Zotero's own reader. Deriving the look from the width
- * keeps a highlighter a plain Zotero ink annotation that happens to be thick.
+ * At or above this width an ink stroke is painted as a highlighter (translucent, multiplied).
+ * Zotero ink has only `width`, no tool field, so the look derives from width to stay sync-safe.
  */
 export const HIGHLIGHTER_MIN_WIDTH = 8;
 
@@ -518,11 +480,7 @@ export interface IPdfByteCache {
   has(key: string): Promise<boolean>;
   set(key: string, bytes: ArrayBuffer): Promise<void>;
   /**
-   * Drop one entry.
-   *
-   * Needed to recover from a cached copy that will not open — a truncated or
-   * partially written entry is otherwise served again on every visit, and
-   * `clear()` is too blunt to use for one bad document.
+   * Drop one entry: recovers from a truncated cached copy that would otherwise be served every visit.
    */
   remove(key: string): Promise<void>;
   /**

@@ -7,6 +7,7 @@ import { typedCore } from "@/lib/rust-core";
 import { FilePaperRepository } from "../infrastructure/file-paper-repository";
 import { stripPaperIds, markerPath, removeIdLine, paperIdStripOnOpen } from "../infrastructure/paper-id-strip";
 import { legacyPaperIds, readLegacyIdMap } from "../infrastructure/paper-id-map";
+import type { ProjectSettings } from "@/backend/providers/files/project-settings";
 
 before(async () => {
   await loadTestCore();
@@ -16,6 +17,8 @@ const ROOT = "thesis";
 const noneShared = async (): Promise<boolean> => false;
 const PINS = `${ROOT}/.weaveforge/annotation-pins.json`;
 const ALPHA = `${ROOT}/papers/alpha.paper.md`;
+/** Alpha's key in its project's settings: its path inside the project. */
+const ALPHA_KEY = "papers/alpha.paper.md";
 const BETA = `${ROOT}/papers/beta.paper.md`;
 const GAMMA = `${ROOT}/papers/gamma.paper.md`;
 
@@ -36,16 +39,18 @@ async function fsWith(files: Record<string, string>): Promise<MemoryWorkspaceFs>
   return fs;
 }
 
-/** Settings held in memory with the get/set shape the file settings section has. */
+/** ROOT's project settings held in memory; other projects hold nothing. */
 function memorySettings(initial: Record<string, unknown>) {
   const data = structuredClone(initial) as Record<string, unknown>;
-  const section = {
-    get(key: readonly string[]): unknown {
+  const section: ProjectSettings = {
+    async get(project: string, key: readonly string[]): Promise<unknown> {
+      if (project !== ROOT) return undefined;
       let value: unknown = data;
       for (const part of key) value = (value as Record<string, unknown> | undefined)?.[part];
       return value;
     },
-    set(key: readonly string[], value: unknown): void {
+    async set(project: string, key: readonly string[], value: unknown): Promise<void> {
+      if (project !== ROOT) return;
       let node = data as Record<string, unknown>;
       for (const part of key.slice(0, -1)) {
         node[part] ??= {};
@@ -124,7 +129,7 @@ test("strip: citation alerts are rekeyed to the path and the old key is gone", a
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
   const settings = memorySettings({ citationAlerts: { "p-1": { paperId: "p-1", last: 3 } } });
   await stripPaperIds({ isShared: noneShared, fs, root: ROOT, settings: settings.section });
-  assert.deepEqual(settings.data.citationAlerts, { [ALPHA]: { paperId: "p-1", last: 3 } });
+  assert.deepEqual(settings.data.citationAlerts, { [ALPHA_KEY]: { paperId: "p-1", last: 3 } });
 });
 
 test("strip: annotation records are rekeyed to the path of their paper", async () => {
@@ -150,7 +155,7 @@ test("strip: the paper's frontmatter id is dropped after its pins and settings a
   const pinWrite = rec.writes.findIndex((write) => write.path === PINS);
   const paperWrite = rec.writes.findIndex((write) => write.path === ALPHA);
   assert.ok(pinWrite >= 0 && paperWrite > pinWrite, `pins written at ${pinWrite}, paper at ${paperWrite}`);
-  assert.deepEqual(Object.keys(settings.data.citationAlerts as object), [ALPHA]);
+  assert.deepEqual(Object.keys(settings.data.citationAlerts as object), [ALPHA_KEY]);
 });
 
 test("strip: a second run changes nothing once the marker is written", async () => {
@@ -271,38 +276,25 @@ test("removeIdLine: a body line that starts with weaveforge-id is never touched"
   assert.equal(removeIdLine(text), null);
 });
 
-test("strip: settings are flushed before a paper's id is dropped", async () => {
+test("strip: the settings move has landed before a paper's id is dropped", async () => {
   const fs = await fsWith({ [ALPHA]: stamped("p-1", "Alpha") });
-  // Settings held in a buffer until flush(), as the file settings section does.
-  const durable: Record<string, unknown> = { citationAlerts: { "p-1": { seen: true } } };
-  let pending: Record<string, unknown> | null = null;
-  const buffered = {
-    get(key: readonly string[]): unknown {
-      let value: unknown = pending ?? durable;
-      for (const part of key) value = (value as Record<string, unknown> | undefined)?.[part];
-      return value;
-    },
-    set(key: readonly string[], value: unknown): void {
-      pending ??= structuredClone(durable);
-      let node = pending as Record<string, unknown>;
-      for (const part of key.slice(0, -1)) node = (node[part] ??= {}) as Record<string, unknown>;
-      const last = key[key.length - 1]!;
-      if (value === undefined) delete node[last];
-      else node[last] = value;
-    },
-    async flush(): Promise<void> {
-      if (pending) Object.assign(durable, pending);
-      pending = null;
+  // Each settings write lands a moment after it is made, as a file write does.
+  const durable = memorySettings({ citationAlerts: { "p-1": { seen: true } } });
+  const slow: ProjectSettings = {
+    get: (project, key) => durable.section.get(project, key),
+    set: async (project, key, value) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await durable.section.set(project, key, value);
     },
   };
   // At the moment the paper's frontmatter is rewritten, the settings move must already be durable.
   let durableAtDrop: unknown = "not written";
   const probed = recordingFs(fs, (path) => {
-    if (path === ALPHA) durableAtDrop = structuredClone(durable.citationAlerts);
+    if (path === ALPHA) durableAtDrop = structuredClone(durable.data.citationAlerts);
     return false;
   });
-  await stripPaperIds({ isShared: noneShared, fs: probed.fs, root: ROOT, settings: buffered });
-  assert.deepEqual(durableAtDrop, { [ALPHA]: { seen: true } });
+  await stripPaperIds({ isShared: noneShared, fs: probed.fs, root: ROOT, settings: slow });
+  assert.deepEqual(durableAtDrop, { [ALPHA_KEY]: { seen: true } });
 });
 
 const OLD_PDF = `${ROOT}/papers/pdf/p-1.pdf`;

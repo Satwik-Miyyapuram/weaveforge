@@ -393,25 +393,10 @@ function checkedValue(kind: PaperFieldKind, raw: PaperFieldValueData | null): Pa
 
 // --- open-access ---
 /**
- * Finding a free, legal copy of a paper across the open-access indexes.
- *
- * Each source is asked by the identifiers the paper already has (DOI, arXiv
- * id, PMCID) and answers with candidate copies: where the file is, whether it
- * is a PDF or a web page, and what the index says about its licence and
- * version. The sources are keyless and send CORS headers, so the same chain
- * runs in the web build and the desktop build.
- *
- * Nothing here fetches a paper. It only names candidates; the caller decides
- * which to fetch and how (the reader tries PDFs first, then web pages).
- *
- * The HTTP port is injected. It answers parsed JSON, `null` when the index
- * has no record (a 404), and throws when the index could not be asked (a
- * network error, a 5xx, a rate limit). The result lists the sources that
- * threw, so the caller can tell "no free copy is indexed" apart from "the
- * indexes could not be reached".
- *
- * The parsers, id cleaning and ranking are Rust (`papers::open_access`). This
- * file asks the indexes and runs the chain.
+ * Finding a free, legal copy of a paper across the open-access indexes (keyless, CORS-enabled), by the
+ * ids it has (DOI, arXiv, PMCID). Only names candidates; the caller fetches. The HTTP port answers JSON,
+ * `null` for a 404, and throws when unreachable; the result lists the sources that threw.
+ * Parsers, id cleaning and ranking are Rust (`papers::open_access`).
  */
 
 export type OpenAccessFormat = "pdf" | "html";
@@ -593,33 +578,14 @@ export async function findOpenAccessCopies(ids: OpenAccessIds, options: OpenAcce
 
 // --- push-paper-to-zotero.use-case ---
 /**
- * What came of trying to put a paper into the user's bibliography manager.
- *
- * An outcome rather than a boolean, and rather than a throw, because "already
- * there" and "Zotero was unreachable" are different situations that a caller may
- * reasonably treat differently — and because the two copies of this rule that
- * preceded it disagreed about the failure in a way nobody had decided: one
- * wrapped the push in a `try`/`catch` and returned nothing, the other let the
- * error propagate out of a *confirmed* AI proposal, after the paper had already
- * been added.
+ * What came of pushing a paper to the bibliography manager. An outcome, not a boolean or a throw:
+ * "already there" and "unreachable" may be treated differently.
  */
 export type ZoteroPushOutcome = "pushed" | "already-linked" | "failed";
 
 /**
- * Push a paper to the bibliography provider and remember the remote key.
- *
- * One rule, in core, because both dependencies are already core ports: the paper
- * repository to read the key and store it back, and the bibliography
- * integration to push. The rule was written twice — once in the papers facade's
- * `autoPush`, once as a callback in the composition root — and the copies had
- * already drifted.
- *
- * Best-effort by design. A paper with no item behind it in Zotero is a valid
- * state, not an error, so a library that refuses the push must not fail the
- * write that already happened: for the AI path the paper is added first, and
- * reporting "the proposal failed" after adding it would be the worst of both
- * answers. Failures are *reported* through the outcome instead of silently
- * swallowed, which is the part the facade's copy got wrong.
+ * Push a paper to the bibliography provider and remember the remote key. Best-effort: the paper write
+ * already happened and must not fail; failures are reported through the outcome.
  */
 export class PushPaperToZoteroUseCase {
   constructor(

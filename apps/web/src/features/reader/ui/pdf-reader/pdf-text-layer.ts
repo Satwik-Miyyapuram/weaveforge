@@ -1,43 +1,167 @@
 /**
- * The page's text layer, built by PDF.js's own `TextLayer`.
+ * The page's text layer: one invisible span per text run PDFium reads, laid
+ * over the glyphs so selection, find and citation marks follow the text.
  *
- * Copied from the reader implementation in `extra stuff to add/` that gets
- * selection right. The layer used to be hand-placed: one span per run, at a
- * position and font size computed here from the run's transform. That is a
- * second implementation of PDF.js's own layout, and it disagreed with the
- * glyphs on every page — selection ran wide of the words, a citation's
- * underline sat beside its number. `TextLayer` measures each run against the
- * font it is drawn in and scales the span to the width the glyphs actually
- * take, which is what makes the invisible text lie over the visible text.
+ * Runs and spans follow pdf.js 4.10 (`getTextContent` in `buildTextItems`,
+ * `TextLayer` here): a span sits at its run's baseline less the font's ascent,
+ * in the run's generic family, and is stretched with scaleX to the width the
+ * PDF gives, so highlights drawn from span rectangles keep the shape they had
+ * when pdf.js built the layer.
  *
  * Link boxes are measured against that same layout: the characters under a
  * `/Link` are found with DOM `Range` rectangles, never by dividing a run's
  * width by its character count.
  */
-import type { PageViewport, TextLayer } from "pdfjs-dist";
-import type { TextContent } from "pdfjs-dist/types/src/display/api";
+import type { PageViewport } from "@/lib/pdf-viewport";
 import type { PdfLink } from "@weaveforge/core";
-import type { PdfLib } from "@/lib/parts";
 import type { PageTextItem } from "@weaveforge/wasm";
 import { glyphsInBox } from "./glyph-search";
 
+const DEFAULT_FONT_FAMILY = "sans-serif";
+/** pdf.js's ascent when the browser gives no font metrics. */
+const DEFAULT_FONT_ASCENT = 0.8;
+
+/** `m · n` for PDF affine matrices `[a, b, c, d, e, f]`: `n` applies first, then `m`. */
+export function multiplyTransform(m: readonly number[], n: readonly number[]): number[] {
+  const [a1 = 1, b1 = 0, c1 = 0, d1 = 1, e1 = 0, f1 = 0] = m;
+  const [a2 = 1, b2 = 0, c2 = 0, d2 = 1, e2 = 0, f2 = 0] = n;
+  return [
+    a1 * a2 + c1 * b2,
+    b1 * a2 + d1 * b2,
+    a1 * c2 + c1 * d2,
+    b1 * c2 + d1 * d2,
+    a1 * e2 + c1 * f2 + e1,
+    b1 * e2 + d1 * f2 + f1,
+  ];
+}
+
 /**
- * `lib` is the loaded pdf.js, passed in rather than imported: the bundle is a
- * megabyte and `loadPdfLib` is what keeps it off the first paint.
+ * Where a run's span goes on a page whose unrotated box is `viewBox`
+ * (`[x0, y0, x1, y1]`, PDF user space): its top-left corner in page units, its
+ * font height and its angle (radians, clockwise on screen), all at scale 1.
+ * `ascent` is the share of the font's height above the baseline.
+ */
+export function textRunPlacement(
+  item: Pick<PageTextItem, "transform">,
+  viewBox: readonly number[],
+  ascent: number,
+): { left: number; top: number; fontHeight: number; angle: number } {
+  const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = item.transform;
+  const [x0 = 0, , , y1 = 0] = viewBox;
+  // The run's font matrix with y pointing down from the page's top-left corner.
+  const tx = [a, -b, c, -d, e - x0, y1 - f];
+  const angle = Math.atan2(tx[1]!, tx[0]!);
+  const fontHeight = Math.hypot(tx[2]!, tx[3]!);
+  const fontAscent = fontHeight * ascent;
+  // (e, f) is on the baseline; the span's top is one ascent above it.
+  return angle === 0
+    ? { left: tx[4]!, top: tx[5]! - fontAscent, fontHeight, angle }
+    : { left: tx[4]! + fontAscent * Math.sin(angle), top: tx[5]! - fontAscent * Math.cos(angle), fontHeight, angle };
+}
+
+/** pdf.js scales a run to its PDF width unless it is one glyph drawn unstretched. */
+function shouldScaleText(item: PageTextItem): boolean {
+  if (item.str.length > 1) return true;
+  if (item.str === " ") return false;
+  const [a = 1, b = 0, c = 0, d = 1] = item.transform;
+  if (a === d) return false;
+  const big = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+  const small = Math.min(...[a, b, c, d].map(Math.abs).filter((v) => v > 0));
+  return big / small > 1.5;
+}
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+/** A canvas never added to the page: it measures text and holds no bitmap. */
+function context(): CanvasRenderingContext2D | null {
+  measureContext ??= document.createElement("canvas").getContext("2d");
+  return measureContext;
+}
+
+const ascents = new Map<string, number>();
+
+/** The share of `family`'s height above the baseline, as pdf.js measured it. */
+function fontAscent(family: string): number {
+  const cached = ascents.get(family);
+  if (cached !== undefined) return cached;
+  const ctx = context();
+  let ratio = DEFAULT_FONT_ASCENT;
+  if (ctx) {
+    ctx.font = `30px ${family}`;
+    const metrics = ctx.measureText("");
+    const ascent = metrics.fontBoundingBoxAscent;
+    const descent = Math.abs(metrics.fontBoundingBoxDescent);
+    if (ascent) ratio = ascent / (ascent + descent);
+  }
+  ascents.set(family, ratio);
+  return ratio;
+}
+
+let minFontSize: number | undefined;
+
+/** The browser's smallest font size; above 1 the spans are drawn larger and scaled back down. */
+function minimumFontSize(): number {
+  if (minFontSize !== undefined) return minFontSize;
+  const div = document.createElement("div");
+  div.style.cssText = "opacity:0;position:absolute;line-height:1;font-size:1px";
+  div.textContent = "X";
+  document.body.append(div);
+  minFontSize = div.getBoundingClientRect().height || 1;
+  div.remove();
+  return minFontSize;
+}
+
+/**
+ * Lays `items` out in `container` for `viewport` and returns one span per
+ * item, in order; a span with no text is not put in the layer. The container
+ * follows `--scale-factor`, so a zoom only resets that (`rescaleTextLayer`).
  */
 export function createPdfTextLayer(
-  lib: PdfLib,
   container: HTMLElement,
-  content: TextContent,
+  items: readonly PageTextItem[],
   viewport: PageViewport,
-): TextLayer {
+): HTMLElement[] {
   container.classList.add("pdf-text-content");
-  // pdf.js 4.x reads `--scale-factor`; the layer's own `setLayerDimensions`
-  // sizes the container and stamps its rotation.
   container.style.setProperty("--scale-factor", String(viewport.scale));
-  container.style.setProperty("--scale-round-x", "0.01px");
-  container.style.setProperty("--scale-round-y", "0.01px");
-  return new lib.TextLayer({ container, textContentSource: content, viewport });
+  const viewBox = viewport.viewBox as number[];
+  const pageWidth = viewBox[2]! - viewBox[0]!;
+  const pageHeight = viewBox[3]! - viewBox[1]!;
+  container.style.width = `calc(var(--scale-factor) * ${pageWidth}px)`;
+  container.style.height = `calc(var(--scale-factor) * ${pageHeight}px)`;
+  // The stylesheet turns the unrotated layout with the page.
+  container.dataset.mainRotation = String(viewport.rotation);
+  const minSize = minimumFontSize();
+  const scale = viewport.scale * (globalThis.devicePixelRatio || 1);
+  const ctx = context();
+  const fragment = document.createDocumentFragment();
+  const spans = items.map((item) => {
+    const span = document.createElement("span");
+    span.setAttribute("role", "presentation");
+    span.textContent = item.str;
+    const family = item.fontFamily ?? DEFAULT_FONT_FAMILY;
+    const { left, top, fontHeight, angle } = textRunPlacement(item, viewBox, fontAscent(family));
+    span.style.left = `${((100 * left) / (pageWidth || 1)).toFixed(2)}%`;
+    span.style.top = `${((100 * top) / (pageHeight || 1)).toFixed(2)}%`;
+    span.style.fontSize = `calc(var(--scale-factor) * ${(minSize * fontHeight).toFixed(2)}px)`;
+    span.style.fontFamily = family;
+    let transform = minSize > 1 ? `scale(${1 / minSize})` : "";
+    if (item.str && ctx && shouldScaleText(item) && item.width) {
+      ctx.font = `${fontHeight * scale}px ${family}`;
+      const natural = ctx.measureText(item.str).width;
+      if (natural > 0) transform = `scaleX(${(item.width * scale) / natural}) ${transform}`;
+    }
+    if (angle) transform = `rotate(${angle * (180 / Math.PI)}deg) ${transform}`;
+    if (transform.trim()) span.style.transform = transform.trim();
+    if (item.str) fragment.append(span);
+    if (item.hasEOL) {
+      const br = document.createElement("br");
+      br.setAttribute("role", "presentation");
+      fragment.append(br);
+    }
+    return span;
+  });
+  container.append(fragment);
+  return spans;
 }
 
 /** Marks `container` as holding a finished layer laid out for `rotation`. */
@@ -52,10 +176,9 @@ export function clearTextLayerBuilt(container: HTMLElement): void {
 
 /**
  * Rescales a finished layer to `scale` when only the zoom changed; false when
- * it must be rebuilt. pdf.js 4.x places and sizes every word by
- * `--scale-factor`, so the layer follows the new value. A rebuild measures
- * every glyph again (about 150-200 ms a page), which is what made a pane
- * resize lag with several readers open.
+ * it must be rebuilt. Every word is placed and sized by `--scale-factor`, so
+ * the layer follows the new value. A rebuild measures every word again, which
+ * is what made a pane resize lag with several readers open.
  */
 export function rescaleTextLayer(container: HTMLElement, rotation: number, scale: number): boolean {
   if (container.dataset.builtRotation !== String(rotation)) return false;
@@ -70,7 +193,7 @@ function intersects(a: Box, b: Box): boolean {
     Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
 }
 
-// Measure character boundaries in PDF.js's actual DOM layout. Never infer an
+// Measure character boundaries in the layer's actual DOM layout. Never infer an
 // individual character's width by dividing the total run width by its length.
 export function measureLinkTextRanges(
   shell: HTMLElement,
@@ -137,21 +260,14 @@ export function measureLinkTextRanges(
   });
 }
 
-interface TextRun { str: string; transform: number[]; width?: number }
-
-function isTextRun(raw: unknown): raw is TextRun {
-  const it = raw as Partial<TextRun>;
-  return typeof it.str === "string" && Array.isArray(it.transform);
-}
-
 /**
- * Indexes, among the page's text runs, of the runs that can reach a link box.
+ * Indexes of the page's text runs that can reach a link box.
  * A run's box is drawn generously around its origin (its width plus two font
  * heights each way), so a rotated or skewed run is never wrongly dropped; it
  * only saves laying out the page's other runs.
  */
 export function linkCandidateItems(
-  content: { items: readonly unknown[] },
+  items: readonly Pick<PageTextItem, "str" | "transform" | "width">[],
   viewport: Pick<PageViewport, "transform" | "convertToViewportRectangle">,
   links: readonly PdfLink[],
 ): number[] {
@@ -164,7 +280,7 @@ export function linkCandidateItems(
   const [a, b, c, d, e, f] = viewport.transform as number[];
   const scale = Math.hypot(a!, b!);
   const picked: number[] = [];
-  content.items.filter(isTextRun).forEach((run, index) => {
+  items.forEach((run, index) => {
     if (!run.str.trim()) return;
     const [, , rc, rd, re, rf] = run.transform;
     const fontHeight = Math.hypot(a! * rc! + c! * rd!, b! * rc! + d! * rd!);
@@ -183,16 +299,13 @@ export function linkCandidateItems(
  * measurement and discarded. Only the runs near a link are laid out: a whole
  * page's spans and rectangle reads were garbage the renderer's heap kept.
  */
-export async function measurePdfLinks(
-  lib: PdfLib,
-  content: TextContent,
-  viewport: PageViewport,
+export function measurePdfLinks(
   items: readonly PageTextItem[],
+  viewport: PageViewport,
   links: readonly PdfLink[],
-): Promise<PdfLink[]> {
+): PdfLink[] {
   if (!links.length) return [...links];
-  const picked = linkCandidateItems(content, viewport, links);
-  const runs = content.items.filter(isTextRun);
+  const picked = linkCandidateItems(items, viewport, links);
   const shell = document.createElement("div");
   shell.className = "pdf-measure-shell";
   shell.setAttribute("aria-hidden", "true");
@@ -201,20 +314,12 @@ export async function measurePdfLinks(
   const host = document.createElement("div");
   shell.append(host);
   document.body.append(shell);
-  let layer: TextLayer | undefined;
   try {
-    if (runs.length !== items.length) throw new Error("PDF text items and layout nodes do not match.");
-    const nearLinks = { ...content, items: picked.map((index) => runs[index]) } as TextContent;
-    layer = createPdfTextLayer(lib, host, nearLinks, viewport);
-    await layer.render();
-    if (layer.textDivs.length !== picked.length || layer.textContentItemsStr.some((str, k) => str !== items[picked[k]!]?.str)) {
-      throw new Error("PDF text items and layout nodes do not match.");
-    }
+    const spans = createPdfTextLayer(host, picked.map((index) => items[index]!), viewport);
     const divs: (HTMLElement | undefined)[] = new Array(items.length);
-    picked.forEach((index, k) => { divs[index] = layer!.textDivs[k]; });
+    picked.forEach((index, k) => { divs[index] = spans[k]; });
     return measureLinkTextRanges(shell, divs, items, links, viewport);
   } finally {
-    layer?.cancel();
     shell.remove();
   }
 }

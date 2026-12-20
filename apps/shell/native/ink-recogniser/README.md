@@ -2,8 +2,7 @@
 
 A ~400-line C# console program that wraps `Windows.UI.Input.Inking.Analysis.InkAnalyzer`
 and speaks newline-delimited JSON on stdin/stdout. The desktop app spawns it once
-per session (`apps/shell/src/ink.rs`); the thinking behind it is §5.3
-of `docs/internal/design/ink-notes-plan.md`.
+per session (`apps/shell/src/ink.rs`).
 
 ## Why a helper process
 

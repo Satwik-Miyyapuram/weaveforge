@@ -1,13 +1,14 @@
 "use client";
 
 import { type CSSProperties, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { type Experiment, type MetricPoint } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { ViewSwitch } from "@/components/view-switch";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { readyCore } from "@/lib/rust-core";
 import { RunsTable, runColor } from "./compare-runs";
-import { MetricChart } from "./metric-chart";
+const MetricChart = dynamic(() => import("./metric-chart").then((m) => m.MetricChart), { ssr: false });
 import { usePolledLoad } from "./use-polled-load";
 
 function asNumber(v: unknown): number | null {

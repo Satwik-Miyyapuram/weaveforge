@@ -9,6 +9,24 @@ export const WASM_PKG_DIR = "packages/wf-wasm/pkg";
 /** Path, under the cargo target directory, of the built module that wasm-bindgen consumes. */
 export const WASM_ARTIFACT = "wasm32-unknown-unknown/wasm-release/wf_wasm.wasm";
 
+/** Feature flags matching Rust's wasm32 output so wasm-opt -Os preserves all emitted instructions. */
+export const WASM_OPT_ARGS = [
+  "-Os",
+  "--enable-bulk-memory",
+  "--enable-nontrapping-float-to-int",
+  "--enable-sign-ext",
+  "--enable-mutable-globals",
+];
+
+/**
+ * Arguments for running `wasm-opt` in-place on `file`.
+ * @param {string} file path to the `.wasm` module
+ * @returns {string[]} CLI arguments
+ */
+export function wasmOptArgs(file) {
+  return [...WASM_OPT_ARGS, "-o", file, file];
+}
+
 /**
  * Cargo flags that keep the builder's home and checkout paths out of panic
  * locations in the shipped module.

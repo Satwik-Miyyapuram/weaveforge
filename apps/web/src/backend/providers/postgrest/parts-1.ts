@@ -14,21 +14,8 @@ let clientKey: string | null = null;
 
 /**
  * Browser data client (singleton). Used only by the PostgREST backend provider.
- *
- * `dataUrl` points the REST calls somewhere other than the auth project —
- * a self-hosted PostgREST in front of your own Postgres. Auth, realtime and
- * storage stay on `url`, because those are Supabase services and only the data
- * API has a drop-in replacement.
- *
- * The session is unaffected: the token Supabase Auth issues is sent to whichever
- * REST endpoint is configured, and a PostgREST holding the same JWT secret
- * accepts it. That is what makes the switch a URL rather than a rewrite.
- *
- * `dataUrl` defaults to the configured one rather than to "none". It used to
- * default to none, and three of the four callers omitted it — including
- * `wire-light-backend`, which runs first at startup and therefore *won* the
- * singleton. Setting `NEXT_PUBLIC_DATA_URL` then changed nothing at all: the
- * cached client had no rewrite, and every later caller got that client back.
+ * `dataUrl` points REST calls at the self-hosted PostgREST (same JWT secret, so the session carries
+ * over); auth, realtime and storage stay on `url`. Defaults to the configured one: the first caller wins the singleton.
  */
 export function createDataClient(
   url: string,
@@ -45,15 +32,8 @@ export function createDataClient(
 }
 
 /**
- * A client for one request, with the data-API rewrite applied.
- *
- * Server routes each built their own `createClient(url, anonKey, …)` and so
- * spoke to the auth project's REST endpoint no matter what `NEXT_PUBLIC_DATA_URL` said.
- * That is invisible until the cutover, at which point the browser reads the new
- * database and every API route keeps reading the old one — the worst shape a
- * migration bug can take, because both halves work.
- *
- * Not a singleton: these carry per-request credentials.
+ * A client for one request, with the data-API rewrite applied, so API routes read the same database
+ * as the browser. Not a singleton: these carry per-request credentials.
  */
 export function createRestClient(
   url: string,
@@ -72,41 +52,13 @@ let realtimeClient: SupabaseClient | null = null;
 let realtimeKey: string | null = null;
 
 /**
- * The client whose websocket carries broadcast channels.
- *
- * `supabase-js` derives the realtime endpoint from the base URL it was
- * constructed with, so pointing realtime elsewhere cannot be a fetch override
- * the way the data API is — it needs its own client.
- *
- * Why it needs to move at all: a private broadcast channel is authorized by RLS
- * on `realtime.messages`, and those policies call `can_view_resource`, which
- * reads `vault_pages`, `papers` and `shares`. That check is only meaningful in
- * the database that holds the current rows. Left on the auth project after the data
- * moved, it would authorize against a frozen copy: documents that existed
- * before the cutover keep syncing, anything created after is denied, and the
- * editor gives no sign of it.
- *
- * When `realtimeUrl` is unset this returns the main client, so nothing changes
- * for a deployment that has not moved its data.
+ * The client whose websocket carries broadcast channels; it needs its own client since supabase-js
+ * derives the realtime endpoint from its base URL. Broadcast RLS reads current rows, so realtime must
+ * follow the data. Returns the main client when `realtimeUrl` is unset.
  */
 /**
- * Encode every outgoing socket frame as Phoenix's plain-JSON tuple.
- *
- * `realtime-js` binary-encodes *all* `broadcast` pushes — see `Serializer.encode`,
- * which takes the binary "user broadcast push" branch for any broadcast whose
- * payload carries an `event`, whatever the payload's type. The self-hosted
- * Realtime on OCI does not speak that frame kind: it answers by tearing the
- * whole websocket down with a 1011, taking the co-editing channel *and* the
- * project-wide cache-invalidation channel with it.
- *
- * The failure is invisible from the app's side — the join succeeds, the client
- * reconnects, and the next send kills it again — so co-editing looked like it
- * had no transport at all while every `phx_join` reported `SUBSCRIBED`.
- *
- * JSON frames are what the joins already use and what the server has always
- * understood, so pinning the encoder to them costs nothing but the binary
- * fast path for ArrayBuffer payloads, which this app does not send: CRDT
- * updates go over the wire base64-encoded.
+ * Encode every outgoing socket frame as Phoenix's plain-JSON tuple. The self-hosted Realtime closes
+ * the socket (1011) on realtime-js's binary broadcast frames; CRDT updates are base64 anyway.
  */
 export function encodeRealtimeMessageAsJson(
   msg: { join_ref?: string | null; ref?: string | null; topic: string; event: string; payload: unknown },
@@ -130,14 +82,8 @@ export function getRealtimeClient(main: SupabaseClient): SupabaseClient {
       // This client exists for its socket. It must never try to own a session:
       // the tokens come from the client that did the sign-in.
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      // Pulled per join rather than pushed on sign-in.
-      //
-      // Pushing it — `setAuth` from an auth-state listener — loses a race that
-      // only shows up against a private channel: the screen mounts and
-      // subscribes before the first session read resolves, the join goes out
-      // with no token, and the policy refuses an anonymous caller. The client
-      // then retries forever, so the log fills with `Unauthorized` for a
-      // resource the user plainly owns.
+      // Pulled per join rather than pushed on sign-in: a join sent before the first session read
+      // resolves would go out anonymous and be refused by a private channel's policy.
       accessToken: async () => (await main.auth.getSession()).data.session?.access_token ?? null,
       realtime: { encode: encodeRealtimeMessageAsJson },
     });
@@ -168,16 +114,8 @@ function dataApiOptions(url: string, dataUrl: string | undefined): SupabaseClien
 }
 
 /**
- * In the desktop app, finish sign-in with an authorization code rather than a
- * token in the URL.
- *
- * The implicit flow puts the session in the fragment, and a fragment is never
- * sent to a server — so the loopback listener the desktop shell runs would
- * receive an empty request and the sign-in would end in the browser. PKCE
- * returns a `code` in the query string instead, which does reach the listener,
- * and the verifier that redeems it stays in this renderer where it was made.
- *
- * A browser is untouched: it keeps the flow it has always used.
+ * In the desktop app, finish sign-in with PKCE (a `code` in the query) rather than the implicit flow:
+ * a URL fragment never reaches the shell's loopback listener. Browsers keep their flow.
  */
 function desktopAuthOptions(): SupabaseClientOptions<"public"> {
   // Read off `window` rather than through `lib/desktop-bridge`, which is a
@@ -187,11 +125,8 @@ function desktopAuthOptions(): SupabaseClientOptions<"public"> {
 }
 
 /**
- * Send REST traffic to the data API and everything else to the auth project.
- *
- * supabase-js builds one base URL and appends `/rest/v1`, `/auth/v1`,
- * `/storage/v1` and so on. Rewriting at the fetch layer is what lets one client
- * serve both without maintaining a second client and a second session.
+ * Send REST traffic to the data API and everything else to the auth project, by rewriting at the
+ * fetch layer, so one client and one session serve both.
  */
 function dataApiRewriter(supabaseUrl: string, dataUrl: string): (href: string) => string {
   const restPrefix = `${supabaseUrl.replace(/\/$/, "")}/rest/v1`;
@@ -210,16 +145,8 @@ function routedFetch(rewrite: (href: string) => string): typeof fetch {
     const target = rewrite(href);
     try {
       if (target === href) return await fetch(input, init);
-      // Never let a framework cache stand in front of the database.
-      //
-      // Next.js patches the global `fetch`, and a route handler's fetches are
-      // cached unless they opt out. Every database read through this rewrite was
-      // therefore eligible, and the MCP relay showed what that costs: the browser
-      // starts polling for work *before* any work exists, the first claim caches
-      // an empty batch for that session, and every later poll is served that same
-      // empty answer — so a live relay never sees a single request, while a
-      // one-off claim on a fresh session succeeds because it misses the cache.
-      // These are database calls; none of them are cacheable, ever.
+      // Never let a framework cache stand in front of the database: Next.js caches route-handler fetches
+      // unless they opt out, which once served the MCP relay a cached empty batch forever.
       const uncached: RequestInit = { cache: "no-store" };
       if (typeof input === "string" || input instanceof URL) {
         return await fetch(target, { ...init, ...uncached });
@@ -235,66 +162,21 @@ function routedFetch(rewrite: (href: string) => string): typeof fetch {
 }
 
 /**
- * How long the reachability probe may take.
- *
- * Short on purpose, and the reason matters: an unreachable host does not fail fast.
- * A refused connection is immediate, but a name that does not resolve hangs for the
- * platform's DNS timeout — measured at about seven seconds here — and a probe that
- * waited that out would put seven seconds between a failure and the message
- * explaining it, on the one path where the reader is already having a bad time. Two
- * and a half seconds is far longer than a server that is up needs to answer a
- * `HEAD`, so the only case that reaches the ceiling is the one where "unreachable"
- * was the right answer anyway.
+ * How long the reachability probe may take. Short on purpose: an unresolvable name hangs for the
+ * DNS timeout (~7 s), and a live server answers a `HEAD` well within 2.5 s.
  */
 const PROBE_TIMEOUT_MS = 2500;
 
 /**
  * Whether the host answers when the browser does not apply CORS to the request.
- *
- * ## What this can and cannot tell you
- *
- * A CORS refusal and a dead network are the same event at the fetch layer: the
- * browser fails with a bare `TypeError: Failed to fetch` and no status. The API's
- * Caddy config answers a preflight from an origin it does not list with `403` and
- * no `Access-Control-Allow-Origin`, so a request can be refused *by a server that
- * is running perfectly*.
- *
- * `mode: "no-cors"` is what makes the request legal from a browser without the
- * response being readable: it resolves opaquely for **any** response — `200`,
- * `401`, even `404` — and rejects only on a transport failure, a timeout, or a
- * refusal that the *server* made. That is the yes/no worth having, and it is also
- * the limit of it: this answers "did the host answer at all", not "did the host
- * like our origin".
- *
- * **Conflating those two is a bug that shipped, and it sent a person to edit a
- * Caddyfile that was correct.** The old version of this function was documented
- * as asking whether the host is reachable and was then read, by its caller, as
- * proving an origin refusal — a non-sequitur, since a host being up says nothing
- * about its allow-list. `mode: "no-cors"` resolves on `401` exactly as it does on
- * `200`, so "reachable" was true for almost any reply. The caller now says only
- * what this actually observed.
- *
- * Two smaller faults in the old version, kept in mind here:
- *
- * - It probed the **bare origin** (`https://api.weaveforge.org/`), which
- *   PostgREST answers with a `404`. The comment claimed that URL returns 200.
- * - It ran in the renderer, where the desktop shell has already rewritten
- *   `Origin` to `https://app.weaveforge.org` — so it was not even testing the
- *   origin the resulting message named.
- *
- * The probe now asks a path the data API actually serves, so a `no-cors` resolve
- * means "the API answered something", which is the strongest statement available
- * from here.
+ * `no-cors` resolves on any response and rejects only on transport failure, so this says "the host
+ * answered", never "the host accepts our origin". Probes a path the data API serves.
  */
 export async function hostAnswersWithoutOrigin(target: string): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const url = new URL(target);
-    // `/rest/v1/` rather than the root: the root is a 404 from PostgREST, and a
-    // probe that is answered by a 404 is barely evidence of anything. When the
-    // target already carries the REST prefix, the root `404` is unavoidable —
-    // `no-cors` mode hides statuses either way, so the distinction is about
-    // asking a real question rather than about reading the answer.
+    // `/rest/v1/` rather than the root, which PostgREST answers with a 404.
     const base = url.pathname.startsWith("/rest/")
       ? `${url.protocol}//${url.host}/rest/v1/`
       : `${url.protocol}//${url.host}/`;
@@ -312,24 +194,9 @@ export async function hostAnswersWithoutOrigin(target: string): Promise<boolean>
 }
 
 /**
- * Re-throw a network failure with the host it could not reach, and — when the
- * host turns out to answer — the observation that it is up.
- *
- * A browser reports a request that never left it as a bare
- * `TypeError: Failed to fetch`, carrying no URL. This app talks to two origins
- * — Supabase for auth, a self-hosted PostgREST for data — so that message alone
- * cannot say which half is unreachable, and that is the one fact needed to act on
- * a report of it. Anything that is not a network failure is passed through
- * untouched: a server that answered has its own words.
- *
- * **The marker is deliberately not a conclusion.** It used to read
- * `(origin refused by <host>)`, which asserted a CORS verdict from evidence that
- * cannot support one, and `format-error.ts` turned that into a paragraph naming
- * `CORS_ALLOWED_ORIGINS`. The honest reading of "the probe resolved" is that the
- * host is up, so that — and the original error text, which was being discarded —
- * is what travels now. A reader who is told the host is up and what the browser
- * said has somewhere to go; a reader told "this is a CORS problem" when it is not
- * has a server to go and misconfigure.
+ * Re-throw a network failure with the host it could not reach and, when the probe resolves, that the
+ * host is up (not a CORS verdict). A bare `Failed to fetch` cannot say which of the two origins failed.
+ * Anything that is not a network failure passes through untouched.
  */
 export async function namedNetworkFailure(error: unknown, target: string): Promise<unknown> {
   if (!(error instanceof TypeError)) return error;

@@ -14,7 +14,6 @@ We use a feature-sliced modular pattern:
 - **`docs/using/integrations.md`**: Third-party providers (Zotero, GitLab, …).
 - **`docs/using/extensions.md`**: Extension seams — integrations, modules, backend, Python sync; links to plugin backlog.
 - **`docs/using/citations-and-overleaf.md`**: User guide for cite/excerpts/Overleaf `\cite` / related papers.
-- **`docs/internal/strategy/competitive-scan.md`** + **`docs/internal/plans/completed/competitive-scan-implementation-plan.md`**: product steal list + phased build plan.
 
 ## Adding a New Component or Feature
 
@@ -242,7 +241,7 @@ CI runs these as **separate steps** rather than through `check:boundaries`, so e
 | `npm run check:mcp-plugin` | `node --import tsx scripts/check-mcp-plugin.mjs` |
 | `npm run check:android-permissions` | `node scripts/check-android-permissions.mjs` |
 | `npm run check:oci-infra` | `node scripts/check-oci-infra.mjs` |
-| `npm run check:docs` | `node --test "scripts/lib/test/*.test.mjs" && node scripts/update-docs.mjs --check && node scripts/build-atlas.mjs --check && node scripts/check-ui-names.mjs` |
+| `npm run check:docs` | `node --test "scripts/lib/test/*.test.mjs" scripts/user-docs/demo-bridge.test.mjs && node scripts/update-docs.mjs --check && node scripts/build-atlas.mjs --check && node scripts/check-ui-names.mjs` |
 | `npm run check:ci-parity` | `node scripts/check-ci-parity.mjs` |
 
 <!-- /generated:boundary-checks -->

@@ -1,6 +1,7 @@
 import { loadCore, readyCore, typedCore } from "@/lib/rust-core";
 import {
   type AddPaperResult,
+  localIsoDate,
   MetadataResolutionError,
   type NewPaperInput,
   type Paper,
@@ -298,6 +299,11 @@ export class PreviewCache {
     return preview;
   }
 
+  clear(): void {
+    for (const preview of this.entries.values()) this.drop(preview);
+    this.entries.clear();
+  }
+
   private drop(preview: PaperPreview): void {
     if (preview.kind === "pdf") this.revoke(preview.imageUrl);
   }
@@ -401,7 +407,7 @@ export function draftReadingLog(
   annotations: readonly WorkspaceAnnotation[],
   day: Date,
 ): string {
-  const target = localDay(day);
+  const target = localIsoDate(day);
   const readingMarks: ReadingMark[] = [];
   for (const a of annotations) {
     const made = dayOf(a.createdAt);
@@ -415,15 +421,9 @@ export function draftReadingLog(
   return readyCore().draftReadingLog(readingPapers, readingMarks, target);
 }
 
-/** A local calendar day as "YYYY-MM-DD". */
-function localDay(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 /** The local day of an ISO timestamp, or null when it is missing or not a date. */
 function dayOf(iso: string | undefined): string | null {
   if (iso === undefined) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : localDay(d);
+  return Number.isNaN(d.getTime()) ? null : localIsoDate(d);
 }

@@ -305,7 +305,6 @@ Live database contract tests (sign-in against Supabase Auth, data from the OCI s
 ## Related
 
 - [`storage/README.md`](storage/README.md) — blob layer (R2 hot, OCI cold tiering)
-- [`plans/completed/migration-plan.md`](../internal/plans/completed/migration-plan.md) — phased self-host plan
 - [DESIGN.md](../building/design.md) — SOLID, composition root, repository contracts
 - [integrations.md](../using/integrations.md) — third-party services (Zotero, GitLab, …)
 - [dev.md](../building/dev.md) — feature modules and facades

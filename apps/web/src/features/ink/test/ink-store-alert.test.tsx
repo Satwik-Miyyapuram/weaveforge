@@ -34,7 +34,7 @@ test("the ink host takes no strokes until the note's ink can be saved", () => {
   const src = readFileSync(fileURLToPath(new URL("../ui/ink-host.tsx", import.meta.url)), "utf8");
   // Both doors a stroke comes in by: the native overlay and the canvas's pointer handlers.
   assert.match(src, /cursorMode: cursorMode \|\| !canInk/, "native overlay gated");
-  assert.match(src, /cursorMode=\{cursorMode \|\| !canInk\}/, "canvas gated");
+  assert.match(src, /cursorMode=\{cursorMode \|\| !canInk[ }]/, "canvas gated");
 });
 
 test("the ink host shows the store's error outside the text layer", () => {

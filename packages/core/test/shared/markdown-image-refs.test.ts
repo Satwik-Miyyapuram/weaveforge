@@ -20,27 +20,12 @@ const markdownImage = (target: string, alt: string) => rust().markdownImage(targ
 
 const body = (prefix: string) => `Body text.\n\n![](${prefix}user-1/p1/diagram.png)\n\n![a fig](${prefix}user-1/p1/fig.webp)`;
 
-for (const prefix of ["vault:", "paperimg:", "reportimg:"]) {
-  test(`imagePathsInBody finds ${prefix} refs, with and without alt text`, () => {
-    assert.deepEqual(imagePathsInBody(body(prefix), prefix), [
-      "user-1/p1/diagram.png",
-      "user-1/p1/fig.webp",
-    ]);
-  });
-
-  test(`imagePathsInBody ignores refs that are not ${prefix}`, () => {
-    assert.deepEqual(imagePathsInBody("![](https://example.com/x.png)", prefix), []);
-  });
-}
-
-test("a path is reported once however often it is referenced", () => {
-  const twice = "![](vault:a/b.png) and again ![](vault:a/b.png)";
-  assert.deepEqual(imagePathsInBody(twice, "vault:"), ["a/b.png"]);
-});
-
-test("a ref wrapped across lines is still found", () => {
-  const wrapped = "![]( vault:a/b.png )";
-  assert.deepEqual(imagePathsInBody(wrapped, "vault:"), ["a/b.png"]);
+test("imagePathsInBody finds each prefix's refs once, and ignores other refs", () => {
+  for (const prefix of ["vault:", "paperimg:", "reportimg:"]) {
+    assert.deepEqual(imagePathsInBody(body(prefix), prefix), ["user-1/p1/diagram.png", "user-1/p1/fig.webp"], prefix);
+    assert.deepEqual(imagePathsInBody("![](https://example.com/x.png)", prefix), [], prefix);
+  }
+  assert.deepEqual(imagePathsInBody("![](vault:a/b.png) and again ![]( vault:a/b.png )", "vault:"), ["a/b.png"]);
 });
 
 test("materializeBlobImages uploads each blob ref and rewrites it, keeping the alt text", async () => {

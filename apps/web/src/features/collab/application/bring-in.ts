@@ -7,9 +7,9 @@
 import type { EditVaultPageInput, IWorkspaceFs } from "@weaveforge/core";
 import type { MergeBlock } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
-import { localKey, type ShareHistory, type ShareVersion, type VersionReason } from "./share-history";
+import { localKey, localPath, type ShareHistory, type ShareVersion, type VersionReason } from "./share-history";
 
-const DIR = ".weaveforge/local/share-base";
+export const DIR = ".weaveforge/local/share-base";
 
 /** Clean: the merged body. Conflict: blocks the merge view picks for. */
 export type BringIn = { kind: "clean"; text: string } | { kind: "conflict"; blocks: MergeBlock[] };
@@ -27,17 +27,22 @@ export function planBringIn(base: string | null, local: string, shared: string):
   return text === null ? { kind: "conflict", blocks } : { kind: "clean", text };
 }
 
-/** The merge base of each shared note, by share key. */
+/** The merge base of each shared note, by share key; 0.9.15: in the note's project's local folder. */
 export class ShareBases {
-  constructor(private readonly fs: IWorkspaceFs) {}
+  constructor(
+    private readonly fs: IWorkspaceFs,
+    /** The project the item is in; "" is the workspace's own local folder. */
+    private readonly project: () => Promise<string> = async () => "",
+  ) {}
 
   async read(key: string): Promise<string | null> {
-    return (await this.fs.stat(path(key))) ? this.fs.readText(path(key)) : null;
+    const at = await this.path(key);
+    return (await this.fs.stat(at)) ? this.fs.readText(at) : null;
   }
 
   async write(key: string, text: string): Promise<void> {
-    await this.fs.mkdirp(DIR);
-    await this.fs.writeFile(path(key), text);
+    await this.fs.mkdirp(localPath(await this.project(), DIR));
+    await this.fs.writeFile(await this.path(key), text);
   }
 
   /** Sharing again keeps the relay's copy, so its base stays too. True when it wrote. */
@@ -48,7 +53,12 @@ export class ShareBases {
   }
 
   async drop(key: string): Promise<void> {
-    if (await this.fs.stat(path(key))) await this.fs.remove(path(key));
+    const at = await this.path(key);
+    if (await this.fs.stat(at)) await this.fs.remove(at);
+  }
+
+  private async path(key: string): Promise<string> {
+    return localPath(await this.project(), `${DIR}/${localKey(key)}.md`);
   }
 }
 
@@ -146,8 +156,4 @@ export function noteBringIn(
       return text;
     },
   };
-}
-
-function path(key: string): string {
-  return `${DIR}/${localKey(key)}.md`;
 }

@@ -163,8 +163,11 @@ async fn handle(mut stream: TcpStream, handler: Handler, port: u16) {
     ) {
         return;
     }
-    // Lossy like TS's Buffer.toString("utf8"): bad bytes become U+FFFD.
-    let text = String::from_utf8_lossy(&body).into_owned();
+    // Lossy like TS's Buffer.toString("utf8"): bad bytes become U+FFFD, zero-copy when valid.
+    let text = match String::from_utf8(body) {
+        Ok(valid) => valid,
+        Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    };
 
     let request = LocalApiRequest {
         method: head.method,
@@ -274,9 +277,10 @@ async fn write_response(stream: &mut TcpStream, answer: &LocalApiResponse) {
         answer.content_type,
         answer.body.len(),
     );
-    let mut bytes = head.into_bytes();
-    bytes.extend_from_slice(answer.body.as_bytes());
-    let _ = stream.write_all(&bytes).await;
+    let _ = stream.write_all(head.as_bytes()).await;
+    if !answer.body.is_empty() {
+        let _ = stream.write_all(answer.body.as_bytes()).await;
+    }
     let _ = stream.shutdown().await;
 }
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getReaderPdfByteCache } from "@/features/reader/application/parts-3";
 import { activeProjectRoot } from "@/features/workspace/application/parts";
 import { folderRestored } from "@/features/workspace/application/workspace-folder";
+import { registerSessionReset } from "@/lib/cache/parts";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import { readyCore } from "@/lib/rust-core";
@@ -13,6 +14,7 @@ import { loadFirstPageThumb, saveFirstPageThumb } from "../infrastructure/first-
 
 /** Previews already made, by paper id — a page drawn once is not drawn again. */
 const made = new PreviewCache(48, (url) => URL.revokeObjectURL(url));
+registerSessionReset(() => made.clear());
 
 /**
  * The paper's preview, from what is on this device only: opening a paper's
@@ -69,7 +71,15 @@ async function firstPageImage(paperId: string): Promise<string | null> {
   try {
     const { renderPdfPage, toPngBlob } = await import("@/features/ink/application/parts-3");
     const canvas = await renderPdfPage(bytes, 1, 480);
-    const png = await toPngBlob(canvas);
+    let png: Blob;
+    try {
+      png = await toPngBlob(canvas);
+    } finally {
+      if ("width" in canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
     void saveFirstPageThumb(project, paperId, png);
     return URL.createObjectURL(png);
   } catch (err) {

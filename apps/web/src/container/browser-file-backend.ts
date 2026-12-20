@@ -7,6 +7,7 @@ import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 import { FileModeBlobStore } from "./file-mode-blob-store";
 import { openFileSettingsSection } from "@/backend/providers/files/file-settings-section";
 import { wireFileBackend } from "@/backend/providers/files/wire-file-backend";
+import { shareKeysOnOpen } from "@/backend/providers/files/project-local-maps";
 import { wirePostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
 import { BrowserWorkspaceFs } from "@/features/workspace/infrastructure/parts";
 import { announcingFs } from "@/features/workspace/application/web-sync";
@@ -45,7 +46,8 @@ export async function wireBrowserFiles(fs: IWorkspaceFs): Promise<BrowserFileWir
     // refuses writes outside the org write tables, as on desktop and no-account.
     const postgrest = wirePostgrestBackend(config, projectContext, pid, undefined, { filesMode: true }, readOnlyDb);
     const projectRoot = activeProjectFolder(projectContext);
-    const files = wireFileBackend({ fs, projectRoot, settings, secrets: new RefusingSecretsStore() });
+    const shareKeysReady = shareKeysOnOpen(fs, projectRoot);
+    const files = wireFileBackend({ fs, projectRoot, settings, secrets: new RefusingSecretsStore(), shareKeysReady });
     // manageSettings is built inside wirePostgrestBackend over the server settings repo. Rebuild it
     // over the file repo, so settings saves and the credential readers never reach PostgREST.
     const manageSettings = new ManageSettingsUseCase({ repository: files.settingsRepository, clock: systemClock });
@@ -59,7 +61,7 @@ export async function wireBrowserFiles(fs: IWorkspaceFs): Promise<BrowserFileWir
       rawBlobStore: new FileModeBlobStore(new FileBlobStore(fs, projectRoot), postgrest.rawBlobStore),
       db: guardOrgDb(postgrest.db),
       // Notes share over the relay as on desktop, so a web or Android user can share and open shared notes.
-      ...relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository),
+      ...relayShares(postgrest, fs, files.rawVaultPageRepository, files.paperRepository, files.experimentRepository, projectRoot, shareKeysReady),
     };
   };
   return Object.assign(build, { close: async () => {} });

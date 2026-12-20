@@ -102,6 +102,8 @@ export class FileEntityStore<T extends { id: string }> {
   /** Every file of this kind under the project's entity folder, sorted by path. */
   async readAll(): Promise<FoundEntity<T>[]> {
     const { found } = await this.scan();
+    const seenIds = new Set(found.map((f) => f.row.id));
+    for (const id of this.loaded.keys()) if (!seenIds.has(id)) this.loaded.delete(id);
     for (const f of found) this.loaded.set(f.row.id, f.text);
     return found;
   }

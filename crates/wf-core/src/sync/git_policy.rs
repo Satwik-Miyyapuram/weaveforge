@@ -32,6 +32,13 @@ pub const GIT_SYNC_IGNORED_EXTENSIONS: &[&str] = &[".aux", ".fdb_latexmk", ".fls
 /// own last write, so another machine's copy must never come in with a pull.
 pub const MIRROR_MANIFEST_EXCLUDE: &str = "**/.weaveforge/mirror.json";
 
+/// The folder in a project's `.weaveforge/` that holds this machine's own records of the
+/// project (share keys).
+pub const PROJECT_LOCAL_DIR: &str = "local";
+
+/// The git exclude line that keeps every project's [`PROJECT_LOCAL_DIR`] out of git.
+pub const PROJECT_LOCAL_EXCLUDE: &str = "**/.weaveforge/local/";
+
 /// Files directly in the root `.weaveforge/` folder that sync through git
 /// (files-first, 0.9.4): the workspace format, settings and shared lists.
 pub const SYNCED_META_FILES: &[&str] = &[
@@ -48,6 +55,7 @@ pub const SYNCED_META_DIRS: &[&str] = &["ai"];
 /// The git exclude lines for the root `.weaveforge/` folder: everything stays on
 /// this machine except [`SYNCED_META_FILES`] and [`SYNCED_META_DIRS`]. An
 /// allowlist, so the local database, backups and tokens kept there never sync.
+/// Every project's [`PROJECT_LOCAL_DIR`] stays out too.
 #[must_use]
 pub fn meta_exclude_lines() -> Vec<String> {
     let mut lines = vec![format!("/{WORKSPACE_META_DIR}/*")];
@@ -61,6 +69,7 @@ pub fn meta_exclude_lines() -> Vec<String> {
             .iter()
             .map(|dir| format!("!/{WORKSPACE_META_DIR}/{dir}/")),
     );
+    lines.push(PROJECT_LOCAL_EXCLUDE.to_owned());
     lines
 }
 
@@ -70,10 +79,17 @@ pub const STALE_META_EXCLUDE: &str = "/.weaveforge/";
 
 /// True for a path inside the root `.weaveforge/` folder that stays on this
 /// machine: anything not in [`SYNCED_META_FILES`] or [`SYNCED_META_DIRS`].
-/// `notes/.weaveforge/...` is a project folder and is not matched.
+/// `notes/.weaveforge/...` is a project folder and is not matched, except its
+/// [`PROJECT_LOCAL_DIR`], which also stays on this machine.
 #[must_use]
 pub fn is_local_meta(rel_path: &str) -> bool {
     let segments = segments_of(rel_path);
+    if segments
+        .windows(3)
+        .any(|w| w[0] == WORKSPACE_META_DIR && w[1] == PROJECT_LOCAL_DIR)
+    {
+        return true;
+    }
     match segments.as_slice() {
         [meta, name] if meta.as_str() == WORKSPACE_META_DIR => {
             !SYNCED_META_FILES.contains(&name.as_str())

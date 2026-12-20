@@ -1,6 +1,9 @@
 import type { DesktopVaultSync } from "@/lib/desktop/desktop-bridge";
 import { formatError } from "@/lib/format-error";
 
+/** How the shell's sync reply starts when the remote cannot be reached (vault_sync.rs OFFLINE). */
+const SHELL_OFFLINE = "Offline:";
+
 /**
  * Automatic git sync for the workspace folder: pull, then push, with no button.
  *
@@ -110,7 +113,10 @@ export function createAutoSync(deps: AutoSyncDeps, timing = AUTO_SYNC_TIMING): A
       const kind = outcome.pulled.pull?.kind;
       set({ kind: "idle", syncedAt: deps.now(), pulled: kind === "fast-forward" || kind === "merged" });
     } catch (error) {
-      fail(formatError(error));
+      const message = formatError(error);
+      // The shell says so when the remote's host does not resolve: show offline and let the next tick try.
+      if (message.startsWith(SHELL_OFFLINE)) return set({ kind: "offline" });
+      fail(message);
     }
   };
 

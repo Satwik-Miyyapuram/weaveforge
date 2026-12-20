@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/projects
   - apps/web/src/backend/providers/files/file-project-repo.ts
   - crates/wf-core/src/projects.rs
-checked: 2026-12-10
+checked: 2026-12-19
 ---
 # Projects
 
@@ -27,6 +27,13 @@ settings. The workspace folder itself is never a project.
 - Folders inside a project that WeaveForge does not know are left alone.
 - A project's colour and creation date sit in `<project>/.weaveforge/project.json`.
   Without that file the project still opens, with no colour.
+- Since 0.9.15 everything that belongs to one project stays in its folder: its
+  settings (dashboard, graph, Zotero collection, paper fields, citation alerts,
+  quotation types) in `<project>/.weaveforge/settings.json`, its library pins in
+  `<project>/.weaveforge/library-pins.json`, and its share keys and shared-copy
+  history in `<project>/.weaveforge/local/`. Copy or
+  move the folder and they go with it. `.weaveforge/local/` is never committed to
+  Git. Settings from an older version move in the first time you open the project.
 
 Folders from 0.9.7 named like `MSc Thesis--a1b2c3` are renamed to `MSc Thesis`
 the first time 0.9.8 lists your projects. A 0.9.7 workspace that kept its one

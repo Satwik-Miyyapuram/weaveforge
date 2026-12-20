@@ -9,8 +9,6 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
-import { differenceEuclidean, oklch, parseHex } from "culori";
-
 import { loadTestCore } from "@/lib/test/load-test-core";
 import { readyCore } from "@/lib/rust-core";
 import { mapInkColour, PAPER_INK_SLOTS, PAPER_INK_THEME, type InkTheme } from "../render/map-ink-colour";
@@ -25,10 +23,8 @@ import {
 
 before(loadTestCore);
 
-const rgb = (hex: string): [number, number, number] => {
-  const c = parseHex(hex)!;
-  return [c.r, c.g, c.b];
-};
+/** Plain TS: the palette is built at module load, before the Rust core is ready. */
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 const DARK_PALETTE: InkPalette = {
   ...INK_RENDER_COLOURS,
   text: rgb("#e7ebf1"),
@@ -40,7 +36,7 @@ const DARK_PALETTE: InkPalette = {
 };
 const DARK: ThemeInk = { palette: DARK_PALETTE, theme: inkThemeOf(DARK_PALETTE, "#14171c") };
 const PAPER: ThemeInk = { palette: INK_RENDER_COLOURS, theme: PAPER_INK_THEME };
-const deltaE = differenceEuclidean("oklab");
+const deltaE = (a: string, b: string) => readyCore().inkOklabDistance(a, b);
 
 test("the theme is read off the palette: text is fg, accent and status tokens are the accents", () => {
   const theme: InkTheme = DARK.theme;
@@ -63,7 +59,7 @@ test("a hex on or a hair from a Paper slot draws as that slot in the theme", () 
 
 test("any other hex is mapped from Paper to the theme", () => {
   assert.equal(resolveInkColour("#6a2b8c", DARK), mapInkColour("#6a2b8c", PAPER_INK_THEME, DARK.theme));
-  assert.ok(oklch(resolveInkColour("#000000", DARK))!.l > 0.85, "black ink shows on the dark page");
+  assert.ok(readyCore().inkHexToOklch(resolveInkColour("#000000", DARK))[0]! > 0.85, "black ink shows on the dark page");
 });
 
 test("on Paper a stored hex draws as itself", () => {

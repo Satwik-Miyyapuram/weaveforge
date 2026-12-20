@@ -19,7 +19,7 @@ import { useIsDetailView, useModuleRegistry, useWorkspaceRoute } from "@/lib/hoo
 import { WorkspaceHost } from "@/features/editor-workspace/ui/workspace-host";
 import { useNavFolded } from "@/lib/hooks/use-nav-fold";
 import { AfterIdle } from "@/lib/hooks/after-idle";
-import { commandForChord, isTypingTarget } from "@/features/editor-workspace/application/parts";
+import { commandForChord, isTypingTarget } from "@/features/editor-workspace/application/workspace-chords";
 import { HeaderActions } from "./header-actions";
 import { TabBar } from "./tabbar";
 import { SubNav } from "./sub-nav";

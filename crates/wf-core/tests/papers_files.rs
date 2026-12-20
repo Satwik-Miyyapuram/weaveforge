@@ -385,6 +385,15 @@ fn paper_file() -> impl Strategy<Value = PaperFile> {
         )
 }
 
+/// A paper this build may write (not read-only). Mapped, not `prop_assume!`d: a third of
+/// `paper_file()` is read-only, which trips proptest's global reject limit at 10k cases.
+fn writable_paper_file() -> impl Strategy<Value = PaperFile> {
+    paper_file().prop_map(|mut paper| {
+        paper.wf %= FORMAT_VERSION + 1;
+        paper
+    })
+}
+
 proptest! {
     /// Law: parse(render(p)) == p.
     #[test]
@@ -402,8 +411,7 @@ proptest! {
 
     /// Law: a write keeps every unknown entry byte for byte, the body and the relations.
     #[test]
-    fn law_write_keeps_what_it_does_not_own(paper in paper_file(), title in text()) {
-        prop_assume!(!paper.is_read_only());
+    fn law_write_keeps_what_it_does_not_own(paper in writable_paper_file(), title in text()) {
         let text = render_paper_file(&paper);
         let mut row = Map::new();
         let _ = row.insert("id".to_owned(), Value::String(paper.id.clone()));
@@ -421,8 +429,7 @@ proptest! {
 
     /// Law: writing the row a file reads as gives back the same file (idempotent write).
     #[test]
-    fn law_write_of_own_row_is_identity(paper in paper_file()) {
-        prop_assume!(!paper.is_read_only());
+    fn law_write_of_own_row_is_identity(paper in writable_paper_file()) {
         let text = render_paper_file(&paper);
         let row = paper_row(&parse_paper_file(&text).expect("parses"));
         let written = write_paper_row(Some(&text), &row).expect("writes");

@@ -31,6 +31,13 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
   -webkit-app-region: drag;
   app-region: drag;
 }
+/* The reader fills the window, so the page under the bar never scrolls there (down to
+   900x420; shorter, it does). A fixed bar still cannot share the root layer, so it costs
+   the reader one of its six painting layers (.agents/ui-layers.md); at the top of a page
+   that does not scroll, absolute draws the same bar inside the root layer. */
+@media (min-width: 900px) and (min-height: 420px) {
+  html:has(.reader-screen) .title-bar { position: absolute; }
+}
 /* Tile-less like the sidebar mark; box ~1.8x so the ink (~55% of viewBox) stays ~18px. */
 .title-bar-mark { display: inline-flex; width: 30px; height: 30px; margin: -8px 2px -8px -4px; flex: none; }
 .title-bar-mark svg { width: 100%; height: 100%; }

@@ -1,6 +1,6 @@
 /** The supervision overview's week: Monday to Friday, each student's logs and check-ins on their day. */
 import type { LogKind } from "@weaveforge/core";
-import { localDayOf } from "@/features/logbook";
+import { localIsoDate } from "@weaveforge/core";
 
 export interface WeekDay {
   iso: string;
@@ -17,11 +17,11 @@ const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"] as const;
 
 /** Monday to Friday of today's week; on a weekend, the week just past. */
 export function weekDays(now: Date): WeekDay[] {
-  const today = localDayOf(now);
+  const today = localIsoDate(now);
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   return DAY_NAMES.map((name, i) => {
     const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    const iso = localDayOf(day);
+    const iso = localIsoDate(day);
     return { iso, label: `${name} ${day.getDate()}`, today: iso === today };
   });
 }
@@ -40,7 +40,7 @@ export function weekMarks(
     counts.set(day, byLabel);
   };
   for (const l of logs) add(l.entryDate, l.kind === "weekly" ? "Weekly log" : "Log");
-  for (const c of checkIns) add(localDayOf(new Date(c.publishedAt)), "Check-in");
+  for (const c of checkIns) add(localIsoDate(new Date(c.publishedAt)), "Check-in");
   const marks = new Map<string, WeekMark[]>();
   for (const [day, byLabel] of counts) {
     marks.set(

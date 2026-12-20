@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { CardColumns } from "@/components/card-columns";
 import { FilterRow } from "@/components/filter-row";
@@ -19,7 +19,7 @@ import {
 import { OverleafConnect } from "./overleaf-connect";
 import { hasOverleafThumb, OverleafProjectCard } from "./overleaf-project-card";
 import { OverleafProjectDetail } from "./overleaf-project-detail";
-import { browserPicksStore, browserPinsStore, type ProjectPicksStore } from "./overleaf-project-picks";
+import { pinnedProjectsStore, shownProjectsStore, type ProjectPicksStore } from "./overleaf-project-picks";
 import { linkedReportsGateway, useLinkedReports, type LinkedReportsGateway } from "./use-linked-reports";
 import { browserClient, browserStore, useWorkshopSession, type WorkshopSessionStore } from "./use-workshop-session";
 import { MoreIcon } from "@/components/view-icons";
@@ -67,8 +67,8 @@ export function OverleafWorkspace({
   workshop,
   projectId,
   gateway = linkedReportsGateway,
-  picks = browserPicksStore,
-  pins = browserPinsStore,
+  picks,
+  pins,
   onExport,
   onlyProjectId,
   head,
@@ -85,9 +85,9 @@ export function OverleafWorkspace({
   /** The open WeaveForge project; Git links belong to it. */
   projectId: string | null;
   gateway?: LinkedReportsGateway;
-  /** Remembers which account projects the list shows. */
+  /** Remembers which account projects the list shows; by default in the project's settings file. */
   picks?: ProjectPicksStore;
-  /** Remembers which projects sit at the top of the list. */
+  /** Remembers which projects sit at the top of the list; by default in the project's settings file. */
   pins?: ProjectPicksStore;
   /** Opens the ZIP export, to start a new Overleaf project from this one. */
   onExport: () => void;
@@ -103,20 +103,28 @@ export function OverleafWorkspace({
   const [openId, setOpenId] = useState<string | null>(onlyProjectId ?? null);
   /** The ticked ids while choosing which projects show; null when not choosing. */
   const [draft, setDraft] = useState<Set<string> | null>(null);
-  const [picked, setPicked] = useState<Set<string> | null>(() => {
-    const ids = picks.get();
-    return ids ? new Set(ids) : null;
-  });
+  const picksStore = useMemo(() => picks ?? shownProjectsStore(projectId), [picks, projectId]);
+  const pinsStore = useMemo(() => pins ?? pinnedProjectsStore(projectId), [pins, projectId]);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [pinned, setPinned] = useState<Set<string>>(() => new Set());
+  // A list that cannot be read shows all projects, none pinned; a failed save still applies until the tab closes.
+  useEffect(() => {
+    let live = true;
+    picksStore.get().then((ids) => live && setPicked(ids ? new Set(ids) : null), () => {});
+    pinsStore.get().then((ids) => live && setPinned(new Set(ids ?? [])), () => {});
+    return () => {
+      live = false;
+    };
+  }, [picksStore, pinsStore]);
   const pick = (next: Set<string> | null) => {
     setPicked(next);
-    picks.set(next ? [...next] : null);
+    picksStore.set(next ? [...next] : null).catch(() => {});
   };
-  const [pinned, setPinned] = useState<Set<string>>(() => new Set(pins.get() ?? []));
   const togglePin = (id: string) => {
     const next = new Set(pinned);
     if (!next.delete(id)) next.add(id);
     setPinned(next);
-    pins.set([...next]);
+    pinsStore.set([...next]).catch(() => {});
   };
 
   const rows = mergeOverleafProjects(session.projects, linked.reports);

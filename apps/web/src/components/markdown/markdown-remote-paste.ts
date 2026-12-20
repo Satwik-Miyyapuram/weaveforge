@@ -130,6 +130,7 @@ function fetchTitle(view: EditorView, url: string, from: number, to: number): vo
     .title(url)
     .then(({ title }) => {
       if (title) resolvePending(view, id, readyCore().markdownLink(title, url));
+      else resolvePending(view, id, url);
     })
     .catch(() => {
       // Quietly: the note has a working link, which is what was pasted.

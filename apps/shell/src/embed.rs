@@ -195,19 +195,36 @@ impl<T> Models<T> {
         let _ = self.lock().entries.remove(model);
     }
 
+    /// Drops every model idle for at least `idle` at `now`, returning evicted entries
+    /// so heavy ONNX Runtime teardown can run off the async worker thread.
+    ///
+    /// Returns `(evicted, empty)` where `empty` means none are left and the watcher stops.
+    #[must_use]
+    pub fn take_idle(&self, now: Instant, idle: Duration) -> (Vec<Arc<T>>, bool) {
+        let mut shelf = self.lock();
+        let keys: Vec<String> = shelf
+            .entries
+            .iter()
+            .filter(|(_, entry)| is_idle(entry.last_used, now, idle))
+            .map(|(k, _)| k.clone())
+            .collect();
+        let evicted = keys
+            .into_iter()
+            .filter_map(|k| shelf.entries.remove(&k).map(|entry| entry.value))
+            .collect();
+        let empty = shelf.entries.is_empty();
+        if empty {
+            shelf.watching = false;
+        }
+        (evicted, empty)
+    }
+
     /// Drops every model idle for at least `idle` at `now`.
     ///
     /// Returns `true` when none are left, so the watcher stops; the next `store` starts a new one.
     #[must_use]
     pub fn evict_if_idle(&self, now: Instant, idle: Duration) -> bool {
-        let mut shelf = self.lock();
-        shelf
-            .entries
-            .retain(|_, entry| !is_idle(entry.last_used, now, idle));
-        let empty = shelf.entries.is_empty();
-        if empty {
-            shelf.watching = false;
-        }
+        let (_, empty) = self.take_idle(now, idle);
         empty
     }
 }
@@ -300,7 +317,11 @@ fn watch(models: Models<Mutex<Encoder>>) {
     let _task = tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(WATCH_EVERY).await;
-            if models.evict_if_idle(Instant::now(), IDLE_EVICT) {
+            let (evicted, empty) = models.take_idle(Instant::now(), IDLE_EVICT);
+            if !evicted.is_empty() {
+                let _ = tokio::task::spawn_blocking(move || drop(evicted)).await;
+            }
+            if empty {
                 return;
             }
         }

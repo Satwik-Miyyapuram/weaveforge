@@ -3,16 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, type OutlineTextItem, type PdfLink } from "@weaveforge/core";
 import type { DocumentPageText, ReaderContainerSize, ReaderPageSize, PageTextItem, PageTextGeometry } from "@weaveforge/wasm";
-import type { TextLayer } from "pdfjs-dist";
 import { clearTextLayerBuilt, createPdfTextLayer, markTextLayerBuilt, measurePdfLinks, rescaleTextLayer } from "./pdf-text-layer";
 import { idle } from "./pdf-page-window";
 import { useContainerSize } from "./container-resize";
 import { canvasSize } from "./canvas-size";
-import { holdPageProxy } from "./page-proxy";
-import { loadPdfium, openPdfiumDocument, paintPdfiumPage, readPdfEngine, type PdfiumDocument } from "./pdfium-raster";
+import { loadPdfium, openPdfiumDocument, paintPdfiumPage, type PdfiumDocument } from "@/lib/pdfium";
+import { pageViewport } from "@/lib/pdf-viewport";
 import { clearPageBitmap, showPageBitmap } from "./page-bitmap";
 import { measureQueuedLinks, type QueuedLinks } from "./link-measure-queue";
-import { pageTextContent } from "./text-content-cache";
+import { pageTextItems } from "./text-content-cache";
 import { outlineOffThread } from "./use-document-analyzer";
 
 import { getContainer } from "@/bootstrap";
@@ -24,16 +23,9 @@ import { readStoredPdfBytes } from "../../application/parts-3";
 import { pdfObjectUrlBytes, pdfProxyNeedsToken } from "../../application/parts";
 import { useReaderViewport, type ReaderViewportApi } from "../use-reader-viewport";
 import type { ReaderOutlineItem } from "../reader-outline";
-import type { JumpState, PdfDocument, PdfLib, PdfReaderProps, RenderTask, TextItemGeometry } from "./types";
-import {
-  buildPageText,
-  loadPdfLib,
-  mapOutline,
-  resolveDestination,
-  textItemsFromContent,
-} from "./pdf-document";
+import type { JumpState, PdfReaderProps, TextItemGeometry } from "./types";
+import { buildPageText } from "./pdf-document";
 import { relayPath } from "@/lib/parts";
-import { openPdfDocument } from "@/lib/pdf-worker";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import { usePaneTabShown } from "@/lib/hooks/use-pane-focused";
@@ -61,7 +53,7 @@ export interface PdfRenderingDeps {
 export interface PdfRendering {
   /** Scroll host; pages are queried out of it by their `data-page`. */
   containerRef: React.RefObject<HTMLDivElement | null>;
-  pdf: PdfDocument | null;
+  pdf: PdfiumDocument | null;
   numPages: number;
   pageSize: ReaderPageSize | null;
   containerSize: ReaderContainerSize | null;
@@ -75,6 +67,8 @@ export interface PdfRendering {
   /** Rects of the document's own `/Link` annotations per page, PDF user space. */
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
+  /** One page's text runs (1-based), read by PDFium; none when it would not open the PDF. */
+  pageTextItemsFor: (pageNumber: number) => Promise<TextItemGeometry[]>;
   outline: ReaderOutlineItem[];
   error: string | null;
   /** The url actually handed to pdf.js, or null when it was refused. */
@@ -97,13 +91,13 @@ export interface PdfRendering {
 }
 
 /**
- * The pdf.js side of the reader: open the document, draw a page, keep the text
+ * The PDFium side of the reader: open the document, draw a page, keep the text
  * geometry the rest of the reader anchors to.
  *
  * It is one hook rather than several because these parts share mutable state
  * that has to move together — a document change, a zoom or a rotation all
  * invalidate the same caches, and a render task still running against the old
- * generation has to be cancelled rather than allowed to paint over the new one.
+ * generation has to be dropped rather than allowed to paint over the new one.
  * Splitting them would mean publishing those refs to be co-ordinated from
  * outside, which is how they would fall out of step.
  */
@@ -122,15 +116,15 @@ export function usePdfRendering({
 }: PdfRenderingDeps): PdfRendering {
   const containerRef = useRef<HTMLDivElement>(null);
   // The reader stays mounted behind other screens and tabs. Hidden, it drops
-  // its bitmaps and PDFium copy at once; behind another screen it also drops
-  // the pdf.js document after a while (see the open effect), so a quick hop
+  // its bitmaps at once; behind another screen it also drops the document
+  // after a while (see the open effect), so a quick hop
   // away does not reopen the file.
   const tabShown = usePaneTabShown();
   const onShow = useScreenActive() && tabShown;
-  const keepDoc = useHeldWhileHidden();
+  const keepDoc = useHeldWhileHidden(undefined, onShow);
   // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
-  const [pdf, setPdf] = useState<PdfDocument | null>(null);
+  const [pdf, setPdf] = useState<PdfiumDocument | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState<ReaderPageSize | null>(null);
@@ -143,14 +137,10 @@ export function usePdfRendering({
   const renderedPages = useRef(new Set<number>());
   const renderingPages = useRef(new Map<number, Promise<void>>());
   const paintedPages = useRef(new Set<number>());
-  const renderTasks = useRef(new Map<number, RenderTask>());
-  /** Each page's pdf.js text layer, so a re-render can cancel the last one. */
-  const textLayers = useRef(new Map<number, TextLayer>());
+  /** Each page's text layer, so a re-render can drop the last one. */
+  const textLayers = useRef(new Map<number, HTMLElement[]>());
   const evicted = useRef(new Map<number, number>());
-  const pageProxies = useRef(new Map<number, Awaited<ReturnType<PdfDocument["getPage"]>>>());
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Resolves to the PDFium copy of `pdf` when readPdfEngine() picks PDFium, else null (pdf.js paints).
-  const pdfiumReady = useRef<Promise<PdfiumDocument | null>>(Promise.resolve(null));
   const scratchQueue = useRef<Promise<void>>(Promise.resolve());
   const renderGeneration = useRef(0);
 
@@ -181,30 +171,16 @@ const openUrl = (() => {
   return readyCore().sanitizePdfUrl(url);
 })();
 
-const cancelRenderTasks = useCallback(() => {
-  for (const task of renderTasks.current.values()) {
-    try {
-      task.cancel();
-    } catch {
-      /* ignore */
-    }
-  }
-  renderTasks.current.clear();
-  for (const layer of textLayers.current.values()) layer.cancel();
-  textLayers.current.clear();
-}, []);
-
 useEffect(() => {
   // Released: nothing is open (the cleanup of the last show closed it).
   if (!keepDoc) return;
   let cancelled = false;
-  let task: ReturnType<PdfLib["getDocument"]> | null = null;
+  let doc: PdfiumDocument | null = null;
   renderGeneration.current += 1;
   renderedPages.current.clear();
   renderingPages.current.clear();
   paintedPages.current.clear();
   evicted.current.clear();
-  pageProxies.current.clear();
   // Page geometry is per-document. Keeping the previous document's items
   // would let a selection on a not-yet-rendered page build an anchor from
   // the *old* paper's text. The route remounts on url change, so this is
@@ -213,7 +189,7 @@ useEffect(() => {
   // A pending "the observer moved the page, do not scroll" flag must not
   // survive into the next document and swallow its first deliberate jump.
   suppressPageScroll.current = false;
-  cancelRenderTasks();
+  textLayers.current.clear();
   setError(null);
   setPdf(null);
   setNumPages(0);
@@ -231,8 +207,6 @@ useEffect(() => {
 
   void (async () => {
     try {
-      const lib = await loadPdfLib();
-      if (cancelled) return;
       const httpHeaders: Record<string, string> = {};
       if (relayPath(safeUrl).startsWith("/api/pdf-proxy?") && pdfProxyNeedsToken()) {
         const accessToken = await getContainer().auth.auth.getAccessToken();
@@ -242,38 +216,36 @@ useEffect(() => {
         }
         httpHeaders.Authorization = `Bearer ${accessToken}`;
       }
-      let source: { url: string } | { data: Uint8Array };
+      let bytes: Uint8Array;
       if (readyCore().isCachePdfUrl(safeUrl)) {
         const stored = await readStoredPdfBytes(safeUrl);
         if (!stored) throw new Error("The stored copy of this PDF is missing.");
-        source = { data: new Uint8Array(stored) };
+        bytes = new Uint8Array(stored);
       } else {
         // The desktop app cannot fetch a blob: URL; take the bytes behind it when this page made it.
         const objectBytes = await pdfObjectUrlBytes(safeUrl);
-        source = objectBytes ? { data: objectBytes } : { url: safeUrl };
+        if (objectBytes) {
+          bytes = objectBytes;
+        } else {
+          const res = await fetch(safeUrl, { headers: httpHeaders });
+          if (!res.ok) throw new Error(`This PDF could not be fetched (${res.status}).`);
+          bytes = new Uint8Array(await res.arrayBuffer());
+        }
       }
       if (cancelled) return;
-      task = openPdfDocument(lib, {
-        ...source,
-        isEvalSupported: false,
-        ...(Object.keys(httpHeaders).length ? { httpHeaders, withCredentials: false } : {}),
-      });
+      const m = await loadPdfium();
+      if (cancelled) return;
+      const opened = openPdfiumDocument(m, bytes);
+      if (!opened) throw new Error("This file could not be opened as a PDF.");
       if (cancelled) {
-        try {
-          task.destroy();
-        } catch {
-          /* ignore */
-        }
+        opened.close();
         return;
       }
-      const doc = await task.promise;
-      if (cancelled) return;
-      const first = await doc.getPage(1);
-      if (cancelled) return;
-      const base = first.getViewport({ scale: 1, rotation: 0 });
+      doc = opened;
+      const base = pageViewport(opened.pageBox(0).view, { scale: 1, rotation: 0 });
       setPageSize({ width: base.width, height: base.height });
-      setPdf(doc);
-      setNumPages(doc.numPages);
+      setPdf(opened);
+      setNumPages(opened.pageCount());
 
       let detected: ReaderOutlineItem[] = [];
       let bookmarks: ReaderOutlineItem[] | null = null;
@@ -289,25 +261,8 @@ useEffect(() => {
           const unmeasuredLinks = new Map<number, PdfLink[]>();
           // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
           const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
-          // Named destinations recur: every `[13]` in a paper points at the
-          // same `cite.smith2013`, and each resolution is a round trip to the
-          // pdf.js worker. Resolve each name once.
-          const destinations = new Map<string, Promise<{ page: number; x?: number; y?: number } | null>>();
-          const resolveNamed = (dest: unknown) => {
-            if (typeof dest !== "string") return resolveDestination(doc, dest);
-            let pending = destinations.get(dest);
-            if (!pending) {
-              pending = resolveDestination(doc, dest);
-              destinations.set(dest, pending);
-            }
-            return pending;
-          };
           const extractPage = async (n: number) => {
-            const p = await doc.getPage(n);
-            if (cancelled) return;
-            const content = await pageTextContent(doc, n);
-            if (cancelled) return;
-            const items = textItemsFromContent(content);
+            const items = pageTextItems(opened, n);
             texts[n - 1] = { pageIndex: n - 1, text: buildPageText(items).text };
             itemsByPage.set(n, items);
             // The document's own links, two ways. A URL link is left to the
@@ -315,22 +270,11 @@ useEffect(() => {
             // what hyperref writes over every `[13]` on an arXiv PDF, naming
             // the entry it cites, so its destination is resolved here to a
             // page and point and becomes the citation itself — exact where a
-            // regex over the text layer guesses.
+            // regex over the text layer guesses. Its name comes too:
+            // `cite.kingma2014` says what the link is even when the point it
+            // resolves to lands nowhere in the list.
             try {
-              const found: PdfLink[] = [];
-              for (const a of await p.getAnnotations()) {
-                if (a.subtype !== "Link" || !Array.isArray(a.rect) || a.rect.length < 4) continue;
-                const rect = a.rect.slice(0, 4) as [number, number, number, number];
-                if (typeof a.url === "string" && a.url) {
-                  found.push({ rect, url: a.url });
-                  continue;
-                }
-                const dest = await resolveNamed(a.dest);
-                // The name too: `cite.kingma2014` says what the link is even
-                // when the point it resolves to lands nowhere in the list.
-                const destName = typeof a.dest === "string" ? a.dest : undefined;
-                if (dest || destName) found.push({ rect, ...(dest ? { dest } : {}), ...(destName ? { destName } : {}) });
-              }
+              const found = opened.pageLinks(n - 1);
               if (found.length && !cancelled) {
                 unmeasuredLinks.set(n, found);
                 linksToMeasure.push({ pageNumber: n, items, found });
@@ -344,7 +288,7 @@ useEffect(() => {
             outlinePages[n - 1] = items.map((item, i) => ({
               str: item.str,
               fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
-              fontName: item.fontName ? content.styles[item.fontName]?.fontFamily ?? item.fontName : undefined,
+              fontName: item.fontName,
               x: item.transform[4] ?? 0,
               y: item.transform[5] ?? 0,
               page: n,
@@ -355,7 +299,7 @@ useEffect(() => {
           let nextPageIndex = 1;
           const cancelSignal = { get cancelled() { return cancelled; } };
           const worker = async () => {
-            while (nextPageIndex <= doc.numPages && !cancelled) {
+            while (nextPageIndex <= opened.pageCount() && !cancelled) {
               const pageNum = nextPageIndex++;
               await extractPage(pageNum);
               if (cancelled) return;
@@ -363,7 +307,7 @@ useEffect(() => {
             }
           };
           await Promise.all([worker(), worker()]);
-          for (let n = 1; n <= doc.numPages; n++) {
+          for (let n = 1; n <= opened.pageCount(); n++) {
             texts[n - 1] ??= { pageIndex: n - 1, text: "" };
             outlinePages[n - 1] ??= [];
           }
@@ -404,13 +348,10 @@ useEffect(() => {
 
           const measured = await measureQueuedLinks(linksToMeasure, {
             pause: () => idle(cancelSignal),
-            load: async (n) => {
-              const page = await doc.getPage(n);
-              return { content: await pageTextContent(doc, n), viewport: page.getViewport({ scale: 1, rotation: 0 }) };
-            },
-            measure: async (content, viewport, items, found) => {
+            load: async (n) => pageViewport(opened.pageBox(n - 1).view, { scale: 1, rotation: 0 }),
+            measure: async (viewport, items, found) => {
               const measureStart = perfStart();
-              const links = await measurePdfLinks(lib, content, viewport, items, found);
+              const links = measurePdfLinks(items, viewport, found);
               perfEnd("pdf:measure-links", measureStart);
               return links;
             },
@@ -425,9 +366,7 @@ useEffect(() => {
       })();
       void (async () => {
         try {
-          const raw = await doc.getOutline();
-          if (cancelled) return;
-          bookmarks = await mapOutline(doc, raw ?? []);
+          bookmarks = opened.outline();
           publishOutline();
         } catch {
           bookmarks = [];
@@ -446,39 +385,25 @@ useEffect(() => {
       setError(errorMessage(err, "Could not load this PDF in the app."));
     }
   })();
-  const proxies = pageProxies.current;
   const painted = paintedPages.current;
   const layers = textLayers.current;
   return () => {
     cancelled = true;
     // Pages whose bitmap went but whose text layer stayed are held too.
     const held = new Set([...painted, ...layers.keys()]);
-    cancelRenderTasks();
-    for (const page of proxies.values()) {
-      try {
-        page.cleanup();
-      } catch {
-        /* ignore */
-      }
-    }
-    proxies.clear();
-    try {
-      task?.destroy();
-    } catch {
-      /* ignore */
-    }
+    layers.clear();
     // Unmount or a long hide releases the document and its bitmaps.
-    // Dropping `pdf` closes the PDFium copy too.
     setPdf(null);
     for (const page of held) evictPage(page);
     if (scratchCanvasRef.current) {
       scratchCanvasRef.current.width = 0;
       scratchCanvasRef.current.height = 0;
     }
+    doc?.close();
   };
   // locus intentionally omitted — jump effect owns locus changes
   // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [safeUrl, cancelRenderTasks, keepDoc]);
+}, [safeUrl, keepDoc]);
 
 useEffect(() => {
   pendingLocus.current = locus;
@@ -494,44 +419,16 @@ useEffect(() => {
   renderGeneration.current += 1;
   renderedPages.current.clear();
   renderingPages.current.clear();
-  cancelRenderTasks();
+  textLayers.current.clear();
   clearHighlights();
-}, [scale, rotation, clearHighlights, cancelRenderTasks]);
+}, [scale, rotation, clearHighlights]);
 
-useEffect(() => {
-  if (!pdf || !onShow || readPdfEngine() !== "pdfium") return;
-  const ready = Promise.all([loadPdfium(), pdf.getData()])
-    .then(([m, bytes]) => openPdfiumDocument(m, bytes))
-    .catch((err: unknown) => {
-      console.warn("[pdfium] falling back to pdf.js", err);
-      return null;
-    });
-  pdfiumReady.current = ready;
-  return () => {
-    pdfiumReady.current = Promise.resolve(null);
-    void ready.then((doc) => doc?.close());
-  };
-}, [pdf, onShow]);
+  const pageTextItemsFor = useCallback(
+    async (pageNumber: number) => (pdf ? pageTextItems(pdf, pageNumber) : []),
+    [pdf],
+  );
 
   const evictCanvas = useCallback((pageNumber: number) => {
-    const task = renderTasks.current.get(pageNumber);
-    if (task) {
-      try {
-        task.cancel();
-      } catch {
-        /* ignore */
-      }
-      renderTasks.current.delete(pageNumber);
-    }
-    const pdfPage = pageProxies.current.get(pageNumber);
-    if (pdfPage) {
-      try {
-        pdfPage.cleanup();
-      } catch {
-        /* ignore */
-      }
-      pageProxies.current.delete(pageNumber);
-    }
     renderedPages.current.delete(pageNumber);
     renderingPages.current.delete(pageNumber);
     paintedPages.current.delete(pageNumber);
@@ -549,15 +446,7 @@ useEffect(() => {
 
   const evictPage = useCallback((pageNumber: number) => {
     evictCanvas(pageNumber);
-    const layer = textLayers.current.get(pageNumber);
-    if (layer) {
-      try {
-        layer.cancel();
-      } catch {
-        /* ignore */
-      }
-      textLayers.current.delete(pageNumber);
-    }
+    textLayers.current.delete(pageNumber);
     const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
     if (textLayer) {
       clearTextLayerBuilt(textLayer);
@@ -586,13 +475,10 @@ useEffect(() => {
             `[data-page="${pageNumber}"]`,
           );
           if (!host) return;
-          const pdfPage = await holdPageProxy(pageProxies.current, pageNumber, () => pdf.getPage(pageNumber), isStale);
-          if (!pdfPage) return;
-          const pdfium = await pdfiumReady.current;
-          if (isStale()) return;
-          // pdf.js `rotation` replaces the page's /Rotate; PDFium adds to it.
-          const pdfiumDegrees = rotation - pdfPage.rotate;
-          const viewport = pdfPage.getViewport({ scale, rotation });
+          const box = pdf.pageBox(pageNumber - 1);
+          // The reader's `rotation` replaces the page's /Rotate; PDFium adds to it.
+          const degrees = rotation - box.rotate;
+          const viewport = pageViewport(box.view, { scale, rotation });
           const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
           if (!img) return;
           const size = canvasSize(viewport.width, viewport.height, window.devicePixelRatio || 1);
@@ -622,19 +508,7 @@ useEffect(() => {
             const scratchCtx = scratch.getContext("2d");
             if (!scratchCtx) return;
             scratchCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
-            if (pdfium) {
-              paintPdfiumPage(pdfium, scratchCtx, pageNumber - 1, size.pixelWidth, size.pixelHeight, pdfiumDegrees);
-            } else {
-              const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
-              renderTasks.current.set(pageNumber, renderTask);
-              try {
-                await renderTask.promise;
-              } finally {
-                if (renderTasks.current.get(pageNumber) === renderTask) {
-                  renderTasks.current.delete(pageNumber);
-                }
-              }
-            }
+            paintPdfiumPage(pdf, scratchCtx, pageNumber - 1, size.pixelWidth, size.pixelHeight, degrees);
             if (isStale()) return;
             // toBlob copies the bitmap at the call, so the scratch is free right after.
             shown = showPageBitmap(img, scratch, size.cssWidth, size.cssHeight, isStale);
@@ -671,51 +545,20 @@ useEffect(() => {
             return;
           }
           clearTextLayerBuilt(textLayer);
-          textLayers.current.get(pageNumber)?.cancel();
           textLayers.current.delete(pageNumber);
           textLayer.replaceChildren();
-          const content = await pageTextContent(pdf, pageNumber);
-          if (isStale()) return;
-          const lib = await loadPdfLib();
-          if (isStale()) return;
-          const geometryItems: PageTextItem[] = [];
-          for (const raw of content.items) {
-            const it = raw as {
-              str?: string;
-              transform?: number[];
-              width?: number;
-              height?: number;
-              hasEOL?: boolean;
-            };
-            if (typeof it.str !== "string" || !Array.isArray(it.transform)) continue;
-            geometryItems.push({
-              str: it.str,
-              transform: it.transform,
-              width: typeof it.width === "number" ? it.width : 0,
-              height: typeof it.height === "number" ? it.height : 0,
-              hasEOL: Boolean(it.hasEOL),
-            });
-          }
+          const geometryItems: PageTextItem[] = pageTextItems(pdf, pageNumber);
           // Another render of this page may have filled the layer while this one
           // waited; without this both sets of words stack in it and a selection
           // jumps between the copies.
-          textLayers.current.get(pageNumber)?.cancel();
           textLayer.replaceChildren();
-          const layer = createPdfTextLayer(lib, textLayer, content, viewport);
-          textLayers.current.set(pageNumber, layer);
-          await layer.render();
-          if (isStale() || textLayers.current.get(pageNumber) !== layer) return;
-          if (
-            layer.textDivs.length !== geometryItems.length ||
-            layer.textContentItemsStr.some((str, i) => str !== geometryItems[i]?.str)
-          ) {
-            throw new Error("PDF text item mapping changed.");
-          }
+          const spans = createPdfTextLayer(textLayer, geometryItems, viewport);
+          textLayers.current.set(pageNumber, spans);
           // Selection and citation decoration key on the item index.
-          layer.textDivs.forEach((div, index) => div.setAttribute("data-item-index", String(index)));
+          spans.forEach((span, index) => span.setAttribute("data-item-index", String(index)));
           markTextLayerBuilt(textLayer, rotation);
           perfEnd("pdf:text-layer", textStart, pageNumber);
-          const base = pdfPage.getViewport({ scale: 1, rotation: 0 });
+          const base = pageViewport(box.view, { scale: 1, rotation: 0 });
           pageGeometries.current.set(pageNumber, {
             pageIndex: pageNumber - 1,
             pageWidth: base.width,
@@ -747,6 +590,7 @@ useEffect(() => {
     pageTexts,
     pageItems,
     pageLinks,
+    pageTextItemsFor,
     outline,
     error,
     safeUrl,

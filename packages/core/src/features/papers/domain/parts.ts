@@ -82,13 +82,7 @@ export class PaperFieldValidationError extends ValidationError {
 }
 
 // --- paper ---
-/**
- * Papers domain model — pure, no I/O, no SDK imports.
- *
- * The `Paper` entity and its invariants live here. Persistence and metadata
- * fetching are someone else's job (infrastructure). This file has exactly one
- * reason to change: the rules of what a Paper *is* (Single Responsibility).
- */
+/** Papers domain model: the `Paper` entity and its invariants. Pure, no I/O. */
 export type PaperStatus = "to_read" | "reading" | "read" | "skimmed";
 
 export const PAPER_STATUSES: readonly PaperStatus[] = [
@@ -127,17 +121,9 @@ export interface Paper extends Identifiable {
 }
 
 /**
- * The card projection of a paper — what `listSummaries()` returns.
- *
- * The papers grid paints a card from a subset of columns; the full row (the
- * abstract, the bibtex, the `metadata` bag) is only loaded when a paper is
- * opened. Typing that subset as a `Paper` is what let a summary be concatenated
- * with full rows into one list and then written back through `toRow`, dropping
- * everything the projection had not fetched (review-2 F6).
- *
- * The fields here are exactly what the card needs and what the summary columns
- * carry (see `PAPER_SUMMARY_COLUMNS` in the PostgREST adapter). Absent on
- * purpose: `abstract`, `bibtex`, `metadata`, `venue`, `rating`.
+ * The card projection of a paper, what `listSummaries()` returns. Not a `Paper`: writing a summary back
+ * through `toRow` dropped what it had not fetched. Absent on purpose: `abstract`, `bibtex`, `metadata`,
+ * `venue`, `rating` (see `PAPER_SUMMARY_COLUMNS`).
  */
 export interface PaperSummary {
   id: string;
@@ -327,17 +313,8 @@ export interface IPaperFieldRepository {
 
 // --- paper-identity ---
 /**
- * The little a citation link needs to know about a paper in the library.
- *
- * Three fields, and each has a reader: `id` to link to, `title` to show, and
- * `status` to say whether the reader has read it. Nothing else is read by either
- * caller, which is the point — `findByDoi` and `findByArxivId` answer with a
- * whole `Paper`, so a citation lookup transferred the abstract, the bibtex and
- * the metadata bag of every reference it matched.
- *
- * It is the same lesson as `listSummaries`, in a different caller: a projection
- * typed as a full entity is a lie that costs columns, and a caller that only
- * needs an id should not be handed one.
+ * The little a citation link needs about a library paper: `id` to link, `title` to show, `status` for
+ * read state. Narrow so a lookup does not transfer abstracts and bibtex.
  */
 export interface PaperIdentity {
   id: string;
@@ -346,13 +323,8 @@ export interface PaperIdentity {
 }
 
 /**
- * Looking a paper up by the identifier a citation carries.
- *
- * A port of its own rather than two more methods on `IPaperRepository` because
- * its callers do not have a repository: the citation linker and the reader's
- * reference panel want to know whether a DOI is in the library and what it looks
- * like, and nothing else. Depending on the narrow port is what keeps them from
- * growing a use for `list()` or `save()`.
+ * Looking a paper up by the identifier a citation carries. Its own port: the citation linker and
+ * reference panel need nothing else from the repository.
  */
 export interface IPaperIdentityLookup {
   findIdentityByArxivId(arxivId: string): Promise<PaperIdentity | null>;
@@ -361,43 +333,16 @@ export interface IPaperIdentityLookup {
 
 // --- paper-repository ---
 /**
- * Repository contract for papers.
- *
- * Defined in the domain layer (Dependency Inversion): application code depends
- * on this interface; infrastructure provides PostgREST / in-memory / SQLite
- * implementations. Any implementation must be substitutable (Liskov) and is
- * verified by the shared contract test suite.
- */
-/**
- * The full paper store, which also answers the narrow identity question.
- *
- * `extends IPaperIdentityLookup` rather than declaring those two methods here:
- * a caller that only wants to know whether a DOI is in the library depends on
- * the narrow port, and an adapter is one object that satisfies both. The methods
- * are required — an implementation that cannot answer "is this DOI here" cannot
- * serve the citation linker at all, and finding that out at a call site is worse
- * than finding it out at the class.
+ * Repository contract for papers (Dependency Inversion); implementations are verified by the shared
+ * contract test suite. Extends the narrow identity port so one adapter satisfies both.
  */
 export interface IPaperRepository
   extends IReadableRepository<Paper, PaperFilter>,
     IWritableRepository<Paper, string>,
     IPaperIdentityLookup {
   /**
-   * The card projection every paper list paints from.
-   *
-   * Returns {@link PaperSummary}, not `Paper`: the projection drops the
-   * abstract, bibtex and metadata bag, and typing it as a full paper is what
-   * allowed a summary to be written back over a real row (review-2 F6). An
-   * implementation that has the whole row may return it — a `Paper` satisfies
-   * `PaperSummary` — but a caller may only rely on the summary fields.
-   *
-   * Required, not optional. It was optional "so an implementation may fall back
-   * to list()", which pushed that decision to every caller: six of them wrote
-   * `listSummaries?.() ?? list()`, and every one of those is a place that
-   * silently loads abstracts and metadata it does not paint — or, worse, hands
-   * back the wide type and undoes the point of the projection. An implementation
-   * that genuinely has no cheaper read implements this by returning `list()`,
-   * which is where that choice belongs.
+   * The card projection every paper list paints from. Returns {@link PaperSummary}: callers may only rely on
+   * the summary fields. Required; an implementation with no cheaper read returns `list()`.
    */
   listSummaries(): Promise<PaperSummary[]>;
   /** Look up by arXiv id for dedupe on import. Returns null if not present. */
@@ -405,26 +350,18 @@ export interface IPaperRepository
   /** Look up by (normalized) DOI for dedupe on import. */
   findByDoi(doi: string): Promise<Paper | null>;
   /**
-   * The paper whose `titleKey(title)` equals `key`, or null.
-   *
-   * Dedupe by title used to load the whole library and compare keys in memory
-   * on every add. An adapter narrows the read; the match itself stays the
-   * domain's `titleKey`, so the answer is the one that scan gave.
+   * The paper whose `titleKey(title)` equals `key`, or null. The adapter narrows the read; the match stays
+   * the domain's `titleKey`.
    */
   findByTitleKey(key: string): Promise<Paper | null>;
   /**
-   * Writes the tag column and the stamp, and nothing else.
-   *
-   * The tag cache was written back as a whole row read moments earlier, which
-   * overwrote any edit made in between. A missing paper is left missing.
+   * Writes the tag column and the stamp, and nothing else, so an edit made in between is not overwritten.
+   * A missing paper is left missing.
    */
   setTags(id: string, tags: string[], updatedAt: string): Promise<void>;
   /**
-   * Replaces the summary only if it still is `expected` (undefined: no summary).
-   *
-   * Returns whether it did. A caller that gets false re-reads and tries again,
-   * so two appends made at once both land instead of the second erasing the
-   * first. A missing paper is left missing and answers false.
+   * Replaces the summary only if it still is `expected` (undefined: no summary), and returns whether it
+   * did; on false the caller re-reads and retries, so concurrent appends both land.
    */
   replaceSummary(
     id: string,

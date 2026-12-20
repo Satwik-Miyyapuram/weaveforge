@@ -146,7 +146,7 @@ Deep dive: [`docs/building/design.md`](docs/building/design.md) · [`docs/using/
 
 Ordered the way you meet the project: use it, host it, then build on it. The
 same split is the folder layout — [`docs/README.md`](docs/README.md) is the
-index, and `docs/internal/` holds the working notes that are not a manual.
+index.
 
 ### 1 — Using WeaveForge
 
@@ -172,7 +172,6 @@ index, and `docs/internal/` holds the working notes that are not a manual.
 | [`docs/running/postgres-provider.md`](docs/running/postgres-provider.md) | What the `postgres` backend provider actually selects |
 | [`docs/running/oracle-shift.md`](docs/running/oracle-shift.md) | Start-to-finish move onto Oracle Cloud free tier |
 | [`docs/running/storage/README.md`](docs/running/storage/README.md) | Blob storage as its own composition layer (R2, tiering, growth) |
-| [`docs/internal/strategy/self-host-roadmap.md`](docs/internal/strategy/self-host-roadmap.md) | What is delivered vs still to provision for self-hosting |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Vulnerability reporting, RLS scope, data protection model |
 | [`docs/using/integrations.md`](docs/using/integrations.md) | Zotero, Git, Mattermost — provider setup and env vars |
 | [`docs/building/release.md`](docs/building/release.md) | The two release tracks: Python SDK (PyPI) and Android TWA |
@@ -186,10 +185,6 @@ index, and `docs/internal/` holds the working notes that are not a manual.
 | [`docs/building/design.md`](docs/building/design.md) | Architecture, SOLID boundaries, module pattern |
 | [`docs/using/extensions.md`](docs/using/extensions.md) | Extension seams — integrations, modules, backend, Python sync |
 | [`docs/building/themes.md`](docs/building/themes.md) | CSS-variable theming, light/dark, card accent palette |
-| [`docs/internal/strategy/ui-spec.md`](docs/internal/strategy/ui-spec.md) | Inventory of every screen, control, and state in the web app |
-| [`docs/internal/reports/privacy-test-matrix.md`](docs/internal/reports/privacy-test-matrix.md) | Privacy guarantees mapped to the tests that prove them |
-| [`docs/internal/plans/README.md`](docs/internal/plans/README.md) | Plan index — completed plans and where in-flight work would go |
-| [`docs/internal/future-work/BACKLOG.md`](docs/internal/future-work/BACKLOG.md) | Proposed work not started |
 
 ---
 
@@ -210,7 +205,7 @@ packages/wf-wasm/ wf-core as wasm, with types generated from Rust
 db/               SQL migrations 0001…0156 for the OCI Postgres (see db/migrations/README.md)
 infra/oci/        Docker Compose for the OCI server
 python/           weaveforge SDK
-docs/             using/ building/ running/, and internal/ working notes
+docs/             using/ building/ running/
 ```
 
 ### Database and auth

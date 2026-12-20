@@ -7,7 +7,7 @@ function snapshot(over: Partial<WorkspaceSnapshot> = {}): WorkspaceSnapshot {
   return {
     papers: [], vaultPages: [], readingLists: [], readingListItems: [],
     reportSections: [], experiments: [], milestones: [], logEntries: [],
-    relations: [], tags: [], collectedAt: "2026-08-05T00:00:00.000Z", ...over,
+    relations: [], tags: [], readerAnnotations: [], collectedAt: "2026-08-05T00:00:00.000Z", ...over,
   };
 }
 
@@ -72,46 +72,17 @@ test("a paper's tags reach the file in their safe form", () => {
 
 // ------------------------------------------------------- reading foreign YAML
 
+// The YAML edge cases (quoting, nested maps, inline lists) are Rust's, with
+// literal asserts in the wf-core frontmatter tests.
+
 test("a block list is read, because that is how other editors write lists", () => {
   const { frontmatter, body } = rust().readFrontmatter(
-    ["---", "title: Method", "tags:", "  - alpha", "  - beta", "---", "Body."].join("\n"),
+    ["---", "title: 'It''s here'", "tags:", "  - alpha", '  - "beta, gamma"', "weaveforge-id: n1", "---", "Body."].join("\n"),
   );
-  assert.deepEqual(frontmatter.tags, ["alpha", "beta"]);
-  assert.equal(frontmatter.title, "Method");
-  assert.equal(body, "Body.");
-});
-
-test("quoted block items keep their punctuation", () => {
-  const { frontmatter } = rust().readFrontmatter(
-    ["---", "aliases:", '  - "Method, revised"', "  - 'Method v2'", "---", ""].join("\n"),
-  );
-  assert.deepEqual(frontmatter.aliases, ["Method, revised", "Method v2"]);
-});
-
-test("a single-quoted scalar unquotes, doubled quote and all", () => {
-  const { frontmatter } = rust().readFrontmatter(["---", "title: 'It''s here'", "---", ""].join("\n"));
+  assert.deepEqual(frontmatter.tags, ["alpha", "beta, gamma"]);
   assert.equal(frontmatter.title, "It's here");
-});
-
-test("a nested map leaves no key rather than an empty one", () => {
-  const { frontmatter } = rust().readFrontmatter(
-    ["---", "title: Method", "cssclasses:", "  wide: true", "---", ""].join("\n"),
-  );
-  assert.equal("cssclasses" in frontmatter, false);
-  assert.equal(frontmatter.title, "Method");
-});
-
-test("a key after a block list is still read", () => {
-  const { frontmatter } = rust().readFrontmatter(
-    ["---", "tags:", "  - alpha", "weaveforge-id: n1", "---", ""].join("\n"),
-  );
   assert.equal(frontmatter["weaveforge-id"], "n1");
-  assert.deepEqual(frontmatter.tags, ["alpha"]);
-});
-
-test("an inline list still wins over the block scan", () => {
-  const { frontmatter } = rust().readFrontmatter(["---", "tags: [alpha, beta]", "---", ""].join("\n"));
-  assert.deepEqual(frontmatter.tags, ["alpha", "beta"]);
+  assert.equal(body, "Body.");
 });
 
 test("what we write still reads back byte-identically", () => {

@@ -25,15 +25,15 @@
  * and no mention of workers at all. Every model load failed there, before a byte
  * was fetched — which is why the model cache stayed empty.
  *
- * **This project already knew.** `copy-pdf-worker.mjs` serves the pdf.js worker
- * from `public/` for the same reason, and says so:
+ * **This project already knew.** The pdf.js worker the reader once used was
+ * served from `public/` for the same reason, and its copy script said so:
  *
  *   > Why not `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url)`:
  *   > that makes webpack emit + re-run the already-minified worker through
  *   > Terser, which fails the production build. Serving it as a static asset also
  *   > keeps the worker out of every route's JS graph.
  *
- * The embedding worker is worse served by the bundler than the pdf.js one: it
+ * The embedding worker is worse served by the bundler than the pdf.js one was: it
  * pulls in Transformers.js and onnxruntime-web, tens of megabytes of runtime that
  * only somebody who switches semantic search on should ever download. As a
  * `public/` asset it is fetched by the worker itself, on demand, and stays out of
@@ -50,12 +50,39 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "../../../scripts/lib/build-stamp.mjs";
 
 const require = createRequire(import.meta.url);
-const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const self = fileURLToPath(import.meta.url);
+const webRoot = join(dirname(self), "..");
+const repoRoot = join(webRoot, "..", "..");
 const entry = join(webRoot, "src", "features", "search", "infrastructure", "embedding-worker.ts");
 const publicDir = join(webRoot, "public");
 const outfile = join(publicDir, "embedding-worker.js");
+const ORT_ASSETS = ["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"];
+
+// The library version changes the bundle; its `exports` map hides package.json
+// from require.resolve, so look for it in the node_modules the app sees.
+const transformersPkg = [webRoot, repoRoot]
+  .map((d) => join(d, "node_modules", "@huggingface", "transformers", "package.json"))
+  .find((p) => existsSync(p));
+if (!transformersPkg) throw new Error("@huggingface/transformers is not installed; run npm ci");
+const ortDir = ortDistDir();
+const stampFile = join(publicDir, ".embedding-worker.stamp.json");
+const fingerprint = buildFingerprint({
+  root: repoRoot,
+  inputs: [
+    entry,
+    transformersPkg,
+    ...ORT_ASSETS.map((name) => join(ortDir, name)),
+    self,
+    join(repoRoot, "scripts/lib/build-stamp.mjs"),
+  ],
+});
+if (isBuildCurrent({ stampFile, fingerprint, outputs: [outfile, ...ORT_ASSETS.map((name) => join(publicDir, name))] })) {
+  console.log("build-embedding-worker: up to date (stamp hit)");
+  process.exit(0);
+}
 
 mkdirSync(publicDir, { recursive: true });
 
@@ -70,17 +97,17 @@ await build({
   platform: "browser",
   target: "es2022",
   /*
-   * **Not minified, and that is deliberate.**
+   * **Identifier mangling stays off.**
    *
    * With `minify: true` the worker failed at `this.tokenizer is not a function`
    * — from inside the library, at a frame that explained nothing, while the very
    * same call in Node returned `dims: [1, 384]`. Whatever esbuild's mangling does
-   * to that class's member, the result is a worker that loads its runtime,
-   * downloads its weights, and then cannot tokenize. A feature that is two-thirds
-   * working and fails on the last step is worse than one that fails at the start,
-   * so the 1.4 MB is worth paying.
+   * to that class's member, stripping whitespace/comments and dead syntax without
+   * mangling identifiers is safe and trims the bundle significantly.
    */
-  minify: false,
+  minifyWhitespace: true,
+  minifySyntax: true,
+  minifyIdentifiers: false,
   sourcemap: false,
   logLevel: "warning",
 });
@@ -104,7 +131,7 @@ await build({
  * shipped; if a future build asks for one, the error will name it exactly as it
  * named this one.
  *
- * This is the same move as `copy-pdf-worker.mjs`: an asset the bundler will not
+ * This is the same move as `copy-pdfium.mjs`: an asset the bundler will not
  * carry, served same-origin from `public/`.
  */
 /*
@@ -128,11 +155,7 @@ function ortDistDir() {
   throw new Error("could not locate onnxruntime-web's dist directory from its webgpu export");
 }
 
-const ortDir = ortDistDir();
-for (const name of [
-  "ort-wasm-simd-threaded.asyncify.mjs",
-  "ort-wasm-simd-threaded.asyncify.wasm",
-]) {
+for (const name of ORT_ASSETS) {
   const from = join(ortDir, name);
   if (!existsSync(from)) {
     throw new Error(`onnxruntime-web did not ship ${name}; the worker cannot start without it`);
@@ -142,3 +165,4 @@ for (const name of [
 
 console.log(`Bundled the encoder worker → ${outfile}`);
 console.log(`Copied the onnxruntime-web wasm runtime → ${publicDir}`);
+writeBuildStamp({ stampFile, fingerprint });

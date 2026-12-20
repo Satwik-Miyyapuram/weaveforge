@@ -24,7 +24,6 @@ Feature code uses **`IBlobStore`** via `PaperImageStore` — never Supabase Stor
 
 ## Docs
 
-- [`../plans/completed/migration-plan.md`](../../internal/plans/completed/migration-plan.md) — how data and files moved to OCI (Postgres + tiered blobs; Supabase kept for sign-in)
 - [`tiering.md`](tiering.md) — R2 hot → OCI cold eviction formula
 - [`r2-setup.md`](r2-setup.md) — enable R2, create bucket, API token, env vars
 - [`growth.md`](growth.md) — which *database* tables grow without bound, and what deletes them

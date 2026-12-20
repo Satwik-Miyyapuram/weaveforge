@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { NODE_COLOR_KEYS, type GraphViewSettings, type NodeColorKey } from "@weaveforge/core";
+import { NODE_COLOR_KEYS, type ColorBy, type GraphViewSettings, type NodeColorKey } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { readStampStyle, type StampStyle } from "./graph-stamp";
@@ -48,6 +48,28 @@ export const NODE_COLOR_LABELS: Record<NodeColorKey, string> = {
   report: "Report",
   experiment: "Experiment",
 };
+
+const KINDS: NodeColorKey[] = ["note", "report", "experiment"];
+const STATUSES: NodeColorKey[] = ["to_read", "reading", "read", "skimmed"];
+
+/**
+ * The keys a colour mode paints with, so the settings offer no swatch that
+ * changes nothing. Mirrors `paper_colour` in the Rust graph builder: tag mode
+ * gives papers their tag's hue, list mode falls back to status.
+ */
+export function kindColourKeys(colorBy: ColorBy): NodeColorKey[] {
+  switch (colorBy) {
+    case "status":
+    case "list":
+      return [...STATUSES, ...KINDS];
+    case "type":
+      return ["paper", ...KINDS];
+    case "tag":
+      return [...KINDS];
+    default:
+      return [];
+  }
+}
 
 export interface GraphColours {
   /** Colour per key, after palette, theme and overrides. */

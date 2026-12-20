@@ -6,7 +6,7 @@ covers:
   - apps/shell/src/local_http/server.rs
   - crates/wf-core/src/workspace
   - apps/web/src/features/workspace/application/workspace-folder.ts
-checked: 2026-11-27
+checked: 2026-12-19
 ---
 # The workspace folder
 
@@ -39,7 +39,9 @@ are asked again on the next launch.
 One folder per [project](projects.md) at the top, and in each project one
 directory per kind of thing (`notes/`, `papers/`, `reading-lists/`, `report/`,
 `experiments/`, `plan/`, `logbook/`). The `.weaveforge/` directory at the top
-holds workspace-wide settings; it is not a project. Since 0.9.8 the files are the only copy of
+holds workspace-wide settings (sign-in, Overleaf, trash, the AI log); it is not a
+project. Each project keeps its own settings and share keys in its own
+`.weaveforge/` folder (see [Projects](projects.md)). Since 0.9.8 the files are the only copy of
 your work: there is no local database, and no personal copy of your work is kept
 on the server. Sync to folder no longer writes table files to `.weaveforge/tables/`,
 and Apply no longer restores rows from them. Table files that 0.9.7 wrote stay
@@ -164,5 +166,3 @@ private repository for it in one step; see
 
 - [How your work is stored and synced](sync.md)
 - [Git auto-sync](../building/git-auto-sync.md): how the engine works.
-- `docs/internal/plans/future/live-vault-folder.md`: the plan and its phases.
-- `docs/internal/plans/future/interop-surface.md`: what else talks to WeaveForge.

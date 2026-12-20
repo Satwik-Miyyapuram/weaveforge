@@ -361,36 +361,33 @@
 
 /* ---- CRT glass ----------------------------------------------------------- */
 /* Scanlines and a soft vignette over the whole app: one fixed,
-   pointer-transparent overlay, above everything but the toasts. It costs a
-   window-sized GPU layer, but on the body background the surfaces hid it.
+   pointer-transparent canvas (crt-glass-canvas.tsx), above everything but the
+   toasts. A canvas, not a gradient: the GPU stretches its small texture over
+   the window instead of keeping a window of raster tiles (about 50 MB less).
    Users who ask for more contrast or reduced motion get the plain screen. */
-:root[data-theme="crt"]:not([data-scanlines="off"]) body::after {
-  content: "";
+.crt-glass { display: none; }
+:root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass {
+  display: block;
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: calc(var(--z-toast) - 1);
   pointer-events: none;
-  background:
-    repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
-    radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
 }
 /* No DOM may sit above the ink canvas, or its desynchronized low-latency
    path is lost (ink-host.tsx), so while one is mounted (even in a hidden
    tab) the one overlay gives way to strips that tile the window around the
-   visible canvases (crt-glass.tsx), and each sheet carries the lines under its
-   ink: first in its paint order, not a layer of its own under the canvas. */
-:root[data-theme="crt"] body:has(.ink-canvas)::after { display: none; }
+   visible canvases (crt-glass.tsx, each a small canvas slice of the same glass),
+   and each sheet carries the lines under its ink: first in its paint order,
+   not a layer of its own under the canvas. */
+:root[data-theme="crt"] body:has(.ink-canvas) .crt-glass { display: none; }
 .crt-glass-strip { display: none; }
 :root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip {
   display: block;
   position: fixed;
   z-index: calc(var(--z-toast) - 1);
   pointer-events: none;
-  background:
-    repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px),
-    radial-gradient(ellipse at center, transparent 60%, rgba(43, 34, 43, 0.18) 100%);
-  background-size: 100vw 100vh;
-  background-repeat: no-repeat;
 }
 :root[data-theme="crt"]:not([data-scanlines="off"]) .ink-sheet::before {
   content: "";
@@ -399,19 +396,12 @@
   pointer-events: none;
   background: repeating-linear-gradient(to bottom, rgba(43, 34, 43, 0.06) 0, rgba(43, 34, 43, 0.06) 1px, transparent 1px, transparent 3px);
 }
-@media (prefers-contrast: more) {
-  :root[data-theme="crt"] body::after { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root[data-theme="crt"] body::after { display: none; }
-}
-@media print {
-  :root[data-theme="crt"] body::after { display: none; }
-}
-/* The strips and the underlay are the same glass: the same users go without. */
+/* The overlay, the strips and the underlay are one glass: the same users go
+   without. The selectors match the ones that show it, or they would lose. */
 @media (prefers-contrast: more), (prefers-reduced-motion: reduce), print {
-  :root[data-theme="crt"] .crt-glass-strip,
-  :root[data-theme="crt"] .ink-sheet::before { display: none; }
+  :root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass,
+  :root[data-theme="crt"]:not([data-scanlines="off"]) .crt-glass-strip,
+  :root[data-theme="crt"]:not([data-scanlines="off"]) .ink-sheet::before { display: none; }
 }
 
 /* ---- CRT leaning cards ----------------------------------------------------

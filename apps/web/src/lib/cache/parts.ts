@@ -1,5 +1,4 @@
 import { clearBlobFetchCache, invalidateAllRepoCaches } from "@/lib/cache/parts-1";
-import { clearLocalDeviceData } from "@/lib/desktop/clear-local-device-data";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
@@ -52,7 +51,7 @@ export function clearSessionCaches(): void {
     }
   }
   // Removes every `thesis.*` key, the startup snapshots among them.
-  void clearLocalDeviceData();
+  void import("@/lib/desktop/clear-local-device-data").then(({ clearLocalDeviceData }) => clearLocalDeviceData());
 }
 
 // --- device-snapshot ---

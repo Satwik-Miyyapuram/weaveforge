@@ -138,11 +138,7 @@ for (const file of snapshotConsumers) {
 // favourite: whichever name sits first becomes the one everyone runs, and the
 // endpoint the user actually chose becomes the exception. Which model runs is
 // an explicit choice made in settings, so the domain layer carries no roster.
-const providerRosterFiles = [
-  "packages/core/src/features/ai-assistant/domain/parts.ts",
-  "packages/core/src/features/ai-assistant/domain/parts.ts",
-  "packages/core/src/features/ai-assistant/domain/parts.ts",
-];
+const providerRosterFiles = ["packages/core/src/features/ai-assistant/domain/parts.ts"];
 for (const file of providerRosterFiles) {
   const source = readFileSync(path.join(root, file), "utf8");
   for (const banned of ["AI_MODEL_PROVIDER_ORDER", "SUGGESTED_AI_PROVIDER_IDS", "PROVIDER_PRESETS"]) {

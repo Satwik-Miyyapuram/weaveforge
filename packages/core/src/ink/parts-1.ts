@@ -1,15 +1,10 @@
 import { rust } from "../shared/rust.js";
-import type { InkLineRecord, InkPage, InkPaper, InkStroke } from "./parts-2.js";
+import type { InkPage, InkPaper } from "./parts-2.js";
 
 // --- ink-binary ---
 /**
- * The ink chunk: one page, columnar binary, compressed (§4.3).
- *
- * The container is the reason a dense page costs tens of kilobytes instead of
- * the **2.11–3.18 MB** the same strokes take as JSON, and the reason opening one
- * is `O(1)` rather than a parse: every field is a typed array *view* over the
- * decoded buffer, so nothing is walked to read it. What is left to pay is the
- * inflate, which is why the plan makes it a step-1 measurement.
+ * The ink chunk: one page, columnar binary, compressed (§4.3). Every field is a typed-array view
+ * over the decoded buffer, so reading a page is O(1) with no parse.
  *
  * Layout, all integers little-endian, every section aligned to its own element
  * size so a view over it is legal:
@@ -45,49 +40,9 @@ import type { InkLineRecord, InkPage, InkPaper, InkStroke } from "./parts-2.js";
  *   texts             u8 [textBytes]
  * ```
  *
- * Coordinates are delta-encoded within each stroke, exactly as revision 1's JSON
- * was: the encoding was never the problem, the container was. The first point of
- * **every stroke** is absolute — that is where a delta chain restarts, and it is
- * what makes a stroke's geometry readable without the strokes before it. Pressure
- * rides in the third `Int16` slot of each point, as §4.3 sketches, because a
- * byte of `0x00` between every pair of coordinate deltas is *cheaper* than the
- * separate plane it looks like it should be: measured on the plan's dense page,
- * interleaved is 51.3 kB at brotli q11 against 56.2 kB for three separate
- * planes, and 71.6 kB against 85.3 kB at q5.
- *
- * **Two numbers in §4.3's table are worth correcting, because the budget in §4.7
- * rests on them.** Measured here on the plan's own generator:
- *
- * | Dense page, brotli | q5 | q11 |
- * | --- | --- | --- |
- * | `Int16` x,y,p interleaved, no pressure | 48.8 kB | 37.6 kB |
- * | the same, with the harness's pressure | **71.6 kB** | **51.3 kB** |
- *
- * The plan's "q5, with pressure = 52.5 kB" is the **q11** figure: 52 487 bytes is
- * what `brotliCompressSync` produced at its default quality of 11 in
- * `ink-gold-standard.mjs`, and its 39.0 kB companion is a no-pressure run of a
- * slightly different generator (`ink-compression-levels.mjs`). At quality 5 the
- * same page with pressure is 71.6 kB, over the 60 kB the step-1 "done when" asks
- * for. That is the *synthetic* worst case, though: the harness draws pressure
- * from an LCG whose multiplication overflows a double, so successive "random"
- * draws are far more predictable than noise and its coordinates are cheaper to
- * code than any real stroke. Measured against the page the format actually
- * stores — 5 000 handwriting-shaped strokes run through {@link packInkStroke}, so
- * 12.8 points a stroke rather than 60 sampled ones — the same container gives
- * **188 kB at q5 with per-point pressure and 142 kB without**, against **1 108 kB**
- * of the equivalent JSON: **~6×**, not 55×. Any format needs about that much,
- * because that page carries roughly 150 kB of real entropy; what the plan's
- * table measures is a property of its generator. The budget in §4.7 survives
- * it — 8 MB is still some forty dense pages, and 50 pages a note still fits —
- * but a page is hundreds of kilobytes, not tens. Both measurements are in the
- * tests as diagnostics, and neither is asserted down to a number that would make
- * the harness look right.
- *
- * Decode is deliberately strict. A chunk is untrusted input — it came from a
- * folder a collaborator may have written, or from a sync engine that truncated it
- * mid-flight — so every count, offset and length is checked against the buffer
- * before a view is taken, and a chunk that does not add up is refused rather than
- * read past its end.
+ * Coordinates are delta-encoded per stroke; each stroke's first point is absolute. Pressure is
+ * interleaved as the third `Int16` (compresses smaller than a separate plane).
+ * Decode is strict: a chunk is untrusted input, so every count, offset and length is checked first.
  */
 /** Four bytes at the head of every chunk, so a foreign file is refused at once. */
 export const INK_CHUNK_MAGIC = "WFIK";
@@ -129,15 +84,8 @@ export class InkChunkError extends Error {
  * ---------------------------------------------------------------------- */
 
 /**
- * How a chunk's body is compressed.
- *
- * Injected rather than imported because the answer differs by runtime and the
- * plan refuses to pay for it twice (§4.3): desktop has `node:zlib` brotli at
- * quality 5 — tens of kilobytes in single-digit milliseconds — while the web
- * build has no brotli at all and uses `CompressionStream("deflate-raw")` or
- * `fflate`, at roughly double the size for the same time. Node's default brotli
- * quality is 11, which took **3 272 ms** on this input in the plan's sweep;
- * **pin the quality to 5 in whichever codec you inject.**
+ * How a chunk's body is compressed; injected because it differs by runtime (desktop brotli, web
+ * deflate-raw). Pin brotli quality to 5: Node's default 11 is orders of magnitude slower.
  */
 export interface InkChunkCodec {
   readonly id: string;
@@ -182,12 +130,8 @@ export function encodeInkChunkBody(page: InkPage): Uint8Array {
 }
 
 /**
- * Pack a page into a chunk, compressing when that is worth doing.
- *
- * The two-flag outcome the plan asks for: a small body is stored raw, and a large
- * one is only stored compressed when the codec actually beat the raw bytes. A
- * codec that expands its input — identity, or deflate on an already dense buffer
- * — therefore costs nothing but the attempt.
+ * Pack a page into a chunk: a small body is stored raw, a large one compressed only when the codec
+ * actually beat the raw bytes.
  */
 export async function encodeInkChunk(
   page: InkPage,
@@ -216,13 +160,8 @@ export async function encodeInkChunk(
  * ---------------------------------------------------------------------- */
 
 /**
- * A decoded chunk, as views over the chunk's own buffer.
- *
- * Nothing here is a copy: reading a page's geometry is `new Int16Array(...)`,
- * which is the "O(1), no parse" property the format exists for. The model —
- * names, absolute coordinates — is built on demand by {@link pageFromChunk}.
- * Treat the views as read-only and the buffer as borrowed: they alias it, so a
- * caller that mutates the chunk changes what these see.
+ * A decoded chunk, as views over the chunk's own buffer (no copies). Treat them as read-only: they
+ * alias the buffer. The model is built on demand by `pageFromChunk`.
  */
 export interface InkChunkView {
   readonly version: number;
@@ -400,20 +339,9 @@ export function inkChunkBodySize(page: InkPage): number {
 
 // --- ink-chunk-read ---
 /**
- * Reading a chunk as the model.
- *
- * The decoder in `ink-binary.ts` produces views — typed arrays over the chunk's
- * own bytes, which is what makes opening a page `O(1)`. This module is the other
- * direction: turning those views into the named, absolute-coordinate model that
- * segmentation, recognition, `wf ink dump` and the tests read.
- *
- * The two are split because they have opposite costs and opposite audiences. The
- * views are what the renderer uses and nothing here may be called on the pen path:
- * {@link pageFromChunk} materialises a number per coordinate, which is exactly
- * what a page buffer exists to avoid doing per frame.
+ * Reading a chunk as the model (named, absolute coordinates) for segmentation, recognition,
+ * `wf ink dump` and tests. Never call it on the pen path; the renderer reads the views.
  */
-/** One decoder for the module: it holds no state. */
-const decoder = new TextDecoder();
 
 /**
  * One stroke's points as absolute coordinates, in 0.1 mm — the shape the page
@@ -436,13 +364,6 @@ export function chunkStrokePoints(
   return { points, pressures };
 }
 
-/** One line's text, decoded on demand — nothing walks the blob up front. */
-export function chunkLineText(view: InkChunkView, lineIndex: number): string {
-  const offset = view.lineTextOffset[lineIndex] ?? 0;
-  const length = view.lineTextLength[lineIndex] ?? 0;
-  return length === 0 ? "" : decoder.decode(view.texts.subarray(offset, offset + length));
-}
-
 /**
  * The whole page as the model (Rust `page_from_chunk_body`).
  *
@@ -452,16 +373,6 @@ export function chunkLineText(view: InkChunkView, lineIndex: number): string {
  */
 export function pageFromChunk(view: InkChunkView): InkPage {
   return rust().pageFromChunkBody(view.body) as InkPage;
-}
-
-/** One stroke as the model holds it: absolute points, names, real numbers. */
-export function chunkStroke(view: InkChunkView, strokeIndex: number): InkStroke | undefined {
-  return pageFromChunk(view).strokes[strokeIndex];
-}
-
-/** One line of recognised text as the model holds it. */
-export function chunkLine(view: InkChunkView, lineIndex: number): InkLineRecord | undefined {
-  return pageFromChunk(view).lines[lineIndex];
 }
 
 /** Round-trip an uncompressed body back to the model it was packed from. */

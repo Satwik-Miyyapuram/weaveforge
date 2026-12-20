@@ -52,11 +52,6 @@ export async function bestEffort(
 }
 
 // --- blob-output ---
-/**
- * Handing a file to the user: a download, or a data URL to embed.
- *
- * Small things that several features need and none of them owns.
- */
 /** Triggers a browser download of a blob under the given filename. */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -70,10 +65,8 @@ export function downloadBlob(blob: Blob, filename: string): void {
 }
 
 /**
- * Zip bytes (as fflate returns them) as an `application/zip` Blob.
- *
- * The bytes are copied into a fresh ArrayBuffer-backed view, so a view onto a
- * larger or shared buffer still types as a BlobPart and carries only itself.
+ * Zip bytes as an `application/zip` Blob; copied into a fresh buffer so a view onto a
+ * larger or shared buffer carries only itself.
  */
 export function zipToBlob(bytes: Uint8Array): Blob {
   const copy = new Uint8Array(bytes.byteLength);
@@ -81,12 +74,7 @@ export function zipToBlob(bytes: Uint8Array): Blob {
   return new Blob([copy.buffer], { type: "application/zip" });
 }
 
-/**
- * A blob as a `data:` URL.
- *
- * What an exported document needs when it embeds a picture: a `blob:` URL dies
- * with the page that made it, so a saved SVG would open with a hole in it.
- */
+/** A blob as a `data:` URL; a `blob:` URL dies with its page, so exports embed this instead. */
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -105,30 +93,15 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 export const DESKTOP_BREAKPOINT_PX = 900;
 
 /**
- * Below this width the desktop sidebar *starts* collapsed, as the icon rail.
- *
- * The 216px sidebar earns its width when there is room for it. Between the 900px
- * layout breakpoint and here there is not: measured on the installed app, a
- * 900px window left a 596px content column and a 960px one 651px, against 1200px
- * on a wide display — and both of those widths are real tablets in landscape.
- *
- * The rail is not a new layout: it is the state `/workspace` already opens in and
- * the hamburger already toggles (`.layout.nav-collapsed`, nav.css). This only
- * changes which state a tablet-sized window *starts* in, and expanding it again
- * is one tap.
- *
+ * Below this width the desktop sidebar starts collapsed, as the icon rail (tablet-sized windows).
  * Keep in sync with the media query in `hooks/use-layout-breakpoint.ts`.
  */
 export const RAIL_COLLAPSE_BELOW_PX = 1100;
 
 // --- cache-storage ---
 /**
- * Drops every Cache Storage entry for this origin (the service worker's
- * precache and runtime caches). Best-effort: a browser without Cache Storage,
- * or one that refuses, is left as it is.
- *
- * A leaf on purpose: the crash-recovery path imports it, and must not pull in
- * the feature modules the device wipe needs.
+ * Drops every Cache Storage entry for this origin; best-effort. A leaf on purpose: the
+ * crash-recovery path imports it and must not pull in feature modules.
  */
 export async function clearCacheStorage(): Promise<void> {
   if (typeof caches === "undefined") return;
@@ -169,12 +142,7 @@ export function parseEditorCitationFormat(raw: unknown): EditorCitationFormat {
 }
 
 // --- clipboard ---
-/**
- * Copy text to the clipboard and answer whether it got there.
- *
- * The clipboard can be missing (an insecure page, an old webview) or refuse
- * (no permission, the window lost focus). Callers show "Copied" only on true.
- */
+/** Copy text to the clipboard and answer whether it got there; callers show "Copied" only on true. */
 export async function copyText(text: string): Promise<boolean> {
   try {
     const clip = typeof navigator === "undefined" ? undefined : navigator.clipboard;
@@ -188,9 +156,8 @@ export async function copyText(text: string): Promise<boolean> {
 
 // --- commit-enter ---
 /**
- * An Enter that commits a field: not the one that confirms an IME composition
- * (`isComposing`, or keyCode 229 on older engines). Without this, a Japanese or
- * Chinese word saves half-typed the moment its characters are confirmed.
+ * An Enter that commits a field, not one confirming an IME composition (`isComposing`, or
+ * keyCode 229 on older engines).
  */
 export function isCommitEnter(event: {
   key: string;
@@ -285,12 +252,7 @@ export function goToRoute(
 }
 
 // --- ink-haptics-preference ---
-/**
- * Whether the pen's haptics play while drawing, where the OS has them.
- *
- * On by default. A per-device preference, stored like the editor's others:
- * the pen is this machine's, not the workspace's.
- */
+/** Whether pen haptics play while drawing. On by default; a per-device preference. */
 const STORAGE_KEY = "thesis.inkHaptics";
 
 export function parseInkHapticsOn(raw: unknown): boolean {
@@ -321,12 +283,8 @@ export function latestGate(): () => () => boolean {
 
 // --- notify-each ---
 /**
- * Tell every listener, in order. One that throws is logged under `area` and
- * passed over: its failure is its own, and must neither stop the others
- * hearing nor reach whatever made the announcement.
- *
- * The listeners are copied first, so one that subscribes or unsubscribes
- * while being told changes who hears next time, not this time.
+ * Tell every listener, in order; one that throws is logged under `area` and skipped.
+ * Listeners are copied first, so (un)subscribing mid-notify affects the next call only.
  */
 export function notifyEach<A extends unknown[]>(
   listeners: Iterable<(...args: A) => void>,
@@ -344,24 +302,9 @@ export function notifyEach<A extends unknown[]>(
 
 // --- page-text ---
 /**
- * The body text a card, a backlink scan or a hashtag scan can see.
- *
- * Lives here rather than beside `NoteCard` because more than one feature needs
- * it: the notes screen scans the list it renders, and the editor workspace
- * indexes the same list into its document set. A helper that two features share
- * cannot sit under either one's `ui/`, or the second import is a cross-feature
- * `ui/` import and fails `check:solid`.
- *
- * The list holds summaries (title and `bodyPreview`); opening a note replaces
- * its entry with the full page, which is what makes backlinks and transclusion
- * work for the note you are reading. So this takes either shape and prefers the
- * full body when the entry has been hydrated.
- *
- * Written with `in` rather than `page.body || page.bodyPreview` because the
- * declared type no longer promises a `body`: reading one off a summary is how a
- * card edit came to persist an empty body over a real note (review-2 F6). The
- * property test is also what keeps an intentionally empty body (`body: ""`)
- * distinguishable from an unhydrated summary.
+ * The body text a card, backlink or hashtag scan can see: the full body once hydrated,
+ * else the summary's `bodyPreview`. Uses `in`, not `body || bodyPreview`, so a summary is never
+ * mistaken for an empty body (that once persisted an empty body over a real note).
  */
 export function noteBodyText(page: VaultPageSummary | VaultPage): string {
   const full = "body" in page && typeof page.body === "string" ? page.body : undefined;
@@ -382,18 +325,12 @@ function fitsIndexCap(text: string | undefined): boolean {
 }
 
 /**
- * Whether an entry in a screen's list carries its full body yet.
- *
- * The guard callers need before handing an entry to an editor: an editor that
- * seeds its draft from `page.body` would start on `undefined` for a summary, and
- * the first save would then write that emptiness back over the note.
+ * Whether a list entry carries its full body yet. An editor seeded from a summary would save
+ * `undefined` back over the note.
  */
 export function isHydratedPage(page: VaultPageSummary | VaultPage): page is VaultPage {
-  // `"body" in page` alone is not enough: the repositories' `listSummaries`
-  // rows carry `body: ""` beside their `bodyPreview` (`toSummaryDomain`), so
-  // the property test alone called every summary hydrated and no tab ever
-  // fetched its full text. A preview is the mark of a summary — `VaultPage`
-  // keeps it empty on a full page precisely so this can tell them apart.
+  // Summary rows carry `body: ""` beside `bodyPreview`, so `"body" in page` alone is not enough:
+  // a preview marks a summary (a full `VaultPage` keeps it empty).
   if (!("body" in page) || typeof page.body !== "string") return false;
   const rawPreview: unknown = "bodyPreview" in page ? page.bodyPreview : undefined;
   // A truthy preview that is not a string is not a usable stand-in: the page is a summary (TS rule).
@@ -407,44 +344,11 @@ export function isHydratedPage(page: VaultPageSummary | VaultPage): page is Vaul
   return readyCore().isHydratedPage(body, preview);
 }
 
-// --- pdf-lib ---
-/**
- * Loading pdf.js.
- *
- * Two features want it — the reader, and the ink editor's PDF page backgrounds
- * — and each must not reach into the other for it, so it lives in `lib` rather
- * than under either one (CONTRIBUTING § SOLID boundaries). The loader itself is
- * shared state on purpose: the bundle is a megabyte, and whichever feature asks
- * first is the one that pays for it.
- */
-export type PdfLib = typeof import("pdfjs-dist");
-
-/** The pdf.js bundle is a megabyte; it is fetched once, on the first open. */
-let pdfLibPromise: Promise<PdfLib> | null = null;
-
-export async function loadPdfLib(
-  importPdfJs: () => Promise<PdfLib> = () => import("pdfjs-dist"),
-): Promise<PdfLib> {
-  if (!pdfLibPromise) {
-    pdfLibPromise = importPdfJs().then((lib) => {
-      lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-      return lib;
-    });
-    // A failed load is retried on the next open, not kept until a reload.
-    pdfLibPromise.catch(() => {
-      pdfLibPromise = null;
-    });
-  }
-  return pdfLibPromise;
-}
-
 // --- perf ---
 /**
- * Dev-only timings for responsive UI work. Values deliberately contain
- * no user content, IDs, or URLs so they remain safe to inspect in DevTools.
- *
- * Common keys: screen.{id}.memory_cache_hit, screen.{id}.idb_ms,
- * screen.{id}.fetch_ms, nav.overlay_skipped, nav.cache_hit, nav.route_ms
+ * Dev-only timings for responsive UI work; values hold no user content, IDs or URLs.
+ * Common keys: screen.{id}.memory_cache_hit, screen.{id}.idb_ms, screen.{id}.fetch_ms,
+ * nav.overlay_skipped, nav.cache_hit, nav.route_ms
  */
 type PerfTimings = Record<string, number>;
 
@@ -485,11 +389,8 @@ export const QUOTATION_TYPE_LABELS: Record<QuotationType, string> = {
 
 // --- relay-url ---
 /**
- * Where the hosted page reaches a relay route (`/api/arxiv`, `/api/pdf-proxy`, …).
- *
- * With `NEXT_PUBLIC_RELAY_URL` set, a browser goes to the axum relay
- * (`apps/relay`); unset, it stays on the Next routes of its own origin. The
- * shells always keep their in-process relay, so the bare path is theirs.
+ * Where the hosted page reaches a relay route (`/api/arxiv`, …): the axum relay when
+ * `NEXT_PUBLIC_RELAY_URL` is set, else the own origin. Shells keep their in-process relay.
  */
 export function relayUrl(path: string): string {
   return readyCore().relayUrl(relayBase(), path);
@@ -507,8 +408,8 @@ function relayBase(): string | null {
 }
 
 /**
- * The relay that holds shared documents (0.9.8 sharing), or null when the build has none.
- * Unlike `relayBase`, the desktop uses it too: its in-process relay has no shared documents.
+ * The relay that holds shared documents, or null when the build has none. Unlike `relayBase`,
+ * the desktop uses it too: its in-process relay has no shared documents.
  */
 export function collabRelayOrigin(): string | null {
   return process.env.NEXT_PUBLIC_RELAY_URL?.trim().replace(/\/+$/, "") || null;
@@ -538,25 +439,8 @@ export async function runReported(
 
 // --- screens ---
 /**
- * Every screen that keeps a `useScreenData` cache, named once.
- *
- * Three lists used to spell these names independently — the route table
- * (`screen-for-path.ts`), the invalidation map (`wf-core` `cache_invalidation`) and
- * the prefetch switch (`prefetch-screen.ts`) — and they had already drifted
- * apart in both directions, which is the failure this prevents rather than
- * tidies:
- *
- *   * the invalidation map named `dashboard`, which no screen caches (the
- *     dashboard has its own facade), and `notes`, which is the vault's route —
- *     so every write deleted two dozen cache keys that were never written;
- *   * `/report/overleaf` is a real route with a real cache key, and it was in
- *     none of the three, so hovering its tab warmed nothing and navigating to it
- *     skipped the nav overlay.
- *
- * The list is seeded from the `useScreenData` call sites, because that call is
- * the only thing that creates a screen cache: a name no screen passes is a name
- * nothing writes, and a name a screen passes but this list lacks is a cache that
- * is never cleared on a write or warmed on a hover.
+ * Every screen that keeps a `useScreenData` cache, named once, so the route table, the
+ * invalidation map and the prefetch switch cannot drift. Seeded from the `useScreenData` call sites.
  */
 export const SCREEN_IDS = [
   "papers",
@@ -583,17 +467,8 @@ export function hasScreenCacheForPath(pathname: string, projectId: string | null
 
 // --- session-lost ---
 /**
- * Whether this window's account sign-in was lost while the app stayed open.
- *
- * Set by the auth provider on the desktop, where an ended session keeps the
- * workspace on screen rather than dropping to the sign-in page. Until the
- * person signs back in, every request to the account's server goes out without
- * a sign-in and the server refuses it — "permission denied for table projects"
- * on every card. That wording is true and useless: nothing is broken except the
- * sign-in, so while this is set the refusal is shown as what it means.
- *
- * Module state rather than context because `formatError` is called from
- * everywhere, including code with no React tree above it.
+ * Whether this window's account sign-in was lost while the app stayed open (desktop), so server
+ * refusals are shown as a lost sign-in. Module state because `formatError` runs outside React.
  */
 let lost = false;
 
@@ -620,11 +495,6 @@ export function isSignedOutRefusal(message: string, code: string | null): boolea
 }
 
 // --- shortcut-label ---
-/**
- * Whether the page runs on a Mac. The shortcut label rules (`keyLabel`,
- * `shortcutLabel`) live in Rust (`wf-core` `shortcut_label`) and are called
- * through `readyCore()`; only the browser check stays in TypeScript.
- */
 /** Whether this is a Mac. Without a navigator (prerender) it is not. */
 export function isMacPlatform(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -632,17 +502,7 @@ export function isMacPlatform(): boolean {
 }
 
 // --- system ---
-/**
- * The three ways the application touches something it cannot control: the
- * clock, the id generator, and random bytes.
- *
- * They live together, and outside any one feature, because they are what every
- * feature's tests have to replace and no feature owns them. `randomBytes` was
- * the odd one out: two of these were extracted into a module under
- * `features/papers/infrastructure/` — a directory about papers — while the
- * third was written inline at the composition root, so the same decision (inject
- * the non-deterministic edge) was made two different ways in one file.
- */
+/** The clock, the id generator and random bytes: the non-deterministic edges tests replace. */
 
 /** Concrete system Clock — injected so domain/use-cases stay pure & testable. */
 export const systemClock: Clock = {
@@ -654,14 +514,7 @@ export const uuidIds: IdGenerator = {
   newId: () => crypto.randomUUID(),
 };
 
-/**
- * `n` cryptographically random bytes.
- *
- * Async to match the port that takes it (`CreateShareLinkUseCase`), which is
- * shaped that way because a non-browser caller may have to await a source of
- * randomness. A test double is one line; a test that reaches for `crypto`
- * instead is not.
- */
+/** `n` cryptographically random bytes; async to match the port (`CreateShareLinkUseCase`). */
 export const randomBytes: (n: number) => Promise<Uint8Array> = async (n) => {
   const bytes = new Uint8Array(n);
   crypto.getRandomValues(bytes);
@@ -670,17 +523,8 @@ export const randomBytes: (n: number) => Promise<Uint8Array> = async (n) => {
 
 // --- workspace-changes ---
 /**
- * One place that says the workspace changed.
- *
- * Deliberately not a general event bus. It carries a table name and nothing
- * else, because the things listening -- the folder mirror today, the local HTTP
- * surface and the MCP server in `interop-surface.md` -- all re-read what they
- * need anyway. A richer event would be a second description of the data that
- * has to be kept true alongside the first.
- *
- * Module-level rather than held in the container: the container is rebuilt when
- * the project changes, and a listener that had to be re-registered each time
- * would go quiet exactly when the workspace is busiest.
+ * One place that says the workspace changed; carries only a table name, since listeners re-read.
+ * Module-level, not in the container: the container is rebuilt on project change.
  */
 export type WorkspaceChangeListener = (table: string) => void;
 
@@ -692,12 +536,7 @@ export function onWorkspaceChange(listener: WorkspaceChangeListener): () => void
   return () => listeners.delete(listener);
 }
 
-/**
- * Announce a change.
- *
- * One listener throwing must not stop the others hearing about it, and must
- * not reach the write that triggered this; it is logged instead.
- */
+/** Announce a change. A throwing listener is logged and does not stop the others or the write. */
 export function notifyWorkspaceChange(table: string): void {
   notifyEach(listeners, "workspace-changes", table);
 }

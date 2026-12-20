@@ -7,7 +7,7 @@ import { isTauriShell } from "@/features/experiments/infrastructure/parts";
 import { useProject } from "@/features/projects";
 import { loadOverleafTreeRows, type OverleafTreeRow } from "../lib/parts";
 import { OverleafWorkspace } from "./overleaf-workspace";
-import { browserPicksStore } from "./overleaf-project-picks";
+import { shownProjectsStore } from "./overleaf-project-picks";
 import { linkedReportsGateway } from "./use-linked-reports";
 import { browserClient, browserStore, canShowWorkshop, listProjects } from "./use-workshop-session";
 
@@ -20,7 +20,8 @@ export async function overleafSidebarRows(): Promise<OverleafTreeRow[]> {
   const workshop = canShowWorkshop({ localMode: isLocalMode(), shell: isTauriShell() });
   const projectId = getContainer().projects.context.projectId ?? null;
   const sessionId = workshop ? browserStore.get() : null;
-  const key = JSON.stringify([projectId, sessionId, browserPicksStore.get()]);
+  const picked = await shownProjectsStore(projectId).get().catch(() => null);
+  const key = JSON.stringify([projectId, sessionId, picked]);
   if (kept && kept.key === key && Date.now() - kept.at < KEEP_MS) return kept.rows;
   const rows = loadOverleafTreeRows({
     workshop,
@@ -28,7 +29,7 @@ export async function overleafSidebarRows(): Promise<OverleafTreeRow[]> {
     sessionId: () => sessionId,
     listAccount: (id) => listProjects(browserClient, id),
     listLinked: (id) => linkedReportsGateway.list(id),
-    picked: () => browserPicksStore.get(),
+    picked: () => picked,
   });
   kept = { key, at: Date.now(), rows };
   return rows;

@@ -36,7 +36,7 @@ const { page, origin, snap, check, finish } = await startInkHarness({
   port: 9333,
   viewportHeight: 1240,
 });
-const SHOTS = path.resolve(import.meta.dirname, "..", "..", "local-dev", "ink-image-cdp");
+const SHOTS = path.resolve(import.meta.dirname, "..", "..", "..", "local-dev", "ink-image-cdp");
 
 /**
  * What a PNG actually looks like, read in the browser.

@@ -47,7 +47,7 @@ id_*
 # not belong in a checkout, and an un-ignore rule for them re-included a key
 # from secrets/ that the directory rule had correctly excluded.
 *.pub
-local-dev/
+/local-dev/
 
 # demo captures (regenerate locally; README embeds added later)
 docs/demo/
@@ -72,9 +72,10 @@ apps/pitch/public/
 apps/web/public/sw.js.map
 apps/web/public/swe-worker*
 
-# pdf.js worker (copied from pdfjs-dist by scripts/copy-pdf-worker.mjs)
-apps/web/public/pdf.worker.min.mjs
+# PDFium WASM (copied from @embedpdf/pdfium by scripts/copy-pdfium.mjs)
 apps/web/public/pdfium.wasm
+# Prebuild input-hash stamps (scripts/lib/build-stamp.mjs)
+apps/web/public/.*.stamp.json
 # Overleaf IDE packages, parsers, stylesheet and pdf.js assets (scripts/build-overleaf-assets.mjs)
 apps/web/.overleaf-build/
 apps/web/public/overleaf/

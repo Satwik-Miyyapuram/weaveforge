@@ -10,10 +10,11 @@ import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate
 import type { SyntaxNode } from "@lezer/common";
 import { closingDollar, renderProseMarkdown } from "./markdown";
 import { loadedMathRenderer, loadMathRenderer } from "./math-renderer";
+import { sanitizeNoteHtml } from "./note-html";
 
-export interface VisualRange { from: number; to: number; kind: "hide" | "line" | "mark" | "math"; cls?: string }
+export interface VisualRange { from: number; to: number; kind: "hide" | "line" | "mark" | "math" | "html"; cls?: string }
 
-const KIND_ORDER: Record<VisualRange["kind"], number> = { line: 0, mark: 1, hide: 2, math: 2 };
+const KIND_ORDER: Record<VisualRange["kind"], number> = { line: 0, mark: 1, hide: 2, math: 2, html: 2 };
 
 /** Nodes whose text is code, where `$` is never maths. */
 const CODE_NODES = new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "URL"]);
@@ -84,6 +85,49 @@ export function inlineMathSpans(text: string): { from: number; to: number }[] {
   return out;
 }
 
+const TAG = /<(\/?)([A-Za-z][A-Za-z0-9-]*)(?:\s+[^<>]*?)?(\/?)>/y;
+const VOID_TAGS = new Set(["br", "hr", "img", "wbr"]);
+
+/**
+ * The inline HTML in one line: a tag with its matching close (nested ones inside it)
+ * or a void tag. Code spans and unclosed tags stay source. Exported for tests.
+ */
+export function inlineHtmlSpans(text: string): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  const tagAt = (at: number) => {
+    TAG.lastIndex = at;
+    const m = TAG.exec(text);
+    return m && { end: at + m[0].length, close: m[1] === "/", name: m[2]!.toLowerCase(), selfClose: m[3] === "/" };
+  };
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    const open = text[i] === "<" ? tagAt(i) : null;
+    if (!open || open.close) continue;
+    if (open.selfClose || VOID_TAGS.has(open.name)) {
+      out.push({ from: i, to: open.end });
+      i = open.end - 1;
+      continue;
+    }
+    let depth = 1;
+    for (let j = open.end; j < text.length; j++) {
+      const tag = text[j] === "<" ? tagAt(j) : null;
+      if (!tag || tag.name !== open.name || tag.selfClose) continue;
+      depth += tag.close ? -1 : 1;
+      if (depth === 0) {
+        out.push({ from: i, to: tag.end });
+        i = tag.end - 1;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** A run of whole lines Live Preview shows rendered: a pipe table or a display formula. */
 export interface VisualBlock { from: number; to: number }
 
@@ -104,7 +148,8 @@ export function visualBlocks(state: EditorState): VisualBlock[] {
 
   tree.iterate({
     enter(node) {
-      if (node.name !== "Table") return;
+      // An HTML block renders like the preview; a comment (the file's bookkeeping) stays source.
+      if (node.name !== "Table" && !(node.name === "HTMLBlock" && !doc.sliceString(node.from, node.from + 4).startsWith("<!--"))) return;
       const from = doc.lineAt(node.from).from;
       const to = doc.lineAt(node.to).to;
       if (from >= skipTo && !touched(from, to)) out.push({ from, to });
@@ -155,7 +200,7 @@ class RenderedWidget extends WidgetType {
     const el = document.createElement(this.block ? "div" : "span");
     el.className = this.block ? "markdown cm-mdv-block" : "cm-mdv-math";
     const paint = () => {
-      const html = renderProseMarkdown(this.source);
+      const html = renderProseMarkdown(this.source, { sanitizeHtml: sanitizeNoteHtml });
       // An inline formula comes back as a paragraph; only its content belongs in the line.
       el.innerHTML = this.block ? html : html.trim().replace(/^<p>([\s\S]*)<\/p>$/, "$1");
     };
@@ -246,14 +291,18 @@ export function visualRanges(state: EditorState, ranges?: readonly { from: numbe
     },
   });
 
-  // Inline formulas on lines off the cursor, outside code and outside rendered blocks.
+  // Inline HTML and formulas on lines off the cursor, outside code and outside rendered blocks;
+  // a formula inside rendered HTML is already part of it.
   const blocks = visualBlocks(state);
   for (const { from, to } of ranges ?? [{ from: 0, to: doc.length }]) {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
       const line = doc.line(n);
       if (active.has(n) || line.to <= skipTo || blocks.some((b) => b.from <= line.from && line.to <= b.to)) continue;
+      const html = inlineHtmlSpans(line.text).filter((span) => !inCode(state, line.from + span.from));
+      for (const span of html) out.push({ from: line.from + span.from, to: line.from + span.to, kind: "html" });
       for (const span of inlineMathSpans(line.text)) {
-        if (!inCode(state, line.from + span.from)) out.push({ from: line.from + span.from, to: line.from + span.to, kind: "math" });
+        if (inCode(state, line.from + span.from) || html.some((h) => h.from <= span.from && span.to <= h.to)) continue;
+        out.push({ from: line.from + span.from, to: line.from + span.to, kind: "math" });
       }
     }
   }
@@ -307,7 +356,7 @@ export function visualDecorations(state: EditorState, ranges?: readonly { from: 
         ? Decoration.line({ class: r.cls }).range(r.from)
         : r.kind === "mark"
           ? Decoration.mark({ class: r.cls }).range(r.from, r.to)
-          : r.kind === "math"
+          : r.kind === "math" || r.kind === "html"
             ? Decoration.replace({ widget: new RenderedWidget(state.doc.sliceString(r.from, r.to), false) }).range(r.from, r.to)
             : Decoration.replace({}).range(r.from, r.to),
     ),

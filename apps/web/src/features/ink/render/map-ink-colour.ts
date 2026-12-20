@@ -16,7 +16,7 @@
  */
 
 import type { InkColour } from "@weaveforge/core";
-import { clampChroma, differenceEuclidean, formatHex, oklch, type Oklch } from "culori";
+import { readyCore } from "@/lib/rust-core";
 
 export interface InkTheme {
   /** Page background, `#rrggbb`. */
@@ -55,12 +55,13 @@ export const PAPER_INK_THEME: InkTheme = {
   accents: [PAPER_INK_SLOTS.accent, PAPER_INK_SLOTS.info, PAPER_INK_SLOTS.good, PAPER_INK_SLOTS.warn, PAPER_INK_SLOTS.danger],
 };
 
-const deltaE = differenceEuclidean("oklab");
-const lightness = (hex: string) => oklch(hex)?.l ?? 0;
+/** `[l, c, h]` in OKLCH (`h` NaN without hue), or empty when `hex` does not parse. */
+const oklch = (hex: string) => readyCore().inkHexToOklch(hex);
+const lightness = (hex: string) => oklch(hex)[0] ?? 0;
 const meanChroma = (theme: InkTheme) =>
   theme.accents.length === 0
     ? 0
-    : theme.accents.reduce((sum, a) => sum + (oklch(a)?.c ?? 0), 0) / theme.accents.length;
+    : theme.accents.reduce((sum, a) => sum + (oklch(a)[1] ?? 0), 0) / theme.accents.length;
 
 /** How colourful a theme's ink is relative to Paper's. */
 function chromaScale(theme: InkTheme): number {
@@ -73,55 +74,27 @@ function sameTheme(a: InkTheme, b: InkTheme): boolean {
   return a.bg === b.bg && a.fg === b.fg && a.accents.join() === b.accents.join();
 }
 
-const hueGap = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
-
-/**
- * Rounds to 8-bit sRGB: the hex (within 2 steps per channel of the nearest)
- * closest to the target in OKLab whose hue stays within 2 degrees of the
- * target's. Plain per-channel rounding can swing the hue several degrees near
- * grey or the gamut edge, and its error is amplified on the way back.
- */
-function toHex(target: Oklch): string {
-  const nearest = formatHex(target);
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(nearest.slice(i, i + 2), 16)) as [number, number, number];
-  const keepsHue = (hex: string) => {
-    const c = oklch(hex);
-    return target.h === undefined || (c?.c ?? 0) <= 0.02 || hueGap(c?.h ?? 0, target.h) <= 2;
-  };
-  let best = nearest;
-  let bestScore = keepsHue(nearest) ? deltaE(nearest, target) : Infinity;
-  for (let dr = -2; dr <= 2; dr++)
-    for (let dg = -2; dg <= 2; dg++)
-      for (let db = -2; db <= 2; db++) {
-        const rgb = [r + dr, g + dg, b + db];
-        if (rgb.some((v) => v < 0 || v > 255)) continue;
-        const hex = `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-        const score = deltaE(hex, target);
-        if (score < bestScore && keepsHue(hex)) {
-          best = hex;
-          bestScore = score;
-        }
-      }
-  return best;
-}
-
 const cache = new Map<string, string>();
 
 export function mapInkColour(hex: string, from: InkTheme, to: InkTheme): string {
-  const colour = oklch(hex);
-  if (!colour) return hex;
-  if (sameTheme(from, to)) return formatHex(colour);
+  const core = readyCore();
+  const [colourL, colourC, colourH] = core.inkHexToOklch(hex);
+  if (colourL === undefined) return hex;
+  if (sameTheme(from, to)) return core.inkNormalizeHex(hex) ?? hex;
   const fromBg = lightness(from.bg);
   const toBg = lightness(to.bg);
   const span = lightness(from.fg) - fromBg;
-  const t = span === 0 ? 1 : (colour.l - fromBg) / span;
+  const t = span === 0 ? 1 : (colourL - fromBg) / span;
   const l = Math.min(1, Math.max(0, toBg + t * (lightness(to.fg) - toBg)));
-  const c = (colour.c ?? 0) * (chromaScale(to) / chromaScale(from));
+  const c = (colourC ?? 0) * (chromaScale(to) / chromaScale(from));
   const key = `${hex}|${JSON.stringify(from)}|${JSON.stringify(to)}`;
   let out = cache.get(key);
   if (out === undefined) {
     if (cache.size > 4096) cache.clear();
-    out = toHex(clampChroma({ mode: "oklch", l, c, h: colour.h }, "oklch") as Oklch);
+    // Gamut clamp (chroma along the hue line), then the closest 8-bit hex
+    // whose hue stays within 2 degrees: plain rounding can swing the hue near
+    // grey or the gamut edge, and its error is amplified on the way back.
+    out = core.inkOklchToHex(l, c, colourH ?? Number.NaN);
     cache.set(key, out);
   }
   return out;

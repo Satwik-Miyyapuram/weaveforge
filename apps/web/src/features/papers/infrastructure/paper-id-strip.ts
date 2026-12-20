@@ -4,7 +4,7 @@ import { changeJsonRows, readJsonRows } from "@/lib/json-rows-file";
 import { FileExperimentRepository } from "@/backend/providers/files/file-experiment-repo";
 import { logToApp, type AppLogInput } from "@/lib/error-report/app-log";
 import { rootOf, writeIfUnchanged, type RootLike } from "@/backend/providers/files/file-entity-store";
-import type { SettingsSection } from "@/backend/providers/files/file-tag-repo";
+import { paperSlot, type ProjectSettings } from "@/backend/providers/files/project-settings";
 import { readLegacyIdMap, recordLegacyIds, rememberLegacyIds } from "./paper-id-map";
 
 /**
@@ -34,7 +34,7 @@ const PINS_NAME = "annotation-pins.json";
 export interface PaperIdStripOptions {
   fs: IWorkspaceFs;
   root: RootLike;
-  settings: SettingsSection;
+  settings: ProjectSettings;
   /**
    * Whether the signed-in user has shared this stamped id; a shared paper keeps its id.
    * A throw (share state unknown) stops the whole pass before any change.
@@ -79,7 +79,6 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
   for (const paper of stamped) {
     try {
       const clash = await moveKey(fs, options.settings, root, paper.id, paper.path, paper.path, report, async () => {
-        await options.settings.flush?.();
         // The map goes before the drop: a crash between the two leaves a still-stamped paper, which the next pass retries whole.
         await recordLegacyIds(fs, root, { [paper.id]: paper.path });
         try {
@@ -107,7 +106,6 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
       });
     }
   }
-  await options.settings.flush?.();
   if (Object.keys(moved).length > 0) await options.onStripped?.(moved);
   if (skipped.length + failed > 0) options.onNotice?.({ skipped: skipped.length, failed });
   for (const path of skipped) {
@@ -126,7 +124,7 @@ export async function stripPaperIds(options: PaperIdStripOptions): Promise<Paper
 async function finishDroppedIds(
   fs: IWorkspaceFs,
   root: string,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   report: (entry: AppLogInput) => void,
 ): Promise<{ done: Record<string, string>; failed: number }> {
   const done: Record<string, string> = {};
@@ -288,13 +286,20 @@ async function rekeyPins(fs: IWorkspaceFs, root: string, id: string, path: strin
   );
 }
 
-/** The `citationAlerts` entry of `id` moves to `path`, unless the path already has one. */
-async function rekeyCitationAlert(settings: SettingsSection, id: string, path: string): Promise<void> {
-  const map = settings.get(["citationAlerts"]);
-  if (!map || typeof map !== "object" || !Object.prototype.hasOwnProperty.call(map, id)) return;
-  const value = (map as Record<string, unknown>)[id];
-  if ((map as Record<string, unknown>)[path] === undefined) await settings.set(["citationAlerts", path], value);
-  await settings.set(["citationAlerts", id], undefined);
+/**
+ * The citation alert of `from` moves to `to`, unless `to` already has one. Each key lives in its own project's
+ * settings (a bare id in `root`'s): a project rename finds the old project gone and keeps the alert, whose key
+ * is relative to the project, where it is.
+ */
+async function rekeyCitationAlert(settings: ProjectSettings, root: string, from: string, to: string): Promise<void> {
+  const source = paperSlot(from, root);
+  const target = paperSlot(to, root);
+  const value = await settings.get(source.project, ["citationAlerts", source.key]);
+  if (value === undefined) return;
+  if ((await settings.get(target.project, ["citationAlerts", target.key])) === undefined) {
+    await settings.set(target.project, ["citationAlerts", target.key], value);
+  }
+  await settings.set(source.project, ["citationAlerts", source.key], undefined);
 }
 
 /** Experiments linked to `from` link to `to` now. */
@@ -371,7 +376,7 @@ async function writeMarker(fs: IWorkspaceFs, root: RootLike, stripped: number): 
 export function paperIdStripOnOpen(
   fs: IWorkspaceFs,
   root: RootLike,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   isShared: (id: string) => Promise<boolean>,
   onStripped?: PaperIdStripOptions["onStripped"],
   onNotice?: PaperIdStripOptions["onNotice"],
@@ -380,12 +385,11 @@ export function paperIdStripOnOpen(
     // The root and the pinned handles are fixed here: a folder switch during the pass cannot split it.
     const at = rootOf(root);
     const pinnedFs = (fs as { pin?: () => IWorkspaceFs }).pin?.() ?? fs;
-    const pinnedSettings = (settings as { pin?: () => SettingsSection }).pin?.() ?? settings;
     try {
       await stripPaperIds({
         fs: pinnedFs,
         root: at,
-        settings: pinnedSettings,
+        settings,
         isShared,
         report: logToApp,
         onStripped,
@@ -418,7 +422,7 @@ export function paperIdStripOnOpen(
  */
 export async function rekeyMovedFolder(
   fs: IWorkspaceFs,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   from: string,
   to: string,
 ): Promise<void> {
@@ -441,14 +445,14 @@ export async function rekeyMovedFolder(
 /** The rows keyed by a paper's key: pins, citation alert, annotation rows and experiment links. */
 export async function rekeyPaperRows(
   fs: IWorkspaceFs,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   root: string,
   from: string,
   to: string,
   filePath: string,
 ): Promise<void> {
   await rekeyPins(fs, root, from, to);
-  await rekeyCitationAlert(settings, from, to);
+  await rekeyCitationAlert(settings, root, from, to);
   await rekeyAnnotations(fs, from, to, filePath);
   await rekeyExperiments(root, fs, from, to);
 }
@@ -460,7 +464,7 @@ export async function rekeyPaperRows(
  */
 async function moveKey(
   fs: IWorkspaceFs,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   root: string,
   from: string,
   to: string,
@@ -485,7 +489,7 @@ async function moveKey(
  */
 export async function rekeyPaperKey(
   fs: IWorkspaceFs,
-  settings: SettingsSection,
+  settings: ProjectSettings,
   root: string,
   from: string,
   to: string,

@@ -30,6 +30,13 @@ for (const rel of EDITORS) {
   });
 }
 
+test("a canvas on Notes sits in the strip too, so its bar folds instead of wrapping", () => {
+  const code = src("../../features/vault/ui/vault-screen/page-editor.tsx");
+  assert.match(code, /record-doc--canvas">\s*\{\/\*[^*]*\*\/\}\s*<DocumentToolbar onError=\{setSaveError\}>\s*<LazyCanvasEditor/);
+  const css = src("../../app/styles/record.css");
+  assert.match(css, /\.record-doc--canvas > \.canvas-editor \{[^}]*flex: 1 1 auto;[^}]*min-height: 0;/);
+});
+
 test("the report's artifact goes in Insert and its citation format in More", () => {
   const code = src("../../features/report/ui/section-note.tsx");
   assert.match(code, /insertItems=\{[\s\S]*?Experiment figure or table…/);

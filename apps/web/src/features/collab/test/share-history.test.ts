@@ -89,3 +89,13 @@ test("a key that is not a plain name is refused before any file is touched", asy
   }
   assert.equal(await fs.stat(".weaveforge/local/share-history"), null);
 });
+
+test("a project's history lives in that project's local folder (0.9.15)", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const h = new ShareHistory(fs, () => 1_700_000_000_000, undefined, async () => "Thesis");
+  await h.keep("k1", "shared", "one");
+  assert.ok(await fs.stat("Thesis/.weaveforge/local/share-history/k1/1700000000000-shared.md"));
+  assert.equal(await fs.stat(".weaveforge/local/share-history"), null);
+  await h.drop("k1");
+  assert.equal(await fs.stat("Thesis/.weaveforge/local/share-history/k1"), null);
+});

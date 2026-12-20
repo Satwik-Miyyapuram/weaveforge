@@ -29,7 +29,8 @@ test.beforeAll(async () => {
   await build({
     // The boot entry loads the Rust core first; its .wasm is inlined (file:// cannot fetch it).
     entryPoints: [path.join(ROOT, "e2e/fixtures/editor-harness-boot.ts")],
-    loader: { ".wasm": "binary" },
+    // KaTeX's stylesheet links font files; the harness never shows math, so drop them.
+    loader: { ".wasm": "binary", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" },
     bundle: true,
     outfile: path.join(outDir, "bundle.js"),
     format: "iife",

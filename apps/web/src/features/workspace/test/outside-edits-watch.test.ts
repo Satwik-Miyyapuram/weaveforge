@@ -10,8 +10,11 @@ before(async () => {
   await loadTestCore();
 });
 
-/** A shell that reports folder changes and reads files from `texts`; a path not in it is absent. */
-function fakeShell(texts: Record<string, string>) {
+/**
+ * A shell that reports folder changes and reads files from `texts`; a path in
+ * `dirs` is a directory, and any other path is absent.
+ */
+function fakeShell(texts: Record<string, string>, dirs: readonly string[] = []) {
   let listeners: ((paths: string[]) => void)[] = [];
   const bridge = {
     fetchTitle: () => Promise.resolve(null),
@@ -19,6 +22,14 @@ function fakeShell(texts: Record<string, string>) {
     chooseVaultRoot: () => Promise.resolve({ path: "/vault" }),
     writePreference: () => Promise.resolve(),
     readVaultFile: (path: string) => Promise.resolve(texts[path] ?? null),
+    statVaultFile: (path: string) =>
+      Promise.resolve(
+        dirs.includes(path)
+          ? { path, kind: "dir" as const, size: 0, modifiedAt: "" }
+          : path in texts
+            ? { path, kind: "file" as const, size: texts[path]!.length, modifiedAt: "" }
+            : null,
+      ),
     commitVault: () => Promise.resolve({ commit: null, reason: "Folder history is switched off." }),
     onVaultChange(cb: (paths: string[]) => void) {
       listeners.push(cb);
@@ -33,9 +44,13 @@ function fakeShell(texts: Record<string, string>) {
   };
 }
 
-async function connect(t: { after: (fn: () => void) => void }, texts: Record<string, string>) {
+async function connect(
+  t: { after: (fn: () => void) => void },
+  texts: Record<string, string>,
+  dirs: readonly string[] = [],
+) {
   forgetOwnWrites();
-  const shell = fakeShell(texts);
+  const shell = fakeShell(texts, dirs);
   t.after(closeFolder);
   assert.deepEqual(await chooseDesktopFolder({ git: false }), { warnings: [] });
   const heard: number[] = [];
@@ -98,6 +113,31 @@ test("an outside removal clears the cached screens, so the next open drops it", 
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.equal(getScreenCache(key), undefined);
+});
+
+// The shell reports a folder whenever a file in it is added or removed, the
+// app's own writes included. Clearing every screen on that made each next open
+// a cold load.
+test("a folder that is still there is not a removal and keeps the cached screens", async (t) => {
+  const { shell, heard } = await connect(t, {}, ["notes", "notes/page.canvas.ink"]);
+  const removals: number[] = [];
+  t.after(onOutsideRemovals(() => removals.push(1)));
+  const key = screenCacheKey(null, "vault");
+  setScreenCache(key, { flat: [] }, Date.now());
+  shell.changed(["notes", "notes/page.canvas.ink"]);
+  await waitFor(removals, 25);
+  assert.deepEqual(removals, []);
+  assert.deepEqual(heard, []);
+  assert.notEqual(getScreenCache(key), undefined);
+});
+
+test("a removed file reported beside its folder is still a removal", async (t) => {
+  const { shell } = await connect(t, {}, ["notes"]);
+  const removals: number[] = [];
+  t.after(onOutsideRemovals(() => removals.push(1)));
+  shell.changed(["notes", "notes/gone.md"]);
+  await waitFor(removals, 50);
+  assert.deepEqual(removals, [1]);
 });
 
 test("two edited files in one event are announced together", async (t) => {

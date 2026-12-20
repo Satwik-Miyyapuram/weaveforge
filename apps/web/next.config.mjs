@@ -202,7 +202,10 @@ const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@weaveforge/core", "@weaveforge/mod-api", "@weaveforge/wasm"],
   // The Overleaf IDE is compiled from the submodule, outside this app.
-  experimental: { externalDir: true },
+  experimental: {
+    externalDir: true,
+    optimizePackageImports: ["@weaveforge/core", "@weaveforge/mod-api", "@phosphor-icons/react", "lodash"],
+  },
   // A Dev refresh (scripts/dev-refresh.mjs) skips Next's own typecheck: tsc
   // runs on its own before a refresh, and this one cost ~48 s of each. Every
   // other build, CI and release included, still typechecks.
@@ -234,8 +237,8 @@ const nextConfig = {
 
     // The Overleaf IDE is the `third_party/overleaf` submodule, unmodified.
     // What it needs from the app is said here, for its tree only: its `@/` and
-    // `@ol-types/` roots, the packages Overleaf pins (pdfjs-dist 5 where the
-    // app keeps 4, CodeMirror releases patched by the build script), stand-ins
+    // `@ol-types/` roots, the packages Overleaf pins (pdfjs-dist 5, which only
+    // the IDE uses, CodeMirror releases patched by the build script), stand-ins
     // for the server, add-on modules and packages the app does not ship, and
     // no add-on modules in place of its babel macro.
     const overleaf = path.resolve(__dirname, "../../third_party/overleaf");
@@ -276,6 +279,11 @@ const nextConfig = {
           [path.join(overleafWeb, "frontend/macros/import-overleaf-module.macro")]: path.join(
             olShims,
             "import-overleaf-module.ts",
+          ),
+          // Overleaf Pro upsell modal is unused; stub avoids bundling 1.38 MB of teaser media.
+          [path.join(overleafJs, "features/review-panel/components/upgrade-track-changes-modal")]: path.join(
+            olShims,
+            "upgrade-track-changes-modal.tsx",
           ),
           // The parsers are generated from the submodule's grammars at build time.
           ...Object.fromEntries([
@@ -326,6 +334,12 @@ const nextConfig = {
     config.module.rules.push({
       test: /pdf\.worker\.mjs$/,
       include: /[\\/]pdfjs-dist-overleaf[\\/]/,
+      parser: { url: false },
+    });
+    // pdfium-raster.ts loads /pdfium.wasm from public/ (copied by copy-pdf-worker.mjs);
+    // suppress webpack's duplicate asset/resource copy of the 4.4 MB binary.
+    config.module.rules.push({
+      include: /[\\/]@embedpdf[\\/]pdfium[\\/]/,
       parser: { url: false },
     });
     // Overleaf's components import their own stylesheets; the build script

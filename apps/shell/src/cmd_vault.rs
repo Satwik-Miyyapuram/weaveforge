@@ -145,7 +145,15 @@ pub async fn read_bytes(state: &VaultState, path: String) -> Result<Option<Strin
 /// # Errors
 /// Invalid base64 (nothing is written), no folder chosen, a refused path, or contents over the size cap.
 pub async fn write_bytes(state: &VaultState, path: String, bytes: String) -> Result<(), String> {
-    write_raw(state, path, decode_bytes(&bytes)?).await
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let raw = decode_bytes(&bytes)?;
+        let session = state.lock();
+        check_bytes_write(&path, &raw)?;
+        session.write_bytes(&path, &raw)
+    })
+    .await
+    .map_err(|_| TASK_FAILED.to_owned())?
 }
 
 /// Decodes standard base64 bytes from the page.
@@ -584,9 +592,9 @@ pub async fn vault_write_bytes(
     path: String,
     bytes: String,
 ) -> Result<(), ShellError> {
-    let bytes = decode_bytes(&bytes)?;
     let watch = watch.inner().clone();
     blocking(state.inner(), move |session| {
+        let bytes = decode_bytes(&bytes)?;
         check_bytes_write(&path, &bytes)?;
         watch.note_self_write(&path, &bytes);
         session.write_bytes(&path, &bytes)
@@ -703,11 +711,19 @@ fn note_move(
     to: &str,
 ) -> Result<(), String> {
     let is_config = wf_core::settings::secret_guard::is_config_path(to);
-    // A file over the read cap is not noted; its arrival is reported like any other.
+    // Avoid reading/hashing large binary files (e.g. 80 MB PDFs) under an exclusive vault lock
+    // just for self-write echo suppression; config paths are always checked.
     let bytes = if is_config {
         session.read_bytes(from)?
-    } else {
+    } else if session
+        .stat(from)
+        .ok()
+        .flatten()
+        .is_some_and(|entry| entry.size <= crate::vault::MAX_TEXT_BYTES)
+    {
         session.read_bytes(from).ok().flatten()
+    } else {
+        None
     };
     if let Some(bytes) = bytes.as_deref() {
         // A move onto a config path writes the moved file there: check it first.

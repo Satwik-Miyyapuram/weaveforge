@@ -5,18 +5,12 @@ import type { LogEntry } from "@weaveforge/core";
 import {
   appendToEntryBody,
   findEntryForDay,
-  localDayOf,
   saveLogDraft,
 } from "../application/log-draft";
 
 function entry(id: string, entryDate: string, createdAt: string, body = `body ${id}`): LogEntry {
   return { id, entryDate, createdAt, body, kind: "daily", links: [] } as LogEntry;
 }
-
-test("localDayOf formats the local calendar date as yyyy-mm-dd with padding", () => {
-  assert.equal(localDayOf(new Date(2026, 10, 20, 9, 30)), "2026-11-20");
-  assert.equal(localDayOf(new Date(2026, 0, 5, 0, 5)), "2026-01-05");
-});
 
 test("findEntryForDay returns undefined when no entry is on that day", () => {
   const entries = [entry("a", "2026-11-19", "2026-11-19T10:00:00Z")];

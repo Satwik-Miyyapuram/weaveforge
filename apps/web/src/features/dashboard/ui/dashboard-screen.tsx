@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { useProfile, useSupervisees } from "@/features/org/profile";
 import { useProject } from "@/features/projects";
@@ -27,7 +28,7 @@ import {
 } from "../application/parts";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { ContributedHomeCards } from "@/components/contributed-ui";
-import { DashboardGrid } from "./dashboard-grid";
+const DashboardGrid = dynamic(() => import("./dashboard-grid").then((m) => m.DashboardGrid), { ssr: false });
 import { DashboardEditBar } from "./dashboard-edit-bar";
 import { ContinueCard } from "./continue-card";
 import { HomeSubtitle } from "./home-subtitle";

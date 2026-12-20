@@ -244,15 +244,13 @@ export async function loadPdfTexts(projectId: string | null): Promise<PdfIndexSo
     const db = await openAppDb();
     return await new Promise<PdfIndexSource[]>((resolve, reject) => {
       const tx = db.transaction(PDF_TEXT_STORE, "readonly");
-      const store = tx.objectStore(PDF_TEXT_STORE);
-      const out: PdfIndexSource[] = [];
-      const req = store.openCursor(projectRange(projectId));
+      // One request, not a cursor: a reload landing between cursor steps kept
+      // the old page alive (memory audit 2026-12-17).
+      const req = tx.objectStore(PDF_TEXT_STORE).getAll(projectRange(projectId));
+      let out: PdfIndexSource[] = [];
       req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) return;
         // The text hashes share the range; they are strings, the texts are records.
-        if (typeof cursor.value !== "string") out.push(cursor.value as PdfIndexSource);
-        cursor.continue();
+        out = (req.result as unknown[]).filter((value): value is PdfIndexSource => typeof value !== "string");
       };
       tx.oncomplete = () => resolve(out);
       tx.onerror = () => reject(tx.error);
@@ -260,6 +258,37 @@ export async function loadPdfTexts(projectId: string | null): Promise<PdfIndexSo
   } catch {
     return [];
   }
+}
+
+/**
+ * Which of these papers already have stored text, from the keys alone: a row
+ * can be hundreds of KB, and reading every one just to list ids kept whole
+ * documents alive across reloads (memory audit 2026-12-17).
+ */
+export async function storedPdfTextIds(
+  projectId: string | null,
+  paperIds: readonly string[],
+): Promise<Set<string>> {
+  const found = new Set<string>();
+  if (typeof indexedDB === "undefined" || paperIds.length === 0) return found;
+  try {
+    const db = await openAppDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PDF_TEXT_STORE, "readonly");
+      const store = tx.objectStore(PDF_TEXT_STORE);
+      for (const paperId of paperIds) {
+        const req = store.getKey(storeKey(projectId, paperId));
+        req.onsuccess = () => {
+          if (req.result !== undefined) found.add(paperId);
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    /* best-effort: an unknown paper is offered for indexing once more */
+  }
+  return found;
 }
 
 /**

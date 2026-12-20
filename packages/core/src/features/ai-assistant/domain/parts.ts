@@ -3,15 +3,9 @@ import { rust } from "../../../shared/rust.js";
 
 // --- ai-extraction ---
 /**
- * Concept extraction: finding the entities and ideas a workspace is about, so
- * they can become linked wiki pages.
- *
- * The seam is here rather than at `IModelConversation` on purpose. MCP inverts
- * control — an external client calls *us*, so there is no `complete()` to
- * invoke — and forcing both it and a direct API call behind one request/response
- * interface produces an adapter that has to lie about what it can do. Extraction
- * is the honest boundary: it can be satisfied synchronously by a model, or
- * asynchronously by a reviewed proposal, or with no model at all.
+ * Concept extraction: the entities and ideas a workspace is about, to become linked wiki pages. The seam
+ * is here rather than at `IModelConversation`: MCP inverts control, so a model, a reviewed proposal or
+ * no model at all can satisfy it.
  */
 export interface ExtractionDocument {
   id: string;
@@ -21,11 +15,7 @@ export interface ExtractionDocument {
 
 export interface ExtractionRequest {
   documents: readonly ExtractionDocument[];
-  /**
-   * Concepts already in the wiki. Passing them prevents drift — without it an
-   * extractor will happily coin "Variational Auto-Encoder" next to an existing
-   * "Variational Autoencoder" and split the graph in two.
-   */
+  /** Concepts already in the wiki, so an extractor does not coin a near-duplicate name. */
   existingConcepts?: readonly string[];
   maxConcepts?: number;
 }
@@ -147,14 +137,8 @@ export const AI_TOOL_NAMES = [
 export type AiToolName = (typeof AI_TOOL_NAMES)[number];
 
 /**
- * A provider identifier. Open on purpose: any OpenAI- or Anthropic-compatible
- * endpoint is a valid provider here, including a local Ollama or an
- * organisation's own gateway, and a closed union would have forced every one of
- * those into "custom".
- *
- * There is deliberately no default ordering. Ranking providers in the type
- * layer is how a supposedly neutral system acquires a favourite; which model
- * runs is the user's choice, made explicitly in settings.
+ * A provider identifier. Open: any OpenAI- or Anthropic-compatible endpoint is valid. No default
+ * ordering; which model runs is the user's explicit choice.
  */
 export type AiModelProviderId = string;
 
@@ -434,23 +418,9 @@ export function appendPaperNote(existing: string | undefined, addition: string):
 
 // --- model-concept-extractor ---
 /**
- * Concept extraction through a language model.
- *
- * Pure by construction: it builds a prompt, hands it to an injected
- * `IModelConversation`, and parses what comes back. No provider is named, no
- * endpoint is assumed, and nothing here knows whether the model runs on a
- * laptop or behind an API — that is the adapter's problem, and keeping it there
- * is what makes the feature genuinely model-agnostic rather than agnostic in
- * name with one vendor's quirks baked in.
- *
- * Documents are batched rather than sent one call per note. A hundred-note
- * workspace is a hundred billable calls the other way, on a key the user pays
- * for, and per-document extraction also loses the cross-document view that
- * makes a mention count meaningful.
- *
- * The prompt, the batching limits, the request shape and the merge/cap are in
- * the Rust core (wf-core `ai::model_extraction`). This class keeps the batch loop
- * and the model call, which are host work.
+ * Concept extraction through an injected `IModelConversation`, provider-agnostic. Documents are batched
+ * (fewer billable calls, cross-document view). Prompt, limits and merge are Rust
+ * (wf-core `ai::model_extraction`); this class keeps the batch loop and the model call.
  */
 export interface ModelExtractorOptions {
   /** Documents per model call. */
@@ -470,11 +440,8 @@ export interface RawConcept {
 }
 
 /**
- * Turn a parsed reply into an extraction result.
- *
- * Ids the model returns are checked against the batch rather than believed. A
- * model that hallucinates a document id would otherwise attach a source link to
- * an unrelated note. The checks run in the Rust core.
+ * Turn a parsed reply into an extraction result. Returned ids are checked against the batch (in Rust),
+ * so a hallucinated id cannot link an unrelated note.
  */
 export function toExtractionResult(
   raw: readonly RawConcept[],
@@ -559,12 +526,7 @@ export interface AiModelAdapter extends IModelConversation {
 }
 
 /**
- * Provider-neutral router.
- *
- * Selection is explicit: the caller names the provider it wants. There is no
- * fallback order, because a silent fallback means the user believes they are
- * talking to one model while another answers — which is worse than an error
- * telling them their choice is unavailable.
+ * Provider-neutral router. Selection is explicit, with no silent fallback to another model.
  */
 export class AiModelRouter implements IModelConversation {
   readonly provider: AiModelProviderId;
@@ -594,13 +556,7 @@ export class AiModelRouter implements IModelConversation {
 }
 
 // --- lexical-concept-extractor ---
-/**
- * Concept extraction with no model at all.
- *
- * The harvesting, merging and ranking live in the Rust core (wf-core
- * `ai::lexical_concepts`). This class is the host shim: it hands the documents
- * over and returns what comes back.
- */
+/** Concept extraction with no model: harvesting and ranking are Rust (wf-core `ai::lexical_concepts`). */
 export class LexicalConceptExtractor implements IConceptExtractor {
   readonly id = "lexical";
 

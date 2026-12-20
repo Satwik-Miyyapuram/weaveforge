@@ -405,10 +405,16 @@ function reportFolderChanges(paths: readonly string[]): void {
     let removed = false;
     for (const path of candidates) {
       const text = await fs.readText(path).catch(() => null);
-      // Unreadable: a directory event or a removal, nothing to announce. The
-      // shell keeps quiet about the app's own removals, so this one came from outside.
-      if (text === null) removed = true;
-      if (text === null || isOwnWrite(recordedAs(path), text)) continue;
+      if (text === null) {
+        // A folder still there only says a file in it changed, the app's own
+        // writes included; that file is reported itself.
+        if ((await fs.stat(path).catch(() => null))?.kind === "dir") continue;
+        // A removal, nothing to announce. The shell keeps quiet about the
+        // app's own removals, so this one came from outside.
+        removed = true;
+        continue;
+      }
+      if (isOwnWrite(recordedAs(path), text)) continue;
       outside.push(path);
     }
     // Folder closed meanwhile: these belong to a folder no longer shown.

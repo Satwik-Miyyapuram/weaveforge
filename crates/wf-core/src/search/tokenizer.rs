@@ -1,6 +1,7 @@
 //! Term normalization shared by indexing and querying: diacritic folding,
 //! lowercasing and CJK detection. Port of the TypeScript deleted in P1.8b, `packages/core/src/search/search-tokenizer.ts`.
 
+use indexmap::IndexSet;
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
@@ -103,15 +104,14 @@ pub const MIN_TOKEN_UTF16_LEN: usize = 2;
 /// Split text into search terms (see TS doc). Deduplicated, first occurrence wins.
 #[must_use]
 pub fn tokenize(text: &str, options: &TokenizerOptions) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: IndexSet<String> = IndexSet::new();
     let mut seen_raw: HashSet<&str> = HashSet::new();
     if text.is_empty() {
-        return out;
+        return Vec::new();
     }
     if options.tokenize_urls {
         for part in url_parts(text) {
-            push_unique(&mut out, &mut seen, part);
+            push_unique(&mut seen, part);
         }
     }
     let raw_tokens = text.split(|ch: char| !(is_letter_or_number(ch) || ch == '_'));
@@ -123,15 +123,14 @@ pub fn tokenize(text: &str, options: &TokenizerOptions) -> Vec<String> {
         }
         if options.split_camel_case {
             for part in camel_case_parts(raw) {
-                push_unique(&mut out, &mut seen, part);
+                push_unique(&mut seen, part);
             }
         }
         let lower = process_term(raw, options);
-        push_script_runs(&lower, &mut out, &mut seen);
+        push_script_runs(&lower, &mut seen);
     }
-    debug_assert_eq!(seen.len(), out.len());
-    debug_assert!(out.iter().all(|token| !token.is_empty()));
-    out
+    debug_assert!(seen.iter().all(|token| !token.is_empty()));
+    seen.into_iter().collect()
 }
 
 /// `tokenize` then `process_term` on each token: what MiniSearch indexes.
@@ -184,39 +183,35 @@ fn camel_case_parts(token: &str) -> Vec<String> {
 }
 
 /// Adds `token` unless already seen; empty tokens are never added.
-fn push_unique(out: &mut Vec<String>, seen: &mut HashSet<String>, token: String) {
-    debug_assert!(out.len() == seen.len());
-    let before = out.len();
-    if !token.is_empty() && seen.insert(token.clone()) {
-        out.push(token);
+fn push_unique(seen: &mut IndexSet<String>, token: String) {
+    if !token.is_empty() {
+        let _ = seen.insert(token);
     }
-    debug_assert!(out.len() <= before + 1);
 }
 
 /// Walks a lowercased raw token, grouping runs of CJK and non-CJK characters.
 /// `lower` is empty when Arabic folding removed every char; then nothing is added.
-fn push_script_runs(lower: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
-    debug_assert!(out.len() == seen.len());
+fn push_script_runs(lower: &str, seen: &mut IndexSet<String>) {
     let mut buffer = String::new();
     let mut buffer_is_cjk = false;
     for ch in lower.chars() {
         let cjk = is_cjk(ch);
         if !buffer.is_empty() && cjk != buffer_is_cjk {
-            push_run(&buffer, buffer_is_cjk, out, seen);
+            push_run(&buffer, buffer_is_cjk, seen);
             buffer.clear();
         }
         buffer_is_cjk = cjk;
         buffer.push(ch);
     }
     if !buffer.is_empty() {
-        push_run(&buffer, buffer_is_cjk, out, seen);
+        push_run(&buffer, buffer_is_cjk, seen);
         buffer.clear();
     }
     debug_assert!(buffer.is_empty());
 }
 
 /// Emits one script run: CJK as unigrams and bigrams, anything else whole.
-fn push_run(run: &str, cjk: bool, out: &mut Vec<String>, seen: &mut HashSet<String>) {
+fn push_run(run: &str, cjk: bool, seen: &mut IndexSet<String>) {
     debug_assert!(!run.is_empty());
     let tokens = if cjk {
         cjk_tokens(run)
@@ -224,7 +219,7 @@ fn push_run(run: &str, cjk: bool, out: &mut Vec<String>, seen: &mut HashSet<Stri
         vec![run.to_owned()]
     };
     for token in tokens {
-        push_unique(out, seen, token);
+        push_unique(seen, token);
     }
 }
 

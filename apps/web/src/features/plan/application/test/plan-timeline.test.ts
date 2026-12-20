@@ -4,7 +4,7 @@ import type { Milestone } from "@weaveforge/core";
 
 import { readyCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
-import { localIsoDay } from "../parts";
+import { localIsoDate } from "@weaveforge/core";
 
 before(async () => {
   await loadTestCore();
@@ -14,7 +14,7 @@ const ms = (id: string, targetDate: string | undefined, status: Milestone["statu
   ({ id, title: id, targetDate, status, dependencies: [], compute: [] }) as unknown as Milestone;
 
 const now = new Date(2026, 8, 26);
-const today = localIsoDay(now);
+const today = localIsoDate(now);
 
 test("no dated milestone, no timeline", () => {
   assert.equal(readyCore().planTimeline([ms("a", undefined)], today), null);
@@ -53,7 +53,7 @@ test("marks closer than the gap fold into one cluster", () => {
 });
 
 test("daysUntilDate counts calendar days, as planPace does (30-22)", () => {
-  const late = localIsoDay(new Date(2026, 8, 26, 23, 59));
+  const late = localIsoDate(new Date(2026, 8, 26, 23, 59));
   assert.equal(readyCore().daysUntilDate("2026-09-26", late), 0);
   assert.equal(readyCore().daysUntilDate("2026-09-27", late), 1);
   assert.equal(readyCore().daysUntilDate("2026-09-25", late), -1);
@@ -67,7 +67,7 @@ test("daysUntilDate is one day across a 25-hour night", () => {
   process.env.TZ = "Europe/Amsterdam";
   try {
     // Clocks go back on 25 October 2026: that day lasts 25 hours.
-    const justAfterMidnight = localIsoDay(new Date(2026, 9, 25, 0, 30));
+    const justAfterMidnight = localIsoDate(new Date(2026, 9, 25, 0, 30));
     assert.equal(readyCore().daysUntilDate("2026-10-26", justAfterMidnight), 1);
     assert.equal(readyCore().daysUntilDate("2026-10-25", justAfterMidnight), 0);
   } finally {

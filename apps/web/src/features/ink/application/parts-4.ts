@@ -15,30 +15,16 @@ import type { FilteredNibSample } from "./parts-2";
 
 // --- pen-gate ---
 /**
- * The palm rules: which pointer may draw, and what makes a touch a hand.
- *
- * Split out of `use-pen-capture.ts` when that file crossed the repository's
- * 800-line source limit, and the seam is the right one: this half is **shared** —
- * the reader imports {@link InkPenGate} through the feature's index and has since
- * step 2 — while the half that stayed is the ink note's own capture pipeline. The
- * gate has no worker, no samples and no React in it; it is three deterministic
- * comparisons and the state they need.
- *
- * The rules themselves are §3.1 and §3.2 of the plan, explained at each one.
+ * The palm rules: which pointer may draw, and what makes a touch a hand (plan §3.1–§3.2).
+ * Shared with the reader; no worker, samples or React, just deterministic comparisons.
  */
 /* -------------------------------------------------------------------------
  * The palm rules
  * ------------------------------------------------------------------------- */
 
 /**
- * The palm threshold (mm²) and the CSS pixel scale come from Rust, `inkContactConsts`.
- *
- * `PointerEvent.width`/`height` are **CSS pixels**, not millimetres, so the
- * comparison converts with the CSS definition of a pixel (1/96 inch) rather than
- * pretending the two are the same unit — the trap §3.2 names. A pen nib reports a
- * contact well under a square millimetre; a resting palm reports tens of them.
- *
- * Read once, on first use, and kept for the page's life.
+ * The palm threshold (mm²) and CSS pixel scale come from Rust, `inkContactConsts`. `PointerEvent`
+ * sizes are CSS pixels (1/96 in), not millimetres (§3.2). Read once and kept.
  */
 let contactConsts: { cssPxPerMm: number; palmContactAreaMm2: number } | null =
   null;
@@ -95,18 +81,9 @@ export interface PenClaim {
 }
 
 /**
- * The three palm layers, as one deterministic object.
- *
- * No pressure-based guessing, no classifier, no `tiltX` heuristics: every rule
- * below is a comparison on values a `PointerEvent` carries already, so each is
- * testable with a synthetic event and a user can predict what their own tablet
- * will do.
- *
- * `defer` is not a fourth opinion — it is rule five, the no-move rule, which
- * cannot be decided from a single event. The caller arms a {@link TOUCH_DEFER_MS}
- * timer and reports the answer through {@link InkPenGate.confirm}. Deferral
- * applies to **touch only**: a pen starts immediately, because deferring a pen by
- * 120 ms would add exactly the latency this feature exists to remove.
+ * The three palm layers, as one deterministic object: comparisons on `PointerEvent` values only,
+ * no classifier. `defer` is rule five (no-move): the caller arms a {@link TOUCH_DEFER_MS} timer and
+ * reports via {@link InkPenGate.confirm}. Touch only: deferring a pen would add latency.
  */
 export class InkPenGate {
   /** Layer three: the wrist guard. While it is on, a finger never draws. */
@@ -142,18 +119,8 @@ export class InkPenGate {
   }
 
   /**
-   * Why a touch is a palm, or `null` when nothing says it is one.
-   *
-   * Two of §3.2's signals, classified rather than folded into a boolean, because
-   * what the gate does about them differs: a contact the size of a hand and a
-   * contact in the corner the writing hand rests in are both palms, and saying so
-   * out loud is what makes the quadrant rule — "the rule most likely to be wrong,
-   * and therefore the first thing 'Pen only' overrides" — testable on its own.
-   *
-   * The quadrant half needs a pen down within {@link PALM_PEN_GRACE_MS} and the
-   * surface's box. The touch that lands *after* the pen is already refused by
-   * layer one, so what this classifies in practice is the hand that landed first:
-   * it is deferred, and a pen arriving inside the window turns it into a palm.
+   * Why a touch is a palm, or `null`: hand-sized contact, or the writing-hand quadrant (needs a pen
+   * down within {@link PALM_PEN_GRACE_MS} and the surface's box). Classified so each is testable.
    */
   palmReason(event: PenGateEvent): PalmReason | null {
     if (event.pointerType !== "touch") return null;
@@ -190,16 +157,8 @@ export class InkPenGate {
   }
 
   /**
-   * Decide *and* claim: the pointer that draws owns the stroke until it ends.
-   *
-   * A second touch while one is already drawing is not a second stroke — a hand
-   * does not write twice at once. Both are palms, and the first is cancelled if it
-   * is young enough that it cannot have been intended.
-   *
-   * A pen outranks a touch unconditionally. The hand cannot be writing while the
-   * pen is, so a pen down takes the surface and whatever touch stroke is in
-   * progress is discarded — which is what makes the quadrant rule safe to get
-   * wrong: its worst case is a cancelled finger, and the next stroke is unaffected.
+   * Decide *and* claim: the pointer that draws owns the stroke until it ends. A second touch is a palm
+   * (a young first touch is cancelled too). A pen outranks a touch unconditionally.
    */
   begin(event: PenGateEvent): PenClaim {
     const decision = this.decide(event);
@@ -253,12 +212,8 @@ export class InkPenGate {
   }
 
   /**
-   * The deferred touch's verdict, from the caller's timer.
-   *
-   * A touch that has not moved more than {@link TOUCH_MOVE_SLOP_PX} in
-   * {@link TOUCH_DEFER_MS} is a palm; one that moved is a finger, and draws on a
-   * tablet with no pen in use. A pointer that is no longer the active one — a
-   * pen claimed the stroke meanwhile — is refused.
+   * The deferred touch's verdict: moved under {@link TOUCH_MOVE_SLOP_PX} in {@link TOUCH_DEFER_MS} is a
+   * palm, otherwise a finger. A pointer no longer active is refused.
    */
   confirm(pointerId: number, at: { x: number; y: number } | null): PenDecision {
     const origin = this.deferred.get(pointerId);
@@ -293,11 +248,8 @@ export class InkPenGate {
   }
 
   /**
-   * Whether a point sits where the writing hand rests.
-   *
-   * The rule most likely to be wrong, and therefore the first thing the "Pen
-   * only" toggle overrides. It needs the surface's box; without one the rule is
-   * skipped rather than guessed at.
+   * Whether a point sits where the writing hand rests. The likeliest rule to be wrong ("Pen only"
+   * overrides it first); skipped without the surface's box.
    */
   private isHandQuadrant(
     clientX: number,
@@ -316,18 +268,9 @@ export class InkPenGate {
 
 // --- pen-haptics ---
 /**
- * The pen's own haptics (docs/internal/design/ink-native-bridges.md §4).
- *
- * A Surface Slim Pen 2 has an actuator in the barrel; driven with the pencil
- * waveform at an intensity set from pressure and speed, it feels like graphite
- * on paper — and, held still, like nothing, since friction is kinetic. The
- * engine that drives it lives in the desktop app's helper process; this side
- * only decides *what* to send and *how often*: one sample every ~8 ms at most,
- * with the velocity in the units the engine's gate is tuned in, and a stop the
- * moment the pen lifts.
- *
- * Nothing here is used unless the desktop bridge says the OS has the API. A
- * browser, or a Mac, gets a no-op.
+ * The pen's own haptics (docs/internal/design/ink-native-bridges.md §4): the desktop helper drives
+ * the actuator; this side decides what to send, at most every ~8 ms, and stops the moment the pen
+ * lifts. A no-op unless the desktop bridge reports the OS API.
  */
 /** How often a sample goes down the pipe: 120 Hz, the digitiser's own rate. */
 const UPDATE_INTERVAL_MS = 8;
@@ -390,21 +333,9 @@ export function createPenHaptics(
 
 // --- recognise-page ---
 /**
- * One page through recognition: segment, recognise line by line, post-match,
- * keep the corrections, and write the result back into the page model and the
- * text layer (§5.4).
- *
- * Two rules carry the design:
- *
- * - **A correction survives.** A line whose stored `confidence` is `1` was
- *   accepted by a person, and re-recognition never overwrites it. The line is
- *   found again by its strokes' y-band — the same strokes in the same place are
- *   the same line, whatever order they come back in — so a page that was
- *   re-segmented after an added margin note still keeps its accepted text.
- * - **Progress is per line.** The first run of a page is on demand and shows
- *   which line it is on (§5.4), so each line is its own engine call. Windows Ink
- *   answers in milliseconds, and it is the only engine that answers at all in
- *   this build.
+ * One page through recognition (§5.4): segment, recognise line by line, post-match, write back.
+ * A correction (`confidence` 1) survives re-recognition, matched by its strokes' y-band.
+ * Progress is per line: each line is its own engine call.
  */
 export interface RecognisePageInput {
   page: InkPage;

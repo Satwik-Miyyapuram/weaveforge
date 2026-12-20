@@ -19,6 +19,7 @@ pub mod chunk;
 pub mod chunk_flow;
 pub mod chunk_read;
 pub mod clip_to_area;
+pub mod colour;
 pub mod curve;
 pub mod decode;
 pub mod eraser_sweep;

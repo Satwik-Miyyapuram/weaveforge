@@ -26,6 +26,14 @@ test("each sort orders the cards", () => {
   assert.deepEqual(ids("year"), ["c", "a", "b"]);
 });
 
+test("a paper file without created-at or updated-at sorts last, not throwing", () => {
+  // A missing stamp stays missing on read (file-paper-repository fromRow), so it is undefined here.
+  const unstamped = { id: "u", title: "old", authors: [], status: "to_read", tags: [] } as never;
+  const order = (key: string) => sortPapers([unstamped, ...papers], sanitizePaperSort(key)).map((p: { id: string }) => p.id);
+  assert.deepEqual(order("added"), ["b", "a", "c", "u"]);
+  assert.deepEqual(order("edited"), ["c", "a", "b", "u"]);
+});
+
 test("an unknown stored sort is Added, and sorting leaves the input alone", () => {
   assert.equal(sanitizePaperSort("nope"), "added");
   assert.equal(sanitizePaperSort(undefined), "added");

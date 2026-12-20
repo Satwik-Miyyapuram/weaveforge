@@ -12,10 +12,8 @@ export interface InkWordReadings {
 }
 
 /**
- * The most an engine's line may score. `1` is reserved: it marks a line a
- * person corrected, which `recognisePage` keeps through the next run rather
- * than recognising again, so an engine that reported `1` would freeze its own
- * guesses.
+ * The most an engine's line may score. `1` is reserved for a person's correction, which `recognisePage`
+ * keeps through re-runs.
  */
 export const INK_ENGINE_MAX_CONFIDENCE = 0.95;
 
@@ -36,23 +34,9 @@ interface Chosen {
 
 // --- figure ---
 /**
- * Figures: images placed on a page, in the text that already carries the page.
- *
- * A page of an ink note is markdown whose body is the recognised text layer;
- * a figure is one more image ref in that body — `![figure x=… y=… w=… h=…](vault:…)`
- * — so it lives where the note's own image bookkeeping already looks, moves
- * with the page under the CRDT, and survives as text in git. The same tokens
- * after an image's own alt text (`![photo right c=0,0,10,10|60%]`) place a
- * markdown note's image, because the two should not grow two syntaxes.
- *
- * The tokens are page units — tenths of a millimetre, the units every other
- * ink coordinate is in — except `c`, which is crop insets as percentages of
- * the image's own box (left, top, right, bottom) the way every crop tool
- * numbers them. A crop is geometry, not destruction: the bytes are untouched
- * and the crop is undone by clearing the token.
- *
- * The parsing and box maths live in the Rust core (`ink::figure`); this file
- * keeps the types and the signatures callers reach through `typedCore()`.
+ * Figures: images placed on a page as image refs in its text layer (`![figure x=… y=… w=… h=…](vault:…)`),
+ * so they move with the page under the CRDT and survive in git. Tokens are page units (0.1 mm), except
+ * `c`: crop insets as percentages (non-destructive). Parsing and box maths are Rust (`ink::figure`).
  */
 /** The alt text that marks an image ref as a placed figure rather than prose. */
 export const FIGURE_ALT = "figure";
@@ -114,22 +98,8 @@ export interface RecognisedLineText {
 // --- smooth ---
 /** Types for smooth. Its logic is in Rust (crates/wf-core, exposed by wf-wasm). */
 /**
- * Stroke smoothing at commit: the pass that makes a stroke look drawn.
- *
- * The live filter (1-Euro) is causal, so it can only trade lag for smoothness
- * and leaves what a digitiser adds at 120 Hz: a sample every 0.3–1 mm whose
- * spacing and lateral position both jitter by a fraction of a unit. A curve
- * through those samples wobbles at the sample rate, which is the "not smooth"
- * a reader sees next to OneNote's ink, and it is not lag OneNote is spending to
- * avoid it — its stroke is *refitted* once the pen lifts.
- *
- * This is that refit, done the cheap way: the stroke is resampled to an even
- * spacing along its length, and the resampled points are run through a
- * binomial kernel with the ends pinned. The kernel is non-causal, so there is
- * no lag to pay, and at the spacing used it moves a point by less than the
- * width of the nib while removing the sample-rate wobble entirely. Corners
- * survive because the kernel is only two samples wide: a sharp turn rounds by
- * under half a millimetre, which is what a real pen does.
+ * Stroke smoothing at commit: resample to even spacing, then a two-sample binomial kernel with ends
+ * pinned. Non-causal (no lag), removes sample-rate wobble, rounds corners under half a millimetre.
  */
 
 /** Spacing the stroke is resampled to before smoothing, in 0.1 mm. */
@@ -168,59 +138,34 @@ export interface LiveInkStrokePacker {
 // --- width ---
 /** Types for width. Its logic is in Rust (crates/wf-core, exposed by wf-wasm). */
 /**
- * Ink nib widths, in **tenths of a millimetre**, for ink *notes*.
- *
- * This module exists because the reader's width helpers are in PDF units and
- * cannot be reused for the sidecar. `clampInkWidth` (`reader/ink-stroke.ts`)
- * clamps to `[0.75, 24]`, which read as 0.1 mm is `[0.075 mm, 2.4 mm]` — a 6 mm
- * highlighter would clamp to less than the pen's own maximum, and
- * `HIGHLIGHTER_MIN_WIDTH = 8` would classify a 0.9 mm pen as a highlighter while
- * missing a 0.6 mm one. Ink notes store one integer width per stroke and one
- * pressure per point, so the units, the thresholds and the taper all live here
- * and `reader/ink-stroke.ts` is left alone.
- *
- * A page is A4 at 2100 × 2970 units (210 × 297 mm), which is what makes the
- * `Int16` coordinate range in the chunk format comfortable: ±32767 units is
- * ±3.2 m, and a single page never approaches it.
+ * Ink nib widths, in tenths of a millimetre, for ink notes (the reader's helpers are in PDF units).
+ * A page is A4 at 2100 × 2970 units, well inside the chunk's `Int16` range.
  */
 
 /** Units per millimetre. Every width and coordinate in ink notes is in these. */
 export const INK_WIDTH_UNITS_PER_MM = 10;
 
 /**
- * The pen widths the ink bar offers, in 0.1 mm: 0.1, 0.3, 0.5 and 0.7 mm —
- * the nib sizes a stationery catalogue prints, so a person who writes with a
- * 0.3 gets the line they know. They are the rendered width at rest pressure;
- * pressure and speed move it either way from there (below).
+ * The pen widths the ink bar offers, in 0.1 mm: 0.1, 0.3, 0.5 and 0.7 mm, the rendered width at rest
+ * pressure.
  */
 export const INK_PEN_WIDTHS = [1, 3, 5, 7] as const;
 
-/**
- * The default pen, 0.3 mm — the fine-liner most handwriting is done with —
- * and the width a stroke with no usable one falls back to. The sheet's text
- * is sized to match it: 4.8 mm type on a 7.2 mm pitch is what a 0.3 mm pen
- * writes on college-ruled paper (`INK_UNDERLAY`).
- */
+/** The default pen, 0.3 mm, and the fallback width; the sheet's text is sized to match (`INK_UNDERLAY`). */
 export const INK_PEN_WIDTH = 3;
 
 /** Highlighter nib: 6 mm, the width the plan and the prototype both name. */
 export const INK_HIGHLIGHTER_WIDTH = 60;
 
 /**
- * The highlighter widths the ink bar offers, in 0.1 mm: 3, 4.5, 6 and 9 mm —
- * a single text line, a line and a half, the default, and two lines. Each
- * stays at or above `INK_HIGHLIGHTER_MIN_WIDTH`, so a stored stroke without a
- * tool still reads back as a highlighter.
+ * The highlighter widths the ink bar offers, in 0.1 mm: 3, 4.5, 6 and 9 mm, all at or above
+ * `INK_HIGHLIGHTER_MIN_WIDTH`.
  */
 export const INK_HIGHLIGHTER_WIDTHS = [30, 45, 60, 90] as const;
 
 /**
- * At or above this width a stroke is painted as a highlighter.
- *
- * The stored `tool` field is authoritative and this is the fallback for a
- * stroke that has none — a chunk written by an older version, or a reader-ink
- * stroke imported into a page. 2.5 mm sits well clear of the 1.0 mm pen and
- * well under the 6 mm highlighter.
+ * At or above this width a stroke is painted as a highlighter. Fallback only: the stored `tool` field
+ * is authoritative.
  */
 export const INK_HIGHLIGHTER_MIN_WIDTH = 25;
 

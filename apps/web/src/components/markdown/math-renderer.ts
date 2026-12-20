@@ -37,9 +37,12 @@ export function loadedMathRenderer(): MathRenderer | null {
   return loaded;
 }
 
-/** Load KaTeX once, however many callers ask. */
+/** Load KaTeX (and its stylesheet in the browser) once, however many callers ask. */
 export function loadMathRenderer(): Promise<MathRenderer> {
-  inFlight ??= import("katex").then((module) => {
+  inFlight ??= Promise.all([
+    import("katex"),
+    typeof window !== "undefined" ? import("katex/dist/katex.min.css").catch(() => {}) : Promise.resolve(),
+  ]).then(([module]) => {
     loaded = { renderToString: module.renderToString as MathRenderer["renderToString"] };
     return loaded;
   });

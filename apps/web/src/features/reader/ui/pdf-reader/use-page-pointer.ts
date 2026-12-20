@@ -34,12 +34,8 @@ export interface PagePointerDeps {
   createTool: ReaderCreateTool;
   createColor: string;
   /**
-   * Whether the page's ink can be written and picked up — the pen is out.
-   *
-   * With the pen away the ink is rendered and read-only: the pointer tool then
-   * has one job, which is the page's own text, and a press that lands on a
-   * stroke goes through it to the words underneath rather than picking the
-   * stroke up.
+   * Whether the page's ink can be written and picked up (the pen is out). Otherwise ink is read-only
+   * and a press on a stroke goes through to the text underneath.
    */
   inkEditable: boolean;
   selectedAnnId: string | null;
@@ -66,13 +62,7 @@ export interface PagePointer {
   movePreview: { ids: string[]; dx: number; dy: number } | null;
   /** True while a drag is moving ink, which is not a text selection. */
   isMovingInk: () => boolean;
-  /**
-   * The loop the pointer tool is drawing, in PDF user space, or null.
-   *
-   * The lasso is the sheet's gesture on a paper: drag a ring round the marks,
-   * and what is inside is selected. It is drawn while it is being drawn, the
-   * way the sheet draws it.
-   */
+  /** The loop the pointer tool is drawing (lasso), in PDF user space, or null. */
   lassoPath: readonly number[] | null;
   /** The page the loop is on; the loop is one page's marks. */
   lassoPage: number | null;
@@ -86,11 +76,8 @@ export interface PagePointer {
    */
   endInkGroup: () => void;
   /**
-   * Throw away the mark in progress, without writing it.
-   *
-   * A second finger landing turns the first one's stroke into a pinch, and a
-   * half-drawn stroke must not be saved — it was a hand resting on the glass,
-   * not a line. The sheet does the same when a palm arrives.
+   * Throw away the mark in progress, without writing it: a second finger turns the stroke into a
+   * pinch, and the half-drawn stroke was a resting hand.
    */
   cancelStroke: () => void;
   /**
@@ -113,13 +100,8 @@ export interface PagePointer {
 }
 
 /**
- * Everything the pointer does on a page: draw, erase, move a mark, drag out a
- * region for text or an image.
- *
- * They belong together because one gesture crosses all of them. Pointer-down
- * decides which of them owns the drag, and the refs holding that decision are
- * read again on move and on up; the live preview state exists only for the
- * length of that same gesture.
+ * Everything the pointer does on a page: draw, erase, move a mark, drag a region. One gesture
+ * crosses all of them: pointer-down decides the owner, read again on move and up.
  */
 export function usePagePointer({
   canCreate,
@@ -139,14 +121,8 @@ export function usePagePointer({
   inkUndoSteps = 0,
 }: PagePointerDeps): PagePointer {
   /**
-   * Which pointer may draw, which is ink's palm handling and not the reader's.
-   *
-   * Palm rejection without a device API: a tablet reports the hand resting on the
-   * glass as an ordinary `touch` pointer, indistinguishable from a fingertip, so
-   * drawing turned every resting palm into a stroke. The rules live in
-   * `features/ink` because an ink note needs exactly the same ones — and this is
-   * the layer §3.1 says to keep *exactly* as it is, which is why the reader still
-   * draws a touch immediately rather than deferring it (see `pointerMayDraw`).
+   * Which pointer may draw: ink's palm rules (`InkPenGate`), kept exactly as §3.1 says, so the reader
+   * draws a touch immediately (see `pointerMayDraw`).
    */
   const penGate = useRef<InkPenGate>(new InkPenGate({ handedness: "right" }));
   /**
@@ -200,13 +176,8 @@ export function usePagePointer({
   /** Region a text annotation was drawn over, awaiting its text. */
   const [pendingTextBox, setPendingTextBox] = useState<PendingTextBox | null>(null);
   /**
-   * Changing tool — or putting the pen down — lets the lasso go.
-   *
-   * A selection belongs to the tool that made it: leaving it up while the pen
-   * is in hand would draw halos round marks nobody is pointing at, and the next
-   * press over one of them would drag the selection instead of drawing. With
-   * the pen away there is no selection to hold at all, because the ink is
-   * read-only.
+   * Changing tool, or putting the pen down, lets the lasso go: a selection belongs to the tool that
+   * made it, and with the pen away the ink is read-only.
    */
   useEffect(() => {
     clearLasso();
@@ -233,15 +204,8 @@ export function usePagePointer({
   }
 
   /**
-   * Whether this pointer is allowed to draw.
-   *
-   * The palm rules are ink's (`InkPenGate`); what is the reader's is the answer to
-   * a deferred touch. The plan's rule five holds a touch for 120 ms to see whether
-   * it moves, and an ink note wants that because its surface has no scroll of its
-   * own. A PDF page already scrolls by finger through `touch-action`, so deferring
-   * here would add latency to finger drawing without buying anything — the
-   * deferred verdict is therefore read as "draw", which is what this reader has
-   * always done.
+   * Whether this pointer is allowed to draw. A deferred touch reads as "draw": a PDF page already
+   * scrolls by finger via `touch-action`, so deferring would only add latency.
    */
   function pointerMayDraw(event: React.PointerEvent): boolean {
     const decision = penGate.current.decide({
@@ -287,11 +251,8 @@ export function usePagePointer({
   }
 
   /**
-   * Save a finished stroke, joining the mark in progress when there is one.
-   *
-   * See `canJoinInkGroup`: strokes drawn in one breath, same nib, same colour,
-   * same page are one annotation. That is what stops a handwritten sentence
-   * becoming twenty rows in the table and twenty entries in the sidebar.
+   * Save a finished stroke, joining the mark in progress when there is one (`canJoinInkGroup`), so a
+   * handwritten sentence is one annotation, not twenty.
    */
   async function persistInkStroke(input: {
     pageNumber: number;
