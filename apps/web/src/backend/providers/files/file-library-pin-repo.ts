@@ -7,7 +7,9 @@
 import type { ILibraryPinRepository, IWorkspaceFs, LibraryPin, NewLibraryPinInput, ShareableType } from "@weaveforge/core";
 import type { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
 import { changeJsonRows, readJsonRows, type JsonRow } from "@/lib/json-rows-file";
+import { readLegacyIdMap } from "@/features/papers/infrastructure/paper-id-map";
 import type { RootLike } from "./file-entity-store";
+import { readItemIdMap } from "./item-id-strip";
 import { activeOrNone } from "./project-settings";
 
 /** The slice of `FilePaperRepository` this needs. */
@@ -21,20 +23,31 @@ export function libraryPinsPath(project: string): string {
 }
 
 /**
- * Moves the 0.9.14 workspace pins into `open`, the first project opened after the update (the old
- * rows say no project). A pin already in the project wins; with no project open the rows wait.
+ * Moves the 0.9.14 workspace pins that belong to `open` into its folder. The old rows say no project,
+ * so a row belongs to `open` when its target is a path inside it, or an old id its paper or item id
+ * map names (read from `idsFs`). The other rows wait in the workspace file for their own project; the
+ * file goes once it is empty. A pin already in the project wins; with no project open the rows wait.
  */
-export async function migrateLibraryPins(fs: IWorkspaceFs, open: string): Promise<void> {
+export async function migrateLibraryPins(fs: IWorkspaceFs, open: string, idsFs: IWorkspaceFs = fs): Promise<void> {
   if (!open) return;
   const { text, rows } = await readJsonRows(fs, LEGACY_PINS);
   if (text === null) return;
-  if (rows.length > 0) {
+  const oldIds = new Set([
+    ...Object.keys(await readLegacyIdMap(idsFs, open)),
+    ...Object.keys(await readItemIdMap(idsFs, open)),
+  ]);
+  const owned = (row: JsonRow) => String(row.resourceId).startsWith(`${open}/`) || oldIds.has(String(row.resourceId));
+  const moving = rows.filter(owned);
+  let left = rows;
+  if (moving.length > 0) {
     await changeJsonRows(fs, libraryPinsPath(open), (have) => [
       ...have,
-      ...rows.filter((row) => !have.some((kept) => isPin(kept, String(row.resourceType), String(row.resourceId)))),
+      ...moving.filter((row) => !have.some((kept) => isPin(kept, String(row.resourceType), String(row.resourceId)))),
     ]);
+    // Taken out of the workspace file only after they are in the project's, so a crash between keeps them.
+    left = await changeJsonRows(fs, LEGACY_PINS, (all) => all.filter((row) => !owned(row)));
   }
-  await fs.remove(LEGACY_PINS);
+  if (left.length === 0) await fs.remove(LEGACY_PINS);
 }
 
 /** Files mode has one local user and one project per folder, so these stay empty. */

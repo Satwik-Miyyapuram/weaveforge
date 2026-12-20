@@ -138,7 +138,7 @@ export function wireFileBackend(parts: FileBackendParts): FileRepositories {
   const paperFields = new FilePaperFieldRepository(papers, projectSettings, fs, root);
   return {
     paperRepository: papers,
-    libraryPinRepository: new FileLibraryPinRepository(papers, fs, root, oncePerOpen(root, (open) => migrateLibraryPins(fs, open), "Moving library pins into the project folder did not finish.")),
+    libraryPinRepository: new FileLibraryPinRepository(papers, fs, root, oncePerOpen(root, (open) => migrateLibraryPins(fs, open, items), "Moving library pins into the project folder did not finish.")),
     citationAlertTrackRepository: new FileCitationAlertTrackRepository(projectSettings, root),
     annotationPinRepository: new FileAnnotationPinRepository(fs, root),
     tagRepository: new FileTagRepository(papers, settings),

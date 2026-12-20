@@ -4,7 +4,10 @@ import { MemoryWorkspaceFs } from "@core-test/memory-workspace-fs";
 import { FilePaperRepository } from "@/features/papers/infrastructure/file-paper-repository";
 import { typedCore } from "@/lib/rust-core";
 import { loadTestCore } from "@/lib/test/load-test-core";
+import { idMapPath } from "@/features/papers/infrastructure/paper-id-map";
+import { readJsonRows } from "@/lib/json-rows-file";
 import { FileLibraryPinRepository, libraryPinsPath, migrateLibraryPins } from "../file-library-pin-repo";
+import { itemIdMapPath } from "../item-id-strip";
 
 before(loadTestCore);
 
@@ -78,6 +81,7 @@ test("a pin that is not a paper in this folder is a row of the project's library
 
 test("pins live in the open project's folder; the 0.9.14 workspace file moves in once", async () => {
   const { fs, papers } = await setup();
+  await fs.writeFile(itemIdMapPath(ROOT), JSON.stringify({ e1: `${ROOT}/experiments/e.experiment.md`, n1: `${ROOT}/notes/n.note.md` }));
   await fs.writeFile(LEGACY_PINS, JSON.stringify([
     { id: "p1", resourceType: "experiment", resourceId: "e1", ownerId: "me", createdAt: "2026-01-01" },
     { id: "p2", resourceType: "note", resourceId: "n1", ownerId: "me", createdAt: "2026-01-02" },
@@ -90,6 +94,47 @@ test("pins live in the open project's folder; the 0.9.14 workspace file moves in
   assert.equal(await fs.stat(LEGACY_PINS), null);
   await migrateLibraryPins(fs, ROOT);
   assert.deepEqual((await pins.listForProject()).map((p) => p.id), ["mine", "p1"]);
+});
+
+test("a 0.9.14 workspace pin moves only into the project it belongs to, not the first one opened", async () => {
+  const fs = new MemoryWorkspaceFs();
+  // Project A knows old paper id pa; project B knows old item id eb and old paper id pb; xb is already a path in B.
+  await fs.writeFile(idMapPath("a"), JSON.stringify({ pa: "a/papers/pa.paper.md" }));
+  await fs.writeFile(itemIdMapPath("b"), JSON.stringify({ eb: "b/experiments/eb.experiment.md" }));
+  await fs.writeFile(idMapPath("b"), JSON.stringify({ pb: "b/papers/pb.paper.md" }));
+  await fs.writeFile(LEGACY_PINS, JSON.stringify([
+    { id: "1", resourceType: "paper", resourceId: "pa" },
+    { id: "2", resourceType: "experiment", resourceId: "eb" },
+    { id: "3", resourceType: "paper", resourceId: "pb" },
+    { id: "4", resourceType: "milestone", resourceId: "b/milestones/xb.milestone.md" },
+    { id: "5", resourceType: "milestone", resourceId: "nowhere" },
+  ]));
+  const idsIn = async (project: string) => (await readJsonRows(fs, libraryPinsPath(project))).rows.map((row) => row.id);
+  const legacyIds = async () => (await readJsonRows(fs, LEGACY_PINS)).rows.map((row) => row.id);
+
+  await migrateLibraryPins(fs, "a");
+  assert.deepEqual(await idsIn("a"), ["1"]);
+  assert.deepEqual(await idsIn("b"), []);
+  assert.deepEqual(await legacyIds(), ["2", "3", "4", "5"]);
+
+  await migrateLibraryPins(fs, "b");
+  assert.deepEqual(await idsIn("b"), ["2", "3", "4"]);
+  assert.deepEqual(await idsIn("a"), ["1"]);
+  // A pin no project claims waits; the file goes only once every pin found its project.
+  assert.deepEqual(await legacyIds(), ["5"]);
+  await fs.writeFile(itemIdMapPath("c"), JSON.stringify({ nowhere: "c/milestones/m.milestone.md" }));
+  await migrateLibraryPins(fs, "c");
+  assert.deepEqual(await idsIn("c"), ["5"]);
+  assert.equal(await fs.stat(LEGACY_PINS), null);
+});
+
+test("old ids are read through `idsFs`, so the wiring can wait for the id strips to write their maps", async () => {
+  const fs = new MemoryWorkspaceFs();
+  await fs.writeFile(LEGACY_PINS, JSON.stringify([{ id: "1", resourceType: "experiment", resourceId: "e1" }]));
+  const idsFs = new MemoryWorkspaceFs();
+  await idsFs.writeFile(itemIdMapPath("a"), JSON.stringify({ e1: "a/experiments/e1.experiment.md" }));
+  await migrateLibraryPins(fs, "a", idsFs);
+  assert.deepEqual((await readJsonRows(fs, libraryPinsPath("a"))).rows.map((row) => row.id), ["1"]);
 });
 
 test("with no project open the old workspace pins wait and nothing new can be pinned", async () => {
