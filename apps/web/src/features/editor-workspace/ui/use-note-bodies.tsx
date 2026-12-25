@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import { getContainer } from "@/bootstrap";
 import { Button } from "@/components/button";
 import { ScreenLoader } from "@/components/weaveforge-loader";
+import { awaitInkWrites } from "@/features/ink/application/parts";
 import { formatError } from "@/lib/format-error";
-import type { TabRef } from "@weaveforge/wasm";
+import { hasLazyBody, type PaneLayout, type TabRef } from "@weaveforge/wasm";
 import type { Document } from "../application/parts";
+import { openTabs } from "./pane-view";
 
 /**
  * Full note bodies for the workspace's tabs. The summary the set was built from
@@ -119,6 +121,47 @@ export function useNoteBodies(
     );
   }, [setDocuments]);
   return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone, drop };
+}
+
+/**
+ * Waits for unmounting editors to flush pending saves (both ink sidecars and
+ * the NoteSaves queue) before dropping cached full bodies for closed tabs.
+ */
+export function useDeferredDropBodies(
+  layout: PaneLayout,
+  layoutRef: MutableRefObject<PaneLayout>,
+  settled: (id: string) => Promise<void>,
+  dropBodies: (ids: readonly string[]) => void,
+) {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const prevOpenLazyIdsRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const openNow = new Set(openTabs(layout).filter((tab) => hasLazyBody(tab.kind)).map((tab) => tab.id));
+    const closedLazyIds: string[] = [];
+    for (const id of prevOpenLazyIdsRef.current) {
+      if (!openNow.has(id)) closedLazyIds.push(id);
+    }
+    prevOpenLazyIdsRef.current = openNow;
+    if (closedLazyIds.length === 0) return;
+    for (const id of closedLazyIds) {
+      void (async () => {
+        await awaitInkWrites(id);
+        await settled(id);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await awaitInkWrites(id);
+        await settled(id);
+        if (!mountedRef.current) return;
+        const stillOpen = new Set(openTabs(layoutRef.current).map((tab) => tab.id));
+        if (!stillOpen.has(id)) dropBodies([id]);
+      })();
+    }
+  }, [layout, layoutRef, settled, dropBodies]);
 }
 
 /**

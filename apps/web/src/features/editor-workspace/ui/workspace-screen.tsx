@@ -34,7 +34,7 @@ import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
 import { CLOSED_TABS_KEPT, decodeOpenNoteIds, encodeOpenNoteIds, keepHydratedBodies, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
-import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
+import { HydratingDocument, useDeferredDropBodies, useNoteBodies } from "./use-note-bodies";
 import { documentWriters } from "./document-writers";
 import { useLinkTargets } from "./use-link-targets";
 import { useOutsideEditRefresh } from "./use-outside-edit-refresh";
@@ -46,7 +46,6 @@ import { holdOpenNotes } from "@/features/workspace/application/parts-3";
 import type { RenamedVaultPage } from "@/features/vault/application/rename-updates-links";
 import { toastLinkRewriteFailed } from "@/features/vault/application/rename-link-toast";
 import { useInkSaveStatus } from "./use-ink-save-status";
-import { awaitInkWrites } from "@/features/ink/application/parts";
 import { handBackRenamedBody } from "../application/rename-hand-back";
 import { PaneView, openTabs } from "./pane-view";
 import { QuickOpenDialog } from "./quick-open-dialog";
@@ -252,37 +251,8 @@ export function WorkspaceScreen() {
     };
   }, [reload, hydrate, projectId, show]);
 
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const prevOpenLazyIdsRef = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const openNow = new Set(openTabs(layout).filter((tab) => hasLazyBody(tab.kind)).map((tab) => tab.id));
-    const closedLazyIds: string[] = [];
-    for (const id of prevOpenLazyIdsRef.current) {
-      if (!openNow.has(id)) closedLazyIds.push(id);
-    }
-    prevOpenLazyIdsRef.current = openNow;
-    if (closedLazyIds.length === 0) return;
-    // Wait until after unmounting editors flush their pending saves and both
-    // ink sidecar writes and NoteSaves queues settle before dropping bodies.
-    for (const id of closedLazyIds) {
-      void (async () => {
-        await awaitInkWrites(id);
-        await noteSaves.settled(id);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        await awaitInkWrites(id);
-        await noteSaves.settled(id);
-        if (!mountedRef.current) return;
-        const stillOpen = new Set(openTabs(layoutRef.current).map((tab) => tab.id));
-        if (!stillOpen.has(id)) dropBodies([id]);
-      })();
-    }
-  }, [layout, noteSaves, dropBodies]);
+  const settledNoteSave = useCallback((id: string) => noteSaves.settled(id), [noteSaves]);
+  useDeferredDropBodies(layout, layoutRef, settledNoteSave, dropBodies);
 
   const apply = useCallback((next: PaneLayout) => {
     const gone = readyCore().closedTabs(layoutRef.current, next);
