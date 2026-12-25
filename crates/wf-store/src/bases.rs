@@ -6,13 +6,13 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
-use wf_core::sync::frontmatter::{canonical_digest, canonical_text};
+use wf_core::sync::frontmatter::{bytes_digest, canonical_text};
 
 use crate::checked_write::{sync_parent, write_temp};
+use crate::now_ms;
+use crate::vault::temp_beside;
 
 /// Why a base store operation failed.
 #[derive(Debug, thiserror::Error)]
@@ -54,23 +54,24 @@ impl BaseStore {
         Ok(Self { dir })
     }
 
-    fn json_path(&self, item_id: &str) -> PathBuf {
-        self.dir.join(format!("{}.json", stem(item_id)))
-    }
-
-    fn yjs_path(&self, item_id: &str) -> PathBuf {
-        self.dir.join(format!("{}.yjs", stem(item_id)))
+    fn paths(&self, item_id: &str) -> (PathBuf, PathBuf) {
+        let key = stem(item_id);
+        (
+            self.dir.join(format!("{key}.json")),
+            self.dir.join(format!("{key}.yjs")),
+        )
     }
 
     /// The stored base of `item_id`, if any.
     pub fn get(&self, item_id: &str) -> Result<Option<Base>, BaseError> {
-        let bytes = match fs::read(self.json_path(item_id)) {
+        let (json_path, yjs_path) = self.paths(item_id);
+        let bytes = match fs::read(&json_path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
         };
         let json: serde_json::Value = serde_json::from_slice(&bytes)?;
-        let yjs_state = match fs::read(self.yjs_path(item_id)) {
+        let yjs_state = match fs::read(&yjs_path) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
@@ -87,41 +88,58 @@ impl BaseStore {
 
     /// Store `text` (canonicalised) as the base of `item_id`; returns its digest. A `None`
     /// `yjs_state` keeps the stored state only while the text digest is unchanged; once the
-    /// text changes, the state given (or none) replaces it, so a stale state is never kept.
+    /// text changes (or the existing `.json` is corrupt), the state given (or none) replaces
+    /// it, so a stale state is never kept.
     pub fn set(
         &self,
         item_id: &str,
         text: &str,
         yjs_state: Option<&[u8]>,
     ) -> Result<String, BaseError> {
-        let digest = canonical_digest(text);
-        let unchanged = self.get(item_id)?.is_some_and(|base| base.digest == digest);
+        let (json_path, yjs_path) = self.paths(item_id);
+        let canonical = canonical_text(text);
+        let digest = bytes_digest(canonical.as_bytes());
         // Yjs first, so a crash never leaves a json that points at a missing state.
         match yjs_state {
-            Some(bytes) => write_atomic(&self.yjs_path(item_id), bytes)?,
-            None if !unchanged => {
-                let _ = remove_if_exists(&self.yjs_path(item_id))?;
+            Some(bytes) => write_atomic(&yjs_path, bytes)?,
+            None => {
+                // Read only the `.json` digest (never `.yjs`); corrupt JSON recovers as changed.
+                let unchanged = stored_digest(&json_path)?.is_some_and(|prev| prev == digest);
+                if !unchanged {
+                    let _ = remove_if_exists(&yjs_path)?;
+                }
             }
-            None => {}
         }
         let json = serde_json::json!({
-            "text": canonical_text(text),
-            "digest": digest.clone(),
+            "text": canonical,
+            "digest": digest,
             "updated_at": now_ms(),
         });
-        write_atomic(
-            &self.json_path(item_id),
-            serde_json::to_string(&json)?.as_bytes(),
-        )?;
+        write_atomic(&json_path, serde_json::to_string(&json)?.as_bytes())?;
         Ok(digest)
     }
 
     /// Drop the base of `item_id`; true when one was there.
     pub fn remove(&self, item_id: &str) -> Result<bool, BaseError> {
-        let existed = remove_if_exists(&self.json_path(item_id))?;
-        let _ = remove_if_exists(&self.yjs_path(item_id))?;
+        let (json_path, yjs_path) = self.paths(item_id);
+        let existed = remove_if_exists(&json_path)?;
+        let _ = remove_if_exists(&yjs_path)?;
         Ok(existed)
     }
+}
+
+/// Reads only the `"digest"` field from an existing `.json` base file.
+/// Missing or corrupt JSON returns `Ok(None)` so `BaseStore::set` can overwrite and recover.
+fn stored_digest(json_path: &Path) -> io::Result<Option<String>> {
+    let bytes = match fs::read(json_path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Ok(None);
+    };
+    Ok(json["digest"].as_str().map(str::to_owned))
 }
 
 /// File stem for an item: lowercase hex SHA-256 of its id.
@@ -132,18 +150,10 @@ fn stem(item_id: &str) -> String {
         .collect()
 }
 
-/// Write `bytes` to a `<name>.<pid>.<n>.tmp` beside `path`, synced, then rename it over
-/// `path` and sync the folder. The name is unique per write, so two writers never share a
-/// temp file.
+/// Write `bytes` to a `<name>.<pid>.<seq>.wftmp` beside `path`, synced, then rename it over
+/// `path` and sync the folder. The name is unique per write and matches `Vault::sweep_stale_temps`.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = PathBuf::from(tmp);
+    let tmp = temp_beside(path);
     write_temp(&tmp, bytes)
         .and_then(|()| fs::rename(&tmp, path))
         .inspect_err(|_| {
@@ -174,12 +184,4 @@ fn invalid(key: &str) -> BaseError {
         io::ErrorKind::InvalidData,
         format!("base file is missing `{key}`"),
     ))
-}
-
-/// Current time in Unix milliseconds; 0 if the clock is before 1970.
-fn now_ms() -> i64 {
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    i64::try_from(ms).unwrap_or(i64::MAX)
 }

@@ -145,12 +145,35 @@ fn base_store_concurrent_sets_of_one_item_all_succeed() {
     let leftovers = std::fs::read_dir(root.join(".weaveforge/local/bases"))
         .unwrap()
         .filter(|e| {
-            e.as_ref()
-                .unwrap()
-                .path()
-                .to_string_lossy()
-                .ends_with(".tmp")
+            let name = e.as_ref().unwrap().path().to_string_lossy().into_owned();
+            name.ends_with(".wftmp") || name.ends_with(".tmp")
         })
         .count();
     assert_eq!(leftovers, 0);
+}
+
+#[test]
+fn base_store_set_recovers_from_corrupt_json() {
+    let dir = TempDir::new();
+    let store = BaseStore::open(dir.path()).unwrap();
+    let _ = store
+        .set("item-1", "first", Some(&[1u8, 2, 3][..]))
+        .unwrap();
+
+    // Corrupt the existing `.json` file on disk.
+    let bases_dir = dir.path().join(".weaveforge/local/bases");
+    let json_file = std::fs::read_dir(&bases_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .unwrap();
+    std::fs::write(&json_file, b"{truncated").unwrap();
+    assert!(store.get("item-1").is_err());
+
+    // `set` must recover cleanly by overwriting the corrupt `.json` and dropping stale `.yjs`.
+    let digest = store.set("item-1", "recovered", None).unwrap();
+    let base = store.get("item-1").unwrap().unwrap();
+    assert_eq!(base.text, "recovered");
+    assert_eq!(base.digest, digest);
+    assert_eq!(base.yjs_state, None);
 }

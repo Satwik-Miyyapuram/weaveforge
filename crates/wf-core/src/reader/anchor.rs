@@ -14,7 +14,7 @@
     clippy::cast_sign_loss
 )]
 
-use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::search::js_text::{is_js_whitespace, js_trim, utf16_len};
 use serde::{Deserialize, Serialize};
 
 const SOFT_HYPHEN: u16 = 0x00AD;
@@ -268,11 +268,6 @@ fn normalise_units(text: &[u16], trim: bool) -> (Vec<u16>, Vec<usize>) {
 
     map.push(end_in_original);
     (out, map)
-}
-
-/// Trim JS whitespace (`String.prototype.trim`), which differs from Rust `str::trim`.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_whitespace)
 }
 
 /// Collapse whitespace runs to a single space; `map[i]` is the original UTF-16

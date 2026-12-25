@@ -860,6 +860,13 @@ fn move_with_link(
     }
 }
 
+/// Moves a regular file `src` to `dest` without replacing an existing file at `dest`.
+/// Uses atomic hard-link + unlink where supported, with a case-only rename exception and a
+/// fallback to a probed rename on filesystems without hard links.
+pub(crate) fn move_file_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
+    trash_file(src, dest)
+}
+
 /// Moves a file into the trash without replacing one already there. Where the filesystem has
 /// no hard links (exFAT, some network shares) it falls back to a plain rename, as before.
 fn trash_file(src: &Path, dest: &Path) -> io::Result<()> {
@@ -948,10 +955,7 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 
 /// Current time as milliseconds since the Unix epoch.
 fn now_ms() -> i64 {
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    i64::try_from(ms).unwrap_or(i64::MAX)
+    crate::now_ms()
 }
 
 /// Remove stale generated temp files under `dir`, not following links or entering `.git`.

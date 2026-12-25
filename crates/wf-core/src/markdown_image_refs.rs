@@ -4,7 +4,13 @@
 //! Paper notes and report sections both write images as `<prefix><path>`. The ones whose blob
 //! never arrived are removed, so the reader does not see a broken image for a file it cannot fetch.
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
 use regex_lite::Regex;
+
+/// Opening `![alt](` of a markdown image reference; compiled once instead of per call.
+static IMAGE_OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(").ok());
 
 /// Remove every `![alt](prefix+path)` whose `path` is in `paths` but not in `resolved`.
 /// Each path is matched literally, so a path with `)` or regex metacharacters still works.
@@ -15,33 +21,66 @@ pub fn strip_unresolved_image_refs(
     paths: &[String],
     resolved: &[String],
 ) -> String {
-    let alternatives: Vec<String> = paths
+    let resolved_set: HashSet<&str> = resolved.iter().map(String::as_str).collect();
+    let unresolved: HashSet<&str> = paths
         .iter()
-        .filter(|path| !resolved.contains(*path))
-        .map(|path| escape_regex(&format!("{prefix}{path}")))
+        .map(String::as_str)
+        .filter(|path| !resolved_set.contains(path))
         .collect();
-    if alternatives.is_empty() {
+    if unresolved.is_empty() {
         return body.to_owned();
     }
-    // One group around the alternation: `\(a|b\)` would bind `|` to the whole pattern.
-    let pattern = format!(r"!\[[^\]]*\]\((?:{})\)", alternatives.join("|"));
-    match Regex::new(&pattern) {
-        Ok(re) => re.replace_all(body, "").into_owned(),
-        // Every alternative is escaped, so this cannot fail; keep the body if it ever did.
-        Err(_) => body.to_owned(),
+    let Some(re) = IMAGE_OPEN.as_ref() else {
+        return body.to_owned();
+    };
+    let has_paren = unresolved.iter().any(|path| path.contains(')'));
+    let max_len = unresolved.iter().map(|path| path.len()).max().unwrap_or(0);
+
+    let mut out = String::with_capacity(body.len());
+    let mut cursor = 0;
+    let mut scan = 0;
+    while let Some(m) = re.find(&body[scan..]) {
+        let start = scan + m.start();
+        let open_end = scan + m.end();
+        if let Some(after_prefix) = body[open_end..].strip_prefix(prefix)
+            && let Some(path_len) =
+                match_unresolved_path(after_prefix, &unresolved, has_paren, max_len)
+        {
+            out.push_str(&body[cursor..start]);
+            let ref_end = open_end + prefix.len() + path_len + 1;
+            cursor = ref_end;
+            scan = ref_end;
+            continue;
+        }
+        scan = open_end;
     }
+    if cursor == 0 {
+        return body.to_owned();
+    }
+    out.push_str(&body[cursor..]);
+    out
 }
 
-/// Escape the regex metacharacters, as the TypeScript `escapeRegExp` did.
-fn escape_regex(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        if ".*+?^${}()|[]\\".contains(ch) {
-            out.push('\\');
-        }
-        out.push(ch);
+/// Returns the byte length of an unresolved path at the start of `after_prefix` terminated by `)`.
+fn match_unresolved_path(
+    after_prefix: &str,
+    unresolved: &HashSet<&str>,
+    has_paren: bool,
+    max_len: usize,
+) -> Option<usize> {
+    if !has_paren {
+        let close = after_prefix.find(')')?;
+        return (close <= max_len && unresolved.contains(&after_prefix[..close])).then_some(close);
     }
-    out
+    for (pos, _) in after_prefix.match_indices(')') {
+        if pos > max_len {
+            break;
+        }
+        if unresolved.contains(&after_prefix[..pos]) {
+            return Some(pos);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -99,5 +138,25 @@ mod tests {
             body
         );
         assert_eq!(strip_unresolved_image_refs(body, "p:", &[], &[]), body);
+    }
+
+    #[test]
+    fn handles_many_unresolved_paths_without_regex_size_limit() {
+        let paths: Vec<String> = (0..600)
+            .map(|i| format!("folder/sub/image-{i:04}-long-filename-segment.png"))
+            .collect();
+        let resolved = vec![paths[10].clone(), paths[500].clone()];
+        let body = format!(
+            "keep ![ok](p:{}) drop ![bad1](p:{}) drop ![bad2](p:{}) keep ![ok2](p:{})",
+            paths[10], paths[0], paths[599], paths[500]
+        );
+        let out = strip_unresolved_image_refs(&body, "p:", &paths, &resolved);
+        assert_eq!(
+            out,
+            format!(
+                "keep ![ok](p:{}) drop  drop  keep ![ok2](p:{})",
+                paths[10], paths[500]
+            )
+        );
     }
 }

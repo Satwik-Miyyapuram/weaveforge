@@ -25,6 +25,9 @@ use wf_core::sync::folder_layout::metrics_chunk_path;
 use crate::checked_write::{WriteOutcome, sync_parent, write_temp};
 use crate::vault::{EntryKind, Vault, VaultError, io_err, temp_beside};
 
+/// Maximum size read for a metric CSV chunk or experiment frontmatter file (64 MiB).
+const MAX_METRICS_READ_BYTES: u64 = 64 * 1024 * 1024;
+
 /// The run name used when a point names none.
 pub const DEFAULT_RUN: &str = "main";
 
@@ -107,7 +110,7 @@ pub fn read_metrics(vault: &Vault, experiment_dir: &str) -> Result<MetricsRead, 
             continue;
         }
         match vault
-            .read_text(&entry.path)
+            .read_text_max(&entry.path, MAX_METRICS_READ_BYTES)
             .ok()
             .and_then(|t| decode(&t).ok())
         {
@@ -136,7 +139,7 @@ pub fn experiment_dirs(vault: &Vault) -> Result<HashMap<String, String>, VaultEr
             continue;
         }
         let Some(file) = vault
-            .read_text(&entry.path)
+            .read_text_max(&entry.path, MAX_METRICS_READ_BYTES)
             .ok()
             .and_then(|t| parse_entity_file(&t))
         else {
@@ -246,7 +249,9 @@ pub fn local_batch_id(points: &[Value]) -> String {
 
 /// The first 8 bytes of the points' SHA-256, as hex.
 fn points_digest(points: &[Value]) -> String {
-    let digest = Sha256::digest(Value::from(points.to_vec()).to_string().as_bytes());
+    let mut hasher = Sha256::new();
+    let _ = serde_json::to_writer(&mut hasher, points);
+    let digest = hasher.finalize();
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
@@ -305,12 +310,15 @@ fn store_grouped(
             // Compare parsed rows, not bytes: 0.9.6 may have written CRLF, quoted cells or
             // another number format for the same rows. An unreadable legacy chunk does not
             // match, so the group is written again: that duplicates the data and never loses it.
-            if vault.read_file(&old_path).is_ok_and(|b| {
-                std::str::from_utf8(&b)
-                    .ok()
-                    .and_then(|text| decode(text).ok())
-                    .is_some_and(|old_rows| old_rows == *rows)
-            }) {
+            if vault
+                .read_file_max(&old_path, MAX_METRICS_READ_BYTES)
+                .is_ok_and(|b| {
+                    std::str::from_utf8(&b)
+                        .ok()
+                        .and_then(|text| decode(text).ok())
+                        .is_some_and(|old_rows| old_rows == *rows)
+                })
+            {
                 skipped += 1;
                 continue;
             }
@@ -444,5 +452,25 @@ fn store_artifact(
         Ok(WriteOutcome::Written { .. }) => Ok(ChunkWrite::Written),
         Ok(WriteOutcome::Changed { .. }) => Ok(ChunkWrite::AlreadyPresent),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_digest_matches_serialized_array_sha256() {
+        let points = vec![
+            serde_json::json!({"experiment_id": "e1", "metric": "loss", "step": 1, "value": 0.5}),
+            serde_json::json!({"experiment_id": "e1", "metric": "acc", "step": 2, "value": 0.9}),
+        ];
+        let expected: String = Sha256::digest(Value::from(points.clone()).to_string().as_bytes())
+            .iter()
+            .take(8)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(points_digest(&points), expected);
+        assert_eq!(points_digest(&[]), "4f53cda18c2baa0c");
     }
 }

@@ -100,32 +100,9 @@ pub struct AnalysisTaggedLine {
     pub column: f64,
 }
 
-/// JS `\s` and `trim()` set.
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
-
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
-
-pub(crate) fn js_trim_start(s: &str) -> &str {
-    s.trim_start_matches(is_js_space)
-}
-
-pub(crate) fn js_trim_end(s: &str) -> &str {
-    s.trim_end_matches(is_js_space)
-}
+pub(crate) use crate::search::js_text::{
+    is_js_whitespace as is_js_space, js_trim, js_trim_end, js_trim_start,
+};
 
 /// `pageTextFromItems`: runs concatenated, `\n` after each `hasEOL` run.
 #[must_use]

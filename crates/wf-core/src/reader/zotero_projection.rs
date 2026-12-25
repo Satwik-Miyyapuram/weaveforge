@@ -9,7 +9,7 @@ use crate::reader::anchor::{
 };
 use crate::reader::annotation::is_reader_annotation_type;
 use crate::reader::viewport::build_annotation_sort_index;
-use crate::search::js_text::is_js_whitespace;
+use crate::search::js_text::js_trim;
 
 /// Colour used when a Zotero annotation has none (TS `DEFAULT_ANNOTATION_COLOR`).
 pub const DEFAULT_ANNOTATION_COLOR: &str = "#ffd400";
@@ -73,11 +73,6 @@ pub struct ZoteroReaderAnnotation {
     pub created_at: String,
     /// Update time.
     pub updated_at: String,
-}
-
-/// Trim as JS `String.prototype.trim` does.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_whitespace)
 }
 
 /// Trimmed, and `None` when that leaves nothing (the JS `x?.trim() || fallback` shape).
