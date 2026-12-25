@@ -1,6 +1,7 @@
 //! Mattermost sign-in in a window of its own, and the post sent from the shell. Ported from the retired Electron shell.
 
 use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -8,6 +9,7 @@ use tauri::Manager;
 use tokio::sync::watch;
 
 use crate::commands::ShellError;
+use crate::util::lock_or_recover;
 
 /// The server URL is not an http(s) URL.
 pub const BAD_SERVER_URL: &str = "Mattermost server URL must be a valid http(s) URL.";
@@ -25,9 +27,9 @@ const POLL: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(10 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const POST_TIMEOUT: Duration = Duration::from_secs(15);
-/// Most characters of an error body the page gets.
-const REPLY_CHARS: usize = 2000;
-/// Bytes read from a refusal before it is cut; enough for `REPLY_CHARS` of any text.
+/// Most characters of a structured Mattermost error message forwarded to the page.
+const REPLY_CHARS: usize = 200;
+/// Bytes read from a refusal before it is cut; enough to parse a small JSON error reply.
 const ERROR_BODY_BYTES: usize = 8192;
 
 /// What a sign-in answers: the token, or the message the page shows.
@@ -71,14 +73,81 @@ pub trait CookieSource {
     fn is_open(&self) -> bool;
 }
 
-/// The server's origin as an `http(s)` URL, or the message the page shows.
+/// Whether an IPv4 address is a link-local, metadata, unspecified, broadcast, or multicast target.
+fn is_blocked_v4(ip: Ipv4Addr) -> bool {
+    ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+}
+
+/// Whether an IPv6 address is link-local (`fe80::/10`), unspecified, multicast, or wraps a blocked IPv4.
+fn is_blocked_v6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_blocked_v4(v4);
+    }
+    let seg0 = ip.segments()[0];
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    is_link_local || ip.is_unspecified() || ip.is_multicast()
+}
+
+/// Extracts the bare host string, stripping IPv6 brackets when present.
+fn bare_host(url: &reqwest::Url) -> Option<&str> {
+    let host = url.host_str()?;
+    Some(
+        host.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(host),
+    )
+}
+
+/// Whether `url` targets a loopback host (`localhost`, `127.0.0.0/8`, `::1`).
+fn is_loopback_host(url: &reqwest::Url) -> bool {
+    let Some(host) = bare_host(url) else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Whether `url` targets a cloud metadata hostname or link-local/unspecified address.
+fn is_blocked_host(url: &reqwest::Url) -> bool {
+    let Some(host) = bare_host(url) else {
+        return true;
+    };
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "metadata.google.internal" | "metadata.goog" | "instance-data"
+    ) {
+        return true;
+    }
+    lower.parse::<IpAddr>().is_ok_and(|ip| match ip {
+        IpAddr::V4(v4) => is_blocked_v4(v4),
+        IpAddr::V6(v6) => is_blocked_v6(v6),
+    })
+}
+
+/// The server's origin as an `https` URL (or loopback `http` for local development),
+/// refusing link-local/cloud-metadata addresses and embedded credentials.
 ///
 /// # Errors
-/// `BAD_SERVER_URL` when the text is not an http or https URL.
+/// `BAD_SERVER_URL` when the text is not an allowed Mattermost server URL.
 pub fn check_server_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw.trim_matches(crate::fetch::is_js_space))
         .map_err(|_| BAD_SERVER_URL.to_owned())?;
-    if !matches!(url.scheme(), "http" | "https") {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(BAD_SERVER_URL.to_owned());
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" if is_loopback_host(&url) => {}
+        _ => return Err(BAD_SERVER_URL.to_owned()),
+    }
+    if is_blocked_host(&url) {
         return Err(BAD_SERVER_URL.to_owned());
     }
     reqwest::Url::parse(&url.origin().ascii_serialization()).map_err(|_| BAD_SERVER_URL.to_owned())
@@ -237,10 +306,7 @@ struct ClearSlot<'a>(&'a SignInSlot);
 
 impl Drop for ClearSlot<'_> {
     fn drop(&mut self) {
-        match self.0.lock() {
-            Ok(mut slot) => *slot = None,
-            Err(poisoned) => *poisoned.into_inner() = None,
-        }
+        *lock_or_recover(self.0) = None;
     }
 }
 
@@ -335,19 +401,43 @@ pub async fn post_with(
     })
 }
 
-/// The start of a refusal's body, read only as far as needed so a huge reply cannot stall the call.
+/// Extracts only Mattermost's structured JSON `message` field from a refusal body,
+/// never echoing raw upstream HTML or arbitrary error bodies back to the page.
 async fn refusal_body(mut reply: reqwest::Response) -> String {
     let mut bytes: Vec<u8> = Vec::new();
     while bytes.len() < ERROR_BODY_BYTES {
         match reply.chunk().await {
-            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(Some(chunk)) => {
+                let room = ERROR_BODY_BYTES - bytes.len();
+                bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
             _ => break,
         }
     }
-    String::from_utf8_lossy(&bytes)
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    else {
+        return String::new();
+    };
+    let Some(message) = map.get("message").and_then(serde_json::Value::as_str) else {
+        return String::new();
+    };
+    message
         .chars()
+        .filter(|c| !c.is_control() || *c == ' ')
         .take(REPLY_CHARS)
-        .collect()
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Builds the HTTP client for Mattermost posts with redirects explicitly disabled so Bearer
+/// tokens are never forwarded across redirect hops.
+fn post_client() -> Result<reqwest::Client, reqwest::Error> {
+    crate::tls::with_roots(reqwest::Client::builder())
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CHECK_TIMEOUT)
+        .read_timeout(POST_TIMEOUT)
+        .build()
 }
 
 /// Opens the Mattermost sign-in window and answers the session token, or null if it was closed.
@@ -372,8 +462,7 @@ pub async fn mattermost_sign_in(
 #[tauri::command]
 #[specta::specta]
 pub async fn mattermost_post(post: MattermostPost) -> Result<MattermostReply, ShellError> {
-    let client = crate::relay::shared::relay_client()
-        .map_err(|_| ShellError::from(SERVER_UNREACHABLE.to_owned()))?;
+    let client = post_client().map_err(|_| ShellError::from(SERVER_UNREACHABLE.to_owned()))?;
     post_with(&client, &post, POST_TIMEOUT)
         .await
         .map_err(ShellError::from)

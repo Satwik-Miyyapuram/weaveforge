@@ -74,7 +74,7 @@ pub struct Reply {
 
 /// Decodes `%XX` escapes as `decodeURIComponent` does; `None` on a bad escape or non-UTF-8.
 #[must_use]
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

@@ -36,7 +36,7 @@ impl LocalFiles {
         hash.update(bucket.as_bytes());
         hash.update([0]);
         hash.update(path.as_bytes());
-        let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let hex = crate::util::hex_encode(&hash.finalize());
         self.root.join(&hex[..2]).join(hex)
     }
 

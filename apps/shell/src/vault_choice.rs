@@ -1,7 +1,7 @@
 //! Moving the workspace to a folder the reader picked: the session, the remembered folder and the folder watch move together.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use wf_store::root::WORKSPACE_SUBDIR;
@@ -138,10 +138,113 @@ pub fn default_workspace_folder(documents: &Path) -> PathBuf {
     documents.join(WORKSPACE_SUBDIR)
 }
 
+/// Canonicalizes the deepest existing ancestor of `path` and re-appends normalized remaining
+/// components. Refuses `..` escapes above root or unresolved `..` segments when no ancestor exists.
+fn resolve_for_install_check(path: &Path) -> Result<PathBuf, String> {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return Ok(canon);
+    }
+    // Walk up until an existing ancestor can be canonicalized, saving trailing components in order.
+    let mut tail: Vec<Component<'_>> = Vec::new();
+    let mut cursor = path;
+    let mut base: Option<PathBuf> = None;
+    loop {
+        if let Ok(canon) = fs::canonicalize(cursor) {
+            base = Some(canon);
+            break;
+        }
+        let Some(mut components) = cursor.components().next_back() else {
+            break;
+        };
+        // Strip one component from the right using `parent()` when possible; stop at root/prefix.
+        match cursor.parent() {
+            Some(parent) if parent != cursor => {
+                tail.push(components);
+                cursor = parent;
+            }
+            _ => {
+                // `components` is the root/prefix itself (no existing ancestor on disk).
+                let _ = &mut components;
+                break;
+            }
+        }
+    }
+    tail.reverse();
+
+    let mut resolved = match base {
+        Some(canon) => canon,
+        None => {
+            // Synthetic non-existent path (e.g. unit test paths): normalize lexically, refusing `..` escapes.
+            let mut out = PathBuf::new();
+            for comp in path.components() {
+                match comp {
+                    Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                        out.push(comp.as_os_str());
+                    }
+                    Component::CurDir => {}
+                    Component::ParentDir => {
+                        if !out.pop() {
+                            return Err(INSIDE_INSTALL.to_owned());
+                        }
+                    }
+                }
+            }
+            return Ok(out);
+        }
+    };
+
+    for comp in tail {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(seg) => {
+                resolved.push(seg);
+                // If stepping back into an existing directory (e.g. after `..`), re-canonicalize it.
+                if let Ok(canon) = fs::canonicalize(&resolved) {
+                    resolved = canon;
+                }
+            }
+            Component::ParentDir => {
+                if !resolved.pop() {
+                    return Err(INSIDE_INSTALL.to_owned());
+                }
+            }
+            Component::Prefix(_) | Component::RootDir => {
+                return Err(INSIDE_INSTALL.to_owned());
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+/// Compares whether `chosen` is equal to or inside `install` by whole path components
+/// (case-insensitive on Windows so non-existent tails with differing letter case match).
+fn path_starts_with(chosen: &Path, install: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let mut c = chosen.components();
+        for inst in install.components() {
+            let Some(ch) = c.next() else {
+                return false;
+            };
+            let a = ch.as_os_str().to_string_lossy().to_ascii_lowercase();
+            let b = inst.as_os_str().to_string_lossy().to_ascii_lowercase();
+            if a != b {
+                return false;
+            }
+        }
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        chosen.starts_with(install)
+    }
+}
+
 /// Refuses a folder that is the app's install folder or inside it. Both paths are resolved first
-/// (`..` and, on Windows, letter case), so a spelling of the same folder cannot slip past. Whole
-/// path components only, so a sibling that shares the text prefix is allowed. `None` (install
-/// folder unknown) refuses nothing.
+/// (deepest existing ancestor canonicalized + normalized remaining components, refusing `..`
+/// escapes, and case-insensitive on Windows), so a spelling of the same folder — even one that
+/// does not exist yet — cannot slip past. Whole path components only, so a sibling that shares
+/// the text prefix is allowed. `None` (install folder unknown) refuses nothing.
 ///
 /// # Errors
 /// The reader-facing reason; the pick changes nothing.
@@ -149,9 +252,9 @@ pub fn refuse_install_dir(chosen: &Path, install: Option<&Path>) -> Result<(), S
     let Some(install) = install else {
         return Ok(());
     };
-    let chosen = fs::canonicalize(chosen).unwrap_or_else(|_| chosen.to_path_buf());
-    let install = fs::canonicalize(install).unwrap_or_else(|_| install.to_path_buf());
-    if chosen.starts_with(&install) {
+    let chosen = resolve_for_install_check(chosen)?;
+    let install = resolve_for_install_check(install)?;
+    if path_starts_with(&chosen, &install) {
         Err(INSIDE_INSTALL.to_owned())
     } else {
         Ok(())

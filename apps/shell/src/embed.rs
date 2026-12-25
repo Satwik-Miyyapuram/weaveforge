@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::{Emitter as _, Manager as _};
@@ -15,6 +15,7 @@ use crate::model_cache::{
     FOLDER_FULL, ModelDownload, STOPPED, UPSTREAM, cancel_downloads_under, is_cache_part,
     serve_model_file,
 };
+use crate::util::lock_or_recover;
 
 /// A model is dropped after this long without an embed.
 pub const IDLE_EVICT: Duration = Duration::from_secs(5 * 60);
@@ -141,7 +142,7 @@ impl<T> Default for Models<T> {
 impl<T> Models<T> {
     /// The shelf's lock; a poisoned lock still holds usable models.
     fn lock(&self) -> MutexGuard<'_, Shelf<T>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        lock_or_recover(&self.0)
     }
 
     /// Marks `model` used at `now` and returns its dimensions, or `None` when it is not loaded.
@@ -237,7 +238,7 @@ impl LoadGates {
     /// The gate for `model`, made on first use and shared while anyone holds it.
     #[must_use]
     pub fn gate(&self, model: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut gates = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut gates = lock_or_recover(&self.0);
         // A gate only the map holds guards nothing; forget it so the map stays small.
         gates.retain(|_, gate| Arc::strong_count(gate) > 1);
         Arc::clone(gates.entry(model.to_owned()).or_default())
@@ -246,7 +247,7 @@ impl LoadGates {
     /// How many gates are kept.
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+        lock_or_recover(&self.0).len()
     }
 }
 
@@ -398,9 +399,7 @@ pub async fn embed_texts(
         .ok_or_else(|| ShellError::coded(NOT_LOADED_CODE, NOT_LOADED))?;
     // Only this model's encoder is locked, and only on the blocking thread.
     let vectors = tauri::async_runtime::spawn_blocking(move || {
-        encoder
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock_or_recover(&encoder)
             .embed(&texts, kind.into())
             .map_err(|e| e.to_string())
     })

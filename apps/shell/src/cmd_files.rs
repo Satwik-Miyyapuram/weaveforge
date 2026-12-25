@@ -1,6 +1,6 @@
 //! Files-first commands (0.9.4 L0): trash, the in-memory file index, rescans and file history.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use tauri::Emitter as _;
 use wf_core::index::IndexStore;
@@ -10,6 +10,7 @@ use wf_core::sync::git_policy::is_local_meta;
 use wf_store::vault::{EntryKind, Vault};
 
 use crate::commands::ShellError;
+use crate::util::lock_or_recover;
 use crate::vault::{MAX_TEXT_BYTES, VaultState};
 use crate::vault_sync::file_log;
 use crate::vault_watcher::WatchSlot;
@@ -61,33 +62,48 @@ pub struct IndexSlot(Arc<Mutex<Option<IndexStore>>>);
 impl IndexSlot {
     /// Forgets the index; the next read rebuilds it from the files.
     pub fn invalidate(&self) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *lock_or_recover(&self.0) = None;
     }
 
     /// Brings a built index up to date with `paths` as they are now on disk
     /// (0.9.6 perf R1). An index not yet built stays unbuilt; its first read sees
-    /// the change anyway.
+    /// the change anyway. Disk reads happen outside the mutex.
     pub fn refresh(&self, vault: &Vault, paths: &[&str]) {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if lock_or_recover(&self.0).is_none() {
+            return;
+        }
+        let updates: Vec<(&str, Option<String>)> = paths
+            .iter()
+            .copied()
+            .filter(|path| indexable(path) && !is_local_meta(path))
+            .map(|path| {
+                let text = vault
+                    .read_file_max(path, MAX_TEXT_BYTES)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+                (path, text)
+            })
+            .collect();
+        let mut slot = lock_or_recover(&self.0);
         let Some(store) = slot.as_mut() else {
             return;
         };
-        for path in paths
-            .iter()
-            .filter(|path| indexable(path) && !is_local_meta(path))
-        {
-            let text = vault
-                .read_file_max(path, MAX_TEXT_BYTES)
-                .ok()
-                .and_then(|bytes| String::from_utf8(bytes).ok());
+        for (path, text) in updates {
             apply_file(store, path, text.as_deref());
         }
     }
 
-    /// Runs `read` on the index, building it from `vault` first when needed.
+    /// Runs `read` on the index, building it from `vault` outside the mutex first when needed.
     pub fn with<T>(&self, vault: &Vault, read: impl FnOnce(&IndexStore) -> T) -> T {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let store = slot.get_or_insert_with(|| build_index(vault));
+        {
+            let slot = lock_or_recover(&self.0);
+            if let Some(store) = slot.as_ref() {
+                return read(store);
+            }
+        }
+        let built = build_index(vault);
+        let mut slot = lock_or_recover(&self.0);
+        let store = slot.get_or_insert(built);
         read(store)
     }
 }

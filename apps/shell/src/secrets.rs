@@ -175,6 +175,8 @@ impl Secrets {
     }
 
     /// Startup: forgets the Overleaf token that 0.9.7 stored. Idempotent; other names are kept.
+    /// Kept intentionally through 1.0.0 for users upgrading directly from 0.9.x; scheduled for
+    /// removal in 1.1.0.
     pub fn retire_overleaf_token(&self) -> Result<(), SecretError> {
         self.clear("overleaf-token")
     }

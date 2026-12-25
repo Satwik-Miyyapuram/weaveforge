@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   desktopShim,
+  tauriBinaryIpc,
   type DesktopCommands,
   type DesktopEvents,
 } from "../desktop";
+import type { InvokeArgs, InvokeOptions } from "../tauri-core";
 
 type Reply =
   | { status: "ok"; data: unknown }
@@ -55,33 +57,80 @@ const error = (message: string): Reply => ({
   error: { message },
 });
 
-test("readVaultBytes decodes base64 into a Uint8Array", async () => {
-  const { cmds } = fakeCommands({
-    vaultReadBytes: { status: "ok", data: "AP8BAg==" },
+function fakeBinaryInvoke(
+  responder: (
+    cmd: string,
+    args?: InvokeArgs,
+    options?: InvokeOptions,
+  ) => Promise<unknown> = async () => null,
+) {
+  const calls: { cmd: string; args?: InvokeArgs; options?: InvokeOptions }[] = [];
+  const binary = tauriBinaryIpc(async <T>(
+    cmd: string,
+    args?: InvokeArgs,
+    options?: InvokeOptions,
+  ) => {
+    calls.push({ cmd, args, options });
+    return (await responder(cmd, args, options)) as T;
   });
-  const bytes = await desktopShim(cmds, fakeEvents().events).readVaultBytes(
+  return { binary, calls };
+}
+
+test("readVaultBytes returns a Uint8Array from binary IPC ArrayBuffer", async () => {
+  const raw = new Uint8Array([0, 255, 1, 2]).buffer;
+  const { binary, calls } = fakeBinaryInvoke(async () => raw);
+  const bytes = await desktopShim(fakeCommands().cmds, fakeEvents().events, binary).readVaultBytes(
     "a.bin",
   );
   assert.deepEqual(bytes, new Uint8Array([0, 255, 1, 2]));
+  assert.deepEqual(calls, [
+    { cmd: "vault_read_bytes", args: { path: "a.bin" }, options: undefined },
+  ]);
 });
 
 test("readVaultBytes gives null when the file is missing", async () => {
-  const { cmds } = fakeCommands();
+  const { binary } = fakeBinaryInvoke(async () => null);
   assert.equal(
-    await desktopShim(cmds, fakeEvents().events).readVaultBytes("a.bin"),
+    await desktopShim(fakeCommands().cmds, fakeEvents().events, binary).readVaultBytes("a.bin"),
     null,
   );
 });
 
-test("writeVaultBytes sends the bytes as base64", async () => {
-  const { cmds, calls } = fakeCommands();
-  await desktopShim(cmds, fakeEvents().events).writeVaultBytes(
-    "a.bin",
-    new Uint8Array([0, 255, 1, 2]),
+test("writeVaultBytes sends raw Uint8Array with percent-encoded x-wf-path header", async () => {
+  const { binary, calls } = fakeBinaryInvoke(async () => undefined);
+  const payload = new Uint8Array([0, 255, 1, 2]);
+  await desktopShim(fakeCommands().cmds, fakeEvents().events, binary).writeVaultBytes(
+    "notes/héllo world.bin",
+    payload,
   );
   assert.deepEqual(calls, [
-    { cmd: "vaultWriteBytes", args: ["a.bin", "AP8BAg=="] },
+    {
+      cmd: "vault_write_bytes",
+      args: payload,
+      options: { headers: { "x-wf-path": "notes%2Fh%C3%A9llo%20world.bin" } },
+    },
   ]);
+});
+
+test("binary vault IPC unwraps rejected ShellError payloads into Error instances", async () => {
+  const { binary } = fakeBinaryInvoke(async () => {
+    throw { message: "No workspace folder is chosen yet.", code: "NO_ROOT" };
+  });
+  const shim = desktopShim(fakeCommands().cmds, fakeEvents().events, binary);
+  await assert.rejects(
+    () => shim.readVaultBytes("a.bin"),
+    (e: unknown) =>
+      e instanceof Error &&
+      e.message === "No workspace folder is chosen yet." &&
+      (e as { code?: string }).code === "NO_ROOT",
+  );
+  await assert.rejects(
+    () => shim.writeVaultBytes("a.bin", new Uint8Array([1])),
+    (e: unknown) =>
+      e instanceof Error &&
+      e.message === "No workspace folder is chosen yet." &&
+      (e as { code?: string }).code === "NO_ROOT",
+  );
 });
 
 test("listVaultFiles passes null when no path is given, and the path otherwise", async () => {

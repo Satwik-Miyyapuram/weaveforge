@@ -558,6 +558,26 @@ fn a_folder_reached_through_dot_dot_into_the_install_dir_is_refused() {
     assert!(refuse_install_dir(&sneaky, Some(&install)).is_err());
 }
 
+#[test]
+fn a_nonexistent_subfolder_inside_the_install_dir_is_refused() {
+    let tmp = TempDir::new();
+    let install = tmp.path().join("WeaveForgeApp");
+    fs::create_dir_all(&install).unwrap();
+    let new_inside = install.join("new-sub").join("workspace");
+    assert!(refuse_install_dir(&new_inside, Some(&install)).is_err());
+
+    let sneaky_new = tmp
+        .path()
+        .join("outside")
+        .join("..")
+        .join("WeaveForgeApp")
+        .join("brand-new");
+    assert!(refuse_install_dir(&sneaky_new, Some(&install)).is_err());
+
+    let sibling_new = tmp.path().join("WeaveForgeAppNotes").join("workspace");
+    assert!(refuse_install_dir(&sibling_new, Some(&install)).is_ok());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_folder_in_the_install_dir_with_other_letter_case_is_refused() {
@@ -565,8 +585,10 @@ fn a_folder_in_the_install_dir_with_other_letter_case_is_refused() {
     let install = tmp.path().join("WeaveForgeApp");
     fs::create_dir_all(install.join("data")).unwrap();
     let other_case = tmp.path().join("WEAVEFORGEAPP").join("data");
-
     assert!(refuse_install_dir(&other_case, Some(&install)).is_err());
+
+    let nonexistent_other_case = tmp.path().join("WEAVEFORGEAPP").join("does-not-exist");
+    assert!(refuse_install_dir(&nonexistent_other_case, Some(&install)).is_err());
 }
 
 #[test]

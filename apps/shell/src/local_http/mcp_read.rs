@@ -69,7 +69,7 @@ pub(crate) fn content(items: &[UntrustedItem]) -> Result<Value, String> {
 pub(crate) fn random_nonce() -> Result<String, String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|err| err.to_string())?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::util::hex_encode(&bytes))
 }
 
 /// Sortable, filename-safe, second-resolution: `2026-10-30T12-34-56`.

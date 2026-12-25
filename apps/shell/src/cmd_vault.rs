@@ -22,6 +22,10 @@ pub const NOT_CREATED: &str = "WeaveForge could not create that folder.";
 pub const PICK_BUSY: &str = "A folder dialog is already open. Finish or close it first.";
 /// Said when the blocking task that ran a file operation panicked.
 pub const TASK_FAILED: &str = "The folder could not be read.";
+/// Most files read under one `VaultState` read lock in `read_many`, so huge batches yield to writers.
+pub const READ_MANY_BATCH: usize = 64;
+/// Header carrying the percent-encoded workspace-relative path for binary `vault_write_bytes` IPC.
+pub const IPC_PATH_HEADER: &str = "x-wf-path";
 
 /// Refuses a text write that would put a secret in a synced config file, so the vault
 /// commands cannot bypass the guard.
@@ -94,26 +98,46 @@ pub struct ReadEntry {
 }
 
 /// Texts of many files in one call, in order, so loading a folder costs one round trip instead of one per file.
+/// Reads in bounded batches of `READ_MANY_BATCH` so large batches yield the vault read lock to writers.
 ///
 /// # Errors
 /// No folder chosen; a bad single file is reported in its own entry.
 pub async fn read_many(state: &VaultState, paths: Vec<String>) -> Result<Vec<ReadEntry>, String> {
-    blocking_read(state, move |session| {
-        if session.root().is_none() {
-            return Err(NO_ROOT.to_owned());
+    if paths.is_empty() {
+        return blocking_read(state, |session| {
+            if session.root().is_none() {
+                return Err(NO_ROOT.to_owned());
+            }
+            Ok(Vec::new())
+        })
+        .await;
+    }
+    let mut entries = Vec::with_capacity(paths.len());
+    let mut iter = paths.into_iter();
+    loop {
+        let chunk: Vec<String> = iter.by_ref().take(READ_MANY_BATCH).collect();
+        if chunk.is_empty() {
+            break;
         }
-        Ok(paths
-            .iter()
-            .map(|path| match session.read_text(path) {
-                Ok(text) => ReadEntry { text, error: None },
-                Err(error) => ReadEntry {
-                    text: None,
-                    error: Some(error),
-                },
-            })
-            .collect())
-    })
-    .await
+        let batch = blocking_read(state, move |session| {
+            if session.root().is_none() {
+                return Err(NO_ROOT.to_owned());
+            }
+            Ok(chunk
+                .iter()
+                .map(|path| match session.read_text(path) {
+                    Ok(text) => ReadEntry { text, error: None },
+                    Err(error) => ReadEntry {
+                        text: None,
+                        error: Some(error),
+                    },
+                })
+                .collect::<Vec<_>>())
+        })
+        .await?;
+        entries.extend(batch);
+    }
+    Ok(entries)
 }
 
 /// Writes text to a file in the chosen folder, creating its folders.
@@ -128,16 +152,32 @@ pub async fn write(state: &VaultState, path: String, contents: String) -> Result
     .await
 }
 
+/// Raw bytes of a file in the chosen folder; `None` when the file is missing.
+///
+/// # Errors
+/// No folder chosen, a refused path, or a file over the size cap.
+pub async fn read_raw(state: &VaultState, path: String) -> Result<Option<Vec<u8>>, String> {
+    blocking_read(state, move |session| session.read_bytes(&path)).await
+}
+
+/// Decodes a percent-encoded path carried in `IPC_PATH_HEADER` for binary IPC.
+///
+/// # Errors
+/// `BAD_ARGUMENT` when the header is missing, empty, or contains invalid percent-encoding/UTF-8.
+pub fn decode_ipc_path(raw: &str) -> Result<String, String> {
+    crate::protocol::percent_decode(raw)
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| crate::vault::BAD_ARGUMENT.to_owned())
+}
+
 /// Bytes of a file in the chosen folder as standard base64; `None` when the file is missing.
 ///
 /// # Errors
 /// No folder chosen, a refused path, or a file over the size cap.
 pub async fn read_bytes(state: &VaultState, path: String) -> Result<Option<String>, String> {
-    blocking_read(state, move |session| {
-        let bytes = session.read_bytes(&path)?;
-        Ok(bytes.map(|bytes| STANDARD.encode(bytes)))
-    })
-    .await
+    Ok(read_raw(state, path)
+        .await?
+        .map(|bytes| STANDARD.encode(bytes)))
 }
 
 /// Writes bytes, given as standard base64, to a file in the chosen folder.
@@ -565,36 +605,49 @@ pub async fn vault_write_if(
     .map_err(ShellError::from)
 }
 
-/// Reads a binary file in the chosen folder as base64.
+/// Reads a binary file in the chosen folder over Tauri 2 binary IPC (`ArrayBuffer`, or JSON `null`
+/// when the file is missing).
 ///
 /// # Errors
 /// No folder chosen, a refused path, or a file over the size cap.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_read_bytes(
     state: tauri::State<'_, VaultState>,
     path: String,
-) -> Result<Option<String>, ShellError> {
-    read_bytes(state.inner(), path)
+) -> Result<tauri::ipc::Response, ShellError> {
+    let bytes = read_raw(state.inner(), path)
         .await
-        .map_err(ShellError::from)
+        .map_err(ShellError::from)?;
+    Ok(match bytes {
+        Some(raw) => tauri::ipc::Response::new(raw),
+        None => tauri::ipc::Response::new(tauri::ipc::InvokeResponseBody::Json("null".to_owned())),
+    })
 }
 
-/// Writes a binary file in the chosen folder from base64.
+/// Writes a binary file in the chosen folder over Tauri 2 binary IPC. The raw bytes travel in the
+/// request body and the percent-encoded workspace-relative path travels in `IPC_PATH_HEADER`.
 ///
 /// # Errors
-/// Invalid base64, no folder chosen, a refused path, or contents over the size cap.
+/// Missing/malformed path header, non-binary body, no folder chosen, a refused path, or contents
+/// over the size cap.
 #[tauri::command]
-#[specta::specta]
 pub async fn vault_write_bytes(
+    request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, VaultState>,
     watch: tauri::State<'_, WatchSlot>,
-    path: String,
-    bytes: String,
 ) -> Result<(), ShellError> {
+    let raw_path = request
+        .headers()
+        .get(IPC_PATH_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ShellError::from(crate::vault::BAD_ARGUMENT.to_owned()))?;
+    let path = decode_ipc_path(raw_path).map_err(ShellError::from)?;
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(_) => return Err(ShellError::from(BAD_BYTES.to_owned())),
+    };
     let watch = watch.inner().clone();
     blocking(state.inner(), move |session| {
-        let bytes = decode_bytes(&bytes)?;
         check_bytes_write(&path, &bytes)?;
         watch.note_self_write(&path, &bytes);
         session.write_bytes(&path, &bytes)

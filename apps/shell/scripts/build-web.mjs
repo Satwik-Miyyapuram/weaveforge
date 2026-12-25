@@ -12,14 +12,12 @@ import { putBackLeftHeld } from "./held-files.mjs";
  * switches on `WEAVEFORGE_DESKTOP` and does the rest; this script exists for
  * the one thing a config cannot express.
  *
- * That thing is routes the exported build must not contain, of which there are
- * two kinds and no per-route way to say so:
+ * That thing is routes the exported build must not contain, of which there is
+ * no per-route way in Next.js static export to exclude:
  *
- *   - **`app/api`.** `output: "export"` refuses to build a route handler at
- *     all, and refusing is correct — a handler in a static bundle would be a
- *     server endpoint with nothing serving it. Twenty-eight of the thirty-four
- *     are org, sharing, SDK and account endpoints the offline app does not have
- *     (D3, D10); the rest move to IPC in the main process.
+ *   - **`app/api`.** Retired when API routes moved to `apps/relay/server` and
+ *     `apps/shell/src/local_http`; kept in `heldRoutes` as a guard so any future
+ *     Next.js route handler added under `app/api` cannot break `output: "export"`.
  *   - **`app/experiments/[id]`.** A dynamic route whose ids come from whatever
  *     is training. An export needs every path known at build time, and there is
  *     no honest set to give it — `generateStaticParams` returning nothing is

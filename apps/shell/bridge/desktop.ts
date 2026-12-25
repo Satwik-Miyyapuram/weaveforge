@@ -22,6 +22,7 @@ import type {
   DesktopZoteroReply,
 } from "@/lib/desktop/desktop-bridge";
 import { fromBase64, toBase64, unwrap } from "./bridge";
+import { invoke, type InvokeArgs, type InvokeOptions } from "./tauri-core";
 import type {
   AppUpdateStatus,
   AppUpdateStatus_Serialize,
@@ -85,8 +86,6 @@ export interface DesktopCommands {
   vaultReadMany(paths: string[]): Promise<Result<{ text: string | null; error: string | null }[]>>;
   vaultWrite(path: string, contents: string): Promise<Result<null>>;
   vaultWriteIf(path: string, contents: string, expected: string | null): Promise<Result<boolean>>;
-  vaultReadBytes(path: string): Promise<Result<string | null>>; // base64
-  vaultWriteBytes(path: string, bytes: string): Promise<Result<null>>; // base64
   vaultList(path: string | null): Promise<Result<DesktopVaultEntry[]>>;
   vaultStat(path: string): Promise<Result<DesktopVaultEntry | null>>;
   vaultRemove(path: string): Promise<Result<null>>;
@@ -396,10 +395,64 @@ function batchedRead(cmds: DesktopCommands): (path: string) => Promise<string | 
     });
 }
 
+/** Binary IPC transport for vault bytes (Tauri 2 raw ArrayBuffer/Uint8Array, no base64). */
+export interface VaultBinaryIpc {
+  readVaultBytes(path: string): Promise<Uint8Array | null>;
+  writeVaultBytes(path: string, bytes: Uint8Array): Promise<void>;
+}
+
+type RawInvoke = <T>(
+  cmd: string,
+  args?: InvokeArgs,
+  options?: InvokeOptions,
+) => Promise<T>;
+
+/** Normalises a rejected Tauri `ShellError` payload (`{ message, code? }`) into an `Error`. */
+function toShellError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  if (error && typeof error === "object" && "message" in error) {
+    const { message, code } = error as { message: unknown; code?: unknown };
+    const err = new Error(typeof message === "string" ? message : String(message));
+    if (typeof code === "string" && code.length > 0) {
+      return Object.assign(err, { code });
+    }
+    return err;
+  }
+  return new Error(String(error));
+}
+
+/** Default `VaultBinaryIpc` backed by Tauri 2 binary commands (`vault_read_bytes` / `vault_write_bytes`). */
+export function tauriBinaryIpc(invokeCmd: RawInvoke = invoke): VaultBinaryIpc {
+  return {
+    readVaultBytes: async (path) => {
+      try {
+        const raw = await invokeCmd<ArrayBuffer | Uint8Array | null>(
+          "vault_read_bytes",
+          { path },
+        );
+        if (raw === null) return null;
+        return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+      } catch (error: unknown) {
+        throw toShellError(error);
+      }
+    },
+    writeVaultBytes: async (path, bytes) => {
+      try {
+        await invokeCmd<void>("vault_write_bytes", bytes, {
+          headers: { "x-wf-path": encodeURIComponent(path) },
+        });
+      } catch (error: unknown) {
+        throw toShellError(error);
+      }
+    },
+  };
+}
+
 /** Wraps the generated commands as the desktop members of `DesktopBridge`. */
 export function desktopShim(
   cmds: DesktopCommands,
   events: DesktopEvents,
+  binary: VaultBinaryIpc = tauriBinaryIpc(),
 ): DesktopShim {
   // Cast to the page's type, as preload's `call<T>` does.
   const localApi = async <T>(channel: string, args: unknown[]) =>
@@ -602,13 +655,8 @@ export function desktopShim(
     },
     writeVaultFileIf: async (path, contents, expected) =>
       unwrap(await cmds.vaultWriteIf(path, contents, expected)),
-    readVaultBytes: async (path) => {
-      const data = unwrap(await cmds.vaultReadBytes(path));
-      return data === null ? null : fromBase64(data);
-    },
-    writeVaultBytes: async (path, bytes) => {
-      unwrap(await cmds.vaultWriteBytes(path, toBase64(bytes)));
-    },
+    readVaultBytes: (path) => binary.readVaultBytes(path),
+    writeVaultBytes: (path, bytes) => binary.writeVaultBytes(path, bytes),
     listVaultFiles: async (path) => unwrap(await cmds.vaultList(path ?? null)),
     statVaultFile: async (path) => unwrap(await cmds.vaultStat(path)),
     removeVaultFile: async (path) => {

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -32,6 +32,7 @@ use super::{
 };
 use crate::host::{Opener, PrefAccess, SecretAccess, WindowEvents};
 use crate::prefs::PrefValue;
+use crate::util::lock_or_recover as lock;
 use crate::vault::{VaultState, iso_utc};
 
 /// The preference that remembers the switch.
@@ -67,11 +68,6 @@ fn shown_rewrites(changed: &[PathBuf], skipped: &[PathBuf]) -> Value {
         })
         .collect();
     json!({ "changed": changed, "skipped": skipped.iter().map(shown).collect::<Vec<_>>() })
-}
-
-/// Locks `mutex`, taking the data back from a panicked holder.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Asks the window to rank a word search by meaning.
@@ -367,7 +363,9 @@ impl LocalApiControl {
             for record in &mut records {
                 record.legacy = false;
             }
-            let _ = self.write_tokens(&records);
+            if let Err(err) = self.write_tokens(&records) {
+                eprintln!("[local-api] failed to rewrite migrated token store: {err}");
+            }
         }
         records
     }

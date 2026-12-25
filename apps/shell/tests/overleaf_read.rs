@@ -9,8 +9,8 @@ use std::sync::{Arc, LazyLock};
 use common::{TempDir, put};
 use keyring_core::CredentialStore;
 use weaveforge_shell_lib::overleaf_read::{
-    CLONE_LIMIT, TOKEN_REFUSED, collect_text_files, overleaf_read_with, read_project,
-    read_project_within, safe_error,
+    CLONE_LIMIT, DEPTH_LIMIT, TOKEN_REFUSED, collect_text_files, credential_url_allowed,
+    overleaf_read_with, read_project, read_project_within, safe_error,
 };
 use weaveforge_shell_lib::secrets::Secrets;
 
@@ -544,4 +544,48 @@ fn files_sort_case_insensitively_like_locale_compare() {
     put(&root.path().join("c.tex"), b"c");
     let files = collect_text_files(root.path()).expect("collect");
     assert_eq!(names(&files), ["A.tex", "b.tex", "c.tex"]);
+}
+
+#[test]
+fn credential_url_check_requires_matching_https_origin() {
+    let expected = "https://git.overleaf.com/abc123";
+    assert!(credential_url_allowed(
+        expected,
+        "https://git.overleaf.com/abc123/info/refs"
+    ));
+    assert!(credential_url_allowed(
+        expected,
+        "https://GIT.OVERLEAF.COM:443/abc123"
+    ));
+    assert!(!credential_url_allowed(
+        expected,
+        "http://git.overleaf.com/abc123"
+    ));
+    assert!(!credential_url_allowed(
+        expected,
+        "https://evil.example.com/abc123"
+    ));
+    assert!(!credential_url_allowed(
+        expected,
+        "https://git.overleaf.com:8443/abc123"
+    ));
+    assert!(!credential_url_allowed(
+        "http://git.overleaf.com/abc123",
+        "http://git.overleaf.com/abc123"
+    ));
+    assert!(credential_url_allowed(
+        "http://127.0.0.1:8080/abc123",
+        "http://127.0.0.1:8080/abc123"
+    ));
+}
+
+#[test]
+fn deeply_nested_folders_past_depth_limit_are_refused() {
+    let root = TempDir::new();
+    let mut dir = root.path().to_path_buf();
+    for i in 0..=33 {
+        dir.push(format!("d{i}"));
+    }
+    put(&dir.join("deep.tex"), b"x");
+    assert_eq!(collect_text_files(root.path()), Err(DEPTH_LIMIT.to_owned()));
 }

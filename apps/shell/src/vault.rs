@@ -4,12 +4,14 @@ use std::fmt::Display;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use wf_store::checked_write::WriteOutcome;
 use wf_store::root::{RootState, verify_root, workspace_root_for};
 use wf_store::vault::{Entry, EntryKind, TEMP_SUFFIX, Vault, VaultError, WALK_DEPTH_MAX};
+
+use crate::util::{read_or_recover, write_or_recover};
 
 /// The most text that crosses the bridge in one read or write, in bytes.
 pub const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
@@ -116,12 +118,12 @@ impl VaultState {
 
     /// The session alone, recovered if a holder panicked (its state is a path, never half-written).
     pub fn lock(&self) -> RwLockWriteGuard<'_, VaultSession> {
-        self.0.write().unwrap_or_else(PoisonError::into_inner)
+        write_or_recover(&self.0)
     }
 
     /// The session shared with other readers, recovered the same way.
     pub fn read(&self) -> RwLockReadGuard<'_, VaultSession> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner)
+        read_or_recover(&self.0)
     }
 }
 

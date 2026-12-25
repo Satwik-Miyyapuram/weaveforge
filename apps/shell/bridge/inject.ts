@@ -7,8 +7,10 @@ import type { DesktopBridge } from "@/lib/desktop/desktop-bridge";
 import { unwrap } from "./bridge";
 import {
   desktopShim,
+  tauriBinaryIpc,
   type DesktopCommands,
   type DesktopEvents,
+  type VaultBinaryIpc,
   VAULT_WATCH_OVERFLOW_EVENT,
 } from "./desktop";
 import type { commands } from "./bindings";
@@ -73,6 +75,7 @@ export function desktopBridge(
   cmds: BridgeCommands,
   events: DesktopEvents,
   info: ShellInfo,
+  binary: VaultBinaryIpc = tauriBinaryIpc(),
 ): DesktopBridge {
   // One shell listener for the page's life, so a late subscriber gets the pending sign-in.
   const inbox = createSignInInbox();
@@ -99,7 +102,7 @@ export function desktopBridge(
   return {
     version: info.version,
     platform: info.platform,
-    ...desktopShim(cmds, events),
+    ...desktopShim(cmds, events, binary),
     onSignIn: (cb) => inbox.subscribe(cb),
     menuModel: async () => unwrap(await cmds.menuModel()),
     invokeMenuItem: async (id) => {
@@ -162,10 +165,19 @@ export function desktopBridge(
 export function install(
   target: { weaveforge?: DesktopBridge },
   info: ShellInfo,
-  deps: { commands: BridgeCommands; listen: DesktopEvents["listen"] },
+  deps: {
+    commands: BridgeCommands;
+    listen: DesktopEvents["listen"];
+    binary?: VaultBinaryIpc;
+  },
 ): void {
   if (target.weaveforge) return;
-  target.weaveforge = desktopBridge(deps.commands, { listen: deps.listen }, info);
+  target.weaveforge = desktopBridge(
+    deps.commands,
+    { listen: deps.listen },
+    info,
+    deps.binary,
+  );
 }
 
 type MenuEvent = {

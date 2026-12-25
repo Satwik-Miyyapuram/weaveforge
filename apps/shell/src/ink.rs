@@ -5,9 +5,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
+
+use crate::util::lock_or_recover;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -348,7 +350,7 @@ pub struct InkRecogniser {
     timeout: Duration,
     ready_timeout: Duration,
     diagnostic: Diagnostic,
-    slot: Mutex<Slot>,
+    slot: Arc<Mutex<Slot>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -372,6 +374,8 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     ready: watch::Sender<Ready>,
+    /// Signalled on `close` so `write_lines` exits and drops `OwnedStdin` (killing the child).
+    closed: watch::Sender<bool>,
 }
 
 struct Session {
@@ -395,7 +399,7 @@ impl InkRecogniser {
             timeout: options.timeout,
             ready_timeout: options.ready_timeout,
             diagnostic: options.on_diagnostic,
-            slot: Mutex::new(Slot::default()),
+            slot: Arc::new(Mutex::new(Slot::default())),
         }
     }
 
@@ -431,16 +435,16 @@ impl InkRecogniser {
         let Some(session) = self.ready_session().await else {
             return false;
         };
-        let cached = lock(&session.shared.state).haptics;
+        let cached = lock_or_recover(&session.shared.state).haptics;
         if let Some(known) = cached {
             return known;
         }
         let Ok(reply) = self.ask(&session, json!({"type": "haptics-probe"})).await else {
-            lock(&session.shared.state).haptics = Some(false);
+            lock_or_recover(&session.shared.state).haptics = Some(false);
             return false;
         };
         let available = reply.get("available").and_then(Value::as_bool) == Some(true);
-        lock(&session.shared.state).haptics = Some(available);
+        lock_or_recover(&session.shared.state).haptics = Some(available);
         available
     }
 
@@ -449,7 +453,7 @@ impl InkRecogniser {
         let Some(session) = self.live_session() else {
             return;
         };
-        if lock(&session.shared.state).haptics != Some(true) {
+        if lock_or_recover(&session.shared.state).haptics != Some(true) {
             return;
         }
         // Haptics are best effort: keep half the queue free for recognise requests.
@@ -457,7 +461,7 @@ impl InkRecogniser {
             return;
         }
         if let Some(line) = haptics_line(message) {
-            lock(&session.shared.state).last_used = Instant::now();
+            lock_or_recover(&session.shared.state).last_used = Instant::now();
             let _ = session.send(line);
         }
     }
@@ -465,7 +469,7 @@ impl InkRecogniser {
     /// Stops the helper; later calls start nothing.
     pub fn dispose(&self) {
         let session = {
-            let mut slot = lock(&self.slot);
+            let mut slot = lock_or_recover(&self.slot);
             slot.disposed = true;
             slot.session.take()
         };
@@ -478,7 +482,7 @@ impl InkRecogniser {
     #[must_use]
     pub fn version(&self) -> Option<String> {
         let session = self.live_session()?;
-        lock(&session.shared.state).version.clone()
+        lock_or_recover(&session.shared.state).version.clone()
     }
 
     /// Helper executable this recogniser would start.
@@ -488,7 +492,7 @@ impl InkRecogniser {
     }
 
     fn live_session(&self) -> Option<Arc<Session>> {
-        let slot = lock(&self.slot);
+        let slot = lock_or_recover(&self.slot);
         if slot.disposed {
             return None;
         }
@@ -498,7 +502,7 @@ impl InkRecogniser {
     }
 
     fn live_or_start(&self) -> Option<Arc<Session>> {
-        let mut slot = lock(&self.slot);
+        let mut slot = lock_or_recover(&self.slot);
         if slot.disposed {
             return None;
         }
@@ -515,8 +519,12 @@ impl InkRecogniser {
         {
             match (self.spawner)(executable) {
                 Ok((writer, reader)) => {
-                    slot.session =
-                        Some(Session::start(writer, reader, Arc::clone(&self.diagnostic)));
+                    slot.session = Some(Session::start(
+                        writer,
+                        reader,
+                        Arc::clone(&self.diagnostic),
+                        Arc::downgrade(&self.slot),
+                    ));
                 }
                 Err(error) => (self.diagnostic)(&format!(
                     "{INK_START_FAILED} {}: {error}",
@@ -539,13 +547,13 @@ impl InkRecogniser {
         .await;
         match outcome {
             Ok(Ok(state)) if *state == Ready::Up && session.shared.is_open() => {
-                lock(&session.shared.state).last_used = Instant::now();
+                lock_or_recover(&session.shared.state).last_used = Instant::now();
                 Some(session)
             }
             Ok(_) => None,
             Err(_) => {
                 (self.diagnostic)(INK_NO_READY);
-                let mut slot = lock(&self.slot);
+                let mut slot = lock_or_recover(&self.slot);
                 if slot
                     .session
                     .as_ref()
@@ -562,7 +570,7 @@ impl InkRecogniser {
 
     async fn ask(&self, session: &Session, mut body: Value) -> Reply {
         let (id, reply) = {
-            let mut state = lock(&session.shared.state);
+            let mut state = lock_or_recover(&session.shared.state);
             if !state.open {
                 return Err(INK_STOPPED.to_owned());
             }
@@ -577,7 +585,7 @@ impl InkRecogniser {
             let _ = object.insert("id".to_owned(), json!(id));
         }
         if !session.send(body.to_string()) {
-            let _ = lock(&session.shared.state).pending.remove(&id);
+            let _ = lock_or_recover(&session.shared.state).pending.remove(&id);
             let reason = if session.outbox.is_closed() {
                 INK_STOPPED
             } else {
@@ -589,7 +597,7 @@ impl InkRecogniser {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => Err(INK_STOPPED.to_owned()),
             Err(_) => {
-                let _ = lock(&session.shared.state).pending.remove(&id);
+                let _ = lock_or_recover(&session.shared.state).pending.remove(&id);
                 Err(INK_TIMED_OUT.to_owned())
             }
         }
@@ -601,32 +609,46 @@ impl Session {
         writer: Box<dyn AsyncWrite + Send + Unpin>,
         reader: Box<dyn AsyncRead + Send + Unpin>,
         diagnostic: Diagnostic,
+        slot: Weak<Mutex<Slot>>,
     ) -> Arc<Self> {
         let shared = Arc::new(Shared::new());
         let (outbox, lines) = mpsc::channel(OUTBOX_CAPACITY);
-        let _writer = tokio::spawn(write_lines(writer, lines));
-        let _reader = tokio::spawn(read_replies(Arc::clone(&shared), reader, diagnostic));
-        let weak = Arc::downgrade(&shared);
+        let session = Arc::new(Self {
+            shared: Arc::clone(&shared),
+            outbox,
+        });
+        let _writer = tokio::spawn(write_lines(writer, lines, shared.closed.subscribe()));
+        let reader_session = Arc::downgrade(&session);
+        let reader_slot = Weak::clone(&slot);
+        let _reader = tokio::spawn(read_replies(
+            Arc::clone(&shared),
+            reader,
+            diagnostic,
+            reader_slot,
+            reader_session,
+        ));
+        let idle_session = Arc::downgrade(&session);
         let _idle = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(IDLE_WATCH_EVERY).await;
-                let Some(shared) = weak.upgrade() else {
+                let Some(current) = idle_session.upgrade() else {
                     return;
                 };
                 let evict = {
-                    let state = lock(&shared.state);
+                    let state = lock_or_recover(&current.shared.state);
                     if !state.open {
                         return;
                     }
                     state.pending.is_empty() && state.last_used.elapsed() >= IDLE_EVICT
                 };
                 if evict {
-                    shared.close(INK_STOPPED);
+                    clear_slot(&slot, &current);
+                    current.shared.close(INK_STOPPED);
                     return;
                 }
             }
         });
-        Arc::new(Self { shared, outbox })
+        session
     }
 
     fn send(&self, mut line: String) -> bool {
@@ -636,9 +658,24 @@ impl Session {
     }
 }
 
+/// Clears `slot.session` if it still points to `session`, releasing the `Arc<Session>`.
+fn clear_slot(slot: &Weak<Mutex<Slot>>, session: &Arc<Session>) {
+    if let Some(slot) = slot.upgrade() {
+        let mut guard = lock_or_recover(&slot);
+        if guard
+            .session
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, session))
+        {
+            guard.session = None;
+        }
+    }
+}
+
 impl Shared {
     fn new() -> Self {
         let (ready, _) = watch::channel(Ready::Waiting);
+        let (closed, _) = watch::channel(false);
         Self {
             state: Mutex::new(State {
                 open: true,
@@ -649,16 +686,17 @@ impl Shared {
                 last_used: Instant::now(),
             }),
             ready,
+            closed,
         }
     }
 
     fn is_open(&self) -> bool {
-        lock(&self.state).open
+        lock_or_recover(&self.state).open
     }
 
     fn become_ready(&self, version: String) {
         {
-            let mut state = lock(&self.state);
+            let mut state = lock_or_recover(&self.state);
             if !state.open {
                 return;
             }
@@ -674,10 +712,10 @@ impl Shared {
         });
     }
 
-    /// Ends the session: fails every pending call with `message`.
+    /// Ends the session: fails every pending call with `message` and signals `write_lines` to exit.
     fn close(&self, message: &str) {
         let pending = {
-            let mut state = lock(&self.state);
+            let mut state = lock_or_recover(&self.state);
             state.open = false;
             std::mem::take(&mut state.pending)
         };
@@ -692,17 +730,38 @@ impl Shared {
                 false
             }
         });
+        let _ = self.closed.send_replace(true);
     }
 }
 
 /// Writes queued lines in order, so haptics and requests keep their sequence.
+/// Exits immediately when `closed` flips true so `OwnedStdin` drops and kills the child.
 async fn write_lines(
     mut writer: Box<dyn AsyncWrite + Send + Unpin>,
     mut lines: mpsc::Receiver<String>,
+    mut closed: watch::Receiver<bool>,
 ) {
-    while let Some(line) = lines.recv().await {
-        if writer.write_all(line.as_bytes()).await.is_err() || writer.flush().await.is_err() {
+    loop {
+        if *closed.borrow() {
             break;
+        }
+        tokio::select! {
+            biased;
+            res = closed.changed() => {
+                if res.is_err() || *closed.borrow() {
+                    break;
+                }
+            }
+            next = lines.recv() => {
+                let Some(line) = next else {
+                    break;
+                };
+                if writer.write_all(line.as_bytes()).await.is_err()
+                    || writer.flush().await.is_err()
+                {
+                    break;
+                }
+            }
         }
     }
 }
@@ -711,6 +770,8 @@ async fn read_replies(
     shared: Arc<Shared>,
     reader: Box<dyn AsyncRead + Send + Unpin>,
     diagnostic: Diagnostic,
+    slot: Weak<Mutex<Slot>>,
+    session: Weak<Session>,
 ) {
     let mut reader = BufReader::new(reader);
     let window = INK_MAX_LINE_BYTES + 1;
@@ -744,6 +805,9 @@ async fn read_replies(
             }
         }
     }
+    if let Some(current) = session.upgrade() {
+        clear_slot(&slot, &current);
+    }
     shared.close(INK_STOPPED);
 }
 
@@ -774,12 +838,8 @@ fn deliver(shared: &Shared, id: Option<u64>, reply: Reply) {
     let Some(id) = id else {
         return;
     };
-    let sender = lock(&shared.state).pending.remove(&id);
+    let sender = lock_or_recover(&shared.state).pending.remove(&id);
     if let Some(sender) = sender {
         let _ = sender.send(reply);
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

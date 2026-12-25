@@ -8,15 +8,18 @@
 //! again on demand when the sign-in page asks, so a port that was busy at launch
 //! (a second copy of the app, a leftover process) recovers without a restart.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::time::timeout;
+
+use crate::util::lock_or_recover;
 
 /// Port the sign-in redirect comes back to.
 pub const AUTH_LOOPBACK_PORT: u16 = 53682;
@@ -38,6 +41,45 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long `serve` waits after a failed accept.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// Most concurrent loopback sign-in connections accepted at once.
+const MAX_CONNECTIONS: usize = 16;
+/// Most recently seen callback queries kept for deduplication.
+const HANDED_MAX: usize = 64;
+/// How long a handed query is remembered before eviction.
+const HANDED_TTL: Duration = Duration::from_secs(600);
+
+/// Bounded, TTL-evicting set of recently delivered callback queries.
+#[derive(Default)]
+struct HandedQueries {
+    order: VecDeque<(String, Instant)>,
+    set: HashSet<String>,
+}
+
+impl HandedQueries {
+    /// Records `query` at `now`; returns `true` only if it was not already live in the set.
+    fn insert(&mut self, query: String, now: Instant) -> bool {
+        while let Some((_, at)) = self.order.front() {
+            if now.saturating_duration_since(*at) >= HANDED_TTL {
+                if let Some((old, _)) = self.order.pop_front() {
+                    let _ = self.set.remove(&old);
+                }
+            } else {
+                break;
+            }
+        }
+        if self.set.contains(&query) {
+            return false;
+        }
+        while self.order.len() >= HANDED_MAX {
+            if let Some((old, _)) = self.order.pop_front() {
+                let _ = self.set.remove(&old);
+            }
+        }
+        let _ = self.set.insert(query.clone());
+        self.order.push_back((query, now));
+        true
+    }
+}
 
 /// Whether the sign-in listener holds its port, and the gate that stops two starts binding at once.
 #[derive(Debug)]
@@ -343,22 +385,27 @@ where
     F: Fn(String) + Send + Sync + 'static,
 {
     let on_sign_in = Arc::new(on_sign_in);
-    let handed = Arc::new(Mutex::new(HashSet::new()));
+    let handed = Arc::new(Mutex::new(HandedQueries::default()));
+    let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
+        let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
+            continue;
+        };
+        let on_sign_in = Arc::clone(&on_sign_in);
+        let handed = Arc::clone(&handed);
         // Detached: each connection runs on its own; nothing waits for it.
-        drop(tokio::spawn(handle(
-            stream,
-            Arc::clone(&on_sign_in),
-            Arc::clone(&handed),
-        )));
+        drop(tokio::spawn(async move {
+            handle(stream, on_sign_in, handed).await;
+            drop(permit);
+        }));
     }
 }
 
-async fn handle<F>(mut stream: TcpStream, on_sign_in: Arc<F>, handed: Arc<Mutex<HashSet<String>>>)
+async fn handle<F>(mut stream: TcpStream, on_sign_in: Arc<F>, handed: Arc<Mutex<HandedQueries>>)
 where
     F: Fn(String) + Send + Sync + 'static,
 {
@@ -370,9 +417,7 @@ where
     let _ = stream.write_all(&render(&reply)).await;
     let _ = stream.shutdown().await;
     if let Some(query) = query {
-        let first_time = handed
-            .lock()
-            .is_ok_and(|mut seen| seen.insert(query.clone()));
+        let first_time = lock_or_recover(&handed).insert(query.clone(), Instant::now());
         if first_time {
             on_sign_in(query);
         }
@@ -500,4 +545,28 @@ pub async fn sign_in_listening(
     _port: tauri::State<'_, SignInPort>,
 ) -> Result<bool, crate::commands::ShellError> {
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handed_queries_deduplicate_evict_by_capacity_and_expire_by_ttl() {
+        let start = Instant::now();
+        let mut handed = HandedQueries::default();
+        assert!(handed.insert("?code=a".to_owned(), start));
+        assert!(!handed.insert("?code=a".to_owned(), start));
+
+        // Fill past HANDED_MAX so the oldest entry is evicted.
+        for i in 0..HANDED_MAX {
+            assert!(handed.insert(format!("?code={i}"), start));
+        }
+        assert!(handed.order.len() <= HANDED_MAX);
+        assert!(handed.insert("?code=a".to_owned(), start));
+
+        // Advance past TTL: existing entries expire and can be accepted again.
+        let later = start + HANDED_TTL + Duration::from_secs(1);
+        assert!(handed.insert("?code=a".to_owned(), later));
+    }
 }

@@ -6,12 +6,13 @@
 //!
 //! Desktop only: Tauri has no updater plugin on phones.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter as _, Manager as _};
 
 use crate::app_log::{AppLog, LogLevel};
+use crate::util::lock_or_recover;
 
 /// The platform seam: the updater plugin on desktop, nothing on phones (no updater there).
 #[cfg(desktop)]
@@ -192,7 +193,7 @@ pub struct AppUpdateState {
 }
 
 fn guard<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(PoisonError::into_inner)
+    lock_or_recover(lock)
 }
 
 impl AppUpdateState {

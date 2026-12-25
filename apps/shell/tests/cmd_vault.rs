@@ -8,8 +8,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use common::TempDir;
 use weaveforge_shell_lib::cmd_vault::{
-    BAD_BYTES, NOT_CREATED, ReadEntry, create_skip_folder, list, read, read_bytes, read_many,
-    remove, root, stat, write, write_bytes,
+    BAD_BYTES, NOT_CREATED, READ_MANY_BATCH, ReadEntry, create_skip_folder, decode_ipc_path, list,
+    read, read_bytes, read_many, read_raw, remove, root, stat, write, write_bytes, write_raw,
 };
 use weaveforge_shell_lib::vault::{EntryKindPayload, NO_ROOT, RootKind, VaultState};
 
@@ -167,6 +167,53 @@ async fn read_many_without_a_root_is_refused() {
         read_many(&state, vec!["a.md".to_owned()]).await,
         Err(NO_ROOT.to_owned())
     );
+    assert_eq!(read_many(&state, Vec::new()).await, Err(NO_ROOT.to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_many_reads_across_multiple_batches_in_order() {
+    let dir = TempDir::new();
+    let state = state_at(dir.path());
+    let total = READ_MANY_BATCH * 2 + 5;
+    let mut paths = Vec::with_capacity(total);
+    for i in 0..total {
+        let path = format!("notes/n{i:03}.md");
+        write(&state, path.clone(), format!("body {i}"))
+            .await
+            .unwrap();
+        paths.push(path);
+    }
+    let entries = read_many(&state, paths).await.unwrap();
+    assert_eq!(entries.len(), total);
+    for (i, entry) in entries.iter().enumerate() {
+        assert_eq!(entry.error, None);
+        assert_eq!(entry.text.as_deref(), Some(format!("body {i}").as_str()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn raw_bytes_round_trip_and_ipc_path_decoding() {
+    let dir = TempDir::new();
+    let state = state_at(dir.path());
+
+    write_raw(&state, "bin/data.pdf".to_owned(), vec![0, 1, 255, 42])
+        .await
+        .unwrap();
+    assert_eq!(
+        read_raw(&state, "bin/data.pdf".to_owned()).await,
+        Ok(Some(vec![0, 1, 255, 42]))
+    );
+    assert_eq!(
+        read_raw(&state, "bin/missing.pdf".to_owned()).await,
+        Ok(None)
+    );
+
+    assert_eq!(
+        decode_ipc_path("notes%2Fh%C3%A9llo%20world.pdf").as_deref(),
+        Ok("notes/héllo world.pdf")
+    );
+    assert!(decode_ipc_path("").is_err());
+    assert!(decode_ipc_path("%ZZ").is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

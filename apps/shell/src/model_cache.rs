@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{Notify, watch};
 
 use crate::protocol::{APP_HOSTS, Reply};
 use crate::range::serve_file_capped;
+use crate::util::lock_or_recover;
 
 /// The host the weights come from, when they are not on disk yet.
 pub const UPSTREAM: &str = "https://huggingface.co";
@@ -51,7 +52,7 @@ static ACTIVE: LazyLock<Mutex<HashMap<PathBuf, Active>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn active() -> MutexGuard<'static, HashMap<PathBuf, Active>> {
-    ACTIVE.lock().unwrap_or_else(PoisonError::into_inner)
+    lock_or_recover(&ACTIVE)
 }
 
 /// One download's progress, as the page reads it. Sizes are bytes.
@@ -329,7 +330,7 @@ impl Drop for Leader {
 }
 
 fn downloads() -> MutexGuard<'static, Downloads> {
-    DOWNLOADS.lock().unwrap_or_else(PoisonError::into_inner)
+    lock_or_recover(&DOWNLOADS)
 }
 
 fn claim(file: &Path) -> Claim {
