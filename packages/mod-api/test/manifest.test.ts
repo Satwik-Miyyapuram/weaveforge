@@ -116,4 +116,8 @@ test("appVersionAtLeast compares numerically and handles pre-release suffixes", 
   assert.equal(appVersionAtLeast("0.9.14", "0.9.14-rc.1+build.7"), true);
   assert.equal(appVersionAtLeast("0.9.15", "0.9.14-dev"), false);
   assert.equal(appVersionAtLeast("0.9.14", "not-a-version"), false);
+  for (const bad of ["1.0.0-", "1.0.0+", "1.0.0-bad space!", "1.0.0+bad space!", "1.0.0-+meta"]) {
+    assert.equal(appVersionAtLeast("1.0.0", bad), false, bad);
+    assert.equal(appVersionAtLeast(bad, "1.0.0"), false, bad);
+  }
 });

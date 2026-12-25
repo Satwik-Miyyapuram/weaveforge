@@ -53,19 +53,13 @@ def normalize_wall_time(value: Any) -> str | None:
     if isinstance(value, datetime):
         dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         return dt.isoformat()
-    if isinstance(value, (int, float)):
-        ts = float(value)
-        if not math.isfinite(ts):
-            return None
+    if isinstance(value, (int, float)) or (
+        isinstance(value, str) and _EPOCH_STRING.match(value.strip())
+    ):
         try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
-        except (ValueError, OverflowError, OSError):
-            return None
-    if isinstance(value, str) and _EPOCH_STRING.match(value.strip()):
-        ts = float(value)
-        if not math.isfinite(ts):
-            return None
-        try:
+            ts = float(value)
+            if not math.isfinite(ts):
+                return None
             return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
         except (ValueError, OverflowError, OSError):
             return None

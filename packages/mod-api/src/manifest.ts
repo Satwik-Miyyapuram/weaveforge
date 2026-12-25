@@ -100,13 +100,12 @@ export function checkManifest(raw: unknown, folder: string): ManifestCheck {
   return errors.length > 0 ? { ok: false, errors } : { ok: true, manifest: m as unknown as ModManifest };
 }
 
+const SEMVER_TUPLE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
 function parseVersionTuple(version: string): [number, number, number] | null {
-  const core = version.split(/[-+]/, 1)[0] ?? "";
-  const parts = core.split(".");
-  if (parts.length !== 3) return null;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : Number.NaN));
-  if (nums.some(Number.isNaN)) return null;
-  return [nums[0]!, nums[1]!, nums[2]!];
+  const match = SEMVER_TUPLE.exec(version);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
 /** True when `appVersion` is `minVersion` or newer. Pre-release/build suffixes (e.g. `1.0.0-rc.1`) are stripped for the numeric check. */

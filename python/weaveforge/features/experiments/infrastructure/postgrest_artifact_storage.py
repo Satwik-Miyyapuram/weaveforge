@@ -19,12 +19,14 @@ _DEFAULT_EXPIRES = 10 * 365 * 24 * 3600
 def _validate_path_segment(value: str, label: str, *, allow_slash: bool) -> str:
     if not isinstance(value, str) or not value or not value.strip():
         raise ValueError(f"{label} must be a non-empty string")
-    if "\x00" in value or "\\" in value or value.startswith("/"):
+    if value.startswith("/") or any(ch in value for ch in ("\\", "%", "?", "#")):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
         raise ValueError(f"Invalid {label}: {value!r}")
     if not allow_slash and "/" in value:
         raise ValueError(f"Invalid {label}: {value!r}")
     segments = value.split("/")
-    if any(seg in ("", ".", "..") or ".." in seg for seg in segments):
+    if any(seg.strip() in ("", ".", "..") or ".." in seg for seg in segments):
         raise ValueError(f"Invalid {label}: {value!r}")
     return value
 
@@ -32,7 +34,7 @@ def _validate_path_segment(value: str, label: str, *, allow_slash: bool) -> str:
 class PostgrestArtifactStorage:
     def __init__(self, client: Any, user_id: str, expires_in: int = _DEFAULT_EXPIRES) -> None:
         self._db = client
-        self._user_id = user_id
+        self._user_id = _validate_path_segment(user_id, "user_id", allow_slash=False)
         self._expires_in = expires_in
 
     def upload(

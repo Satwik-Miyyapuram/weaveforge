@@ -284,6 +284,28 @@ def _close_owned(container: TrackingContainer) -> None:
     best_effort("close the API client", api.close, stacklevel=USER_FRAME)
 
 
+async def _run_exit_shielded(
+    cm: Any,
+    exc_type: type[BaseException] | None,
+    exc_val: BaseException | None,
+    exc_tb: Any,
+) -> bool:
+    """Run ``cm.__exit__`` in a worker thread without letting cancellations abort cleanup."""
+    exit_task: asyncio.Task[Any] = asyncio.create_task(
+        asyncio.to_thread(cm.__exit__, exc_type, exc_val, exc_tb)
+    )
+    cancelled: asyncio.CancelledError | None = None
+    while True:
+        try:
+            suppressed = await asyncio.shield(exit_task)
+            break
+        except asyncio.CancelledError as err:
+            cancelled = err
+    if cancelled is not None:
+        raise cancelled
+    return bool(suppressed)
+
+
 def track_experiment(
     name: str | None = None,
     *,
@@ -340,17 +362,41 @@ def track_experiment(
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = bind(args, kwargs)
                 cm = track(name or fn.__name__, config=captured(bound), **track_kwargs)
-                run = await asyncio.to_thread(cm.__enter__)
+                enter_task: asyncio.Task[Run] = asyncio.create_task(
+                    asyncio.to_thread(cm.__enter__)
+                )
+                try:
+                    run = await asyncio.shield(enter_task)
+                except asyncio.CancelledError as cancel_exc:
+                    entered = False
+                    while True:
+                        try:
+                            await asyncio.shield(enter_task)
+                            entered = True
+                            break
+                        except asyncio.CancelledError as next_cancel:
+                            cancel_exc = next_cancel
+                        except BaseException:
+                            entered = False
+                            break
+                    if entered:
+                        await _run_exit_shielded(
+                            cm,
+                            type(cancel_exc),
+                            cancel_exc,
+                            cancel_exc.__traceback__,
+                        )
+                    raise cancel_exc
                 try:
                     result = await invoke(bound, run)
                     if isinstance(result, dict):
                         await asyncio.to_thread(run.log_summary, result)
                 except BaseException:
                     exc = sys.exc_info()
-                    if not await asyncio.to_thread(cm.__exit__, *exc):
+                    if not await _run_exit_shielded(cm, *exc):
                         raise
                     return None
-                await asyncio.to_thread(cm.__exit__, None, None, None)
+                await _run_exit_shielded(cm, None, None, None)
                 return result
 
             return async_wrapper

@@ -87,14 +87,13 @@ def _close_client(client) -> None:
     """Best-effort close of a PostgREST/Supabase client's underlying HTTP session."""
     if client is None:
         return
-    for attr in ("aclose", "close"):
-        fn = getattr(client, attr, None)
-        if callable(fn) and attr == "close":
-            try:
-                fn()
-                return
-            except Exception:  # noqa: BLE001
-                pass
+    close_fn = getattr(client, "close", None)
+    if callable(close_fn):
+        try:
+            close_fn()
+            return
+        except Exception:  # noqa: BLE001
+            pass
     session = getattr(client, "session", None)
     if session is not None and callable(getattr(session, "close", None)):
         try:
@@ -110,26 +109,29 @@ def signin(url: str, key: str, data_url: str, prefix: str, required: bool = True
         return None, None
     c = create_client(url, key)
     try:
-        c.auth.sign_in_with_password({"email": email, "password": password})
-        session = c.auth.get_session()
-        user_resp = c.auth.get_user()
-    except Exception as exc:  # noqa: BLE001
-        # The message ("Invalid login credentials" / "Email not confirmed") is
-        # not a secret; the email/password themselves are never printed.
-        print(f"FAIL: sign-in for account {prefix} rejected ({type(exc).__name__}: {exc})")
-        FAILURES.append(f"sign-in {prefix}")
-        return None, None
-    if session is None or not getattr(session, "access_token", None) or user_resp is None or user_resp.user is None:
-        print(f"FAIL: sign-in for account {prefix} returned no session or user")
-        FAILURES.append(f"sign-in {prefix}")
-        return None, None
-    # PostgREST shares Supabase Auth's JWT secret, so the session token works there.
-    rest = SyncPostgrestClient(
-        f"{data_url.rstrip('/')}/rest/v1",
-        headers={"Accept": "application/json", "Content-Type": "application/json", "apikey": key},
-    )
-    rest.auth(session.access_token)
-    return rest, user_resp.user.id
+        try:
+            c.auth.sign_in_with_password({"email": email, "password": password})
+            session = c.auth.get_session()
+            user_resp = c.auth.get_user()
+        except Exception as exc:  # noqa: BLE001
+            # The message ("Invalid login credentials" / "Email not confirmed") is
+            # not a secret; the email/password themselves are never printed.
+            print(f"FAIL: sign-in for account {prefix} rejected ({type(exc).__name__}: {exc})")
+            FAILURES.append(f"sign-in {prefix}")
+            return None, None
+        if session is None or not getattr(session, "access_token", None) or user_resp is None or user_resp.user is None:
+            print(f"FAIL: sign-in for account {prefix} returned no session or user")
+            FAILURES.append(f"sign-in {prefix}")
+            return None, None
+        # PostgREST shares Supabase Auth's JWT secret, so the session token works there.
+        rest = SyncPostgrestClient(
+            f"{data_url.rstrip('/')}/rest/v1",
+            headers={"Accept": "application/json", "Content-Type": "application/json", "apikey": key},
+        )
+        rest.auth(session.access_token)
+        return rest, user_resp.user.id
+    finally:
+        _close_client(c)
 
 
 def sees(client, mid: str) -> bool:
@@ -187,7 +189,7 @@ def _is_org_switch_auth_error(exc: Exception) -> bool:
     msg = str(getattr(exc, "message", "") or exc).lower()
     if code in {"42501", "P0001", "PGRST301"}:
         return True
-    if isinstance(status, int) and status in {400, 401, 403}:
+    if isinstance(status, int) and status in {401, 403}:
         return True
     return any(
         needle in msg
@@ -331,157 +333,160 @@ def main() -> int:
     key = env("SUPABASE_ANON_KEY")
     data_url = env("DATA_URL")
 
-    # Sign every account in first (none abort on failure) so one run reports the
-    # full picture: if ALL fail, SUPABASE_URL/ANON_KEY point at the wrong project;
-    # if only some fail, those specific TT_<X>_* secrets are off.
-    a, a_uid = signin(url, key, data_url, "A")
-    b, b_uid = signin(url, key, data_url, "B")
-    c, c_uid = signin(url, key, data_url, "C", required=False)
-    d, d_uid = signin(url, key, data_url, "D", required=False)
-    e, e_uid = signin(url, key, data_url, "E", required=False)
-    _f, _f_uid = signin(url, key, data_url, "F", required=False)
-    g, g_uid = signin(url, key, data_url, "G", required=False)
-
-    signed = {n for n, cl in (("A", a), ("B", b), ("C", c), ("D", d), ("E", e), ("F", _f), ("G", g)) if cl}
-    attempted = {n for n in ("A", "B", "C", "D", "E", "F", "G") if os.environ.get(f"TT_{n}_EMAIL")}
-    print(f"Sign-in OK for: {', '.join(sorted(signed)) or '(none)'}")
-    if a is None or b is None:
-        print("\nCannot run the sharing checks: accounts A and B must both authenticate.")
-        if attempted and not signed:
-            print("Every account was rejected — SUPABASE_URL / SUPABASE_ANON_KEY most likely "
-                  "point at a different project than the one holding these users.")
-        return 2
-
-    sweep_leftovers(
-        [(a, a_uid), (b, b_uid), (c, c_uid), (d, d_uid), (e, e_uid), (_f, _f_uid), (g, g_uid)]
-    )
-
-    tag = uuid.uuid4().hex[:8]
-    m_a = m_e = cmt = v_a = rl_a = paper_a = None
+    a = b = c = d = e = _f = g = None
     try:
-        # --- core: explicit share A -> B (comment) ---
-        m_a = make_milestone(a, f"a-{tag}")
-        a.table("shares").insert(
-            {"recipient_id": b_uid, "resource_type": "milestone", "resource_id": m_a, "access": "comment"}
-        ).execute()
-        check(sees(b, m_a), "B reads a milestone A explicitly shared")
-        cmt = b.table("comments").insert(
-            {"resource_type": "milestone", "resource_id": m_a, "body": "looks good"}
-        ).execute().data[0]["id"]
-        check(bool(cmt), "B can comment on the shared milestone")
-        back = a.table("comments").select("body").eq("resource_id", m_a).execute().data
-        check(any(r["body"] == "looks good" for r in back), "A sees B's comment")
-        if c is not None:
-            check(not sees(c, m_a), "C (other lab) cannot read A's milestone")
+        # Sign every account in first (none abort on failure) so one run reports the
+        # full picture: if ALL fail, SUPABASE_URL/ANON_KEY point at the wrong project;
+        # if only some fail, those specific TT_<X>_* secrets are off.
+        a, a_uid = signin(url, key, data_url, "A")
+        b, b_uid = signin(url, key, data_url, "B")
+        c, c_uid = signin(url, key, data_url, "C", required=False)
+        d, d_uid = signin(url, key, data_url, "D", required=False)
+        e, e_uid = signin(url, key, data_url, "E", required=False)
+        _f, _f_uid = signin(url, key, data_url, "F", required=False)
+        g, g_uid = signin(url, key, data_url, "G", required=False)
 
-        verify_org_switcher(
-            {
-                "A": (a, a_uid),
-                "B": (b, b_uid),
-                "C": (c, c_uid),
-                "D": (d, d_uid),
-                "E": (e, e_uid),
-                "F": (_f, _f_uid),
-                "G": (g, g_uid),
-            },
-            peer_client=b,
-            other_lab_client=c,
+        signed = {n for n, cl in (("A", a), ("B", b), ("C", c), ("D", d), ("E", e), ("F", _f), ("G", g)) if cl}
+        attempted = {n for n in ("A", "B", "C", "D", "E", "F", "G") if os.environ.get(f"TT_{n}_EMAIL")}
+        print(f"Sign-in OK for: {', '.join(sorted(signed)) or '(none)'}")
+        if a is None or b is None:
+            print("\nCannot run the sharing checks: accounts A and B must both authenticate.")
+            if attempted and not signed:
+                print("Every account was rejected — SUPABASE_URL / SUPABASE_ANON_KEY most likely "
+                      "point at a different project than the one holding these users.")
+            return 2
+
+        sweep_leftovers(
+            [(a, a_uid), (b, b_uid), (c, c_uid), (d, d_uid), (e, e_uid), (_f, _f_uid), (g, g_uid)]
         )
 
-        # --- reading_list share + items (migration 0036) ---
-        rl_a = make_reading_list(a, tag)
-        paper_a = make_paper(a, tag)
-        a.table("reading_list_items").insert({"list_id": rl_a, "paper_id": paper_a}).execute()
-        a.table("shares").insert(
-            {"recipient_id": b_uid, "resource_type": "reading_list", "resource_id": rl_a, "access": "view"}
-        ).execute()
-        check(sees_reading_list(b, rl_a), "B reads reading list A explicitly shared")
-        items_ok = list_item_count(b, rl_a) == 1
-        if not items_ok and sees_reading_list(b, rl_a):
-            skip("reading_list_items shared RLS — apply migration 0036 to the database")
-        else:
-            check(items_ok, "B reads items on A's shared reading list")
-        if c is not None:
-            check(not sees_reading_list(c, rl_a), "C (other lab) cannot read A's shared reading list")
-
-        # --- vault_page share (migration 0035) ---
-        v_a = make_vault_page(a, tag)
-        a.table("shares").insert(
-            {"recipient_id": b_uid, "resource_type": "vault_page", "resource_id": v_a, "access": "view"}
-        ).execute()
-        check(sees_vault(b, v_a), "B reads vault page A explicitly shared")
-        if c is not None:
-            check(not sees_vault(c, v_a), "C (other lab) cannot read A's shared vault page")
-
-        # --- hierarchy (profiles subtree + lab directory; milestones need shares) ---
-        # Migration 0087: milestone SELECT is owner OR shared_to_me only — supervisors
-        # no longer auto-read student milestones. Hierarchy still widens profiles.
-        if c is not None and d is not None and e is not None:
-            m_e = make_milestone(e, f"e-{tag}")
-
-            check(not sees(b, m_e), "Professor B does not auto-read E's milestone (needs share)")
-            check(not sees(c, m_e), "PhD C does not auto-read E's milestone (needs share)")
-            check(not sees(d, m_e), "PhD D does NOT see E (other branch under B)")
-            check(not sees(a, m_e), "A (other lab) cannot see E's milestone")
-            if g is not None:
-                check(not sees(g, m_e), "Standalone G cannot see E's milestone")
-
-            # supervisor share: E → C restores the "prof helps student" path
-            e.table("shares").insert(
-                {
-                    "recipient_id": c_uid,
-                    "resource_type": "milestone",
-                    "resource_id": m_e,
-                    "access": "comment",
-                }
+        tag = uuid.uuid4().hex[:8]
+        m_a = m_e = cmt = v_a = rl_a = paper_a = None
+        try:
+            # --- core: explicit share A -> B (comment) ---
+            m_a = make_milestone(a, f"a-{tag}")
+            a.table("shares").insert(
+                {"recipient_id": b_uid, "resource_type": "milestone", "resource_id": m_a, "access": "comment"}
             ).execute()
-            check(sees(c, m_e), "PhD C sees E's milestone after E shares it")
-            check(not sees(b, m_e), "Professor B still cannot see E's milestone without a share")
+            check(sees(b, m_a), "B reads a milestone A explicitly shared")
+            cmt = b.table("comments").insert(
+                {"resource_type": "milestone", "resource_id": m_a, "body": "looks good"}
+            ).execute().data[0]["id"]
+            check(bool(cmt), "B can comment on the shared milestone")
+            back = a.table("comments").select("body").eq("resource_id", m_a).execute().data
+            check(any(r["body"] == "looks good" for r in back), "A sees B's comment")
+            if c is not None:
+                check(not sees(c, m_a), "C (other lab) cannot read A's milestone")
 
-            # peer share: E ↔ F (both masters under C)
-            if _f is not None and _f_uid:
-                check(not sees(_f, m_e), "F cannot see peer E's milestone before sharing")
+            verify_org_switcher(
+                {
+                    "A": (a, a_uid),
+                    "B": (b, b_uid),
+                    "C": (c, c_uid),
+                    "D": (d, d_uid),
+                    "E": (e, e_uid),
+                    "F": (_f, _f_uid),
+                    "G": (g, g_uid),
+                },
+                peer_client=b,
+                other_lab_client=c,
+            )
+
+            # --- reading_list share + items (migration 0036) ---
+            rl_a = make_reading_list(a, tag)
+            paper_a = make_paper(a, tag)
+            a.table("reading_list_items").insert({"list_id": rl_a, "paper_id": paper_a}).execute()
+            a.table("shares").insert(
+                {"recipient_id": b_uid, "resource_type": "reading_list", "resource_id": rl_a, "access": "view"}
+            ).execute()
+            check(sees_reading_list(b, rl_a), "B reads reading list A explicitly shared")
+            items_ok = list_item_count(b, rl_a) == 1
+            if not items_ok and sees_reading_list(b, rl_a):
+                skip("reading_list_items shared RLS — apply migration 0036 to the database")
+            else:
+                check(items_ok, "B reads items on A's shared reading list")
+            if c is not None:
+                check(not sees_reading_list(c, rl_a), "C (other lab) cannot read A's shared reading list")
+
+            # --- vault_page share (migration 0035) ---
+            v_a = make_vault_page(a, tag)
+            a.table("shares").insert(
+                {"recipient_id": b_uid, "resource_type": "vault_page", "resource_id": v_a, "access": "view"}
+            ).execute()
+            check(sees_vault(b, v_a), "B reads vault page A explicitly shared")
+            if c is not None:
+                check(not sees_vault(c, v_a), "C (other lab) cannot read A's shared vault page")
+
+            # --- hierarchy (profiles subtree + lab directory; milestones need shares) ---
+            # Migration 0087: milestone SELECT is owner OR shared_to_me only — supervisors
+            # no longer auto-read student milestones. Hierarchy still widens profiles.
+            if c is not None and d is not None and e is not None:
+                m_e = make_milestone(e, f"e-{tag}")
+
+                check(not sees(b, m_e), "Professor B does not auto-read E's milestone (needs share)")
+                check(not sees(c, m_e), "PhD C does not auto-read E's milestone (needs share)")
+                check(not sees(d, m_e), "PhD D does NOT see E (other branch under B)")
+                check(not sees(a, m_e), "A (other lab) cannot see E's milestone")
+                if g is not None:
+                    check(not sees(g, m_e), "Standalone G cannot see E's milestone")
+
+                # supervisor share: E → C restores the "prof helps student" path
                 e.table("shares").insert(
                     {
-                        "recipient_id": _f_uid,
+                        "recipient_id": c_uid,
                         "resource_type": "milestone",
                         "resource_id": m_e,
                         "access": "comment",
                     }
                 ).execute()
-                check(sees(_f, m_e), "F sees peer E's milestone after E shares it")
+                check(sees(c, m_e), "PhD C sees E's milestone after E shares it")
+                check(not sees(b, m_e), "Professor B still cannot see E's milestone without a share")
 
-            # directory: B sees beta lab-mates via profiles RLS, not Alpha / standalone
-            emails = {
-                r["email"].lower()
-                for r in b.table("profiles").select("email").execute().data
-                if r.get("email")
-            }
-            e_email = (os.environ.get("TT_E_EMAIL") or "").lower()
-            c_email = (os.environ.get("TT_C_EMAIL") or "").lower()
-            a_email = (os.environ.get("TT_A_EMAIL") or "").lower()
-            g_email = (os.environ.get("TT_G_EMAIL") or "").lower()
-            if e_email:
-                check(e_email in emails, "B's lab directory includes student E")
-            if c_email:
-                check(c_email in emails, "B's lab directory includes PhD C")
-            if a_email:
-                check(a_email not in emails, "B's lab directory excludes A (other lab)")
-            if g_email:
-                check(g_email not in emails, "B's lab directory excludes standalone G")
-        else:
-            skip("TT_C/D/E_* not all set — skipping hierarchy checks")
+                # peer share: E ↔ F (both masters under C)
+                if _f is not None and _f_uid:
+                    check(not sees(_f, m_e), "F cannot see peer E's milestone before sharing")
+                    e.table("shares").insert(
+                        {
+                            "recipient_id": _f_uid,
+                            "resource_type": "milestone",
+                            "resource_id": m_e,
+                            "access": "comment",
+                        }
+                    ).execute()
+                    check(sees(_f, m_e), "F sees peer E's milestone after E shares it")
 
+                # directory: B sees beta lab-mates via profiles RLS, not Alpha / standalone
+                emails = {
+                    r["email"].lower()
+                    for r in b.table("profiles").select("email").execute().data
+                    if r.get("email")
+                }
+                e_email = (os.environ.get("TT_E_EMAIL") or "").lower()
+                c_email = (os.environ.get("TT_C_EMAIL") or "").lower()
+                a_email = (os.environ.get("TT_A_EMAIL") or "").lower()
+                g_email = (os.environ.get("TT_G_EMAIL") or "").lower()
+                if e_email:
+                    check(e_email in emails, "B's lab directory includes student E")
+                if c_email:
+                    check(c_email in emails, "B's lab directory includes PhD C")
+                if a_email:
+                    check(a_email not in emails, "B's lab directory excludes A (other lab)")
+                if g_email:
+                    check(g_email not in emails, "B's lab directory excludes standalone G")
+            else:
+                skip("TT_C/D/E_* not all set — skipping hierarchy checks")
+
+        finally:
+            # Children first: comments and shares point at the resources by id.
+            drop(b, "comments", "id", [cmt])
+            drop(a, "shares", "resource_id", [m_a, v_a, rl_a])
+            drop(e, "shares", "resource_id", [m_e])
+            drop(a, "milestones", "id", [m_a])
+            drop(e, "milestones", "id", [m_e])
+            drop(a, "vault_pages", "id", [v_a])
+            drop(a, "reading_lists", "id", [rl_a])  # items cascade
+            drop(a, "papers", "id", [paper_a])
     finally:
-        # Children first: comments and shares point at the resources by id.
-        drop(b, "comments", "id", [cmt])
-        drop(a, "shares", "resource_id", [m_a, v_a, rl_a])
-        drop(e, "shares", "resource_id", [m_e])
-        drop(a, "milestones", "id", [m_a])
-        drop(e, "milestones", "id", [m_e])
-        drop(a, "vault_pages", "id", [v_a])
-        drop(a, "reading_lists", "id", [rl_a])  # items cascade
-        drop(a, "papers", "id", [paper_a])
         for client in (a, b, c, d, e, _f, g):
             _close_client(client)
 

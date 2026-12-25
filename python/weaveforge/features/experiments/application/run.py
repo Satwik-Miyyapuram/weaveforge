@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import io
 import math
+import numbers
 import threading
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 from ....shared.guards import best_effort
@@ -121,12 +123,48 @@ class Run:
             raise ValueError(f"Metric {name!r} value must be a finite number, got {value!r}")
         return val
 
+    @staticmethod
+    def _validate_summary_value(name: str, value: Any) -> None:
+        if isinstance(value, bool):
+            return
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+            return
+        if isinstance(value, int):
+            return
+        if isinstance(value, numbers.Real):
+            try:
+                val = float(value)
+            except OverflowError as exc:
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                ) from exc
+            if not math.isfinite(val):
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+            return
+        if (
+            type(value).__module__.split(".", 1)[0] == "numpy"
+            and hasattr(value, "__float__")
+            and not isinstance(value, complex)
+        ):
+            try:
+                val = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return
+            if not math.isfinite(val):
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+
     def log_metric(self, name: str, value: float, step: int | None = None) -> None:
         """One metric sample. With ``step`` it joins the curve (history); without
         a step it's a summary value written to ``experiments.metrics``."""
         if step is None:
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                self._require_finite_float(name, value)
             self.log_summary({name: value})
             return
         val = self._require_finite_float(name, value)
@@ -146,9 +184,6 @@ class Run:
 
     def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
         if step is None:
-            for name, value in metrics.items():
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    self._require_finite_float(name, value)
             self.log_summary(metrics)
             return
         if not metrics:
@@ -170,6 +205,8 @@ class Run:
     def log_summary(self, metrics: dict[str, Any]) -> None:
         """Merge flat summary values into ``experiments.metrics`` (the chips the
         dashboard shows)."""
+        for name, value in metrics.items():
+            self._validate_summary_value(name, value)
         with self._exp_lock:
             self.experiment = self._manage.record_metrics(
                 self.id, dict(metrics), existing=self.experiment

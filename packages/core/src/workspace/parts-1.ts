@@ -430,6 +430,9 @@ export async function mirrorWorkspace(
     if (held.has(path)) return;
     held.add(path);
     heldBack.push(path);
+    // Keep the prior agreed digest so a later run still sees the reader's unimported edit.
+    const prior = options.base?.[path];
+    if (prior !== undefined) mirrored[path] = prior;
   };
 
   for (const [path, content] of Object.entries(files)) {

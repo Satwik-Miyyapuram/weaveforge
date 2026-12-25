@@ -487,7 +487,7 @@ test("a file that is gone, or cannot be read, is written (06-03)", async () => {
   assert.ok((await fs.readText(path)).includes("Body"));
 });
 
-test("held-back files are not recorded in mirrored digests or note bases", async () => {
+test("held-back files preserve prior mirrored digest and omit unwritten note bases", async () => {
   const fs = new MemoryWorkspaceFs();
   const first = await mirrorWorkspace(
     snapshot({ vaultPages: [note("n1", "Method", "One"), note("n2", "Unchanged", "Stay")] }),
@@ -505,13 +505,46 @@ test("held-back files are not recorded in mirrored digests or note bases", async
   );
 
   assert.deepEqual(second.heldBack, [heldPath]);
-  assert.equal(heldPath in second.mirrored, false, "unwritten content must not corrupt mirrored digest");
+  assert.equal(second.mirrored[heldPath], first.mirrored[heldPath], "held-back path must keep prior agreed digest");
   assert.equal(heldPath in second.bases, false, "unwritten content must not corrupt 3-way merge base");
   assert.ok(unchangedPath in second.mirrored);
   assert.ok(unchangedPath in second.bases);
 });
 
-test("a concurrent writeTextIf rejection omits the held-back path from mirrored and bases", async () => {
+test("unimported reader edits survive a third mirror run using the second run's mirrored base", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const first = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "One"), note("n2", "Departed", "Soon gone")] }),
+    fs,
+    { project: THESIS },
+  );
+  const heldPath = at("notes/method.note.md");
+  const departedPath = at("notes/departed.note.md");
+  await fs.writeFile(heldPath, `${await fs.readText(heldPath)}\nReader edit.\n`);
+  await fs.writeFile(departedPath, `${await fs.readText(departedPath)}\nReader note on departed.\n`);
+
+  const second = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "App edit 2")] }),
+    fs,
+    { project: THESIS, previousPaths: first.written, base: first.mirrored },
+  );
+  assert.deepEqual(second.heldBack, [heldPath, departedPath]);
+  assert.equal(second.mirrored[heldPath], first.mirrored[heldPath]);
+  assert.equal(second.mirrored[departedPath], first.mirrored[departedPath]);
+
+  const third = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "App edit 3")] }),
+    fs,
+    { project: THESIS, previousPaths: first.written, base: second.mirrored },
+  );
+  assert.deepEqual(third.heldBack, [heldPath, departedPath]);
+  assert.equal(third.mirrored[heldPath], first.mirrored[heldPath]);
+  assert.equal(third.mirrored[departedPath], first.mirrored[departedPath]);
+  assert.match(await fs.readText(heldPath), /Reader edit\./);
+  assert.match(await fs.readText(departedPath), /Reader note on departed\./);
+});
+
+test("a concurrent writeTextIf rejection keeps the prior mirrored digest and omits bases", async () => {
   const fs = new MemoryWorkspaceFs();
   const first = await mirrorWorkspace(
     snapshot({ vaultPages: [note("n1", "Method", "One")] }),
@@ -533,8 +566,17 @@ test("a concurrent writeTextIf rejection omits the held-back path from mirrored 
   );
 
   assert.deepEqual(second.heldBack, [path]);
-  assert.equal(path in second.mirrored, false);
+  assert.equal(second.mirrored[path], first.mirrored[path]);
   assert.equal(path in second.bases, false);
+
+  fs.readText = origReadText;
+  const third = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "Three")] }),
+    fs,
+    { project: THESIS, previousPaths: first.written, base: second.mirrored },
+  );
+  assert.deepEqual(third.heldBack, [path]);
+  assert.equal(await fs.readText(path), "concurrent external edit");
 });
 
 test("a failed fs.remove does not report the path as removed", async () => {

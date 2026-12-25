@@ -539,7 +539,10 @@ export class AiModelRouter implements IModelConversation {
         selected,
       );
     } catch (error) {
-      throw error instanceof Error ? error : new Error(String(error));
+      if (error instanceof ValidationError) throw error;
+      throw new ValidationError(
+        typeof error === "string" ? error : error instanceof Error ? error.message : String(error),
+      );
     }
     const match = adapters.find((adapter) => adapter.provider === chosen && adapter.available);
     if (!match) throw new ValidationError(`AI provider "${chosen}" is not available.`);

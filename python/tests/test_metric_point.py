@@ -44,3 +44,5 @@ def test_non_finite_and_out_of_range_wall_times_become_none():
     assert normalize_wall_time(float("inf")) is None
     assert normalize_wall_time(float("-inf")) is None
     assert normalize_wall_time(1e30) is None
+    assert normalize_wall_time(10**400) is None
+    assert normalize_wall_time(-(10**400)) is None
