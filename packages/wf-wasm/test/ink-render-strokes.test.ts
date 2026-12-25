@@ -44,6 +44,16 @@ test("an unknown colour falls back to the text colour", () => {
   assert.equal(out[0]!.colour, "rgb(33, 36, 41)");
 });
 
+test("explicit undefined own palette properties fall back safely without throwing", () => {
+  const sparse = { text: undefined, accent: undefined } as unknown as Readonly<
+    Record<string, readonly [number, number, number]>
+  >;
+  const out = toRenderStrokes([stroke("accent", "pen"), stroke("unknown", "highlighter")], sparse);
+  assert.equal(out.length, 2);
+  assert.equal(out[0]!.colour, "rgb(33, 36, 41)");
+  assert.equal(out[1]!.colour, "rgb(33, 36, 41)");
+});
+
 test("clamps channels, ignores prototype keys, preserves NaN width and pressures", () => {
   const edgePalette = { ...palette, edge: [1.5, -0.2, 0.5] as const };
   const pressures = [100, 180];

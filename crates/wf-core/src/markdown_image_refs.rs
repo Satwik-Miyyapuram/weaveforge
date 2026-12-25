@@ -68,15 +68,15 @@ fn match_unresolved_path(
     has_paren: bool,
     max_len: usize,
 ) -> Option<usize> {
+    // Only scan up to `max_len + 1` bytes: a valid match needs a `)` at index `<= max_len`,
+    // and ASCII `b')'` (0x29) can only appear at a UTF-8 character boundary.
+    let window = &after_prefix.as_bytes()[..after_prefix.len().min(max_len.saturating_add(1))];
     if !has_paren {
-        let close = after_prefix.find(')')?;
-        return (close <= max_len && unresolved.contains(&after_prefix[..close])).then_some(close);
+        let close = window.iter().position(|&b| b == b')')?;
+        return unresolved.contains(&after_prefix[..close]).then_some(close);
     }
-    for (pos, _) in after_prefix.match_indices(')') {
-        if pos > max_len {
-            break;
-        }
-        if unresolved.contains(&after_prefix[..pos]) {
+    for (pos, &b) in window.iter().enumerate() {
+        if b == b')' && unresolved.contains(&after_prefix[..pos]) {
             return Some(pos);
         }
     }
@@ -158,5 +158,17 @@ mod tests {
                 paths[10], paths[500]
             )
         );
+    }
+
+    #[test]
+    fn repeated_unclosed_refs_scan_in_linear_time() {
+        let repeated = "![](p:".repeat(50_000);
+        let body = format!("{repeated}![drop](p:a.png)![drop2](p:b(1).png)");
+        let out_plain = strip_unresolved_image_refs(&body, "p:", &owned(&["a.png"]), &[]);
+        assert_eq!(out_plain, format!("{repeated}![drop2](p:b(1).png)"));
+
+        let out_paren =
+            strip_unresolved_image_refs(&body, "p:", &owned(&["a.png", "b(1).png"]), &[]);
+        assert_eq!(out_paren, repeated);
     }
 }

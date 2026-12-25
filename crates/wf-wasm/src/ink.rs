@@ -64,13 +64,19 @@ fn set_prop(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
 }
 
 /// Copies a JS array or typed array of numbers as `Vec<f64>`.
-/// Non-array inputs (such as a bare number or `null`) return empty rather than
-/// calling `new Float64Array(n)` and allocating an `n`-element zeroed buffer.
+/// Non-array inputs (such as a bare number or `null`) and non-numeric views
+/// (`DataView`, `BigInt64Array`, `BigUint64Array`) return empty rather than
+/// calling `new Float64Array(n)` and allocating an `n`-element zeroed buffer or trapping.
 fn safe_f64s(value: &JsValue) -> Vec<f64> {
     if let Some(arr) = value.dyn_ref::<js_sys::Float64Array>() {
         return arr.to_vec();
     }
-    if Array::is_array(value) || js_sys::ArrayBuffer::is_view(value) {
+    if Array::is_array(value)
+        || (js_sys::ArrayBuffer::is_view(value)
+            && !value.is_instance_of::<js_sys::DataView>()
+            && !value.is_instance_of::<js_sys::BigInt64Array>()
+            && !value.is_instance_of::<js_sys::BigUint64Array>())
+    {
         return js_sys::Float64Array::new(value).to_vec();
     }
     Vec::new()

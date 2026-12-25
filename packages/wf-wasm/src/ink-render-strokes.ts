@@ -37,7 +37,8 @@ export function toRenderStrokes(
   readonly pressures?: readonly number[];
 })[] {
   if (!strokes || strokes.length === 0) return [];
-  const fallback = rgbCss(hasOwn.call(palette, "text") ? palette.text! : FALLBACK_RGB);
+  const textRgb = hasOwn.call(palette, "text") ? palette.text : undefined;
+  const fallback = rgbCss(textRgb ?? FALLBACK_RGB);
   const cssByColour = new Map<string, string>();
   const out: (Omit<InkRenderStroke, "at" | "width"> & {
     width: number;
@@ -49,7 +50,8 @@ export function toRenderStrokes(
     const stroke = strokes[i]!;
     let colour = cssByColour.get(stroke.colour);
     if (colour === undefined) {
-      colour = hasOwn.call(palette, stroke.colour) ? rgbCss(palette[stroke.colour]!) : fallback;
+      const rgb = hasOwn.call(palette, stroke.colour) ? palette[stroke.colour] : undefined;
+      colour = rgb ? rgbCss(rgb) : fallback;
       cssByColour.set(stroke.colour, colour);
     }
     out.push({

@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Component, Path};
+use std::path::Path;
 
 use git2::build::CheckoutBuilder;
 use git2::{
@@ -16,6 +16,7 @@ use crate::git::repo::{Author, FolderRepo, RepoError, write_excludes};
 use crate::now_ms;
 use wf_core::ink::ink_paths::{ink_chunk_path, ink_strokes_dir, parse_ink_chunk_path};
 use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
+use wf_core::workspace::safe_workspace_path;
 
 /// Name of the remote WeaveForge adds; the user's own remotes (e.g. origin) are never touched.
 pub const SYNC_REMOTE: &str = "weaveforge";
@@ -237,13 +238,23 @@ fn pull_inner(
     let diff = r.diff_tree_to_tree(head_tree.as_ref(), Some(&theirs_tree), None)?;
     let mut collisions = BTreeSet::new();
     for delta in diff.deltas() {
-        if delta.status() == Delta::Added
+        if matches!(delta.status(), Delta::Added | Delta::Typechange)
             && let Some(path) = delta.new_file().path()
-            && let Some(path_str) = path.to_str()
-            && is_safe_conflict_path(path_str)
-            && fs::symlink_metadata(repo.root().join(path)).is_ok()
         {
-            let _ = collisions.insert(path_str.to_owned());
+            let Some(path_str) = path.to_str() else {
+                return Err(RepoError::Git(format!(
+                    "Refusing non-UTF-8 remote path: {}",
+                    path.display()
+                )));
+            };
+            if !is_safe_conflict_path(path_str) {
+                return Err(RepoError::Git(format!(
+                    "Refusing unsafe remote path: {path_str}"
+                )));
+            }
+            if fs::symlink_metadata(repo.root().join(path)).is_ok() {
+                let _ = collisions.insert(path_str.to_owned());
+            }
         }
     }
     if !collisions.is_empty() {
@@ -620,25 +631,22 @@ fn checkout_safely(r: &Repository, target: &Object<'_>) -> Result<Option<Vec<Str
 /// Index entry bits that hold the merge stage.
 const STAGE_MASK: u16 = 0x3000;
 
-/// True when `path` is a non-empty relative workspace path with only normal components
-/// (rejecting `..`, root, drive/UNC prefix, `.`, backslashes, and NUL bytes).
+/// True when `path` is already a normalized, safe relative workspace path
+/// (delegating to [`safe_workspace_path`] for cross-platform safety, rejecting
+/// backslashes, NUL bytes, `.git` segments, and Windows drive-prefixed segments).
 fn is_safe_conflict_path(path: &str) -> bool {
-    if path.is_empty() || path.contains(['\\', '\0']) {
+    if path.contains(['\\', '\0']) {
         return false;
     }
-    let mut has_any = false;
-    for comp in Path::new(path).components() {
-        match comp {
-            Component::Normal(_) => has_any = true,
-            Component::Prefix(_)
-            | Component::RootDir
-            | Component::CurDir
-            | Component::ParentDir => {
-                return false;
-            }
-        }
+    if path.split('/').any(|seg| {
+        seg.eq_ignore_ascii_case(".git")
+            || (seg.len() >= 2
+                && seg.as_bytes()[0].is_ascii_alphabetic()
+                && seg.as_bytes()[1] == b':')
+    }) {
+        return false;
     }
-    has_any
+    safe_workspace_path(path).as_deref() == Ok(path)
 }
 
 /// Replaces every conflict in `index` with the side(s) `choice` keeps.
@@ -734,7 +742,7 @@ fn free_name(index: &Index, workdir: Option<&Path>, path: &str) -> Option<String
         return None;
     }
     let day = day_stamp(now_ms());
-    (1..)
+    (1u32..=999_999)
         .map(|n| conflict_copy_path(path, &day, n))
         .find(|candidate| {
             is_safe_conflict_path(candidate)
@@ -778,14 +786,29 @@ mod tests {
     fn safe_conflict_path_rejects_traversal_and_absolute_paths() {
         assert!(is_safe_conflict_path("notes/hello.md"));
         assert!(is_safe_conflict_path("a.md"));
-        assert!(!is_safe_conflict_path(""));
-        assert!(!is_safe_conflict_path("../escape.md"));
-        assert!(!is_safe_conflict_path("notes/../../escape.md"));
-        assert!(!is_safe_conflict_path("/etc/passwd"));
-        assert!(!is_safe_conflict_path("C:/Windows/win.ini"));
-        assert!(!is_safe_conflict_path("notes\\escape.md"));
-        assert!(!is_safe_conflict_path("./a.md"));
-        assert!(!is_safe_conflict_path("a\0b.md"));
+        assert!(is_safe_conflict_path(".gitignore"));
+        assert!(is_safe_conflict_path(".weaveforge/config.json"));
+        for bad in [
+            "",
+            "../escape.md",
+            "notes/../../escape.md",
+            "/etc/passwd",
+            "C:/Windows/win.ini",
+            "notes/C:/escape.md",
+            "note.md:hidden",
+            "notes/CON.md",
+            "notes/a.",
+            "notes/./a.md",
+            "notes//a.md",
+            ".git/config",
+            ".GIT/hooks/pre-commit",
+            "sub/.git/config",
+            "notes\\escape.md",
+            "./a.md",
+            "a\0b.md",
+        ] {
+            assert!(!is_safe_conflict_path(bad), "should reject {bad:?}");
+        }
     }
 
     #[test]

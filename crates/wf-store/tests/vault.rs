@@ -380,6 +380,37 @@ fn rename_moves_creates_parents_and_refuses_existing_targets() {
         Err(VaultError::UnsafePath(_))
     ));
     assert!(dir.path().join("src.md").exists());
+
+    // Case-only rename must succeed without losing the file.
+    v.write_file("case.md", b"same").unwrap();
+    v.rename("case.md", "Case.md").unwrap();
+    assert_eq!(v.read_text("Case.md").unwrap(), "same");
+}
+
+#[cfg(windows)]
+#[test]
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "Windows-only test cleanup before removing temp dir"
+)]
+fn rename_moves_a_read_only_file_without_leaving_a_duplicate_link() {
+    let dir = TempDir::new();
+    let v = vault_in(&dir);
+
+    v.write_file("ro.md", b"locked").unwrap();
+    let src = dir.path().join("ro.md");
+    let mut perms = fs::metadata(&src).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&src, perms).unwrap();
+
+    v.rename("ro.md", "moved.md").unwrap();
+    assert!(!src.exists());
+    assert_eq!(v.read_text("moved.md").unwrap(), "locked");
+
+    let dest = dir.path().join("moved.md");
+    let mut clear = fs::metadata(&dest).unwrap().permissions();
+    clear.set_readonly(false);
+    fs::set_permissions(&dest, clear).unwrap();
 }
 
 #[test]

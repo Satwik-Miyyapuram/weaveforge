@@ -1,5 +1,9 @@
 //! WeaveForge native I/O: the workspace folder, blobs, git and models. Never built for WASM.
-#![forbid(unsafe_code)]
+//!
+//! `deny`, not `forbid`, for `unsafe_code`: Windows atomic no-replace file renames call
+//! `kernel32::MoveFileExW` behind a single documented `#[allow(unsafe_code)]` helper in
+//! `checked_write.rs`. All other code in this crate stays safe Rust.
+#![deny(unsafe_code)]
 
 pub mod bases;
 pub mod checked_write;

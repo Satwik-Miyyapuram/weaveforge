@@ -856,4 +856,20 @@ test("freedraw and inkStrokeBand accept typed arrays, flat shape args, and safel
   assert.equal(inkStrokeBand(null as never), null);
   assert.equal(isSimulatedPressure(1e7 as never), true);
   assert.equal(isSimulatedPressure(null as never), true);
+
+  // Fake array-like `{ length }`, DataView, and BigInt typed arrays must not OOM, leak, or trap.
+  const badBuffers: unknown[] = [
+    { length: 1e8 },
+    { length: -1 },
+    new DataView(new ArrayBuffer(16)),
+    new BigInt64Array([1n, 2n]),
+    new BigUint64Array([1n, 2n]),
+  ];
+  for (const bad of badBuffers) {
+    assert.equal(freedrawOutline(bad as never, bad as never, 6, true, bad as never).length, 0);
+    assert.equal(freedrawPath(bad as never, bad as never, 6, true, bad as never), "");
+    assert.equal(inkFreedrawPath(null as never, bad as never, 6, true, true), "");
+    assert.equal(inkStrokeBand({ points: bad as never }), null);
+    assert.equal(isSimulatedPressure(bad as never), true);
+  }
 });

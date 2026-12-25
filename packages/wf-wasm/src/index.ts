@@ -543,12 +543,19 @@ export type { InkUndoEntry, InkUndoPatch, InkUndoState, LatexSectionTree } from 
 
 const EMPTY_F64 = new Float64Array(0);
 
-/** Validates an array-like number buffer before passing it across the WASM slice boundary. */
+/** Validates an array or numeric typed array before passing it across the WASM slice boundary. */
 function f64Slice(value: ArrayLike<number> | null | undefined): ArrayLike<number> {
-  if (value == null || typeof value !== "object" || typeof value.length !== "number") {
-    return EMPTY_F64;
+  if (
+    value != null &&
+    (Array.isArray(value) ||
+      (ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)))
+  ) {
+    return value;
   }
-  return value;
+  return EMPTY_F64;
 }
 
 /** The y band `[min, max]` of a stroke's points, or `null` for a stroke with no finite y. */
