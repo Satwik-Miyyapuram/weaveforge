@@ -63,9 +63,17 @@ fn set_prop(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
     Reflect::set(obj, &JsValue::from_str(key), value).map(|_| ())
 }
 
-/// `Float64Array.from(value)`: a number array or typed array copied as f64s.
-fn f64s(value: &JsValue) -> Vec<f64> {
-    js_sys::Float64Array::new(value).to_vec()
+/// Copies a JS array or typed array of numbers as `Vec<f64>`.
+/// Non-array inputs (such as a bare number or `null`) return empty rather than
+/// calling `new Float64Array(n)` and allocating an `n`-element zeroed buffer.
+fn safe_f64s(value: &JsValue) -> Vec<f64> {
+    if let Some(arr) = value.dyn_ref::<js_sys::Float64Array>() {
+        return arr.to_vec();
+    }
+    if Array::is_array(value) || js_sys::ArrayBuffer::is_view(value) {
+        return js_sys::Float64Array::new(value).to_vec();
+    }
+    Vec::new()
 }
 
 /// `[a, b]` as a JS array.
@@ -332,13 +340,13 @@ impl InkStrokePacker {
     /// The kept points so far, then the pen's latest sample, as flat x,y pairs.
     #[must_use]
     pub fn points(&self) -> Vec<f64> {
-        self.inner.packed().points
+        self.inner.packed_points()
     }
 
     /// One pressure byte per point of [`InkStrokePacker::points`].
     #[must_use]
     pub fn pressures(&self) -> Vec<f64> {
-        self.inner.packed().pressures
+        self.inner.packed_pressures()
     }
 }
 
@@ -392,7 +400,7 @@ pub fn segment_ink_lines_js(
     let mut segment_strokes = Vec::with_capacity(strokes.length() as usize);
     for stroke in strokes.iter() {
         segment_strokes.push(SegmentStroke {
-            points: f64s(&prop(&stroke, "points")?),
+            points: safe_f64s(&prop(&stroke, "points")?),
             tool: prop(&stroke, "tool")?.as_string().unwrap_or_default(),
             t0: Some(prop(&stroke, "t0")?.unchecked_into_f64()),
         });
@@ -667,19 +675,14 @@ pub fn ink_vocabulary_words_js(
     )?)?))
 }
 
-/// The y band `[min, max]` of a stroke's points, or `null` for a stroke with no
+/// The y band `[min, max]` of a stroke's flat `points`, or `null` for a stroke with no
 /// finite y ([`ink_stroke_band`](wf_core::ink::segment::ink_stroke_band)).
-///
-/// # Errors
-///
-/// Throws as the JS read `stroke.points` would on a non-object.
 #[wasm_bindgen(js_name = inkStrokeBand, unchecked_return_type = "[number, number] | null")]
+#[must_use]
 pub fn ink_stroke_band_of_stroke_js(
-    #[wasm_bindgen(unchecked_param_type = "{ points: ArrayLike<number> }")] stroke: &JsValue,
-) -> Result<JsValue, JsValue> {
-    let points = f64s(&prop(stroke, "points")?);
-    Ok(wf_core::ink::segment::ink_stroke_band(&points)
-        .map_or(JsValue::NULL, |(lo, hi)| pair(lo, hi)))
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] points: &[f64],
+) -> JsValue {
+    wf_core::ink::segment::ink_stroke_band(points).map_or(JsValue::NULL, |(lo, hi)| pair(lo, hi))
 }
 
 /// Fit a line, rect, ellipse or arrow to a finished mark (Rust `snap_ink_shape`).
@@ -691,10 +694,14 @@ pub fn snap_ink_shape_js(
     snap_ink_shape(points).map_or(Ok(JsValue::NULL), |snapped| to_js(&snapped))
 }
 
-/// The JS `FreedrawShape`; a missing `detail` is 1.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ShapeJs {
+/// Builds a [`FreedrawShape`] from flat scalar arguments, avoiding per-call
+/// `serde_wasm_bindgen` reflection on the pen-move hot path.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "flat scalars avoid serde reflection on every pen move"
+)]
+const fn flat_freedraw_shape(
+    has_shape: bool,
     thinning: f64,
     smoothing: f64,
     streamline: f64,
@@ -702,122 +709,147 @@ struct ShapeJs {
     taper_end: f64,
     pressure_gamma: f64,
     min_width: f64,
-    detail: Option<f64>,
-}
-
-/// A shape object, or the default one when `undefined` or `null`.
-fn freedraw_shape(shape: Option<JsValue>) -> JsResult<FreedrawShape> {
-    match shape {
-        Some(shape) if !shape.is_undefined() && !shape.is_null() => {
-            let s: ShapeJs = serde_wasm_bindgen::from_value(shape)?;
-            Ok(FreedrawShape {
-                thinning: s.thinning,
-                smoothing: s.smoothing,
-                streamline: s.streamline,
-                taper_start: s.taper_start,
-                taper_end: s.taper_end,
-                pressure_gamma: s.pressure_gamma,
-                min_width: s.min_width,
-                detail: s.detail.unwrap_or(1.0),
-            })
+    detail: f64,
+) -> FreedrawShape {
+    if has_shape {
+        FreedrawShape {
+            thinning,
+            smoothing,
+            streamline,
+            taper_start,
+            taper_end,
+            pressure_gamma,
+            min_width,
+            detail,
         }
-        _ => Ok(DEFAULT_FREEDRAW_SHAPE),
+    } else {
+        DEFAULT_FREEDRAW_SHAPE
     }
 }
 
-/// [`ink_freedraw_path`]: the SVG path of a stroke from `[x, y]` points and
-/// 0-1 pressures.
+/// [`ink_freedraw_path`]: the SVG path of a stroke from flat `[x0, y0, ...]`
+/// points and 0-1 pressures.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "flat shape args avoid per-call serde"
+)]
 #[wasm_bindgen(js_name = inkFreedrawPath)]
+#[must_use]
 pub fn ink_freedraw_path_js(
-    #[wasm_bindgen(unchecked_param_type = "number[][]")] points: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] points: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &[f64],
     width: f64,
     simulate_pressure: bool,
     last: bool,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
-    )]
-    shape: Option<JsValue>,
-) -> JsResult<String> {
-    let points: Vec<Vec<f64>> = serde_wasm_bindgen::from_value(points)?;
-    let points: Vec<[f64; 2]> = points
-        .iter()
-        .map(|p| {
-            [
-                p.first().copied().unwrap_or(f64::NAN),
-                p.get(1).copied().unwrap_or(f64::NAN),
-            ]
-        })
-        .collect();
-    Ok(ink_freedraw_path(
-        &points,
-        &f64s(pressures),
-        width,
-        simulate_pressure,
-        last,
-        &freedraw_shape(shape)?,
-    ))
+    has_shape: bool,
+    thinning: f64,
+    smoothing: f64,
+    streamline: f64,
+    taper_start: f64,
+    taper_end: f64,
+    pressure_gamma: f64,
+    min_width: f64,
+    detail: f64,
+) -> String {
+    let shape = flat_freedraw_shape(
+        has_shape,
+        thinning,
+        smoothing,
+        streamline,
+        taper_start,
+        taper_end,
+        pressure_gamma,
+        min_width,
+        detail,
+    );
+    let pairs = points.as_chunks::<2>().0;
+    ink_freedraw_path(pairs, pressures, width, simulate_pressure, last, &shape)
 }
 
 /// [`freedraw_path`]: a stored stroke's SVG path from flat `x`, `y` and
-/// optional pressure bytes (0-255, used only with one per point).
+/// optional pressure bytes (0-255, empty when absent, used only with one per point).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "flat shape args avoid per-call serde"
+)]
 #[wasm_bindgen(js_name = freedrawPath)]
+#[must_use]
 pub fn freedraw_path_js(
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &JsValue,
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &[f64],
     width: f64,
     last: bool,
-    #[wasm_bindgen(unchecked_optional_param_type = "ArrayLike<number>")] pressure: Option<JsValue>,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
-    )]
-    shape: Option<JsValue>,
-) -> JsResult<String> {
-    let pressure = pressure
-        .filter(|p| !p.is_undefined() && !p.is_null())
-        .map(|p| f64s(&p));
-    Ok(freedraw_path(
-        &f64s(x),
-        &f64s(y),
-        width,
-        last,
-        pressure.as_deref(),
-        &freedraw_shape(shape)?,
-    ))
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressure: &[f64],
+    has_shape: bool,
+    thinning: f64,
+    smoothing: f64,
+    streamline: f64,
+    taper_start: f64,
+    taper_end: f64,
+    pressure_gamma: f64,
+    min_width: f64,
+    detail: f64,
+) -> String {
+    let shape = flat_freedraw_shape(
+        has_shape,
+        thinning,
+        smoothing,
+        streamline,
+        taper_start,
+        taper_end,
+        pressure_gamma,
+        min_width,
+        detail,
+    );
+    let pressure = (!pressure.is_empty()).then_some(pressure);
+    freedraw_path(x, y, width, last, pressure, &shape)
 }
 
 /// [`freedraw_outline_curves`]: [`freedraw_path`] as packed numbers
 /// `[startX, startY, cp1x, cp1y, end1x, end1y, ...]`, with no SVG text built.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "flat shape args avoid per-call serde"
+)]
 #[wasm_bindgen(js_name = freedrawOutline)]
+#[must_use]
 pub fn freedraw_outline_js(
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &JsValue,
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] x: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] y: &[f64],
     width: f64,
     last: bool,
-    #[wasm_bindgen(unchecked_optional_param_type = "ArrayLike<number>")] pressure: Option<JsValue>,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "{ thinning: number; smoothing: number; streamline: number; taperStart: number; taperEnd: number; pressureGamma: number; minWidth: number; detail?: number }"
-    )]
-    shape: Option<JsValue>,
-) -> JsResult<Vec<f64>> {
-    let pressure = pressure
-        .filter(|p| !p.is_undefined() && !p.is_null())
-        .map(|p| f64s(&p));
-    Ok(freedraw_outline_curves(
-        &f64s(x),
-        &f64s(y),
-        width,
-        last,
-        pressure.as_deref(),
-        &freedraw_shape(shape)?,
-    ))
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressure: &[f64],
+    has_shape: bool,
+    thinning: f64,
+    smoothing: f64,
+    streamline: f64,
+    taper_start: f64,
+    taper_end: f64,
+    pressure_gamma: f64,
+    min_width: f64,
+    detail: f64,
+) -> Vec<f64> {
+    let shape = flat_freedraw_shape(
+        has_shape,
+        thinning,
+        smoothing,
+        streamline,
+        taper_start,
+        taper_end,
+        pressure_gamma,
+        min_width,
+        detail,
+    );
+    let pressure = (!pressure.is_empty()).then_some(pressure);
+    freedraw_outline_curves(x, y, width, last, pressure, &shape)
 }
 
 /// [`is_simulated_pressure`]: true when no pressure differs from 0.5 by more
 /// than one byte (a mouse or touch).
 #[wasm_bindgen(js_name = isSimulatedPressure)]
+#[must_use]
 pub fn is_simulated_pressure_js(
-    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &JsValue,
+    #[wasm_bindgen(unchecked_param_type = "ArrayLike<number>")] pressures: &[f64],
 ) -> bool {
-    is_simulated_pressure(&f64s(pressures))
+    is_simulated_pressure(pressures)
 }

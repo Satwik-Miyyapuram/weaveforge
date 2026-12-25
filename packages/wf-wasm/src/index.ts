@@ -37,6 +37,11 @@ import init, {
   writeScope as rawWriteScope,
   lwwClearTarget as rawLwwClearTarget,
   lwwNotifyResource as rawLwwNotifyResource,
+  freedrawOutline as rawFreedrawOutline,
+  freedrawPath as rawFreedrawPath,
+  inkFreedrawPath as rawInkFreedrawPath,
+  inkStrokeBand as rawInkStrokeBand,
+  isSimulatedPressure as rawIsSimulatedPressure,
   ArchiveBudget,
 } from "../pkg/wf_wasm.js";
 import type {
@@ -535,3 +540,155 @@ export function lwwNotifyResource(resourceType: string | null | undefined): stri
   return rawLwwNotifyResource(resourceType ?? undefined) ?? null;
 }
 export type { InkUndoEntry, InkUndoPatch, InkUndoState, LatexSectionTree } from "./bindings.js";
+
+const EMPTY_F64 = new Float64Array(0);
+
+/** Validates an array-like number buffer before passing it across the WASM slice boundary. */
+function f64Slice(value: ArrayLike<number> | null | undefined): ArrayLike<number> {
+  if (value == null || typeof value !== "object" || typeof value.length !== "number") {
+    return EMPTY_F64;
+  }
+  return value;
+}
+
+/** The y band `[min, max]` of a stroke's points, or `null` for a stroke with no finite y. */
+export function inkStrokeBand(stroke: { points: ArrayLike<number> }): [number, number] | null {
+  return rawInkStrokeBand(f64Slice(stroke?.points));
+}
+
+/** Whether no pressure differs from 0.5 by more than one byte (a mouse or touch). */
+export function isSimulatedPressure(pressures: ArrayLike<number>): boolean {
+  return rawIsSimulatedPressure(f64Slice(pressures));
+}
+
+/** The SVG path of a stroke from `[x, y]` points and 0-1 pressures (Rust `ink_freedraw_path`). */
+export function inkFreedrawPath(
+  points: number[][],
+  pressures: ArrayLike<number>,
+  width: number,
+  simulate_pressure: boolean,
+  last: boolean,
+  shape?: {
+    thinning: number;
+    smoothing: number;
+    streamline: number;
+    taperStart: number;
+    taperEnd: number;
+    pressureGamma: number;
+    minWidth: number;
+    detail?: number;
+  },
+): string {
+  const flat = Array.isArray(points) ? new Float64Array(points.length * 2) : EMPTY_F64;
+  if (Array.isArray(points)) {
+    for (let i = 0; i < points.length; i += 1) {
+      const p = points[i];
+      flat[i * 2] = p && p.length > 0 ? p[0]! : Number.NaN;
+      flat[i * 2 + 1] = p && p.length > 1 ? p[1]! : Number.NaN;
+    }
+  }
+  const sp = f64Slice(pressures);
+  if (shape == null) {
+    return rawInkFreedrawPath(flat, sp, width, simulate_pressure, last, false, 0, 0, 0, 0, 0, 0, 0, 1);
+  }
+  return rawInkFreedrawPath(
+    flat,
+    sp,
+    width,
+    simulate_pressure,
+    last,
+    true,
+    shape.thinning,
+    shape.smoothing,
+    shape.streamline,
+    shape.taperStart,
+    shape.taperEnd,
+    shape.pressureGamma,
+    shape.minWidth,
+    shape.detail ?? 1,
+  );
+}
+
+/** A stored stroke's SVG path from flat `x`, `y` and optional pressure bytes (0-255). */
+export function freedrawPath(
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  width: number,
+  last: boolean,
+  pressure?: ArrayLike<number>,
+  shape?: {
+    thinning: number;
+    smoothing: number;
+    streamline: number;
+    taperStart: number;
+    taperEnd: number;
+    pressureGamma: number;
+    minWidth: number;
+    detail?: number;
+  },
+): string {
+  const sx = f64Slice(x);
+  const sy = f64Slice(y);
+  const sp = f64Slice(pressure);
+  if (shape == null) {
+    return rawFreedrawPath(sx, sy, width, last, sp, false, 0, 0, 0, 0, 0, 0, 0, 1);
+  }
+  return rawFreedrawPath(
+    sx,
+    sy,
+    width,
+    last,
+    sp,
+    true,
+    shape.thinning,
+    shape.smoothing,
+    shape.streamline,
+    shape.taperStart,
+    shape.taperEnd,
+    shape.pressureGamma,
+    shape.minWidth,
+    shape.detail ?? 1,
+  );
+}
+
+/** `freedrawPath` as packed numbers `[startX, startY, cp1x, cp1y, end1x, end1y, ...]`. */
+export function freedrawOutline(
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  width: number,
+  last: boolean,
+  pressure?: ArrayLike<number>,
+  shape?: {
+    thinning: number;
+    smoothing: number;
+    streamline: number;
+    taperStart: number;
+    taperEnd: number;
+    pressureGamma: number;
+    minWidth: number;
+    detail?: number;
+  },
+): Float64Array {
+  const sx = f64Slice(x);
+  const sy = f64Slice(y);
+  const sp = f64Slice(pressure);
+  if (shape == null) {
+    return rawFreedrawOutline(sx, sy, width, last, sp, false, 0, 0, 0, 0, 0, 0, 0, 1);
+  }
+  return rawFreedrawOutline(
+    sx,
+    sy,
+    width,
+    last,
+    sp,
+    true,
+    shape.thinning,
+    shape.smoothing,
+    shape.streamline,
+    shape.taperStart,
+    shape.taperEnd,
+    shape.pressureGamma,
+    shape.minWidth,
+    shape.detail ?? 1,
+  );
+}

@@ -43,3 +43,28 @@ test("an unknown colour falls back to the text colour", () => {
   const out = toRenderStrokes([stroke("mauve", "pen")], palette);
   assert.equal(out[0]!.colour, "rgb(33, 36, 41)");
 });
+
+test("clamps channels, ignores prototype keys, preserves NaN width and pressures", () => {
+  const edgePalette = { ...palette, edge: [1.5, -0.2, 0.5] as const };
+  const pressures = [100, 180];
+  const src = [
+    { points: [0, 0, 1, 1], pressures, width: Number.NaN, colour: "edge", tool: "pen" },
+    { points: [2, 2, 3, 3], width: 3, colour: "toString", tool: "highlighter" },
+  ];
+  const out = toRenderStrokes(src, edgePalette);
+  assert.equal(out.length, 2);
+  assert.equal(out[0]!.colour, "rgb(255, 0, 128)");
+  assert.ok(Number.isNaN(out[0]!.width));
+  assert.equal(out[0]!.points, src[0]!.points);
+  assert.equal(out[0]!.pressures, pressures);
+  assert.equal(out[1]!.colour, "rgb(33, 36, 41)");
+  assert.equal(out[1]!.highlighter, true);
+});
+
+test("maps 5,000 strokes in order without dropping entries", () => {
+  const many = Array.from({ length: 5000 }, (_, i) => stroke(i % 2 === 0 ? "black" : "blue", "pen"));
+  const out = toRenderStrokes(many, palette, new Set([0, 4999]));
+  assert.equal(out.length, 4998);
+  assert.equal(out[0]!.colour, "rgb(0, 0, 255)");
+  assert.equal(out[0]!.points, many[1]!.points);
+});

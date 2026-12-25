@@ -32,11 +32,17 @@ import {
   describePull,
   describePush,
   diffBody,
+  digestText,
   entityDir,
   decideVaultCommit,
   describeChanges,
   extractDoi,
   extractPageMetadata,
+  freedrawOutline,
+  freedrawPath,
+  inkFreedrawPath,
+  inkStrokeBand,
+  isSimulatedPressure,
   redactSecret,
   folderKey,
   folderKeys,
@@ -795,4 +801,59 @@ test("invalidationMap has one entry per resource type", () => {
   assert.equal(map.length, 18);
   assert.ok(map.every((entry) => isKnownResourceType(entry.resource)));
   assert.deepEqual(map.find((entry) => entry.resource === "comment")?.plan.screens, []);
+});
+
+test("digestText hashes normally and rejects strings over MAX_INDEX_TEXT_UTF16", () => {
+  assert.equal(digestText("hello"), digestText("hello"));
+  assert.notEqual(digestText("hello"), digestText("hello "));
+  const huge = "a".repeat(maxIndexTextUtf16() + 1);
+  assert.throws(() => digestText(huge), /MAX_INDEX_TEXT_UTF16/);
+});
+
+test("freedraw and inkStrokeBand accept typed arrays, flat shape args, and safely ignore non-array inputs", () => {
+  const x = new Float64Array([0, 10, 25, 40]);
+  const y = new Float64Array([0, 5, 12, 20]);
+  const p = new Uint8Array([90, 140, 200, 110]);
+  const shape = {
+    thinning: 0.5,
+    smoothing: 0.5,
+    streamline: 0.5,
+    taperStart: 0,
+    taperEnd: 0,
+    pressureGamma: 1,
+    minWidth: 0.25,
+  };
+  const outline = freedrawOutline(x, y, 6, true, p, shape);
+  assert.ok(outline instanceof Float64Array);
+  assert.ok(outline.length > 0);
+  const path = freedrawPath(x, y, 6, true, p, shape);
+  assert.ok(path.startsWith("M"));
+  const inkPath = inkFreedrawPath(
+    [
+      [0, 0],
+      [10, 5],
+      [25, 12],
+      [40, 20],
+    ],
+    [0.35, 0.55, 0.78, 0.43],
+    6,
+    false,
+    true,
+    shape,
+  );
+  assert.ok(inkPath.startsWith("M"));
+  assert.deepEqual(inkStrokeBand({ points: [1, 10, 2, 30, 3, -5] }), [-5, 30]);
+  assert.equal(isSimulatedPressure([0.5, 0.5]), true);
+  assert.equal(isSimulatedPressure([0.5, 0.9]), false);
+
+  // Non-array / numeric / null inputs must not allocate a huge Float64Array(1e7).
+  assert.equal(freedrawOutline(1e7 as never, 1e7 as never, 6, true).length, 0);
+  assert.equal(freedrawOutline(null as never, undefined as never, 6, true, 1e7 as never).length, 0);
+  assert.equal(freedrawPath(1e7 as never, 1e7 as never, 6, true), "");
+  assert.equal(inkFreedrawPath(null as never, 1e7 as never, 6, true, true), "");
+  assert.equal(inkStrokeBand({ points: 1e7 as never }), null);
+  assert.equal(inkStrokeBand({ points: null as never }), null);
+  assert.equal(inkStrokeBand(null as never), null);
+  assert.equal(isSimulatedPressure(1e7 as never), true);
+  assert.equal(isSimulatedPressure(null as never), true);
 });
