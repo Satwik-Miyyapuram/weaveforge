@@ -425,8 +425,12 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
     }
 
     const titlebarH = parseFloat(getComputedStyle(d).getPropertyValue("--titlebar-h")) || 0;
+    const mobileNav = document.querySelector(".layout--mobile > nav.nav");
+    const mobileNavRect = mobileNav ? visible(mobileNav) : null;
+    const bottomBound = mobileNavRect && mobileNavRect.top > innerHeight / 2 ? mobileNavRect.top : innerHeight;
 
-    // 1. Sticky/fixed occlusion via elementFromPoint on visible controls/headings below `--titlebar-h`.
+    // 1. Sticky/fixed occlusion via elementFromPoint on visible controls/headings inside the
+    // unobstructed scroll viewport (`[titlebarH, bottomBound)`).
     const hasBackdrop = [...document.querySelectorAll(".modal-backdrop, .session-expired-overlay, .image-viewer")].some((el) => visible(el));
     if (!hasBackdrop) {
       let occlusionIssues = 0;
@@ -446,7 +450,7 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
         if (!r || r.width < 8 || r.height < 8) continue;
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
-        if (cx < 0 || cx >= innerWidth || cy < titlebarH || cy >= innerHeight) continue;
+        if (cx < 0 || cx >= innerWidth || cy < titlebarH || cy >= bottomBound) continue;
         const hit = document.elementFromPoint(cx, cy);
         if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
         // Open popovers/menus/dialogs intentionally layer over background page content.

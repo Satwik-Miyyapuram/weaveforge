@@ -160,6 +160,7 @@ test.describe("sweep", () => {
     await goto(app, "/workspace");
     // The explorer's hidden state persists, so a run after a hidden session would see no rows.
     const show = app.getByRole("button", { name: "Show explorer" });
+    await app.locator('.explorer-body, button[aria-label="Show explorer"]').first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
     if (await show.isVisible()) await show.click();
 
     for (let pass = 0; pass < 10; pass++) {

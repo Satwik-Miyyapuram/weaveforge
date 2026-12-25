@@ -429,6 +429,7 @@
    document always has the whole width; the drawer covers most of it and the
    rest stays visible so it is clear what is underneath. */
 .workspace-shell.is-phone {
+  box-sizing: border-box;
   grid-template-columns: 0 minmax(0, 1fr);
   /* The bottom nav floats over the end of the screen; without this it sat on
      the status bar, so "Saved" was never visible on a phone. */
