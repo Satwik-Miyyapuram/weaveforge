@@ -27,6 +27,7 @@ import { evictReaderPdfCache, fetchTypedPdfToCache, getReaderPdfByteCache, resol
 import { linkPdfSource, pdfProxyNeedsToken } from "../application/parts";
 import { AnnotationSidebar } from "./annotation-sidebar";
 import { readyCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { relayUrl } from "@/lib/parts";
 import { PaperHtmlView } from "./paper-html-view";
@@ -558,7 +559,7 @@ export function PaperPdfPane({
         </div>
       )}
       {!loading && !error && articlePlan?.kind === "live" && (() => {
-        const safeArticleHref = readyCore().sanitizeReaderHref(articlePlan.url);
+        const safeArticleHref = sanitizeExternalHref(articlePlan.url);
         return (
           <div className="card empty-state">
             <h2>The page did not load here</h2>

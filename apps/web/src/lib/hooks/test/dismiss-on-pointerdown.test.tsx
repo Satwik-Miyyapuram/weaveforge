@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createElement, useRef } from "react";
 import { act, create } from "react-test-renderer";
 
-import { useDismissOnOutside } from "../use-dismiss-on-outside";
+import { registerMenuFlyout, useDismissOnOutside } from "../use-dismiss-on-outside";
 import { useBarMenu } from "../../../features/ink/ui/ink-bar-menus";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,5 +97,51 @@ test("useBarMenu closes on a capture-phase pointerdown outside", () => {
   act(() => fire("pointerdown", outsideNode));
   assert.equal(menu.open, false);
   assert.equal(listeners.some((l) => l.type === "pointerdown"), false, "removed once closed");
+  act(() => r.unmount());
+});
+
+test("Escape closes an owned SubmenuFlyout before dismissing its parent menu, and flyout exemption is scoped to its owner", () => {
+  listeners.length = 0;
+  let parentADismissed = 0;
+  let parentBDismissed = 0;
+  let flyoutClosed = 0;
+
+  const anchorA = {} as unknown as HTMLElement;
+  const panelA = { contains: (node: unknown) => node === anchorA } as unknown as HTMLElement;
+  const panelB = { contains: () => false } as unknown as HTMLElement;
+  const flyoutA = {} as unknown as Element;
+  const unregister = registerMenuFlyout(flyoutA, anchorA, () => {
+    flyoutClosed += 1;
+    unregister();
+  });
+
+  function Probe() {
+    const refA = useRef<HTMLElement | null>(panelA);
+    const refB = useRef<HTMLElement | null>(panelB);
+    useDismissOnOutside(true, () => void (parentADismissed += 1), refA);
+    useDismissOnOutside(true, () => void (parentBDismissed += 1), refB);
+    return null;
+  }
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+
+  // Pointerdown inside flyoutA keeps panelA open, but dismisses unrelated panelB.
+  fire("pointerdown", { closest: (sel: string) => (sel === "[data-menu-flyout]" ? flyoutA : null) });
+  assert.equal(parentADismissed, 0, "owner menu stays open");
+  assert.equal(parentBDismissed, 1, "unrelated popover is dismissed by click inside another menu's flyout");
+
+  // First Escape closes flyoutA without dismissing parentA.
+  const keyListeners = listeners.filter((l) => l.type === "keydown");
+  const ev = { key: "Escape", preventDefault() {}, stopPropagation() {} };
+  keyListeners[0]?.fn(ev);
+  assert.equal(flyoutClosed, 1, "owned submenu flyout closes on first Escape");
+  assert.equal(parentADismissed, 0, "parent menu stays open on first Escape");
+
+  // Second Escape now dismisses parentA.
+  keyListeners[0]?.fn(ev);
+  assert.equal(parentADismissed, 1, "parent menu dismisses on second Escape");
+
   act(() => r.unmount());
 });

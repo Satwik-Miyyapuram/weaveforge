@@ -117,15 +117,6 @@
     border-radius: var(--r-card) var(--r-card) 0 0;
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
-  .card-menu-flyout, .menu-flyout {
-    position: static;
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    max-height: none;
-    margin-top: 4px;
-    box-shadow: none;
-  }
 }
 /* Was: `.popover-panel .custom-select-menu` constraining the menu to the
    panel's width. A portalled menu is no longer inside the panel, and its width
@@ -319,6 +310,18 @@
 .menu-flyout.flip-y {
   top: auto;
   bottom: -4px;
+}
+/* Phone/narrow: render submenu flyout as a full-width inline accordion below its row. */
+@media (max-width: 899px) {
+  .card-menu-flyout, .menu-flyout {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    margin-top: 4px;
+    box-shadow: none;
+  }
 }
 .card-menu-note { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--muted); }
 .card-menu-note.error { color: var(--danger, var(--accent)); }

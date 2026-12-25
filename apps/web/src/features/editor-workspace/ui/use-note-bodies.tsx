@@ -30,7 +30,8 @@ export function useNoteBodies(
   setError: (message: string) => void,
 ) {
   const bodies = useRef(new Map<string, string>());
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, number>());
+  const generations = useRef(new Map<string, number>());
   const [unavailable, setUnavailable] = useState<ReadonlyMap<string, BodyProblem>>(() => new Map());
   const markUnavailable = useCallback((id: string, problem: BodyProblem | null) => {
     setUnavailable((current) => {
@@ -43,11 +44,13 @@ export function useNoteBodies(
   }, []);
   const hydrate = useCallback(
     (tab: TabRef) => {
-      if (inFlight.current.has(tab.id)) return;
-      inFlight.current.add(tab.id);
+      const gen = generations.current.get(tab.id) ?? 0;
+      if (inFlight.current.get(tab.id) === gen) return;
+      inFlight.current.set(tab.id, gen);
       void getContainer()
         .vault.getPage(tab.id)
         .then((page) => {
+          if ((generations.current.get(tab.id) ?? 0) !== gen) return;
           if (!page) {
             markUnavailable(tab.id, { message: "This note no longer exists. Close its tab.", retryable: false });
             return;
@@ -64,11 +67,14 @@ export function useNoteBodies(
           );
         })
         .catch((err) => {
+          if ((generations.current.get(tab.id) ?? 0) !== gen) return;
           const message = formatError(err);
           setError(message);
           markUnavailable(tab.id, { message: `Could not load this note: ${message}`, retryable: true });
         })
-        .finally(() => inFlight.current.delete(tab.id));
+        .finally(() => {
+          if (inFlight.current.get(tab.id) === gen) inFlight.current.delete(tab.id);
+        });
     },
     [setDocuments, setError, markUnavailable],
   );
@@ -88,11 +94,16 @@ export function useNoteBodies(
     });
   }, []);
   // Closing a tab drops its cached full body and unavailable mark so the cache
-  // does not grow without bound across a session.
+  // does not grow without bound across a session, and invalidates any in-flight
+  // hydrate so it cannot re-populate the closed tab.
   const drop = useCallback((ids: readonly string[]) => {
     if (ids.length === 0) return;
     const dropped = new Set(ids);
-    for (const id of dropped) bodies.current.delete(id);
+    for (const id of dropped) {
+      generations.current.set(id, (generations.current.get(id) ?? 0) + 1);
+      inFlight.current.delete(id);
+      bodies.current.delete(id);
+    }
     setUnavailable((current) => {
       if (!ids.some((id) => current.has(id))) return current;
       const next = new Map(current);

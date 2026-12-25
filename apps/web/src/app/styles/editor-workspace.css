@@ -492,7 +492,7 @@
   /* Clear of the overlay scrollbar's 12px track, and above it: a thumb
      parked at the top of a scrolled page must not sit over the way out. */
   inset-inline-end: 16px;
-  z-index: 55;
+  z-index: calc(var(--z-overlay) + 1);
   display: inline-flex;
   opacity: 0.55;
   transition: opacity var(--dur-base) ease;

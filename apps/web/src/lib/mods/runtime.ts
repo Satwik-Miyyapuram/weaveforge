@@ -172,6 +172,11 @@ export function createModRuntime(deps: ModRuntimeDeps) {
       return () => listeners.delete(listener);
     },
     stopAll,
+    reset(): void {
+      stopAll();
+      rows = [];
+      notify();
+    },
     async reload(): Promise<void> {
       stopAll();
       const runId = activeRunId;

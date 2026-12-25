@@ -245,14 +245,20 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
             image.close?.();
             return;
           }
-          depsRef.current.onBackgroundReady(image, background);
-          setBackgroundPath(path);
+          if (liveTarget === depsRef.current.pageIndexRef.current) {
+            depsRef.current.onBackgroundReady(image, background);
+            setBackgroundPath(path);
+          } else {
+            image.close?.();
+          }
         }
         depsRef.current.scheduleSave();
       } catch (error) {
-        depsRef.current.setUnavailable(
-          `The image could not be added: ${errorMessage(error)}`,
-        );
+        if (depsRef.current.noteId === startNoteId) {
+          depsRef.current.setUnavailable(
+            `The image could not be added: ${errorMessage(error)}`,
+          );
+        }
       } finally {
         setInserting(false);
       }
@@ -464,21 +470,26 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
    */
   const onInsertPage = useCallback(
     async (file: File) => {
-      const pages = deps.pagesRef.current;
-      if (!pages || inserting) return;
+      const startDeps = depsRef.current;
+      if (!startDeps.pagesRef.current || inserting) return;
       if (!isPageSource(file)) {
-        deps.setUnavailable(`${file.name} is not a PDF or an image.`);
+        startDeps.setUnavailable(`${file.name} is not a PDF or an image.`);
         return;
       }
+      const startNoteId = startDeps.noteId;
       setInserting(true);
       try {
-        await deps.leaveSeamless?.();
+        await startDeps.leaveSeamless?.();
+        if (depsRef.current.noteId !== startNoteId) return;
         let numbers = [1];
         const bytes = isPdf(file) ? await file.arrayBuffer() : null;
+        if (depsRef.current.noteId !== startNoteId) return;
         if (bytes) {
           const count = await pdfPageCount(bytes);
+          if (depsRef.current.noteId !== startNoteId) return;
           if (count > 1) {
             const answer = await askPdfPages(count);
+            if (depsRef.current.noteId !== startNoteId) return;
             if (answer === null || answer.length === 0) return;
             numbers = answer;
           }
@@ -494,36 +505,50 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
               yield await pageBackgroundFromFile(file);
             })();
         for await (const png of backgrounds) {
-          const path = await deps.assets.upload(deps.noteId, png, "png");
+          if (depsRef.current.noteId !== startNoteId) return;
+          const path = await depsRef.current.assets.upload(startNoteId, png, "png");
+          if (depsRef.current.noteId !== startNoteId) return;
+          const live = depsRef.current;
+          const curPages = live.pagesRef.current;
+          if (!curPages) return;
           const text = typedCore().withInkPageBackground("", path);
-          const nextTextPages = [...deps.textPagesRef.current, text];
+          const nextTextPages = [...live.textPagesRef.current, text];
           const body = readyCore().writeInkNoteBody(
-            deps.metaRef.current,
+            live.metaRef.current,
             typedCore().joinInkTextLayer(nextTextPages),
           );
-          const chunkId = typedCore().nextInkChunkId(pages.map((page) => page.chunkId));
+          const chunkId = typedCore().nextInkChunkId(curPages.map((page) => page.chunkId));
           const chunk = await encodeInkChunk({
-            ...typedCore().blankInkPage(deps.metaRef.current.paper),
+            ...typedCore().blankInkPage(live.metaRef.current.paper),
             width: size.width,
             height: size.height,
             background: typedCore().inkAttachmentIndex(body, path),
           });
-          await deps.chunks.write(deps.noteId, chunkId, chunk);
-          deps.flushSave();
-          pages.push({ chunkId, chunk, paper: deps.metaRef.current.paper });
-          deps.textPagesRef.current = nextTextPages;
-          deps.onPageAppended(pages.length);
-          void deps.saveBody();
+          if (depsRef.current.noteId !== startNoteId) return;
+          await depsRef.current.chunks.write(startNoteId, chunkId, chunk);
+          if (depsRef.current.noteId !== startNoteId) return;
+          depsRef.current.flushSave();
+          const afterFlush = depsRef.current;
+          if (afterFlush.noteId !== startNoteId) return;
+          const freshPages = afterFlush.pagesRef.current;
+          if (!freshPages) return;
+          const nextPages = [...freshPages, { chunkId, chunk, paper: afterFlush.metaRef.current.paper }];
+          afterFlush.pagesRef.current = nextPages;
+          afterFlush.textPagesRef.current = [...afterFlush.textPagesRef.current, text];
+          afterFlush.onPageAppended(nextPages.length);
+          void afterFlush.saveBody();
         }
       } catch (error) {
-        deps.setUnavailable(
-          `The page could not be inserted: ${errorMessage(error)}`,
-        );
+        if (depsRef.current.noteId === startNoteId) {
+          depsRef.current.setUnavailable(
+            `The page could not be inserted: ${errorMessage(error)}`,
+          );
+        }
       } finally {
         setInserting(false);
       }
     },
-    [askPdfPages, deps, inserting],
+    [askPdfPages, inserting],
   );
 
   return {

@@ -97,6 +97,13 @@ export function useExplorerWindow(listRef: React.RefObject<HTMLElement | null>) 
     }
   });
 
+  // Reset the synchronous layout-burst guard once the commit/layout flush
+  // completes so it breaks React #185 loops without latching permanently across
+  // subsequent filter, fold, or file-add renders.
+  useEffect(() => {
+    layoutBurst.current = 0;
+  });
+
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;

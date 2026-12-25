@@ -12,6 +12,7 @@
 import { useMemo } from "react";
 import type { PaperHtmlPage } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { useDarkPdf } from "./pdf-reader/use-dark-pdf";
 import { Button } from "@/components/button";
 
@@ -26,7 +27,7 @@ export interface PaperHtmlViewProps {
 export function PaperHtmlView({ page, toolbarExtra, onRemove }: PaperHtmlViewProps) {
   const dark = useDarkPdf();
   const doc = useMemo(() => readyCore().buildPaperHtmlDocument(page,{ scheme: dark ? "dark" : "light" }), [page, dark]);
-  const safeHref = useMemo(() => readyCore().sanitizeReaderHref(page.url), [page.url]);
+  const safeHref = useMemo(() => sanitizeExternalHref(page.url), [page.url]);
   const host = useMemo(() => {
     try {
       return new URL(page.url).hostname;

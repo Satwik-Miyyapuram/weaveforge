@@ -643,3 +643,94 @@ test("blank pages after the last page with ink or text are dropped from a one-sh
   assert.equal(pagesRef.current?.length, 3);
   assert.equal(textPagesRef.current.length, 3);
 });
+
+test("in-flight persist from an old note does not overwrite the new note's pagesRef after note switch", async () => {
+  const idA = testChunkId();
+  const idB = testChunkId();
+  const other = "01HYYYYYYYYYYYYYYYYYYYYYYY";
+  let releaseWriteA!: () => void;
+  class DelayedWriteStore extends RecordingStore {
+    override async write(noteId: string, chunkId: string, bytes: Uint8Array): Promise<void> {
+      if (noteId === NOTE && chunkId === idA) {
+        await new Promise<void>((resolve) => {
+          releaseWriteA = resolve;
+        });
+      }
+      return super.write(noteId, chunkId, bytes);
+    }
+  }
+  const chunks = new DelayedWriteStore();
+  await chunks.write(other, idB, new Uint8Array([7]));
+  chunks.writes = [];
+
+  const pagesRef: { current: InkStoredPage[] | null } = { current: null };
+  const metaRef = { current: { ...typedCore().defaultInkNoteMeta(), pageOrder: [idA] } };
+  const textPagesRef = { current: [""] };
+  const onSave = async () => {};
+  const requestSave = async () => ({ bytes: new Uint8Array([9]), cleared: false, pageIndex: 0 });
+  const noop = () => {};
+  let handle: Handle | null = null;
+  function Probe({ noteId }: { noteId: string }) {
+    handle = useInkNoteStore({
+      noteId,
+      onSave,
+      chunks,
+      metaRef,
+      pagesRef,
+      textPagesRef,
+      requestSave,
+      pageIndex: 0,
+      pageCount: 1,
+      setPageCount: noop,
+      setPageIndex: noop,
+    });
+    return null;
+  }
+  let renderer: ReturnType<typeof create> | null = null;
+  act(() => void (renderer = create(createElement(Probe, { noteId: NOTE }))));
+  mounted.push(renderer!);
+  await settle();
+
+  // Start Note A's save (blocked in chunks.write), then switch to Note B.
+  act(() => handle!.scheduleSave());
+  metaRef.current = { ...typedCore().defaultInkNoteMeta(), pageOrder: [idB] };
+  act(() => renderer!.update(createElement(Probe, { noteId: other })));
+  await settle();
+  assert.deepEqual(pagesRef.current?.map((p) => p.chunkId), [idB], "Note B loaded its own pages");
+
+  // Now let Note A's chunk write finish.
+  releaseWriteA();
+  await settle();
+  await awaitInkWrites(NOTE);
+  assert.deepEqual(pagesRef.current?.map((p) => p.chunkId), [idB], "Note A's late persist did not clobber Note B's pagesRef");
+});
+
+test("persist preserves pages appended concurrently while its chunk write is in flight", async () => {
+  const id0 = testChunkId();
+  let releaseWrite!: () => void;
+  class DelayedWriteStore extends RecordingStore {
+    override async write(noteId: string, chunkId: string, bytes: Uint8Array): Promise<void> {
+      if (chunkId === id0) {
+        await new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        });
+      }
+      return super.write(noteId, chunkId, bytes);
+    }
+  }
+  const chunks = new DelayedWriteStore();
+  const { handle, pagesRef } = mount(chunks, [id0]);
+  await settle();
+
+  handle().flushSave(true);
+  await settle();
+  // Append a new page while page 0's write is still in flight.
+  act(() => void handle().appendPage());
+  assert.equal(pagesRef.current?.length, 2);
+
+  releaseWrite();
+  await settle();
+  await awaitInkWrites(NOTE);
+  assert.equal(pagesRef.current?.length, 2, "concurrently appended page survived persist completion");
+  assert.deepEqual([...(pagesRef.current?.[0]?.chunk ?? [])], [9]);
+});

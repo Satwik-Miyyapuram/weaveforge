@@ -60,18 +60,22 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
   // larger; they are freed when the sheet closes or is replaced.
   const pageUrls = useRef<string[]>([]);
   const runIdRef = useRef(0);
+  const mountedRef = useRef(true);
   const revokePageUrls = useCallback(() => {
     for (const url of pageUrls.current) URL.revokeObjectURL(url);
     pageUrls.current = [];
   }, []);
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       runIdRef.current += 1;
       revokePageUrls();
     };
   }, [revokePageUrls]);
   const closePrint = useCallback(() => {
     runIdRef.current += 1;
+    setPrinting(false);
     setPrintDoc(null);
     revokePageUrls();
   }, [revokePageUrls]);
@@ -86,6 +90,7 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
       const pictures = new Map<string, Promise<ImageBitmap | null>>();
       const canvas = document.createElement("canvas");
       const createdUrls: string[] = [];
+      let committed = false;
       try {
         const pages: ReaderPrintPage[] = [];
         for (let n = 1; n <= numPages; n += 1) {
@@ -174,10 +179,13 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
           });
         }
         if (isCancelled()) return;
+        const html = readyCore().readerPrintDocument({ title, pages, withComments });
+        if (isCancelled()) return;
         pageUrls.current = createdUrls;
-        setPrintDoc({ title, html: readyCore().readerPrintDocument({ title, pages, withComments }) });
+        committed = true;
+        setPrintDoc({ title, html });
       } finally {
-        if (isCancelled()) {
+        if (!committed) {
           for (const url of createdUrls) URL.revokeObjectURL(url);
         }
         canvas.width = 0;
@@ -185,7 +193,7 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
         for (const bitmap of await Promise.allSettled(pictures.values())) {
           if (bitmap.status === "fulfilled") bitmap.value?.close();
         }
-        if (!isCancelled()) setPrinting(false);
+        if (mountedRef.current && !isCancelled()) setPrinting(false);
       }
     },
     [annotationsOn, contentHash, fetchPicture, numPages, pdf, printing, revokePageUrls, rotation, title],

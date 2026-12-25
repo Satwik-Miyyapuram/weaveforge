@@ -88,6 +88,8 @@ export function ImageSizeControl({
   children: ReactNode;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
+  const targetRef = useRef<Target | null>(null);
+  targetRef.current = target;
   const targetImgRef = useRef<HTMLImageElement | null>(null);
   const [percent, setPercent] = useState(100);
   // Whether the slider moved since the control opened. Until it does, the
@@ -103,16 +105,15 @@ export function ImageSizeControl({
   }, []);
 
   const close = useCallback((restore: boolean) => {
-    setTarget((current) => {
-      const img = targetImgRef.current;
-      if (current && img && restore) {
-        img.style.width =
-          current.placement.initial < 100 ? `${current.placement.initial}%` : "";
-        img.style.clipPath = "";
-      }
-      targetImgRef.current = null;
-      return null;
-    });
+    const current = targetRef.current;
+    const img = targetImgRef.current;
+    if (current && img && restore) {
+      img.style.width =
+        current.placement.initial < 100 ? `${current.placement.initial}%` : "";
+      img.style.clipPath = "";
+    }
+    targetImgRef.current = null;
+    setTarget(null);
   }, []);
 
   const onClick = useCallback(
@@ -179,7 +180,14 @@ export function ImageSizeControl({
     setPercent(next);
     setWidthMoved(true);
     const img = targetImgRef.current;
-    if (img) img.style.width = `${next}%`;
+    if (img) {
+      img.style.width = `${next}%`;
+      const anchor = {
+        top: img.offsetTop + img.offsetHeight + 6,
+        left: img.offsetLeft,
+      };
+      setTarget((current) => (current ? { ...current, anchor } : current));
+    }
   };
 
   /** A crop preview: the clip-path the renderer writes, live on the picture. */

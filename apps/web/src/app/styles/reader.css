@@ -551,7 +551,7 @@ body > canvas.hiddenCanvasElement { display: none; }
    text actions. Same surface as `.popover-panel`; every colour is a theme
    token so it reads the same on the light, dark and high-contrast themes. */
 .pdf-reader-ref-popover {
-  position: fixed; z-index: var(--z-popover);
+  position: fixed; z-index: var(--z-menu);
   width: 320px; max-width: calc(100vw - 24px);
   display: grid; gap: 8px; padding: 12px 16px;
   background: var(--elev); color: var(--text);

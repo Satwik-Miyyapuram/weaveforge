@@ -529,23 +529,34 @@ function LogCalendar({
   const step = (by: number) => onMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
   const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpedElRef = useRef<HTMLElement | null>(null);
   useEffect(() => () => {
     if (jumpTimerRef.current !== null) {
       clearTimeout(jumpTimerRef.current);
       jumpTimerRef.current = null;
     }
+    jumpedElRef.current?.classList.remove("is-jumped");
+    jumpedElRef.current = null;
   }, []);
 
   function jump(ymd: string) {
     onJump?.();
     const el = document.getElementById(`log-day-${ymd}`);
     if (!el) return;
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+    if (jumpedElRef.current && jumpedElRef.current !== el) {
+      jumpedElRef.current.classList.remove("is-jumped");
+    }
+    jumpedElRef.current = el;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     el.classList.add("is-jumped");
-    if (jumpTimerRef.current !== null) clearTimeout(jumpTimerRef.current);
     jumpTimerRef.current = setTimeout(() => {
       jumpTimerRef.current = null;
       el.classList.remove("is-jumped");
+      if (jumpedElRef.current === el) jumpedElRef.current = null;
     }, 1400);
   }
 

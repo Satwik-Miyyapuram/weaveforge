@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
-import { readyCore, typedCore } from "@/lib/rust-core";
+import { typedCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
@@ -120,7 +121,7 @@ export function RelatedPapersPanel({
           )}
           <ul className="related-papers-list">
             {hits.map((h) => {
-              const safeUrl = h.url ? readyCore().sanitizeReaderHref(h.url) : null;
+              const safeUrl = sanitizeExternalHref(h.url);
               return (
                 <li key={`${h.doi ?? h.arxivId ?? h.title}`}>
                   <strong className="related-paper-title">{h.title}</strong>

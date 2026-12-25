@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { registerMenuFlyout } from "@/lib/hooks/use-dismiss-on-outside";
 import { DESKTOP_BREAKPOINT_PX } from "@/lib/parts";
 import { VIEWPORT_PAD } from "./viewport-pad";
 import { MenuItemButton } from "./controls";
@@ -112,13 +114,24 @@ export interface SubmenuFlyoutProps {
   style?: CSSProperties;
   gap?: number;
   pad?: number;
+  /** Called when Escape dismisses this submenu flyout before its parent menu. */
+  onClose?: () => void;
+}
+
+function readIsDesktop(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`).matches;
+  }
+  return window.innerWidth >= DESKTOP_BREAKPOINT_PX;
 }
 
 /**
  * Common submenu flyout container with automatic viewport boundary collision detection.
  *
  * Flips left when the right screen edge is near, and flips up when the bottom screen
- * edge is near.
+ * edge is near. On narrow viewports (`< 900px`), renders inline without fixed offsets
+ * so CSS stacks it full-width below the row as an accordion.
  */
 export function SubmenuFlyout({
   anchorRef,
@@ -127,8 +140,12 @@ export function SubmenuFlyout({
   style,
   gap = SUBMENU_GAP,
   pad = VIEWPORT_PAD,
+  onClose,
 }: SubmenuFlyoutProps) {
   const flyoutRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [isDesktop, setIsDesktop] = useState(readIsDesktop);
   const [placement, setPlacement] = useState<SubmenuPlacement>({
     placementX: "right",
     placementY: "top",
@@ -138,13 +155,44 @@ export function SubmenuFlyout({
   const [coords, setCoords] = useState<{ top?: number; bottom?: number; left?: number; right?: number } | null>(null);
   const [measured, setMeasured] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (typeof window.matchMedia === "function") {
+      const mq = window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`);
+      const onChange = () => setIsDesktop(mq.matches);
+      onChange();
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+      }
+      mq.addListener?.(onChange);
+      return () => mq.removeListener?.(onChange);
+    }
+    const onResize = () => setIsDesktop(window.innerWidth >= DESKTOP_BREAKPOINT_PX);
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   const canPortal =
     typeof document !== "undefined" &&
     Boolean(document.body) &&
-    typeof window !== "undefined" &&
-    window.innerWidth >= DESKTOP_BREAKPOINT_PX;
+    isDesktop;
 
   useLayoutEffect(() => {
+    const flyout = flyoutRef.current;
+    if (!flyout) return;
+    const anchor = anchorRef?.current ?? flyout.parentElement;
+    if (!anchor) return;
+    return registerMenuFlyout(flyout, anchor, () => onCloseRef.current?.());
+  }, [anchorRef, canPortal]);
+
+  useLayoutEffect(() => {
+    if (!canPortal) {
+      setCoords(null);
+      setMeasured(true);
+      return;
+    }
     const flyout = flyoutRef.current;
     if (!flyout) return;
     const anchor = anchorRef?.current ?? flyout.parentElement;
@@ -158,18 +206,14 @@ export function SubmenuFlyout({
 
       const next = computeSubmenuPosition(anchorRect, flyoutRect, vw, vh, gap, pad);
       setPlacement(next);
-      if (canPortal) {
-        setCoords({
-          ...(next.placementX === "left"
-            ? { right: Math.max(pad, vw - anchorRect.left + gap) }
-            : { left: Math.min(vw - pad - Math.min(flyoutRect.width || 208, next.maxWidth), anchorRect.right + gap) }),
-          ...(next.placementY === "bottom"
-            ? { bottom: Math.max(pad, vh - anchorRect.bottom - 4) }
-            : { top: Math.max(pad, anchorRect.top - 4) }),
-        });
-      } else {
-        setCoords(null);
-      }
+      setCoords({
+        ...(next.placementX === "left"
+          ? { right: Math.max(pad, vw - anchorRect.left + gap) }
+          : { left: Math.min(vw - pad - Math.min(flyoutRect.width || 208, next.maxWidth), anchorRect.right + gap) }),
+        ...(next.placementY === "bottom"
+          ? { bottom: Math.max(pad, vh - anchorRect.bottom - 4) }
+          : { top: Math.max(pad, anchorRect.top - 4) }),
+      });
       setMeasured(true);
     };
 
@@ -188,38 +232,29 @@ export function SubmenuFlyout({
     };
   }, [anchorRef, canPortal, gap, pad]);
 
-  const posStyle: CSSProperties = canPortal
+  const flyoutStyle: CSSProperties | undefined = canPortal
     ? {
+        ...style,
         position: "fixed",
         zIndex: "var(--z-menu)",
         left: coords?.left ?? "auto",
         right: coords?.right ?? "auto",
         top: coords?.top ?? "auto",
         bottom: coords?.bottom ?? "auto",
+        maxHeight: `${placement.maxHeight}px`,
+        maxWidth: `${placement.maxWidth}px`,
+        visibility: measured ? "visible" : "hidden",
       }
-    : {
-        ...(placement.placementX === "left"
-          ? { left: "auto", right: `calc(100% + ${gap}px)` }
-          : { left: `calc(100% + ${gap}px)`, right: "auto" }),
-        ...(placement.placementY === "bottom"
-          ? { top: "auto", bottom: "-4px" }
-          : { top: "-4px", bottom: "auto" }),
-      };
+    : style;
 
   const node = (
     <div
       ref={flyoutRef}
-      className={`card-menu-flyout menu-flyout card${placement.placementX === "left" ? " flip-x" : ""}${placement.placementY === "bottom" ? " flip-y" : ""}${className ? ` ${className}` : ""}`}
+      className={`card-menu-flyout menu-flyout card${canPortal && placement.placementX === "left" ? " flip-x" : ""}${canPortal && placement.placementY === "bottom" ? " flip-y" : ""}${className ? ` ${className}` : ""}`}
       data-menu-flyout=""
-      data-placement-x={placement.placementX}
-      data-placement-y={placement.placementY}
-      style={{
-        ...style,
-        ...posStyle,
-        maxHeight: `${placement.maxHeight}px`,
-        maxWidth: `${placement.maxWidth}px`,
-        visibility: measured ? "visible" : "hidden",
-      }}
+      data-placement-x={canPortal ? placement.placementX : undefined}
+      data-placement-y={canPortal ? placement.placementY : undefined}
+      style={flyoutStyle}
     >
       {children}
     </div>
@@ -323,6 +358,7 @@ export function Menu({
           item={item}
           isOpen={openSub === item.id}
           onToggleSubmenu={() => setOpenSub(openSub === item.id ? null : item.id)}
+          onCloseSubmenu={() => setOpenSub(null)}
           onClose={onClose}
         />
       ))}
@@ -334,11 +370,13 @@ function MenuItemRow({
   item,
   isOpen,
   onToggleSubmenu,
+  onCloseSubmenu,
   onClose,
 }: {
   item: MenuItem;
   isOpen: boolean;
   onToggleSubmenu: () => void;
+  onCloseSubmenu: () => void;
   onClose?: () => void;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
@@ -392,7 +430,7 @@ function MenuItemRow({
         )}
       </MenuItemButton>
       {hasSubmenu && isOpen && (
-        <SubmenuFlyout anchorRef={rowRef}>
+        <SubmenuFlyout anchorRef={rowRef} onClose={onCloseSubmenu}>
           {renderSubmenuContent()}
         </SubmenuFlyout>
       )}

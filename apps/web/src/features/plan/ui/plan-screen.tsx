@@ -150,6 +150,7 @@ export function PlanScreen() {
 
   const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumpFrameRef = useRef(0);
+  const jumpedElRef = useRef<HTMLElement | null>(null);
   useEffect(() => () => {
     if (jumpFrameRef.current) {
       cancelAnimationFrame(jumpFrameRef.current);
@@ -159,6 +160,8 @@ export function PlanScreen() {
       clearTimeout(jumpTimerRef.current);
       jumpTimerRef.current = null;
     }
+    jumpedElRef.current?.classList.remove("is-jumped");
+    jumpedElRef.current = null;
   }, []);
 
   const jumpTo = useCallback(
@@ -168,12 +171,20 @@ export function PlanScreen() {
         jumpFrameRef.current = 0;
         const el = document.getElementById(`milestone-${id}`);
         if (!el) return;
+        if (jumpTimerRef.current !== null) {
+          clearTimeout(jumpTimerRef.current);
+          jumpTimerRef.current = null;
+        }
+        if (jumpedElRef.current && jumpedElRef.current !== el) {
+          jumpedElRef.current.classList.remove("is-jumped");
+        }
+        jumpedElRef.current = el;
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         el.classList.add("is-jumped");
-        if (jumpTimerRef.current !== null) clearTimeout(jumpTimerRef.current);
         jumpTimerRef.current = setTimeout(() => {
           jumpTimerRef.current = null;
           el.classList.remove("is-jumped");
+          if (jumpedElRef.current === el) jumpedElRef.current = null;
         }, 1400);
       });
     },

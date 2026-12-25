@@ -53,8 +53,7 @@ export function appModRuntime(): ModRuntime {
   if (!resetRegistered) {
     resetRegistered = true;
     registerSessionReset(() => {
-      runtime?.stopAll();
-      runtime = null;
+      runtime?.reset();
     });
   }
   runtime = createModRuntime({

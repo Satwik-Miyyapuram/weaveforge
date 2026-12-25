@@ -193,6 +193,8 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
 
   /** Why the note's ink is not all there, or not all saved, when it is not. */
   const [loadError, setLoadError] = useState<string | null>(null);
+  const noteIdRef = useRef(noteId);
+  noteIdRef.current = noteId;
   /**
    * Whether a stroke drawn now can be saved: only once the pages are known.
    * Until then (no folder, a failed load) the host takes no strokes, since
@@ -203,7 +205,7 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
   const reportSaveFailure = useCallback(
     (err: unknown) => {
       logToApp({ level: "error", source: "ink", message: `Could not save the ink of ${noteId}`, detail: String(err) });
-      setLoadError(INK_SAVE_FAILED);
+      if (noteIdRef.current === noteId) setLoadError(INK_SAVE_FAILED);
     },
     [noteId],
   );
@@ -295,38 +297,52 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
         if (merged) {
           if (decision.action !== "none") {
             const sheets = await flowingSheetsFromSave(saved.bytes, pages.length);
-            let changed = false;
-            const nextPages = pages.slice();
+            const updatedChunks = new Map<string, Uint8Array | null>();
             for (const [k, page] of pages.entries()) {
               const bytes = sheets[k] ?? null;
               if (sameChunk(page.chunk, bytes)) continue;
               const stored = layout ? await flowingSheetChunk(bytes, k, layout) : bytes;
               if (stored) await chunks.write(noteId, page.chunkId, stored);
               else await chunks.remove(noteId, page.chunkId);
-              nextPages[k] = { ...page, chunk: bytes };
-              changed = true;
+              updatedChunks.set(page.chunkId, bytes);
             }
-            if (changed) {
-              pagesRef.current = nextPages;
+            if (updatedChunks.size > 0 && noteIdRef.current === noteId) {
+              const livePages = pagesRef.current;
+              if (livePages) {
+                pagesRef.current = livePages.map((page) =>
+                  updatedChunks.has(page.chunkId) ? { ...page, chunk: updatedChunks.get(page.chunkId)! } : page,
+                );
+              }
               setChunkVersion((v) => v + 1);
             }
           }
         } else if (decision.action === "write" && saved.bytes) {
           await chunks.write(noteId, current.chunkId, saved.bytes);
-          pagesRef.current = pages.map((page, index) =>
-            index === pageIndex ? { ...page, chunk: saved.bytes } : page,
-          );
-          setChunkVersion((v) => v + 1);
+          if (noteIdRef.current === noteId) {
+            const livePages = pagesRef.current;
+            if (livePages) {
+              pagesRef.current = livePages.map((page) =>
+                page.chunkId === current.chunkId ? { ...page, chunk: saved.bytes } : page,
+              );
+            }
+            setChunkVersion((v) => v + 1);
+          }
         } else if (decision.action === "remove") {
           // The last stroke went: drop the stored page so it does not come back.
           await chunks.remove(noteId, current.chunkId);
-          pagesRef.current = pages.map((page, index) =>
-            index === pageIndex ? { ...page, chunk: null } : page,
-          );
-          setChunkVersion((v) => v + 1);
+          if (noteIdRef.current === noteId) {
+            const livePages = pagesRef.current;
+            if (livePages) {
+              pagesRef.current = livePages.map((page) =>
+                page.chunkId === current.chunkId ? { ...page, chunk: null } : page,
+              );
+            }
+            setChunkVersion((v) => v + 1);
+          }
         }
         // Unsaved strokes (unreadable page, worker not ready) must not settle ok.
-        ok = (await saveBodyOk()) && decision.ok;
+        // Skip saveBodyOk if the host switched to another note while chunk writes ran.
+        ok = (noteIdRef.current === noteId ? await saveBodyOk() : true) && decision.ok;
       } catch (err) {
         // A failed chunk write is reported; the status bar stays unsaved.
         reportSaveFailure(err);

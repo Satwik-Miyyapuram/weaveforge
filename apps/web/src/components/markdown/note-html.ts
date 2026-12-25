@@ -20,7 +20,6 @@ const ALLOWED_URI = /^(?:(?:https?|mailto|tel|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\
  */
 const ALLOWED_CSS_PROPS = new Set([
   "color",
-  "background",
   "background-color",
   "font-size",
   "font-weight",
@@ -65,13 +64,13 @@ const ALLOWED_CSS_PROPS = new Set([
   "border-width",
   "border-radius",
   "opacity",
-  "list-style",
   "list-style-type",
 ]);
 
-const UNSAFE_CSS_VALUE = /\\|url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding|javascript\s*:/i;
+const UNSAFE_CSS_VALUE =
+  /\\|url\s*\(|image-set\s*\(|-webkit-image-set\s*\(|image\s*\(|cross-fade\s*\(|src\s*\(|element\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding|javascript\s*:|\/\*|https?:|\/\//i;
 
-function sanitizeInlineStyle(raw: string): string {
+export function sanitizeInlineStyle(raw: string): string {
   const safe: string[] = [];
   for (const decl of raw.split(";")) {
     const colon = decl.indexOf(":");

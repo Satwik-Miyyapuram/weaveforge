@@ -112,9 +112,11 @@ export function ListNode(props: ListNodeProps) {
   } = props;
   const list = node.list;
   const loaded = itemsByList.get(list.id);
+  const reorderSeqRef = useRef(0);
   // Local copy so a drag reorder can show at once and roll back on failure.
   const [items, setItems] = useState<ReadingListItem[]>(loaded ?? []);
   useEffect(() => {
+    reorderSeqRef.current += 1;
     setItems(loaded ?? []);
   }, [loaded]);
   const [picker, setPicker] = useState("");
@@ -123,7 +125,6 @@ export function ListNode(props: ListNodeProps) {
   // Remove, reorder, delete and unpin failures, shown under the items.
   const [actionError, setActionError] = useState<string | null>(null);
   const [addBusy, setAddBusy] = useState(false);
-  const reorderSeqRef = useRef(0);
   const hiddenKeys = useHiddenKeys();
   const [dragItemId, setDragItemId] = useState<string | null>(null);
   const [dropItemId, setDropItemId] = useState<string | null>(null);

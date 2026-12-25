@@ -2,6 +2,94 @@
 
 import { useEffect, type RefObject } from "react";
 
+interface FlyoutEntry {
+  flyout: Element;
+  anchor: HTMLElement;
+  onClose?: () => void;
+}
+
+/**
+ * Active `SubmenuFlyout` instances, ordered from oldest to newest so Escape
+ * closes the innermost open flyout before dismissing its parent menu/popover.
+ */
+const activeFlyouts: FlyoutEntry[] = [];
+const flyoutByElement = new WeakMap<Element, FlyoutEntry>();
+
+/** Register a mounted `SubmenuFlyout` with its anchor element and close callback. */
+export function registerMenuFlyout(
+  flyout: Element,
+  anchor: HTMLElement,
+  onClose?: () => void,
+): () => void {
+  const entry: FlyoutEntry = { flyout, anchor, onClose };
+  flyoutByElement.set(flyout, entry);
+  activeFlyouts.push(entry);
+  return () => {
+    if (flyoutByElement.get(flyout) === entry) flyoutByElement.delete(flyout);
+    const index = activeFlyouts.indexOf(entry);
+    if (index >= 0) activeFlyouts.splice(index, 1);
+  };
+}
+
+function isNodeInstance(value: unknown): value is Node {
+  if (!value || typeof value !== "object") return false;
+  return typeof Node === "undefined" || value instanceof Node;
+}
+
+function refContains(ref: RefObject<HTMLElement | null>, node: unknown): boolean {
+  if (!ref.current || !isNodeInstance(node)) return false;
+  return ref.current.contains(node);
+}
+
+/**
+ * Whether `target` sits inside `refs` or inside a portalled `[data-menu-flyout]`
+ * whose anchor chain belongs to `refs`.
+ */
+export function isTargetWithinOrOwnedFlyout(
+  target: unknown,
+  refs: readonly RefObject<HTMLElement | null>[],
+): boolean {
+  if (!target) return false;
+  if (refs.some((ref) => refContains(ref, target))) return true;
+
+  type ClosestLike = {
+    closest?: (selector: string) => unknown;
+    parentElement?: { closest?: (selector: string) => unknown } | null;
+  };
+  let cursor: ClosestLike | null = target as ClosestLike;
+  const visited = new Set<unknown>();
+  while (cursor) {
+    const flyout: unknown =
+      cursor.closest?.("[data-menu-flyout]") ??
+      cursor.parentElement?.closest?.("[data-menu-flyout]") ??
+      null;
+    if (!flyout || visited.has(flyout)) break;
+    visited.add(flyout);
+    const entry: FlyoutEntry | undefined =
+      typeof flyout === "object" ? flyoutByElement.get(flyout as Element) : undefined;
+    if (!entry) {
+      // Unregistered non-DOM mock in headless unit tests keeps fallback behavior;
+      // registered/real DOM flyouts must prove ownership by `refs`.
+      return !(typeof Element !== "undefined" && flyout instanceof Element);
+    }
+    if (refs.some((ref) => refContains(ref, entry.anchor))) return true;
+    cursor = entry.anchor;
+  }
+  return false;
+}
+
+/** Close the deepest open flyout owned by `refs`, if any. Returns true if one was open. */
+function closeDeepestOwnedFlyout(refs: readonly RefObject<HTMLElement | null>[]): boolean {
+  for (let i = activeFlyouts.length - 1; i >= 0; i -= 1) {
+    const entry = activeFlyouts[i]!;
+    if (isTargetWithinOrOwnedFlyout(entry.anchor, refs)) {
+      entry.onClose?.();
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Closes a popover when the reader clicks away from it or presses Escape.
  *
@@ -25,18 +113,18 @@ export function useDismissOnOutside(
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
-      if (refs.some((ref) => ref.current?.contains(target))) return;
-      // SubmenuFlyout portals to document.body on desktop so scrollable menus never clip it;
-      // clicking inside an open flyout is still inside the parent menu/popover.
-      const candidate = target as {
-        closest?: (selector: string) => unknown;
-        parentElement?: { closest?: (selector: string) => unknown } | null;
-      };
-      if (candidate.closest?.("[data-menu-flyout]") || candidate.parentElement?.closest?.("[data-menu-flyout]")) return;
+      if (isTargetWithinOrOwnedFlyout(target, refs)) return;
       onDismiss();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Let an open submenu flyout owned by this menu/popover close first
+      // without dismissing the whole parent menu.
+      if (closeDeepestOwnedFlyout(refs)) {
+        event.preventDefault?.();
+        event.stopPropagation();
+        return;
+      }
       // Escape closes only the popover, not a modal it opened from.
       event.stopPropagation();
       onDismiss();

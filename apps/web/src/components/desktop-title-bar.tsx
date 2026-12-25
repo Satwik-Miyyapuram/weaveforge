@@ -63,10 +63,12 @@ function isHere(pathname: string | null, route: string): boolean {
 }
 
 /** `rgb(16, 16, 20)` or `color(srgb 0.06 0.06 0.08)` → `#101014`, which is all the shell accepts. */
-function toHex(colour: string): string | null {
+export function toHex(colour: string): string | null {
   const trimmed = colour.trim();
-  const isSrgb = /^color\(\s*srgb\b/i.test(trimmed);
-  const parts = trimmed.match(/-?\d*\.?\d+/g);
+  const isSrgb = /^color\(\s*srgb(?:\s|$)/i.test(trimmed);
+  const isRgb = /^rgba?\(/i.test(trimmed);
+  if (!isSrgb && !isRgb) return null;
+  const parts = trimmed.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi);
   if (!parts || parts.length < 3) return null;
   return `#${parts
     .slice(0, 3)

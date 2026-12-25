@@ -38,15 +38,11 @@ function liveAnchorEl(key: string): HTMLElement | null {
  * the page was re-rendered and this is a stale panel either way, but a correct
  * position beats a vanished one.
  */
-function liveAnchor(key: string, fallback: AnchorBox): { box: AnchorBox; inModal: boolean } {
+function liveAnchor(key: string, fallback: AnchorBox): AnchorBox {
   const el = liveAnchorEl(key);
-  if (!el) return { box: fallback, inModal: false };
+  if (!el) return fallback;
   const rect = el.getBoundingClientRect();
-  const inModal = Boolean(el.closest('[aria-modal="true"], .modal'));
-  return {
-    box: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-    inModal,
-  };
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
 }
 
 /**
@@ -80,7 +76,7 @@ export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: Po
     }
 
     const place = () => {
-      const { box, inModal } = liveAnchor(anchorKey, anchor);
+      const box = liveAnchor(anchorKey, anchor);
       const pw = panel.offsetWidth;
       const ph = panel.scrollHeight || panel.offsetHeight;
       const vw = window.innerWidth;
@@ -108,7 +104,7 @@ export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: Po
         left,
         right: "auto",
         ...(ph > maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
-        zIndex: inModal ? "var(--z-menu)" : "var(--z-popover)",
+        zIndex: "var(--z-menu)",
         visibility: "visible",
       });
     };
