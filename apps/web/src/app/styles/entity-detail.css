@@ -172,7 +172,7 @@ a.related-paper-url:hover { text-decoration: underline; }
   margin: 0; font-size: var(--fs-sm); line-height: 1.4;
 }
 .collab-presence { display: flex; justify-content: flex-end; }
-.collab-offline { color: var(--warn, var(--ink)); }
+.collab-offline { color: var(--s-warn); }
 /* Remote carets and name tags drawn by y-codemirror. Its own theme hides the
    name until hover (opacity 0, scoped selector); the extra classes outrank it
    so the name always shows. */
@@ -188,7 +188,7 @@ a.related-paper-url:hover { text-decoration: underline; }
    in reach while the note scrolls (components/document-toolbar.tsx). */
 .document-toolbar {
   position: sticky;
-  top: 0;
+  top: var(--titlebar-h, 0px);
   z-index: 3;
   display: flex;
   align-items: center;
@@ -292,6 +292,7 @@ a.related-paper-url:hover { text-decoration: underline; }
 .edit-actions { justify-content: flex-end; gap: 16px; }
 /* Editing a long log entry keeps Cancel and Done in view (DA-109). */
 .log-edit-bar { position: sticky; bottom: 0; z-index: var(--z-sticky); background: var(--card-tint, var(--surface)); }
+@media (max-width: 899px) { .log-edit-bar { bottom: var(--nav-clear); } }
 .log-date { font-weight: 600; }
 /* The logbook as a timeline: a date gutter, a rule with a dot per day, the
    day's entries, and the month and kinds beside it on a wide screen. */
@@ -309,7 +310,7 @@ a.related-paper-url:hover { text-decoration: underline; }
 .log-day-mark { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding-top: 4px; }
 .log-day-mark strong { font-size: 1.8rem; line-height: 1; }
 .log-day-mark span { color: var(--muted); font-size: var(--fs-xs); }
-.log-side { display: grid; gap: 16px; position: sticky; top: 16px; }
+.log-side { display: grid; gap: 16px; position: sticky; top: calc(var(--titlebar-h, 0px) + 16px); }
 .log-calendar h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
 /* Mock B: the other side cards carry a small label, not a second title. */
 .log-kinds h2, .log-check-ins h2 { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
@@ -437,13 +438,13 @@ a.related-paper-url:hover { text-decoration: underline; }
 }
 /* Tablet Plan/Log: search and add share one row under the title. On a phone
    they follow every other screen, add full width under the search (DA-94). */
-@media (min-width: 480px) and (max-width: 900px) {
+@media (min-width: 480px) and (max-width: 899px) {
   :is(.plan-screen, .log-screen) .screen-actions { flex-wrap: nowrap; }
   :is(.plan-screen, .log-screen) .screen-actions > .search-input { flex: 1 1 auto; width: auto; min-width: 0; }
   :is(.plan-screen, .log-screen) .screen-actions > .wf-primary { flex: 0 0 auto; }
 }
 /* Phone Plan/Log: the calendar leads, past check-ins under it. */
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .log-kinds { display: none; }
 }
 /* 0.9.12 files sharing: "Bring changes in" above a shared note, and the per-block merge view. */

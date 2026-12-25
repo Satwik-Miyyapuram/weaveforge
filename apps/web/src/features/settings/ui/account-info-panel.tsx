@@ -6,6 +6,8 @@ import { useProfile } from "@/features/org/profile";
 import { Modal } from "@/components/modal";
 import { useState, type ReactNode } from "react";
 import { formatError } from "@/lib/format-error";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
+import { memberInitials } from "@/lib/member-initials";
 import { useCapability } from "@/deployment/capabilities";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
@@ -18,16 +20,6 @@ const WEB_APP_URL = /^https?:\/\//.test(process.env.NEXT_PUBLIC_APP_URL ?? "")
 
 function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
-}
-
-/** Two letters for the avatar: first and last word of the name, else the email's start. */
-function initialsOf(name: string | null | undefined, email: string | null | undefined): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  const first = words[0];
-  const last = words[words.length - 1];
-  if (first && last && words.length > 1) return (first.charAt(0) + last.charAt(0)).toUpperCase();
-  if (first) return first.slice(0, 2).toUpperCase();
-  return (email ?? "?").slice(0, 2).toUpperCase();
 }
 
 function labStatus(
@@ -52,7 +44,7 @@ export function AccountHero({ children }: { children?: ReactNode }) {
   const email = user.email ?? profile?.email ?? null;
   return (
     <div className="account-hero">
-      <span className="account-avatar" aria-hidden="true">{initialsOf(name, email)}</span>
+      <span className="account-avatar" aria-hidden="true">{memberInitials(name, email)}</span>
       <div className="account-hero-text">
         <strong>{name ?? email ?? "—"}</strong>
         {name && email && <span>{email}</span>}
@@ -70,7 +62,8 @@ export function AccountInfoPanel() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
-  const [idCopied, setIdCopied] = useState(false);
+  const { copiedKey, copy: copyWithFeedback } = useCopyFeedback(1500);
+  const idCopied = copiedKey === "account-id";
 
   if (!user) return null;
 
@@ -84,14 +77,9 @@ export function AccountInfoPanel() {
   const labName = activeMembership?.orgName ?? null;
   const hasEmailPassword = user.providers.includes("email");
 
-  async function copyId() {
+  function copyId() {
     if (!user) return;
-    try {
-      await navigator.clipboard.writeText(user.id);
-      setIdCopied(true);
-    } catch {
-      setIdCopied(false);
-    }
+    void copyWithFeedback("account-id", user.id);
   }
 
   async function changePassword(event: React.FormEvent<HTMLFormElement>) {

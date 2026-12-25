@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { logToApp } from "@/lib/error-report/app-log";
+import { formatError } from "@/lib/format-error";
 import { readyCore } from "@/lib/rust-core";
 import type { MdAlign, MdImageAlt } from "@weaveforge/wasm";
 
@@ -31,11 +33,11 @@ import { SegmentedControl } from "./segmented-control";
  */
 
 interface Target {
-  img: HTMLImageElement;
   alt: string;
   ordinal: number;
   /** The placement the control started at, so Escape can put it back. */
   placement: { crop?: MdCrop; align?: MdAlign; initial: number };
+  anchor: { top: number; left: number };
 }
 
 const SIDE_LABELS: Record<MdAlign, string> = { left: "Left", center: "Centre", right: "Right" };
@@ -86,6 +88,7 @@ export function ImageSizeControl({
   children: ReactNode;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
+  const targetImgRef = useRef<HTMLImageElement | null>(null);
   const [percent, setPercent] = useState(100);
   // Whether the slider moved since the control opened. Until it does, the
   // percent is only the rendered width, not a width to store.
@@ -101,11 +104,13 @@ export function ImageSizeControl({
 
   const close = useCallback((restore: boolean) => {
     setTarget((current) => {
-      if (current && restore) {
-        current.img.style.width =
+      const img = targetImgRef.current;
+      if (current && img && restore) {
+        img.style.width =
           current.placement.initial < 100 ? `${current.placement.initial}%` : "";
-        current.img.style.clipPath = "";
+        img.style.clipPath = "";
       }
+      targetImgRef.current = null;
       return null;
     });
   }, []);
@@ -133,14 +138,18 @@ export function ImageSizeControl({
       // the renderer read it: the alt as the source wrote it.
       const raw = rawAltFor(body, alt, ordinal);
       const parsed = raw ? readyCore().parseMdImageAlt(raw) : { alt };
+      targetImgRef.current = el;
       setTarget({
-        img: el,
         alt,
         ordinal,
         placement: {
           crop: parsed.crop ?? undefined,
           align: parsed.align ?? undefined,
           initial,
+        },
+        anchor: {
+          top: el.offsetTop + el.offsetHeight + 6,
+          left: el.offsetLeft,
         },
       });
       setPercent(initial);
@@ -162,21 +171,24 @@ export function ImageSizeControl({
   }, [close, target]);
 
   useEffect(() => {
+    targetImgRef.current = null;
     setTarget(null);
   }, [body]);
 
   const preview = (next: number) => {
     setPercent(next);
     setWidthMoved(true);
-    if (target) target.img.style.width = `${next}%`;
+    const img = targetImgRef.current;
+    if (img) img.style.width = `${next}%`;
   };
 
   /** A crop preview: the clip-path the renderer writes, live on the picture. */
   const previewCrop = (edges: string[]) => {
     setCropEdges(edges);
-    if (!target) return;
+    const img = targetImgRef.current;
+    if (!img) return;
     const parts = cropParts(edges);
-    target.img.style.clipPath = parts
+    img.style.clipPath = parts
       ? `inset(${parts[1]}% ${parts[2]}% ${parts[3]}% ${parts[0]}%)`
       : "";
   };
@@ -187,6 +199,7 @@ export function ImageSizeControl({
     align?: MdAlign | null;
   }) => {
     if (!target || !onSave) return;
+    const img = targetImgRef.current;
     const { crop, align, width } = resolveCommit(next, {
       percent,
       widthMoved,
@@ -195,19 +208,21 @@ export function ImageSizeControl({
       storedAlign: target.placement.align,
     });
     const rewritten = readyCore().setImagePlacement(body, target.alt, target.ordinal, { crop, align, width });
-    if (rewritten !== body) void onSave(rewritten);
-    if (!crop) target.img.style.clipPath = "";
-    if (!width || width === "100%") target.img.style.width = "";
+    if (rewritten !== body) {
+      void onSave(rewritten).catch((err) => {
+        logToApp({ level: "warn", source: "image-size-control", message: "Could not save image placement", detail: formatError(err) });
+      });
+    }
+    if (img) {
+      if (!crop) img.style.clipPath = "";
+      if (!width || width === "100%") img.style.width = "";
+    }
+    targetImgRef.current = null;
     setTarget(null);
   };
 
   // Anchored under the picture, inside the scrolling document so it moves with it.
-  const anchor = target
-    ? {
-        top: target.img.offsetTop + target.img.offsetHeight + 6,
-        left: target.img.offsetLeft,
-      }
-    : undefined;
+  const anchor = target?.anchor;
 
   return (
     <div ref={hostRef} className="image-size-host" onClick={onClick}>
@@ -287,9 +302,9 @@ export function ImageSizeControl({
             <Button
               size="sm"
               onClick={() => {
-                const img = target.img;
+                const img = targetImgRef.current;
                 close(true);
-                openViewer(img);
+                if (img) openViewer(img);
               }}
             >
               Open full size

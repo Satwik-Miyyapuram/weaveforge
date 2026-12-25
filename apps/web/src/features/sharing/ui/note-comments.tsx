@@ -6,7 +6,8 @@ import { getContainer } from "@/bootstrap";
 import { CommentsIcon, DeleteIcon } from "@/components/view-icons";
 import { FormError } from "@/components/form-error";
 import { useProfile } from "@/features/org/profile";
-import { formatError } from "@/lib/format-error";
+import { logToApp } from "@/lib/error-report/app-log";
+import { formatError, isNetworkFailure } from "@/lib/format-error";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import type { TextSpan } from "@weaveforge/wasm";
@@ -125,25 +126,44 @@ function NoteCommentsBody({
   }
 
   const manage = useCallback(() => store?.comments ?? getContainer().sharing.manageComments, [store]);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const reload = useCallback(async () => {
-    setComments(await manage().list(resourceType, resourceId));
+    const seq = (loadSeqRef.current += 1);
+    const list = await manage().list(resourceType, resourceId);
+    if (!mountedRef.current || seq !== loadSeqRef.current) return;
+    setComments(list);
   }, [manage, resourceType, resourceId]);
 
+  const reportBackgroundError = useCallback((source: string, err: unknown) => {
+    if (isNetworkFailure(err)) return;
+    logToApp({ level: "warn", source, message: formatError(err) });
+  }, []);
+
   // A store shared with others tells us when their threads change.
-  useEffect(() => store?.subscribe(() => void reload().catch(() => {})), [store, reload]);
+  useEffect(
+    () => store?.subscribe(() => void reload().catch((err) => reportBackgroundError("comments", err))),
+    [store, reload, reportBackgroundError],
+  );
 
   useEffect(() => {
     let alive = true;
     // A thread that cannot be read (no account, offline) is an empty one here.
-    reload().catch(() => {});
+    reload().catch((err) => reportBackgroundError("comments", err));
     getContainer().sharing.listDirectory()
       .then((d) => alive && setMembers(d))
-      .catch(() => {});
+      .catch((err) => reportBackgroundError("comments-directory", err));
     return () => {
       alive = false;
     };
-  }, [reload]);
+  }, [reload, reportBackgroundError]);
 
   const nameOf = useMemo(() => {
     const map = readyCore().memberNameMap(members);

@@ -91,6 +91,7 @@ function row(m: ModManifest, state: ModStatus["state"], errors: string[] = []): 
 export function createModRuntime(deps: ModRuntimeDeps) {
   let rows: ModStatus[] = [];
   let stops: (() => void)[] = [];
+  let activeRunId = 0;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
@@ -101,6 +102,7 @@ export function createModRuntime(deps: ModRuntimeDeps) {
   };
 
   function stopAll(): void {
+    activeRunId += 1;
     for (const stop of stops.splice(0)) {
       try {
         stop();
@@ -110,26 +112,43 @@ export function createModRuntime(deps: ModRuntimeDeps) {
     }
   }
 
-  async function start(files: ModFiles, m: ModManifest): Promise<ModStatus> {
+  async function start(files: ModFiles, m: ModManifest, runId: number): Promise<ModStatus | null> {
     const base = `${MODS_DIR}/${m.id}`;
     const code = await files.readText(`${base}/${m.entry}`).catch(() => null);
+    if (runId !== activeRunId) return null;
     if (code === null) return row(m, "error", [`${m.entry} is missing`]);
     let mod: ModModule | null;
     try {
       mod = asModule(await deps.importCode(code));
     } catch (error) {
+      if (runId !== activeRunId) return null;
       return row(m, "error", [message(error)]);
     }
+    if (runId !== activeRunId) return null;
     if (!mod) return row(m, "error", [`${m.entry} exports no onload`]);
 
     const report = (error: unknown) => {
+      if (runId !== activeRunId) return;
       const current = rows.find((r) => r.id === m.id);
       if (current) setRow(m.id, { ...current, errors: [...current.errors, message(error)].slice(-5) });
     };
     const css = await files.readText(`${base}/styles.css`).catch(() => null);
+    if (runId !== activeRunId) return null;
     const removeStyle = css ? deps.addStyle(m.id, css) : () => {};
     const { api, disposeAll } = createModApi(m, deps.host(m, report));
     const started = await startMod(mod, api);
+    if (runId !== activeRunId) {
+      if (started.ok) {
+        try {
+          started.stop();
+        } catch {
+          // Best-effort cleanup of a cancelled start.
+        }
+      }
+      disposeAll();
+      removeStyle();
+      return null;
+    }
     if (!started.ok) {
       disposeAll();
       removeStyle();
@@ -155,6 +174,7 @@ export function createModRuntime(deps: ModRuntimeDeps) {
     stopAll,
     async reload(): Promise<void> {
       stopAll();
+      const runId = activeRunId;
       const files = deps.files();
       if (!files) {
         rows = [];
@@ -163,9 +183,14 @@ export function createModRuntime(deps: ModRuntimeDeps) {
       }
       const switches = deps.switches();
       const folders = (await files.listDirs(MODS_DIR).catch(() => [] as string[])).sort();
-      rows = await Promise.all(folders.map((f) => describe(files, f)));
+      if (runId !== activeRunId) return;
+      const described = await Promise.all(folders.map((f) => describe(files, f)));
+      if (runId !== activeRunId) return;
+      rows = described;
       const found = await findMods(files, { appVersion: deps.appVersion, platform: deps.platform, ...switches });
+      if (runId !== activeRunId) return;
       for (const mod of found) {
+        if (runId !== activeRunId) return;
         if (mod.status === "error") {
           const known = rows.find((r) => r.id === mod.folder);
           setRow(mod.folder, { ...(known ?? { id: mod.folder, name: mod.folder, permissions: [] }), state: "error", errors: mod.errors });
@@ -173,7 +198,9 @@ export function createModRuntime(deps: ModRuntimeDeps) {
         }
         // Rows go in as they start, so a report during onload finds its row.
         setRow(mod.manifest.id, row(mod.manifest, "running"));
-        setRow(mod.manifest.id, await start(files, mod.manifest));
+        const nextRow = await start(files, mod.manifest, runId);
+        if (runId !== activeRunId || !nextRow) return;
+        setRow(mod.manifest.id, nextRow);
       }
       notify();
     },

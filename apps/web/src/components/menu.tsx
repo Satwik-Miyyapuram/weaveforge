@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,6 +9,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
+import { DESKTOP_BREAKPOINT_PX } from "@/lib/parts";
 import { VIEWPORT_PAD } from "./viewport-pad";
 import { MenuItemButton } from "./controls";
 
@@ -134,7 +135,14 @@ export function SubmenuFlyout({
     maxHeight: 320,
     maxWidth: 320,
   });
+  const [coords, setCoords] = useState<{ top?: number; bottom?: number; left?: number; right?: number } | null>(null);
   const [measured, setMeasured] = useState(false);
+
+  const canPortal =
+    typeof document !== "undefined" &&
+    Boolean(document.body) &&
+    typeof window !== "undefined" &&
+    window.innerWidth >= DESKTOP_BREAKPOINT_PX;
 
   useLayoutEffect(() => {
     const flyout = flyoutRef.current;
@@ -150,6 +158,18 @@ export function SubmenuFlyout({
 
       const next = computeSubmenuPosition(anchorRect, flyoutRect, vw, vh, gap, pad);
       setPlacement(next);
+      if (canPortal) {
+        setCoords({
+          ...(next.placementX === "left"
+            ? { right: Math.max(pad, vw - anchorRect.left + gap) }
+            : { left: Math.min(vw - pad - Math.min(flyoutRect.width || 208, next.maxWidth), anchorRect.right + gap) }),
+          ...(next.placementY === "bottom"
+            ? { bottom: Math.max(pad, vh - anchorRect.bottom - 4) }
+            : { top: Math.max(pad, anchorRect.top - 4) }),
+        });
+      } else {
+        setCoords(null);
+      }
       setMeasured(true);
     };
 
@@ -166,19 +186,27 @@ export function SubmenuFlyout({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [anchorRef, gap, pad]);
+  }, [anchorRef, canPortal, gap, pad]);
 
-  const xStyle: CSSProperties =
-    placement.placementX === "left"
-      ? { left: "auto", right: `calc(100% + ${gap}px)` }
-      : { left: `calc(100% + ${gap}px)`, right: "auto" };
+  const posStyle: CSSProperties = canPortal
+    ? {
+        position: "fixed",
+        zIndex: "var(--z-menu)",
+        left: coords?.left ?? "auto",
+        right: coords?.right ?? "auto",
+        top: coords?.top ?? "auto",
+        bottom: coords?.bottom ?? "auto",
+      }
+    : {
+        ...(placement.placementX === "left"
+          ? { left: "auto", right: `calc(100% + ${gap}px)` }
+          : { left: `calc(100% + ${gap}px)`, right: "auto" }),
+        ...(placement.placementY === "bottom"
+          ? { top: "auto", bottom: "-4px" }
+          : { top: "-4px", bottom: "auto" }),
+      };
 
-  const yStyle: CSSProperties =
-    placement.placementY === "bottom"
-      ? { top: "auto", bottom: "-4px" }
-      : { top: "-4px", bottom: "auto" };
-
-  return (
+  const node = (
     <div
       ref={flyoutRef}
       className={`card-menu-flyout menu-flyout card${placement.placementX === "left" ? " flip-x" : ""}${placement.placementY === "bottom" ? " flip-y" : ""}${className ? ` ${className}` : ""}`}
@@ -186,8 +214,7 @@ export function SubmenuFlyout({
       data-placement-y={placement.placementY}
       style={{
         ...style,
-        ...xStyle,
-        ...yStyle,
+        ...posStyle,
         maxHeight: `${placement.maxHeight}px`,
         maxWidth: `${placement.maxWidth}px`,
         visibility: measured ? "visible" : "hidden",
@@ -196,6 +223,8 @@ export function SubmenuFlyout({
       {children}
     </div>
   );
+
+  return canPortal ? createPortal(node, document.body) : node;
 }
 
 /** A divider above each destructive item, unless one is already there, it is first, or it follows another destructive item. */

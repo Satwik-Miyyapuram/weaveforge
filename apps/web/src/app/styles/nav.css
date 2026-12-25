@@ -316,7 +316,7 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
 /* Sync needs a decision: louder than the storage badge, since it is the one way to find conflicts. */
 .sync-slot { display: inline-flex; align-self: flex-start; margin-bottom: 8px; }
 .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
-.sync-dot.amber { background: var(--s-warn-bg); }
+.sync-dot.amber { background: var(--s-warn); }
 .sync-dot.muted { background: var(--muted); }
 .sync-dot.green { background: var(--success); }
 .sync-spin-icon { animation: sync-spin 1s linear infinite; }
@@ -540,10 +540,10 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
   .layout:not(.nav-collapsed) .nav-account-row .proj-switcher { flex: 1 1 0; width: auto; }
   .layout:not(.nav-collapsed) .nav-account-row .proj-switcher .popover,
   :root:root .layout:not(.nav-collapsed) .nav-account-row .proj-switcher .wf-btn { width: 100%; }
-  /* In expanded mode, the sync badge spans cleanly with the account row's 14px insets. */
+  /* In expanded mode, the sync badge spans cleanly with the account row's 16px insets. */
   .layout:not(.nav-collapsed) .nav-bottom .sync-slot {
     margin: 8px 16px 2px;
-    width: calc(100% - 28px);
+    width: calc(100% - 32px);
     align-self: stretch;
     box-sizing: border-box;
   }

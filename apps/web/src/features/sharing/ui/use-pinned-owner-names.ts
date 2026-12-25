@@ -33,12 +33,14 @@ export function usePinnedOwnerNames<T extends WithOwnerNames>(
   data: T | null,
   setData: (updater: (prev: T | null) => T | null) => void,
 ): void {
-  const pinnedCount = data?.pinnedSharedBy.size ?? 0;
+  const sharerKey = data?.pinnedSharedBy.size
+    ? [...new Set(data.pinnedSharedBy.values())].sort().join("\0")
+    : "";
   const resolvedCount = data?.ownerNames.size ?? 0;
 
   useEffect(() => {
     // Nothing shared, or the names are already in hand (including from cache).
-    if (pinnedCount === 0 || resolvedCount > 0) return;
+    if (!sharerKey || resolvedCount > 0) return;
     let active = true;
     void loadPinnedOwnerNames(data!.pinnedSharedBy)
       .then((names) => {
@@ -51,8 +53,8 @@ export function usePinnedOwnerNames<T extends WithOwnerNames>(
     return () => {
       active = false;
     };
-    // Keyed on the counts, not the object: `data` is replaced on every reload,
-    // and depending on it would refetch the directory each time.
+    // Keyed on the sorted sharer IDs and resolved count, not the `data` object:
+    // `data` is replaced on every reload, and depending on it would refetch each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinnedCount, resolvedCount, setData]);
+  }, [sharerKey, resolvedCount, setData]);
 }

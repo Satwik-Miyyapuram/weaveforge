@@ -1,12 +1,12 @@
 "use client";
 
 import { formatError } from "@/lib/format-error";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { desktop, type DesktopLocalApi, type DesktopLocalApiPermission } from "@/lib/desktop/desktop-bridge";
 import { FormError } from "@/components/form-error";
-import { copyText } from "@/lib/parts";
 import {
   MCP_CLIENT_TABS,
   claudeCodeCommands,
@@ -30,7 +30,10 @@ function day(iso: string): string {
 }
 
 function ago(iso: string, now: number): string {
-  const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return "unknown";
+  if (now <= 0) return day(iso);
+  const min = Math.max(0, Math.round((now - parsed) / 60_000));
   if (min < 1) return "just now";
   if (min < 60) return `${min} min ago`;
   const h = Math.round(min / 60);
@@ -50,10 +53,18 @@ export function McpClients({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<McpClientId>(initialTab);
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copiedKey: copied, copy: copyWithFeedback } = useCopyFeedback(1200);
+  const [now, setNow] = useState(0);
   const mcp = state.mcp;
+  const token = mcp?.connected ? state.tokens?.find((t) => t.id === mcp.tokenId) : undefined;
+  const lastUsedAt = token?.lastUsedAt;
+  useEffect(() => {
+    setNow(Date.now());
+    if (!lastUsedAt) return;
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, [lastUsedAt]);
   if (!mcp) return null;
-  const token = mcp.connected ? state.tokens?.find((t) => t.id === mcp.tokenId) : undefined;
 
   const act = async (run: () => Promise<DesktopLocalApi | void> | undefined) => {
     setBusy(true);
@@ -67,12 +78,7 @@ export function McpClients({
       setBusy(false);
     }
   };
-  const copy = (key: string, text: string) =>
-    void copyText(text).then((ok) => {
-      if (!ok) return;
-      setCopied(key);
-      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 1200);
-    });
+  const copy = (key: string, text: string) => void copyWithFeedback(key, text);
   const copyBtn = (key: string, label: string, text: string) => (
     <Button onClick={() => copy(key, text)}>
       {copied === key ? "Copied" : label}
@@ -183,7 +189,7 @@ export function McpClients({
                 </div>
                 <div className="mcp-small">
                   Token &ldquo;{token.name}&rdquo; · created {day(token.createdAt)} · last used{" "}
-                  {token.lastUsedAt ? ago(token.lastUsedAt, Date.now()) : "never"}
+                  {token.lastUsedAt ? ago(token.lastUsedAt, now) : "never"}
                 </div>
               </>
             )}

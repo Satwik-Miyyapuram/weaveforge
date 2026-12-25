@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { relayUrl } from "@/lib/parts";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 
 import { getContainer } from "@/bootstrap";
 import { reportRepo } from "@/lib/error-report/parts";
@@ -87,11 +88,22 @@ interface ErrorReportProps {
   context?: ReportContext;
 }
 
+function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function ReportForm({ title, detail, route, open, context }: ErrorReportProps) {
   const [summary, setSummary] = useState(title);
   const [steps, setSteps] = useState("");
   const [showAttached, setShowAttached] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copiedKey, copy: copyWithFeedback } = useCopyFeedback(2000);
+  const copied = copiedKey === "report";
   const [state, setState] = useState<
     { status: "idle" } | { status: "sending" } | { status: "sent"; url: string | null } | { status: "failed"; message: string; fallback: boolean }
   >({ status: "idle" });
@@ -131,15 +143,7 @@ function ReportForm({ title, detail, route, open, context }: ErrorReportProps) {
     });
   const githubUrl = () => readyCore().newIssueUrl(summary, markdown(), reportRepo());
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(`# ${summary}\n\n${markdown()}`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard refused; the GitHub route still works */
-    }
-  };
+  const copy = () => copyWithFeedback("report", `# ${summary}\n\n${markdown()}`);
 
   const send = async () => {
     setState({ status: "sending" });
@@ -187,11 +191,12 @@ function ReportForm({ title, detail, route, open, context }: ErrorReportProps) {
   };
 
   if (state.status === "sent") {
+    const issueUrl = safeHttpUrl(state.url);
     return (
       <p className="report-sent">
         Reported — thank you.{" "}
-        {state.url ? (
-          <a href={state.url} target="_blank" rel="noreferrer">
+        {issueUrl ? (
+          <a href={issueUrl} target="_blank" rel="noreferrer">
             Follow it on GitHub
           </a>
         ) : (

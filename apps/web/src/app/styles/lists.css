@@ -189,8 +189,8 @@
 }
 .lists-two-pane .list-tree-panel { margin: 0; }
 .lists-rail {
-  position: sticky; top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px;
-  max-height: calc(100vh - 140px); overflow-y: auto;
+  position: sticky; top: calc(var(--titlebar-h, 0px) + 12px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px;
+  max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow-y: auto;
 }
 /* A rail row is a wf-row; the slot only indents it by depth. */
 .lists-rail > .wf-row {
@@ -205,7 +205,7 @@
 }
 /* The picked list is always open, so its own collapse chevron has nothing to do. */
 .lists-two-pane .list-tree-root > .list-node > .list-row > .wf-btn:first-child { display: none; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .lists-two-pane { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .lists-rail {
     position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 8px;

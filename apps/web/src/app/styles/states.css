@@ -57,6 +57,7 @@
   --wf-sh-rest: var(--sh-sm, 0 1px 2px rgba(0, 0, 0, .4));
   --wf-sh-up: var(--sh-btn, 0 2px 4px rgba(0, 0, 0, .42), 0 10px 24px rgba(0, 0, 0, .38));
 }
+:root[data-theme="contrast"] { --wf-bw-btn: 1px; }
 /* Poster */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) {
   --wf-bw: 2px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%; --wf-fw: 700;
@@ -328,7 +329,7 @@
 :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) button.wf-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--wf-line); }
 :root:root .wf-chip:focus-visible { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
 :root:root .wf-chip-x {
-  display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; padding: 0; border: 0; border-radius: 50%;
+  display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -6px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--wf-danger); font: inherit; line-height: 1; cursor: pointer;
   transition: background-color var(--wf-t) var(--wf-ease), color var(--wf-t) var(--wf-ease);
 }
@@ -364,7 +365,7 @@
 :root:root .wf-swatch:is(:active, [data-force~="press"]) { scale: .94; transition-duration: var(--wf-t-press); }
 :root:root .wf-swatch:is([aria-pressed="true"], [aria-checked="true"]) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 :root:root .wf-swatch:is(:focus-visible, [data-force~="focus"]) { outline-offset: 5px; }
-:root:root :is(.wf-pop, .popover-panel, .custom-select-menu, .card-menu-flyout, .menu-flyout, .header-menu, .proj-menu, .ink-menu-list, .title-bar-menu, .graph-edge-popover, .pdf-reader-ref-popover, .ink-figure-popover, .note-comment-pop) .wf-swatch { width: 22px; height: 22px; }
+:root:root :is(.wf-pop, .popover-panel, .custom-select-menu, .card-menu-flyout, .menu-flyout, .header-menu, .proj-menu, .ink-menu-list, .title-bar-menu, .graph-edge-popover, .pdf-reader-ref-popover, .ink-figure-popover, .note-comment-pop) .wf-swatch { width: 24px; height: 24px; }
 
 /* ---------- Toggle (input type=checkbox role=switch) ---------- */
 :root:root .wf-toggle {
@@ -509,7 +510,7 @@
 /* ---------- Tooltip ---------- */
 :root:root .wf-has-tip { position: relative; display: inline-flex; }
 :root:root .wf-tip {
-  position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 20; white-space: nowrap; pointer-events: none;
+  position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: calc(var(--z-sticky) + 5); white-space: nowrap; pointer-events: none;
   padding: 4px 8px; border-radius: var(--wf-rm); background: var(--wf-toast-bg); color: var(--wf-toast-fg);
   font-size: var(--fs-xs); font-weight: 600; line-height: 1.3; box-shadow: var(--wf-tip-sh);
   opacity: 0; translate: -50% var(--wf-tip-y); transition: opacity var(--wf-t-exit) ease, translate var(--wf-t-exit) ease;
@@ -533,7 +534,7 @@
 @starting-style { :root:root:root[data-theme="crt"] :is(.wf-toast, [data-sonner-toast]) { opacity: 1; translate: 0 0; clip-path: inset(100% -12px -12px -12px); } }
 
 /* ---------- Modal, scrim and sheet ---------- */
-:root:root :is(.wf-scrim, .modal-backdrop) { position: fixed; inset: 0; background: rgba(0, 0, 0, .4); opacity: 1; transition: opacity var(--wf-t-modal) ease; }
+:root:root :is(.wf-scrim, .modal-backdrop) { position: fixed; inset: 0; background: var(--wf-scrim); opacity: 1; transition: opacity var(--wf-t-modal) ease; }
 @starting-style { :root:root :is(.wf-scrim, .modal-backdrop) { opacity: 0; } }
 :root:root :is(.wf-modal, .modal) {
   box-sizing: border-box; padding: 20px; border: var(--wf-bw) solid var(--wf-line); border-radius: var(--wf-rcard);
@@ -634,7 +635,8 @@
   --wf-card-down: inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
   box-shadow: var(--wf-card-rest);
 }
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root[data-theme="contrast"] .card.entity-card:not(.paper-card) { border-color: var(--border-strong); }
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:hover, [data-force~="hover"]) {
   translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
 }
@@ -660,27 +662,26 @@
 /* ---------- Bottom sheet (phone dialogs and menus) ----------
    Values only: overlays.css already docks these to the foot on a phone. The
    theme font stays; ink themes trade the lift shadow for an ink top edge. */
-@media (max-width: 900px) {
-  :root:root :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu), .pdf-reader-ref-popover, .graph-edge-popover) {
+@media (max-width: 899px) {
+  :root:root :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu):not(.context-menu), .pdf-reader-ref-popover, .graph-edge-popover) {
     border-radius: var(--r-card) var(--r-card) 0 0;
     box-shadow: 0 -8px 30px color-mix(in oklab, #000 18%, transparent);
   }
   :root:root .modal:not(.modal--palette, .quick-open) { gap: 16px; padding: 8px 20px calc(24px + env(safe-area-inset-bottom)); }
   :root:root .modal:not(.modal--palette, .quick-open)::before { content: ""; justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--text) 22%, transparent); }
   :root:root .modal:not(.modal--palette, .quick-open) .modal-head h3 { font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; }
-  :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu), .pdf-reader-ref-popover, .graph-edge-popover) { box-shadow: none; border-top: var(--wf-bw) solid var(--wf-line); }
+  :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.modal:not(.modal--palette, .quick-open), .popover-panel:not(.title-bar-menu):not(.context-menu), .pdf-reader-ref-popover, .graph-edge-popover) { box-shadow: none; border-top: var(--wf-bw) solid var(--wf-line); }
   :root:root:root[data-theme="crt"] .modal:not(.modal--palette, .quick-open) .modal-head h3 { font-size: var(--fs-h1); font-weight: 400; line-height: 1; }
 }
 
 /* ---------- Focal empty state ----------
    A first run: accent tile, big heading, muted body. The brand mark stays
-   unframed. Ink themes ring the tile in ink on the soft accent. */
+   unframed. Ink themes keep their per-screen chip fills and dark ink in brutal.css. */
 :root:root:root .empty--first-run { gap: 14px; }
-:root:root:root .empty-mark:not(:has(> .empty-logo)) { width: 72px; height: 72px; margin-bottom: 6px; border: 0; border-radius: var(--r-card); background: color-mix(in oklab, var(--accent) 16%, var(--surface)); color: var(--accent); box-shadow: none; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .empty-mark:not(:has(> .empty-logo)) { width: 72px; height: 72px; margin-bottom: 6px; border: 0; border-radius: var(--r-card); background: color-mix(in oklab, var(--accent) 16%, var(--surface)); color: var(--accent); box-shadow: none; }
 :root:root:root .empty-mark :is(.nav-icon, .vicon, svg) { width: 32px; height: 32px; }
-:root:root:root .empty-title { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .empty-title { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
 :root:root:root .empty--first-run .empty-body { font-size: var(--fs-lg); line-height: 1.5; color: var(--muted); opacity: 1; }
-:root:root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .empty-mark:not(:has(> .empty-logo)) { box-shadow: inset 0 0 0 var(--wf-bw) var(--wf-line); background: var(--accent-soft); }
 :root:root:root:root[data-theme="crt"] .empty-title { font-size: 40px; font-weight: 400; line-height: 1; letter-spacing: 0; }
 
 /* ---------- Keyframes ---------- */

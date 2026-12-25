@@ -58,7 +58,7 @@ export function ContextMenuHost() {
         position: "fixed",
         left: place?.left ?? state.x,
         top: place?.top ?? state.y,
-        zIndex: 1000,
+        zIndex: "var(--z-menu)",
         visibility: place ? "visible" : "hidden",
       }}
       onContextMenu={(event) => event.preventDefault()}

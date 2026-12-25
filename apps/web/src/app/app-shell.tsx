@@ -39,6 +39,7 @@ import { ReleaseNoticeBanner } from "@/features/release-notices/ui/release-notic
 import { AppUpdateNotice } from "@/features/app-update/ui/app-update-notice";
 import { ContextMenuHost } from "@/components/context-menu";
 import { Button, CloseButton } from "@/components/button";
+import { Modal } from "@/components/modal";
 import { loadCore, readyCore } from "@/lib/rust-core";
 import { CoreGate } from "./core-gate";
 import { KeepAliveProvider } from "./keep-alive";
@@ -377,24 +378,11 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
 function SessionExpiredPrompt() {
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-  useEffect(() => {
-    if (open) dialogRef.current?.querySelector<HTMLElement>("button, a, input")?.focus();
-  }, [open]);
   if (open) {
     return (
-      <div ref={dialogRef} className="session-expired-overlay" role="dialog" aria-modal="true" aria-label="Sign in again">
-        <CloseButton label="Not now" onClick={() => setOpen(false)} />
+      <Modal title="Sign in again" onClose={() => setOpen(false)} className="session-expired-modal">
         <LoginScreen offerNoAccount={false} />
-      </div>
+      </Modal>
     );
   }
   if (dismissed) return null;

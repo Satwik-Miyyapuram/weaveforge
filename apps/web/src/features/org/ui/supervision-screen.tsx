@@ -15,6 +15,7 @@ import { getContainer } from "@/bootstrap";
 import { useProfile, useSupervisees } from "./profile-provider";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { formatError } from "@/lib/format-error";
+import { memberInitials } from "@/lib/member-initials";
 import { Select } from "@/components/select";
 import { FormError } from "@/components/form-error";
 import { statusLabel } from "@/components/status-select";
@@ -77,6 +78,7 @@ export function SupervisionScreen() {
   }
 
   const selected = supervisees.find((m) => m.id === selectedId) ?? null;
+  const selectedWeek = selected ? week.find((w) => w.member.id === selected.id) : undefined;
   const n = supervisees.length;
   const fresh = week.flatMap((w) => recentCheckIns(w.checkIns, new Date()).map((c) => ({ ...c, member: w.member })));
   const k = fresh.length;
@@ -127,7 +129,7 @@ export function SupervisionScreen() {
               ))}
             </ul>
           </nav>
-          {selected && <SuperviseePanel key={selected.id} member={selected} />}
+          {selected && <SuperviseePanel key={selected.id} member={selected} prefetched={selectedWeek} />}
         </div>
         </>
       )}
@@ -137,11 +139,13 @@ export function SupervisionScreen() {
 
 interface StudentWeek {
   member: Member;
+  milestones: Milestone[];
   logs: LogEntry[];
   checkIns: LabSnapshot[];
+  loaded: boolean;
 }
 
-/** Every student's logs and check-ins, for the overview; a student that fails to load shows an empty row. */
+/** Every student's milestones, logs and check-ins, for the overview and detail panel. */
 function useTeamWeek(supervisees: Member[]): StudentWeek[] {
   const [week, setWeek] = useState<StudentWeek[]>([]);
   useEffect(() => {
@@ -149,10 +153,10 @@ function useTeamWeek(supervisees: Member[]): StudentWeek[] {
     void Promise.all(
       supervisees.map(async (member) => {
         try {
-          const [, logs, checkIns] = await getContainer().org.loadSupervisee(member.id);
-          return { member, logs, checkIns };
+          const [milestones, logs, checkIns] = await getContainer().org.loadSupervisee(member.id);
+          return { member, milestones, logs, checkIns, loaded: true };
         } catch {
-          return { member, logs: [], checkIns: [] };
+          return { member, milestones: [], logs: [], checkIns: [], loaded: false };
         }
       }),
     ).then((rows) => {
@@ -250,17 +254,15 @@ function depthOf(member: Member, all: Member[]): number {
 }
 
 function initials(member: Member): string {
-  const name = member.fullName?.trim() || member.email || "?";
-  const parts = name.split(/[\s@.]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
+  return memberInitials(member.fullName, member.email);
 }
 
-function SuperviseePanel({ member }: { member: Member }) {
-  const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [snapshots, setSnapshots] = useState<LabSnapshot[]>([]);
-  const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+function SuperviseePanel({ member, prefetched }: { member: Member; prefetched?: StudentWeek }) {
+  const [milestones, setMilestones] = useState<Milestone[]>(() => prefetched?.loaded ? prefetched.milestones : []);
+  const [logs, setLogs] = useState<LogEntry[]>(() => prefetched?.loaded ? prefetched.logs : []);
+  const [snapshots, setSnapshots] = useState<LabSnapshot[]>(() => prefetched?.loaded ? prefetched.checkIns : []);
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(() => prefetched?.loaded ? (prefetched.checkIns[0]?.id ?? null) : null);
+  const [loading, setLoading] = useState(() => !prefetched?.loaded);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -280,8 +282,17 @@ function SuperviseePanel({ member }: { member: Member }) {
   }, [member.id]);
 
   useEffect(() => {
+    if (prefetched?.loaded) {
+      setMilestones(prefetched.milestones);
+      setLogs(prefetched.logs);
+      setSnapshots(prefetched.checkIns);
+      setSelectedSnapshotId((prev) => prev ?? prefetched.checkIns[0]?.id ?? null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     void load();
-  }, [load]);
+  }, [load, prefetched]);
 
   if (loading) return <ScreenLoader status={`Loading ${member.fullName || member.email}…`} compact />;
   if (error) return <FormError>{error}</FormError>;

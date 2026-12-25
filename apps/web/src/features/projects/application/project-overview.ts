@@ -77,7 +77,8 @@ const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 /** Newest first, grouped by local day; anything older than a week is left out. */
 export function groupByDay(items: readonly ActivityItem[], now: Date, limit = FEED_LIMIT): DayGroup[] {
   const today = dayStart(now);
-  const DAY = 86_400_000;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+  const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).getTime();
   const groups: DayGroup[] = [
     { label: "Today", items: [] },
     { label: "Yesterday", items: [] },
@@ -90,7 +91,7 @@ export function groupByDay(items: readonly ActivityItem[], now: Date, limit = FE
     const at = new Date(item.modifiedAt);
     if (Number.isNaN(at.getTime())) continue;
     const day = dayStart(at);
-    const group = day >= today ? groups[0] : day >= today - DAY ? groups[1] : day > today - 7 * DAY ? groups[2] : null;
+    const group = day >= today ? groups[0] : day >= yesterday ? groups[1] : day > weekAgo ? groups[2] : null;
     if (!group) continue;
     group.items.push(item);
     kept += 1;

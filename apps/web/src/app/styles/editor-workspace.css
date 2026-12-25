@@ -539,11 +539,11 @@
    above); corners sit 10px in. */
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="left"],
 .pdf-reader.is-focus .ink-palette[data-dock="left"] {
-  inset-inline-start: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto;
+  inset-inline-start: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto; padding: 4px;
 }
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="right"],
 .pdf-reader.is-focus .ink-palette[data-dock="right"] {
-  inset-inline-end: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto;
+  inset-inline-end: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto; padding: 4px;
 }
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="top"],
 .pdf-reader.is-focus .ink-palette[data-dock="top"] {
@@ -2147,7 +2147,9 @@
 .overlay-scrollbar-track.overlay-scrollbar-window {
   position: fixed;
   top: var(--titlebar-h, 0px);
-  z-index: 1000;
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: calc(var(--z-overlay) - 15);
 }
 
 .overlay-scrollbar-thumb {
@@ -2918,7 +2920,7 @@
  */
 .workspace-host:not([data-shown]) {
   position: fixed;
-  inset: var(--titlebar-h) 0 0 var(--nav-rail-width);
+  inset: var(--titlebar-h, 0px) 0 0 var(--nav-rail-width, 0px);
   visibility: hidden;
   content-visibility: hidden;
   pointer-events: none;

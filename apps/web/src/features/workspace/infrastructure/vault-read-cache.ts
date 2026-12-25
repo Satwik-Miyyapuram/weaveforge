@@ -3,7 +3,9 @@
 type Stat = { path: string; kind: "file" | "dir"; size: number; modifiedAt: string } | null;
 
 const TEXT_BUDGET = 8_000_000; // chars kept across all cached texts; oldest dropped first
+const MAX_TEXTS = 2_000; // cap cached text entry count alongside char budget
 const MAX_STATS = 5_000; // cap cached stat entries across long sessions
+const MAX_LISTS = 500; // cap cached directory listings across long sessions
 const texts = new Map<string, Promise<string | null>>();
 const sizes = new Map<string, number>(); // chars of each settled text entry
 let total = 0;
@@ -61,7 +63,7 @@ export function cachedText(
 }
 
 function evict(): void {
-  while (total > TEXT_BUDGET) {
+  while (total > TEXT_BUDGET || sizes.size > MAX_TEXTS) {
     let oldest: string | undefined;
     for (const key of texts.keys()) {
       if (sizes.has(key)) {
@@ -101,9 +103,18 @@ export function cachedList(
 ): Promise<readonly NonNullable<Stat>[]> {
   if (!enabled || !(dir === "" || isCacheable(dir))) return load();
   const hit = lists.get(dir);
-  if (hit) return hit;
+  if (hit) {
+    lists.delete(dir);
+    lists.set(dir, hit);
+    return hit;
+  }
   const p = load();
   lists.set(dir, p);
+  while (lists.size > MAX_LISTS) {
+    const oldest = lists.keys().next().value;
+    if (oldest === undefined) break;
+    lists.delete(oldest);
+  }
   p.then(undefined, () => {
     if (lists.get(dir) === p) lists.delete(dir);
   });

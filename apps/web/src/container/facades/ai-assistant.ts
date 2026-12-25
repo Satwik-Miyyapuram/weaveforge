@@ -80,8 +80,9 @@ const PAPER_EDIT_KINDS: ReadonlySet<AiProposalKind> = new Set(["append_paper_not
 export class AiAssistantFacade {
   private readonly sessions = new Map<string, AiActiveSession>();
   private readonly createGrant = new CreateAiSessionGrantUseCase();
+  private cachedPolicy: InstanceType<ReturnType<typeof readyCore>["AiAccessPolicy"]> | null = null;
   private get policy() {
-    return new (readyCore().AiAccessPolicy)();
+    return (this.cachedPolicy ??= new (readyCore().AiAccessPolicy)());
   }
   private readonly createProposal: CreateAiProposalDraftUseCase;
 

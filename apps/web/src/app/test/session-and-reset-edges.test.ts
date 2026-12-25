@@ -6,16 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const appShell = readFileSync(new URL("../app-shell.tsx", import.meta.url), "utf8");
+const modal = readFileSync(new URL("../../components/modal.tsx", import.meta.url), "utf8");
 const resetScreen = readFileSync(new URL("../../components/password-reset-screen.tsx", import.meta.url), "utf8");
 
-test("session expired dialog closes on Escape", () => {
-  assert.match(appShell, /window\.addEventListener\("keydown"/);
-  assert.match(appShell, /event\.key === "Escape"\) setOpen\(false\)/);
-});
-
-test("session expired dialog moves focus into itself on open", () => {
-  assert.match(appShell, /dialogRef = useRef<HTMLDivElement>/);
-  assert.match(appShell, /querySelector<HTMLElement>\("button, a, input"\)\?\.focus\(\)/);
+test("session expired dialog wraps LoginScreen in Modal for Escape close and focus trapping", () => {
+  assert.match(appShell, /<Modal title="Sign in again" onClose=\{\(\) => setOpen\(false\)\}[^>]*>\s*<LoginScreen offerNoAccount=\{false\} \/>\s*<\/Modal>/);
+  assert.match(modal, /e\.key === "Escape"/);
+  assert.match(modal, /focusFirstField\(node\)/);
+  assert.match(modal, /e\.key !== "Tab"/);
 });
 
 test("expired reset link branch links back to sign in", () => {

@@ -34,7 +34,7 @@
 :root:root .ai-review-box :is(.ai-proposal-content, .ai-proposal-content :is(p, ul, ol)) { margin: 0; font: inherit; }
 .ai-review-box .wikilink-markdown-scope { min-width: 0; flex: 1; }
 .ai-review-actions > * { flex: none; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .ai-review-row { grid-template-columns: 1fr; }
   .ai-review-actions { justify-content: flex-end; }
 }

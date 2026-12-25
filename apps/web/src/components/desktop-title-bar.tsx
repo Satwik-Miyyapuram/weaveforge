@@ -62,13 +62,19 @@ function isHere(pathname: string | null, route: string): boolean {
   return (pathname ?? "").replace(/\/+$/, "") === route.replace(/\/+$/, "");
 }
 
-/** `rgb(16, 16, 20)` → `#101014`, which is all the shell accepts. */
+/** `rgb(16, 16, 20)` or `color(srgb 0.06 0.06 0.08)` → `#101014`, which is all the shell accepts. */
 function toHex(colour: string): string | null {
-  const parts = colour.match(/\d+(\.\d+)?/g);
+  const trimmed = colour.trim();
+  const isSrgb = /^color\(\s*srgb\b/i.test(trimmed);
+  const parts = trimmed.match(/-?\d*\.?\d+/g);
   if (!parts || parts.length < 3) return null;
   return `#${parts
     .slice(0, 3)
-    .map((part) => Math.round(Number(part)).toString(16).padStart(2, "0"))
+    .map((part) => {
+      const raw = Number(part);
+      const scaled = isSrgb ? raw * 255 : raw;
+      return Math.max(0, Math.min(255, Math.round(scaled))).toString(16).padStart(2, "0");
+    })
     .join("")}`;
 }
 

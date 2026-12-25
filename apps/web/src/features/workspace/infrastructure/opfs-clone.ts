@@ -96,7 +96,11 @@ const tabTails = new Map<string, Promise<unknown>>();
 const tabLocks: WebLocks = {
   request<T>(name: string, callback: () => Promise<T>): Promise<T> {
     const run = (tabTails.get(name) ?? Promise.resolve()).then(callback);
-    tabTails.set(name, run.catch(() => undefined));
+    const tail = run.catch(() => undefined);
+    tabTails.set(name, tail);
+    void tail.then(() => {
+      if (tabTails.get(name) === tail) tabTails.delete(name);
+    });
     return run;
   },
 };

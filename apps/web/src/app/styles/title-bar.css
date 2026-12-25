@@ -16,7 +16,7 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
 
 .title-bar {
   position: fixed; top: 0; left: 0; right: 0;
-  z-index: calc(var(--z-overlay) - 10);
+  z-index: var(--z-titlebar);
   height: var(--titlebar-h);
   display: flex; align-items: center; gap: 2px;
   /* The system's buttons sit in whatever the titlebar area leaves on the right. */

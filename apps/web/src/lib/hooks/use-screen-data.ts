@@ -106,7 +106,7 @@ export function useScreenData<T>(screen: ScreenId, load: () => Promise<T>) {
     const startedAt = perfNow();
     const seq = (requestSeq.current += 1);
     const cached = getScreenCache<T>(cacheKey);
-    if (cached) {
+    if (cached !== undefined) {
       setData(cached);
       setLoading(false);
       recordPerf(`screen.${screen}.memory_cache_hit`, 1);

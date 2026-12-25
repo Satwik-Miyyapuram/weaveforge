@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/button";
+import { logToApp } from "@/lib/error-report/app-log";
+import { formatError } from "@/lib/format-error";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { usePersistedState } from "@/lib/hooks/parts";
 import {
@@ -42,10 +44,16 @@ function DesktopGithubOnboarding() {
   const [reauth, setReauth] = useState(false);
   const [done, setDone] = useState(false);
   const [snoozedUntil, setSnoozedUntil] = usePersistedState<number>(SNOOZE_KEY, 0);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    setNow(Date.now());
+  }, [show, reauth, snoozedUntil]);
 
   useEffect(() => {
     if (!githubConnectAvailable()) return;
     let live = true;
+    let seq = 0;
     const ask = () => {
       setReauth(true);
       setDone(false);
@@ -54,15 +62,20 @@ function DesktopGithubOnboarding() {
     // Run at start and again each time a workspace folder connects, so a
     // folder chosen after mount is checked for a remote too.
     const check = () => {
+      const mine = (seq += 1);
       const answered = readStored(GITHUB_ONBOARDING_KEY);
       // Rejects when no folder is chosen yet: nothing to sync, so no card.
       void folderRemoteSync("settings")
         .then((reply) => {
-          if (!live) return;
+          if (!live || mine !== seq) return;
           if (reply.needsReconnect) ask();
           else if (!answered && !reply.url) setShow(true);
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          const msg = formatError(err);
+          if (/no folder|not chosen|no workspace/i.test(msg)) return;
+          logToApp({ level: "warn", source: "github-onboarding", message: msg });
+        });
     };
     check();
     const offConnected = onFolderConnected(check);
@@ -77,7 +90,7 @@ function DesktopGithubOnboarding() {
   }, []);
 
   if (!show) return null;
-  if (reauth && isSnoozed(Date.now(), snoozedUntil)) return null;
+  if (reauth && now > 0 && isSnoozed(now, snoozedUntil)) return null;
 
   const close = (answer: "skipped" | "connected") => {
     writeStored(GITHUB_ONBOARDING_KEY, answer);
