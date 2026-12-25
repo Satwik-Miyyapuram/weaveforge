@@ -97,7 +97,8 @@ services:
       PGRST_ADMIN_SERVER_HOST: 127.0.0.1
       PGRST_ADMIN_SERVER_PORT: 3001
       # Browsers send an Origin; without this every request is a CORS failure.
-      PGRST_SERVER_CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+      # Explicit allowlist matching Caddyfile rather than `*` (override via .env).
+      PGRST_SERVER_CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-https://weaveforge.org,https://www.weaveforge.org,https://app.weaveforge.org,app://weaveforge,https://app.localhost,app://localhost,http://localhost:3000,http://localhost:3100}"
       #
       # `PGRST_DB_MAX_ROWS` is deliberately NOT set, and that is a decision
       # rather than an oversight.
@@ -360,7 +361,9 @@ services:
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
     volumes:
       - ./relay-collab-log:/var/lib/relay/collab-log
-    mem_limit: 128m
+    # Headroom for concurrent 35 MB SDK artifact uploads and 64 MB Yjs collab
+    # rooms on the 12 GB OCI VM (128m risked OOM kills under peak payload size).
+    mem_limit: 512m
     # No healthcheck: the image is debian-slim with ca-certificates only, so it
     # has neither curl nor wget to probe /healthz with.
 

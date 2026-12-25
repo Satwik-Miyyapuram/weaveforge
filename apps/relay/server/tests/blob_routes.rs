@@ -673,3 +673,44 @@ async fn upload_puts_the_object_and_registers_it() {
     assert_eq!(row.method, "POST");
     assert_eq!(body_json(row)["size_bytes"], json!(7));
 }
+
+#[tokio::test]
+async fn upload_coerces_active_content_types_to_octet_stream() {
+    let up = upstream(vec![
+        (OBJECT, vec![empty_reply(200)]),
+        (BLOBS, vec![json_reply(201, "[]")]),
+    ])
+    .await;
+    let body = multipart(&[
+        text_part("bucket", "paper-images"),
+        text_part("path", "user-1/a.png"),
+        text_part("contentType", "image/svg+xml"),
+        file_part("<svg/>"),
+    ]);
+    let (status, value) = send(&up, upload_request(&body)).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let puts = calls(&up, OBJECT);
+    assert_eq!(
+        puts[0].header("content-type"),
+        Some("application/octet-stream")
+    );
+}
+
+#[tokio::test]
+async fn signed_urls_reject_spoofed_proto_host_or_prefix() {
+    let up = upstream(vec![]).await;
+    let body = r#"{"bucket":"paper-images","paths":["user-1/a.png"]}"#;
+    let bad_headers: &[&[(&str, &str)]] = &[
+        &[("host", "relay.test"), ("x-forwarded-proto", "javascript")],
+        &[("x-forwarded-host", "evil.com/path")],
+        &[("x-forwarded-host", "user@evil.com")],
+        &[("host", "relay.test"), ("x-forwarded-prefix", "no-slash")],
+        &[("host", "relay.test"), ("x-forwarded-prefix", "/../escape")],
+        &[("host", "relay.test"), ("x-forwarded-prefix", "//evil.com")],
+    ];
+    for extra in bad_headers {
+        let req = request_with("POST", "/api/blobs/signed-urls", body, extra);
+        let (status, _) = send(&up, req).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{extra:?}");
+    }
+}

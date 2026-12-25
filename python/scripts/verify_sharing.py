@@ -83,6 +83,26 @@ def env(name: str, required: bool = True) -> str | None:
     return v
 
 
+def _close_client(client) -> None:
+    """Best-effort close of a PostgREST/Supabase client's underlying HTTP session."""
+    if client is None:
+        return
+    for attr in ("aclose", "close"):
+        fn = getattr(client, attr, None)
+        if callable(fn) and attr == "close":
+            try:
+                fn()
+                return
+            except Exception:  # noqa: BLE001
+                pass
+    session = getattr(client, "session", None)
+    if session is not None and callable(getattr(session, "close", None)):
+        try:
+            session.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def signin(url: str, key: str, data_url: str, prefix: str, required: bool = True):
     email = env(f"TT_{prefix}_EMAIL", required)
     password = env(f"TT_{prefix}_PASSWORD", required)
@@ -91,18 +111,25 @@ def signin(url: str, key: str, data_url: str, prefix: str, required: bool = True
     c = create_client(url, key)
     try:
         c.auth.sign_in_with_password({"email": email, "password": password})
+        session = c.auth.get_session()
+        user_resp = c.auth.get_user()
     except Exception as exc:  # noqa: BLE001
         # The message ("Invalid login credentials" / "Email not confirmed") is
         # not a secret; the email/password themselves are never printed.
         print(f"FAIL: sign-in for account {prefix} rejected ({type(exc).__name__}: {exc})")
+        FAILURES.append(f"sign-in {prefix}")
+        return None, None
+    if session is None or not getattr(session, "access_token", None) or user_resp is None or user_resp.user is None:
+        print(f"FAIL: sign-in for account {prefix} returned no session or user")
+        FAILURES.append(f"sign-in {prefix}")
         return None, None
     # PostgREST shares Supabase Auth's JWT secret, so the session token works there.
     rest = SyncPostgrestClient(
         f"{data_url.rstrip('/')}/rest/v1",
         headers={"Accept": "application/json", "Content-Type": "application/json", "apikey": key},
     )
-    rest.auth(c.auth.get_session().access_token)
-    return rest, c.auth.get_user().user.id
+    rest.auth(session.access_token)
+    return rest, user_resp.user.id
 
 
 def sees(client, mid: str) -> bool:
@@ -148,13 +175,46 @@ def list_memberships(client) -> list[dict]:
     return client.table("org_memberships").select("org_id, role, supervisor_id").execute().data
 
 
+def _is_org_switch_auth_error(exc: Exception) -> bool:
+    """True only for explicit Postgres/PostgREST authorization or non-member rejections."""
+    # Transport/network errors are never authorization denials.
+    if isinstance(exc, (OSError, TimeoutError)):
+        return False
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and status >= 500:
+        return False
+    code = str(getattr(exc, "code", "") or "").upper()
+    msg = str(getattr(exc, "message", "") or exc).lower()
+    if code in {"42501", "P0001", "PGRST301"}:
+        return True
+    if isinstance(status, int) and status in {400, 401, 403}:
+        return True
+    return any(
+        needle in msg
+        for needle in (
+            "not a member",
+            "permission denied",
+            "not allowed",
+            "forbidden",
+            "unauthorized",
+            "insufficient_privilege",
+        )
+    )
+
+
 def switch_org(client, org_id: str) -> bool:
-    """Return True when RPC succeeds."""
+    """Return True when RPC succeeds, False on explicit auth/non-member rejection.
+
+    Transport errors and 5xx server failures re-raise so outages are never
+    misreported as successful authorization denials.
+    """
     try:
         client.rpc("switch_active_org", {"p_org_id": org_id}).execute()
         return True
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception as exc:  # noqa: BLE001
+        if _is_org_switch_auth_error(exc):
+            return False
+        raise
 
 
 # Owned tables the run writes to, with the column holding the verify- prefix.
@@ -422,6 +482,8 @@ def main() -> int:
         drop(a, "vault_pages", "id", [v_a])
         drop(a, "reading_lists", "id", [rl_a])  # items cascade
         drop(a, "papers", "id", [paper_a])
+        for client in (a, b, c, d, e, _f, g):
+            _close_client(client)
 
     return summary()
 

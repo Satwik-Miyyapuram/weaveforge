@@ -171,6 +171,36 @@ async fn happy_path_downsamples_and_removes_stale_tip() {
 }
 
 #[tokio::test]
+async fn multi_series_batch_uses_single_select_and_single_delete() {
+    let routes: Routes = vec![
+        (
+            "/rest/v1/experiment_metrics",
+            vec![
+                json_reply(
+                    200,
+                    r#"[{"experiment_id":"e1","metric":"loss","step":10001},{"experiment_id":"e1","metric":"acc","step":10001}]"#,
+                ),
+                empty_reply(201),
+                empty_reply(204),
+            ],
+        ),
+        ("/rest/v1/experiments", vec![empty_reply(204)]),
+    ];
+    let points = json!({"points": [
+        {"experiment_id": "e1", "metric": "loss", "step": 10002},
+        {"experiment_id": "e1", "metric": "loss", "step": 10003},
+        {"experiment_id": "e1", "metric": "acc", "step": 10002},
+        {"experiment_id": "e1", "metric": "acc", "step": 10003},
+    ]});
+    let run = ingest(routes, Some(points)).await;
+    assert_eq!(run.status, StatusCode::OK);
+    let methods: Vec<&str> = run.seen.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["GET", "POST", "DELETE", "PATCH"]);
+    let delete = run.seen.iter().find(|s| s.method == "DELETE").unwrap();
+    assert!(delete.target.contains("or="), "{}", delete.target);
+}
+
+#[tokio::test]
 async fn numeric_string_step_is_accepted() {
     let routes: Routes = vec![
         (

@@ -128,7 +128,9 @@ async fn provision(
         "supervisor_id": supervisor_id,
     });
     if let Err(err) = db.upsert("profiles", &row, &[]).await {
-        let _ = gotrue::admin_delete_user(state, &id).await;
+        if let Err(del_err) = gotrue::admin_delete_user(state, &id).await {
+            eprintln!("[admin-create-user] rollback delete failed for user {id}: {del_err}");
+        }
         let line = log_line(&err, "admin-create-user profile write");
         // A unique violation on the profile means the email is taken: provision_failure answers 409.
         if database_code(err.code.as_deref()).as_deref() == Some("23505") {

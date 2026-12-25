@@ -28,6 +28,12 @@ pub const PAGE_FETCH_LIMIT: Limit = Limit {
     refill_per_second: 0.2,
 };
 
+/// Thirty in a burst and one per second, per client IP, for unauthenticated `/api/arxiv`.
+pub const ARXIV_FETCH_LIMIT: Limit = Limit {
+    capacity: 30.0,
+    refill_per_second: 1.0,
+};
+
 /// Above this many keys, buckets that have refilled to capacity are dropped.
 /// A full bucket behaves exactly like a missing one, so this bounds memory
 /// without changing any decision.
@@ -87,7 +93,20 @@ impl RateLimiter {
         if buckets.len() > MAX_BUCKETS {
             buckets.retain(|_, bucket| !self.is_full(*bucket, now));
         }
+        if buckets.len() > MAX_BUCKETS {
+            let excess = buckets.len() - MAX_BUCKETS;
+            evict_oldest(&mut buckets, excess);
+        }
         outcome
+    }
+
+    /// Number of buckets currently tracked; bounded by `MAX_BUCKETS`.
+    #[must_use]
+    pub fn bucket_count(&self) -> usize {
+        self.buckets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 
     /// The bucket's token count at `now`, after refill and capped at capacity.
@@ -114,4 +133,41 @@ fn retry_seconds(secs: f64) -> u64 {
         MAX_RETRY_SECONDS
     };
     bounded as u64
+}
+
+/// Removes the `count` entries with the oldest `updated_at` timestamps to enforce
+/// the hard `MAX_BUCKETS` ceiling even when keys are flooded faster than they refill.
+fn evict_oldest(buckets: &mut HashMap<String, Bucket>, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let mut entries: Vec<(Instant, String)> = buckets
+        .iter()
+        .map(|(k, b)| (b.updated_at, k.clone()))
+        .collect();
+    entries.sort_unstable_by_key(|(updated_at, _)| *updated_at);
+    for (_, key) in entries.into_iter().take(count) {
+        let _ = buckets.remove(&key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn hard_caps_buckets_at_max_buckets_under_key_flood() {
+        let limiter = RateLimiter::new(Limit {
+            capacity: 5.0,
+            refill_per_second: 0.001,
+        });
+        let start = Instant::now();
+        for i in 0..(MAX_BUCKETS + 250) {
+            let now = start + Duration::from_micros(u64::try_from(i).unwrap_or(0));
+            let _ = limiter.take(&format!("ip-{i}"), now);
+        }
+        assert!(limiter.bucket_count() <= MAX_BUCKETS);
+    }
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use reqwest::header::{CONTENT_TYPE, USER_AGENT};
 
-use super::shared::{Answer, Refusal, RelayRequest, refuse, upstream_failed};
+use super::shared::{Answer, Refusal, RelayRequest, read_capped, refuse, upstream_failed};
 
 /// Path the page calls.
 pub const ARXIV_PROXY_PATH: &str = "/api/arxiv";
@@ -12,6 +12,8 @@ pub const ARXIV_PROXY_PATH: &str = "/api/arxiv";
 pub const ARXIV_UPSTREAM: &str = "https://export.arxiv.org/api/query";
 /// Longest `id_list`, in UTF-16 units: each id is a result read into memory.
 pub const MAX_ID_LIST_CHARS: usize = 4_000;
+/// Largest Atom response read from arXiv (8 MiB).
+pub const MAX_ARXIV_BYTES: usize = 8 * 1024 * 1024;
 /// Time allowed for the upstream fetch.
 pub const ARXIV_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -94,14 +96,17 @@ async fn fetch_atom(
         .and_then(|v| v.to_str().ok())
         .unwrap_or(DEFAULT_CONTENT_TYPE)
         .to_string();
-    let body = response.bytes().await.map_err(|e| fetch_failed(&e))?;
+    let body = read_capped(response, MAX_ARXIV_BYTES)
+        .await
+        .map_err(|e| fetch_failed(&e))?
+        .ok_or_else(|| refuse(413, "Upstream response too large"))?;
     Ok(Answer {
         status: 200,
         headers: vec![
             ("content-type".to_string(), content_type),
             ("x-content-type-options".to_string(), "nosniff".to_string()),
         ],
-        body: body.to_vec(),
+        body,
     })
 }
 

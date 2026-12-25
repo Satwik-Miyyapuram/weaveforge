@@ -35,10 +35,16 @@ begin
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind = 'r'
   loop
-    execute format(
-      'grant select, insert, update, delete on public.%I to authenticated',
-      t.relname
-    );
+    -- Internal sync bookkeeping tables are written only by SECURITY DEFINER
+    -- triggers (0118, 0134, 0151) and must never gain direct authenticated writes.
+    if t.relname in ('sync_tables', 'sync_tombstones') then
+      execute format('grant select on public.%I to authenticated', t.relname);
+    else
+      execute format(
+        'grant select, insert, update, delete on public.%I to authenticated',
+        t.relname
+      );
+    end if;
     -- service_role bypasses RLS; it is for sync jobs and admin paths, and is
     -- never the role a browser request runs as.
     execute format('grant all on public.%I to service_role', t.relname);

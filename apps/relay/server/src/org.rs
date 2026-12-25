@@ -1,7 +1,5 @@
 //! Lab (organization) invites: the service behind /api/org/*, ported from OrgInviteService.
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -128,8 +126,8 @@ impl<'a> OrgService<'a> {
         for _ in 0..CODE_ATTEMPTS {
             let codes: Vec<(&str, String)> = ORG_INVITE_ROLES
                 .iter()
-                .map(|role| (*role, new_invite_code()))
-                .collect();
+                .map(|role| new_invite_code().map(|code| (*role, code)))
+                .collect::<Result<_, _>>()?;
             let args = json!({
                 "p_user_id": user_id,
                 "p_name": name,
@@ -194,7 +192,7 @@ impl<'a> OrgService<'a> {
             )
             .await?;
         for _ in 0..CODE_ATTEMPTS {
-            let code = new_invite_code();
+            let code = new_invite_code()?;
             let row = json!({
                 "org_id": org_id,
                 "target_role": target_role,
@@ -334,26 +332,12 @@ pub fn invite_code_hash(code: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// A new random invite code; falls back to a hasher-seeded value if the OS source fails.
-#[must_use]
-pub fn new_invite_code() -> String {
+/// A new random invite code; fails closed when the OS CSPRNG is unavailable.
+pub fn new_invite_code() -> Result<String, OrgError> {
     let mut bytes = [0u8; 10];
-    if getrandom::fill(&mut bytes).is_err() {
-        bytes = fallback_bytes();
-    }
-    invite_code_from_bytes(&bytes)
-}
-
-/// Ten bytes from a randomly keyed hasher; used only when the OS random source fails.
-fn fallback_bytes() -> [u8; 10] {
-    let state = RandomState::new();
-    let high = state.hash_one(0u64).to_be_bytes();
-    let low = state.hash_one(1u64).to_be_bytes();
-    let mut out = [0u8; 10];
-    for (slot, byte) in out.iter_mut().zip(high.iter().chain(low.iter())) {
-        *slot = *byte;
-    }
-    out
+    getrandom::fill(&mut bytes)
+        .map_err(|_| OrgError::Server("Could not generate a secure invite code.".to_string()))?;
+    Ok(invite_code_from_bytes(&bytes))
 }
 
 /// The PostgREST `message` inside a database error, when the error body carries one.

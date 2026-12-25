@@ -3,9 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use yrs::updates::decoder::Decode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
@@ -15,7 +15,7 @@ use crate::collab::lease::LeaseBook;
 use crate::collab::protocol::{event_json, rejoin_json};
 use crate::collab::quota::Quota;
 use crate::collab::store::{DocRow, DocStatus};
-use crate::collab::update_log::{UpdateLog, list_logs, log_path};
+use crate::collab::update_log::{LogHandle, UpdateLog, list_logs, log_path};
 
 /// Broadcast queue length per room. Each queued frame may be a full-size message, so this
 /// bounds what one room can hold; a peer that falls behind gets the whole doc instead.
@@ -76,6 +76,9 @@ pub struct RoomInner {
     pub base_len: u64,
     /// Log bytes the last saved snapshot already holds; the size cap does not count them twice.
     pub log_mark: u64,
+    /// Unsaved applied update bytes tracked explicitly in memory so `MAX_DOC_BYTES` holds
+    /// even if disk log appends fail.
+    pub unsaved_bytes: u64,
 }
 
 /// One open shared document, shared by every client that joined it.
@@ -92,6 +95,13 @@ pub struct Room {
     pub project_id: Option<String>,
     /// Held by one save at a time, so an older snapshot cannot land after a newer one.
     pub saving: tokio::sync::Mutex<()>,
+    /// Serialises offloaded disk log I/O (append, truncate, compact) per room without
+    /// blocking Tokio workers or holding `inner` across fsyncs.
+    pub log_io: tokio::sync::Mutex<()>,
+    /// Serialises `set_writer` database updates per room across lease transitions.
+    pub writer_db: tokio::sync::Mutex<()>,
+    /// Handle for running blocking log I/O via `tokio::task::spawn_blocking`.
+    pub log_handle: LogHandle,
     /// The mutable state.
     pub inner: tokio::sync::Mutex<RoomInner>,
     /// Fan-out to the clients.
@@ -110,8 +120,9 @@ impl Room {
 pub struct Hub {
     rooms: Mutex<HashMap<String, Arc<Room>>>,
     next_client: AtomicU64,
-    /// Held for a whole `open_room`, so two opens of one item cannot both cut and replay its log.
-    open_gate: Mutex<()>,
+    /// Per-item async open gates so concurrent opens of one item serialise without blocking
+    /// other items or Tokio worker threads.
+    open_gates: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     /// Items whose log a restore could not empty: the next open cuts it before replay, so the
     /// old edits never land on the restored doc. Lost on restart, which needs both a failed
     /// truncate and a failed delete first.
@@ -196,11 +207,21 @@ impl Hub {
         self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Serialises room opening: the guard is held without an await, so it never crosses one.
-    fn open_gate(&self) -> MutexGuard<'_, ()> {
-        self.open_gate
+    /// Returns the per-item async open gate, pruning expired entries lazily.
+    fn open_gate_for(&self, item_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = self
+            .open_gates
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(existing) = gates.get(item_id).and_then(Weak::upgrade) {
+            return existing;
+        }
+        if gates.len() > 256 {
+            gates.retain(|_, weak| weak.strong_count() > 0);
+        }
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        let _ = gates.insert(item_id.to_owned(), Arc::downgrade(&gate));
+        gate
     }
 
     /// Inserts `room` unless one is already open for its item; returns the one in the map.
@@ -255,119 +276,232 @@ fn remove_log(dir: &Path, item_id: &str) -> Result<(), String> {
     }
 }
 
+/// Outcome of opening and replaying a document's update log on a blocking worker thread.
+struct OpenedLog {
+    doc: Doc,
+    log: UpdateLog,
+    replayed: bool,
+    unsaved_bytes: u64,
+}
+
+/// Blocking half of [`open_room`]: opens the log, cuts stale edits if needed, and replays records.
+fn open_and_replay_blocking(
+    log_dir: &Path,
+    item_id: &str,
+    row_state: &[u8],
+    stale: bool,
+) -> Result<OpenedLog, (bool, String)> {
+    let doc = Doc::new();
+    if !row_state.is_empty() {
+        apply_bytes(&doc, row_state).map_err(|err| (stale, err))?;
+    }
+    let mut log = UpdateLog::open(log_dir, item_id).map_err(|err| (stale, err.to_string()))?;
+    if stale && let Err(err) = log.truncate() {
+        return Err((true, err.to_string()));
+    }
+    let mut replayed = false;
+    let mut unsaved_bytes: u64 = 0;
+    log.for_each(|update| {
+        apply_bytes(&doc, update).map_err(io::Error::other)?;
+        replayed = true;
+        unsaved_bytes =
+            unsaved_bytes.saturating_add(u64::try_from(update.len()).unwrap_or(u64::MAX));
+        Ok(())
+    })
+    .map_err(|err| (false, err.to_string()))?;
+    Ok(OpenedLog {
+        doc,
+        log,
+        replayed,
+        unsaved_bytes,
+    })
+}
+
 /// The open room for `row.item_id`, or a new one built from `row` and its update log.
 pub async fn open_room(state: &CollabState, row: DocRow) -> Result<Arc<Room>, String> {
     let item_id = row.item_id;
     let project_id = row.project_id;
-    // Held to the end of this fn (no await inside): the check below and the log open/replay
-    // cannot interleave with another open of the same item.
-    let _gate = state.hub.open_gate();
     if let Some(room) = state.hub.get(&item_id) {
         return Ok(room);
     }
-    let doc = Doc::new();
-    if !row.state.is_empty() {
-        apply_bytes(&doc, &row.state)?;
+    // Per-item async gate: concurrent opens of one item serialise without blocking other items
+    // or holding a sync mutex on a Tokio worker while disk I/O runs.
+    let gate = state.hub.open_gate_for(&item_id);
+    let _gate = gate.lock().await;
+    if let Some(room) = state.hub.get(&item_id) {
+        return Ok(room);
     }
-    let mut log =
-        UpdateLog::open(&state.config.log_dir, &item_id).map_err(|err| err.to_string())?;
-    // A restore that could not empty this log left the old edits in it: cut them, or refuse to
-    // open, but never replay them onto the restored doc.
-    if state.hub.take_stale_log(&item_id)
-        && let Err(err) = log.truncate()
-    {
-        state.hub.mark_stale_log(&item_id);
-        return Err(err.to_string());
-    }
-    // Replayed one record at a time, so a long log is not read into memory in full.
-    let mut replayed = false;
-    log.for_each(|update| {
-        apply_bytes(&doc, update).map_err(io::Error::other)?;
-        replayed = true;
-        Ok(())
+    let stale = state.hub.take_stale_log(&item_id);
+    let base_len = u64::try_from(row.state.len()).unwrap_or(u64::MAX);
+    let log_dir = state.config.log_dir.clone();
+    let item_for_task = item_id.clone();
+    let state_bytes = row.state;
+    let opened = tokio::task::spawn_blocking(move || {
+        open_and_replay_blocking(&log_dir, &item_for_task, &state_bytes, stale)
     })
-    .map_err(|err| err.to_string())?;
+    .await
+    .map_err(|err| err.to_string())?
+    .map_err(|(restore_stale, err)| {
+        if restore_stale {
+            state.hub.mark_stale_log(&item_id);
+        }
+        err
+    })?;
+    let log_handle = opened.log.handle();
     let inner = RoomInner {
-        doc,
+        doc: opened.doc,
         epoch: row.epoch,
         format_version: row.format_version,
         kind: row.kind,
         owner: row.owner,
         status: row.status,
-        dirty: replayed,
+        dirty: opened.replayed,
         version: 0,
         lease: LeaseBook::new(state.config.lease_ms),
-        log,
+        log: opened.log,
         clients: 0,
         retired: false,
-        base_len: u64::try_from(row.state.len()).unwrap_or(u64::MAX),
+        base_len,
         // A log left from before a restart may repeat the row's state; counting it all is safe.
         log_mark: 0,
+        unsaved_bytes: opened.unsaved_bytes,
     };
     let room = Arc::new(Room {
         item_id,
         project_id,
         saving: tokio::sync::Mutex::new(()),
+        log_io: tokio::sync::Mutex::new(()),
+        writer_db: tokio::sync::Mutex::new(()),
+        log_handle,
         inner: tokio::sync::Mutex::new(inner),
         tx: tokio::sync::broadcast::channel(BROADCAST_CAPACITY).0,
     });
     Ok(state.hub.insert_if_absent(room))
 }
 
+/// Snapshot taken under `log_io` before writing the room's state to storage.
+struct SaveSnapshot {
+    bytes: Vec<u8>,
+    epoch: i64,
+    version: u64,
+    mark: u64,
+    unsaved_bytes: u64,
+}
+
+async fn snapshot_for_save(room: &Room) -> Result<Option<SaveSnapshot>, String> {
+    let _log_io = room.log_io.lock().await;
+    let (bytes, epoch, version, unsaved_bytes) = {
+        let inner = room.inner.lock().await;
+        if !inner.dirty {
+            return Ok(None);
+        }
+        (
+            encode_full(&inner.doc),
+            inner.epoch,
+            inner.version,
+            inner.unsaved_bytes,
+        )
+    };
+    let handle = room.log_handle.clone();
+    let mark = tokio::task::spawn_blocking(move || handle.byte_len())
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    Ok(Some(SaveSnapshot {
+        bytes,
+        epoch,
+        version,
+        mark,
+        unsaved_bytes,
+    }))
+}
+
 /// Saves the room's full state and empties its log, when anything changed since the last save.
 pub async fn persist_room(state: &CollabState, room: &Room) -> Result<(), String> {
     // One save at a time per room: otherwise an older snapshot could be written after a newer one.
     let _saving = room.saving.lock().await;
-    let (bytes, epoch, version, mark) = {
-        let inner = room.inner.lock().await;
-        if !inner.dirty {
-            return Ok(());
-        }
-        // Everything logged so far is in this snapshot.
-        let mark = inner.log.byte_len().map_err(|err| err.to_string())?;
-        (encode_full(&inner.doc), inner.epoch, inner.version, mark)
+    let Some(snap) = snapshot_for_save(room).await? else {
+        return Ok(());
     };
     // The room lock is released during the store write, so clients keep sending updates.
-    if let Err(err) = state.store.save_state(&room.item_id, epoch, &bytes).await {
+    if let Err(err) = state
+        .store
+        .save_state(&room.item_id, snap.epoch, &snap.bytes)
+        .await
+    {
         // A room opened from a row read before a restore can never save: retire it so its
         // clients rejoin at the row's epoch, instead of editing a doc that is never kept.
         if let Ok(Some(row)) = state.store.load(&room.item_id).await
-            && row.epoch != epoch
+            && row.epoch != snap.epoch
         {
             retire(state, room, row.epoch).await?;
         }
         return Err(err);
     }
-    let mut inner = room.inner.lock().await;
-    // A restore during the save retired this room: its log file is now the new room's, so
-    // neither truncate nor rewrite it.
-    if inner.retired {
-        return Ok(());
-    }
-    let saved_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    inner.base_len = saved_len;
-    inner.log_mark = mark;
-    // Updates that arrived during the save are not in `bytes`: keep their log and the dirty flag.
-    if inner.version != version {
-        // A room that never goes quiet would grow its log forever. Once the log is twice the
-        // saved state, rewrite it as one record of the whole doc (replaying it is idempotent).
-        // Twice, not once: right after a rewrite the log is about the doc's size already.
-        let log_len = inner.log.byte_len().map_err(|err| err.to_string())?;
-        if log_len > saved_len.saturating_mul(2) {
-            let full = encode_full(&inner.doc);
-            inner
-                .log
-                .replace_with(&full)
-                .map_err(|err| err.to_string())?;
-            // The log now holds the whole doc by itself.
-            inner.base_len = 0;
-            inner.log_mark = 0;
+    finish_persist(room, &snap).await
+}
+
+async fn finish_persist(room: &Room, snap: &SaveSnapshot) -> Result<(), String> {
+    let _log_io = room.log_io.lock().await;
+    let saved_len = u64::try_from(snap.bytes.len()).unwrap_or(u64::MAX);
+    let same_version = {
+        let mut inner = room.inner.lock().await;
+        // A restore during the save retired this room: its log file is now the new room's.
+        if inner.retired {
+            return Ok(());
         }
+        inner.base_len = saved_len;
+        inner.log_mark = snap.mark;
+        inner.unsaved_bytes = inner.unsaved_bytes.saturating_sub(snap.unsaved_bytes);
+        inner.version == snap.version
+    };
+    if !same_version {
+        return maybe_compact_log(room, saved_len).await;
+    }
+    let handle = room.log_handle.clone();
+    tokio::task::spawn_blocking(move || handle.truncate())
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    let mut inner = room.inner.lock().await;
+    if !inner.retired {
+        inner.log_mark = 0;
+        if inner.version == snap.version {
+            inner.unsaved_bytes = 0;
+            inner.dirty = false;
+        }
+    }
+    Ok(())
+}
+
+async fn maybe_compact_log(room: &Room, saved_len: u64) -> Result<(), String> {
+    let handle = room.log_handle.clone();
+    let log_len = tokio::task::spawn_blocking(move || handle.byte_len())
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    if log_len <= saved_len.saturating_mul(2) {
         return Ok(());
     }
-    inner.log.truncate().map_err(|err| err.to_string())?;
-    inner.log_mark = 0;
-    inner.dirty = false;
+    let full = {
+        let inner = room.inner.lock().await;
+        if inner.retired {
+            return Ok(());
+        }
+        encode_full(&inner.doc)
+    };
+    let full_len = u64::try_from(full.len()).unwrap_or(u64::MAX);
+    let handle = room.log_handle.clone();
+    tokio::task::spawn_blocking(move || handle.replace_with(&full))
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    let mut inner = room.inner.lock().await;
+    if !inner.retired {
+        inner.base_len = 0;
+        inner.log_mark = 0;
+        inner.unsaved_bytes = full_len;
+    }
     Ok(())
 }
 
@@ -454,13 +588,43 @@ async fn recover_one(state: &CollabState, item_id: &str) -> Result<bool, String>
 /// Saves the open rooms every `persist_every`, forever. The first immediate tick is skipped.
 #[must_use]
 pub fn spawn_persist_loop(state: Arc<CollabState>) -> tokio::task::JoinHandle<()> {
+    spawn_persist_task(state, None)
+}
+
+/// Saves the open rooms every `persist_every` until `shutdown` signals `true` (or its sender drops).
+#[must_use]
+pub fn spawn_persist_loop_until(
+    state: Arc<CollabState>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    spawn_persist_task(state, Some(shutdown))
+}
+
+fn spawn_persist_task(
+    state: Arc<CollabState>,
+    mut shutdown: Option<tokio::sync::watch::Receiver<bool>>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(state.config.persist_every);
         let _ = ticker.tick().await;
         loop {
-            let _ = ticker.tick().await;
-            persist_all(&state).await;
-            sweep_closing(&state).await;
+            let stop = async {
+                match shutdown.as_mut() {
+                    Some(rx) => rx.changed().await.is_err() || *rx.borrow(),
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = ticker.tick() => {
+                    persist_all(&state).await;
+                    sweep_closing(&state).await;
+                }
+                should_stop = stop => {
+                    if should_stop {
+                        break;
+                    }
+                }
+            }
         }
     })
 }
@@ -514,23 +678,32 @@ pub async fn restore(
 /// stale (before the room leaves the hub), so the next open cuts it rather than replay it, and
 /// deleted.
 async fn retire(state: &CollabState, room: &Room, epoch: i64) -> Result<(), String> {
-    let cleared = {
+    let _log_io = room.log_io.lock().await;
+    let handle = room.log_handle.clone();
+    let log_dir: PathBuf = state.config.log_dir.clone();
+    let item_id = room.item_id.clone();
+    let (cleared, marked_stale) = tokio::task::spawn_blocking(move || match handle.truncate() {
+        Ok(()) => (Ok(()), false),
+        Err(err) => {
+            let msg = err.to_string();
+            let res = remove_log(&log_dir, &item_id).map_err(|_| msg);
+            (res, true)
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?;
+    {
         let mut inner = room.inner.lock().await;
-        let cleared = inner
-            .log
-            .truncate()
-            .map_err(|err| err.to_string())
-            .or_else(|err| {
-                // Marked even when the delete works: on Windows the file stays until this
-                // handle drops, so the next open may still see it. Cutting an empty log is free.
-                state.hub.mark_stale_log(&room.item_id);
-                remove_log(&state.config.log_dir, &room.item_id).map_err(|_| err)
-            });
+        if marked_stale {
+            // Marked even when the delete works: on Windows the file stays until this
+            // handle drops, so the next open may still see it. Cutting an empty log is free.
+            state.hub.mark_stale_log(&room.item_id);
+        }
         inner.dirty = false;
         inner.retired = true;
+        inner.unsaved_bytes = 0;
         state.hub.remove_if_same(room);
-        cleared
-    };
+    }
     room.send(Event::Close(rejoin_json(epoch)));
     cleared
 }

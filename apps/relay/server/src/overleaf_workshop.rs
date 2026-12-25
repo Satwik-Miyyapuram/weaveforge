@@ -5,7 +5,8 @@
     reason = "handlers return an early axum Response as the error"
 )]
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
@@ -14,6 +15,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use wf_core::overleaf_workshop::{
     SEALED_SESSION_PREFIX, WorkshopRequest, is_session_id, read_workshop_request,
     read_workshop_session_id, safe_overleaf_error,
@@ -128,9 +130,60 @@ fn seal_token(
     }
 }
 
+/// Hard bound on the server-side sealed-token revocation table.
+const MAX_REVOKED_TOKENS: usize = 10_000;
+
+/// Server-side revocation set for signed-out `wst1.` sealed tokens: maps
+/// `SHA-256(token)` to its Unix expiry second (pruned lazily and hard-capped).
+static REVOKED_TOKENS: LazyLock<Mutex<HashMap<[u8; 32], u64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn token_digest(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+fn revoke_token(token: &str, now: SystemTime, exp_secs: Option<u64>) {
+    let now_secs = unix_secs(now).unwrap_or(0);
+    let max_exp = now_secs.saturating_add(SESSION_LIFETIME.as_secs());
+    let exp = exp_secs.map_or(max_exp, |e| e.min(max_exp));
+    if exp <= now_secs {
+        return;
+    }
+    let mut map = REVOKED_TOKENS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let _ = map.insert(token_digest(token), exp);
+    if map.len() > MAX_REVOKED_TOKENS {
+        map.retain(|_, &mut e| e > now_secs);
+    }
+    if map.len() > MAX_REVOKED_TOKENS {
+        let excess = map.len() - MAX_REVOKED_TOKENS;
+        let mut entries: Vec<(u64, [u8; 32])> = map.iter().map(|(&k, &v)| (v, k)).collect();
+        entries.sort_unstable_by_key(|(e, _)| *e);
+        for (_, k) in entries.into_iter().take(excess) {
+            let _ = map.remove(&k);
+        }
+    }
+}
+
+fn is_token_revoked(token: &str, now_secs: u64) -> bool {
+    let mut map = REVOKED_TOKENS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let key = token_digest(token);
+    match map.get(&key).copied() {
+        Some(exp) if exp > now_secs => true,
+        Some(_) => {
+            let _ = map.remove(&key);
+            false
+        }
+        None => false,
+    }
+}
+
 /// The cookie inside the caller's sealed `token`. `Ok(None)` when it does not open under `key`,
-/// is not a Workshop token, belongs to another user, has expired, or claims more than one
-/// lifetime ahead. `Err` only when no key is configured.
+/// is not a Workshop token, belongs to another user, has expired, was revoked, or claims more
+/// than one lifetime ahead. `Err` only when no key is configured.
 fn open_token(
     token: &str,
     user_id: &str,
@@ -139,6 +192,12 @@ fn open_token(
 ) -> Result<Option<String>, String> {
     if key.is_none() {
         return Err(MISSING_KEY.to_string());
+    }
+    let Some(now_secs) = unix_secs(now) else {
+        return Ok(None);
+    };
+    if is_token_revoked(token, now_secs) {
+        return Ok(None);
     }
     let Some((iv, sealed)) = token
         .strip_prefix(SEALED_SESSION_PREFIX)
@@ -153,18 +212,29 @@ fn open_token(
     let Ok(claims) = serde_json::from_str::<Value>(&plain) else {
         return Ok(None);
     };
-    let Some(now) = unix_secs(now) else {
-        return Ok(None);
-    };
     let exp = claims.get("exp").and_then(Value::as_u64).unwrap_or(0);
     let valid = claims.get("k").and_then(Value::as_str) == Some(TOKEN_KIND)
         && claims.get("u").and_then(Value::as_str) == Some(user_id)
-        && now < exp
-        && exp <= now.saturating_add(SESSION_LIFETIME.as_secs());
+        && now_secs < exp
+        && exp <= now_secs.saturating_add(SESSION_LIFETIME.as_secs());
     if !valid {
         return Ok(None);
     }
     Ok(claims.get("c").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// Extracts `exp` from a caller-owned sealed token for revocation TTL sizing.
+fn sealed_token_exp(token: &str, user_id: &str, key: Option<&str>) -> Option<u64> {
+    let (iv, sealed) = token.strip_prefix(SEALED_SESSION_PREFIX)?.split_once('.')?;
+    let envelope = json!({"iv": iv, "ciphertext": sealed}).to_string();
+    let plain = open(&envelope, key).ok()?;
+    let claims = serde_json::from_str::<Value>(&plain).ok()?;
+    if claims.get("k").and_then(Value::as_str) != Some(TOKEN_KIND)
+        || claims.get("u").and_then(Value::as_str) != Some(user_id)
+    {
+        return None;
+    }
+    claims.get("exp").and_then(Value::as_u64)
 }
 
 /// Seconds since the epoch; `None` for a clock before it.
@@ -174,8 +244,7 @@ fn unix_secs(now: SystemTime) -> Option<u64> {
         .map(|since| since.as_secs())
 }
 
-/// `DELETE /api/overleaf/workshop/session?id=`: forget a stored session. A sealed token has no
-/// row: it stays usable until it expires, so the client forgetting it is the sign-out.
+/// `DELETE /api/overleaf/workshop/session?id=`: forget a stored session or revoke a sealed token.
 pub async fn session_delete(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -189,6 +258,10 @@ pub async fn session_delete(
         return error_response(400, SESSION_REQUIRED);
     };
     if id.starts_with(SEALED_SESSION_PREFIX) {
+        let key = state.settings.credential_key.as_deref();
+        if let Some(exp) = sealed_token_exp(&id, &caller.user_id, key) {
+            revoke_token(&id, SystemTime::now(), Some(exp));
+        }
         return json_response(200, &json!({"ok": true}));
     }
     let query = [("id", eq(&id)), ("user_id", eq(&caller.user_id))];
@@ -593,5 +666,18 @@ mod tests {
         );
         let token = seal_token("sid=1", "user-1", at(1_000_000), KEY).expect("token");
         assert_eq!(open_token(&token, "user-1", before, KEY), Ok(None));
+    }
+
+    #[test]
+    fn a_revoked_token_is_immediately_refused() {
+        let now = at(2_000_000);
+        let token = seal_token("sid=revoked-test", "user-1", now, KEY).expect("token");
+        assert_eq!(
+            open_token(&token, "user-1", now, KEY),
+            Ok(Some("sid=revoked-test".to_owned()))
+        );
+        let exp = sealed_token_exp(&token, "user-1", KEY);
+        revoke_token(&token, now, exp);
+        assert_eq!(open_token(&token, "user-1", now, KEY), Ok(None));
     }
 }

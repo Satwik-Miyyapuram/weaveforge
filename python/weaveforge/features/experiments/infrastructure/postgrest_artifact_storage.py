@@ -16,6 +16,19 @@ _BUCKET = "experiment-artifacts"
 _DEFAULT_EXPIRES = 10 * 365 * 24 * 3600
 
 
+def _validate_path_segment(value: str, label: str, *, allow_slash: bool) -> str:
+    if not isinstance(value, str) or not value or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    if "\x00" in value or "\\" in value or value.startswith("/"):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    if not allow_slash and "/" in value:
+        raise ValueError(f"Invalid {label}: {value!r}")
+    segments = value.split("/")
+    if any(seg in ("", ".", "..") or ".." in seg for seg in segments):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    return value
+
+
 class PostgrestArtifactStorage:
     def __init__(self, client: Any, user_id: str, expires_in: int = _DEFAULT_EXPIRES) -> None:
         self._db = client
@@ -30,7 +43,9 @@ class PostgrestArtifactStorage:
         content_type: str = "application/octet-stream",
     ) -> str:
         """Upload bytes and return a signed URL to append to ``artifacts``."""
-        path = f"{self._user_id}/{experiment_id}/{name}"
+        exp_id = _validate_path_segment(experiment_id, "experiment_id", allow_slash=False)
+        safe_name = _validate_path_segment(name, "name", allow_slash=True)
+        path = f"{self._user_id}/{exp_id}/{safe_name}"
         bucket = self._db.storage.from_(_BUCKET)
         bucket.upload(
             path,

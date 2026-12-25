@@ -5,7 +5,7 @@ use std::time::Duration;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, HeaderMap};
 
-use super::shared::{Answer, Refusal, RelayRequest, refuse, upstream_failed};
+use super::shared::{Answer, Refusal, RelayRequest, read_capped, refuse, upstream_failed};
 
 /// The path prefix the relay answers.
 pub const SEMANTIC_SCHOLAR_PROXY_PREFIX: &str = "/api/semantic-scholar/";
@@ -17,6 +17,8 @@ pub const RETRIES: u32 = 3;
 pub const SEMANTIC_SCHOLAR_TIMEOUT: Duration = Duration::from_secs(30);
 /// The wait before retry n (0-based) is retry_unit * (n + 1); the real unit is 1 s.
 pub const RETRY_UNIT: Duration = Duration::from_secs(1);
+/// Largest upstream response body accepted from Semantic Scholar (16 MiB).
+pub const MAX_SEMANTIC_SCHOLAR_BYTES: usize = 16 * 1024 * 1024;
 
 /// Whether the request path is under the relay prefix.
 #[must_use]
@@ -28,10 +30,22 @@ pub fn is_semantic_scholar_proxy_request(url: &Url) -> bool {
 #[must_use]
 pub fn semantic_scholar_target(pathname: &str, search: &str, upstream: &str) -> Option<String> {
     let rest = pathname.strip_prefix(SEMANTIC_SCHOLAR_PROXY_PREFIX)?;
-    if rest.is_empty() || rest.contains("..") || rest.starts_with('/') || has_scheme(rest) {
+    if rest.is_empty()
+        || rest.contains("..")
+        || rest.contains('\\')
+        || has_encoded_traversal(rest)
+        || rest.starts_with('/')
+        || has_scheme(rest)
+    {
         return None;
     }
     Some(format!("{upstream}/{rest}{search}"))
+}
+
+/// True when `rest` carries percent-encoded dots, slashes or backslashes (`%2e`, `%2f`, `%5c`).
+fn has_encoded_traversal(rest: &str) -> bool {
+    let lower = rest.to_ascii_lowercase();
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")
 }
 
 /// True when `rest` starts with 1+ ASCII letters followed by `://`.
@@ -113,14 +127,21 @@ async fn relay(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/json")
         .to_string();
-    let body = response.bytes().await.map_err(|e| fail(&e))?;
+    let body = read_capped(response, MAX_SEMANTIC_SCHOLAR_BYTES)
+        .await
+        .map_err(|e| fail(&e))?
+        .ok_or_else(|| refuse(413, "Upstream response too large"))?;
     Ok(Answer {
         status,
         headers: vec![
             ("content-type".to_string(), content_type),
+            (
+                "content-security-policy".to_string(),
+                "default-src 'none'; sandbox".to_string(),
+            ),
             ("x-content-type-options".to_string(), "nosniff".to_string()),
         ],
-        body: body.to_vec(),
+        body,
     })
 }
 

@@ -53,3 +53,10 @@ def test_file_token_never_goes_to_another_host(clean_env, monkeypatch):
 def test_missing_everything_raises(clean_env):
     with pytest.raises(ConfigError, match="Connect"):
         Settings.from_env()
+
+
+@pytest.mark.parametrize("payload", ["[]", '"hello"', "123", "null"])
+def test_non_dict_mcp_json_is_ignored_cleanly(clean_env, payload):
+    clean_env.write_text(payload)
+    with pytest.raises(ConfigError, match="Connect"):
+        Settings.from_env()

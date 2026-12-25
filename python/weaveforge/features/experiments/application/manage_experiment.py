@@ -133,11 +133,11 @@ class ManageExperimentUseCase:
         base = existing if existing is not None else self._repo.get_by_id(id)
         if base is None:
             raise ExperimentValidationError(f'No experiment with id "{id}".')
-        # Snapshot first: change() edits base in place. Only the columns this
-        # call changed are written, so a stale `existing` cannot erase edits
-        # another writer made to the other columns.
-        before = copy.deepcopy(to_row(base))
-        updated = change(base)
+        # Deep-copy base before mutating so a failed save_fields() never leaves
+        # the caller's Experiment mutated with uncommitted changes.
+        before = to_row(base)
+        candidate = copy.deepcopy(base)
+        updated = change(candidate)
         after = to_row(updated)
         fields = {k: v for k, v in after.items() if before.get(k) != v}
         if fields:

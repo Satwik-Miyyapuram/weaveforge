@@ -155,7 +155,7 @@ def test_a_mirrored_run_is_carried_along_and_closed_with_this_one(monkeypatch):
 
     mirror = source.opened[0]
     assert mirror.name == "mirrored" and mirror.config == {"lr": 0.1}
-    assert mirror.logged == [({"loss": 0.5}, 0), ({"loss": 0.4}, 1), ({"acc": 0.9}, 1)]
+    assert mirror.logged == [({"loss": 0.5}, 0), ({"loss": 0.4, "acc": 0.9}, 1)]
     assert mirror.finished == "done"
 
 
@@ -375,6 +375,24 @@ def test_the_decorator_tracks_an_async_function(monkeypatch):
     assert experiment.status == "done"
     assert experiment.metrics["val_loss"] == 0.25
     assert [p.step for p in container.metrics.history(experiment.id, "loss")] == [0]
+
+
+def test_log_metric_rejects_nan_and_inf(monkeypatch):
+    _no_git(monkeypatch)
+    container = MemoryContainer()
+    with track("finite-guard", container=container) as run:
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metric("loss", bad, step=0)
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metrics({"loss": bad}, step=1)
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metric("loss", bad)
+        run.log_metrics({"loss": 0.2, "acc": 0.95}, step=2)
+    exp = container.experiments.list()[0]
+    hist = container.metrics.history(exp.id)
+    assert len(hist) == 2
+    assert hist[0].wall_time == hist[1].wall_time
 
 
 def test_the_decorator_captures_positional_arguments(monkeypatch):

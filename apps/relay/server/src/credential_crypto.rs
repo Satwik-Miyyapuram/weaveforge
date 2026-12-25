@@ -55,7 +55,7 @@ pub fn seal_with_iv(plain: &str, secret: Option<&str>, iv: &[u8; 12]) -> Result<
 pub fn open(envelope: &str, secret: Option<&str>) -> Result<String, String> {
     let parsed: Value = serde_json::from_str(envelope).map_err(|_| NOT_JSON.to_string())?;
     let raw = decoded_field(&parsed, "ciphertext");
-    if raw.len() <= 16 {
+    if raw.len() < 16 {
         return Err(TOO_SHORT.to_string());
     }
     let cipher = cipher_for(secret)?;

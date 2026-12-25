@@ -57,3 +57,30 @@ def test_skip_prints_a_skip_line(vs, capsys):
 def test_a_run_that_checked_nothing_fails(vs):
     vs.skip("everything")
     assert vs.summary() == 1
+
+
+def test_switch_org_returns_false_only_on_explicit_auth_error(vs):
+    class AuthErr(Exception):
+        code = "42501"
+
+    class ServerErr(Exception):
+        status_code = 503
+
+    class FakeClient:
+        def __init__(self, exc):
+            self._exc = exc
+
+        def rpc(self, _name, _params):
+            exc = self._exc
+
+            class Exec:
+                def execute(self):
+                    raise exc
+
+            return Exec()
+
+    assert vs.switch_org(FakeClient(AuthErr("permission denied")), "org-1") is False
+    with pytest.raises(ServerErr):
+        vs.switch_org(FakeClient(ServerErr("503 unavailable")), "org-1")
+    with pytest.raises(ConnectionError):
+        vs.switch_org(FakeClient(ConnectionError("network reset")), "org-1")

@@ -21,7 +21,9 @@ convenience:
 
 from __future__ import annotations
 
+import asyncio
 import inspect
+import sys
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -337,11 +339,19 @@ def track_experiment(
             @wraps(fn)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = bind(args, kwargs)
-                with track(name or fn.__name__, config=captured(bound), **track_kwargs) as run:
+                cm = track(name or fn.__name__, config=captured(bound), **track_kwargs)
+                run = await asyncio.to_thread(cm.__enter__)
+                try:
                     result = await invoke(bound, run)
                     if isinstance(result, dict):
-                        run.log_summary(result)
-                    return result
+                        await asyncio.to_thread(run.log_summary, result)
+                except BaseException:
+                    exc = sys.exc_info()
+                    if not await asyncio.to_thread(cm.__exit__, *exc):
+                        raise
+                    return None
+                await asyncio.to_thread(cm.__exit__, None, None, None)
+                return result
 
             return async_wrapper
 

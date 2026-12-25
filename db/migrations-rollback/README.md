@@ -31,8 +31,16 @@ node -e "const{Client}=require('pg');const fs=require('fs');(async()=>{const c=n
 | `0146_project_showcase_flag.sql` | The `projects.is_showcase` marker — lossless in data; a showcase reset deletes same-name user projects again |
 | `0148_org_policies_drop_admin.sql` | The dead `admin` branch in the two org read policies (0085) — lossless; no role can be `admin` |
 | `0149_api_token_touch_hourly.sql` | `resolve_api_token` writing `last_used_at` on every call (0129) — lossless in data, one row write per SDK request again |
+| `0150_service_role_sequences.sql` | Default sequence grants to `service_role` — stops granting future sequences by default; existing sequence grants stay |
+| `0151_service_role_tables.sql` | Default table grants to `service_role` — stops granting future tables by default; `screening_decisions` grant stays |
 | `0161_files_first_server.sql` | The files-first server tables and RPCs — drops `grants`, `shared_docs` and `sdk_inbox` with all their rows |
 | `0162_shared_docs_set_updated_at.sql` | `shared_docs` back on its own `shared_docs_touch()` trigger (0161) — lossless; `updated_at` is set the same way |
+| `0164_shared_item_snapshot.sql` | Restores `0161` `shared_docs.kind` check (refuses while `kind = 'item'` rows exist) and drops `mark_exported_097()` and its guard trigger; keeps `profiles.exported_097_at` |
+| `0165_drop_personal_tables.sql` | Moves the personal tables archived by held `0165` back from `legacy_archive` to `public` and restores personal comments, CRDT rows, FKs and functions (run `0167` rollback first; impossible after `0166`) |
+| `0167_archive_ported_tables.sql` | Moves the ported tables and sync tables/functions archived by held `0167` back from `legacy_archive` to `public`, restoring milestone comments, FKs and sync triggers (run before `0165` rollback) |
+| `0168_legacy_rows_pending_097.sql` | Drops `legacy_rows_pending_097()` — lossless; do not run while the 0.9.8 web old-user gate is live |
+| `0170_lab_snapshots_project_text.sql` | Turns `lab_snapshots.project_id` back into `uuid` with FK to `projects` (refuses while non-UUID folder-name rows exist) |
+| `0171_shared_doc_access_search_path.sql` | Reverts `shared_doc_access(text, uuid)` `search_path` from `public, pg_temp` back to `public` — lossless, minor search-path hardening regression |
 
 This table had drifted three migrations behind the folder — `0116`, `0131` and
 `0132` were all absent, and a rollback nobody can find is one nobody runs.

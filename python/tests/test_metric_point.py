@@ -37,3 +37,10 @@ def test_series_to_points_carry_iso_wall_time():
     s.add(0, 1.0, 1_700_000_000.0)  # epoch, as a wandb-style source would emit
     pt = next(s.to_points("e1"))
     assert pt.wall_time.startswith("2023-11-14T")
+
+
+def test_non_finite_and_out_of_range_wall_times_become_none():
+    assert normalize_wall_time(float("nan")) is None
+    assert normalize_wall_time(float("inf")) is None
+    assert normalize_wall_time(float("-inf")) is None
+    assert normalize_wall_time(1e30) is None

@@ -439,6 +439,36 @@ async fn upload_puts_to_hot_then_registers_the_size() {
 }
 
 #[tokio::test]
+async fn upload_rolls_back_object_when_registry_register_fails() {
+    let up = serve(vec![
+        (HOT_PUT, vec![empty_reply(200), empty_reply(204)]),
+        (
+            REGISTRY,
+            vec![json_reply(500, r#"{"code":"XX000","message":"boom"}"#)],
+        ),
+    ])
+    .await;
+    let state = state(&up, tiered_storage(up.port));
+    let client = reqwest::Client::new();
+    let base = data_url(&up);
+    let db = UserDb::new(&client, &base, "anon", "token");
+    let err = blob_store::upload(
+        &state,
+        &db,
+        "paper-images",
+        "u1/a.png",
+        vec![1, 2, 3],
+        "image/png",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), 500);
+    let hot_calls = calls(&up, HOT_PUT);
+    let methods: Vec<&str> = hot_calls.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["PUT", "DELETE"]);
+}
+
+#[tokio::test]
 async fn remove_of_a_cold_row_deletes_from_hot_then_drops_the_row() {
     let up = serve(vec![
         (

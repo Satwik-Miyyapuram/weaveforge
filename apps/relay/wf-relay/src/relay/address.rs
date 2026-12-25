@@ -59,12 +59,16 @@ fn is_public_v6(address: &str) -> bool {
     };
     let [g0, g1, g2, g3, g4, g5, g6, g7] = addr.segments();
 
-    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms take the IPv4 rules.
-    if g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0 && (g5 == 0xffff || g5 == 0) {
+    // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), and IPv4-translated
+    // (::ffff:0:a.b.c.d, RFC 2765) forms take the IPv4 rules.
+    let v4_mapped_or_compat =
+        g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0 && (g5 == 0xffff || g5 == 0);
+    let v4_translated = g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0xffff && g5 == 0;
+    if v4_mapped_or_compat || v4_translated {
         if g6 == 0 && g7 == 0 {
             return false;
         }
-        if g5 == 0 && g6 == 0 && g7 == 1 {
+        if g4 == 0 && g5 == 0 && g6 == 0 && g7 == 1 {
             return false;
         }
         let embedded = Ipv4Addr::from((u32::from(g6) << 16) | u32::from(g7));

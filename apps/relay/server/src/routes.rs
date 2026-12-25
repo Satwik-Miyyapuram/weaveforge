@@ -29,7 +29,7 @@ use crate::auth::require_user;
 use crate::blob_routes::{self, UPLOAD_BODY_LIMIT};
 use crate::config::Config;
 use crate::github_device::{self, GithubApp, GithubDeviceUpstream};
-use crate::limiter::RateLimiter;
+use crate::limiter::{ARXIV_FETCH_LIMIT, RateLimiter};
 use crate::org_routes;
 use crate::sdk;
 use crate::sdk_artifacts::{self, ARTIFACT_BODY_LIMIT};
@@ -96,7 +96,7 @@ pub fn app_with(state: Arc<AppState>, extra: Router) -> Router {
             SEMANTIC_SCHOLAR_ROUTE,
             get(semantic_scholar).post(semantic_scholar),
         )
-        .route(ARXIV_PROXY_PATH, get(arxiv))
+        .merge(arxiv_route())
         .route(FETCH_URL_PATH, get(fetch_url))
         .route(URL_META_PATH, get(url_meta_route))
         .route("/api/sdk/whoami", get(sdk::whoami))
@@ -157,6 +157,15 @@ pub fn app_with(state: Arc<AppState>, extra: Router) -> Router {
         .layer(cors)
 }
 
+/// Unauthenticated arXiv proxy route with its own per-IP rate limiter.
+fn arxiv_route() -> Router<Arc<AppState>> {
+    let limiter = Arc::new(RateLimiter::new(ARXIV_FETCH_LIMIT));
+    Router::new().route(
+        ARXIV_PROXY_PATH,
+        get(move |state, headers, uri| arxiv(state, limiter.clone(), headers, uri)),
+    )
+}
+
 /// Every retired path, answering 410 on any method.
 fn gone_routes() -> Router<Arc<AppState>> {
     RETIRED_PATHS
@@ -166,8 +175,12 @@ fn gone_routes() -> Router<Arc<AppState>> {
         })
 }
 
-/// The retired handlers on their old paths. Not mounted by [`app`]: it exists so
-/// the handler tests keep running until the 1.0.0 drop deletes these modules.
+/// The retired handlers on their old paths. Not mounted by [`app`] (which serves only
+/// [`gone_routes`] 410 stubs for these paths). Kept strictly for the legacy handler
+/// integration tests (`credentials`, `overleaf_*`, `seal_legacy_credentials`) until
+/// `db/held/0165_drop_personal_tables.sql` and `0167_archive_ported_tables.sql` are
+/// promoted and applied in production; delete this router and its 4 handler modules once
+/// those migrations have run.
 pub fn retired_app(state: Arc<AppState>) -> Router {
     Router::new()
         .route(
@@ -345,7 +358,16 @@ async fn semantic_scholar(
     answer_response(answer)
 }
 
-async fn arxiv(State(state): State<Arc<AppState>>, uri: Uri) -> Response {
+async fn arxiv(
+    State(state): State<Arc<AppState>>,
+    limiter: Arc<RateLimiter>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
+    let client_ip = client_ip_from(&headers);
+    if let Err(retry_after) = limiter.take(&client_ip, Instant::now()) {
+        return too_many("Too many arXiv requests. Try again shortly.", retry_after);
+    }
     let Some(url) = app_url(ARXIV_PROXY_PATH, uri.query()) else {
         return refused(400, BAD_ADDRESS);
     };
@@ -366,6 +388,22 @@ async fn arxiv(State(state): State<Arc<AppState>>, uri: Uri) -> Response {
         .headers
         .push(("cache-control".to_string(), cache.to_string()));
     answer_response(answer)
+}
+
+/// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge, then XFF).
+fn client_ip_from(headers: &HeaderMap) -> String {
+    for name in ["cf-connecting-ip", "x-forwarded-for"] {
+        if let Some(ip) = headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            return ip.to_owned();
+        }
+    }
+    "unknown".to_owned()
 }
 
 async fn fetch_url(State(state): State<Arc<AppState>>, headers: HeaderMap, uri: Uri) -> Response {

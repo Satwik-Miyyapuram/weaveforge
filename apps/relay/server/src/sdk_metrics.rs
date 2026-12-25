@@ -108,22 +108,7 @@ pub async fn ingest_metrics(db: &UserDb<'_>, body: Option<Value>, now_ms: i64) -
         return db_failure(&err, "sdk-metrics");
     }
     // After the insert, so a failed insert leaves the stored curve untouched.
-    for tip in batch.stale_tips {
-        let query = [
-            ("experiment_id", eq(&tip.experiment_id)),
-            ("metric", eq(&tip.metric)),
-            ("step", eq(&tip.step.to_string())),
-        ];
-        if let Err(err) = db.delete("experiment_metrics", &query).await {
-            eprintln!(
-                "{}",
-                log_line(
-                    &err,
-                    &format!("sdk-metrics stale tip delete, step {}", tip.step)
-                )
-            );
-        }
-    }
+    delete_stale_tips(db, &batch.stale_tips).await;
     if !ids.is_empty() {
         // Heartbeat: metric streams keep the run alive; revive wrongly-abandoned live SDK runs.
         let query = [
@@ -131,13 +116,68 @@ pub async fn ingest_metrics(db: &UserDb<'_>, body: Option<Value>, now_ms: i64) -
             ("status", "in.(\"running\",\"abandoned\")".to_string()),
         ];
         let patch = json!({"started_at": format_instant(now_ms), "status": "running"});
-        // A failed heartbeat must not fail a batch that is already stored.
-        let _ = db.update("experiments", &query, &patch).await;
+        // A failed heartbeat must not fail a batch that is already stored, but it is logged.
+        if let Err(err) = db.update("experiments", &query, &patch).await {
+            eprintln!("{}", log_line(&err, "sdk-metrics heartbeat"));
+        }
     }
     json_response(
         200,
         &json!({"ok": true, "received": received, "stored": stored}),
     )
+}
+
+/// Removes superseded off-grid tips. One tip uses a plain filter; multiple tips are
+/// batched into one PostgREST `or=(and(...),...)` DELETE to avoid N+1 round-trips.
+async fn delete_stale_tips(db: &UserDb<'_>, tips: &[StaleTip]) {
+    match tips {
+        [] => {}
+        [tip] => {
+            let query = [
+                ("experiment_id", eq(&tip.experiment_id)),
+                ("metric", eq(&tip.metric)),
+                ("step", eq(&tip.step.to_string())),
+            ];
+            if let Err(err) = db.delete("experiment_metrics", &query).await {
+                eprintln!(
+                    "{}",
+                    log_line(
+                        &err,
+                        &format!("sdk-metrics stale tip delete, step {}", tip.step)
+                    )
+                );
+            }
+        }
+        many => {
+            let clauses: Vec<String> = many
+                .iter()
+                .map(|tip| {
+                    format!(
+                        "and(experiment_id.eq.{},metric.eq.{},step.eq.{})",
+                        quote_filter(&tip.experiment_id),
+                        quote_filter(&tip.metric),
+                        tip.step
+                    )
+                })
+                .collect();
+            let query = [("or", format!("({})", clauses.join(",")))];
+            if let Err(err) = db.delete("experiment_metrics", &query).await {
+                eprintln!(
+                    "{}",
+                    log_line(
+                        &err,
+                        &format!("sdk-metrics stale tip batch delete ({} tips)", many.len())
+                    )
+                );
+            }
+        }
+    }
+}
+
+/// Double-quoted PostgREST value for composite `or=(and(...))` filters.
+fn quote_filter(value: &str) -> String {
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
 }
 
 /// Checks the body shape and the point count, and hands back the points.
@@ -211,38 +251,54 @@ fn group_by_series(points: Vec<Value>) -> Result<Vec<Vec<Value>>, Response> {
     Ok(groups)
 }
 
+/// Validated series ready for downsampling against its highest stored step.
+struct AttributedSeries {
+    experiment_id: String,
+    metric: String,
+    points: Vec<Value>,
+    steps: Vec<f64>,
+}
+
 async fn plan_batch(db: &UserDb<'_>, points: Vec<Value>) -> Result<Batch, Response> {
     let mut batch = Batch {
         rows: Vec::new(),
         stale_tips: Vec::new(),
     };
+    let mut attributed = Vec::new();
     for series in group_by_series(points)? {
-        plan_series(db, series, &mut batch).await?;
+        let Some(first) = series.first() else {
+            continue;
+        };
+        // Unattributed points cannot be grouped into a series, so they pass through unchanged.
+        if !is_truthy(first.get("experiment_id")) || !is_truthy(first.get("metric")) {
+            batch.rows.extend(series);
+            continue;
+        }
+        let experiment_id = js_string(first.get("experiment_id"));
+        let metric = js_string(first.get("metric"));
+        let steps = read_steps(&series)?;
+        attributed.push(AttributedSeries {
+            experiment_id,
+            metric,
+            points: series,
+            steps,
+        });
+    }
+    let stored_steps = highest_stored_steps(db, &attributed).await?;
+    for series in attributed {
+        let stored = stored_steps
+            .get(&(series.experiment_id.clone(), series.metric.clone()))
+            .copied();
+        plan_attributed_series(series, stored, &mut batch);
     }
     Ok(batch)
 }
 
 /// Downsamples one series against its stored tip and adds the kept points to `batch`.
-async fn plan_series(
-    db: &UserDb<'_>,
-    series: Vec<Value>,
-    batch: &mut Batch,
-) -> Result<(), Response> {
-    let Some(first) = series.first() else {
-        return Ok(());
-    };
-    // Unattributed points cannot be grouped into a series, so they pass through unchanged.
-    if !is_truthy(first.get("experiment_id")) || !is_truthy(first.get("metric")) {
-        batch.rows.extend(series);
-        return Ok(());
-    }
-    let experiment_id = js_string(first.get("experiment_id"));
-    let metric = js_string(first.get("metric"));
-    let steps = read_steps(&series)?;
-    let stored = highest_stored_step(db, &experiment_id, &metric).await?;
-    let decision = plan_series_ingest(&steps, stored);
+fn plan_attributed_series(series: AttributedSeries, stored: Option<f64>, batch: &mut Batch) {
+    let decision = plan_series_ingest(&series.steps, stored);
     for i in decision.keep {
-        if let (Some(point), Some(&step)) = (series.get(i), steps.get(i)) {
+        if let (Some(point), Some(&step)) = (series.points.get(i), series.steps.get(i)) {
             let mut row = point.clone();
             row["step"] = js_number_value(step);
             batch.rows.push(row);
@@ -250,12 +306,72 @@ async fn plan_series(
     }
     if let Some(step) = decision.superseded_tip_step {
         batch.stale_tips.push(StaleTip {
-            experiment_id,
-            metric,
+            experiment_id: series.experiment_id,
+            metric: series.metric,
             step,
         });
     }
-    Ok(())
+}
+
+/// Fetches the highest stored step for every attributed series in a single PostgREST query.
+async fn highest_stored_steps(
+    db: &UserDb<'_>,
+    series: &[AttributedSeries],
+) -> Result<HashMap<(String, String), f64>, Response> {
+    let mut out = HashMap::new();
+    match series {
+        [] => Ok(out),
+        [one] => {
+            if let Some(step) = highest_stored_step(db, &one.experiment_id, &one.metric).await? {
+                let _ = out.insert((one.experiment_id.clone(), one.metric.clone()), step);
+            }
+            Ok(out)
+        }
+        many => {
+            let exp_ids = unique_strings(many.iter().map(|s| s.experiment_id.as_str()));
+            let metrics = unique_strings(many.iter().map(|s| s.metric.as_str()));
+            let query = [
+                ("select", "experiment_id,metric,step".to_string()),
+                ("experiment_id", in_list(&exp_ids)),
+                ("metric", in_list(&metrics)),
+                ("order", "step.desc".to_string()),
+            ];
+            let rows = db
+                .select("experiment_metrics", &query)
+                .await
+                .map_err(|err| db_failure(&err, "sdk-metrics"))?;
+            for row in rows {
+                let Some(exp_id) = row.get("experiment_id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(metric) = row.get("metric").and_then(Value::as_str) else {
+                    continue;
+                };
+                let step = js_number(row.get("step"));
+                if !step.is_finite() {
+                    continue;
+                }
+                let key = (exp_id.to_owned(), metric.to_owned());
+                let entry = out.entry(key).or_insert(step);
+                if step > *entry {
+                    *entry = step;
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+/// Distinct strings in first-seen order.
+fn unique_strings<'a>(iter: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for s in iter {
+        if seen.insert(s) {
+            out.push(s.to_owned());
+        }
+    }
+    out
 }
 
 /// Each point's step as a number; a step that is not finite is refused.
