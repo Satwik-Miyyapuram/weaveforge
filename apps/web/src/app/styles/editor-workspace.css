@@ -34,7 +34,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 25px;
+  min-height: var(--control-sm);
   padding-inline-end: 8px;
   color: var(--text);
   font-size: var(--fs);
@@ -443,7 +443,7 @@
 
 .workspace-shell.is-phone .explorer-panel {
   position: absolute;
-  inset-block: 0;
+  inset-block: 0 var(--nav-clear);
   inset-inline-start: 0;
   z-index: 6;
   width: min(86vw, 340px);
@@ -734,12 +734,7 @@
   .explorer-row-actions { opacity: 1; }
 }
 
-/* In a 25px row the 28px icon button, lifting on hover, popped out and was cut
-   off. Here it is flat and fits the row: hover tints, nothing moves. */
-:root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon {
-  width: 22px; height: 22px; min-height: 0; min-width: 0; padding: 4px;
-}
-
+/* Keep explorer row icon buttons flat on hover (sized via standard .wf-sm token). */
 :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon svg { width: 16px; height: 16px; }
 
 :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon:is(:hover, :active, [data-force~="hover"], [data-force~="press"]) {

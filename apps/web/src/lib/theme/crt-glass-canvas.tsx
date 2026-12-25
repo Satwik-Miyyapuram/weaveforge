@@ -122,7 +122,10 @@ export function CrtGlass() {
     };
     draw();
     window.addEventListener("resize", draw);
-    // A theme or scanlines switch shows or hides the overlay without a resize.
+    // A theme or scanlines switch shows or hides the overlay without a resize, and
+    // `body:has(.ink-canvas) .crt-glass { display: none; }` toggles visibility via DOM changes.
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(draw) : null;
+    ro?.observe(canvas);
     const themeObserver = new MutationObserver(draw);
     themeObserver.observe(document.documentElement, {
       attributes: true,
@@ -131,6 +134,7 @@ export function CrtGlass() {
     return () => {
       window.removeEventListener("resize", draw);
       dprQuery?.removeEventListener("change", draw);
+      ro?.disconnect();
       themeObserver.disconnect();
       canvas.width = 0;
       canvas.height = 0;

@@ -23,6 +23,7 @@ const ROUTES = [
   "/graph",
   "/ai-review",
   "/settings",
+  "/shared",
   "/git",
   "/report",
   "/report/overleaf",

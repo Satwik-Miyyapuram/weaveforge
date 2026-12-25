@@ -210,6 +210,7 @@ export function SubmenuFlyout({
     <div
       ref={flyoutRef}
       className={`card-menu-flyout menu-flyout card${placement.placementX === "left" ? " flip-x" : ""}${placement.placementY === "bottom" ? " flip-y" : ""}${className ? ` ${className}` : ""}`}
+      data-menu-flyout=""
       data-placement-x={placement.placementX}
       data-placement-y={placement.placementY}
       style={{

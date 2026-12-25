@@ -257,7 +257,10 @@ try {
       const p = c.width * c.height * 4;
       n++; px += p;
       if (!c.isConnected) { detached++; detachedPx += p; }
-      else if (c.offsetParent === null) { hidden++; hiddenPx += p; }
+      else {
+        const s = getComputedStyle(c);
+        if (s.display === "none" || s.visibility === "hidden") { hidden++; hiddenPx += p; }
+      }
       biggest.push([p, (c.isConnected ? "" : "detached ") + (c.className || c.parentElement?.className || "?").toString().slice(0, 50) + " " + c.width + "x" + c.height]);
     }
     biggest.sort((a, b) => b[0] - a[0]);

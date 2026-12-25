@@ -81,7 +81,8 @@
 
 /* §6 one control height driven by tokens; buttons size via states.css + buttons.css. */
 :root:root :is(.screen-actions, .filter-row) :is(.search-input, .wf-select, .wf-seg, .view-switch) { min-height: var(--control-lg); box-sizing: border-box; }
-:root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: 100%; }
+:root:root :is(.screen-actions, .filter-row) :is(.wf-seg, .view-switch) { align-items: stretch; }
+:root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: auto; align-self: stretch; min-height: max(24px, calc(var(--control-lg) - 10px)); }
 :root:root .filter-row { gap: 8px; }
 @media (min-width: 900px) {
   :root:root .filter-row { flex-wrap: nowrap; }

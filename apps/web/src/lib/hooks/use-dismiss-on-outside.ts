@@ -23,8 +23,16 @@ export function useDismissOnOutside(
     const refs = Array.isArray(within) ? within : [within as RefObject<HTMLElement | null>];
 
     const onDown = (event: PointerEvent) => {
-      const target = event.target as Node;
+      const target = event.target as Node | null;
+      if (!target) return;
       if (refs.some((ref) => ref.current?.contains(target))) return;
+      // SubmenuFlyout portals to document.body on desktop so scrollable menus never clip it;
+      // clicking inside an open flyout is still inside the parent menu/popover.
+      const candidate = target as {
+        closest?: (selector: string) => unknown;
+        parentElement?: { closest?: (selector: string) => unknown } | null;
+      };
+      if (candidate.closest?.("[data-menu-flyout]") || candidate.parentElement?.closest?.("[data-menu-flyout]")) return;
       onDismiss();
     };
     const onKey = (event: KeyboardEvent) => {

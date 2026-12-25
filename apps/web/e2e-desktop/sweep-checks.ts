@@ -430,6 +430,8 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
     const hasBackdrop = [...document.querySelectorAll(".modal-backdrop, .session-expired-overlay, .image-viewer")].some((el) => visible(el));
     if (!hasBackdrop) {
       let occlusionIssues = 0;
+      const TRANSIENT_OVERLAY =
+        '[role="menu"], [role="listbox"], [role="dialog"], .popover-panel, .card-menu-flyout, .menu-flyout, .ink-menu-list, .pdf-reader-ref-popover';
       const fixedOrStickyAncestor = (el: Element | null): Element | null => {
         for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
           const pos = getComputedStyle(cur).position;
@@ -447,8 +449,15 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
         if (cx < 0 || cx >= innerWidth || cy < titlebarH || cy >= innerHeight) continue;
         const hit = document.elementFromPoint(cx, cy);
         if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+        // Open popovers/menus/dialogs intentionally layer over background page content.
+        if (hit.closest(TRANSIENT_OVERLAY)) continue;
         const blocker = fixedOrStickyAncestor(hit);
         if (!blocker || blocker.contains(el) || el.contains(blocker)) continue;
+        // Ink live-layer / canvas dock intentionally covers the ink note's text underlay.
+        if (el.closest(".ink-sheet-text-underlay") && blocker.closest(".ink-live-layer, .ink-canvas-dock")) continue;
+        // On phone (<900px) the primary `+` button intentionally floats as a corner FAB over scrollable lists
+        // (its clearance against `.nav`/banners/toasts is enforced separately by `fixed-overlap`).
+        if (innerWidth < 900 && blocker.matches(".screen-actions .wf-btn.wf-primary")) continue;
         out.push({ kind: "sticky-occlusion", detail: `${sel(el)} covered by ${sel(blocker)}` });
         occlusionIssues++;
       }

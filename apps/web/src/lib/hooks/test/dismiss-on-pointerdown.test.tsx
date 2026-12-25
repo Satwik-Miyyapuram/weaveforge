@@ -55,6 +55,10 @@ test("useDismissOnOutside listens for pointerdown in the capture phase", () => {
 
   fire("pointerdown", insideNode);
   assert.equal(dismissed, 0, "a press inside keeps it open");
+  fire("pointerdown", { closest: (sel: string) => (sel === "[data-menu-flyout]" ? {} : null) });
+  assert.equal(dismissed, 0, "a press inside a portalled submenu flyout keeps it open");
+  fire("pointerdown", { parentElement: { closest: (sel: string) => (sel === "[data-menu-flyout]" ? {} : null) } });
+  assert.equal(dismissed, 0, "a press on a text node inside a portalled submenu flyout keeps it open");
   fire("pointerdown", outsideNode);
   assert.equal(dismissed, 1, "a press outside closes it");
 

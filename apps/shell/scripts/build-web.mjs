@@ -119,10 +119,11 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 for (const file of held) fs.renameSync(file, file + HELD);
 
 try {
-  execFileSync("npm", ["run", "build"], {
+  const npmBin = process.platform === "win32" ? "cmd.exe" : "npm";
+  const npmArgs = process.platform === "win32" ? ["/d", "/s", "/c", "npm", "run", "build"] : ["run", "build"];
+  execFileSync(npmBin, npmArgs, {
     cwd: web,
     stdio: "inherit",
-    shell: process.platform === "win32",
     env: { ...process.env, WEAVEFORGE_DESKTOP: "1" },
   });
 } finally {
