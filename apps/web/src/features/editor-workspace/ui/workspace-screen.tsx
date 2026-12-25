@@ -32,7 +32,7 @@ import { FileViewHost } from "./builtin-file-views";
 import { ExplorerResizer } from "./explorer-resizer";
 import { useExplorerLayout } from "./use-explorer-layout";
 import { useFocusMode } from "./use-focus-mode";
-import { CLOSED_TABS_KEPT, keepHydratedBodies, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
+import { CLOSED_TABS_KEPT, decodeOpenNoteIds, encodeOpenNoteIds, keepHydratedBodies, readSnapshot, remapToLegacyPaperIds, store, writeSnapshot } from "./workspace-screen-support";
 import { useSaveState } from "./use-save-state";
 import { HydratingDocument, useNoteBodies } from "./use-note-bodies";
 import { documentWriters } from "./document-writers";
@@ -103,8 +103,11 @@ export function WorkspaceScreen() {
   const activeDocRef = useRef<Document | undefined>(undefined);
   const folderIdsRef = useRef<ReadonlySet<string>>(new Set());
   // A note open here can hold typing not yet saved; an outside edit to it waits for review.
-  const openNoteIds = openTabs(layout).flatMap((tab) => (hasInkView(tab.kind) ? [tab.id] : [])).join(" ");
-  useEffect(() => (openNoteIds ? holdOpenNotes(openNoteIds.split(" ")) : undefined), [openNoteIds]);
+  const openNoteIdsKey = encodeOpenNoteIds(openTabs(layout).flatMap((tab) => (hasInkView(tab.kind) ? [tab.id] : [])));
+  useEffect(() => {
+    const ids = decodeOpenNoteIds(openNoteIdsKey);
+    return ids.length > 0 ? holdOpenNotes(ids) : undefined;
+  }, [openNoteIdsKey]);
   const createMode = useWikilinkCreateMode();
   // One handle per open document, so the pane's image button reaches the
   // editor in the tab it sits over. The boxes outlive their editors: a handle
@@ -136,7 +139,7 @@ export function WorkspaceScreen() {
   }, [layout, metricsStore]);
   const { pending, dirty, setDirty, startSave, endSave } = useSaveState();
   const inkSave = useInkSaveStatus();
-  const { bodies: hydrated, hydrate, unavailable, retry: retryBody, forgetGone } = useNoteBodies(setDocuments, setError);
+  const { bodies: hydrated, hydrate, unavailable, retry: retryBody, forgetGone, drop: dropBodies } = useNoteBodies(setDocuments, setError);
   // One save of a note at a time, each naming the body the last one stored.
   // Made once and kept: a new one would drop the queues of saves in flight.
   // `hydrated` is `useNoteBodies`'s ref map, the same map every render.
@@ -250,11 +253,18 @@ export function WorkspaceScreen() {
 
   const apply = useCallback((next: PaneLayout) => {
     const gone = readyCore().closedTabs(layoutRef.current, next);
-    if (gone.length > 0) closedRef.current = [...closedRef.current, ...gone].slice(-CLOSED_TABS_KEPT);
+    if (gone.length > 0) {
+      closedRef.current = [...closedRef.current, ...gone].slice(-CLOSED_TABS_KEPT);
+      const stillOpen = new Set(openTabs(next).map((tab) => tab.id));
+      const closedLazyIds = gone
+        .filter((tab) => hasLazyBody(tab.kind) && !stillOpen.has(tab.id))
+        .map((tab) => tab.id);
+      if (closedLazyIds.length > 0) dropBodies(closedLazyIds);
+    }
     writeLayout(store(), next, projectId);
     setLayout(next);
     return next;
-  }, [projectId]);
+  }, [projectId, dropBodies]);
   const openDoc = useCallback((doc: Pick<Document, "kind" | "id" | "body">) => void apply(readyCore().openTab(layoutRef.current, openingTab(doc.kind, doc.id, doc.body))), [apply]);
   useReturnRefresh(reload, openDoc, setError);
 

@@ -20,7 +20,7 @@ function renderLayer(accepted: [number, string][]): ReactTestRenderer {
       />,
     );
   });
-  act(() => tree.root.findByType("p").props.onClick());
+  act(() => tree.root.findByType("button").props.onClick());
   return tree;
 }
 

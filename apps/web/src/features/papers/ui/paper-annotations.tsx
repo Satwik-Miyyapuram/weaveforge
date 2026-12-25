@@ -7,6 +7,7 @@ import { formatError } from "@/lib/format-error";
 import { Select } from "@/components/select";
 import { QUOTATION_TYPES, QUOTATION_TYPE_LABELS } from "@/lib/parts";
 import { readyCore } from "@/lib/rust-core";
+import { useTransientFlag } from "@/lib/hooks/use-copy-feedback";
 import type { StoredZoteroAnnotation } from "../domain/zotero";
 import { Button } from "@/components/button";
 import { Chip } from "@/components/controls";
@@ -18,6 +19,8 @@ type StoredAnnotation = StoredZoteroAnnotation;
 export function PaperAnnotations({ paper, readOnly }: { paper: Paper; readOnly: boolean }) {
   const anns = (paper.metadata?.["annotations"] as StoredAnnotation[] | undefined) ?? [];
   const [msg, setMsg] = useState<string | null>(null);
+  const { activeKey: transientMsg, trigger: flashMsg, clear: clearFlashMsg } = useTransientFlag(1500);
+  const shownMsg = transientMsg ?? msg;
   const [sections, setSections] = useState<{ id: string; title: string }[]>([]);
   const [pins, setPins] = useState<Map<string, string>>(new Map());
   const [quotationTypes, setQuotationTypes] = useState<Map<string, QuotationType>>(new Map());
@@ -57,9 +60,10 @@ export function PaperAnnotations({ paper, readOnly }: { paper: Paper; readOnly: 
     if (!quote) return;
     try {
       await navigator.clipboard.writeText(readyCore().formatQuoteCiteClipboard(quote, paper.title));
-      setMsg("Copied quote + [[cite]]");
-      window.setTimeout(() => setMsg(null), 1500);
+      setMsg(null);
+      flashMsg("Copied quote + [[cite]]");
     } catch {
+      clearFlashMsg();
       setMsg("Clipboard unavailable");
     }
   }
@@ -93,7 +97,7 @@ export function PaperAnnotations({ paper, readOnly }: { paper: Paper; readOnly: 
 
   return (
     <div className="annotations">
-      {msg && <div className="muted annotations-head">{msg}</div>}
+      {shownMsg && <div className="muted annotations-head">{shownMsg}</div>}
       {pageAnnotations.length > 0 && (
         <>
           <div className="muted annotations-head">

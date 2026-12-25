@@ -132,7 +132,7 @@ export function GraphCanvas({
   const labelBoxesRef = useRef<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
   const [selectedEdge, setSelectedEdge] = useState<{ edge: PaperRelation; x: number; y: number } | null>(null);
 
-  const closeEdge = useCallback(() => setSelectedEdge(null), []);
+  const closeEdge = useCallback(() => setSelectedEdge(null), [setSelectedEdge]);
   useEscapeToClear(selectedEdge !== null, closeEdge);
 
   const autoFit = useCallback((ms = 0) => {
@@ -244,7 +244,10 @@ export function GraphCanvas({
 
   const colours = useGraphColours(settings);
   const stampOn = colours.stamp != null;
+  const fontFamilyRef = useRef("sans-serif");
   useEffect(() => {
+    const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
+    fontFamilyRef.current = css?.getPropertyValue("--font").trim() || "sans-serif";
     fgRef.current?.refresh?.();
   }, [colours]);
 
@@ -387,9 +390,6 @@ export function GraphCanvas({
     [traceShape, nodeR],
   );
 
-  const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
-  const fontFamily = css?.getPropertyValue("--font").trim() || "sans-serif";
-
   const relationById = useMemo(() => new Map(relations.map((e) => [e.id, e])), [relations]);
 
   // Link hit areas paint every frame; a map keeps each lookup O(1).
@@ -470,7 +470,7 @@ export function GraphCanvas({
       const pick = tgt?.kind === "tag" ? tgt : src?.kind === "tag" ? src : tgt ?? src;
       if (pick) handleNodeClick(pick, ev);
     },
-    [relationById, resolveGraphNode, handleNodeClick],
+    [relationById, resolveGraphNode, handleNodeClick, setSelectedEdge],
   );
 
   const centerOnSearch = useCallback(() => {
@@ -575,6 +575,7 @@ export function GraphCanvas({
             const label = node.label.length > 28 ? `${node.label.slice(0, 27)}…` : node.label;
             const labelBox = readyCore().labelSize(node.kind, zoom, settings.boundedZoomScale !== false);
             const { font: fontSize, gap } = labelBox;
+            const fontFamily = fontFamilyRef.current;
             ctx.font = colours.stamp ? `700 ${fontSize}px ${fontFamily}` : `${fontSize}px ${fontFamily}`;
             const lx = node.x ?? 0;
             const ly = (node.y ?? 0) - r - gap - fontSize * 0.4;

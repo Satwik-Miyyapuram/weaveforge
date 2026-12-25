@@ -19,11 +19,12 @@ import {
   proposeWikiPages,
   regenerateWikiIndex,
   runWikiLint,
-  wikiPageList,
+  wikiOverview,
   type WikiBuildPreview,
 } from "../application/wiki-build";
 import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
+import { ScreenLoader } from "@/components/weaveforge-loader";
 import { WikiPagesCard, type WikiPageRow } from "./wiki-pages";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
@@ -59,6 +60,8 @@ export function WikiScreen() {
   const [sources, setSources] = useState<{ id: string; title: string }[] | null>(null);
   const [scope, setScope] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<WikiPageRow[]>([]);
+  const [pagesLoading, setPagesLoading] = useState(true);
+  const [pagesError, setPagesError] = useState<string | null>(null);
   const [pagesKey, setPagesKey] = useState(0);
   const [query, setQuery] = useState("");
   // On a phone the draft card folds behind the header's "Draft new pages" button.
@@ -68,12 +71,20 @@ export function WikiScreen() {
 
   useEffect(() => {
     let current = true;
-    void wikiPageList()
-      .then((rows) => {
-        if (current) setPages(rows);
+    setPagesLoading(true);
+    setPagesError(null);
+    void wikiOverview()
+      .then((overview) => {
+        if (!current) return;
+        setPages(overview.pages);
+        setLint(overview.lint);
       })
-      .catch(() => {
-        if (current) setPages([]);
+      .catch((err) => {
+        if (!current) return;
+        setPagesError(formatError(err));
+      })
+      .finally(() => {
+        if (current) setPagesLoading(false);
       });
     return () => {
       current = false;
@@ -96,10 +107,6 @@ export function WikiScreen() {
       setBusy(null);
     }
   }, []);
-
-  useEffect(() => {
-    void refreshLint();
-  }, [refreshLint]);
 
   /** Show the documents so a scan can be narrowed before it costs anything. */
   async function chooseSources() {
@@ -209,7 +216,18 @@ export function WikiScreen() {
       </ScreenHead>
 
       {error && <FormError>{error}</FormError>}
+      {pagesError && (
+        <div>
+          <FormError>{pagesError}</FormError>
+          <Button variant="ghost" size="sm" onClick={() => setPagesKey((k) => k + 1)}>
+            Retry
+          </Button>
+        </div>
+      )}
 
+      {pagesLoading && pages.length === 0 && !lint ? (
+        <ScreenLoader status="Loading wiki…" />
+      ) : (
       <div className="wiki-layout">
       <WikiPagesCard pages={pages} query={query} />
       <div
@@ -436,6 +454,7 @@ export function WikiScreen() {
         {indexed && <p className="muted">{indexed}</p>}
       </div>
       </div>
+      )}
       {merge && (
         <MergeDialog
           primaryId={merge.primaryId}
@@ -444,7 +463,6 @@ export function WikiScreen() {
           onMerged={() => {
             setMerge(null);
             setPagesKey((k) => k + 1);
-            void refreshLint();
           }}
         />
       )}

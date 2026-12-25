@@ -106,7 +106,7 @@ test("a bar menu taller than the window scrolls inside it", () => {
   try {
     const portal = BarMenuList({ label: "More", listRef: createRef(), pos: { top: 8, left: 8 }, children: null }) as ReactPortal;
     const style = (portal.children as { props: { style: Record<string, string> } }).props.style;
-    assert.equal(style.maxHeight, "calc(100vh - 16px)");
+    assert.equal(style.maxHeight, "calc(100dvh - 16px)");
     assert.equal(style.overflowY, "auto");
   } finally {
     g.document = before;

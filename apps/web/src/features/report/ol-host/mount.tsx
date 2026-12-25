@@ -59,30 +59,9 @@ async function mount(container: HTMLElement, { projectId, transport, forward }: 
   // IDE appends to document.body while it is up.
   container.classList.add('ol-ide')
   const overlays = tagOverlays(document.body)
-  window.metaAttributesCache = window.metaAttributesCache || new Map()
-  const { defaultSettings } = await import('@/shared/context/user-settings-context')
-  installMeta(
-    buildMeta({
-      projectId,
-      dark: document.documentElement.dataset.mode === 'dark',
-      settings: defaultSettings,
-    }),
-    window.metaAttributesCache,
-  )
-
-  // Loaded only now: the socket shim reads window.io when its module runs.
-  const { default: IdeRoot } = await import('@/features/ide-react/components/ide-root')
-  const toolbar = createToolbarTarget()
-  const root = createRoot(container)
-  flushSync(() =>
-    root.render(
-      <ToolbarTargetContext.Provider value={toolbar}>
-        <IdeRoot />
-      </ToolbarTargetContext.Provider>,
-    ),
-  )
-  const stop = () => {
-    root.unmount()
+  let root: ReturnType<typeof createRoot> | null = null
+  const teardown = () => {
+    root?.unmount()
     // Else each closed editor stays joined and Overleaf lists you once more.
     io.closeAll()
     overlays.disconnect()
@@ -93,7 +72,34 @@ async function mount(container: HTMLElement, { projectId, transport, forward }: 
     uninstallDownload()
     uninstallFetch()
   }
-  return { setToolbarTarget: toolbar.set, stop }
+  try {
+    window.metaAttributesCache = window.metaAttributesCache || new Map()
+    const { defaultSettings } = await import('@/shared/context/user-settings-context')
+    installMeta(
+      buildMeta({
+        projectId,
+        dark: document.documentElement.dataset.mode === 'dark',
+        settings: defaultSettings,
+      }),
+      window.metaAttributesCache,
+    )
+
+    // Loaded only now: the socket shim reads window.io when its module runs.
+    const { default: IdeRoot } = await import('@/features/ide-react/components/ide-root')
+    const toolbar = createToolbarTarget()
+    root = createRoot(container)
+    flushSync(() =>
+      root!.render(
+        <ToolbarTargetContext.Provider value={toolbar}>
+          <IdeRoot />
+        </ToolbarTargetContext.Provider>,
+      ),
+    )
+    return { setToolbarTarget: toolbar.set, stop: teardown }
+  } catch (err) {
+    teardown()
+    throw err
+  }
 }
 
 const OVERLAY = /^(modal|modal-backdrop|tooltip|popover|dropdown-menu|context-menu)$/

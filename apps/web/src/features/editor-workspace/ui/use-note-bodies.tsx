@@ -87,7 +87,27 @@ export function useNoteBodies(
       return new Map([...current].filter(([, problem]) => problem.retryable));
     });
   }, []);
-  return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone };
+  // Closing a tab drops its cached full body and unavailable mark so the cache
+  // does not grow without bound across a session.
+  const drop = useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    const dropped = new Set(ids);
+    for (const id of dropped) bodies.current.delete(id);
+    setUnavailable((current) => {
+      if (!ids.some((id) => current.has(id))) return current;
+      const next = new Map(current);
+      for (const id of dropped) next.delete(id);
+      return next;
+    });
+    setDocuments((current) =>
+      current?.map((doc) =>
+        dropped.has(doc.id) && doc.hydrated
+          ? { ...doc, body: doc.body.slice(0, 320), hydrated: false }
+          : doc,
+      ) ?? current,
+    );
+  }, [setDocuments]);
+  return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone, drop };
 }
 
 /**

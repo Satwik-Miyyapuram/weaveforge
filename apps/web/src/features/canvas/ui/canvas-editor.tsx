@@ -63,6 +63,39 @@ function isImage(file: File): boolean {
   return file.type.startsWith("image/");
 }
 
+function sameRecords(a: readonly Record<string, unknown>[], b: readonly Record<string, unknown>[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (left === right) continue;
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (const key of leftKeys) {
+      if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+      const lv = left[key];
+      const rv = right[key];
+      if (lv === rv) continue;
+      if (typeof lv === "object" && lv !== null && typeof rv === "object" && rv !== null) {
+        if (JSON.stringify(lv) !== JSON.stringify(rv)) return false;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function sameCanvasFile(a: CanvasFile, b: CanvasFile): boolean {
+  if (a === b) return true;
+  return (
+    sameRecords(a.nodes as unknown as readonly Record<string, unknown>[], b.nodes as unknown as readonly Record<string, unknown>[]) &&
+    sameRecords(a.edges as unknown as readonly Record<string, unknown>[], b.edges as unknown as readonly Record<string, unknown>[])
+  );
+}
+
 /** Resolves once React has committed what was just set and run the cleanups it brought. */
 const afterCommit = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -233,7 +266,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   }, []);
   const commit = useCallback((base: CanvasFile) => {
     setHist((h) => {
-      if (JSON.stringify(base) === JSON.stringify(h.present)) return h.present === base ? h : { ...h, present: base };
+      if (sameCanvasFile(base, h.present)) return h.present === base ? h : { ...h, present: base };
       return record({ ...h, present: base }, h.present);
     });
   }, []);

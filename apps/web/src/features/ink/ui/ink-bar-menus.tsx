@@ -182,9 +182,9 @@ export function BarMenuList({
         width: "max-content",
         maxWidth: "min(340px, calc(100vw - 16px))",
         // A list taller than the room below its top scrolls inside it rather than off the window.
-        maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : "calc(100vh - 16px)",
+        maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : "calc(100dvh - 16px)",
         overflowY: "auto",
-        zIndex: 100,
+        zIndex: "var(--z-menu)",
         transform: "none",
       }}
     >

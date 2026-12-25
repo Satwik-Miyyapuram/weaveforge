@@ -10,7 +10,8 @@ import type { Integration, SyncProvider } from "../domain/parts";
 import { readyCore } from "@/lib/rust-core";
 import type { GitBranch, GitCommit } from "../infrastructure/parts";
 import { ScreenHead } from "@/components/screen-head";
-import { EmptyState } from "@/components/empty-state";
+import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
+import { FormError } from "@/components/form-error";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { NavIcon } from "@/app/nav-icon";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -59,6 +60,7 @@ export function GitScreen() {
     setError(null);
     try {
       const i = await pickIntegration();
+      if (mine !== seq.current) return;
       setIntegration(i);
       if (!i) return;
       const client = getContainer().sync.git;
@@ -119,6 +121,7 @@ export function GitScreen() {
   }
 
   const repo = integration ? readyCore().gitConnection(integration).repo : "";
+  const visibleCommits = match(commits, (c) => c.sha, (c) => `${c.message} ${c.author ?? ""} ${c.shortSha}`);
 
   return (
     <section className="screen git-screen">
@@ -143,7 +146,7 @@ export function GitScreen() {
           }
         />
       )}
-      {error && <p className="muted">{error}</p>}
+      {error && <FormError>{error}</FormError>}
       {notice && <p className="muted" role="status">{notice}</p>}
 
       {integration && (
@@ -174,23 +177,33 @@ export function GitScreen() {
                 <h2>Commits</h2>
                 {loading && <ScreenLoader status="Refreshing git history…" showTips={false} compact />}
               </div>
-              <ul className="commit-list">
-                {match(commits, (c) => c.sha, (c) => `${c.message} ${c.author ?? ""} ${c.shortSha}`).map((c) => (
-                  <li key={c.sha} className="commit-item">
-                    <div className="commit-main">
-                      <span className="commit-msg">{c.message}</span>
-                      <span className="commit-meta">
-                        <a className="commit-sha" href={c.url ?? undefined} target="_blank" rel="noreferrer">{c.shortSha}</a>
-                        {c.author ? ` ${c.author}` : ""}
-                        {c.date ? ` · ${shortDate(c.date)}` : ""}
-                      </span>
-                    </div>
-                    <Button size="sm" onClick={() => void track(c)} disabled={busy}>
-                      Track
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              {commits.length === 0 && !loading ? (
+                <EmptyState variant="no-results" body="No commits found on this branch." />
+              ) : visibleCommits.length === 0 && !loading ? (
+                <EmptyState
+                  variant="no-results"
+                  body="No commits match your search."
+                  action={<ClearFiltersButton onClear={() => setSearch("")} />}
+                />
+              ) : (
+                <ul className="commit-list">
+                  {visibleCommits.map((c) => (
+                    <li key={c.sha} className="commit-item">
+                      <div className="commit-main">
+                        <span className="commit-msg">{c.message}</span>
+                        <span className="commit-meta">
+                          <a className="commit-sha" href={c.url ?? undefined} target="_blank" rel="noreferrer">{c.shortSha}</a>
+                          {c.author ? ` ${c.author}` : ""}
+                          {c.date ? ` · ${shortDate(c.date)}` : ""}
+                        </span>
+                      </div>
+                      <Button size="sm" onClick={() => void track(c)} disabled={busy}>
+                        Track
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <aside className="card git-branches" aria-label="Branches">

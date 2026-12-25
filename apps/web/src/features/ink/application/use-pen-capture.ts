@@ -522,7 +522,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
     gateRef.current.penOnly = true;
     setPenOnlyState(true);
     writeStoredPenOnly(storageRef.current ?? null, true);
-  }, [gateRef]);
+  }, [gateRef, setPenSeen, setPenOnlyState]);
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -562,6 +562,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
       // until it does — no capture, no `preventDefault`.
       if (deferTimer.current) clearTimeout(deferTimer.current);
       const pointerId = event.pointerId;
+      const canvas = event.currentTarget;
       deferTimer.current = setTimeout(() => {
         deferTimer.current = null;
         const newest = session.newestEvent;
@@ -570,9 +571,9 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
           : null;
         session.confirmTouch(at, newest);
         startPump();
-        if (session.active) {
+        if (session.active && canvas.isConnected) {
           try {
-            event.currentTarget.setPointerCapture?.(pointerId);
+            canvas.setPointerCapture?.(pointerId);
           } catch {
             // As above: capture is a nicety, the stroke is not.
           }
@@ -625,7 +626,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
     gateRef.current.penOnly = value;
     setPenOnlyState(value);
     writeStoredPenOnly(storageRef.current ?? null, value);
-  }, [gateRef]);
+  }, [gateRef, setPenOnlyState]);
 
   // The stored choice is applied after mount: the server has no storage, and
   // deciding during render would ship a guard that flips on hydration.

@@ -87,11 +87,24 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
   }, [series]);
 
   const stats = useMemo(() => {
-    const points = series.flatMap((s) => s.points);
-    if (points.length === 0) return null;
-    const vals = points.map((p) => p.value);
-    const latest = points.reduce((a, b) => (b.step >= a.step ? b : a));
-    return { min: Math.min(...vals), max: Math.max(...vals), last: latest.value };
+    let min = Infinity;
+    let max = -Infinity;
+    let latestStep = -Infinity;
+    let latestValue = 0;
+    let count = 0;
+    for (const s of series) {
+      for (const p of s.points) {
+        if (p.value < min) min = p.value;
+        if (p.value > max) max = p.value;
+        if (p.step >= latestStep) {
+          latestStep = p.step;
+          latestValue = p.value;
+        }
+        count += 1;
+      }
+    }
+    if (count === 0) return null;
+    return { min, max, last: latestValue };
   }, [series]);
 
   useEffect(() => {

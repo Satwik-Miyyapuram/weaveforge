@@ -59,12 +59,19 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
   // Pages go to the print sheet as blob URLs, not base64 strings a third
   // larger; they are freed when the sheet closes or is replaced.
   const pageUrls = useRef<string[]>([]);
+  const runIdRef = useRef(0);
   const revokePageUrls = useCallback(() => {
     for (const url of pageUrls.current) URL.revokeObjectURL(url);
     pageUrls.current = [];
   }, []);
-  useEffect(() => revokePageUrls, [revokePageUrls]);
+  useEffect(() => {
+    return () => {
+      runIdRef.current += 1;
+      revokePageUrls();
+    };
+  }, [revokePageUrls]);
   const closePrint = useCallback(() => {
+    runIdRef.current += 1;
     setPrintDoc(null);
     revokePageUrls();
   }, [revokePageUrls]);
@@ -72,13 +79,17 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
   const print = useCallback(
     async (withComments: boolean) => {
       if (!pdf || printing) return;
+      const myRun = ++runIdRef.current;
+      const isCancelled = () => runIdRef.current !== myRun;
       setPrinting(true);
       revokePageUrls();
       const pictures = new Map<string, Promise<ImageBitmap | null>>();
       const canvas = document.createElement("canvas");
+      const createdUrls: string[] = [];
       try {
         const pages: ReaderPrintPage[] = [];
         for (let n = 1; n <= numPages; n += 1) {
+          if (isCancelled()) return;
           const box = pdf.pageBox(n - 1);
           const base = pageViewport(box.view, { scale: 1, rotation: 0 });
           const viewport = pageViewport(box.view, { scale: PRINT_SCALE, rotation });
@@ -106,6 +117,7 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
           for (const box of boxes) {
             if (box.picture) {
               const bitmap = await pictureBitmap(pictures, box.picture, fetchPicture);
+              if (isCancelled()) return;
               if (!bitmap) continue;
               // `object-fit: contain`, as the page shows it.
               const fit = Math.min(box.width / bitmap.width, box.height / bitmap.height);
@@ -150,9 +162,10 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
               }))
             : [];
           const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+          if (isCancelled()) return;
           if (!blob) continue;
           const image = URL.createObjectURL(blob);
-          pageUrls.current.push(image);
+          createdUrls.push(image);
           pages.push({
             image,
             width: canvas.width,
@@ -160,14 +173,19 @@ export function useReaderPrint(deps: ReaderPrintDeps) {
             notes,
           });
         }
+        if (isCancelled()) return;
+        pageUrls.current = createdUrls;
         setPrintDoc({ title, html: readyCore().readerPrintDocument({ title, pages, withComments }) });
       } finally {
+        if (isCancelled()) {
+          for (const url of createdUrls) URL.revokeObjectURL(url);
+        }
         canvas.width = 0;
         canvas.height = 0;
         for (const bitmap of await Promise.allSettled(pictures.values())) {
           if (bitmap.status === "fulfilled") bitmap.value?.close();
         }
-        setPrinting(false);
+        if (!isCancelled()) setPrinting(false);
       }
     },
     [annotationsOn, contentHash, fetchPicture, numPages, pdf, printing, revokePageUrls, rotation, title],

@@ -177,6 +177,13 @@ function GroupBody({ raw, onChange, onEditStart, onEditEnd }: CanvasCardProps) {
       placeholder="Group"
       onFocus={onEditStart}
       onBlur={onEditEnd}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" || event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
       onChange={(event) => onChange({ label: event.target.value })}
     />
   );

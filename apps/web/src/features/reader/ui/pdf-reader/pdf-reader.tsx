@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type RefObject,
 } from "react";
 import { errorMessage, type ReaderAnnotationType, type FigureTarget } from "@weaveforge/core";
 import type { DocumentSearchMatch, ReaderPageSize, TextSelectionRange, AnchorConfidence } from "@weaveforge/wasm";
@@ -118,6 +120,32 @@ import { Button, IconButton } from "@/components/button";
 import { RowButton, Swatch, ToolButton } from "@/components/controls";
 import { ViewSwitch } from "@/components/view-switch";
 import { useRovingToolbar } from "@/lib/hooks/use-roving-toolbar";
+
+/**
+ * Memoised outside `PdfReader` so pen moves / frequent reader re-renders do not
+ * re-set `type`/`accept` on the hidden `<input>` (`.agents/ui-layers.md`).
+ */
+const HiddenPictureInput = memo(function HiddenPictureInput({
+  inputRef,
+  onPick,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  onPick: (file: File) => void;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/*"
+      hidden
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) onPick(file);
+      }}
+    />
+  );
+});
 
 export function PdfReader({
   url,
@@ -337,12 +365,12 @@ export function PdfReader({
     error,
     openUrl,
     pageGeometries,
-    suppressPageScroll,
+    suppressPageScroll: suppressPageScrollRef,
     renderPage,
     evictPage,
     evictCanvas,
     clearHighlights,
-    pendingLocus,
+    pendingLocus: pendingLocusRef,
   } = usePdfRendering({
     url,
     originalUrl,
@@ -614,6 +642,10 @@ export function PdfReader({
       edit: { id: ann.id, rect: [rect[0]!, rect[1]!, rect[2]!, rect[3]!], text: ann.text },
     };
   }, [pendingTextBox, editingTextId, annotations]);
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const createColorRef = useRef(createColor);
+  createColorRef.current = createColor;
   const commitText = useCallback(
     (text: string, rect?: [number, number, number, number]) => {
       if (pendingTextBox) {
@@ -621,7 +653,7 @@ export function PdfReader({
         setPendingTextBox(null);
         void persistDraft(
           draftTextBox({
-            color: createColor,
+            color: createColorRef.current,
             pageIndex,
             pageHeight,
             text,
@@ -631,11 +663,11 @@ export function PdfReader({
         );
         return;
       }
-      const ann = annotations.find((a) => a.id === editingTextId);
+      const ann = annotationsRef.current.find((a) => a.id === editingTextId);
       setEditingTextId(null);
       if (ann && text.trim() !== ann.text) void updateLocal(ann.id, { text });
     },
-    [pendingTextBox, setPendingTextBox, persistDraft, createColor, annotations, editingTextId, updateLocal],
+    [pendingTextBox, setPendingTextBox, persistDraft, editingTextId, updateLocal],
   );
   const cancelText = useCallback(() => {
     setPendingTextBox(null);
@@ -688,6 +720,18 @@ export function PdfReader({
   /** The pages' boxes before the pinch scaled anything, measured once to stop drift. */
   const pinchBoxes = useRef(new Map<string, { left: number; top: number }>());
 
+  /** The size a page takes at a scale, rotation included. */
+  const pageRenderSize = useCallback((size: ReaderPageSize, at: number, turn: number) => {
+    const sideways = turn % 180 !== 0;
+    // The same snapped size the paint gives the page box, so a page does not shift when it paints.
+    const { cssWidth, cssHeight } = canvasSize(
+      (sideways ? size.height : size.width) * at,
+      (sideways ? size.width : size.height) * at,
+      typeof window === "undefined" ? 1 : window.devicePixelRatio || 1,
+    );
+    return { width: cssWidth, height: cssHeight };
+  }, []);
+
   /**
    * Give every page the size a scale means, at once, so a zoom does not blank and reflow page by page.
    * The old bitmap is stretched until pdf.js repaints it.
@@ -716,7 +760,7 @@ export function PdfReader({
         }
       }
     },
-    [containerRef, pageGeometries, pageSize, rotation],
+    [containerRef, pageGeometries, pageRenderSize, pageSize, rotation],
   );
 
   /**
@@ -736,6 +780,14 @@ export function PdfReader({
     scroller.scrollTop = top.offsetTop + share * top.offsetHeight;
   }, [scale, resizePagesFor, containerRef]);
 
+  const suppressScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (suppressScrollTimerRef.current !== null) {
+      clearTimeout(suppressScrollTimerRef.current);
+      suppressScrollTimerRef.current = null;
+    }
+  }, []);
+
   /**
    * Commit a pinch: resize first, then restore the anchor by measuring the point within the page under it
    * (scaling the scroll offset drifts, since the pages are centred).
@@ -753,9 +805,11 @@ export function PdfReader({
        * Suppress the reader's scroll-page-to-top rule, or it smooth-scrolls the zoom away from its anchor.
        * The timeout keeps a non-page-changing zoom from swallowing the next page change.
        */
-      suppressPageScroll.current = true;
-      window.setTimeout(() => {
-        suppressPageScroll.current = false;
+      suppressPageScrollRef.current = true;
+      if (suppressScrollTimerRef.current !== null) clearTimeout(suppressScrollTimerRef.current);
+      suppressScrollTimerRef.current = setTimeout(() => {
+        suppressScrollTimerRef.current = null;
+        suppressPageScrollRef.current = false;
       }, 400);
 
       /*
@@ -799,7 +853,7 @@ export function PdfReader({
       scroller.scrollLeft += landedX - focusClientX;
       scroller.scrollTop += landedY - focusClientY;
     },
-    [viewport, containerRef, resizePagesFor, suppressPageScroll],
+    [viewport, containerRef, resizePagesFor, suppressPageScrollRef],
   );
 
   /**
@@ -988,18 +1042,6 @@ export function PdfReader({
     };
   }, [scrollerEl]);
 
-  /** The size a page takes at a scale, rotation included. */
-  function pageRenderSize(size: ReaderPageSize, at: number, turn: number) {
-    const sideways = turn % 180 !== 0;
-    // The same snapped size the paint gives the page box, so a page does not shift when it paints.
-    const { cssWidth, cssHeight } = canvasSize(
-      (sideways ? size.height : size.width) * at,
-      (sideways ? size.width : size.height) * at,
-      typeof window === "undefined" ? 1 : window.devicePixelRatio || 1,
-    );
-    return { width: cssWidth, height: cssHeight };
-  }
-
   const unpaintedPageSize = (size: ReaderPageSize, at: number, turn: number) => {
     const { width, height } = pageRenderSize(size, at, turn);
     return { width: `${width}px`, height: `${height}px`, minWidth: `${width}px`, minHeight: `${height}px` };
@@ -1156,10 +1198,10 @@ export function PdfReader({
   const pageScrolled = useRef<PageScrolled | null>(null);
   useEffect(() => {
     if (!pdf || numPages === 0) return;
-    const step = pageScrollStep(pageScrolled.current, pdf, viewport.page, trackedPages.current, suppressPageScroll.current);
+    const step = pageScrollStep(pageScrolled.current, pdf, viewport.page, trackedPages.current, suppressPageScrollRef.current);
     pageScrolled.current = { doc: pdf, page: viewport.page };
     trackedPages.current = step.tracked;
-    if (step.clearHeld) suppressPageScroll.current = false;
+    if (step.clearHeld) suppressPageScrollRef.current = false;
     const host = step.scrollTo === null ? null : containerRef.current?.querySelector<HTMLElement>(
       `[data-page="${step.scrollTo}"]`,
     );
@@ -1167,7 +1209,7 @@ export function PdfReader({
     if (host && containerRef.current) scrollWithin(containerRef.current, host, "start");
     // A reader behind another tab reopens its document too; it paints on return.
     if (!released) void renderPage(viewport.page);
-  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScroll, released]);
+  }, [viewport.page, pdf, numPages, renderPage, containerRef, suppressPageScrollRef, released]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1181,7 +1223,7 @@ export function PdfReader({
   useEffect(() => {
     // Read the ref, not the prop: a hidden reader unmounts its pdf, and a reopen
     // must still find a cited locus that has not been reached yet.
-    const target = pendingLocus.current;
+    const target = pendingLocusRef.current;
     if (!pdf || !target) {
       clearHighlights();
       // A reopen of a locus already reached: repaint its highlight in place and
@@ -1240,7 +1282,7 @@ export function PdfReader({
           );
           if (host && containerRef.current) scrollWithin(containerRef.current, host, "center");
           viewport.setPage(match.pageNumber);
-          pendingLocus.current = undefined;
+          pendingLocusRef.current = undefined;
           appliedMatch.current = { locus: target, pageNumber: match.pageNumber, confidence };
           setJump({
             status: confidence === "high" ? "found" : "low",
@@ -1270,7 +1312,7 @@ export function PdfReader({
 
         if (cancelled) return;
         if (!firstMatch) {
-          pendingLocus.current = undefined;
+          pendingLocusRef.current = undefined;
           setJump({ status: "missed" });
           return;
         }
@@ -1283,7 +1325,7 @@ export function PdfReader({
         }
       } catch {
         if (!cancelled && !firstMatch) {
-          pendingLocus.current = undefined;
+          pendingLocusRef.current = undefined;
           setJump({ status: "missed" });
         }
       }
@@ -1501,6 +1543,10 @@ export function PdfReader({
     await persistDraft(draftPicture({ path, pageIndex: pageNumber - 1, pageWidth, pageHeight, aspect }));
   }
 
+  const onPickPicture = useCallback((file: File) => {
+    void addPictureRef.current(file);
+  }, []);
+
   if (error) {
     return (
       <div className="pdf-reader-error card">
@@ -1678,17 +1724,7 @@ export function PdfReader({
           />
         ) : null}
         {canCreate && (
-          <input
-            ref={pictureInput}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void addPicture(file);
-            }}
-          />
+          <HiddenPictureInput inputRef={pictureInput} onPick={onPickPicture} />
         )}
       </div>
       </ToolbarSlot>

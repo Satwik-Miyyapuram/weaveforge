@@ -296,25 +296,33 @@ export function useInkNoteStore(deps: InkNoteStoreDeps) {
           if (decision.action !== "none") {
             const sheets = await flowingSheetsFromSave(saved.bytes, pages.length);
             let changed = false;
+            const nextPages = pages.slice();
             for (const [k, page] of pages.entries()) {
               const bytes = sheets[k] ?? null;
               if (sameChunk(page.chunk, bytes)) continue;
               const stored = layout ? await flowingSheetChunk(bytes, k, layout) : bytes;
               if (stored) await chunks.write(noteId, page.chunkId, stored);
               else await chunks.remove(noteId, page.chunkId);
-              page.chunk = bytes;
+              nextPages[k] = { ...page, chunk: bytes };
               changed = true;
             }
-            if (changed) setChunkVersion((v) => v + 1);
+            if (changed) {
+              pagesRef.current = nextPages;
+              setChunkVersion((v) => v + 1);
+            }
           }
         } else if (decision.action === "write" && saved.bytes) {
           await chunks.write(noteId, current.chunkId, saved.bytes);
-          current.chunk = saved.bytes;
+          pagesRef.current = pages.map((page, index) =>
+            index === pageIndex ? { ...page, chunk: saved.bytes } : page,
+          );
           setChunkVersion((v) => v + 1);
         } else if (decision.action === "remove") {
           // The last stroke went: drop the stored page so it does not come back.
           await chunks.remove(noteId, current.chunkId);
-          current.chunk = null;
+          pagesRef.current = pages.map((page, index) =>
+            index === pageIndex ? { ...page, chunk: null } : page,
+          );
           setChunkVersion((v) => v + 1);
         }
         // Unsaved strokes (unreadable page, worker not ready) must not settle ok.

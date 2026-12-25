@@ -8,6 +8,8 @@
  * settles from there.
  */
 
+import { registerSessionReset } from "@/lib/cache/parts";
+
 export interface Point {
   x: number;
   y: number;
@@ -22,8 +24,10 @@ export interface PositionedNode {
 
 /** Projects whose positions are kept; the least recently laid out one is dropped first. */
 export const MAX_REMEMBERED_PROJECTS = 4;
+const MAX_NODES_PER_PROJECT = 5_000;
 
 const settledByProject = new Map<string, Map<string, Point>>();
+let settledResetRegistered = false;
 
 function isPlaced(node: PositionedNode): boolean {
   return Number.isFinite(node.x) && Number.isFinite(node.y);
@@ -34,6 +38,10 @@ function isPlaced(node: PositionedNode): boolean {
  * so nodes a filter hid this time keep their old position for when they return.
  */
 export function rememberPositions(projectId: string, nodes: readonly PositionedNode[]): void {
+  if (!settledResetRegistered) {
+    settledResetRegistered = true;
+    registerSessionReset(() => settledByProject.clear());
+  }
   // Re-inserting moves the project to the end, so Map order is recency order.
   const store = settledByProject.get(projectId) ?? new Map<string, Point>();
   settledByProject.delete(projectId);
@@ -42,7 +50,13 @@ export function rememberPositions(projectId: string, nodes: readonly PositionedN
     settledByProject.delete(settledByProject.keys().next().value as string);
   }
   for (const node of nodes) {
-    if (isPlaced(node)) store.set(node.id, { x: node.x as number, y: node.y as number });
+    if (isPlaced(node)) {
+      if (store.has(node.id)) store.delete(node.id);
+      store.set(node.id, { x: node.x as number, y: node.y as number });
+      if (store.size > MAX_NODES_PER_PROJECT) {
+        store.delete(store.keys().next().value as string);
+      }
+    }
   }
 }
 

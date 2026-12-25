@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { placePopover } from "@/components/popover";
 import { VIEWPORT_PAD } from "@/components/viewport-pad";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useDismissOnOutside } from "@/lib/hooks/use-dismiss-on-outside";
 
 const GAP = 6;
-/** Matches `--z-popover`'s intent in the reader's stacking order. */
-const POPOVER_Z = 60;
 
 /** The anchored box a popover was opened from, in viewport pixels. */
 export interface AnchorBox {
@@ -26,6 +26,11 @@ interface PopoverLayerProps {
   children: React.ReactNode;
 }
 
+function liveAnchorEl(key: string): HTMLElement | null {
+  if (typeof document === "undefined" || typeof CSS === "undefined" || typeof CSS.escape !== "function") return null;
+  return document.querySelector<HTMLElement>(`[data-mention-key="${CSS.escape(key)}"]`);
+}
+
 /**
  * The mention's box right now, preferring the element the overlay painted so
  * the panel follows the text it describes instead of hanging where it was
@@ -33,13 +38,15 @@ interface PopoverLayerProps {
  * the page was re-rendered and this is a stale panel either way, but a correct
  * position beats a vanished one.
  */
-function liveAnchor(key: string, fallback: AnchorBox): AnchorBox {
-  const el = document.querySelector<HTMLElement>(
-    `[data-mention-key="${CSS.escape(key)}"]`,
-  );
-  if (!el) return fallback;
+function liveAnchor(key: string, fallback: AnchorBox): { box: AnchorBox; inModal: boolean } {
+  const el = liveAnchorEl(key);
+  if (!el) return { box: fallback, inModal: false };
   const rect = el.getBoundingClientRect();
-  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  const inModal = Boolean(el.closest('[aria-modal="true"], .modal'));
+  return {
+    box: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+    inModal,
+  };
 }
 
 /**
@@ -52,7 +59,9 @@ function liveAnchor(key: string, fallback: AnchorBox): AnchorBox {
  * rectangle as the origin, and it re-reads that rectangle on scroll so the panel
  * stays on the sentence it belongs to.
  *
- * Focus moves into the panel on open and returns to whatever had it on close.
+ * Portalled to `document.body` so `overflow: hidden` / `contain: paint` on the
+ * reader scroller never clips it. Focus moves into the panel on open and returns
+ * to whatever had it on close.
  */
 export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: PopoverLayerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -71,21 +80,37 @@ export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: Po
     }
 
     const place = () => {
-      const box = liveAnchor(anchorKey, anchor);
+      const { box, inModal } = liveAnchor(anchorKey, anchor);
       const pw = panel.offsetWidth;
-      const ph = panel.offsetHeight;
+      const ph = panel.scrollHeight || panel.offsetHeight;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
       let left = box.left + box.width / 2 - pw / 2;
       left = Math.max(VIEWPORT_PAD, Math.min(left, vw - pw - VIEWPORT_PAD));
 
-      let top = box.top + box.height + GAP;
-      if (top + ph > vh - VIEWPORT_PAD) {
-        const above = box.top - ph - GAP;
-        if (above >= VIEWPORT_PAD) top = above;
-      }
-      setPos({ position: "fixed", top, left, right: "auto", zIndex: POPOVER_Z, visibility: "visible" });
+      const titlebarH =
+        typeof getComputedStyle === "function"
+          ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--titlebar-h")) || 0
+          : 0;
+      const topPad = Math.max(VIEWPORT_PAD, titlebarH + GAP);
+      const { top, maxHeight } = placePopover(
+        { top: box.top, bottom: box.top + box.height },
+        ph,
+        vh,
+        VIEWPORT_PAD,
+        topPad,
+      );
+
+      setPos({
+        position: "fixed",
+        top,
+        left,
+        right: "auto",
+        ...(ph > maxHeight ? { maxHeight, overflowY: "auto" as const } : {}),
+        zIndex: inModal ? "var(--z-menu)" : "var(--z-popover)",
+        visibility: "visible",
+      });
     };
 
     // Measure off-screen so the panel never flashes in document flow.
@@ -128,7 +153,7 @@ export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: Po
 
   useDismissOnOutside(true, onRequestClose, panelRef);
 
-  return (
+  const panel = (
     <div
       ref={panelRef}
       className="pdf-reader-ref-popover card"
@@ -141,4 +166,7 @@ export function PopoverLayer({ anchorKey, anchor, onRequestClose, children }: Po
       {children}
     </div>
   );
+
+  // `document.body` is safe here in a browser; headless tests without a body fall back inline.
+  return typeof document !== "undefined" && document.body ? createPortal(panel, document.body) : panel;
 }

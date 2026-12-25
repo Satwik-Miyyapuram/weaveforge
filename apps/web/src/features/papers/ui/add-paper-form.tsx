@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PAPER_STATUSES, type Paper, type PaperRef, type PaperStatus } from "@weaveforge/core";
 import type { PaperRef as WasmPaperRef } from "@weaveforge/wasm";
 import { loadCore, readyCore } from "@/lib/rust-core";
@@ -64,6 +64,16 @@ export function AddPaperForm({
   /** Offers a `.bib` picker; the form lists what was skipped, the caller announces the rest. */
   onBib?: (outcome: BibImportOutcome) => void;
 }) {
+  const fieldId = useId();
+  const titleId = `${fieldId}-title`;
+  const refKindId = `${fieldId}-refKind`;
+  const refValueId = `${fieldId}-refValue`;
+  const refValueHintId = `${fieldId}-refValueHint`;
+  const statusId = `${fieldId}-status`;
+  const pdfFileId = `${fieldId}-pdfFile`;
+  const pdfFileHintId = `${fieldId}-pdfFileHint`;
+  const bibFileId = `${fieldId}-bibFile`;
+  const bibFileHintId = `${fieldId}-bibFileHint`;
   const bibRef = useRef<HTMLInputElement>(null);
   const [bibBusy, setBibBusy] = useState(false);
   const [bibOutcome, setBibOutcome] = useState<BibImportOutcome | null>(null);
@@ -147,9 +157,9 @@ export function AddPaperForm({
   return (
     <form className="card add-form" onSubmit={submit}>
       <div className="field">
-        <label htmlFor="title">Title</label>
+        <label htmlFor={titleId}>Title</label>
         <input
-          id="title"
+          id={titleId}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Paper title"
@@ -158,9 +168,9 @@ export function AddPaperForm({
       </div>
       <div className="field-row import-row">
         <div className="field">
-          <label htmlFor="refKind">…or import from</label>
+          <label htmlFor={refKindId}>…or import from</label>
           <Select
-            id="refKind"
+            id={refKindId}
             value={refKind}
             onChange={(e) => setRefKind(e.target.value as RefKind)}
           >
@@ -170,25 +180,25 @@ export function AddPaperForm({
           </Select>
         </div>
         <div className="field">
-          <label htmlFor="refValue">{REF_LABELS[refKind]}</label>
+          <label htmlFor={refValueId}>{REF_LABELS[refKind]}</label>
           <input
-            id="refValue"
+            id={refValueId}
             value={refValue}
             onChange={(e) => setRefValue(e.target.value)}
             placeholder={REF_PLACEHOLDERS[refKind]}
-            aria-describedby={detected ? "refValueHint" : undefined}
+            aria-describedby={detected ? refValueHintId : undefined}
           />
           {detected && (
-            <p id="refValueHint" className="muted field-hint">
+            <p id={refValueHintId} className="muted field-hint">
               Recognized as {DETECTED_LABELS[detected.kind]}
               {detected.kind !== "url" ? ` — ${detected.value}` : ""}
             </p>
           )}
         </div>
         <div className="field">
-          <label htmlFor="status">Status</label>
+          <label htmlFor={statusId}>Status</label>
           <Select
-            id="status"
+            id={statusId}
             value={status}
             onChange={(e) => setStatus(e.target.value as PaperStatus)}
           >
@@ -202,19 +212,19 @@ export function AddPaperForm({
       </div>
       {onPdfs && (
         <div className="field">
-          <label htmlFor="pdfFile">…or add from a PDF</label>
+          <label htmlFor={pdfFileId}>…or add from a PDF</label>
           {/* The native input stays for the label and screen readers; the
               app's own button opens it, since no theme can restyle the
               browser's "Choose files / No file chosen". */}
           <input
             ref={pdfRef}
-            id="pdfFile"
+            id={pdfFileId}
             className="sr-only"
             type="file"
             accept="application/pdf,.pdf"
             multiple
             disabled={pdfBusy}
-            aria-describedby="pdfFileHint"
+            aria-describedby={pdfFileHintId}
             onChange={(e) => void pickPdfs(e.currentTarget)}
           />
           <div>
@@ -222,20 +232,20 @@ export function AddPaperForm({
               {pdfBusy ? "Reading PDF…" : "Choose PDFs…"}
             </Button>
           </div>
-          <p id="pdfFileHint" className="muted field-hint">The DOI or title on its first page finds the paper. You can also drop PDFs on Papers.</p>
+          <p id={pdfFileHintId} className="muted field-hint">The DOI or title on its first page finds the paper. You can also drop PDFs on Papers.</p>
         </div>
       )}
       {onBib && (
         <div className="field">
-          <label htmlFor="bibFile">…or import a BibTeX file</label>
+          <label htmlFor={bibFileId}>…or import a BibTeX file</label>
           <input
             ref={bibRef}
-            id="bibFile"
+            id={bibFileId}
             className="sr-only"
             type="file"
             accept=".bib,.bibtex,text/x-bibtex,application/x-bibtex"
             disabled={bibBusy}
-            aria-describedby="bibFileHint"
+            aria-describedby={bibFileHintId}
             onChange={(e) => void pickBib(e.currentTarget)}
           />
           <div>
@@ -243,7 +253,7 @@ export function AddPaperForm({
               {bibBusy ? "Importing…" : "Choose .bib file…"}
             </Button>
           </div>
-          <p id="bibFileHint" className="muted field-hint">
+          <p id={bibFileHintId} className="muted field-hint">
             Exports from Zotero, Mendeley, Google Scholar or Paperpile. From Paperpile: Settings → Export → BibTeX, then pick the downloaded file. Papers already in the library (same DOI or citation key) are skipped.
           </p>
           {bibIssues.length > 0 && (

@@ -360,7 +360,7 @@ export function GraphScreen() {
             <ToggleButton pressed={settings.showConcepts} onClick={() => patchSettings({ showConcepts: !settings.showConcepts })}>Tags</ToggleButton>
           </div>
           <div className="graph-kind-chips wf-seg" role="group" aria-label="Scope">
-            <ToggleButton pressed={!!localSeed} title={localSeed ? undefined : "Pick a node to see its local graph"} onClick={() => undefined}>Local</ToggleButton>
+            <ToggleButton pressed={!!localSeed} disabled={!localSeed} title={localSeed ? undefined : "Pick a node to see its local graph"} onClick={() => undefined}>Local</ToggleButton>
             <ToggleButton pressed={!localSeed} onClick={resetLocalGraph}>All</ToggleButton>
           </div>
           {settingsButton}

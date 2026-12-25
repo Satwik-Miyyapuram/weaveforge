@@ -112,6 +112,8 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
     count: number;
     resolve: (pages: number[] | null) => void;
   } | null>(null);
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
 
   /**
    * Write a page's chunk with its background index, strokes and lines kept
@@ -119,9 +121,15 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
    * header mirrors it for a reader that has only the sidecar.
    */
   const writePageBackgroundChunk = useCallback(
-    async (targetIndex: number, background: number) => {
-      const pages = deps.pagesRef.current;
-      const target = pages?.[targetIndex];
+    async (targetIndex: number, background: number, expectedNoteId?: string, expectedChunkId?: string) => {
+      const live = depsRef.current;
+      if (expectedNoteId !== undefined && live.noteId !== expectedNoteId) return;
+      const pages = live.pagesRef.current;
+      const resolvedIndex =
+        expectedChunkId !== undefined
+          ? (pages?.findIndex((p) => p.chunkId === expectedChunkId) ?? -1)
+          : targetIndex;
+      const target = resolvedIndex >= 0 ? pages?.[resolvedIndex] : undefined;
       if (!pages || !target) return;
       const bytes = await pageChunkWithBackground(target.chunk, {
         background,
@@ -129,15 +137,22 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
         // A page with no chunk yet is a blank one on this sheet; the sheet in
         // front of the user is the honest answer for the page in front of them.
         size:
-          targetIndex === deps.pageIndexRef.current
-            ? { width: deps.pageSize.width, height: deps.pageSize.height }
+          resolvedIndex === live.pageIndexRef.current
+            ? { width: live.pageSize.width, height: live.pageSize.height }
             : undefined,
         codec: availableInkChunkCodec(),
       });
-      await deps.chunks.write(deps.noteId, target.chunkId, bytes);
-      target.chunk = bytes;
+      if (expectedNoteId !== undefined && depsRef.current.noteId !== expectedNoteId) return;
+      await depsRef.current.chunks.write(depsRef.current.noteId, target.chunkId, bytes);
+      if (expectedNoteId !== undefined && depsRef.current.noteId !== expectedNoteId) return;
+      const currentPages = depsRef.current.pagesRef.current;
+      if (currentPages) {
+        depsRef.current.pagesRef.current = currentPages.map((page) =>
+          page.chunkId === target.chunkId ? { ...page, chunk: bytes } : page,
+        );
+      }
     },
-    [deps.chunks, deps.noteId, deps.pageSize.height, deps.pageSize.width, deps.pageIndexRef, deps.pagesRef],
+    [],
   );
 
   /**
@@ -171,24 +186,31 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
    */
   const onSetPageBackground = useCallback(
     async (file: File, targetPageIndex?: number) => {
-      const pages = deps.pagesRef.current;
+      const startDeps = depsRef.current;
+      const pages = startDeps.pagesRef.current;
       if (!pages || inserting) return;
       if (!isPageSource(file)) {
-        deps.setUnavailable(`${file.name} is not a PDF or an image.`);
+        startDeps.setUnavailable(`${file.name} is not a PDF or an image.`);
         return;
       }
+      const startNoteId = startDeps.noteId;
       const target = Math.max(
         0,
-        Math.min(targetPageIndex ?? deps.pageIndexRef.current, pages.length - 1),
+        Math.min(targetPageIndex ?? startDeps.pageIndexRef.current, pages.length - 1),
       );
+      const targetChunkId = pages[target]?.chunkId;
+      if (!targetChunkId) return;
       setInserting(true);
       try {
-        await deps.leaveSeamless?.();
+        await startDeps.leaveSeamless?.();
+        if (depsRef.current.noteId !== startNoteId) return;
         let number = 1;
         if (isPdf(file)) {
           const count = await pdfPageCount(await file.arrayBuffer());
+          if (depsRef.current.noteId !== startNoteId) return;
           if (count > 1) {
             const answer = await askPdfPages(count);
+            if (depsRef.current.noteId !== startNoteId) return;
             // A page image is one page: the first of what was asked, because a
             // caller that answered a list here was reaching for "insert pages",
             // not "add an image" — and a dismissal stops the flow.
@@ -197,66 +219,81 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
           }
         }
         const png = await pageBackgroundFromFile(file, number);
-        const path = await deps.assets.upload(deps.noteId, png, "png");
+        if (depsRef.current.noteId !== startNoteId) return;
+        const path = await depsRef.current.assets.upload(startNoteId, png, "png");
+        if (depsRef.current.noteId !== startNoteId) return;
+        const live = depsRef.current;
+        const liveTarget = live.pagesRef.current?.findIndex((p) => p.chunkId === targetChunkId) ?? -1;
+        if (liveTarget < 0) return;
         // The text layer first: the body is what the attachment index counts.
-        deps.textPagesRef.current = deps.textPagesRef.current.map((text, index) =>
-          index === target ? typedCore().withInkPageBackground(text, path) : text,
+        live.textPagesRef.current = live.textPagesRef.current.map((text, index) =>
+          index === liveTarget ? typedCore().withInkPageBackground(text, path) : text,
         );
-        const background = typedCore().inkAttachmentIndex(deps.noteBody(), path);
-        await writePageBackgroundChunk(target, background);
+        const background = typedCore().inkAttachmentIndex(live.noteBody(), path);
+        await writePageBackgroundChunk(liveTarget, background, startNoteId, targetChunkId);
+        if (depsRef.current.noteId !== startNoteId) return;
         // The page the work was for is still the one on screen, whichever page
         // the user was on when the click started: a page made for a new image
         // is being looked at by now and has to be told, because nothing else
         // will — the page-change effect read this page's text layer before this
         // write got to it, so it saw a page with no image on it.
-        if (target === deps.pageIndexRef.current) {
+        if (liveTarget === depsRef.current.pageIndexRef.current) {
           // The worker draws it now, and is told the index so the next save —
           // the first stroke over the image — writes the same mirror back.
           const image = await createImageBitmap(png);
-          deps.onBackgroundReady(image, background);
+          if (depsRef.current.noteId !== startNoteId) {
+            image.close?.();
+            return;
+          }
+          depsRef.current.onBackgroundReady(image, background);
           setBackgroundPath(path);
         }
-        deps.scheduleSave();
+        depsRef.current.scheduleSave();
       } catch (error) {
-        deps.setUnavailable(
+        depsRef.current.setUnavailable(
           `The image could not be added: ${errorMessage(error)}`,
         );
       } finally {
         setInserting(false);
       }
     },
-    [askPdfPages, deps, inserting, writePageBackgroundChunk],
+    [askPdfPages, inserting, writePageBackgroundChunk],
   );
 
   /** Take a page's image off, in the text layer and in the chunk (§4.8). */
   const onRemovePageBackground = useCallback(
     async (targetPageIndex?: number) => {
-      const pages = deps.pagesRef.current;
+      const live = depsRef.current;
+      const pages = live.pagesRef.current;
       if (!pages) return;
+      const startNoteId = live.noteId;
       const target = Math.max(
         0,
-        Math.min(targetPageIndex ?? deps.pageIndexRef.current, pages.length - 1),
+        Math.min(targetPageIndex ?? live.pageIndexRef.current, pages.length - 1),
       );
-      if (!typedCore().inkPageBackground(deps.textPagesRef.current[target] ?? "")) return;
-      deps.textPagesRef.current = deps.textPagesRef.current.map((text, index) =>
+      const targetChunkId = pages[target]?.chunkId;
+      if (!targetChunkId) return;
+      if (!typedCore().inkPageBackground(live.textPagesRef.current[target] ?? "")) return;
+      live.textPagesRef.current = live.textPagesRef.current.map((text, index) =>
         index === target ? typedCore().withInkPageBackground(text, null) : text,
       );
       try {
-        await writePageBackgroundChunk(target, 0);
+        await writePageBackgroundChunk(target, 0, startNoteId, targetChunkId);
       } catch (error) {
         // Shown, not an unhandled rejection (F97-P2-31). The text layer already
         // dropped the image, so the save below still records the removal.
-        deps.setUnavailable(`The page image could not be removed: ${errorMessage(error)}`);
+        depsRef.current.setUnavailable(`The page image could not be removed: ${errorMessage(error)}`);
       }
+      if (depsRef.current.noteId !== startNoteId) return;
       // Only if the reader is still on that page: the chunk write above is an
       // await, so the page losing its image may be behind them by now.
-      if (target === deps.pageIndexRef.current) {
-        deps.onBackgroundCleared();
+      if (target === depsRef.current.pageIndexRef.current) {
+        depsRef.current.onBackgroundCleared();
         setBackgroundPath(null);
       }
-      deps.scheduleSave();
+      depsRef.current.scheduleSave();
     },
-    [deps, writePageBackgroundChunk],
+    [writePageBackgroundChunk],
   );
 
   /**
@@ -270,18 +307,22 @@ export function useInkPageMedia(deps: InkPageMediaDeps): InkPageMedia {
       target: number,
       place: (onPage: readonly FigureGeometry[]) => FigureGeometry,
     ): boolean => {
-      if (target === deps.pageIndexRef.current) {
-        const onPage = deps.figuresRef.current;
-        deps.onFiguresChange([...onPage, place(onPage)]);
+      const live = depsRef.current;
+      if (target === live.pageIndexRef.current) {
+        const onPage = live.figuresRef.current;
+        live.onFiguresChange([...onPage, place(onPage)]);
         return true;
       }
-      const there = deps.textPagesRef.current[target] ?? "";
+      const there = live.textPagesRef.current[target] ?? "";
       const onPage = typedCore().inkPageFigures(there);
-      deps.textPagesRef.current[target] = typedCore().withInkPageFigures(there, [...onPage, place(onPage)]);
-      deps.scheduleSave();
+      const updated = typedCore().withInkPageFigures(there, [...onPage, place(onPage)]);
+      live.textPagesRef.current = live.textPagesRef.current.map((text, index) =>
+        index === target ? updated : text,
+      );
+      live.scheduleSave();
       return false;
     },
-    [deps],
+    [],
   );
 
   /**

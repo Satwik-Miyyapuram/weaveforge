@@ -24,8 +24,9 @@ import { FormError } from "@/components/form-error";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
+import { useHiddenKeys } from "@/lib/toast/index";
 import { MilestoneForm } from "./milestone-form";
-import { MilestoneCard } from "./milestone-card";
+import { MilestoneCard, milestoneKey } from "./milestone-card";
 import { loadLinkedMilestone } from "./plan-deep-link";
 import { nextMilestone } from "./plan-next";
 import { Button } from "@/components/button";
@@ -64,7 +65,12 @@ export function PlanScreen() {
     setError(loadError);
   }, [loadError]);
 
-  const items = data?.milestones ?? emptyArray<Milestone>();
+  const allItems = data?.milestones ?? emptyArray<Milestone>();
+  const hiddenKeys = useHiddenKeys();
+  const items = useMemo(
+    () => allItems.filter((m) => !hiddenKeys.has(milestoneKey(m.id))),
+    [allItems, hiddenKeys],
+  );
   const papers = data?.papers ?? emptyArray<Paper>();
   const experiments = data?.experiments ?? emptyArray<Experiment>();
   const pinnedSharedBy = data?.pinnedSharedBy ?? emptyMap<string, string>();
@@ -142,14 +148,33 @@ export function PlanScreen() {
   );
   const next = nextMilestone(ordered);
 
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpFrameRef = useRef(0);
+  useEffect(() => () => {
+    if (jumpFrameRef.current) {
+      cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = 0;
+    }
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+  }, []);
+
   const jumpTo = useCallback(
     (id: string) => {
-      requestAnimationFrame(() => {
+      if (jumpFrameRef.current) cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = requestAnimationFrame(() => {
+        jumpFrameRef.current = 0;
         const el = document.getElementById(`milestone-${id}`);
         if (!el) return;
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         el.classList.add("is-jumped");
-        window.setTimeout(() => el.classList.remove("is-jumped"), 1400);
+        if (jumpTimerRef.current !== null) clearTimeout(jumpTimerRef.current);
+        jumpTimerRef.current = setTimeout(() => {
+          jumpTimerRef.current = null;
+          el.classList.remove("is-jumped");
+        }, 1400);
       });
     },
     [],

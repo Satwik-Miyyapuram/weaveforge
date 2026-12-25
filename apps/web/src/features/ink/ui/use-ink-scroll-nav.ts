@@ -213,12 +213,24 @@ export function useCentredZoom(
   scrollRef: { current: HTMLDivElement | null },
   setZoom: (next: number) => void,
 ): (next: number) => void {
+  const frameRef = useRef(0);
+  useEffect(() => () => {
+    if (frameRef.current) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
+    }
+  }, []);
+
   return useCallback(
     (next: number) => {
       const element = scrollRef.current;
       if (!element) {
         setZoom(next);
         return;
+      }
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = 0;
       }
       const before: ScrollSnapshot = {
         scrollTop: element.scrollTop,
@@ -231,16 +243,17 @@ export function useCentredZoom(
       let tries = 0;
       // Waits for React to commit the new zoom, then keeps the middle still.
       const apply = () => {
+        frameRef.current = 0;
         if (element.scrollHeight === before.scrollHeight && element.scrollWidth === before.scrollWidth && tries < 3) {
           tries++;
-          requestAnimationFrame(apply);
+          frameRef.current = requestAnimationFrame(apply);
           return;
         }
         const to = anchoredScroll(before, { scrollHeight: element.scrollHeight, scrollWidth: element.scrollWidth }, middle);
         element.scrollTop = to.top;
         element.scrollLeft = to.left;
       };
-      requestAnimationFrame(apply);
+      frameRef.current = requestAnimationFrame(apply);
     },
     [scrollRef, setZoom],
   );

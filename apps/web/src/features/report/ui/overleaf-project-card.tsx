@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { IconButton } from "@/components/button";
 import { EntityCard } from "@/components/entity-card";
 import { PinIcon } from "@/components/view-icons";
+import { registerSessionReset } from "@/lib/cache/parts";
 import { readStored, writeStored } from "@/lib/safe-storage";
 import { fetchWorkshopPdf, type WorkshopPdfDeps } from "@/features/overleaf/infrastructure/workshop-pdf-client";
 import {
@@ -37,8 +38,13 @@ async function renderFirstPage(pdf: Blob): Promise<string> {
 
 // Lives as long as the app: a project Overleaf could not compile is not asked again on every visit.
 const failedThumbs = new Set<string>();
+let failedThumbsResetRegistered = false;
 
 function thumbDeps(authHeaders: AuthHeaders): OverleafThumbDeps {
+  if (!failedThumbsResetRegistered) {
+    failedThumbsResetRegistered = true;
+    registerSessionReset(() => failedThumbs.clear());
+  }
   return {
     store,
     failed: failedThumbs,

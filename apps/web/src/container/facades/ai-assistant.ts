@@ -76,13 +76,20 @@ interface StoredZoteroEntry {
 /** Draft kinds that change an existing paper; their approval checks the paper's revision. */
 const PAPER_EDIT_KINDS: ReadonlySet<AiProposalKind> = new Set(["append_paper_note", "paper_update", "paper_field_value"]);
 
+type AiAccessPolicyInstance = InstanceType<ReturnType<typeof readyCore>["AiAccessPolicy"]>;
+const cachedPolicies = new WeakMap<AiAssistantFacade, AiAccessPolicyInstance>();
+
 /** Browser-local grant manager. Sessions intentionally disappear on reload/sign-out. */
 export class AiAssistantFacade {
   private readonly sessions = new Map<string, AiActiveSession>();
   private readonly createGrant = new CreateAiSessionGrantUseCase();
-  private cachedPolicy: InstanceType<ReturnType<typeof readyCore>["AiAccessPolicy"]> | null = null;
-  private get policy() {
-    return (this.cachedPolicy ??= new (readyCore().AiAccessPolicy)());
+  private get policy(): AiAccessPolicyInstance {
+    let policy = cachedPolicies.get(this);
+    if (!policy) {
+      policy = new (readyCore().AiAccessPolicy)();
+      cachedPolicies.set(this, policy);
+    }
+    return policy;
   }
   private readonly createProposal: CreateAiProposalDraftUseCase;
 

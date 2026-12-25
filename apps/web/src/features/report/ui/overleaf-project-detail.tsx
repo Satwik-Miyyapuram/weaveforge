@@ -84,7 +84,17 @@ export function OverleafProjectDetail({
   }
 
   const canWrite = blockers.write === null && Boolean(sessionId);
-  const overleafUrl = report?.external_url ?? `https://www.overleaf.com/project/${encodeURIComponent(row.id)}`;
+  const fallbackOverleafUrl = `https://www.overleaf.com/project/${encodeURIComponent(row.id)}`;
+  const overleafUrl = (() => {
+    const raw = report?.external_url?.trim();
+    if (!raw) return fallbackOverleafUrl;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : fallbackOverleafUrl;
+    } catch {
+      return fallbackOverleafUrl;
+    }
+  })();
   const meta = [
     row.inAccount ? "In your Overleaf account" : "Not in the signed-in account",
     ...(report ? [`Linked to this project`, report.entry_file] : []),

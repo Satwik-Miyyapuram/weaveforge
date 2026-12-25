@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Paper, ReadingListItem, ReadingListTreeNode, VaultPage } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { formatError } from "@/lib/format-error";
@@ -123,6 +123,7 @@ export function ListNode(props: ListNodeProps) {
   // Remove, reorder, delete and unpin failures, shown under the items.
   const [actionError, setActionError] = useState<string | null>(null);
   const [addBusy, setAddBusy] = useState(false);
+  const reorderSeqRef = useRef(0);
   const hiddenKeys = useHiddenKeys();
   const [dragItemId, setDragItemId] = useState<string | null>(null);
   const [dropItemId, setDropItemId] = useState<string | null>(null);
@@ -197,13 +198,17 @@ export function ListNode(props: ListNodeProps) {
   async function applyOrder(next: string[] | null) {
     if (!next) return;
     const byId = new Map(items.map((i) => [i.id, i]));
+    if (next.some((id) => !byId.has(id))) return;
+    const seq = ++reorderSeqRef.current;
     const prev = items;
     setItems(next.map((id, sortOrder) => ({ ...byId.get(id)!, sortOrder })));
     const saved = await runListAction(async () => {
       await getContainer().readingLists.manageReadingList.reorderItems(list.id, next);
       onChanged();
     }, setActionError);
-    if (!saved) setItems(prev);
+    if (!saved && reorderSeqRef.current === seq) {
+      setItems(() => prev);
+    }
   }
 
   const itemIds = items.map((i) => i.id);

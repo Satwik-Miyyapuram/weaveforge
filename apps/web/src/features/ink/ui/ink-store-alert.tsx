@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { FormError } from "@/components/form-error";
 import { INK_NEEDS_FOLDER } from "./use-ink-note-store";
 
 /**
@@ -14,14 +15,16 @@ import { INK_NEEDS_FOLDER } from "./use-ink-note-store";
 export function InkStoreAlert({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p className="form-error ink-store-alert" role="alert">
-      {message}
-      {message === INK_NEEDS_FOLDER && (
-        <>
-          {" "}
-          <Link href="/settings#settings-workspace">Open folder</Link>
-        </>
-      )}
-    </p>
+    <div className="ink-store-alert">
+      <FormError>
+        {message}
+        {message === INK_NEEDS_FOLDER && (
+          <>
+            {" "}
+            <Link href="/settings#settings-workspace">Open folder</Link>
+          </>
+        )}
+      </FormError>
+    </div>
   );
 }

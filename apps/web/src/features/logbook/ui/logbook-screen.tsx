@@ -49,7 +49,12 @@ export function LogbookScreen() {
 
   const loadEntries = useCallback(() => getContainer().logbook.loadEntries(), []);
   const { data, loading, error, reload: load } = useScreenData("logbook", loadEntries);
-  const entries = data ?? emptyArray<LogEntry>();
+  const allEntries = data ?? emptyArray<LogEntry>();
+  const hiddenKeys = useHiddenKeys();
+  const entries = useMemo(
+    () => allEntries.filter((e) => !hiddenKeys.has(logKey(e.id))),
+    [allEntries, hiddenKeys],
+  );
   const [checkIns, setCheckIns] = useState<LabSnapshot[]>([]);
   const [checkInsError, setCheckInsError] = useState<string | null>(null);
   const loadCheckIns = useCallback(async () => {
@@ -523,13 +528,25 @@ function LogCalendar({
   const legend = calendarLegend(kindsByDay, monthKey, isCurrent);
   const step = (by: number) => onMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+  }, []);
+
   function jump(ymd: string) {
     onJump?.();
     const el = document.getElementById(`log-day-${ymd}`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     el.classList.add("is-jumped");
-    window.setTimeout(() => el.classList.remove("is-jumped"), 1400);
+    if (jumpTimerRef.current !== null) clearTimeout(jumpTimerRef.current);
+    jumpTimerRef.current = setTimeout(() => {
+      jumpTimerRef.current = null;
+      el.classList.remove("is-jumped");
+    }, 1400);
   }
 
   return (

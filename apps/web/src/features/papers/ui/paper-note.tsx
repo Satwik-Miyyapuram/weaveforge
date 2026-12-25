@@ -10,6 +10,7 @@ import { logToApp } from "@/lib/error-report/app-log";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { BellIcon, BellOffIcon, CommentsIcon, DeleteIcon, OpenIcon } from "@/components/view-icons";
 import { useCitationFormatPreference, WORKSPACE_PATH } from "@/lib/hooks/parts";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import {
   RecordActivity,
   RecordEmpty,
@@ -137,7 +138,8 @@ export function PaperNote({
   /** The APPEND / REPLACE choice, when a note has no template markers. */
   const [templateChoiceOpen, setTemplateChoiceOpen] = useState(false);
   const [editingIds, setEditingIds] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copiedKey, copy: copyWithFeedback } = useCopyFeedback(1500);
+  const copied = copiedKey === "cite";
   const [visual, setVisual] = useMdVisualMode();
   const previewSection = usePreviewSideSection(mode === "read" ? "edit" : mode);
   // Filled in while the editor is on screen, so the button can insert at the caret.
@@ -361,13 +363,9 @@ export function PaperNote({
     const text =
       citationFormat === "wikilink" ? `[[${paper.title}]]` : typedCore().formatPaperCitation(paper, citationFormat);
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch (err) {
+    await copyWithFeedback("cite", text, (err) => {
       setSaveError(`The clipboard is not available here: ${formatError(err)}`);
-    }
+    });
   }
 
   const citeKey = typeof paper.metadata?.["citeKey"] === "string" ? paper.metadata["citeKey"] : "";
