@@ -175,6 +175,7 @@ test.describe("sweep", () => {
 
     // The explorer paints only the rows in view (use-explorer-window), so read the keys a screenful at a time.
     const body = app.locator(".explorer-body");
+    await expect(body).toBeVisible({ timeout: 30_000 });
     const seen = new Set<string>();
     for (let top = 0; ; ) {
       await body.evaluate((el, t) => (el.scrollTop = t), top);

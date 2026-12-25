@@ -1,3 +1,10 @@
+@media (max-width: 899px) {
+  html {
+    scroll-padding-top: calc(var(--titlebar-h, 0px) + 64px);
+    scroll-padding-bottom: var(--fab-clear);
+  }
+}
+
 .app-shell {
   width: 100%;
   max-width: 100%;
