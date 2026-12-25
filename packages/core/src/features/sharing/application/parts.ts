@@ -9,7 +9,7 @@ import type {
   ShareableType,
   ShareLink,
 } from "../../../shared/core-contract.js";
-import { NotFoundError, PermissionError } from "../../../shared/errors.js";
+import { NotFoundError, PermissionError, ShareValidationError } from "../../../shared/errors.js";
 import type { IdGenerator } from "../../../shared/parts.js";
 import { rust } from "../../../shared/rust.js";
 import type { ICommentRepository, IShareRepository } from "../domain/parts.js";
@@ -36,7 +36,7 @@ export class CreateShareLinkUseCase {
     expiresAt?: string | null;
   }): Promise<{ linkId: string; urlToken: string }> {
     if (!input.resourceId) {
-      throw new Error("Share links require a specific resource.");
+      throw new ShareValidationError("Share links require a specific resource.");
     }
 
     const token = await this.deps.randomBytes(SHARE_LINK_TOKEN_BYTES);
@@ -142,7 +142,7 @@ export class RedeemShareLinkUseCase {
   async execute(urlToken: string): Promise<ResolvedShareLink> {
     const token = decodeToken(urlToken);
     const resolved = token && (await this.deps.shareLinks.redeem(await this.deps.tokenHasher.hash(token)));
-    if (!resolved) throw new Error(INVALID_LINK);
+    if (!resolved) throw new NotFoundError(INVALID_LINK);
     return resolved;
   }
 }

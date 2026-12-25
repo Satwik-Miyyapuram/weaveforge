@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import {
   CreateShareLinkUseCase,
+  NotFoundError,
   RedeemShareLinkUseCase,
   RevokeShareLinkUseCase,
+  ValidationError,
+  httpStatusForError,
 } from "../../../src/index.js";
 import { rust } from "../../../src/shared/rust.js";
 
@@ -150,4 +153,29 @@ test("a link can be redeemed more than once until it expires", async () => {
   const redeem = new RedeemShareLinkUseCase({ shareLinks: links, tokenHasher });
   assert.equal((await redeem.execute(urlToken)).resourceId, PAPER_ID);
   assert.equal((await redeem.execute(urlToken)).resourceId, PAPER_ID);
+});
+
+test("create and redeem share link throw typed 4xx errors", async () => {
+  const create = new CreateShareLinkUseCase({
+    shareLinks,
+    tokenHasher,
+    ids: { newId: () => crypto.randomUUID() },
+    clock: { nowIso: () => new Date().toISOString() },
+    randomBytes: randomBytesAsync,
+  });
+  await assert.rejects(
+    create.execute({ ownerId: "owner", resourceType: "paper", resourceId: "" }),
+    (err: unknown) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(httpStatusForError(err), 400);
+      return true;
+    },
+  );
+
+  const redeem = new RedeemShareLinkUseCase({ shareLinks, tokenHasher });
+  await assert.rejects(redeem.execute("%%%"), (err: unknown) => {
+    assert.ok(err instanceof NotFoundError);
+    assert.equal(httpStatusForError(err), 404);
+    return true;
+  });
 });

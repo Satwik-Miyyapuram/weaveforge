@@ -486,3 +486,75 @@ test("a file that is gone, or cannot be read, is written (06-03)", async () => {
   assert.ok(second.written.includes(path));
   assert.ok((await fs.readText(path)).includes("Body"));
 });
+
+test("held-back files are not recorded in mirrored digests or note bases", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const first = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "One"), note("n2", "Unchanged", "Stay")] }),
+    fs,
+    { project: THESIS },
+  );
+  const heldPath = at("notes/method.note.md");
+  const unchangedPath = at("notes/unchanged.note.md");
+  await fs.writeFile(heldPath, `${await fs.readText(heldPath)}\nReader edit.\n`);
+
+  const second = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "App edit"), note("n2", "Unchanged", "Stay")] }),
+    fs,
+    { project: THESIS, previousPaths: first.written, base: first.mirrored },
+  );
+
+  assert.deepEqual(second.heldBack, [heldPath]);
+  assert.equal(heldPath in second.mirrored, false, "unwritten content must not corrupt mirrored digest");
+  assert.equal(heldPath in second.bases, false, "unwritten content must not corrupt 3-way merge base");
+  assert.ok(unchangedPath in second.mirrored);
+  assert.ok(unchangedPath in second.bases);
+});
+
+test("a concurrent writeTextIf rejection omits the held-back path from mirrored and bases", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const first = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "One")] }),
+    fs,
+    { project: THESIS },
+  );
+  const path = at("notes/method.note.md");
+  const origReadText = fs.readText.bind(fs);
+  fs.readText = async (p: string) => {
+    const text = await origReadText(p);
+    if (p === path) await fs.writeFile(path, "concurrent external edit");
+    return text;
+  };
+
+  const second = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method", "Two")] }),
+    fs,
+    { project: THESIS, previousPaths: first.written, base: first.mirrored },
+  );
+
+  assert.deepEqual(second.heldBack, [path]);
+  assert.equal(path in second.mirrored, false);
+  assert.equal(path in second.bases, false);
+});
+
+test("a failed fs.remove does not report the path as removed", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const first = await mirrorWorkspace(
+    snapshot({ vaultPages: [note("n1", "Method"), note("n2", "Locked")] }),
+    fs,
+    { project: THESIS },
+  );
+  const lockedPath = at("notes/locked.note.md");
+  const origRemove = fs.remove.bind(fs);
+  fs.remove = async (p: string, opts?: { recursive?: boolean }) => {
+    if (p === lockedPath) throw new Error("EBUSY");
+    return origRemove(p, opts);
+  };
+
+  const second = await mirrorWorkspace(snapshot({ vaultPages: [note("n1", "Method")] }), fs, {
+    project: THESIS,
+    previousPaths: first.written,
+  });
+
+  assert.equal(second.removed.includes(lockedPath), false);
+});

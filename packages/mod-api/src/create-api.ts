@@ -51,10 +51,18 @@ export function createModApi(manifest: ModManifest, host: ModHost): { api: ModAp
   const live = new Set<Disposer>();
   const report = (error: unknown) => host.reportError(modId, error);
 
+  function isThenable(value: unknown): value is PromiseLike<unknown> {
+    return (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
+  }
+
   function guard<A extends unknown[], R>(fn: (...args: A) => R, fallback: R): (...args: A) => R {
     return (...args) => {
       try {
-        return fn(...args);
+        const result = fn(...args);
+        if (isThenable(result)) {
+          Promise.resolve(result).catch(report);
+        }
+        return result;
       } catch (error) {
         report(error);
         return fallback;
@@ -62,10 +70,44 @@ export function createModApi(manifest: ModManifest, host: ModHost): { api: ModAp
     };
   }
 
+  function guardAsync<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>): (...args: A) => Promise<R> {
+    return async (...args) => {
+      try {
+        return await fn(...args);
+      } catch (error) {
+        report(error);
+        throw error;
+      }
+    };
+  }
+
+  function guardResult<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+    return (...args) => {
+      let result: R;
+      try {
+        result = fn(...args);
+      } catch (error) {
+        report(error);
+        throw error;
+      }
+      if (isThenable(result)) {
+        return Promise.resolve(result).catch((error) => {
+          report(error);
+          throw error;
+        }) as unknown as R;
+      }
+      return result;
+    };
+  }
+
   function guardMount<Ctx>(mount: Mount<Ctx>): Mount<Ctx> {
     return (el, ctx) => {
       try {
         const cleanup = mount(el, ctx);
+        if (isThenable(cleanup)) {
+          Promise.resolve(cleanup).catch(report);
+          return undefined;
+        }
         return typeof cleanup === "function" ? guard(cleanup, undefined) : undefined;
       } catch (error) {
         report(error);
@@ -108,9 +150,9 @@ export function createModApi(manifest: ModManifest, host: ModHost): { api: ModAp
       registerPage: (p) => track(host.registerPage({ ...p, id: own(p.id), mount: guardMount(p.mount) })),
     },
     files: {
-      registerView: (v) => track(host.registerView({ ...v, mount: guardMount(v.mount) })),
-      registerImporter: (i) => track(host.registerImporter({ ...i, id: own(i.id) })),
-      registerExporter: (e) => track(host.registerExporter({ ...e, id: own(e.id) })),
+      registerView: (v) => track(host.registerView({ ...v, mount: guardMount((el, ctx) => v.mount(el, ctx)) })),
+      registerImporter: (i) => track(host.registerImporter({ ...i, id: own(i.id), import: guardAsync((file) => i.import(file)) })),
+      registerExporter: (e) => track(host.registerExporter({ ...e, id: own(e.id), export: guardResult((note) => e.export(note)) })),
     },
     markdown: {
       registerCodeBlock: (b) => track(host.registerCodeBlock({ ...b, render: guardMount((el, source: string) => b.render(el, source)) })),

@@ -130,15 +130,16 @@ export function encodeInkChunkBody(page: InkPage): Uint8Array {
 }
 
 /**
- * Pack a page into a chunk: a small body is stored raw, a large one compressed only when the codec
- * actually beat the raw bytes.
+ * Frame an uncompressed chunk body with its header, compressing only when the body crosses the
+ * raw threshold and the codec actually shrinks it. Shared by v1 (`encodeInkChunk`) and v2 flow
+ * chunks (`encodeInkFlowChunk`).
  */
-export async function encodeInkChunk(
-  page: InkPage,
+export async function packInkChunk(
+  body: Uint8Array,
+  makeHeader: (bodySize: number, payloadSize: number, compressed: boolean) => Uint8Array,
   codec: InkChunkCodec = identityInkChunkCodec,
 ): Promise<Uint8Array> {
   const core = rust();
-  const body = encodeInkChunkBody(page);
   let payload = body;
   let compressed = false;
   if (core.inkChunkShouldTryCompress(body.length)) {
@@ -150,9 +151,25 @@ export async function encodeInkChunk(
   }
 
   const chunk = new Uint8Array(INK_CHUNK_HEADER_BYTES + payload.length);
-  chunk.set(core.inkChunkHeaderBytes(body.length, payload.length, compressed), 0);
+  chunk.set(makeHeader(body.length, payload.length, compressed), 0);
   chunk.set(payload, INK_CHUNK_HEADER_BYTES);
   return chunk;
+}
+
+/**
+ * Pack a page into a chunk: a small body is stored raw, a large one compressed only when the codec
+ * actually beat the raw bytes.
+ */
+export async function encodeInkChunk(
+  page: InkPage,
+  codec: InkChunkCodec = identityInkChunkCodec,
+): Promise<Uint8Array> {
+  const core = rust();
+  return packInkChunk(
+    encodeInkChunkBody(page),
+    (bodySize, payloadSize, compressed) => core.inkChunkHeaderBytes(bodySize, payloadSize, compressed),
+    codec,
+  );
 }
 
 /* -------------------------------------------------------------------------
@@ -303,12 +320,13 @@ export function decodeInkChunkBody(body: Uint8Array): InkChunkView {
   };
 }
 
-/** Read header and decompress payload, checking body size against header. */
-export async function inflateInkChunk(
+/** Read a chunk's header and inflate its payload when compressed, verifying the unpacked byte count. */
+export async function unpackInkChunk<H extends Pick<InkChunkHeader, "bodySize" | "compressed">>(
   bytes: Uint8Array,
+  readHeader: (bytes: Uint8Array) => H,
   codec: InkChunkCodec = identityInkChunkCodec,
-): Promise<{ flags: number; body: Uint8Array }> {
-  const header = readInkChunkHeader(bytes);
+): Promise<{ header: H; body: Uint8Array }> {
+  const header = readHeader(bytes);
   const payload = bytes.subarray(INK_CHUNK_HEADER_BYTES);
   const body = header.compressed ? await codec.decompress(payload) : payload;
   if (body.length !== header.bodySize) {
@@ -316,6 +334,15 @@ export async function inflateInkChunk(
       `ink: inflate produced ${body.length} bytes, the header says ${header.bodySize}`,
     );
   }
+  return { header, body };
+}
+
+/** Read header and decompress payload, checking body size against header. */
+export async function inflateInkChunk(
+  bytes: Uint8Array,
+  codec: InkChunkCodec = identityInkChunkCodec,
+): Promise<{ flags: number; body: Uint8Array }> {
+  const { header, body } = await unpackInkChunk(bytes, readInkChunkHeader, codec);
   return { flags: header.flags, body };
 }
 

@@ -57,13 +57,6 @@ export const KIND_SUFFIX: Record<WorkspaceEntityType, string> = {
 };
 
 /**
- * Filesystem-safe, human-readable slug. Reserved Windows device names get a
- * suffix — a file called `con.md` cannot be created on Windows, and a folder
- * that will not round-trip on one platform is not portable.
- */
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-
-/**
  * Every project gets its own `slug--id6` folder and every entity path is inside one, so a mirror
  * run's "departures" are departures from this project only (two projects may share a name).
  */
@@ -440,14 +433,13 @@ export async function mirrorWorkspace(
   };
 
   for (const [path, content] of Object.entries(files)) {
-    mirrored[path] = rust().digestText(content);
-    const noteBase = rust().vaultPageBase(path, content);
-    if (noteBase) bases[path] = noteBase;
     // One read answers "is it there" and "what does it say"; null is missing.
     const current = await fs.readText(path).catch(() => null);
     if (current !== null) {
       if (current === content || rust().unstampForCompare(path, current) === rust().unstampForCompare(path, content)) {
         mirrored[path] = rust().digestText(current);
+        const noteBase = rust().vaultPageBase(path, current);
+        if (noteBase) bases[path] = noteBase;
         unchanged += 1;
         continue;
       }
@@ -455,7 +447,7 @@ export async function mirrorWorkspace(
       // wrote this path before and the file has moved on since, that difference
       // is the reader's edit: leave it, and say so.
       // The root README is shared by every project's mirror, so it never matches one project's base.
-      if (!rust().isAppOwnedPath(path) &&(await editedSinceBase(path, content, current))) {
+      if (!rust().isAppOwnedPath(path) && (await editedSinceBase(path, content, current))) {
         hold(path);
         continue;
       }
@@ -473,6 +465,9 @@ export async function mirrorWorkspace(
     } else {
       await fs.writeFile(path, content);
     }
+    mirrored[path] = rust().digestText(content);
+    const noteBase = rust().vaultPageBase(path, content);
+    if (noteBase) bases[path] = noteBase;
     written.push(path);
   }
 
@@ -504,8 +499,11 @@ export async function mirrorWorkspace(
       hold(path);
       continue;
     }
-    await fs.remove(path).catch(() => undefined);
-    removed.push(path);
+    const ok = await fs.remove(path).then(
+      () => true,
+      () => false,
+    );
+    if (ok) removed.push(path);
   }
 
   return { written, removed, unchanged, heldBack, mirrored, bases };

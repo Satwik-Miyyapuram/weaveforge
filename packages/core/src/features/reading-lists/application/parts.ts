@@ -1,5 +1,5 @@
 import { NotFoundError } from "../../../shared/errors.js";
-import type { Clock, IdGenerator } from "../../../shared/parts.js";
+import { type Clock, type IdGenerator, mapLimit } from "../../../shared/parts.js";
 import { rust } from "../../../shared/rust.js";
 import type {
   IReadingListItemRepository,
@@ -34,6 +34,8 @@ export interface ManageReadingListDeps {
   clock: Clock;
   ids: IdGenerator;
 }
+
+const LIST_WRITE_CONCURRENCY = 6;
 
 export class ManageReadingListUseCase {
   constructor(private readonly deps: ManageReadingListDeps) {}
@@ -86,8 +88,23 @@ export class ManageReadingListUseCase {
     const plan = rust().planItemOrder(listId, items, orderedItemIds);
     if (plan.error) throw new ReadingListValidationError(plan.error);
     const byId = new Map(items.map((i) => [i.id, i]));
-    for (const write of plan.writes) {
-      await this.deps.items.add({ ...byId.get(write.itemId)!, sortOrder: write.sortOrder });
+    const written: ReadingListItem[] = [];
+    const pending: Promise<void>[] = [];
+    try {
+      await mapLimit(plan.writes, LIST_WRITE_CONCURRENCY, (write) => {
+        const original = byId.get(write.itemId)!;
+        const op = this.deps.items.add({ ...original, sortOrder: write.sortOrder }).then(() => {
+          written.push(original);
+        });
+        pending.push(op);
+        return op;
+      });
+    } catch (err) {
+      await Promise.allSettled(pending);
+      await mapLimit(written, LIST_WRITE_CONCURRENCY, (original) =>
+        this.deps.items.add(original).catch(() => undefined),
+      );
+      throw err;
     }
   }
 
@@ -108,19 +125,45 @@ export class ManageReadingListUseCase {
 
     // One read of the lists; the tree is walked in memory.
     const all = await this.deps.lists.list();
-    for (const id of rust().deepestFirstListIds(listId, all)) {
-      for (const item of await this.deps.items.listItems(id)) {
-        await this.deps.items.remove(item.id);
+    const listById = new Map(all.map((entry) => [entry.id, entry]));
+    const deletedLists: ReadingList[] = [];
+    const deletedItems: ReadingListItem[] = [];
+    const pending: Promise<void>[] = [];
+    try {
+      for (const id of rust().deepestFirstListIds(listId, all)) {
+        const listItems = await this.deps.items.listItems(id);
+        await mapLimit(listItems, LIST_WRITE_CONCURRENCY, (item) => {
+          const op = this.deps.items.remove(item.id).then(() => {
+            deletedItems.push(item);
+          });
+          pending.push(op);
+          return op;
+        });
+        await this.deps.lists.delete(id);
+        const removedList = listById.get(id);
+        if (removedList) deletedLists.push(removedList);
       }
-      await this.deps.lists.delete(id);
+    } catch (err) {
+      await Promise.allSettled(pending);
+      // Restore lists shallowest-first so parent links exist before children.
+      for (const saved of [...deletedLists].reverse()) {
+        await this.deps.lists.save(saved).catch(() => undefined);
+      }
+      await mapLimit(deletedItems, LIST_WRITE_CONCURRENCY, (item) =>
+        this.deps.items.add(item).catch(() => undefined),
+      );
+      throw err;
     }
   }
 
-  /** Walk parentId links from listId up to the root. */
+  /** Walk parentId links from listId up to the root, stopping on any cycle. */
   private async ancestorListIds(listId: string): Promise<string[]> {
     const ancestors: string[] = [];
+    const seen = new Set<string>([listId]);
     let current = await this.deps.lists.getById(listId);
     while (current?.parentId) {
+      if (seen.has(current.parentId)) break;
+      seen.add(current.parentId);
       ancestors.push(current.parentId);
       current = await this.deps.lists.getById(current.parentId);
     }
@@ -144,11 +187,21 @@ export class ManageReadingListUseCase {
     ref: ItemRef,
     note?: string,
   ): Promise<ReadingListItem> {
-    const primary = await this.addToListOne(listId, ref, note);
-    for (const ancestorId of await this.ancestorListIds(listId)) {
-      await this.addToListOne(ancestorId, ref, undefined, listId);
+    const created: ReadingListItem[] = [];
+    try {
+      const primary = await this.addToListOne(listId, ref, note);
+      if (primary.created) created.push(primary.item);
+      for (const ancestorId of await this.ancestorListIds(listId)) {
+        const added = await this.addToListOne(ancestorId, ref, undefined, listId);
+        if (added.created) created.push(added.item);
+      }
+      return primary.item;
+    } catch (err) {
+      await mapLimit(created, LIST_WRITE_CONCURRENCY, (item) =>
+        this.deps.items.remove(item.id).catch(() => undefined),
+      );
+      throw err;
     }
-    return primary;
   }
 
   /**
@@ -193,9 +246,9 @@ export class ManageReadingListUseCase {
     ref: ItemRef,
     note?: string,
     inheritedFromListId?: string,
-  ): Promise<ReadingListItem> {
+  ): Promise<{ item: ReadingListItem; created: boolean }> {
     const existing = await this.findRef(listId, ref);
-    if (existing) return existing;
+    if (existing) return { item: existing, created: false };
 
     const siblings = await this.deps.items.listItems(listId);
     const sortOrder = rust().nextSortOrder(siblings);
@@ -214,9 +267,9 @@ export class ManageReadingListUseCase {
       if (!inheritedFromListId || !isInheritedLinkError(err)) throw err;
       const plain = { ...item, inheritedFromListId: undefined };
       await this.deps.items.add(plain);
-      return plain;
+      return { item: plain, created: true };
     }
-    return item;
+    return { item, created: true };
   }
 }
 
