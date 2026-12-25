@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/release-notices
-checked: 2026-11-13
+checked: 2026-12-25
 ---
 # Release notices
 
@@ -19,7 +19,7 @@ dismiss it.
 | Case | What you see |
 |---|---|
 | A notice you have not dismissed | The newest one, as a banner above the screen |
-| You dismissed it | It stays hidden, on this device and any other where you sign in |
+| You dismissed it | It stays hidden on this device/browser (stored locally, not synced to your account) |
 | No notice, or it could not be loaded | No banner. Nothing else changes |
 
 Notices are plain text. Only the newest unseen notice shows; older ones are

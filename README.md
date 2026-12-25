@@ -10,16 +10,19 @@ Most research tools split the job: Zotero for papers, Notion for notes, wandb fo
 
 ---
 
-## Two products, one database
+## Products and architecture
 
-| | **Web app** (`apps/web`) | **Python SDK** (`python/`) |
+| | **Desktop & Web app** (`apps/shell` + `apps/web`) | **Python SDK** (`python/`) |
 |---|--------------------------|----------------------------|
-| **What** | Next.js PWA — library, graph, plan, log, report, experiments, vault, sharing | Push runs, curves, and figures from training scripts |
-| **Install** | `npm install` + the OCI data stack | `pip install -e python` |
-| **Best for** | Day-to-day research in the browser | `@track_experiment`, Lightning/Keras callbacks, TensorBoard/wandb import |
+| **What** | Files-first Tauri desktop app (Windows x64/arm64) and statically exported Next.js web app — library, ink, canvas, graph, plan, log, report/Overleaf, experiments, vault, mods, and sharing | Push runs, curves, and figures from training scripts |
+| **Install** | Windows desktop installer or `npm ci && npm run generate` | `pip install weaveforge` (or `pip install -e python`) |
+| **Best for** | Day-to-day research on your local workspace folder with optional Git sync and lab sharing | `@track_experiment`, Lightning/Keras callbacks, TensorBoard/wandb import |
 | **Docs** | [Quick start ↓](#quick-start) · [Features ↓](#features) | [Python SDK ↓](#python-sdk) · [`python/README.md`](python/README.md) |
 
-Both talk to the **same Postgres schema** (`db/migrations/`; the folder keeps its old name, the database is the self-hosted one on OCI). Log a run in Python → compare it in the dashboard next to the paper it implements.
+Personal workspace data lives as plain files on your disk; shared lab data,
+collaboration rooms, and relay endpoints live on the OCI stack
+(`apps/relay/server` + Postgres `db/migrations/`). Log a run in Python →
+compare it in the dashboard next to the paper it implements.
 
 ---
 
@@ -58,9 +61,8 @@ npm run build:core
 npm run test:core          # the domain suite — no network, no browser
 ```
 
-1. Copy `apps/web/.env.local.example` → `apps/web/.env.local`. Set `NEXT_PUBLIC_DATA_URL` and `NEXT_PUBLIC_REALTIME_URL` to the Caddy gateway (e.g. `https://api.weaveforge.org`), and `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` to the auth project that issues sign-in tokens.
-2. Apply the schema to the OCI Postgres with `psql`, in order:
-   [`db/migrations-self-hosted-postgres/`](db/migrations-self-hosted-postgres/) **first**, then the main chain — see [`db/migrations/README.md`](db/migrations/README.md).
+1. Copy `apps/web/.env.local.example` → `apps/web/.env.local`. Set `NEXT_PUBLIC_DATA_URL`, `NEXT_PUBLIC_REALTIME_URL`, and `NEXT_PUBLIC_RELAY_URL` to the Caddy gateway (e.g. `https://api.weaveforge.org` and `https://api.weaveforge.org/relay`), and `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` to the auth project that issues sign-in tokens.
+2. Apply the schema to the OCI Postgres with `npm run migrate:schema` (or the 3-phase `psql` order in [`db/README.md`](db/README.md): `0000_self_host_prereqs.sql` first, then `db/migrations/*.sql`, then self-hosted follow-ups `0025`–`0030`).
 3. `npm run dev` → http://localhost:3000 — sign in, create a project, start adding papers.
 
 Full setup (Auth providers, integrations, deploy): sections below and [`docs/building/dev.md`](docs/building/dev.md).
@@ -110,14 +112,16 @@ train()
 - **Decorator or context manager** — creates experiment, logs curves to `experiment_metrics`, uploads artifacts, sets status on exit.
 - **Framework callbacks** — `weaveforge.integrations.lightning`, `.keras`.
 - **Import existing runs** — TensorBoard, wandb, or custom `MetricSource` (Open/Closed).
-- **CLI** — `weaveforge list`, `import-tb`, `import-wandb`.
+- **CLI** — `weaveforge import-tb`, `weaveforge import-wandb` (listing experiments via the remote API is not yet implemented; use the desktop or web dashboard).
 
-Generate a token in **Settings → Python SDK access tokens**, then configure:
+On desktop, press **Connect** in **Settings → AI & MCP** and the SDK reads
+`~/.weaveforge/mcp.json` automatically. For remote/CI runs, generate a token in
+**Settings → Access tokens**, then configure:
 
 ```bash
 export WEAVEFORGE_TOKEN=tt_...
-export WEAVEFORGE_API_URL=http://localhost:3000
-export WEAVEFORGE_PROJECT="My Thesis"   # or WEAVEFORGE_PROJECT_ID=<uuid>
+export WEAVEFORGE_API_URL=https://api.weaveforge.org/relay
+export WEAVEFORGE_PROJECT_ID=<uuid>
 ```
 
 Details: [`python/README.md`](python/README.md).
@@ -161,7 +165,7 @@ index.
 | [`docs/using/workspaces.md`](docs/using/workspaces.md) | Projects & workspaces — project boundaries, switching, multi-pane editor |
 | [`docs/using/workspace-folder.md`](docs/using/workspace-folder.md) | A folder of plain Markdown that mirrors your workspace, and reads your edits back |
 | [`python/README.md`](python/README.md) | Python SDK — push ML runs into the same dashboard |
-| [`docs/building/mcp.md`](docs/building/mcp.md) | MCP relay for driving WeaveForge from an AI assistant |
+| [`docs/building/mcp.md`](docs/building/mcp.md) | Local desktop MCP server and `weaveforge-research` bridge (31 tools) |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release history (whole project) |
 
 ### 2 — Hosting WeaveForge
@@ -174,7 +178,7 @@ index.
 | [`docs/running/storage/README.md`](docs/running/storage/README.md) | Blob storage as its own composition layer (R2, tiering, growth) |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Vulnerability reporting, RLS scope, data protection model |
 | [`docs/using/integrations.md`](docs/using/integrations.md) | Zotero, Git, Mattermost — provider setup and env vars |
-| [`docs/building/release.md`](docs/building/release.md) | The two release tracks: Python SDK (PyPI) and Android TWA |
+| [`docs/building/release.md`](docs/building/release.md) | The four release tracks: Desktop (Windows), Python SDK (PyPI), Android, and iOS |
 
 ### 3 — Developing WeaveForge
 
@@ -193,27 +197,28 @@ index.
 ### Monorepo layout
 
 ```
-apps/web/         Next.js PWA
+apps/web/         Next.js static export + desktop UI
 apps/pitch/       Static export of the pitch site (GitHub Pages)
-apps/shell/       Tauri desktop and Android shell around the web app
-apps/android/     Android inking shell (WebView + stylus overlay)
-apps/ios/         iOS WKWebView shell
-apps/relay/       Relay crates and the relay server on OCI
+apps/shell/       Tauri desktop shell (Windows x64/arm64; local HTTP/MCP, keychain, ink recogniser)
+apps/android/     Android inking shell (WebView + stylus overlay + deadlines widget)
+apps/ios/         iOS WKWebView shell (unsigned sideload build)
+apps/relay/       Rust relay crates (`wf-relay`) and OCI relay server (`apps/relay/server/src/routes.rs`)
 crates/           Rust core: wf-core, wf-ink, wf-wasm, wf-bindings, wf-store (see docs/building/core/)
 packages/core/    @weaveforge/core — shared domain + use-cases
-packages/wf-wasm/ wf-core as wasm, with types generated from Rust
-db/               SQL migrations 0001…0156 for the OCI Postgres (see db/migrations/README.md)
+packages/mod-api/ @weaveforge/mod-api — workspace mod API & manifest validator
+packages/wf-wasm/ wf-core + wf-ink as wasm, with types generated from Rust
+plugins/          weaveforge-research (local MCP bridge + skill) and create-weaveforge-mod CLI
+db/               SQL migrations 0001…0171 for the OCI Postgres (see db/migrations/README.md)
 infra/oci/        Docker Compose for the OCI server
-python/           weaveforge SDK
+python/           weaveforge Python SDK
 docs/             using/ building/ running/
 ```
 
 ### Database and auth
 
-**Data: self-hosted on OCI.** Postgres 16, PostgREST, Realtime and MinIO behind Caddy, from
-[`infra/oci/docker-compose.yml`](infra/oci/docker-compose.yml). Apply
-[`db/migrations-self-hosted-postgres/`](db/migrations-self-hosted-postgres/) first,
-then the main chain.
+**Data: self-hosted on OCI.** Postgres 16, PostgREST, Realtime, `weaveforge-relay`, and MinIO behind Caddy, from
+[`infra/oci/docker-compose.yml`](infra/oci/docker-compose.yml). Apply the schema in three phases via
+`npm run migrate:schema` (or see [`db/README.md`](db/README.md)).
 
 **Sign-in: Supabase Auth.** It issues the session tokens and nothing else; the OCI stack verifies
 them (`JWT_KEYS` carries the auth project's public keys). In the auth project, enable Email (and
@@ -222,30 +227,34 @@ optionally Google) and add `http://localhost:3000` to the redirect URLs.
 ### Environment (`apps/web/.env.local`)
 
 ```ini
-# The data API and realtime: the Caddy gateway on the OCI box.
+# The data API, realtime, and relay: the Caddy gateway on the OCI box.
 NEXT_PUBLIC_DATA_URL=https://<your-host>
 NEXT_PUBLIC_REALTIME_URL=https://<your-host>
+NEXT_PUBLIC_RELAY_URL=https://<your-host>/relay
 # Sign-in only: the auth project that issues session tokens.
 NEXT_PUBLIC_SUPABASE_URL=https://<your-auth-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
-# Server-only, required for linked Overleaf reports; never expose to the browser.
-# Use a stable long random value so stored credentials remain decryptable.
-# OVERLEAF_CREDENTIAL_KEY=...
-# Blobs: tiered (R2 hot + MinIO on OCI cold) — see docs/running/storage/README.md
-NEXT_PUBLIC_BLOB_PROVIDER=tiered
-BLOB_PROVIDER=tiered
 # Optional integration overrides — see docs/using/integrations.md
 ```
 
 ### Database
 
 ```bash
-for f in db/migrations-self-hosted-postgres/*.sql db/migrations/*.sql; do
+# Preferred (handles all 3 phases and guards against replaying over a populated DB):
+npm run migrate:schema
+
+# Or manually in 3 phases:
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations-self-hosted-postgres/0000_self_host_prereqs.sql
+for f in db/migrations/*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+done
+for f in db/migrations-self-hosted-postgres/*.sql; do
+  [ "$f" = "db/migrations-self-hosted-postgres/0000_self_host_prereqs.sql" ] && continue
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
 done
 ```
 
-Apply the full chain, self-hosted prerequisites first. Notable groups: org hierarchy (`0015`), sharing (`0018`), vault (`0027`), invite codes (`0028`), library pins (`0029`), share links (`0047`–`0049`), API tokens (`0061`), standalone role (`0064`), Overleaf linked reports (`0075`–`0077`), database hardening (`0078`–`0088`), and experiment metric chunks (`0115`). `0037`–`0041` and `0089`–`0095` created the client-side E2EE key tables; that feature was dropped, nothing reads them, and **`0099` drops the whole schema** — this paragraph used to claim no migration did. Full list: [`db/migrations/README.md`](db/migrations/README.md).
+Apply the full chain in three phases (`0000_self_host_prereqs.sql` first, `db/migrations/*.sql` second, then self-hosted follow-ups `0025`–`0030`). Notable groups: org hierarchy (`0015`), sharing (`0018`), vault (`0027`), invite codes (`0028`), library pins (`0029`), share links (`0047`–`0049`), API tokens (`0061`), standalone role (`0064`), database hardening (`0078`–`0088`), E2EE table removal (`0099`), experiment metric chunks (`0115`), and files-first server/shared-copy tables (`0161`–`0171`). Full list: [`db/migrations/README.md`](db/migrations/README.md).
 
 ### Collaboration
 
@@ -305,11 +314,12 @@ WeaveForge pricing and usage limits are planned separately.
 
 ## The desktop app
 
-`apps/shell` is a Tauri window that loads the web app — the same Next.js
-build a browser loads — and adds only what a browser cannot do. Like the pitch
-site, it is **not a copy**: the native parts (relays for CORS-bound requests,
-local files, ink recognition) are Rust in `apps/shell/src` and `crates/`, and the
-web app reaches them through its desktop bridge.
+`apps/shell` is a Tauri window that loads the statically exported web app
+(`apps/web`) and adds native capabilities: local files, OS keychain, Git sync,
+local HTTP/MCP server (`apps/shell/src/local_http/`), and ink recognition.
+`1.0.0` desktop releases ship Windows x64 and arm64 installers (Tauri-updater
+signed; not Windows Authenticode code-signed yet). iOS `1.0.0` ships as an
+unsigned `.ipa` for sideloading. See [`docs/building/release.md`](docs/building/release.md).
 
 ```bash
 npm run dev --workspace @weaveforge/web           # the app, on :3000
@@ -321,14 +331,16 @@ npm run tauri --workspace @weaveforge/shell dev   # a window pointed at it
 A public product page lives at `/pitch` in the app and is published to GitHub
 Pages as a static site.
 
-It is **not a copy**. `apps/pitch` is a second Next app with exactly one route,
-which re-exports the same page component the app serves — so every card on the
-marketing page is the product's own `<EntityCard>`, painted by the same
-`apps/web/src/app/styles/` and themed by the same tokens in `apps/web/src/app/themes/`. Change a card in the product
-and the published page changes with it.
+It is **not a copy**. `apps/pitch` is a second Next app that re-exports the
+same page component the app serves — so every card on the marketing page is the
+product's own `<EntityCard>`, painted by the same `apps/web/src/app/styles/`
+and themed by the same tokens in `apps/web/src/app/themes/`. Change a card in
+the product and the published page changes with it.
 
-It exists as a separate app because the product cannot be statically exported:
-it has 35 API routes and a runtime that expects a server. The pitch has neither.
+Both `apps/web` and `apps/pitch` statically export (`apps/web` talks to
+`apps/relay/server/src/routes.rs` on OCI and `apps/shell/src/local_http/` on
+desktop); `apps/pitch` stays a minimal standalone export so the public landing
+page deploys to GitHub Pages without shipping the full research workspace bundle.
 
 ```bash
 npm run dev --workspace @weaveforge/pitch      # :3300

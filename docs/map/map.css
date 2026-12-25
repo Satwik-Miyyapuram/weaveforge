@@ -4,6 +4,11 @@
   --line: #DDD8CE; --line-2: #ECE8E0; --accent: #4255C9; --accent-soft: #E7EAFB; --warm: #D27A26;
   --on-accent: #FFFFFF; --shadow: 0 16px 40px -26px rgba(30, 40, 110, .45);
   --ui: #4255C9; --hook: #7A55C7; --service: #1F8A70; --bridge: #C0631C; --core: #B7412E; --storage: #8A6A1F; --network: #2C7DA0;
+  /* Shared dark-theme token values (used by both prefers-color-scheme and explicit [data-theme="dark"]). */
+  --dark-surface: #17171A; --dark-card: #202024; --dark-ink: #ECEAE5; --dark-ink-2: #C6C2BA; --dark-muted: #98938A;
+  --dark-line: #36353A; --dark-line-2: #26262A; --dark-accent: #8E9CF5; --dark-accent-soft: #262B4D; --dark-warm: #E9A15C;
+  --dark-on-accent: #11131F; --dark-shadow: 0 16px 40px -26px rgba(0, 0, 0, .8);
+  --dark-ui: #8E9CF5; --dark-hook: #B59CF0; --dark-service: #5CC6A6; --dark-bridge: #EE9A5A; --dark-core: #F0806C; --dark-storage: #D2B260; --dark-network: #6BB8DA;
   --serif: 'Source Serif 4', Georgia, serif;
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -12,18 +17,18 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --surface: #17171A; --card: #202024; --ink: #ECEAE5; --ink-2: #C6C2BA; --muted: #98938A;
-    --line: #36353A; --line-2: #26262A; --accent: #8E9CF5; --accent-soft: #262B4D; --warm: #E9A15C;
-    --on-accent: #11131F; --shadow: 0 16px 40px -26px rgba(0, 0, 0, .8);
-    --ui: #8E9CF5; --hook: #B59CF0; --service: #5CC6A6; --bridge: #EE9A5A; --core: #F0806C; --storage: #D2B260; --network: #6BB8DA;
+    --surface: var(--dark-surface); --card: var(--dark-card); --ink: var(--dark-ink); --ink-2: var(--dark-ink-2); --muted: var(--dark-muted);
+    --line: var(--dark-line); --line-2: var(--dark-line-2); --accent: var(--dark-accent); --accent-soft: var(--dark-accent-soft); --warm: var(--dark-warm);
+    --on-accent: var(--dark-on-accent); --shadow: var(--dark-shadow);
+    --ui: var(--dark-ui); --hook: var(--dark-hook); --service: var(--dark-service); --bridge: var(--dark-bridge); --core: var(--dark-core); --storage: var(--dark-storage); --network: var(--dark-network);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --surface: #17171A; --card: #202024; --ink: #ECEAE5; --ink-2: #C6C2BA; --muted: #98938A;
-  --line: #36353A; --line-2: #26262A; --accent: #8E9CF5; --accent-soft: #262B4D; --warm: #E9A15C;
-  --on-accent: #11131F; --shadow: 0 16px 40px -26px rgba(0, 0, 0, .8);
-  --ui: #8E9CF5; --hook: #B59CF0; --service: #5CC6A6; --bridge: #EE9A5A; --core: #F0806C; --storage: #D2B260; --network: #6BB8DA;
+  --surface: var(--dark-surface); --card: var(--dark-card); --ink: var(--dark-ink); --ink-2: var(--dark-ink-2); --muted: var(--dark-muted);
+  --line: var(--dark-line); --line-2: var(--dark-line-2); --accent: var(--dark-accent); --accent-soft: var(--dark-accent-soft); --warm: var(--dark-warm);
+  --on-accent: var(--dark-on-accent); --shadow: var(--dark-shadow);
+  --ui: var(--dark-ui); --hook: var(--dark-hook); --service: var(--dark-service); --bridge: var(--dark-bridge); --core: var(--dark-core); --storage: var(--dark-storage); --network: var(--dark-network);
   color-scheme: dark;
 }
 .L-ui { --c: var(--ui); } .L-hook { --c: var(--hook); } .L-service { --c: var(--service); } .L-bridge { --c: var(--bridge); }
@@ -127,8 +132,8 @@ figure.shot img { max-width: 100%; height: auto; border-radius: 14px; border: 1p
 .dots button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .dots button:hover { border-color: var(--accent); }
 @media (pointer: coarse) {
-  .dots button { position: relative; }
-  .dots button::after { content: ""; position: absolute; inset: -11px; }
+  .dots { gap: 8px; }
+  .dots button { width: 44px; height: 44px; font-size: 13px; }
 }
 
 .soon-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
@@ -203,8 +208,6 @@ details.settings p { margin: 6px 0 0; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 36px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
 .legend li { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.empty { padding: 30px 0; max-width: 420px; }
-.empty .bars { cursor: default; }
 
 .foot { margin-top: 72px; padding-block: 30px; border-top: 1px solid var(--line-2); }
 

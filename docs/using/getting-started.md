@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/startup
   - apps/web/src/app/page.tsx
-checked: 2026-11-23
+checked: 2026-12-25
 ---
 # Getting started
 

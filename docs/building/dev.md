@@ -91,7 +91,7 @@ When landing sharing, library, or org onboarding work, confirm:
 | **Share matching** | Use `shareCoversResource` / `shareAllowsComment` from `@weaveforge/core` in use-cases — never in UI components. |
 | **Library pins** | Writes go through `PinSharedResourceUseCase`; repos must pass `runLibraryPinRepositoryContract`. |
 | **Screen data** | Multi-repo orchestration lives in `Load*ScreenUseCase` classes wired in `bootstrap.ts`, not in React screens. Pin merge uses `mergePinnedScreenData` from `@weaveforge/core`. |
-| **Pinned owner labels** | `buildMemberNameMap` may be named only in `features/sharing/application/member-labels.ts` (the definition), `features/sharing/application/load-pinned-owner-names.ts` (the wrapper) and `features/sharing/ui/shared-with-me-screen.tsx` (which builds from members its use-case already loaded, so it costs no extra directory read). Anywhere else, call `loadPinnedOwnerNames()`. `check:dry` searches all of `features/`, not just `ui/`, and fails on a fourth caller — it could not see `application/` before, which is where the real callers are. |
+| **Pinned owner labels** | `memberNameMap` may be named only in `features/sharing/application/parts.ts` (the definition and wrapper), `features/sharing/ui/shared-with-me-screen.tsx`, and `features/sharing/ui/note-comments.tsx` (matching `MEMBER_LABEL_ALLOWED` in `scripts/check-dry.mjs`). Anywhere else, call `loadPinnedOwnerNames()`. `check:dry` searches all of `features/`, not just `ui/`, and fails on another caller. |
 | **Duplicate copy** | Papers: `DuplicateSharedPaperUseCase` (core). Vault pages: `DuplicateSharedVaultPageUseCase` (web, asset re-upload). Both require an active share grant. |
 | **Org API routes** | Shared helpers in `apps/relay/server/src/org_routes.rs`; code preview requires auth. |
 | **Standalone onboarding** | Client calls `complete_org_setup()` RPC; `/api/org/standalone` is the JWT fallback only. |
@@ -136,10 +136,7 @@ Two more rules the checker cannot see, so they are on you:
   splits into, with an `index.ts` re-exporting the entry point so importers do
   not change. `features/reader/ui/pdf-reader/` and `app/pitch/` are worked
   examples; see [`docs/building/design.md`](design.md) § 3.2.2.
-- **A precondition shared by two routes lives in one `_shared.ts`.** Two copies
-  of an auth check is a way for them to drift apart —
-  [`api/account/delete-user/_shared.ts`](../../apps/web/src/app/api/account/delete-user/_shared.ts)
-  and [`api/sdk/_shared.ts`](../../apps/web/src/app/api/sdk/_shared.ts).
+- **A precondition shared by two relay handlers lives in one shared module** (e.g. `apps/relay/server/src/auth.rs`, `apps/relay/server/src/org_routes.rs`, and `apps/shell/src/local_http/`). Two copies of an auth check is a way for them to drift apart.
 
 ## Dependencies that look unused
 
@@ -217,7 +214,7 @@ These tests run in `check:all` and on every PR.
 
 | Required check | What it runs |
 |----------------|--------------|
-| **build-and-test** | `npm run build:core`, core + web + desktop tests, schema and RLS tests (which now include the schema invariants: every `public` table has RLS, every RLS table has a policy, every `security definer` function pins `search_path`, no definer function is anon-executable outside its allowlist), typecheck, the eight boundary gates as **separate steps** plus an aggregate step that fails the job if any did not pass, lint, Next.js build, `check:deployment-surface` |
+| **build-and-test** | `npm run build:core`, core + web + desktop tests, schema and RLS tests (which now include the schema invariants: every `public` table has RLS, every RLS table has a policy, every `security definer` function pins `search_path`, no definer function is anon-executable outside its allowlist), typecheck, the eleven boundary gates as **separate steps** plus an aggregate step that fails the job if any did not pass, lint, Next.js build, `check:deployment-surface` |
 | **python-sdk** | ruff, mypy, pytest |
 | **dco** | [`scripts/check-dco.sh`](../../scripts/check-dco.sh) and its Node twin [`scripts/check-dco.mjs`](../../scripts/check-dco.mjs) — every commit the PR adds carries a `Signed-off-by:` line naming its own author. Bot commits are exempt (GitHub's `<name>[bot]@users.noreply.github.com` convention), because a sign-off certifies the author and Dependabot cannot write one — without it every dependency PR would block on this required check. CI runs both scripts, so the two cannot drift; the `.mjs` is the copy a Windows contributor can run: `npm run check:dco -- origin/main HEAD`. Commit with `git commit -s`; sign off a branch already written with `git rebase --signoff origin/main`. Reads only what the PR adds, so the unsigned history before the check is not its business. |
 

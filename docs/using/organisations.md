@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/org
   - crates/wf-core/src/org.rs
-checked: 2026-12-11
+checked: 2026-12-25
 ---
 # Organisations (labs)
 

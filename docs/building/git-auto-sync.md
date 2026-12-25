@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/workspace/test/folder-remote-sync.test.ts
   - crates/wf-store/src/git/repo.rs
   - crates/wf-core/src/sync/git_policy.rs
-checked: 2026-11-17
+checked: 2026-12-25
 ---
 # Git auto-sync
 

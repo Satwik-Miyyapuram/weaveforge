@@ -1,6 +1,6 @@
 {
   "name": "create-weaveforge-mod",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Start a WeaveForge mod from a template or an example.",
   "license": "AGPL-3.0-only",
   "private": true,

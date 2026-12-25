@@ -9,11 +9,12 @@ For somebody using the app.
 - [Your account](using/account.md) — signing in, local mode, the privacy notice, password reset and invite links
 - [Getting started](using/getting-started.md) — your first project, paper and note, in 10 minutes
 - [The desktop and mobile apps](using/desktop.md) — installing on Windows, Mac, and Android, what an installed window can do, and working without an account
+- [Projects](using/projects.md) — per-project folders, settings, library pins, and switching projects
 - [Projects and workspaces](using/workspaces.md) — project boundaries, switching, multi-pane editor, and organisation modes
 - [The workspace folder](using/workspace-folder.md) — your notes as files on your own disk
 - [Storage and sync](using/sync.md) — where your work lives, and what syncs when
 - [Release notices](using/release-notices.md) — the what's-new banner after an update
-- [Upgrading to 0.9.8](using/upgrading-to-098.md) — what changed in sync and keys
+- [Upgrading from 0.9.x to 1.0.0](using/upgrading-to-098.md) — what changed in sync, keys, and retired server routes
 - [Collaborative editing](using/collaborative-editing.md) — two people in one document
 - [Organisations](using/organisations.md) — labs: create or join with an invite code, roles, who sees whom
 - [Paste](using/paste.md) — what happens to what you paste in
@@ -51,7 +52,7 @@ For somebody changing the code.
 - [How WeaveForge is put together](building/architecture-map.md) — where code lives and what runs offline
 - [Core modules](building/core/README.md) — one page per Rust core module: what is in Rust, how the app calls it, what stays in TypeScript
 - [The atlas](atlas.html) — the same map as one drawn page, every figure read off this commit
-- [Performance](building/performance.md) — keep-alive screens, the boot snapshot, idle memory and how to measure them
+- [Performance](building/performance.md) — keep-alive screens, bundle/WASM budgets, idle memory, and how to measure them
 - [Text merge](building/core/text_merge.md) — the three-way merge behind conflict copies
 - [Developer guide](building/dev.md) — running it, the checks, the hygiene rules
 - [Design principles](building/design.md)

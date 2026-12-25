@@ -1,8 +1,13 @@
 import { createRequire } from "node:module";
-const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/weaveforge/repo/apps/web/package.json")("@playwright/test");
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const { chromium } = createRequire(path.join(REPO_ROOT, "apps/web/package.json"))("@playwright/test");
+const CDP_URL = process.env.CDP_URL ?? `http://127.0.0.1:${process.env.CDP_PORT ?? "9223"}`;
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 60000);
 const launch = Number(process.argv[2]);
-const b = await chromium.connectOverCDP("http://127.0.0.1:9223");
+const b = await chromium.connectOverCDP(CDP_URL);
 let p;
 for (let i = 0; i < 100 && !p; i++) { p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith("https://app.localhost")); if (!p) await new Promise((r) => setTimeout(r, 100)); }
 // wait until the dashboard shows real content

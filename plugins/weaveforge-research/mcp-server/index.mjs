@@ -75,7 +75,7 @@ function offline(request, why) {
       return reply(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: "weaveforge-workspace", version: "1" },
+        serverInfo: { name: "weaveforge-workspace", version: "1.0.0" },
       });
     case "ping":
       return reply(id, {});

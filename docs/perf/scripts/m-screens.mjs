@@ -1,9 +1,14 @@
 // In-app tab switches (click -> wf:screen:<x>:shown + 2 rAF), then per-screen memory (private per process + allocator dump).
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-const { chromium } = createRequire("C:/Users/Satwik/Documents/MSc/weaveforge/repo/apps/web/package.json")("@playwright/test");
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const { chromium } = createRequire(path.join(REPO_ROOT, "apps/web/package.json"))("@playwright/test");
+const CDP_URL = process.env.CDP_URL ?? `http://127.0.0.1:${process.env.CDP_PORT ?? "9223"}`;
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 15 * 60000);
-const b = await chromium.connectOverCDP("http://127.0.0.1:9223");
+const b = await chromium.connectOverCDP(CDP_URL);
 const p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith("https://app.localhost"));
 const nav = ["Notes", "Papers", "Reading lists", "Log", "Plan", "Experiments", "Report", "Graph", "Home"];
 async function go(label) {
@@ -58,11 +63,13 @@ for (const round of [1, 2, 3]) {
   }
 }
 if (process.argv.includes("tabs")) process.exit(0);
-const mem = (dump) => JSON.parse(execFileSync("node", ["C:/Users/Satwik/Documents/MSc/weaveforge/repo/scripts/perf/memory.mjs", "--json", ...(dump ? ["--dump"] : [])], { encoding: "utf8", maxBuffer: 1 << 26 }));
+const mem = (dump) => JSON.parse(execFileSync(process.execPath, [path.join(REPO_ROOT, "scripts/perf/memory.mjs"), "--json", ...(dump ? ["--dump"] : [])], { encoding: "utf8", maxBuffer: 1 << 26 }));
+const SAMPLE_PAPER = process.env.PERF_PAPER_PATH ?? "ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction.paper.md";
+const SAMPLE_CANVAS = process.env.PERF_CANVAS_PATH ?? "ai-stuff/notes/test.canvas";
 const screens = [
   ["dashboard", "/dashboard"], ["notes", "/notes"], ["papers", "/papers"],
-  ["reader", "/reader?paper=" + encodeURIComponent("ai-stuff/papers/barlow-twins-self-supervised-learning-via-redundancy-reduction--5efc3f.paper.md")],
-  ["canvas", "/notes?page=" + encodeURIComponent("ai-stuff/notes/test.canvas")], ["dashboard-again", "/dashboard"],
+  ["reader", "/reader?paper=" + encodeURIComponent(SAMPLE_PAPER)],
+  ["canvas", "/notes?page=" + encodeURIComponent(SAMPLE_CANVAS)], ["dashboard-again", "/dashboard"],
 ];
 for (const [name, url] of screens) {
   await open(url);

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/git
   - crates/wf-core/src/repos
-checked: 2026-11-13
+checked: 2026-12-25
 ---
 # Git
 

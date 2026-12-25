@@ -33,16 +33,13 @@ unmount and mount (the comment in the file cites about 110 ms for Papers).
   once a screen has been hidden for `HIDDEN_RELEASE_MS` (60 seconds). Heavy
   parts that can be rebuilt, such as painted pages and caches, free themselves
   then and repaint on return. It is false again as soon as the screen is shown.
-- While the window is minimized, the shell asks WebView2 for a Low memory target
-  and goes back to Normal on restore (`apps/shell/src/idle_memory.rs`, Windows,
-  WebView2 runtime 1.0.1774 or newer). The page keeps running, so sync and
-  timers go on. Other platforms do nothing.
-- Every PDF the person has open shares one pdf.js worker (`openPdfDocument` in
-  `lib/parts.ts`, used by the reader and ink). pdf.js otherwise starts a worker
-  per document, about 8 MB each, and the workspace keeps every PDF tab's
-  document open behind the visible one. The worker ends with the last document.
-  Search indexing and a dropped PDF keep their own worker, so background
-  parsing never waits in front of the page being read.
+- While the window is minimized — or after 5 minutes unfocused or 30 seconds
+  without input while focused — the shell asks WebView2 for a Low memory target
+  and goes back to Normal on activity/restore (`apps/shell/src/idle_memory.rs`,
+  Windows, WebView2 runtime 1.0.1774 or newer). The page keeps running, so sync
+  and timers go on. Other platforms do nothing.
+- PDF rendering outside Overleaf uses PDFium (`@embedpdf/pdfium`), loaded lazily
+  when a PDF page is drawn; `pdfjs-dist` is used only by the Overleaf IDE preview.
 
 ## Measuring
 
@@ -51,10 +48,20 @@ unmount and mount (the comment in the file cites about 110 ms for Papers).
   canvases, images, workers and the working set of every WebView2 process by
   type, plus the shell. `--dump` adds Chromium's own split and takes about 5
   seconds. It is read-only.
+- `node scripts/perf/budget.mjs [--idle]` checks the composited layer, tile, GPU,
+  and private-memory budgets from `.agents/ui-layers.md` against WeaveForge Dev.
+- `node scripts/perf/input-budget.mjs key|pen` measures DOM mutations, layouts,
+  style recalcs, and script time per keystroke or pen move in WeaveForge Dev.
+- `node scripts/perf/baseline.mjs [out-dir]` records a multi-phase navigation,
+  PDF scroll, and ink-scroll timing/memory baseline against WeaveForge Dev.
 - `npm run bundle:budget` (`scripts/check-bundle-budget.mjs`) sums the gzipped
   JS each route loads from the build manifest and compares the largest against
-  a budget. It is a ratchet: the default is 340 KB, a few routes have a higher
+  a budget. It is a ratchet: the default (`ROUTE_BUDGET_KB`) is 445 KB (457 KB
+  with the 12 KB environment allowance), and a few routes have a higher
   allowance that may only come down. Run it after `npm run build`.
+- `npm run wasm:budget` (`scripts/check-wasm-budget.mjs`) checks the gzipped
+  size of `packages/wf-wasm/pkg/wf_wasm_bg.wasm` and its JS glue against the
+  ratcheted WASM budget.
 
 ## Related
 
