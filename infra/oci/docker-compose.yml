@@ -286,6 +286,8 @@ services:
     depends_on:
       - postgrest
       - realtime
+    environment:
+      RELAY_PUBLIC_HOST: ${RELAY_PUBLIC_HOST:-api.weaveforge.org}
     ports:
       - "127.0.0.1:8080:8080"
       # The docs' demo app (see the :8081 site in the Caddyfile).
@@ -346,8 +348,9 @@ services:
       BLOB_COLD_SECRET_ACCESS_KEY: ${BLOB_COLD_SECRET_ACCESS_KEY:-}
       BLOB_COLD_BUCKET: ${BLOB_COLD_BUCKET:-}
       BLOB_VIEW_SECRET: ${BLOB_VIEW_SECRET:-}
-      # Optional fixed base for signed view URLs, e.g. https://api.weaveforge.org/relay; blank derives it from the request.
+      # Fixed base for signed view URLs, e.g. https://api.weaveforge.org/relay; when blank, only hosts in BLOB_VIEW_ALLOWED_HOSTS or RELAY_ALLOWED_ORIGINS are accepted.
       BLOB_VIEW_ORIGIN: ${BLOB_VIEW_ORIGIN:-}
+      BLOB_VIEW_ALLOWED_HOSTS: ${BLOB_VIEW_ALLOWED_HOSTS:-}
       # /api/settings/*: MCP token switch ("false" or "0" turns it off) and the credential-sealing key.
       RELAY_MCP_ENABLED: ${RELAY_MCP_ENABLED:-true}
       OVERLEAF_CREDENTIAL_KEY: ${OVERLEAF_CREDENTIAL_KEY:-}

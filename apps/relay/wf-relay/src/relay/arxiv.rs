@@ -104,6 +104,10 @@ async fn fetch_atom(
         status: 200,
         headers: vec![
             ("content-type".to_string(), content_type),
+            (
+                "content-security-policy".to_string(),
+                "default-src 'none'; sandbox".to_string(),
+            ),
             ("x-content-type-options".to_string(), "nosniff".to_string()),
         ],
         body,

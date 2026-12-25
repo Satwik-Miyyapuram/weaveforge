@@ -174,3 +174,18 @@ fn view_secret_shorter_than_the_minimum_is_none() {
     let cfg = StorageConfig::from_env(env_of(&[&[("BLOB_VIEW_SECRET", short.as_str())]]));
     assert_eq!(cfg.view_secret, None);
 }
+
+#[test]
+fn view_allowed_hosts_are_split_trimmed_and_lowercased() {
+    let cfg = StorageConfig::from_env(env_of(&[&[(
+        "BLOB_VIEW_ALLOWED_HOSTS",
+        " API.WeaveForge.ORG , , localhost:8787 ,, ",
+    )]]));
+    assert_eq!(
+        cfg.view_allowed_hosts,
+        vec![
+            "api.weaveforge.org".to_string(),
+            "localhost:8787".to_string()
+        ]
+    );
+}

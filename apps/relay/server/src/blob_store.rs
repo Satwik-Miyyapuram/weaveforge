@@ -242,7 +242,11 @@ pub async fn upload(
     .await
     .map_err(store_failure)?;
     if let Err(err) = registry_register(db, bucket, path, size).await {
-        if let Err(del_err) = delete_object(&state.client, target, &key, now_seconds()).await {
+        // Only roll back the object when we can confirm no prior registry row exists:
+        // on overwrite or a transient DB outage, deleting the object would destroy a live blob.
+        if matches!(registry_tier(db, bucket, path).await, Ok(None))
+            && let Err(del_err) = delete_object(&state.client, target, &key, now_seconds()).await
+        {
             eprintln!("[blobs] rollback delete failed for {key}: {del_err}");
         }
         return Err(BlobError::Db(err));

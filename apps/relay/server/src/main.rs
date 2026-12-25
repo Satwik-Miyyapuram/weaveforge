@@ -110,6 +110,7 @@ async fn run() -> Result<(), String> {
     .await;
     let _ = shutdown_tx.send(true);
     let _ = persist.await;
+    hub::shutdown_rooms(&collab).await;
     hub::persist_all(&collab).await;
     served.map_err(|e| format!("server stopped: {e}"))
 }

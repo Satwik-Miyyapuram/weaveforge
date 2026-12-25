@@ -672,6 +672,9 @@ fn apply_locked(
     if inner.retired {
         return Err("stale");
     }
+    if inner.shutting_down {
+        return Err("shutdown");
+    }
     if inner.status == DocStatus::Closing {
         return Err("closing");
     }
@@ -796,11 +799,15 @@ async fn acquire(
         {
             eprintln!("collab writer {}: {error}", room.item_id);
             let _rolled_back = room.inner.lock().await.lease.release(device, &client.user);
-            return send_text(socket, protocol::denied_json("storage")).await;
+            Err("storage")
+        } else {
+            Ok(reply)
         }
-        reply
     };
-    send_text(socket, protocol::lease_reply_json(&reply)).await
+    match reply {
+        Ok(reply) => send_text(socket, protocol::lease_reply_json(&reply)).await,
+        Err(reason) => send_text(socket, protocol::denied_json(reason)).await,
+    }
 }
 
 /// Clears the lease when `device` and `user` hold it; returns (released, doc is closing).

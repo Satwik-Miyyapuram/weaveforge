@@ -62,6 +62,7 @@ fn storage(up: &Upstream) -> StorageConfig {
         cold: None,
         view_secret: Some("s".to_string()),
         view_origin: None,
+        view_allowed_hosts: vec!["relay.test".to_string(), "api.weaveforge.org".to_string()],
     }
 }
 
@@ -713,4 +714,97 @@ async fn signed_urls_reject_spoofed_proto_host_or_prefix() {
         let (status, _) = send(&up, req).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{extra:?}");
     }
+}
+
+#[tokio::test]
+async fn signed_urls_reject_untrusted_host_and_forwarded_host() {
+    let up = upstream(vec![]).await;
+    let body = r#"{"bucket":"paper-images","paths":["user-1/a.png"]}"#;
+    let untrusted: &[&[(&str, &str)]] = &[
+        &[("host", "evil.example")],
+        &[("x-forwarded-host", "evil.example")],
+        &[("host", "relay.test"), ("x-forwarded-host", "evil.example")],
+    ];
+    for extra in untrusted {
+        let req = request_with("POST", "/api/blobs/signed-urls", body, extra);
+        let (status, _) = send(&up, req).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{extra:?}");
+    }
+    // Fail closed when neither BLOB_VIEW_ORIGIN nor any allowed host is configured.
+    let no_allowlist = StorageConfig {
+        view_allowed_hosts: Vec::new(),
+        ..storage(&up)
+    };
+    let req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        body,
+        &[("host", "relay.test")],
+    );
+    let (status, _, _) = reply(&up, no_allowlist, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn signed_urls_accept_host_from_allowed_origins() {
+    let up = upstream(vec![
+        (
+            BLOBS,
+            vec![json_reply(200, r#"[{"path":"user-1/a.png","tier":"hot"}]"#)],
+        ),
+        (RPC_ACCESS, vec![json_reply(200, "null")]),
+    ])
+    .await;
+    let no_extra_hosts = StorageConfig {
+        view_allowed_hosts: Vec::new(),
+        ..storage(&up)
+    };
+    let supabase = format!("http://127.0.0.1:{}", up.port);
+    let custom_state = Arc::new(AppState {
+        config: Config {
+            data_url: format!("{supabase}/rest/v1"),
+            supabase_url: supabase,
+            anon_key: "anon".to_string(),
+            service_role_key: "service".to_string(),
+            jwt_secret: Some("secret".to_string()),
+            allowed_origins: vec!["https://app.weaveforge.org".to_string()],
+            bind: "127.0.0.1:0".parse().expect("addr"),
+        },
+        client: reqwest::Client::new(),
+        relay: RelayConfig::production(),
+        upstreams: MetaUpstreams::production(),
+        pages: RateLimiter::new(PAGE_FETCH_LIMIT),
+        pastes: RateLimiter::new(PASTE_FETCH_LIMIT),
+        storage: no_extra_hosts,
+        settings: SettingsConfig::default(),
+    });
+    let body = r#"{"bucket":"paper-images","paths":["user-1/a.png"]}"#;
+    let ok_req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        body,
+        &[("host", "app.weaveforge.org")],
+    );
+    let ok_resp = app(custom_state.clone())
+        .oneshot(ok_req)
+        .await
+        .expect("router");
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    let ok_bytes = to_bytes(ok_resp.into_body(), 1 << 20).await.expect("body");
+    let ok_json: Value = serde_json::from_slice(&ok_bytes).expect("json");
+    assert!(
+        ok_json["urls"][0]
+            .as_str()
+            .expect("url")
+            .starts_with("https://app.weaveforge.org/api/blobs/content?t=")
+    );
+
+    let bad_req = request_with(
+        "POST",
+        "/api/blobs/signed-urls",
+        body,
+        &[("host", "evil.example")],
+    );
+    let bad_resp = app(custom_state).oneshot(bad_req).await.expect("router");
+    assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
 }

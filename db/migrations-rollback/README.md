@@ -41,6 +41,7 @@ node -e "const{Client}=require('pg');const fs=require('fs');(async()=>{const c=n
 | `0168_legacy_rows_pending_097.sql` | Drops `legacy_rows_pending_097()` — lossless; do not run while the 0.9.8 web old-user gate is live |
 | `0170_lab_snapshots_project_text.sql` | Turns `lab_snapshots.project_id` back into `uuid` with FK to `projects` (refuses while non-UUID folder-name rows exist) |
 | `0171_shared_doc_access_search_path.sql` | Reverts `shared_doc_access(text, uuid)` `search_path` from `public, pg_temp` back to `public` — lossless, minor search-path hardening regression |
+| `0172_highest_stored_metric_steps.sql` | Drops `highest_stored_metric_steps(uuid[], text[])` — lossless in data; roll back the relay server before running |
 
 This table had drifted three migrations behind the folder — `0116`, `0131` and
 `0132` were all absent, and a rollback nobody can find is one nobody runs.

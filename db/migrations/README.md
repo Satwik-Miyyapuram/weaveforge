@@ -117,3 +117,4 @@ live on the OCI server.
 | `0169` | `delete_auth_user_mirror()`: account deletion removes the OCI copy of the auth user |
 | `0170` | `lab_snapshots.project_id` becomes text with no foreign key, so check-ins from a files workspace (project = folder name) save |
 | `0171` | Hardens `shared_doc_access(text, uuid)` (`SECURITY DEFINER`) with `SET search_path = public, pg_temp` |
+| `0172` | `highest_stored_metric_steps(uuid[], text[])` (`SECURITY INVOKER`): per-series `MAX(step)` RPC for SDK metric ingest |

@@ -153,16 +153,27 @@ fn revoke_token(token: &str, now: SystemTime, exp_secs: Option<u64>) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     let _ = map.insert(token_digest(token), exp);
-    if map.len() > MAX_REVOKED_TOKENS {
-        map.retain(|_, &mut e| e > now_secs);
+    prune_revoked_tokens(&mut map, now_secs, MAX_REVOKED_TOKENS);
+}
+
+/// Drops expired entries first, then batch-evicts earliest-expiring entries down
+/// to 90% of `cap` in O(N) average time so inserts stay amortized O(1).
+fn prune_revoked_tokens(map: &mut HashMap<[u8; 32], u64>, now_secs: u64, cap: usize) {
+    if map.len() <= cap {
+        return;
     }
-    if map.len() > MAX_REVOKED_TOKENS {
-        let excess = map.len() - MAX_REVOKED_TOKENS;
-        let mut entries: Vec<(u64, [u8; 32])> = map.iter().map(|(&k, &v)| (v, k)).collect();
-        entries.sort_unstable_by_key(|(e, _)| *e);
-        for (_, k) in entries.into_iter().take(excess) {
-            let _ = map.remove(&k);
-        }
+    map.retain(|_, &mut e| e > now_secs);
+    if map.len() <= cap {
+        return;
+    }
+    let target = cap * 9 / 10;
+    let count = (map.len() - target).min(map.len());
+    let mut entries: Vec<(u64, [u8; 32])> = map.iter().map(|(&k, &v)| (v, k)).collect();
+    if count < entries.len() {
+        let _ = entries.select_nth_unstable_by_key(count, |(e, _)| *e);
+    }
+    for (_, k) in entries.into_iter().take(count) {
+        let _ = map.remove(&k);
     }
 }
 
@@ -679,5 +690,19 @@ mod tests {
         let exp = sealed_token_exp(&token, "user-1", KEY);
         revoke_token(&token, now, exp);
         assert_eq!(open_token(&token, "user-1", now, KEY), Ok(None));
+    }
+
+    #[test]
+    fn prune_revoked_tokens_drops_expired_then_batch_evicts_earliest() {
+        let mut map = HashMap::new();
+        for i in 0u64..101 {
+            let _ = map.insert(token_digest(&format!("tok-{i}")), 1_000 + i);
+        }
+        // None expired yet at now = 900 -> batch evicts down to 90% (90), keeping the latest 90.
+        prune_revoked_tokens(&mut map, 900, 100);
+        assert_eq!(map.len(), 90);
+        assert!(!map.contains_key(&token_digest("tok-0")));
+        assert!(!map.contains_key(&token_digest("tok-10")));
+        assert!(map.contains_key(&token_digest("tok-100")));
     }
 }

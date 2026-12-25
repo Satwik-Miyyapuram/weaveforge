@@ -390,18 +390,28 @@ async fn arxiv(
     answer_response(answer)
 }
 
-/// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge, then XFF).
+/// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge, then the
+/// rightmost valid IP in `X-Forwarded-For`). Parsed as `IpAddr` to bound key size
+/// and reject spoofed garbage.
 fn client_ip_from(headers: &HeaderMap) -> String {
-    for name in ["cf-connecting-ip", "x-forwarded-for"] {
-        if let Some(ip) = headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        {
-            return ip.to_owned();
-        }
+    if let Some(ip) = headers
+        .get("cf-connecting-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .and_then(|v| v.parse::<std::net::IpAddr>().ok())
+    {
+        return ip.to_string();
+    }
+    if let Some(ip) = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            v.rsplit(',')
+                .map(str::trim)
+                .find_map(|hop| hop.parse::<std::net::IpAddr>().ok())
+        })
+    {
+        return ip.to_string();
     }
     "unknown".to_owned()
 }
@@ -547,4 +557,37 @@ fn answer_response(answer: Answer) -> Response {
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue};
+
+    use super::client_ip_from;
+
+    #[test]
+    fn client_ip_parses_cf_connecting_ip_or_rightmost_valid_xff() {
+        let mut headers = HeaderMap::new();
+        let _ = headers.insert(
+            "cf-connecting-ip",
+            HeaderValue::from_static(" 203.0.113.5 "),
+        );
+        let _ = headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("1.1.1.1, 198.51.100.9"),
+        );
+        assert_eq!(client_ip_from(&headers), "203.0.113.5");
+
+        let mut xff_only = HeaderMap::new();
+        let _ = xff_only.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("spoofed-garbage, 198.51.100.9, 2001:db8::1"),
+        );
+        assert_eq!(client_ip_from(&xff_only), "2001:db8::1");
+
+        let mut bad = HeaderMap::new();
+        let _ = bad.insert("cf-connecting-ip", HeaderValue::from_static("not-an-ip"));
+        let _ = bad.insert("x-forwarded-for", HeaderValue::from_static("also-garbage"));
+        assert_eq!(client_ip_from(&bad), "unknown");
+    }
 }

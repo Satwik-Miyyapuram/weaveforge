@@ -42,10 +42,11 @@ pub fn semantic_scholar_target(pathname: &str, search: &str, upstream: &str) -> 
     Some(format!("{upstream}/{rest}{search}"))
 }
 
-/// True when `rest` carries percent-encoded dots, slashes or backslashes (`%2e`, `%2f`, `%5c`).
+/// True when `rest` carries percent-encoded dots, slashes, backslashes, or a
+/// percent sign (`%2e`, `%2f`, `%5c`, `%25`) that could double-decode upstream.
 fn has_encoded_traversal(rest: &str) -> bool {
     let lower = rest.to_ascii_lowercase();
-    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%25")
 }
 
 /// True when `rest` starts with 1+ ASCII letters followed by `://`.

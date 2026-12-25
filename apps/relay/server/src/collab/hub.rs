@@ -71,6 +71,9 @@ pub struct RoomInner {
     pub clients: usize,
     /// Set when a restore replaced this room: it takes no more updates (its log is the new room's).
     pub retired: bool,
+    /// Set during server shutdown before the final `persist_all`: rejects new updates
+    /// while still allowing the final save and log truncation to finish cleanly.
+    pub shutting_down: bool,
     /// Bytes of the doc's state held outside the log (the last save), so this plus the log's
     /// length past `log_mark` bounds the doc's size without encoding it.
     pub base_len: u64,
@@ -361,6 +364,7 @@ pub async fn open_room(state: &CollabState, row: DocRow) -> Result<Arc<Room>, St
         log: opened.log,
         clients: 0,
         retired: false,
+        shutting_down: false,
         base_len,
         // A log left from before a restart may repeat the row's state; counting it all is safe.
         log_mark: 0,
@@ -483,12 +487,12 @@ async fn maybe_compact_log(room: &Room, saved_len: u64) -> Result<(), String> {
     if log_len <= saved_len.saturating_mul(2) {
         return Ok(());
     }
-    let full = {
+    let (full, compacted_unsaved) = {
         let inner = room.inner.lock().await;
         if inner.retired {
             return Ok(());
         }
-        encode_full(&inner.doc)
+        (encode_full(&inner.doc), inner.unsaved_bytes)
     };
     let full_len = u64::try_from(full.len()).unwrap_or(u64::MAX);
     let handle = room.log_handle.clone();
@@ -498,9 +502,10 @@ async fn maybe_compact_log(room: &Room, saved_len: u64) -> Result<(), String> {
         .map_err(|err| err.to_string())?;
     let mut inner = room.inner.lock().await;
     if !inner.retired {
+        let added_during_compact = inner.unsaved_bytes.saturating_sub(compacted_unsaved);
         inner.base_len = 0;
         inner.log_mark = 0;
-        inner.unsaved_bytes = full_len;
+        inner.unsaved_bytes = full_len.saturating_add(added_during_compact);
     }
     Ok(())
 }
@@ -536,6 +541,18 @@ pub async fn remove_if_idle(hub: &Hub, room: &Arc<Room>) {
     let inner = room.inner.lock().await;
     if inner.clients == 0 {
         hub.remove_if_same(room);
+    }
+}
+
+/// Marks every open room as shutting down so detached WebSockets cannot apply
+/// further updates, and broadcasts a close event before the final `persist_all`.
+pub async fn shutdown_rooms(state: &CollabState) {
+    for room in state.hub.rooms() {
+        {
+            let mut inner = room.inner.lock().await;
+            inner.shutting_down = true;
+        }
+        room.send(Event::Close(event_json("shutdown")));
     }
 }
 
