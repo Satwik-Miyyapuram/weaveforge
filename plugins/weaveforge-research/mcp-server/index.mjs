@@ -90,12 +90,24 @@ function offline(request, why) {
   }
 }
 
+function isNotificationRequest(request) {
+  return !("id" in request) || request.id === undefined;
+}
+
+function errorId(request) {
+  return typeof request.id === "string" || typeof request.id === "number" ? request.id : null;
+}
+
 async function forward(request) {
-  const isNotification = request.id === undefined || request.id === null;
+  if (typeof request.method !== "string" || request.method.length === 0) {
+    return failure(errorId(request), -32600, "Invalid request.");
+  }
+  const isNotification = isNotificationRequest(request);
+  const id = request.id ?? null;
   const { url, token } = settings();
   if (!isLoopbackUrl(url)) {
     log(`refusing ${url}: only http://127.0.0.1 is allowed`);
-    return isNotification ? null : failure(request.id, -32000, "WeaveForge MCP only talks to 127.0.0.1.");
+    return isNotification ? null : failure(id, -32000, "WeaveForge MCP only talks to 127.0.0.1.");
   }
   if (!token) return isNotification ? null : offline(request, `Not connected. ${CONNECT_HINT}`);
 
@@ -111,7 +123,7 @@ async function forward(request) {
   } catch (error) {
     if (error?.name === "TimeoutError") {
       log(`timed out after ${REQUEST_TIMEOUT_MS / 1000}s waiting for ${url}`);
-      return isNotification ? null : failure(request.id, -32000, `WeaveForge did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`);
+      return isNotification ? null : failure(id, -32000, `WeaveForge did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`);
     }
     log(`cannot reach ${url}: ${error?.cause?.code ?? error?.message ?? error}`);
     return isNotification ? null : offline(request, CLOSED_HINT);
@@ -126,7 +138,7 @@ async function forward(request) {
     return JSON.parse(body);
   } catch {
     log(`unexpected answer (${response.status}): ${body.slice(0, 200)}`);
-    return failure(request.id, -32000, `WeaveForge answered ${response.status}.`);
+    return failure(id, -32000, `WeaveForge answered ${response.status}.`);
   }
 }
 
@@ -143,8 +155,8 @@ async function handleBatch(batch) {
       if (answer) responses.push(answer);
     } catch (error) {
       log(error?.stack ?? String(error));
-      if (item.id !== undefined && item.id !== null) {
-        responses.push(failure(item.id, -32603, "Bridge error."));
+      if (!isNotificationRequest(item)) {
+        responses.push(failure(errorId(item), -32603, "Bridge error."));
       }
     }
   }
@@ -184,7 +196,7 @@ lines.on("line", (line) => {
   // In order, one at a time: clients match answers by id, but logs read better.
   queue = queue.then(() => forward(request).then(write, (error) => {
     log(error?.stack ?? String(error));
-    if (request.id !== undefined && request.id !== null) write(failure(request.id, -32603, "Bridge error."));
+    if (!isNotificationRequest(request)) write(failure(errorId(request), -32603, "Bridge error."));
   }));
 });
 lines.on("close", () => {

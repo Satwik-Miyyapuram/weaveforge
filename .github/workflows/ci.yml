@@ -175,7 +175,7 @@ jobs:
       # the same eleven in the same order for anyone running it by hand.
       #
       # THE COST OF SPLITTING: this list is now written twice, here and in the
-      # `check:boundaries` script. Adding an eighth gate to package.json and not
+      # `check:boundaries` script. Adding a twelfth gate to package.json and not
       # to this list means CI stops running it — silently, and in the direction of
       # less checking. Whoever edits `check:boundaries` should edit this too, and
       # the boundary-checks table in docs/building/dev.md is generated from the

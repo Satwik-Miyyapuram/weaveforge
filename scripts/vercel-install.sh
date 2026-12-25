@@ -16,6 +16,11 @@ export PATH="$bin:$PATH"
 rustup toolchain install
 
 wb=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+arch=$(uname -m)
+if [ "$arch" != "x86_64" ]; then
+  echo "FAIL: scripts/vercel-install.sh requires x86_64 Linux (got $arch)." >&2
+  exit 1
+fi
 dir="wasm-bindgen-$wb-x86_64-unknown-linux-musl"
 archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
@@ -35,6 +40,7 @@ else
   echo "FAIL: no pinned SHA-256 for wasm-bindgen $wb; update scripts/vercel-install.sh or set WASM_BINDGEN_SHA256." >&2
   exit 1
 fi
+mkdir -p "$bin"
 tar -xzf "$archive" -C "$bin" --strip-components=1 "$dir/wasm-bindgen"
 
 # ci installs exactly what package-lock.json pins, like the CI workflows.

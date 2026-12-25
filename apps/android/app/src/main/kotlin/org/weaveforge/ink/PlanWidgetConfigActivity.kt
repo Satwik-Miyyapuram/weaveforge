@@ -31,7 +31,7 @@ class PlanWidgetConfigActivity : Activity() {
         findViewById<Button>(R.id.setup_save).setOnClickListener {
             val url = PlanWidgetModel.widgetUrl(
                 input.text.toString(),
-                HostAllowList.parse(BuildConfig.ALLOWED_HOSTS),
+                HostAllowList.parse(BuildConfig.WIDGET_ALLOWED_HOSTS),
                 allowCleartext = BuildConfig.APP_URL.startsWith("http:"),
             )
             if (url == null) {

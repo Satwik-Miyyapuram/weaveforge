@@ -27,15 +27,16 @@ fetch`, indistinguishable from a dead network.
 
 | Host | Serves | Deployed from |
 |---|---|---|
-| `app.weaveforge.org` | the web app (and the Android TWA wraps this host) | `apps/web` on Vercel |
+| `app.weaveforge.org` | the web app (and the Android/iOS shells load this host) | `apps/web` on Vercel |
 | `www.weaveforge.org` | the pitch site; old `/docs/*` pages redirect to the help site | `apps/pitch` on GitHub Pages (`apps/pitch/public/CNAME`) |
 | `docs.weaveforge.org` | the help site; `www.weaveforge.org/docs/*` redirects here | the OCI server |
 | `api.weaveforge.org` | PostgREST data + realtime | the self-hosted box — [oracle-shift-guide](oracle-shift.md) |
 
-`CORS_ALLOWED_ORIGINS` on the API box must list `https://app.weaveforge.org`
-and `app://weaveforge` — the desktop shell's renderer sends the latter as its
-Origin, and the Caddyfile's allowlist (`infra/oci/Caddyfile`) names both.
-Without the desktop origin the app can still work on this computer, but every
+`CORS_ALLOWED_ORIGINS` on the API box must list `https://app.weaveforge.org`,
+`https://app.localhost` (Tauri desktop on Windows), and `app://localhost`
+(Tauri desktop on macOS/Linux) — the Caddyfile's allowlist
+(`infra/oci/Caddyfile`) includes them alongside the legacy origin.
+Without the desktop origins the app can still work on this computer, but every
 sign-in or sync attempt from it dies as "Could not reach api.weaveforge.org".
 Preview deployments (`*.vercel.app`) are deliberately not on it: they would be
 new origins on every deploy. Test previews against a local API, or add the one
@@ -156,8 +157,11 @@ The web app finds the relay through `NEXT_PUBLIC_RELAY_URL`, read at build time.
 Set it wherever `apps/web` is built, for example
 `NEXT_PUBLIC_RELAY_URL=https://api.weaveforge.org/relay`. Without it the app
 calls `/api/...` on its own origin, where a web build has no routes, so
-Settings, the PDF reader, Overleaf and MCP access all get 404. The desktop app
-does not use it.
+Settings, the PDF reader, Overleaf and MCP access all get 404. The desktop build
+also sets `NEXT_PUBLIC_RELAY_URL` (see `.github/workflows/release-desktop.yml`
+and `.github/workflows/ci.yml`) for online features such as shared workspaces,
+collaboration, Overleaf, and issue reporting, while local-first workspace routes
+talk to the desktop shell's loopback HTTP server.
 
 | Path | Method | What it does |
 |---|---|---|
@@ -291,10 +295,11 @@ Do **not** abstract PostgREST per-table — one adapter class per repository is 
 ## Python SDK
 
 The SDK does not touch the database, so a backend swap costs it nothing.
-`python/weaveforge/container.py` wires everything against the web app's
-`/api/sdk/*` endpoints using a single bearer token, which is what keeps database
-URLs and keys out of training environments. Whatever the web app runs on behind
-those endpoints, the SDK is unchanged.
+`python/weaveforge/container.py` wires everything against the `/api/sdk/*`
+endpoints served by the desktop app's local HTTP server or the OCI relay using a
+single bearer token, which is what keeps database URLs and keys out of training
+environments. Whatever the backend runs on behind those endpoints, the SDK is
+unchanged.
 
 ---
 

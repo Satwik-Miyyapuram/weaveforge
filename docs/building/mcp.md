@@ -81,9 +81,11 @@ total: 16 read tools, 14 `suggest_*` draft tools, and
   (`redirect: "error"`), and caps each forwarded request at 120 s.
 - No direct AI writes or deletes: `suggest_*` tools only create pending
   proposals for human review in `/ai-review`.
-- Every read tool declares `resultsAreUntrusted`, and results go out through
-  `mcpReadResult` (nonce-carrying fence, untrusted-content notice, and counted
-  truncation). See [`docs/SECURITY.md`](../SECURITY.md).
+- Every read tool routes its output through `mcp_read_result`
+  (`apps/shell/src/local_http/mcp_read.rs`, backed by
+  `crates/wf-core/src/ai/mcp_result.rs`) for a nonce-carrying fence,
+  untrusted-content notice, and counted truncation. See
+  [`docs/SECURITY.md`](../SECURITY.md).
 
 ## Verification
 

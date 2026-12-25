@@ -151,25 +151,51 @@ export function switchCases(rel) {
 }
 
 /**
+ * Parse searchable workspace entity kind names (all `ENTITY_DIRS` except `InkPage`)
+ * from `crates/wf-core/src/sync/folder_layout.rs`.
+ */
+export function parseSearchKinds(folderLayoutSource) {
+  const asStrBlock = /pub const fn as_str[\s\S]*?match self \{([\s\S]*?)\n\s*\}/.exec(folderLayoutSource)?.[1] ?? "";
+  const names = new Map(
+    [...asStrBlock.matchAll(/Self::(\w+)\s*=>\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]),
+  );
+  const dirsBlock = /pub const ENTITY_DIRS:[\s\S]*?=\s*&\[([\s\S]*?)\];/.exec(folderLayoutSource)?.[1] ?? "";
+  const kinds = [];
+  for (const m of dirsBlock.matchAll(/WorkspaceEntityType::(\w+)/g)) {
+    if (m[1] === "InkPage") continue;
+    const name = names.get(m[1]);
+    if (name) kinds.push(name);
+  }
+  return kinds;
+}
+
+/**
  * Parse the local MCP server's tools as `{ name, description }` from Rust `tool("name", ...)` calls.
  * Handles both plain string literals and `&format!("...", ...)` descriptions.
  */
-export function parseWorkspaceMcpTools(source) {
+export function parseWorkspaceMcpTools(source, searchKinds = []) {
   const draftNote = /\bconst\s+DRAFT_NOTE:\s*&str\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(source)?.[1] ?? "";
   const pageSpan = /\bconst\s+DEFAULT_PAGE_SPAN:\s*\w+\s*=\s*(\d+)/.exec(source)?.[1] ?? "";
+  const inlineKindsBlock = /\bconst\s+SEARCH_KINDS:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/.exec(source)?.[1];
+  const resolvedKinds = inlineKindsBlock
+    ? [...inlineKindsBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    : searchKinds;
+  const kindsJoined = resolvedKinds.join(", ");
   return [
     ...source.matchAll(/\btool\(\s*"([a-z_]+)",\s*(?:&format!\(\s*)?"((?:[^"\\]|\\.)*)"/g),
   ].map((match) => ({
     name: match[1],
     description: match[2]
       .replaceAll("{DRAFT_NOTE}", draftNote)
-      .replaceAll("{DEFAULT_PAGE_SPAN}", pageSpan),
+      .replaceAll("{DEFAULT_PAGE_SPAN}", pageSpan)
+      .replace("{}", kindsJoined),
   }));
 }
 
 /** The local MCP server's tools as `{ name, description }`, read from `tool("name", ...)` in Rust. */
 export function workspaceMcpTools() {
-  return parseWorkspaceMcpTools(read("apps/shell/src/local_http/mcp_tools.rs"));
+  const searchKinds = parseSearchKinds(read("crates/wf-core/src/sync/folder_layout.rs"));
+  return parseWorkspaceMcpTools(read("apps/shell/src/local_http/mcp_tools.rs"), searchKinds);
 }
 
 /** The assistant's tools by kind, read from the dispatch and the desktop server. */

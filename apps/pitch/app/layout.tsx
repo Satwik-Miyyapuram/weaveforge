@@ -3,6 +3,7 @@ import { FONT_VARIABLES } from "@/app/fonts";
 import "@/app/globals.css";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/theme";
 import { pitchShareMetadata } from "@/app/pitch/share-card";
+import { resolvePagesDomain } from "../scripts/lib/pages-domain.mjs";
 
 /**
  * Root document for the exported pitch site.
@@ -25,7 +26,7 @@ const basePath = process.env.BASE_PATH ?? "";
  * image URLs in `@/app/pitch/share-card` stay relative — and relative is what
  * keeps them correct under a non-empty `BASE_PATH`.
  */
-const SITE_URL = `https://${process.env.PAGES_DOMAIN || "www.weaveforge.org"}`;
+const SITE_URL = `https://${resolvePagesDomain(process.env.PAGES_DOMAIN)}`;
 
 /**
  * Title, description and the whole Open Graph / Twitter block come from the

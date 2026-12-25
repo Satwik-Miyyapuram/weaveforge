@@ -20,3 +20,8 @@
 # The wrapper jar is fetched by Bubblewrap and must stay byte-identical to the
 # template's, so git must not touch it in either direction.
 /apps/web/twa/gradle/wrapper/gradle-wrapper.jar binary
+
+# YAML files (including apps/ios/project.yml) are parsed by Unix tools in CI;
+# CRLF leaks carriage returns into awk-extracted versions and filenames.
+*.yml text eol=lf
+*.yaml text eol=lf

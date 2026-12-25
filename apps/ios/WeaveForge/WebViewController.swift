@@ -37,7 +37,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     private func presentSafari(_ url: URL) {
-        guard presentedViewController == nil else { return }
+        guard presentedViewController == nil, let host = url.host, !host.isEmpty else { return }
         present(SFSafariViewController(url: url), animated: true)
     }
 
@@ -93,6 +93,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         guard terminationReloadTimestamps.count < Self.maxTerminationReloads else { return }
         terminationReloadTimestamps.append(now)
-        webView.reload()
+        if webView.url != nil {
+            webView.reload()
+        } else {
+            webView.load(URLRequest(url: NavigationPolicy.appURL))
+        }
     }
 }

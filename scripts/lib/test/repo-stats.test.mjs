@@ -70,19 +70,24 @@ fn tools() {
   tool("alpha", "Plain description.", json!({}), &[], false);
   tool("beta", &format!("Suggest thing.{DRAFT_NOTE}"), json!({}), &[], true);
   tool("gamma", &format!("Up to {DEFAULT_PAGE_SPAN} pages."), json!({}), &[], true);
+  tool("delta", &format!("Kinds: {}.", kinds.join(", ")), json!({}), &[], true);
 }
 `;
-    assert.deepEqual(parseWorkspaceMcpTools(sample), [
+    assert.deepEqual(parseWorkspaceMcpTools(sample, ["vault_page", "paper"]), [
       { name: "alpha", description: "Plain description." },
       { name: "beta", description: "Suggest thing. Leaves a draft." },
       { name: "gamma", description: "Up to 10 pages." },
+      { name: "delta", description: "Kinds: vault_page, paper." },
     ]);
   });
 
   it("detects all 31 workspace MCP tools in apps/shell/src/local_http/mcp_tools.rs", () => {
     const tools = workspaceMcpTools();
     assert.equal(tools.length, 31);
-    assert.ok(tools.some((t) => t.name === "search_workspace"));
+    const search = tools.find((t) => t.name === "search_workspace");
+    assert.ok(search);
+    assert.doesNotMatch(search.description, /\{\}/);
+    assert.match(search.description, /vault_page, paper, reading_list/);
     assert.ok(tools.some((t) => t.name === "suggest_note_create"));
     assert.ok(tools.some((t) => t.name === "experiment_tracking_setup"));
   });

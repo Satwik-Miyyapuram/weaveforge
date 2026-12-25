@@ -445,7 +445,7 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       };
       for (const el of document.querySelectorAll('h1, h2, h3, button, a[href], [role="tab"]')) {
         if (occlusionIssues >= 10) break;
-        if (el.closest(".title-bar, .nav, .cm-editor, .pdf-page, .textLayer, [aria-hidden=true], [inert]")) continue;
+        if (el.closest(".title-bar, .nav, .cm-editor, .pdf-reader-page, .pdf-reader-textlayer, .textLayer, [aria-hidden=true], [inert]")) continue;
         const r = visible(el);
         if (!r || r.width < 8 || r.height < 8) continue;
         const cx = r.left + r.width / 2;
@@ -487,7 +487,8 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
     let clipIssues = 0;
     for (const el of document.querySelectorAll<HTMLElement>("body *")) {
       if (clipIssues >= 10) break;
-      if (el.closest(".cm-editor, .pdf-page, .textLayer, svg, canvas, [aria-hidden=true]")) continue;
+      if (el.closest(".cm-editor, .pdf-reader-page, .pdf-reader-textlayer, .textLayer, svg, canvas, [aria-hidden=true]")) continue;
+      if (!visible(el)) continue;
       if (el.clientWidth <= 1 && el.clientHeight <= 1) continue;
       const ownText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       if (!ownText) continue;
@@ -573,7 +574,7 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
     for (const el of document.querySelectorAll("body *")) {
       if (faint >= 10) break;
       if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())) continue;
-      if (!visible(el) || el.closest("[disabled],[aria-disabled=true],[aria-hidden=true],svg,canvas,.cm-editor,.pdf-page,.textLayer")) continue;
+      if (!visible(el) || el.closest("[disabled],[aria-disabled=true],[aria-hidden=true],svg,canvas,.cm-editor,.pdf-reader-page,.pdf-reader-textlayer,.textLayer")) continue;
       // Mid-transition colours (a theme switch fading a card) are not the settled ones; skip rather than guess.
       const moving = (e: Element) => e.getAnimations().some((a) => a.playState === "running");
       if (moving(el)) continue;

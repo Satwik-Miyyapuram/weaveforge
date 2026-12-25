@@ -118,10 +118,10 @@ characters (zero-width, bidi overrides, control codes) are removed.
 
 **Outbound — results we return.** WeaveForge's own MCP tools hand library
 content to a third-party agent that may hold shell and write tools of its own,
-so the same treatment is applied on the way out by `mcpReadResult`: notice,
-fence, and an honest, counted truncation. Every read tool declares
-`resultsAreUntrusted` in the tool manifest, which makes shipping raw content a
-contradiction of the manifest rather than an omission nobody notices.
+so the same treatment is applied on the way out by `mcp_read_result` (wired
+through `apps/shell/src/local_http/mcp_read.rs` and
+`crates/wf-core/src/ai/mcp_result.rs`): notice, nonce-carrying fence, and an
+honest, counted truncation.
 
 **What is actually guaranteed.** Fencing and neutralising are mitigation, not
 proof — no prompt-level defence is. The guarantee is structural: no executor is

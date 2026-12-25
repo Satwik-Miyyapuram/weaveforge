@@ -31,6 +31,7 @@ class HostAllowListTest {
         assertFalse(HostAllowList.allows("evilweaveforge.org", hosts))
         assertFalse(HostAllowList.allows("evil-weaveforge.org", hosts))
         assertFalse(HostAllowList.allows("weaveforge.org.evil.example", hosts))
+        assertFalse(HostAllowList.allows("evil.supabase.co", hosts))
         assertFalse(HostAllowList.allows("example.com", hosts))
     }
 

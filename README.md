@@ -347,18 +347,18 @@ npm run dev --workspace @weaveforge/pitch      # :3300
 npm run build --workspace @weaveforge/pitch    # -> apps/pitch/out
 ```
 
-**Publishing** needs two things set once in the repository:
+**Publishing** needs one repository setting (and one optional override):
 
 1. **Settings → Pages → Source: GitHub Actions.** Without this the deploy step
    has nowhere to publish to.
-2. **An `APP_URL` repository variable** pointing at the deployed app — it is
-   where the page's "Open the app" buttons go. Without one they fall back to
-   this repository rather than looping visitors back to the pitch page.
+2. **Optional `APP_URL` repository variable** to override where "Open the app"
+   buttons go. `.github/workflows/pages.yml` defaults `NEXT_PUBLIC_APP_URL` to
+   `https://app.weaveforge.org` when `APP_URL` is unset.
 
-The workflow sets `BASE_PATH` to the repository name so assets resolve under
-`user.github.io/<repo>/`; set it to empty for a custom domain at the apex. It
-also writes `.nojekyll`, because Jekyll silently drops the `_next/` directory
-that every stylesheet and script lives in.
+The workflow builds with `BASE_PATH: ""` because the site is served at the apex
+of its custom domain (`www.weaveforge.org`, written to `public/CNAME` by
+`apps/pitch/scripts/copy-assets.mjs`), and writes `.nojekyll` so GitHub Pages
+serves the `_next/` directory cleanly.
 
 ---
 

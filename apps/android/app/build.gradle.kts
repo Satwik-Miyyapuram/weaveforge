@@ -36,6 +36,14 @@ require(safeHostPattern.matches(rawAppHost)) {
 val appHost: String = rawAppHost
 val appIsCleartext: Boolean = (appUri?.scheme ?: "https").lowercase() == "http"
 
+val rawAuthHost: String? = System.getenv("WEAVEFORGE_AUTH_HOST")?.trim()?.takeIf { it.isNotEmpty() }
+if (rawAuthHost != null) {
+    require(safeHostPattern.matches(rawAuthHost)) {
+        "Invalid WEAVEFORGE_AUTH_HOST host: $rawAuthHost"
+    }
+}
+val authHost: String? = rawAuthHost
+
 fun javaStringLiteral(value: String): String {
     val escaped = buildString(value.length + 4) {
         for (ch in value) {
@@ -65,10 +73,23 @@ val appAllowedHosts: String = buildList {
     add("app.weaveforge.org")
     add("api.weaveforge.org")
     add("weaveforge.org")
-    add("supabase.co")
     add("accounts.google.com")
+    // Self-hosters using a custom auth host (e.g. a pinned Supabase project host)
+    // can opt in at build time without wildcarding all of *.supabase.co.
+    if (authHost != null && !contains(authHost)) add(authHost)
     // A development URL names its own host, and it is the only other one the
     // shell may ever load.
+    if (appHost.isNotBlank() && !contains(appHost)) add(appHost)
+}.joinToString(",")
+
+/**
+ * First-party hosts permitted for the deadlines widget feed URL. Never includes
+ * third-party OAuth or auth hosts.
+ */
+val appWidgetAllowedHosts: String = buildList {
+    add("app.weaveforge.org")
+    add("api.weaveforge.org")
+    add("weaveforge.org")
     if (appHost.isNotBlank() && !contains(appHost)) add(appHost)
 }.joinToString(",")
 
@@ -104,10 +125,13 @@ val generateNetworkSecurityConfig by tasks.registering {
     val httpsHosts = appAllowedHosts
     inputs.property("host", host)
     inputs.property("cleartext", cleartext.toString())
+    inputs.property("httpsHosts", httpsHosts)
     outputs.dir(outDir)
     doLast {
         val xmlDir = outDir.get().asFile.resolve("xml")
         xmlDir.mkdirs()
+        // XML 1.0 forbids `--` inside comments (e.g. punycode IDN `xn--...` hosts).
+        val safeHostsComment = httpsHosts.replace("--", "- -")
         // Only the named development host is exempted, and only in a build that
         // asked for plaintext. Everything else is offline in the clear.
         val domainConfig = if (cleartext) {
@@ -130,7 +154,7 @@ val generateNetworkSecurityConfig by tasks.registering {
               application-wide android:usesCleartextTraffic flag this replaces
               could not express "this host only".
 
-              Hosts the shell may load: $httpsHosts
+              Hosts the shell may load: $safeHostsComment
             -->
             <network-security-config>
               <base-config cleartextTrafficPermitted="false">
@@ -160,6 +184,7 @@ android {
         // can add to it.
         buildConfigField("String", "ALLOWED_HOSTS", javaStringLiteral(appAllowedHosts))
         buildConfigField("String", "ALLOWED_RESOURCE_HOSTS", javaStringLiteral(appAllowedResourceHosts))
+        buildConfigField("String", "WIDGET_ALLOWED_HOSTS", javaStringLiteral(appWidgetAllowedHosts))
         // Google's web OAuth client (public). The account picker asks for an ID
         // token for this audience, which is the one the auth server accepts.
         buildConfigField(

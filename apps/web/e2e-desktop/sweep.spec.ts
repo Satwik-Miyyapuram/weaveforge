@@ -65,19 +65,22 @@ test.describe("sweep", () => {
   // With no project open every route shows the projects screen, and the sweep would check nothing.
   // Pressed controls save prefs (a layout switch, a sort) that later specs depend on, so localStorage is put back
   // after each test, and the page reloaded because screens kept alive still hold the pressed value.
-  let stored: Record<string, string> = {};
+  let stored: Record<string, string> | null = null;
   test.beforeEach(async ({ app }) => {
+    stored = null;
     await openInProject(app, "/dashboard");
     stored = await app.evaluate(() => ({ ...localStorage }));
   });
 
   // A failed test restarts the worker, which empties ALL, so each test writes its own file.
   test.afterEach(async ({ app }, info) => {
-    await app.evaluate((saved) => {
-      localStorage.clear();
-      for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
-    }, stored);
-    await app.reload({ waitUntil: "load" });
+    if (stored !== null) {
+      await app.evaluate((saved) => {
+        localStorage.clear();
+        for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+      }, stored);
+      await app.reload({ waitUntil: "load" });
+    }
     const dir = "test-results/desktop-sweep";
     mkdirSync(dir, { recursive: true });
     const slug = info.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();

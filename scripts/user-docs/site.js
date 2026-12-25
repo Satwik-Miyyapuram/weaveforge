@@ -307,8 +307,11 @@
       else if (e.key === "ArrowUp") { move(-1); e.preventDefault(); }
       else if (e.key === "Enter") {
         const a = list.querySelector("li.is-active a");
-        if (a) { e.preventDefault(); location.href = a.href; }
+        if (a) { e.preventDefault(); close(); location.href = a.href; }
       }
+    });
+    list.addEventListener("click", e => {
+      if (e.target instanceof Element && e.target.closest("a")) close();
     });
     box.addEventListener("click", e => { if (e.target === box) close(); });
     document.querySelectorAll("[data-docs-search]").forEach(b => b.addEventListener("click", open));
@@ -316,7 +319,7 @@
       if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         if (paletteOpen()) close(); else open();
-      } else if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+      } else if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) {
         e.preventDefault();
         open();
       } else if (e.key === "Escape" && paletteOpen()) {

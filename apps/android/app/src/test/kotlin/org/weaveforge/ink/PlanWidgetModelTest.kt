@@ -29,6 +29,8 @@ class PlanWidgetModelTest {
     fun `a link to another host or path is refused`() {
         assertNull(PlanWidgetModel.widgetUrl("https://evil.example/api/plan/feed/$token/deadlines.ics", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://weaveforge.org.evil.example/api/plan/feed/$token/widget.json", hosts))
+        assertNull(PlanWidgetModel.widgetUrl("https://accounts.google.com/api/plan/feed/$token/deadlines.ics", hosts))
+        assertNull(PlanWidgetModel.widgetUrl("https://evil.supabase.co/api/plan/feed/$token/deadlines.ics", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://app.weaveforge.org/api/other/$token/widget.json", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://app.weaveforge.org/api/plan/feed/a%2Fb/widget.json", hosts))
         assertNull(PlanWidgetModel.widgetUrl("", hosts))

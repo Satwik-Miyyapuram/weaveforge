@@ -136,6 +136,26 @@ try {
   const emptyBatch = await requestBatch([]);
   check(emptyBatch?.error?.code === -32600, "an empty JSON-RPC batch returns -32600");
 
+  const emptyObject = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("No reply to {} within 5000ms.")), 5000);
+    pending.set(null, (reply) => {
+      clearTimeout(timer);
+      pending.delete(null);
+      resolve(reply);
+    });
+    child.stdin.write("{}\n");
+  });
+  check(emptyObject?.id === null && emptyObject?.error?.code === -32600, "an empty {} request returns -32600 with id null");
+
+  const nullIdPing = await request({ jsonrpc: "2.0", id: null, method: "ping" });
+  check(nullIdPing?.id === null && nullIdPing?.result !== undefined, "an explicit id: null request is answered, not dropped as a notification");
+
+  const invalidInBatch = await requestBatch([{}]);
+  check(
+    Array.isArray(invalidInBatch) && invalidInBatch.length === 1 && invalidInBatch[0].id === null && invalidInBatch[0].error?.code === -32600,
+    "a batch containing {} returns a -32600 entry with id null",
+  );
+
   // A notification takes no reply, and a bad line must not be fatal. Neither
   // is directly observable, so both are proved by what still works after.
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);

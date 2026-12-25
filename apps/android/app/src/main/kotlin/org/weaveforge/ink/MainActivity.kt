@@ -135,8 +135,17 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?,
             ): Boolean {
                 val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase()
                 if (isAllowed(uri)) return false
-                if (uri.scheme?.lowercase() == "about") return false
+                if (scheme == "about") return false
+
+                // Subframe (`<iframe>`) navigations must never launch external apps or
+                // system browsers; allow safe inline schemes and silently cancel everything else.
+                if (!request.isForMainFrame) {
+                    if (scheme == "data" || scheme == "blob") return false
+                    Log.w(TAG, "Blocked external subframe navigation to ${uri.host ?: scheme ?: "unknown"}")
+                    return true
+                }
 
                 // If navigation is to an external origin, hand it off to the system browser
                 // only for explicitly allowed external schemes (never intent://, file://, etc.).
@@ -158,13 +167,20 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
+                val uri = request?.url
+                val scheme = uri?.scheme?.lowercase()
+                // Enforce top-level allowlist on main-frame requests too: Android does not
+                // invoke `shouldOverrideUrlLoading` for top-level HTTP POST form submissions.
+                if (request?.isForMainFrame == true) {
+                    if (isAllowed(uri) || scheme == "about") return null
+                    Log.w(TAG, "Blocked main-frame request to ${uri?.host ?: "an unknown host"}")
+                    return WebResourceResponse("text/plain", "utf-8", null)
+                }
                 // Sub-resources too: a page on an allowed origin can point a
                 // script or an image at an internal host, and that request would
                 // otherwise go out with the shell's network identity.
-                val uri = request?.url
-                if (request?.isForMainFrame == true || isAllowedResource(uri)) return null
-                val scheme = uri?.scheme?.lowercase()
-                if (scheme == "data" || scheme == "blob") return null
+                if (isAllowedResource(uri)) return null
+                if (scheme == "data" || scheme == "blob" || scheme == "about") return null
                 Log.w(TAG, "Blocked sub-resource from ${uri?.host ?: "an unknown host"}")
                 return WebResourceResponse("text/plain", "utf-8", null)
             }

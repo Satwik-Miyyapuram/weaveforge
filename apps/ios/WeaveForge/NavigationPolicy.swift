@@ -10,7 +10,6 @@ enum NavigationPolicy {
         "app.weaveforge.org",
         "api.weaveforge.org",
         "weaveforge.org",
-        "supabase.co",
         "accounts.google.com",
     ]
 
@@ -48,7 +47,13 @@ enum NavigationPolicy {
         if isAllowed(url) {
             return .allow
         }
-        if let url, scheme == "http" || scheme == "https" {
+        // Subframe (`<iframe>`) navigations to non-allowlisted origins must never
+        // present Safari or hand off to external apps.
+        if !isMainFrame {
+            return .cancel
+        }
+        if let url, scheme == "http" || scheme == "https",
+           let host = url.host, !host.isEmpty {
             return .openInSafari(url)
         }
         if let url, let scheme, externalSchemes.contains(scheme) {
@@ -64,7 +69,8 @@ enum NavigationPolicy {
             return .allow
         }
         let scheme = url.scheme?.lowercased()
-        if scheme == "http" || scheme == "https" {
+        if scheme == "http" || scheme == "https",
+           let host = url.host, !host.isEmpty {
             return .openInSafari(url)
         }
         if let scheme, externalSchemes.contains(scheme) {

@@ -117,10 +117,10 @@ Run `npm run check:solid` — UI must not import repositories or Supabase direct
 
 The SDK mirrors the same modular shape (`features/<name>/{domain,application,infrastructure}`
 + `container.py` composition root). Nothing in the SDK imports `supabase` — it
-authenticates with a bearer token and talks to the web app's `/api/sdk/*`
-endpoints, which is what keeps database URLs and keys out of training
-environments. HTTP access stays in `infrastructure/`; domain and application
-code must not reach for it.
+authenticates with a bearer token and talks to the `/api/sdk/*` endpoints served
+by the desktop app's local HTTP server or the OCI relay, which is what keeps
+database URLs and keys out of training environments. HTTP access stays in
+`infrastructure/`; domain and application code must not reach for it.
 
 ```bash
 cd python

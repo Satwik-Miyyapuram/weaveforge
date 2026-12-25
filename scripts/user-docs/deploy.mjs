@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 const REQUIRED = ["DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_PATH"];
 const SAFE_USER = /^[A-Za-z0-9._-]+$/;
 const SAFE_HOST = /^[A-Za-z0-9._:-]+$/;
-const UNSAFE_SSH_ARG = /[\r\n\0'"`$;&|<>()\\]/;
+const UNSAFE_SSH_ARG = /[\u0000-\u001f\u007f'"`$;&|<>()\\]/;
 
 function assertSafeValue(name, value, pattern) {
   const trimmed = value.trim();
@@ -30,12 +30,16 @@ function assertSafeValue(name, value, pattern) {
   return trimmed;
 }
 
-function quoteSshPath(name, value) {
+function validateSshPath(name, value) {
   const trimmed = value.trim();
   if (!trimmed || UNSAFE_SSH_ARG.test(trimmed) || trimmed.startsWith("-")) {
     throw new Error(`${name} contains invalid characters`);
   }
-  return `'${trimmed}'`;
+  return trimmed;
+}
+
+function quoteSshPath(name, value) {
+  return `'${validateSshPath(name, value)}'`;
 }
 
 /**
@@ -59,7 +63,11 @@ export function planDeploy(env, argv) {
   const base = `${user}@${host}:${remotePath}`;
   const opts = ["-o StrictHostKeyChecking=yes", "-o BatchMode=yes"];
   if (env.DEPLOY_KNOWN_HOSTS?.trim()) {
-    opts.push(`-o UserKnownHostsFile=${quoteSshPath("DEPLOY_KNOWN_HOSTS", env.DEPLOY_KNOWN_HOSTS)}`);
+    // Double-quote inside single quotes: rsync strips the outer single quotes
+    // and passes `UserKnownHostsFile="<path>"` to ssh -o so OpenSSH's readconf
+    // treats a path containing spaces as one filename instead of splitting it.
+    const knownHosts = validateSshPath("DEPLOY_KNOWN_HOSTS", env.DEPLOY_KNOWN_HOSTS);
+    opts.push(`-o 'UserKnownHostsFile="${knownHosts}"'`);
   }
   if (env.DEPLOY_SSH_KEY?.trim()) {
     opts.unshift(`-i ${quoteSshPath("DEPLOY_SSH_KEY", env.DEPLOY_SSH_KEY)}`);
