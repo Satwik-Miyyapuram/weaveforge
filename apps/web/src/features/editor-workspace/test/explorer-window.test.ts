@@ -42,7 +42,7 @@ test("scrolled to the middle, the window moves with the scroll", () => {
   const slots = rowSlots(2_000, { scrollTop, height: 500, rowsTop: 0 }, []);
   const rows = painted(slots);
   assert.equal(rows[0], 1_000 - EXPLORER_OVERSCAN_ROWS);
-  assert.equal(rows.at(-1), 1_000 + 500 / H + EXPLORER_OVERSCAN_ROWS - 1);
+  assert.equal(rows.at(-1), 1_000 + Math.ceil(500 / H) + EXPLORER_OVERSCAN_ROWS - 1);
   assert.deepEqual(slots[0], { kind: "gap", rows: 1_000 - EXPLORER_OVERSCAN_ROWS });
   assert.equal(covered(slots), 2_000);
 });
@@ -82,7 +82,7 @@ test("pinned rows stay painted out of view, with gaps either side", () => {
   const slots = rowSlots(2_000, { scrollTop: 0, height: 250, rowsTop: 0 }, [1_500, 1_500, -1, 9_999]);
   const rows = painted(slots);
   assert.equal(rows.at(-1), 1_500, "pinned once, out-of-range pins ignored");
-  assert.equal(rows.length, 250 / H + EXPLORER_OVERSCAN_ROWS + 1);
+  assert.equal(rows.length, Math.ceil(250 / H) + EXPLORER_OVERSCAN_ROWS + 1);
   const pin = slots.findIndex((slot) => slot.kind === "row" && slot.index === 1_500);
   assert.equal(slots[pin - 1]?.kind, "gap");
   assert.deepEqual(slots[pin + 1], { kind: "gap", rows: 499 });
