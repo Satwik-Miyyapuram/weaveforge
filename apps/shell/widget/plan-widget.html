@@ -132,7 +132,14 @@
   }
   .when.soon { background: var(--soon); color: var(--soon-ink); }
   .when.late { background: var(--late); color: var(--late-ink); }
-  .blocked { color: var(--late-ink); font-weight: 700; }
+  .blocked {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    background: var(--late);
+    color: var(--late-ink);
+    font-weight: 700;
+  }
   .empty { padding: 22px 14px; color: var(--muted); font-size: var(--fs); }
   footer {
     display: flex;

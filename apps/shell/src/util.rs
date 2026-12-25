@@ -29,24 +29,31 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Clears the read-only attribute recursively under `path` (without following symlinks) so
-/// Windows can delete git object/pack directories cleanly.
+/// Clears the read-only attribute iteratively under `path` (without following symlinks) so
+/// Windows can delete git object/pack directories cleanly without risking stack overflow.
 pub(crate) fn clear_read_only(path: &Path) {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if meta.is_dir()
-        && let Ok(entries) = fs::read_dir(path)
-    {
-        for entry in entries.flatten() {
-            clear_read_only(&entry.path());
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(meta) = fs::symlink_metadata(&current) else {
+            continue;
+        };
+        let file_type = meta.file_type();
+        if file_type.is_symlink() {
+            continue;
         }
-    }
-    let mut permissions = meta.permissions();
-    if permissions.readonly() {
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-        let _ = fs::set_permissions(path, permissions);
+        let mut permissions = meta.permissions();
+        if permissions.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            let _ = fs::set_permissions(&current, permissions);
+        }
+        if file_type.is_dir()
+            && let Ok(entries) = fs::read_dir(&current)
+        {
+            for entry in entries.flatten() {
+                stack.push(entry.path());
+            }
+        }
     }
 }
 
@@ -69,5 +76,67 @@ mod tests {
             panic!("intentional poison");
         }));
         assert_eq!(*lock_or_recover(&m), 99);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
+    fn clear_read_only_handles_deep_nesting_iteratively() {
+        let root = std::env::temp_dir().join(format!("wf-ro-deep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut dir = root.clone();
+        for _ in 0..64 {
+            dir.push("a");
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let leaf = dir.join("f");
+        fs::write(&leaf, b"x").unwrap();
+        let mut perms = fs::metadata(&leaf).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&leaf, perms).unwrap();
+        assert!(fs::metadata(&leaf).unwrap().permissions().readonly());
+
+        clear_read_only(&root);
+
+        assert!(!fs::metadata(&leaf).unwrap().permissions().readonly());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
+    fn clear_read_only_does_not_touch_symlink_targets() {
+        let root = std::env::temp_dir().join(format!("wf-ro-sym-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let outside = root.join("outside");
+        let tree = root.join("tree");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&tree).unwrap();
+
+        let target = outside.join("keep-ro.txt");
+        fs::write(&target, b"secret").unwrap();
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&target, perms).unwrap();
+
+        let link = tree.join("link.txt");
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&target, &link);
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&target, &link);
+        if cfg!(windows) && linked.is_err() {
+            // Windows without developer mode cannot create file symlinks; still clean up.
+            clear_read_only(&root);
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        linked.unwrap();
+
+        clear_read_only(&tree);
+
+        assert!(
+            fs::metadata(&target).unwrap().permissions().readonly(),
+            "symlink target must remain read-only"
+        );
+        clear_read_only(&outside);
+        let _ = fs::remove_dir_all(&root);
     }
 }

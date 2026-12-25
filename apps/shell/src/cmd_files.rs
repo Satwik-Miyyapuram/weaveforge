@@ -55,37 +55,56 @@ pub struct RescanReply {
 }
 
 /// The in-memory file index, built on first use. The app's own writes update it
-/// in place; external changes, a rescan or a pull drop it.
+/// in place; external changes, a rescan or a pull drop it. A monotonic generation
+/// prevents a stale rebuild or refresh from resurrecting or overwriting a newer index.
 #[derive(Clone, Default)]
-pub struct IndexSlot(Arc<Mutex<Option<IndexStore>>>);
+pub struct IndexSlot(Arc<Mutex<(u64, Option<IndexStore>)>>);
 
 impl IndexSlot {
     /// Forgets the index; the next read rebuilds it from the files.
     pub fn invalidate(&self) {
-        *lock_or_recover(&self.0) = None;
+        let mut guard = lock_or_recover(&self.0);
+        guard.0 = guard.0.wrapping_add(1);
+        guard.1 = None;
     }
 
     /// Brings a built index up to date with `paths` as they are now on disk
     /// (0.9.6 perf R1). An index not yet built stays unbuilt; its first read sees
-    /// the change anyway. Disk reads happen outside the mutex.
+    /// the change anyway. Disk reads happen outside the mutex; if the slot was
+    /// invalidated while reading, the stale updates are discarded.
     pub fn refresh(&self, vault: &Vault, paths: &[&str]) {
-        if lock_or_recover(&self.0).is_none() {
-            return;
-        }
+        self.refresh_with(vault, paths, |vault, path| {
+            vault
+                .read_file_max(path, MAX_TEXT_BYTES)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+        });
+    }
+
+    fn refresh_with(
+        &self,
+        vault: &Vault,
+        paths: &[&str],
+        mut read_disk: impl FnMut(&Vault, &str) -> Option<String>,
+    ) {
+        let generation = {
+            let guard = lock_or_recover(&self.0);
+            if guard.1.is_none() {
+                return;
+            }
+            guard.0
+        };
         let updates: Vec<(&str, Option<String>)> = paths
             .iter()
             .copied()
             .filter(|path| indexable(path) && !is_local_meta(path))
-            .map(|path| {
-                let text = vault
-                    .read_file_max(path, MAX_TEXT_BYTES)
-                    .ok()
-                    .and_then(|bytes| String::from_utf8(bytes).ok());
-                (path, text)
-            })
+            .map(|path| (path, read_disk(vault, path)))
             .collect();
-        let mut slot = lock_or_recover(&self.0);
-        let Some(store) = slot.as_mut() else {
+        let mut guard = lock_or_recover(&self.0);
+        if guard.0 != generation {
+            return;
+        }
+        let Some(store) = guard.1.as_mut() else {
             return;
         };
         for (path, text) in updates {
@@ -94,17 +113,34 @@ impl IndexSlot {
     }
 
     /// Runs `read` on the index, building it from `vault` outside the mutex first when needed.
+    /// If the slot was invalidated while building, the built index is served transiently without
+    /// being cached so stale data never resurrects an invalidated slot.
     pub fn with<T>(&self, vault: &Vault, read: impl FnOnce(&IndexStore) -> T) -> T {
-        {
-            let slot = lock_or_recover(&self.0);
-            if let Some(store) = slot.as_ref() {
+        self.with_builder(vault, build_index, read)
+    }
+
+    fn with_builder<T>(
+        &self,
+        vault: &Vault,
+        build: impl FnOnce(&Vault) -> IndexStore,
+        read: impl FnOnce(&IndexStore) -> T,
+    ) -> T {
+        let generation = {
+            let guard = lock_or_recover(&self.0);
+            if let Some(store) = guard.1.as_ref() {
                 return read(store);
             }
+            guard.0
+        };
+        let built = build(vault);
+        let mut guard = lock_or_recover(&self.0);
+        if guard.0 == generation {
+            let store = guard.1.get_or_insert(built);
+            read(store)
+        } else {
+            drop(guard);
+            read(&built)
         }
-        let built = build_index(vault);
-        let mut slot = lock_or_recover(&self.0);
-        let store = slot.get_or_insert(built);
-        read(store)
     }
 }
 
@@ -279,4 +315,105 @@ pub async fn git_file_history(
             })
             .collect(),
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    struct TestVault(PathBuf);
+
+    impl TestVault {
+        fn new() -> Self {
+            let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("wf-cmd-files-unit-{}-{n}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn vault(&self) -> Vault {
+            Vault::new(self.0.clone())
+        }
+    }
+
+    impl Drop for TestVault {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn invalidation_during_build_serves_transient_result_without_caching_stale_index() {
+        let dir = TestVault::new();
+        fs::write(
+            dir.0.join("a.md"),
+            "---\nweaveforge-id: n1\nweaveforge-type: note\ntitle: Old\n---\n",
+        )
+        .unwrap();
+        let vault = dir.vault();
+        let slot = IndexSlot::default();
+
+        // Simulate a concurrent write + invalidate arriving while `build_index` runs.
+        let transient_len = slot.with_builder(
+            &vault,
+            |v| {
+                let stale = build_index(v);
+                fs::write(
+                    dir.0.join("b.md"),
+                    "---\nweaveforge-id: n2\nweaveforge-type: note\ntitle: New\n---\n",
+                )
+                .unwrap();
+                slot.invalidate();
+                stale
+            },
+            IndexStore::len,
+        );
+        assert_eq!(transient_len, 1);
+
+        // Because the slot was invalidated mid-build, stale must NOT have been installed:
+        // the next `with` rebuilds and sees `n2`.
+        assert_eq!(slot.with(&vault, IndexStore::len), 2);
+        assert!(slot.with(&vault, |store| store.get("n2").is_some()));
+    }
+
+    #[test]
+    fn invalidation_during_refresh_discards_stale_disk_read() {
+        let dir = TestVault::new();
+        fs::write(
+            dir.0.join("a.md"),
+            "---\nweaveforge-id: n1\nweaveforge-type: note\n---\nbody [[v1]]\n",
+        )
+        .unwrap();
+        let vault = dir.vault();
+        let slot = IndexSlot::default();
+        assert_eq!(
+            slot.with(&vault, |s| s.get("n1").map(|e| e.links.clone())),
+            Some(vec!["v1".to_owned()])
+        );
+
+        // Simulate a stale refresh reading v1 before a concurrent update to v2 + invalidate + rebuild.
+        slot.refresh_with(&vault, &["a.md"], |_v, _path| {
+            let stale_text = "---\nweaveforge-id: n1\nweaveforge-type: note\n---\nbody [[v1]]\n";
+            fs::write(
+                dir.0.join("a.md"),
+                "---\nweaveforge-id: n1\nweaveforge-type: note\n---\nbody [[v2]]\n",
+            )
+            .unwrap();
+            slot.invalidate();
+            let _ = slot.with(&vault, IndexStore::len);
+            Some(stale_text.to_owned())
+        });
+
+        assert_eq!(
+            slot.with(&vault, |s| s.get("n1").map(|e| e.links.clone())),
+            Some(vec!["v2".to_owned()])
+        );
+    }
 }

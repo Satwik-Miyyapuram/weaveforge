@@ -39,9 +39,9 @@ pub fn token_matches(header: Option<&str>, expected: &str) -> bool {
 
 /// Permissions of the live grant that matches `header`, or `None`.
 ///
-/// Expiry is parsed strictly as an RFC 3339 UTC/offset timestamp; any unparseable non-empty
-/// `expires_at` fails closed (treated as expired). Every live match gets `used_at`; the last
-/// match's permissions win, as in the TS.
+/// Expiry is parsed strictly as an RFC 3339 UTC/offset timestamp; any unparseable `expires_at`
+/// (including an empty string) fails closed (treated as expired), and only `None` means no expiry.
+/// Every live match gets `used_at`; the last match's permissions win, as in the TS.
 #[must_use]
 pub fn grant_permissions(
     header: Option<&str>,
@@ -69,7 +69,6 @@ pub fn grant_permissions(
                 if record
                     .expires_at
                     .as_deref()
-                    .filter(|exp| !exp.is_empty())
                     .is_some_and(|exp| is_expired(exp, now_ns))
                 {
                     continue;
@@ -94,6 +93,9 @@ fn is_expired(exp: &str, now_ns: i128) -> bool {
 /// Parses a strict RFC 3339 instant (`YYYY-MM-DD[T|t]HH:MM:SS(.f+)?(Z|z|[+-]HH:MM)`) into Unix
 /// epoch nanoseconds. Returns `None` for malformed dates, times, or timezone offsets.
 pub(crate) fn parse_rfc3339_nanos(text: &str) -> Option<i128> {
+    if !text.is_ascii() {
+        return None;
+    }
     let bytes = text.as_bytes();
     if bytes.len() < 20 {
         return None;
@@ -591,18 +593,29 @@ mod tests {
     #[test]
     fn malformed_expiry_fails_closed() {
         for bad in [
+            "",
+            "2026-11-05T10:00:0éZ",
             "zzzz-99-99T99:99:99Z",
             "2099-02-30T00:00:00Z",
             "not-a-timestamp",
             "2099-01-01",
             "2099-01-01T00:00:00",
         ] {
+            assert_eq!(
+                parse_rfc3339_nanos(bad),
+                None,
+                "malformed timestamp {bad:?} must return None without panicking"
+            );
             let mut expected = Expected::Grants(vec![grant(vec![Permission::RestRead], Some(bad))]);
             assert_eq!(
                 grant_permissions(Some(&bearer(&token())), &mut expected, NOW_MS, NOW_ISO),
                 None,
                 "malformed expiry {bad:?} must fail closed"
             );
+            let Expected::Grants(records) = &expected else {
+                panic!("grants")
+            };
+            assert_eq!(records[0].used_at, None);
         }
     }
 

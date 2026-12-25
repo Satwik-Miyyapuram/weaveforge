@@ -293,9 +293,6 @@ fn visit(
     }
     for entry in fs::read_dir(dir).map_err(error_text)? {
         let entry = entry.map_err(error_text)?;
-        if files.len() >= MAX_FILES {
-            return Err(FILE_LIMIT.to_owned());
-        }
         let full = entry.path();
         let kind = entry.file_type().map_err(error_text)?;
         if kind.is_dir() {
@@ -305,6 +302,9 @@ fn visit(
             continue;
         }
         if kind.is_file() && is_text(&full) {
+            if files.len() >= MAX_FILES {
+                return Err(FILE_LIMIT.to_owned());
+            }
             files.push(read_text(root, &full, total)?);
         }
     }

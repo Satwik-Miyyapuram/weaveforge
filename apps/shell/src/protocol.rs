@@ -17,7 +17,7 @@ pub const APP_HOSTS: [&str; 2] = ["localhost", "app.localhost"];
 /// Content-Security-Policy for HTML documents. Electron's policy, rewritten for the Tauri origins:
 /// IPC is `ipc://localhost` (Linux, macOS) or `https://ipc.localhost` (Windows); models and
 /// artifacts will be same-origin paths, so `app://…` and `cache:` are gone.
-pub const APP_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: https://ipc.localhost https: wss: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: https:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+pub const APP_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: https://ipc.localhost https: wss: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: https:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 /// The hosts a phone page may load sub-resources from: the old Android app's allow-list
 /// (`apps/android/app/build.gradle.kts`, `appAllowedHosts`), each with its subdomains, plus
@@ -40,7 +40,7 @@ macro_rules! phone_sources {
 /// sub-resource off its host allow-list; Tauri owns that client now, so the same list goes into
 /// `img-src`, `connect-src` and `media-src`. Phones have no sidecar, so no loopback source.
 pub const PHONE_CSP: &str = concat!(
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ",
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ",
     phone_sources!(),
     "; font-src 'self' data:; connect-src 'self' ipc: https://ipc.localhost wss://*.supabase.co wss://*.weaveforge.org https://api.github.com https://raw.githubusercontent.com ",
     phone_sources!(),

@@ -1,9 +1,11 @@
 //! Mattermost sign-in in a window of its own, and the post sent from the shell. Ported from the retired Electron shell.
 
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use tauri::Manager;
 use tokio::sync::watch;
@@ -73,23 +75,53 @@ pub trait CookieSource {
     fn is_open(&self) -> bool;
 }
 
-/// Whether an IPv4 address is a link-local, metadata, unspecified, broadcast, or multicast target.
+/// Alibaba Cloud instance metadata IPv4 address.
+const ALIBABA_METADATA_V4: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 200);
+/// AWS EC2 IPv6 IMDS address (`fd00:ec2::254`).
+const AWS_IMDS_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+
+/// Whether an IPv4 address is a link-local, cloud metadata, unspecified, broadcast, multicast, or
+/// documentation target. RFC 1918 LAN addresses and loopback remain allowed for self-hosted servers.
 fn is_blocked_v4(ip: Ipv4Addr) -> bool {
     ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
         || ip.is_multicast()
         || ip.is_documentation()
+        || ip == ALIBABA_METADATA_V4
 }
 
-/// Whether an IPv6 address is link-local (`fe80::/10`), unspecified, multicast, or wraps a blocked IPv4.
+/// Whether an IPv6 address is link-local (`fe80::/10`), AWS EC2 IPv6 IMDS (`fd00:ec2::254`),
+/// unspecified, multicast, or wraps a blocked IPv4 (IPv4-mapped or IPv4-compatible).
 fn is_blocked_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
+    if ip.is_loopback() {
+        return false;
+    }
+    if ip == AWS_IMDS_V6 {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped().or_else(|| ip.to_ipv4()) {
         return is_blocked_v4(v4);
     }
     let seg0 = ip.segments()[0];
     let is_link_local = (seg0 & 0xffc0) == 0xfe80;
     is_link_local || ip.is_unspecified() || ip.is_multicast()
+}
+
+/// Whether `ip` is blocked as a Mattermost target.
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_blocked_v4(v4),
+        IpAddr::V6(v6) => is_blocked_v6(v6),
+    }
+}
+
+/// Whether a normalized lowercase hostname (without trailing dot) is a known cloud metadata host.
+fn is_blocked_hostname(lower: &str) -> bool {
+    matches!(
+        lower,
+        "metadata.google.internal" | "metadata.goog" | "instance-data"
+    )
 }
 
 /// Extracts the bare host string, stripping IPv6 brackets when present.
@@ -119,16 +151,60 @@ fn is_blocked_host(url: &reqwest::Url) -> bool {
         return true;
     };
     let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "metadata.google.internal" | "metadata.goog" | "instance-data"
-    ) {
+    if is_blocked_hostname(&lower) {
         return true;
     }
-    lower.parse::<IpAddr>().is_ok_and(|ip| match ip {
-        IpAddr::V4(v4) => is_blocked_v4(v4),
-        IpAddr::V6(v6) => is_blocked_v6(v6),
-    })
+    lower.parse::<IpAddr>().is_ok_and(is_blocked_ip)
+}
+
+/// Filters resolved socket addresses against `is_blocked_ip`; errors if no allowed address remains.
+fn filter_resolved_addrs(
+    host: &str,
+    addrs: impl IntoIterator<Item = SocketAddr>,
+) -> Result<Vec<SocketAddr>, String> {
+    let allowed: Vec<SocketAddr> = addrs
+        .into_iter()
+        .filter(|addr| !is_blocked_ip(addr.ip()))
+        .collect();
+    if allowed.is_empty() {
+        return Err(format!("{host} resolved to no allowed addresses"));
+    }
+    Ok(allowed)
+}
+
+/// Custom DNS resolver for Mattermost HTTP clients: allows self-hosted RFC 1918 LAN and loopback
+/// addresses while filtering out link-local, cloud metadata, unspecified, multicast, and broadcast
+/// addresses after DNS resolution.
+struct MattermostResolver;
+
+impl Resolve for MattermostResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move { resolve_allowed_addrs(&host).await })
+    }
+}
+
+async fn resolve_allowed_addrs(
+    host: &str,
+) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    let lower = bare.trim_end_matches('.').to_ascii_lowercase();
+    if is_blocked_hostname(&lower) {
+        return Err(format!("{host} is a blocked host").into());
+    }
+    let resolved: Vec<SocketAddr> = if let Ok(ip) = lower.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, 0)]
+    } else {
+        tokio::net::lookup_host((bare, 0))
+            .await
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?
+            .collect()
+    };
+    let allowed = filter_resolved_addrs(host, resolved)?;
+    Ok(Box::new(allowed.into_iter()))
 }
 
 /// The server's origin as an `https` URL (or loopback `http` for local development),
@@ -337,7 +413,7 @@ async fn sign_in_window(
     if app.get_webview_window(SIGNIN_LABEL).is_none() {
         open_window(app, &MATTERMOST_WINDOW, login).map_err(|()| SIGN_IN_NOT_OPENED.to_owned())?;
     }
-    let client = crate::relay::shared::relay_client().map_err(|_| SERVER_UNREACHABLE.to_owned())?;
+    let client = post_client().map_err(|_| SERVER_UNREACHABLE.to_owned())?;
     let cookies = WindowCookies {
         app: app.clone(),
         server: tauri::Url::parse(server.as_str()).map_err(|_| BAD_SERVER_URL.to_owned())?,
@@ -430,11 +506,16 @@ async fn refusal_body(mut reply: reqwest::Response) -> String {
         .to_owned()
 }
 
-/// Builds the HTTP client for Mattermost posts with redirects explicitly disabled so Bearer
-/// tokens are never forwarded across redirect hops.
-fn post_client() -> Result<reqwest::Client, reqwest::Error> {
+/// Builds the HTTP client for Mattermost requests with redirects explicitly disabled so Bearer
+/// tokens are never forwarded across redirect hops, and with a custom DNS resolver that blocks
+/// link-local, cloud metadata, unspecified, multicast, and broadcast addresses after resolution.
+///
+/// # Errors
+/// When reqwest cannot build the client (TLS backend failed to load).
+pub fn post_client() -> Result<reqwest::Client, reqwest::Error> {
     crate::tls::with_roots(reqwest::Client::builder())
         .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(MattermostResolver))
         .connect_timeout(CHECK_TIMEOUT)
         .read_timeout(POST_TIMEOUT)
         .build()
@@ -466,4 +547,62 @@ pub async fn mattermost_post(post: MattermostPost) -> Result<MattermostReply, Sh
     post_with(&client, &post, POST_TIMEOUT)
         .await
         .map_err(ShellError::from)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn addr(ip: &str) -> SocketAddr {
+        SocketAddr::new(ip.parse::<IpAddr>().unwrap(), 443)
+    }
+
+    #[test]
+    fn dns_filter_blocks_metadata_link_local_and_unspecified_ips() {
+        for blocked in [
+            "169.254.169.254",
+            "100.100.100.200",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "fe80::1",
+            "fd00:ec2::254",
+            "::169.254.169.254",
+            "::ffff:169.254.169.254",
+            "::100.100.100.200",
+            "::ffff:100.100.100.200",
+            "::",
+            "ff02::1",
+        ] {
+            assert!(
+                filter_resolved_addrs("evil.example", [addr(blocked)]).is_err(),
+                "{blocked} must be blocked after DNS resolution"
+            );
+        }
+    }
+
+    #[test]
+    fn dns_filter_allows_self_hosted_lan_and_loopback_and_strips_blocked_entries() {
+        for allowed in [
+            "192.168.1.50",
+            "10.0.0.5",
+            "127.0.0.1",
+            "::1",
+            "fd12:3456::1",
+        ] {
+            let got = filter_resolved_addrs("mm.internal", [addr(allowed)]).unwrap();
+            assert_eq!(got, vec![addr(allowed)], "{allowed} must be allowed");
+        }
+        let mixed = filter_resolved_addrs(
+            "mm.local",
+            [
+                addr("fe80::1"),
+                addr("169.254.169.254"),
+                addr("192.168.1.50"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(mixed, vec![addr("192.168.1.50")]);
+    }
 }

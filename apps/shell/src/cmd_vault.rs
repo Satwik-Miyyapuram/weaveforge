@@ -22,6 +22,8 @@ pub const NOT_CREATED: &str = "WeaveForge could not create that folder.";
 pub const PICK_BUSY: &str = "A folder dialog is already open. Finish or close it first.";
 /// Said when the blocking task that ran a file operation panicked.
 pub const TASK_FAILED: &str = "The folder could not be read.";
+/// Said when the workspace folder changes mid-call between `read_many` batches.
+pub const ROOT_CHANGED: &str = "The workspace folder changed while reading files.";
 /// Most files read under one `VaultState` read lock in `read_many`, so huge batches yield to writers.
 pub const READ_MANY_BATCH: usize = 64;
 /// Header carrying the percent-encoded workspace-relative path for binary `vault_write_bytes` IPC.
@@ -99,9 +101,10 @@ pub struct ReadEntry {
 
 /// Texts of many files in one call, in order, so loading a folder costs one round trip instead of one per file.
 /// Reads in bounded batches of `READ_MANY_BATCH` so large batches yield the vault read lock to writers.
+/// Fails if the workspace folder changes between batches so results are never mixed across vaults.
 ///
 /// # Errors
-/// No folder chosen; a bad single file is reported in its own entry.
+/// No folder chosen, or the folder changed mid-call; a bad single file is reported in its own entry.
 pub async fn read_many(state: &VaultState, paths: Vec<String>) -> Result<Vec<ReadEntry>, String> {
     if paths.is_empty() {
         return blocking_read(state, |session| {
@@ -113,17 +116,22 @@ pub async fn read_many(state: &VaultState, paths: Vec<String>) -> Result<Vec<Rea
         .await;
     }
     let mut entries = Vec::with_capacity(paths.len());
+    let mut expected_root: Option<String> = None;
     let mut iter = paths.into_iter();
     loop {
         let chunk: Vec<String> = iter.by_ref().take(READ_MANY_BATCH).collect();
         if chunk.is_empty() {
             break;
         }
-        let batch = blocking_read(state, move |session| {
-            if session.root().is_none() {
-                return Err(NO_ROOT.to_owned());
+        let initial_root = expected_root.clone();
+        let (batch_root, batch) = blocking_read(state, move |session| {
+            let current_root = session.root().ok_or_else(|| NO_ROOT.to_owned())?.path;
+            if let Some(ref initial) = initial_root
+                && current_root != *initial
+            {
+                return Err(ROOT_CHANGED.to_owned());
             }
-            Ok(chunk
+            let batch = chunk
                 .iter()
                 .map(|path| match session.read_text(path) {
                     Ok(text) => ReadEntry { text, error: None },
@@ -132,9 +140,13 @@ pub async fn read_many(state: &VaultState, paths: Vec<String>) -> Result<Vec<Rea
                         error: Some(error),
                     },
                 })
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>();
+            Ok((current_root, batch))
         })
         .await?;
+        if expected_root.is_none() {
+            expected_root = Some(batch_root);
+        }
         entries.extend(batch);
     }
     Ok(entries)
@@ -642,15 +654,23 @@ pub async fn vault_write_bytes(
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| ShellError::from(crate::vault::BAD_ARGUMENT.to_owned()))?;
     let path = decode_ipc_path(raw_path).map_err(ShellError::from)?;
-    let bytes = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+    let raw_bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes,
         tauri::ipc::InvokeBody::Json(_) => return Err(ShellError::from(BAD_BYTES.to_owned())),
     };
+    if !u64::try_from(raw_bytes.len()).is_ok_and(|len| len <= crate::vault::MAX_BLOB_BYTES) {
+        return Err(ShellError::from(crate::vault::too_large(
+            crate::vault::MAX_BLOB_BYTES,
+        )));
+    }
+    let bytes = raw_bytes.clone();
     let watch = watch.inner().clone();
     blocking(state.inner(), move |session| {
         check_bytes_write(&path, &bytes)?;
         watch.note_self_write(&path, &bytes);
-        session.write_bytes(&path, &bytes)
+        session
+            .write_bytes(&path, &bytes)
+            .inspect_err(|_| watch.forget_self(&path))
     })
     .await
     .map_err(ShellError::from)

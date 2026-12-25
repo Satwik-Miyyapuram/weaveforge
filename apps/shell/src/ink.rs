@@ -735,7 +735,8 @@ impl Shared {
 }
 
 /// Writes queued lines in order, so haptics and requests keep their sequence.
-/// Exits immediately when `closed` flips true so `OwnedStdin` drops and kills the child.
+/// Exits immediately when `closed` flips true — even if the helper's stdin pipe is full and
+/// `write_all`/`flush` are blocked — so `OwnedStdin` drops and kills the child.
 async fn write_lines(
     mut writer: Box<dyn AsyncWrite + Send + Unpin>,
     mut lines: mpsc::Receiver<String>,
@@ -745,23 +746,30 @@ async fn write_lines(
         if *closed.borrow() {
             break;
         }
-        tokio::select! {
+        let next = tokio::select! {
             biased;
-            res = closed.changed() => {
-                if res.is_err() || *closed.borrow() {
-                    break;
-                }
+            res = closed.wait_for(|&is_closed| is_closed) => {
+                let _ = res;
+                None
             }
-            next = lines.recv() => {
-                let Some(line) = next else {
-                    break;
-                };
-                if writer.write_all(line.as_bytes()).await.is_err()
-                    || writer.flush().await.is_err()
-                {
-                    break;
-                }
+            next = lines.recv() => next,
+        };
+        let Some(line) = next else {
+            break;
+        };
+        let written = tokio::select! {
+            biased;
+            res = closed.wait_for(|&is_closed| is_closed) => {
+                let _ = res;
+                false
             }
+            res = async {
+                writer.write_all(line.as_bytes()).await?;
+                writer.flush().await
+            } => res.is_ok(),
+        };
+        if !written {
+            break;
         }
     }
 }
@@ -841,5 +849,71 @@ fn deliver(shared: &Shared, id: Option<u64>, reply: Reply) {
     let sender = lock_or_recover(&shared.state).pending.remove(&id);
     if let Some(sender) = sender {
         let _ = sender.send(reply);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct StalledWriter {
+        on_drop: Option<oneshot::Sender<()>>,
+    }
+
+    impl Drop for StalledWriter {
+        fn drop(&mut self) {
+            if let Some(tx) = self.on_drop.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    impl AsyncWrite for StalledWriter {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test]
+    async fn write_lines_exits_and_drops_writer_when_closed_during_blocked_write() {
+        let (drop_tx, drop_rx) = oneshot::channel();
+        let writer: Box<dyn AsyncWrite + Send + Unpin> = Box::new(StalledWriter {
+            on_drop: Some(drop_tx),
+        });
+        let (line_tx, line_rx) = mpsc::channel(4);
+        let (closed_tx, closed_rx) = watch::channel(false);
+
+        let task = tokio::spawn(write_lines(writer, line_rx, closed_rx));
+        line_tx
+            .send("{\"type\":\"ping\"}\n".to_owned())
+            .await
+            .unwrap();
+        // Give `write_lines` a turn to enter the blocked `write_all`.
+        tokio::task::yield_now().await;
+
+        let _ = closed_tx.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(1), drop_rx)
+            .await
+            .expect("write_lines must drop stalled writer promptly when closed")
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("write_lines task must finish")
+            .unwrap();
     }
 }

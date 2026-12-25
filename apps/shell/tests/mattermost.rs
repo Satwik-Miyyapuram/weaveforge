@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use upstream::{Reply, Upstream, response, serve};
 use weaveforge_shell_lib::mattermost::{
     BAD_SERVER_URL, CookieSource, MattermostPost, MattermostReply, POST_NEEDS_FIELDS,
-    SERVER_UNREACHABLE, SignInOutcome, SignInSlot, check_server_url, post_with, shared_sign_in,
-    verify_token, wait_for_token,
+    SERVER_UNREACHABLE, SignInOutcome, SignInSlot, check_server_url, post_client, post_with,
+    shared_sign_in, verify_token, wait_for_token,
 };
 
 const NO_HOST: &str = "http://127.0.0.1:9";
@@ -53,8 +53,12 @@ fn server_url_rejects_other_schemes_and_junk_with_the_exact_message() {
         "https://user:pass@mattermost.example.org",
         "https://169.254.169.254/latest/meta-data",
         "http://169.254.169.254/",
+        "https://100.100.100.200/latest/meta-data",
         "https://[fe80::1]/",
+        "https://[fd00:ec2::254]/latest/meta-data",
+        "https://[::169.254.169.254]/",
         "https://[::ffff:169.254.169.254]/",
+        "https://[::100.100.100.200]/",
         "https://0.0.0.0/",
         "https://metadata.google.internal/",
         "https://metadata.goog/",
@@ -243,7 +247,7 @@ async fn refused_post_json_message_is_capped_by_chars_not_bytes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn post_does_not_follow_redirects_with_bearer_token() {
-    let client = weaveforge_shell_lib::relay::shared::relay_client().unwrap();
+    let client = post_client().unwrap();
     let target = serve(vec![("/steal", vec![response(200, &[], b"")])]).await;
     let location = format!("{}steal", target.base);
     let up = serve(vec![(

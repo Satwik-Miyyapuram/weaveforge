@@ -88,10 +88,21 @@ test("readVaultBytes returns a Uint8Array from binary IPC ArrayBuffer", async ()
   ]);
 });
 
-test("readVaultBytes gives null when the file is missing", async () => {
-  const { binary } = fakeBinaryInvoke(async () => null);
+test("readVaultBytes distinguishes a 0-byte file from a missing file", async () => {
+  const { binary: emptyBinary } = fakeBinaryInvoke(async () => new ArrayBuffer(0));
+  const empty = await desktopShim(
+    fakeCommands().cmds,
+    fakeEvents().events,
+    emptyBinary,
+  ).readVaultBytes("empty.pdf");
+  assert.ok(empty instanceof Uint8Array);
+  assert.equal(empty.byteLength, 0);
+
+  const { binary: missingBinary } = fakeBinaryInvoke(async () => null);
   assert.equal(
-    await desktopShim(fakeCommands().cmds, fakeEvents().events, binary).readVaultBytes("a.bin"),
+    await desktopShim(fakeCommands().cmds, fakeEvents().events, missingBinary).readVaultBytes(
+      "missing.pdf",
+    ),
     null,
   );
 });
@@ -110,6 +121,23 @@ test("writeVaultBytes sends raw Uint8Array with percent-encoded x-wf-path header
       options: { headers: { "x-wf-path": "notes%2Fh%C3%A9llo%20world.bin" } },
     },
   ]);
+});
+
+test("writeVaultBytes percent-encodes literal % in x-wf-path and preserves Uint8Array subarray views", async () => {
+  const { binary, calls } = fakeBinaryInvoke(async () => undefined);
+  const backing = new Uint8Array([9, 9, 10, 20, 30, 9]);
+  const view = backing.subarray(2, 5);
+  await desktopShim(fakeCommands().cmds, fakeEvents().events, binary).writeVaultBytes(
+    "100%.pdf",
+    view,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.cmd, "vault_write_bytes");
+  assert.deepEqual(calls[0]!.options, { headers: { "x-wf-path": "100%25.pdf" } });
+  assert.ok(calls[0]!.args instanceof Uint8Array);
+  assert.equal(calls[0]!.args.byteOffset, 2);
+  assert.equal(calls[0]!.args.byteLength, 3);
+  assert.deepEqual(Array.from(calls[0]!.args), [10, 20, 30]);
 });
 
 test("binary vault IPC unwraps rejected ShellError payloads into Error instances", async () => {

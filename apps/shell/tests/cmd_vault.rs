@@ -203,6 +203,13 @@ async fn raw_bytes_round_trip_and_ipc_path_decoding() {
         read_raw(&state, "bin/data.pdf".to_owned()).await,
         Ok(Some(vec![0, 1, 255, 42]))
     );
+    write_raw(&state, "bin/empty.pdf".to_owned(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        read_raw(&state, "bin/empty.pdf".to_owned()).await,
+        Ok(Some(Vec::new()))
+    );
     assert_eq!(
         read_raw(&state, "bin/missing.pdf".to_owned()).await,
         Ok(None)
@@ -211,6 +218,11 @@ async fn raw_bytes_round_trip_and_ipc_path_decoding() {
     assert_eq!(
         decode_ipc_path("notes%2Fh%C3%A9llo%20world.pdf").as_deref(),
         Ok("notes/héllo world.pdf")
+    );
+    assert_eq!(decode_ipc_path("100%25.pdf").as_deref(), Ok("100%.pdf"));
+    assert_eq!(
+        decode_ipc_path("reports%2F100%25.pdf").as_deref(),
+        Ok("reports/100%.pdf")
     );
     assert!(decode_ipc_path("").is_err());
     assert!(decode_ipc_path("%ZZ").is_err());

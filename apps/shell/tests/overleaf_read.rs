@@ -180,6 +180,9 @@ fn file_count_at_limit_is_accepted() {
     for i in 0..250 {
         put(&root.path().join(format!("f{i:04}.tex")), b"x");
     }
+    // `.git` and non-text files must not trip `MAX_FILES` when there are exactly 250 text files.
+    put(&root.path().join(".git").join("config"), b"[core]");
+    put(&root.path().join("zzz_figure.png"), b"png");
     let files = collect_text_files(root.path()).expect("collect");
     assert_eq!(files.len(), 250);
 }
