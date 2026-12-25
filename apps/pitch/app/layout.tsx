@@ -25,7 +25,7 @@ const basePath = process.env.BASE_PATH ?? "";
  * image URLs in `@/app/pitch/share-card` stay relative — and relative is what
  * keeps them correct under a non-empty `BASE_PATH`.
  */
-const SITE_URL = "https://www.weaveforge.org";
+const SITE_URL = `https://${process.env.PAGES_DOMAIN || "www.weaveforge.org"}`;
 
 /**
  * Title, description and the whole Open Graph / Twitter block come from the

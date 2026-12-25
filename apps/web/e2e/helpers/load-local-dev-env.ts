@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { loadEnvFile } from "../../scripts/lib/env-file.mjs";
 
 /** Load gitignored local app/test-account env files into process.env (no overwrite). */
 export function loadLocalDevEnv(repoRoot?: string) {
@@ -12,18 +12,7 @@ export function loadLocalDevEnv(repoRoot?: string) {
   let loaded = false;
 
   for (const path of paths) {
-    if (!existsSync(path)) continue;
-    loaded = true;
-    for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-      const t = line.trim();
-      if (!t || t.startsWith("#")) continue;
-      const i = t.indexOf("=");
-      if (i === -1) continue;
-      const key = t.slice(0, i).trim();
-      const val = t.slice(i + 1).trim().replace(/^["']|["']$/g, "");
-      if (val === "") continue;
-      if (!process.env[key]) process.env[key] = val;
-    }
+    if (loadEnvFile(path, { skipEmpty: true })) loaded = true;
   }
 
   const pw = process.env.TEST_ACCOUNT_PASSWORD?.trim();

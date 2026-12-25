@@ -25,10 +25,19 @@ export function redirectTarget(oldRel, stems) {
  * match; the link and canonical stay the plain URL.
  */
 export function redirectPage(target) {
-  const escape = (url) => url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  if (typeof target !== "string" || !target.startsWith("https://")) {
+    throw new Error(`redirectPage target must begin with https:// (got ${String(target)})`);
+  }
+  const escape = (url) =>
+    url
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
   const href = escape(target);
   const go = `${target}?from=www`;
-  const js = JSON.stringify(go).replace(/</g, "\\u003c");
+  const js = JSON.stringify(go).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
   return `<!doctype html>
 <html lang="en">
 <head>

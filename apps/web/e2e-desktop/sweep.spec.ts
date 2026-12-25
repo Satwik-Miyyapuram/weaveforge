@@ -20,10 +20,10 @@ import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLay
 // DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size, URL and localStorage are restored after each test.
 
 const ORIGIN = "https://app.localhost";
-const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
+const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/report/overleaf","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
 const THEMES = ["amoled","brutal-dark","brutal","confetti-dark","confetti-light","contrast","crt","dark","dracula","honey","latte","light","mocha","pastel-dark","pastel-light","vivid-dark","vivid-light"];
 const DARK = new Set(["amoled","brutal-dark","confetti-dark","contrast","dark","dracula","mocha","pastel-dark","vivid-dark"]);
-const SIZES = [[1400, 900], [1024, 768], [800, 900], [390, 844]] as const;
+const SIZES = [[1400, 900], [1024, 768], [900, 900], [800, 900], [390, 844]] as const;
 const CLICK_ROUTES = process.env.WF_SWEEP_CLICK_ROUTES?.split(",") ?? ROUTES.filter((r) => r !== "/settings");
 const PER_KIND = Number(process.env.WF_SWEEP_PER_KIND ?? 3);
 const MAX_CLICKS = Number(process.env.WF_SWEEP_MAX_CLICKS ?? 80);
@@ -86,6 +86,7 @@ test.describe("sweep", () => {
 
   test.afterAll(() => {
     const dir = "test-results/desktop-sweep";
+    if (!existsSync(dir)) return;
     const all: Issue[] = readdirSync(dir).flatMap((f) => JSON.parse(readFileSync(`${dir}/${f}`, "utf8")) as Issue[]);
     const perKind: Record<string, number> = {};
     for (const i of all) perKind[i.kind] = (perKind[i.kind] ?? 0) + 1;

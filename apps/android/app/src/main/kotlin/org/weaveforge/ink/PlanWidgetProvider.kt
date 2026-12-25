@@ -9,6 +9,8 @@ import android.content.Intent
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
@@ -34,7 +36,11 @@ class PlanWidgetProvider : AppWidgetProvider() {
         Thread {
             try {
                 refresh(context)
-                render(context, manager, ids)
+                try {
+                    render(context, manager, ids)
+                } catch (error: Exception) {
+                    Log.w(TAG, "render failed: ${error.javaClass.simpleName}")
+                }
             } finally {
                 pending.finish()
             }
@@ -56,6 +62,7 @@ class PlanWidgetProvider : AppWidgetProvider() {
         private const val STATE_OK = "ok"
         private const val STATE_OFFLINE = "offline"
         private const val STATE_GONE = "gone"
+        internal const val MAX_FEED_BYTES = 256 * 1024
 
         private val ROWS = listOf(
             RowIds(R.id.widget_row0, R.id.widget_title0, R.id.widget_meta0, R.id.widget_when0),
@@ -76,7 +83,30 @@ class PlanWidgetProvider : AppWidgetProvider() {
          */
         private val prefsLock = Any()
 
-        fun feedUrl(context: Context): String? = prefs(context).getString(KEY_URL, null)
+        fun feedUrl(context: Context): String? = synchronized(prefsLock) {
+            prefs(context).getString(KEY_URL, null)
+        }
+
+        /**
+         * Reads UTF-8 text from [stream] up to [maxBytes]. Returns `null` if the
+         * payload exceeds [maxBytes] so an oversized server response cannot OOM
+         * the widget process.
+         */
+        internal fun readCappedText(stream: InputStream, maxBytes: Int = MAX_FEED_BYTES): String? {
+            stream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+                return out.toString(Charsets.UTF_8.name())
+            }
+        }
 
         /** Keep a new link and drop what the old one fetched. */
         fun saveFeedUrl(context: Context, url: String) {
@@ -113,11 +143,17 @@ class PlanWidgetProvider : AppWidgetProvider() {
                 try {
                     when (connection.responseCode) {
                         200 -> {
-                            val text = connection.inputStream.bufferedReader().use { it.readText() }
-                            if (PlanWidgetModel.parse(text) != null) STATE_OK to text else STATE_OFFLINE to null
+                            val text = readCappedText(connection.inputStream)
+                            if (text != null && PlanWidgetModel.parse(text) != null) STATE_OK to text else STATE_OFFLINE to null
                         }
-                        404 -> STATE_GONE to null
-                        else -> STATE_OFFLINE to null
+                        404 -> {
+                            connection.errorStream?.use { }
+                            STATE_GONE to null
+                        }
+                        else -> {
+                            connection.errorStream?.use { }
+                            STATE_OFFLINE to null
+                        }
                     }
                 } finally {
                     connection.disconnect()
@@ -159,10 +195,15 @@ class PlanWidgetProvider : AppWidgetProvider() {
                 today.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())),
             )
 
-            val prefs = prefs(context)
-            val url = prefs.getString(KEY_URL, null)
-            val state = prefs.getString(KEY_STATE, null)
-            val data = prefs.getString(KEY_JSON, null)?.let(PlanWidgetModel::parse)
+            val (url, state, rawJson) = synchronized(prefsLock) {
+                val prefs = prefs(context)
+                Triple(
+                    prefs.getString(KEY_URL, null),
+                    prefs.getString(KEY_STATE, null),
+                    prefs.getString(KEY_JSON, null),
+                )
+            }
+            val data = rawJson?.let(PlanWidgetModel::parse)
             // A turned-off link needs a new one; tapping goes back to setup.
             val configured = url != null && state != STATE_GONE
             views.setOnClickPendingIntent(R.id.widget_root, openIntent(context, configured))

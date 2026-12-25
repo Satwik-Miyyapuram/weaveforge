@@ -37,3 +37,14 @@ test("the redirect goes to a URL no old cached docs-to-www redirect matches, so 
   assert.match(page, /<link rel="canonical" href="https:\/\/docs\.weaveforge\.org\/">/);
   assert.match(page, /<a href="https:\/\/docs\.weaveforge\.org\/">/);
 });
+
+test("redirectPage escapes HTML special characters and rejects non-https targets", () => {
+  const page = redirectPage("https://docs.weaveforge.org/a'b<c>d\"&e.html");
+  assert.match(page, /href="https:\/\/docs\.weaveforge\.org\/a&#39;b&lt;c&gt;d&quot;&amp;e\.html"/);
+  assert.doesNotMatch(page, /<c>/);
+  assert.match(page, /\\u003cc\\u003e/);
+
+  assert.throws(() => redirectPage("http://docs.weaveforge.org/"), /https:\/\//);
+  assert.throws(() => redirectPage("javascript:alert(1)"), /https:\/\//);
+  assert.throws(() => redirectPage("/relative"), /https:\/\//);
+});

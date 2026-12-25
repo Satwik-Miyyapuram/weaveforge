@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.time.LocalDate
 
 /**
@@ -92,5 +93,16 @@ class PlanWidgetModelTest {
         assertTrue(PlanWidgetModel.isCurrentFetch(link, link))
         assertFalse(PlanWidgetModel.isCurrentFetch(link, other))
         assertFalse(PlanWidgetModel.isCurrentFetch(link, null))
+    }
+
+    @Test
+    fun `readCappedText reads up to the byte cap and rejects oversized payloads`() {
+        val exact = "a".repeat(PlanWidgetProvider.MAX_FEED_BYTES)
+        assertEquals(
+            exact,
+            PlanWidgetProvider.readCappedText(ByteArrayInputStream(exact.toByteArray())),
+        )
+        val tooBig = "a".repeat(PlanWidgetProvider.MAX_FEED_BYTES + 1)
+        assertNull(PlanWidgetProvider.readCappedText(ByteArrayInputStream(tooBig.toByteArray())))
     }
 }

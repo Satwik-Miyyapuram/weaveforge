@@ -40,4 +40,31 @@ class HostAllowListTest {
         assertFalse(HostAllowList.allows("", hosts))
         assertFalse(HostAllowList.allows("weaveforge.org", emptySet()))
     }
+
+    @Test
+    fun `allowsUrl requires https except for the configured dev cleartext host`() {
+        val devHosts = HostAllowList.parse("app.weaveforge.org, 192.168.1.10")
+        assertTrue(HostAllowList.allowsUrl("https", "app.weaveforge.org", devHosts))
+        assertTrue(HostAllowList.allowsUrl("HTTPS", "APP.WEAVEFORGE.ORG", devHosts))
+        assertFalse(HostAllowList.allowsUrl("http", "app.weaveforge.org", devHosts))
+        assertFalse(HostAllowList.allowsUrl("javascript", "app.weaveforge.org", devHosts))
+        assertFalse(HostAllowList.allowsUrl("file", "app.weaveforge.org", devHosts))
+        assertFalse(HostAllowList.allowsUrl("http", "192.168.1.10", devHosts, cleartextHost = null))
+        assertTrue(HostAllowList.allowsUrl("http", "192.168.1.10", devHosts, cleartextHost = "192.168.1.10"))
+        assertFalse(HostAllowList.allowsUrl("http", "app.weaveforge.org", devHosts, cleartextHost = "192.168.1.10"))
+    }
+
+    @Test
+    fun `isAllowedExternalScheme restricts ACTION_VIEW handoffs`() {
+        assertTrue(HostAllowList.isAllowedExternalScheme("https"))
+        assertTrue(HostAllowList.isAllowedExternalScheme("HTTP"))
+        assertTrue(HostAllowList.isAllowedExternalScheme("mailto"))
+        assertTrue(HostAllowList.isAllowedExternalScheme("tel"))
+        assertTrue(HostAllowList.isAllowedExternalScheme("sms"))
+        assertFalse(HostAllowList.isAllowedExternalScheme("intent"))
+        assertFalse(HostAllowList.isAllowedExternalScheme("file"))
+        assertFalse(HostAllowList.isAllowedExternalScheme("content"))
+        assertFalse(HostAllowList.isAllowedExternalScheme("javascript"))
+        assertFalse(HostAllowList.isAllowedExternalScheme(null))
+    }
 }

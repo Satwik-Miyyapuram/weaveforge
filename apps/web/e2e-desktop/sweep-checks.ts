@@ -340,69 +340,193 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       }
     }
 
-    // CRT with scanlines on shows glass somewhere: the overlay, or the strips around the ink canvases.
+    // CRT with scanlines on shows glass somewhere: the `.crt-glass` canvas overlay,
+    // or the strips around the ink canvases.
     // This caught two open notes (one in a hidden tab) leaving the window with no scanlines at all.
     const plainScreen = matchMedia("(prefers-contrast: more), (prefers-reduced-motion: reduce)").matches;
     if (d.dataset.theme === "crt" && d.dataset.scanlines !== "off" && !plainScreen) {
-      const overlay = getComputedStyle(document.body, "::after").display !== "none";
+      const glass = document.querySelector(".crt-glass");
+      const overlay = !!glass && getComputedStyle(glass).display !== "none";
       const strips = [...document.querySelectorAll(".crt-glass-strip")].some((s) => getComputedStyle(s).display !== "none");
       if (!overlay && !strips) out.push({ kind: "crt-no-scanlines", detail: `${document.querySelectorAll(".ink-canvas").length} ink canvases` });
     }
 
-    // Each toolbar shows a control once, and no two of its controls sit on top of each other. This caught two
-    // open Overleaf editors putting both their top bars into the one workspace toolbar row. A button group in an
-    // open menu is checked the same way: the pen menu's nib buttons once outgrew their 24px grid columns.
+    // Each toolbar/header/filter row shows a control once, and no two of its controls sit on top of each other.
+    // This caught two open Overleaf editors putting both their top bars into the one workspace toolbar row.
     const visible = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" ? r : null;
     };
-    for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"]')) {
+    const overlaps = (a: DOMRect, b: DOMRect) => {
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      return w > 4 && h > 4 && w * h > 0.1 * Math.min(a.width * a.height, b.width * b.height);
+    };
+    let overlapIssues = 0;
+    for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"], .head-row, .screen-actions, .filter-row')) {
       // A tree's group is its child rows, and every row carries its own Rename. A PDF page's group is its text,
       // which can cite one source twice.
       if (!visible(bar) || bar.closest('[role="tree"], .pdf-reader-page-row')) continue;
-      const controls = [...bar.querySelectorAll("button, a[href], [role='button']")]
+      const isToolbarOrGroup = bar.matches('[role="toolbar"], [role="group"]');
+      const controls = [...bar.querySelectorAll("button, a[href], select, input:not([type=hidden]), [role='button'], [role='tab']")]
         .map((el) => ({ el, r: visible(el), name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).trim() }))
-        .filter((c) => c.r);
-      const seen = new Set<string>();
-      for (const { el, name } of controls) {
-        // Online-user avatars show an initial per connection, so two people (or two panes) can share one.
-        if (!name || name.length > 40 || el.closest(".online-users-row")) continue;
-        if (seen.has(name)) {
-          out.push({ kind: "toolbar-duplicate", detail: `${sel(bar)} "${name}"` });
-          break;
+        .filter((c): c is { el: Element; r: DOMRect; name: string } => c.r !== null);
+      if (isToolbarOrGroup) {
+        const seen = new Set<string>();
+        for (const { el, name } of controls) {
+          // Online-user avatars show an initial per connection, so two people (or two panes) can share one.
+          if (!name || name.length > 40 || el.closest(".online-users-row")) continue;
+          if (seen.has(name)) {
+            out.push({ kind: "toolbar-duplicate", detail: `${sel(bar)} "${name}"` });
+            break;
+          }
+          seen.add(name);
         }
-        seen.add(name);
       }
       outer: for (let i = 0; i < controls.length; i++) {
+        if (overlapIssues >= 10) break;
         for (let j = i + 1; j < controls.length; j++) {
-          const a = controls[i]!.r!, b = controls[j]!.r!;
-          if (controls[i]!.el.contains(controls[j]!.el) || controls[j]!.el.contains(controls[i]!.el)) continue;
-          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-          if (w > 0 && h > 0 && w * h > 0.5 * Math.min(a.width * a.height, b.width * b.height)) {
-            out.push({ kind: "toolbar-overlap", detail: `${sel(bar)} "${controls[i]!.name}" / "${controls[j]!.name}"` });
+          const ci = controls[i]!;
+          const cj = controls[j]!;
+          if (ci.el.contains(cj.el) || cj.el.contains(ci.el)) continue;
+          if (overlaps(ci.r, cj.r)) {
+            out.push({ kind: "toolbar-overlap", detail: `${sel(bar)} "${ci.name}" / "${cj.name}"` });
+            overlapIssues++;
             break outer;
           }
         }
       }
     }
 
-    // No icon spills out of its button, at any button size: layout is read synchronously at each size, then the
-    // size is put back. This caught the rail's logo outgrowing its 44px button at Comfortable.
+    // Fixed/sticky chrome collisions: FABs, banners, toasts, and floating bars must not collide with
+    // `.nav`, `.title-bar`, or `.graph-side-panel`.
+    const chromeEls = [
+      ...document.querySelectorAll(
+        ".nav, .title-bar, .graph-side-panel, .graph-focus-bar, .pdf-reader-pill, .pdf-reader-note-sheet, .session-expired-banner, .release-notice-banner, .toast-region, .toast, .phone-fab, .fab, .wf-fab, [data-fab]",
+      ),
+    ]
+      .map((el) => {
+        const r = visible(el);
+        const pos = r ? getComputedStyle(el).position : "";
+        return r && (pos === "fixed" || pos === "sticky") ? { el, r } : null;
+      })
+      .filter((x): x is { el: Element; r: DOMRect } => x !== null);
+    let fixedOverlapIssues = 0;
+    for (let i = 0; i < chromeEls.length && fixedOverlapIssues < 10; i++) {
+      for (let j = i + 1; j < chromeEls.length && fixedOverlapIssues < 10; j++) {
+        const a = chromeEls[i]!;
+        const b = chromeEls[j]!;
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        if (overlaps(a.r, b.r)) {
+          out.push({ kind: "fixed-overlap", detail: `${sel(a.el)} / ${sel(b.el)}` });
+          fixedOverlapIssues++;
+        }
+      }
+    }
+
+    const titlebarH = parseFloat(getComputedStyle(d).getPropertyValue("--titlebar-h")) || 0;
+
+    // 1. Sticky/fixed occlusion via elementFromPoint on visible controls/headings below `--titlebar-h`.
+    const hasBackdrop = [...document.querySelectorAll(".modal-backdrop, .session-expired-overlay, .image-viewer")].some((el) => visible(el));
+    if (!hasBackdrop) {
+      let occlusionIssues = 0;
+      const fixedOrStickyAncestor = (el: Element | null): Element | null => {
+        for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
+          const pos = getComputedStyle(cur).position;
+          if (pos === "fixed" || pos === "sticky") return cur;
+        }
+        return null;
+      };
+      for (const el of document.querySelectorAll('h1, h2, h3, button, a[href], [role="tab"]')) {
+        if (occlusionIssues >= 10) break;
+        if (el.closest(".title-bar, .nav, .cm-editor, .pdf-page, .textLayer, [aria-hidden=true], [inert]")) continue;
+        const r = visible(el);
+        if (!r || r.width < 8 || r.height < 8) continue;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (cx < 0 || cx >= innerWidth || cy < titlebarH || cy >= innerHeight) continue;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+        const blocker = fixedOrStickyAncestor(hit);
+        if (!blocker || blocker.contains(el) || el.contains(blocker)) continue;
+        out.push({ kind: "sticky-occlusion", detail: `${sel(el)} covered by ${sel(blocker)}` });
+        occlusionIssues++;
+      }
+    }
+
+    // 2. Open modal/popover bounds inside [0..innerWidth, titlebarH..innerHeight].
+    let boundsIssues = 0;
+    for (const el of document.querySelectorAll('.modal, .popover-panel, .ink-menu-list, .pdf-reader-ref-popover, [role="dialog"]')) {
+      if (boundsIssues >= 10) break;
+      if (el.classList.contains("modal-backdrop")) continue;
+      const r = visible(el);
+      if (!r) continue;
+      if (r.left < -1 || r.right > innerWidth + 1 || r.top < titlebarH - 1 || r.bottom > innerHeight + 1) {
+        out.push({
+          kind: "overlay-bounds",
+          detail: `${sel(el)} [${Math.round(r.left)},${Math.round(r.top)}..${Math.round(r.right)},${Math.round(r.bottom)}] vs [0,${Math.round(titlebarH)}..${innerWidth},${innerHeight}]`,
+        });
+        boundsIssues++;
+      }
+    }
+
+    // 3. Text and badge clipping inside overflow: hidden/clip boxes without ellipsis/scroll.
+    let clipIssues = 0;
+    for (const el of document.querySelectorAll<HTMLElement>("body *")) {
+      if (clipIssues >= 10) break;
+      if (el.closest(".cm-editor, .pdf-page, .textLayer, svg, canvas, [aria-hidden=true]")) continue;
+      if (el.clientWidth <= 1 && el.clientHeight <= 1) continue;
+      const ownText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+      if (!ownText) continue;
+      const s = getComputedStyle(el);
+      if (!/hidden|clip/.test(s.overflowX) || el.scrollWidth <= el.clientWidth + 2) continue;
+      if (s.textOverflow === "ellipsis" || s.webkitLineClamp !== "none") continue;
+      out.push({ kind: "clipped-text", detail: `${sel(el)} "${el.textContent!.trim().slice(0, 30)}" ${el.scrollWidth}/${el.clientWidth}` });
+      clipIssues++;
+    }
+    let badgeClipIssues = 0;
+    for (const badge of document.querySelectorAll(".popover-badge, .graph-settings-count")) {
+      if (badgeClipIssues >= 10) break;
+      const br = visible(badge);
+      if (!br) continue;
+      for (let anc = badge.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
+        const as = getComputedStyle(anc);
+        if (!/hidden|clip/.test(as.overflowX) && !/hidden|clip/.test(as.overflowY)) continue;
+        const ar = anc.getBoundingClientRect();
+        const clippedX = /hidden|clip/.test(as.overflowX) && (br.left < ar.left - 1 || br.right > ar.right + 1);
+        const clippedY = /hidden|clip/.test(as.overflowY) && (br.top < ar.top - 1 || br.bottom > ar.bottom + 1);
+        if (clippedX || clippedY) {
+          out.push({ kind: "clipped-badge", detail: `${sel(badge)} clipped by ${sel(anc)}` });
+          badgeClipIssues++;
+          break;
+        }
+      }
+    }
+
+    // No icon spills out of its button, at any button size: batch reads per control size and collect up to
+    // 10 hits per size instead of breaking on the first, then restore the original size once at the end.
     const sizeWas = d.dataset.controlSize;
-    for (const size of [sizeWas, "compact", "comfortable"]) {
+    const sizes = [...new Set([sizeWas, "compact", "comfortable"])];
+    const buttonIcons = [...document.querySelectorAll("button, [role='button']")].map((button) => ({
+      button,
+      icons: [...button.querySelectorAll("svg, img")],
+    }));
+    for (const size of sizes) {
       if (size === undefined) delete d.dataset.controlSize;
       else d.dataset.controlSize = size;
-      for (const button of document.querySelectorAll("button, [role='button']")) {
+      let sizeHits = 0;
+      for (const { button, icons } of buttonIcons) {
+        if (sizeHits >= 10) break;
+        if (!icons.length) continue;
         const b = visible(button);
         if (!b) continue;
-        const over = [...button.querySelectorAll("svg, img")].some((icon) => {
+        const over = icons.some((icon) => {
           const r = visible(icon);
           return r && Math.max(b.left - r.left, r.right - b.right, b.top - r.top, r.bottom - b.bottom) > 1;
         });
         if (over) {
           out.push({ kind: "icon-overflow", detail: `${size ?? "default"} ${sel(button)} "${(button.getAttribute("aria-label") ?? "").slice(0, 30)}"` });
-          break;
+          sizeHits++;
         }
       }
     }
