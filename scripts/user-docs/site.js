@@ -160,7 +160,12 @@
   }
   function setActive(li) {
     const ol = li.parentElement;
-    ol.querySelectorAll(":scope > li").forEach(s => s.classList.toggle("is-active", s === li));
+    ol.querySelectorAll(":scope > li").forEach(s => {
+      const on = s === li;
+      s.classList.toggle("is-active", on);
+      const btn = s.querySelector(":scope > button.docs-step-btn");
+      if (btn) btn.setAttribute("aria-pressed", String(on));
+    });
     const fig = ol.nextElementSibling;
     if (!fig || !fig.matches("figure[data-docs-steps-view]")) return;
     const box = fig.querySelector(".docs-view-frame");
@@ -173,18 +178,53 @@
     if (cur) reload(cur);
   }
 
-  steps.forEach(li => li.addEventListener("click", () => setActive(li)));
+  // Interactive steps use a native <button type="button"> for keyboard/AT operability
+  // instead of a click handler on <li>, keeping nested <ul>/<ol> outside the button.
+  steps.forEach(li => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "docs-step-btn";
+    btn.setAttribute("aria-pressed", "false");
+    const nested = [];
+    while (li.firstChild) {
+      const child = li.firstChild;
+      if (child.nodeType === 1 && (child.tagName === "UL" || child.tagName === "OL")) {
+        nested.push(child);
+        li.removeChild(child);
+      } else {
+        btn.appendChild(child);
+      }
+    }
+    btn.addEventListener("click", () => setActive(li));
+    li.appendChild(btn);
+    nested.forEach(n => li.appendChild(n));
+  });
   document.querySelectorAll("ol.docs-steps:not(.docs-steps--static)").forEach(ol => {
     if (ol.firstElementChild) setActive(ol.firstElementChild);
   });
 
-  // Search palette
+  // Search palette (<dialog> with native modal focus trapping and Escape handling)
   const box = document.querySelector("[data-docs-palette]");
   const input = document.querySelector("[data-docs-palette-input]");
   const list = document.querySelector("[data-docs-palette-list]");
   const data = window.DOCS_INDEX || [];
   const lc = v => (v || "").toLowerCase();
+  const isDialog = box && box.tagName === "DIALOG";
+  let returnFocus = null;
 
+  function paletteOpen() {
+    return isDialog ? box.open : !box.hidden;
+  }
+  function updateActiveOption(lis, activeIndex) {
+    lis.forEach((li, idx) => {
+      const on = idx === activeIndex;
+      li.classList.toggle("is-active", on);
+      li.setAttribute("aria-selected", String(on));
+    });
+    const active = lis[activeIndex];
+    if (active && active.id) input.setAttribute("aria-activedescendant", active.id);
+    else input.removeAttribute("aria-activedescendant");
+  }
   function render(q) {
     const words = lc(q).split(/\s+/).filter(Boolean);
     let hits;
@@ -206,8 +246,11 @@
       }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 12).map(r => r.e);
     }
     list.textContent = "";
+    const lis = [];
     hits.forEach((e, i) => {
       const li = document.createElement("li");
+      li.id = "docs-palette-opt-" + i;
+      li.setAttribute("role", "option");
       const a = document.createElement("a");
       a.href = e.href;
       a.textContent = e.title;
@@ -215,30 +258,49 @@
       small.textContent = e.section;
       a.appendChild(small);
       li.appendChild(a);
-      if (i === 0) li.classList.add("is-active");
       list.appendChild(li);
+      lis.push(li);
     });
+    updateActiveOption(lis, lis.length ? 0 : -1);
+  }
+  function restoreFocus() {
+    const target = returnFocus;
+    returnFocus = null;
+    if (target && typeof target.focus === "function" && target.isConnected) target.focus();
   }
   function open() {
-    box.hidden = false;
+    if (!paletteOpen()) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (isDialog && typeof box.showModal === "function") box.showModal();
+      else {
+        box.setAttribute("role", "dialog");
+        box.setAttribute("aria-modal", "true");
+        box.hidden = false;
+      }
+    }
     input.value = "";
     render("");
     input.focus();
   }
   function close() {
-    box.hidden = true;
+    if (!paletteOpen()) return;
+    if (isDialog && typeof box.close === "function") box.close();
+    else {
+      box.hidden = true;
+      restoreFocus();
+    }
   }
   function move(d) {
     const lis = [...list.querySelectorAll("li")];
     if (!lis.length) return;
     let i = lis.findIndex(li => li.classList.contains("is-active"));
-    lis.forEach(li => li.classList.remove("is-active"));
     i = Math.min(Math.max(i + d, 0), lis.length - 1);
-    lis[i].classList.add("is-active");
+    updateActiveOption(lis, i);
     lis[i].scrollIntoView({ block: "nearest" });
   }
 
   if (box && input && list) {
+    if (isDialog) box.addEventListener("close", restoreFocus);
     input.addEventListener("input", () => render(input.value));
     input.addEventListener("keydown", e => {
       if (e.key === "ArrowDown") { move(1); e.preventDefault(); }
@@ -253,11 +315,11 @@
     document.addEventListener("keydown", e => {
       if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        if (box.hidden) open(); else close();
+        if (paletteOpen()) close(); else open();
       } else if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
         e.preventDefault();
         open();
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && paletteOpen()) {
         close();
       }
     });
@@ -266,10 +328,26 @@
   // Topics drawer: the menu button opens it at every width; backdrop, Escape or a link closes it.
   const menu = document.querySelector("[data-docs-menu]");
   const backdrop = document.querySelector("[data-docs-backdrop]");
+  const tree = document.querySelector(".docs-tree");
+  if (tree) {
+    tree.inert = true;
+    tree.setAttribute("aria-hidden", "true");
+  }
   function drawer(open) {
+    const wasOpen = document.body.classList.contains("docs-tree-open");
     document.body.classList.toggle("docs-tree-open", open);
     if (backdrop) backdrop.hidden = !open;
     if (menu) menu.setAttribute("aria-expanded", String(open));
+    if (tree) {
+      tree.inert = !open;
+      tree.setAttribute("aria-hidden", String(!open));
+    }
+    if (open && tree) {
+      const first = tree.querySelector("a[aria-current='page'], a");
+      if (first) first.focus();
+    } else if (!open && wasOpen && menu) {
+      menu.focus();
+    }
   }
   if (menu) menu.addEventListener("click", () => drawer(!document.body.classList.contains("docs-tree-open")));
   if (backdrop) backdrop.addEventListener("click", () => drawer(false));

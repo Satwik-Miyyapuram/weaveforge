@@ -56,18 +56,51 @@ test("word-count adds a page and counts words", async () => {
   assert.deepEqual(added.map((a) => a.kind), ["Page"]);
   assert.deepEqual(mod.count("Hello, brave  new\nworld!"), { words: 4, characters: 24, minutes: 1 });
   assert.deepEqual(mod.count("   "), { words: 0, characters: 3, minutes: 0 });
+  assert.deepEqual(mod.count(""), { words: 0, characters: 0, minutes: 0 });
 });
 
-test("bar-chart draws ```bars blocks and escapes labels", async () => {
+test("word-count does not write settings on mount and debounces input saves", async () => {
+  const mod = await import(pathToFileURL(join(root, "examples/word-count/main.js")).href);
+  const writes = [];
+  const pages = [];
+  mod.onload({
+    id: "word-count",
+    ui: { registerPage: (page) => pages.push(page) },
+    settings: { get: () => undefined, set: (k, v) => writes.push([k, v]) },
+  });
+  let handler = null;
+  const box = { value: "", addEventListener: (_e, fn) => { handler = fn; }, removeEventListener: () => {} };
+  const result = { textContent: "" };
+  const el = {
+    innerHTML: "",
+    querySelector: (sel) => (sel === "textarea" ? box : result),
+  };
+  const cleanup = pages[0].mount(el);
+  assert.equal(writes.length, 0, "mount must not mutate settings");
+  assert.match(result.textContent, /^0 words/);
+  box.value = "one two";
+  handler();
+  assert.match(result.textContent, /^2 words/);
+  assert.equal(writes.length, 0, "input write is debounced");
+  cleanup();
+  assert.deepEqual(writes, [["text", "one two"]], "unmount flushes pending save");
+});
+
+test("bar-chart draws ```bars blocks, escapes labels, and handles negative/empty/large blocks", async () => {
   const { added } = await load("examples/bar-chart");
   const block = added.find((a) => a.kind === "CodeBlock").item;
   assert.equal(block.language, "bars");
   const el = { innerHTML: "" };
-  block.render(el, "Mon: 3\n<b>Tue</b>: 6\nnot a bar\n");
+  block.render(el, "Mon: 3\r\n<b>Tue</b>: 6\r\nnot a bar\r\n");
   assert.equal((el.innerHTML.match(/class="bar-row"/g) ?? []).length, 2);
   assert.match(el.innerHTML, /&lt;b&gt;Tue&lt;\/b&gt;/);
   assert.match(el.innerHTML, /width:\s*100%/);
   assert.match(el.innerHTML, /width:\s*50%/);
+
+  block.render(el, "Loss: -5\nEmpty:\n");
+  assert.match(el.innerHTML, /width:\s*0%/);
+  block.render(el, "");
+  assert.equal(el.innerHTML, '<div class="bar-chart"></div>');
 });
 
 test("plain-text-export strips markdown into a .txt", async () => {
@@ -86,6 +119,16 @@ test("plain-text-export keeps a fenced block's code as written and drops its fen
   const exporter = added.find((a) => a.kind === "Exporter").item;
   const text = await exporter.export({ title: "T", body: "Before **b**\n\n```py\n# a comment\nx = `y` * 2\n```\n\nAfter `c`" });
   assert.equal(text, "T\n\nBefore b\n\n# a comment\nx = `y` * 2\n\nAfter c\n");
+});
+
+test("plain-text-export handles CRLF line endings and mismatched inner fences", async () => {
+  const { added } = await load("examples/plain-text-export");
+  const exporter = added.find((a) => a.kind === "Exporter").item;
+  const text = await exporter.export({
+    title: "Win",
+    body: "# Heading\r\n\r\n```md\r\n~~~\r\n# keep **raw**\r\n~~~\r\n```\r\n\r\nDone **ok**",
+  });
+  assert.equal(text, "Win\n\nHeading\n\n~~~\n# keep **raw**\n~~~\n\nDone ok\n");
 });
 
 test("bar-chart's bars share one grid, labels and values only as wide as their text", async () => {

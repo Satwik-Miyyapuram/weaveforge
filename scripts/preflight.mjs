@@ -22,16 +22,33 @@ import { preflightGates } from "./lib/preflight-gates.mjs";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const gates = preflightGates(pkg.scripts);
-const jobs = Number(process.env.WF_PREFLIGHT_JOBS ?? 3);
+const rawJobs = process.env.WF_PREFLIGHT_JOBS;
+const jobs = rawJobs === undefined ? 3 : Number.parseInt(rawJobs, 10);
+if (
+  !Number.isInteger(jobs) ||
+  jobs < 1 ||
+  (rawJobs !== undefined && !/^\s*\d+\s*$/.test(rawJobs))
+) {
+  console.error(`Invalid WF_PREFLIGHT_JOBS=${JSON.stringify(rawJobs)}: expected a positive integer.`);
+  process.exit(1);
+}
 
 function run(gate) {
   const started = Date.now();
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (code, extra = "") => {
+      if (settled) return;
+      settled = true;
+      const suffix = extra ? `${out && !out.endsWith("\n") ? "\n" : ""}${extra}` : "";
+      resolve({ ...gate, code, out: out + suffix, ms: Date.now() - started });
+    };
     const child = spawn(gate.cmd, { cwd: root, shell: true, env: { ...process.env, FORCE_COLOR: "0" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
-    child.on("close", (code) => resolve({ ...gate, code: code ?? 1, out, ms: Date.now() - started }));
+    child.on("error", (err) => finish(1, err.message));
+    child.on("close", (code) => finish(code ?? 1));
   });
 }
 

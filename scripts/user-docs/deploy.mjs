@@ -18,6 +18,25 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const REQUIRED = ["DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_PATH"];
+const SAFE_USER = /^[A-Za-z0-9._-]+$/;
+const SAFE_HOST = /^[A-Za-z0-9._:-]+$/;
+const UNSAFE_SSH_ARG = /[\r\n\0'"`$;&|<>()\\]/;
+
+function assertSafeValue(name, value, pattern) {
+  const trimmed = value.trim();
+  if (!pattern.test(trimmed) || trimmed.startsWith("-")) {
+    throw new Error(`${name} contains invalid characters`);
+  }
+  return trimmed;
+}
+
+function quoteSshPath(name, value) {
+  const trimmed = value.trim();
+  if (!trimmed || UNSAFE_SSH_ARG.test(trimmed) || trimmed.startsWith("-")) {
+    throw new Error(`${name} contains invalid characters`);
+  }
+  return `'${trimmed}'`;
+}
 
 /**
  * @returns {{ src: string, dest: string, ssh: string, args: string[] }[]}
@@ -26,10 +45,25 @@ export function planDeploy(env, argv) {
   for (const key of REQUIRED) {
     if (!env[key]?.trim()) throw new Error(`${key} is not set`);
   }
-  const base = `${env.DEPLOY_USER}@${env.DEPLOY_HOST}:${env.DEPLOY_PATH.replace(/\/+$/, "")}`;
+  const user = assertSafeValue("DEPLOY_USER", env.DEPLOY_USER, SAFE_USER);
+  const host = assertSafeValue("DEPLOY_HOST", env.DEPLOY_HOST, SAFE_HOST);
+  const remotePath = env.DEPLOY_PATH.trim().replace(/\/+$/, "");
+  if (
+    !remotePath ||
+    remotePath.startsWith("-") ||
+    /[\s\r\n\0'"`$;&|<>()\\]/.test(remotePath) ||
+    remotePath.split("/").includes("..")
+  ) {
+    throw new Error("DEPLOY_PATH contains invalid characters");
+  }
+  const base = `${user}@${host}:${remotePath}`;
   const opts = ["-o StrictHostKeyChecking=yes", "-o BatchMode=yes"];
-  if (env.DEPLOY_KNOWN_HOSTS) opts.push(`-o UserKnownHostsFile=${env.DEPLOY_KNOWN_HOSTS}`);
-  if (env.DEPLOY_SSH_KEY) opts.unshift(`-i ${env.DEPLOY_SSH_KEY}`);
+  if (env.DEPLOY_KNOWN_HOSTS?.trim()) {
+    opts.push(`-o UserKnownHostsFile=${quoteSshPath("DEPLOY_KNOWN_HOSTS", env.DEPLOY_KNOWN_HOSTS)}`);
+  }
+  if (env.DEPLOY_SSH_KEY?.trim()) {
+    opts.unshift(`-i ${quoteSshPath("DEPLOY_SSH_KEY", env.DEPLOY_SSH_KEY)}`);
+  }
   const ssh = ["ssh", ...opts].join(" ");
   return [
     { src: "docs/.site/", dest: `${base}/docs-site/` },
@@ -42,7 +76,11 @@ function main(argv) {
   for (const step of plan) {
     console.log(`rsync ${step.args.join(" ")}`);
     if (argv.includes("--dry-run")) continue;
-    const result = spawnSync("rsync", step.args, { stdio: "inherit" });
+    const result = spawnSync("rsync", step.args, { stdio: "inherit", shell: false });
+    if (result.error) {
+      console.error(result.error.message);
+      process.exit(1);
+    }
     if (result.status !== 0) process.exit(result.status ?? 1);
   }
 }

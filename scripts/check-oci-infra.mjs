@@ -17,7 +17,7 @@
  *    healthy, starting or stopped one alone.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,51 +86,79 @@ n=$(grep -c '^curl' "$CALLS")
   sleep: `#!/usr/bin/env bash\necho "sleep $*" >> "$CALLS"\n`,
 };
 
-const dir = mkdtempSync(path.join(tmpdir(), "api-watch-"));
-const bin = path.join(dir, "bin");
-mkdirSync(bin);
-for (const [name, body] of Object.entries(stubs)) {
-  const file = path.join(bin, name);
-  writeFileSync(file, body);
-  chmodSync(file, 0o755);
-}
-const script = path.join(dir, "api-watch.sh");
-writeFileSync(script, watchScript);
-
-let run = 0;
-function watch(env) {
-  const calls = path.join(dir, `calls-${run++}.log`);
-  writeFileSync(calls, "");
-  const result = spawnSync("bash", [script], {
-    env: { ...process.env, ...env, CALLS: calls, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
-    encoding: "utf8",
-  });
-  const log = readFileSync(calls, "utf8").split("\n").filter(Boolean);
-  return {
-    status: result.status,
-    restarts: log.filter((line) => line.startsWith("docker restart")).map((line) => line.split(" ")[2]),
-    curls: log.filter((line) => line === "curl").length,
-    sleeps: log.filter((line) => line.startsWith("sleep")).length,
-    error: result.error?.message ?? result.stderr,
-  };
-}
-
-function expect(label, env, want) {
-  const got = watch(env);
-  if (got.status !== 0) {
-    fail(`api-watch.sh, ${label}: exited ${got.status}: ${got.error}`);
-    return;
+function resolveBash() {
+  if (process.platform !== "win32") return "bash";
+  // On Windows `bash` on PATH is often WSL; prefer Git Bash when installed,
+  // and run relative to `cwd: dir` with `$PWD` so either Git Bash or WSL works
+  // without Windows backslash path mangling.
+  for (const candidate of [
+    process.env.GIT_BASH,
+    "C:/Program Files/Git/bin/bash.exe",
+    "C:/Program Files (x86)/Git/bin/bash.exe",
+  ]) {
+    if (candidate && existsSync(candidate)) return candidate;
   }
-  for (const key of Object.keys(want)) {
-    if (JSON.stringify(got[key]) !== JSON.stringify(want[key])) {
-      fail(`api-watch.sh, ${label}: ${key} was ${JSON.stringify(got[key])}, expected ${JSON.stringify(want[key])}`);
+  return "bash";
+}
+
+const bashBin = resolveBash();
+const dir = mkdtempSync(path.join(tmpdir(), "api-watch-"));
+try {
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin);
+  for (const [name, body] of Object.entries(stubs)) {
+    const file = path.join(bin, name);
+    writeFileSync(file, body);
+    chmodSync(file, 0o755);
+  }
+  const script = path.join(dir, "api-watch.sh");
+  writeFileSync(script, watchScript);
+
+  let run = 0;
+  function watch(env) {
+    const callsName = `calls-${run++}.log`;
+    const calls = path.join(dir, callsName);
+    writeFileSync(calls, "");
+    const envArgs = Object.entries(env).map(([key, value]) => `${key}=${value}`);
+    const result = spawnSync(
+      bashBin,
+      [
+        "-c",
+        'export PATH="$PWD/bin:$PATH" CALLS="$PWD/$1"; shift; exec env "$@" bash ./api-watch.sh',
+        "--",
+        callsName,
+        ...envArgs,
+      ],
+      {
+        cwd: dir,
+        encoding: "utf8",
+      },
+    );
+    const log = readFileSync(calls, "utf8").split(/\r?\n/).filter(Boolean);
+    return {
+      status: result.status,
+      restarts: log.filter((line) => line.startsWith("docker restart")).map((line) => line.split(" ")[2]),
+      curls: log.filter((line) => line === "curl").length,
+      sleeps: log.filter((line) => line.startsWith("sleep")).length,
+      error: result.error?.message ?? result.stderr,
+    };
+  }
+
+  function expect(label, env, want) {
+    const got = watch(env);
+    if (got.status !== 0) {
+      fail(`api-watch.sh, ${label}: exited ${got.status}: ${got.error}`);
+      return;
+    }
+    for (const key of Object.keys(want)) {
+      if (JSON.stringify(got[key]) !== JSON.stringify(want[key])) {
+        fail(`api-watch.sh, ${label}: ${key} was ${JSON.stringify(got[key])}, expected ${JSON.stringify(want[key])}`);
+      }
     }
   }
-}
 
-const healthy = { HEALTH_weaveforge_postgrest: "healthy", HEALTH_weaveforge_realtime: "healthy" };
+  const healthy = { HEALTH_weaveforge_postgrest: "healthy", HEALTH_weaveforge_realtime: "healthy" };
 
-try {
   expect("all healthy, API answers", healthy, { restarts: [], curls: 1, sleeps: 0 });
   expect("API answers on the third try", { ...healthy, CURL_FAILS: "2" }, { restarts: [], curls: 3, sleeps: 2 });
   // The 2026-10-22 outage: healthy by Docker's account, every request failing.

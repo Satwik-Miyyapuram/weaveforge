@@ -123,24 +123,86 @@ function walk(dir) {
  * Strip comments, leaving line structure intact.
  *
  * Line numbers are the whole value of a failure message here, so the newlines
- * inside a removed block comment are kept. `//` removal is skipped on a line
- * whose first non-space run looks like a URL scheme (`https://…` inside a string
- * literal) — the sources carry no such literal today, but a naive strip would
- * silently truncate one, and a gate that edits the evidence is worse than one
- * that reports a false positive.
+ * inside a removed block comment are kept. XML files strip `<!-- ... -->`
+ * comments (so `xmlns="http://..."` is never truncated at `//`). Kotlin/Java
+ * files preserve string and character literals (including Kotlin triple-quoted
+ * raw strings) while stripping `//` and (potentially nested) `/* ... *\/`
+ * comments so `"https://..."` never hides tokens later on the same line.
  */
-function withoutComments(source) {
-  const noBlocks = source.replace(/\/\*[\s\S]*?\*\//g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
-  return noBlocks
-    .split("\n")
-    .map((line) => {
-      if (/^\s*https?:\/\//.test(line)) return line;
-      const at = line.indexOf("//");
-      return at === -1 ? line : line.slice(0, at);
-    })
-    .join("\n");
+function withoutComments(source, filePath = "") {
+  if (filePath.endsWith(".xml")) {
+    return source.replace(/<!--[\s\S]*?-->/g, (match) => match.replace(/[^\n]/g, " "));
+  }
+  let out = "";
+  let i = 0;
+  const n = source.length;
+  while (i < n) {
+    const ch = source[i];
+    const next = source[i + 1];
+    // Kotlin triple-quoted raw string
+    if (ch === '"' && source.startsWith('"""', i)) {
+      const end = source.indexOf('"""', i + 3);
+      if (end === -1) {
+        out += source.slice(i);
+        break;
+      }
+      out += source.slice(i, end + 3);
+      i = end + 3;
+      continue;
+    }
+    // Single-line double-quoted string or character literal
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out += ch;
+      i += 1;
+      while (i < n) {
+        const c = source[i];
+        out += c;
+        i += 1;
+        if (c === "\\" && i < n) {
+          out += source[i];
+          i += 1;
+          continue;
+        }
+        if (c === quote || c === "\n") break;
+      }
+      continue;
+    }
+    // Line comment
+    if (ch === "/" && next === "/") {
+      out += "  ";
+      i += 2;
+      while (i < n && source[i] !== "\n") {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    // Block comment (supports Kotlin nested /* ... */)
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      out += "  ";
+      i += 2;
+      while (i < n && depth > 0) {
+        if (source[i] === "/" && source[i + 1] === "*") {
+          depth += 1;
+          out += "  ";
+          i += 2;
+        } else if (source[i] === "*" && source[i + 1] === "/") {
+          depth -= 1;
+          out += "  ";
+          i += 2;
+        } else {
+          out += source[i] === "\n" ? "\n" : " ";
+          i += 1;
+        }
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
 }
 
 const problems = [];
@@ -153,7 +215,7 @@ function fail(message) {
 
 let manifest;
 try {
-  manifest = withoutComments(readFileSync(manifestPath, "utf8"));
+  manifest = withoutComments(readFileSync(manifestPath, "utf8"), manifestPath);
 } catch (err) {
   console.error(`check:android-permissions — cannot read ${manifestPath}: ${err.message}`);
   process.exit(1);
@@ -205,7 +267,7 @@ for (const token of FORBIDDEN_SOURCE_TOKENS) {
 for (const file of walk(androidDir)) {
   if (path.resolve(file) === path.resolve(manifestPath)) continue;
   const relative = path.relative(root, file).split(path.sep).join("/");
-  const lines = withoutComments(readFileSync(file, "utf8")).split("\n");
+  const lines = withoutComments(readFileSync(file, "utf8"), file).split("\n");
   lines.forEach((line, index) => {
     for (const token of FORBIDDEN_SOURCE_TOKENS) {
       if (line.includes(token)) {

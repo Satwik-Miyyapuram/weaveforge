@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const DEFAULT_URL = "http://127.0.0.1:27123/mcp";
+const REQUEST_TIMEOUT_MS = 120_000;
 const HOME_DIR = join(homedir(), ".weaveforge");
 const CONFIG_FILE = process.env.WEAVEFORGE_MCP_FILE || join(HOME_DIR, "mcp.json");
 // Beside the copy Connect made, else the default copy (a plugin install runs from its own folder).
@@ -34,7 +35,10 @@ function readJson(file) {
   }
 }
 
-/** Only plain http to this computer: the token must never travel further. */
+/**
+ * Only plain http to this computer: the token must never travel further.
+ * Numeric loopback (`127.0.0.1` / `[::1]`) is preferred over `localhost`.
+ */
 function isLoopbackUrl(value) {
   try {
     const url = new URL(value);
@@ -101,8 +105,14 @@ async function forward(request) {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify(request),
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
+    if (error?.name === "TimeoutError") {
+      log(`timed out after ${REQUEST_TIMEOUT_MS / 1000}s waiting for ${url}`);
+      return isNotification ? null : failure(request.id, -32000, `WeaveForge did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`);
+    }
     log(`cannot reach ${url}: ${error?.cause?.code ?? error?.message ?? error}`);
     return isNotification ? null : offline(request, CLOSED_HINT);
   }
@@ -118,6 +128,27 @@ async function forward(request) {
     log(`unexpected answer (${response.status}): ${body.slice(0, 200)}`);
     return failure(request.id, -32000, `WeaveForge answered ${response.status}.`);
   }
+}
+
+async function handleBatch(batch) {
+  if (batch.length === 0) return failure(null, -32600, "Invalid request.");
+  const responses = [];
+  for (const item of batch) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      responses.push(failure(null, -32600, "Invalid request."));
+      continue;
+    }
+    try {
+      const answer = await forward(item);
+      if (answer) responses.push(answer);
+    } catch (error) {
+      log(error?.stack ?? String(error));
+      if (item.id !== undefined && item.id !== null) {
+        responses.push(failure(item.id, -32603, "Bridge error."));
+      }
+    }
+  }
+  return responses.length > 0 ? responses : null;
 }
 
 function write(message) {
@@ -139,6 +170,15 @@ lines.on("line", (line) => {
   // off null would throw and leave the queue rejected for every later line.
   if (request === null || typeof request !== "object") {
     write(failure(null, -32600, "Invalid request."));
+    return;
+  }
+  if (Array.isArray(request)) {
+    queue = queue.then(() =>
+      handleBatch(request).then(write, (error) => {
+        log(error?.stack ?? String(error));
+        write(failure(null, -32603, "Bridge error."));
+      }),
+    );
     return;
   }
   // In order, one at a time: clients match answers by id, but logs read better.

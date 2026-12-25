@@ -7,7 +7,7 @@
  * Forwarding to a running app is covered by the tests in apps/shell/src/local_http/mcp.rs.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,64 +23,91 @@ for (const file of ["plugins/weaveforge-research/.claude-plugin/plugin.json", "p
 
 // A fresh home: no token, and the tool list Connect would have cached.
 const home = mkdtempSync(join(tmpdir(), "wf-mcp-check-"));
-mkdirSync(join(home, ".weaveforge", "mcp"), { recursive: true });
-// Names and descriptions come from the Rust tool list; the schema stands in for the real one.
-const tools = workspaceMcpTools().map((tool) => ({ ...tool, inputSchema: { type: "object", properties: {} } }));
-writeFileSync(join(home, ".weaveforge", "mcp", "tools.json"), JSON.stringify({ tools }));
-
-const child = spawn(process.execPath, [server], {
-  env: { ...process.env, HOME: home, USERPROFILE: home, WEAVEFORGE_MCP_FILE: join(home, "none.json"), WEAVEFORGE_TOKEN: "" },
-  stdio: ["pipe", "pipe", "pipe"],
-});
-
-const pending = new Map();
-const nonJson = [];
-let stdout = "";
-child.stdout.setEncoding("utf8");
-child.stdout.on("data", (chunk) => {
-  stdout += chunk;
-  let end;
-  while ((end = stdout.indexOf("\n")) >= 0) {
-    const line = stdout.slice(0, end);
-    stdout = stdout.slice(end + 1);
-    if (!line.trim()) continue;
-    let reply;
-    try {
-      reply = JSON.parse(line);
-    } catch {
-      // Stdout is the protocol channel; anything else on it is a server bug.
-      nonJson.push(line.slice(0, 200));
-      continue;
-    }
-    pending.get(reply.id)?.(reply);
-  }
-});
-
-/** Send one message; resolve with the reply, or reject if none arrives. */
-function request(message, timeoutMs = 5000) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`No reply to ${message.method} within ${timeoutMs}ms.`)),
-      timeoutMs,
-    );
-    pending.set(message.id, (reply) => {
-      clearTimeout(timer);
-      resolve(reply);
-    });
-    child.stdin.write(`${JSON.stringify(message)}\n`);
-  });
-}
-
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
+const nonJson = [];
+let child;
+let closed;
 
 try {
+  mkdirSync(join(home, ".weaveforge", "mcp"), { recursive: true });
+  // Names and descriptions come from the Rust tool list; the schema stands in for the real one.
+  const tools = workspaceMcpTools().map((tool) => ({ ...tool, inputSchema: { type: "object", properties: {} } }));
+  writeFileSync(join(home, ".weaveforge", "mcp", "tools.json"), JSON.stringify({ tools }));
+
+  child = spawn(process.execPath, [server], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, WEAVEFORGE_MCP_FILE: join(home, "none.json"), WEAVEFORGE_TOKEN: "" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  closed = new Promise((resolve) => child.once("close", resolve));
+
+  const pending = new Map();
+  const batchQueue = [];
+  let stdout = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+    let end;
+    while ((end = stdout.indexOf("\n")) >= 0) {
+      const line = stdout.slice(0, end);
+      stdout = stdout.slice(end + 1);
+      if (!line.trim()) continue;
+      let reply;
+      try {
+        reply = JSON.parse(line);
+      } catch {
+        // Stdout is the protocol channel; anything else on it is a server bug.
+        nonJson.push(line.slice(0, 200));
+        continue;
+      }
+      if (Array.isArray(reply)) {
+        batchQueue.shift()?.(reply);
+      } else if (reply.id === null && batchQueue.length > 0 && !pending.has(null)) {
+        batchQueue.shift()?.(reply);
+      } else {
+        pending.get(reply.id)?.(reply);
+      }
+    }
+  });
+
+  /** Send one message; resolve with the reply, or reject if none arrives. */
+  function request(message, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`No reply to ${message.method} within ${timeoutMs}ms.`)),
+        timeoutMs,
+      );
+      pending.set(message.id, (reply) => {
+        clearTimeout(timer);
+        pending.delete(message.id);
+        resolve(reply);
+      });
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+    });
+  }
+
+  /** Send a JSON-RPC batch array; resolve with the response line, or reject on timeout. */
+  function requestBatch(messages, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`No reply to batch within ${timeoutMs}ms.`)),
+        timeoutMs,
+      );
+      batchQueue.push((reply) => {
+        clearTimeout(timer);
+        resolve(reply);
+      });
+      child.stdin.write(`${JSON.stringify(messages)}\n`);
+    });
+  }
+
   const init = await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
   check(typeof init.result?.protocolVersion === "string", "initialize returns a protocolVersion");
   check(init.result?.capabilities?.tools !== undefined, "initialize advertises the tools capability");
 
   const listed = await request({ jsonrpc: "2.0", id: 2, method: "tools/list" });
   const names = (listed.result?.tools ?? []).map((tool) => tool.name);
+  check(tools.length >= 31, `workspaceMcpTools() discovers all 31 tools (got ${tools.length})`);
   for (const { name } of tools) check(names.includes(name), `tools/list offers ${name}`);
   check(names.includes("experiment_tracking_setup"), "tools/list offers experiment_tracking_setup");
 
@@ -96,6 +123,19 @@ try {
   const unknown = await request({ jsonrpc: "2.0", id: 4, method: "resources/list" });
   check(unknown.error?.code === -32601, "an unimplemented method answers -32601 rather than nothing");
 
+  const batch = await requestBatch([
+    { jsonrpc: "2.0", id: 10, method: "ping" },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 11, method: "resources/list" },
+  ]);
+  check(
+    Array.isArray(batch) && batch.length === 2 && batch[0].id === 10 && batch[1].id === 11 && batch[1].error?.code === -32601,
+    "a JSON-RPC batch array returns replies for requests and omits notifications",
+  );
+
+  const emptyBatch = await requestBatch([]);
+  check(emptyBatch?.error?.code === -32600, "an empty JSON-RPC batch returns -32600");
+
   // A notification takes no reply, and a bad line must not be fatal. Neither
   // is directly observable, so both are proved by what still works after.
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
@@ -105,7 +145,11 @@ try {
 } catch (error) {
   failures.push(error.message);
 } finally {
-  child.kill();
+  if (child) {
+    child.kill();
+    await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 1000))]);
+  }
+  rmSync(home, { recursive: true, force: true });
 }
 for (const line of nonJson) failures.push(`stdout carries only JSON-RPC, but the server wrote: ${line}`);
 

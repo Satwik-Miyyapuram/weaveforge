@@ -68,11 +68,13 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
+          VER=$(awk '/MARKETING_VERSION:/ {print $2; exit}' project.yml)
+          NOTES="${RELEASE_NOTES//<version>/$VER}"
           # The desktop updater reads GitHub's "latest" release, so that must stay on a v* tag.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "iOS ${TAG#ios-}" \
               --latest=false \
-              --notes "$RELEASE_NOTES" || gh release view "$TAG" >/dev/null
+              --notes "$NOTES" || gh release view "$TAG" >/dev/null
           fi
-          gh release upload "$TAG" WeaveForge-*-iOS.ipa --clobber
+          gh release upload "$TAG" "WeaveForge-$VER-iOS.ipa" --clobber

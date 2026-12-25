@@ -18,6 +18,7 @@ function escape(text) {
 /** The `label: number` lines of `source`; other lines are skipped. */
 export function parseBars(source) {
   return source
+    .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => LINE.exec(line))
     .filter(Boolean)
@@ -30,7 +31,7 @@ export function onload(api) {
     language: "bars",
     render(el, source) {
       const bars = parseBars(source);
-      const max = Math.max(1, ...bars.map((b) => b.value));
+      const max = bars.reduce((best, b) => Math.max(best, b.value), 1);
       el.innerHTML = `<div class="bar-chart">${bars
         .map(
           (b) =>

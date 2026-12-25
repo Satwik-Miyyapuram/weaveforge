@@ -5,5 +5,10 @@
 }
 .word-count textarea {
   min-height: 240px;
+  padding: 10px 12px;
   font: inherit;
+  color: var(--text);
+  background: var(--surface, var(--bg));
+  border: 1px solid var(--border);
+  border-radius: var(--r-control, 6px);
 }

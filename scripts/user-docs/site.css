@@ -280,8 +280,28 @@ body.docs .docs-crumb a { color: var(--muted); }
   font: inherit;
   color: var(--text);
   background: none;
-  cursor: pointer;
   border-radius: 0;
+}
+:root:root .docs-steps > .docs-step:has(> .docs-step-btn) {
+  padding: 0 0 18px 0;
+}
+.docs-step-btn {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 3px 0 3px 52px;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+}
+.docs-step-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 :root:root .docs-steps > .docs-step::before {
   content: counter(step);
@@ -298,6 +318,7 @@ body.docs .docs-crumb a { color: var(--muted); }
   border: 2px solid var(--docs-pen);
   border-radius: 50% 45% 52% 48% / 48% 52% 45% 50%;
   background: var(--docs-paper);
+  pointer-events: none;
 }
 :root:root .docs-steps > .docs-step.is-active::before,
 :root:root .docs-steps--static > .docs-step:first-child::before { background: var(--docs-pen); color: var(--docs-paper); }
@@ -398,7 +419,26 @@ body.docs .docs-doors a:nth-child(even) { transform: rotate(1deg); }
 body.docs .docs-foot a { color: var(--muted); }
 
 /* Search palette */
-.docs-palette {
+dialog.docs-palette {
+  border: 0;
+  margin: 0;
+  padding: 12vh 16px 16px;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  box-sizing: border-box;
+}
+dialog.docs-palette[open] {
+  display: grid;
+  justify-items: center;
+  align-items: start;
+}
+dialog.docs-palette::backdrop {
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.docs-palette:not(dialog) {
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -465,4 +505,24 @@ body.docs .docs-foot a { color: var(--muted); }
 }
 @media (prefers-reduced-motion: reduce) {
   .docs-tree.docs-sheet { transition: none; }
+}
+@media (pointer: coarse) {
+  .docs-menu,
+  .docs-logo,
+  .docs-repo {
+    min-width: var(--touch-min, 44px);
+    min-height: var(--touch-min, 44px);
+  }
+  .docs-search,
+  body.docs .docs-cta,
+  .docs-vote button,
+  .docs-step-btn,
+  body.docs .docs-tree a,
+  body.docs .docs-next a {
+    min-height: var(--touch-min, 44px);
+  }
+  body.docs .docs-tree a {
+    display: flex;
+    align-items: center;
+  }
 }

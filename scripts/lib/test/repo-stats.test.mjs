@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { readIndex } from "../repo-stats.mjs";
+import { parseWorkspaceMcpTools, readIndex, workspaceMcpTools } from "../repo-stats.mjs";
 
 /**
  * Generated docs count lines in the files about to be committed, not in the
@@ -58,5 +58,32 @@ describe("readIndex", () => {
 
   it("returns an empty map for no paths", () => {
     assert.equal(readIndex(repo, []).size, 0);
+  });
+});
+
+describe("workspaceMcpTools", () => {
+  it("parses both plain strings and &format! descriptions", () => {
+    const sample = `
+const DRAFT_NOTE: &str = " Leaves a draft.";
+pub const DEFAULT_PAGE_SPAN: u32 = 10;
+fn tools() {
+  tool("alpha", "Plain description.", json!({}), &[], false);
+  tool("beta", &format!("Suggest thing.{DRAFT_NOTE}"), json!({}), &[], true);
+  tool("gamma", &format!("Up to {DEFAULT_PAGE_SPAN} pages."), json!({}), &[], true);
+}
+`;
+    assert.deepEqual(parseWorkspaceMcpTools(sample), [
+      { name: "alpha", description: "Plain description." },
+      { name: "beta", description: "Suggest thing. Leaves a draft." },
+      { name: "gamma", description: "Up to 10 pages." },
+    ]);
+  });
+
+  it("detects all 31 workspace MCP tools in apps/shell/src/local_http/mcp_tools.rs", () => {
+    const tools = workspaceMcpTools();
+    assert.equal(tools.length, 31);
+    assert.ok(tools.some((t) => t.name === "search_workspace"));
+    assert.ok(tools.some((t) => t.name === "suggest_note_create"));
+    assert.ok(tools.some((t) => t.name === "experiment_tracking_setup"));
   });
 });

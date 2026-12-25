@@ -150,11 +150,26 @@ export function switchCases(rel) {
   return [...read(rel).matchAll(/case "([a-z_]+)":/g)].map((match) => match[1]);
 }
 
-/** The local MCP server's tools as `{ name, description }`, read from `tool("name", "description", ...)` in Rust. */
+/**
+ * Parse the local MCP server's tools as `{ name, description }` from Rust `tool("name", ...)` calls.
+ * Handles both plain string literals and `&format!("...", ...)` descriptions.
+ */
+export function parseWorkspaceMcpTools(source) {
+  const draftNote = /\bconst\s+DRAFT_NOTE:\s*&str\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(source)?.[1] ?? "";
+  const pageSpan = /\bconst\s+DEFAULT_PAGE_SPAN:\s*\w+\s*=\s*(\d+)/.exec(source)?.[1] ?? "";
+  return [
+    ...source.matchAll(/\btool\(\s*"([a-z_]+)",\s*(?:&format!\(\s*)?"((?:[^"\\]|\\.)*)"/g),
+  ].map((match) => ({
+    name: match[1],
+    description: match[2]
+      .replaceAll("{DRAFT_NOTE}", draftNote)
+      .replaceAll("{DEFAULT_PAGE_SPAN}", pageSpan),
+  }));
+}
+
+/** The local MCP server's tools as `{ name, description }`, read from `tool("name", ...)` in Rust. */
 export function workspaceMcpTools() {
-  return [...read("apps/shell/src/local_http/mcp_tools.rs").matchAll(/\btool\(\s*"([a-z_]+)",\s*"((?:[^"\\]|\\.)*)"/g)].map(
-    (match) => ({ name: match[1], description: match[2] }),
-  );
+  return parseWorkspaceMcpTools(read("apps/shell/src/local_http/mcp_tools.rs"));
 }
 
 /** The assistant's tools by kind, read from the dispatch and the desktop server. */
