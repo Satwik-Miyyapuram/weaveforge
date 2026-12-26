@@ -224,10 +224,7 @@ export function ReportScreen() {
 
   return (
     <section className="screen report-screen">
-      <ScreenHead
-        title="Report"
-        eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}
-      >
+      <ScreenHead title="Report" eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}>
         <AddButton label="New section" onClick={() => setComposeOpen(true)} />
       </ScreenHead>
 

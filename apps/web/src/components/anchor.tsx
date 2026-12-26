@@ -9,5 +9,5 @@ export const isOutside = (href: string) => /^[a-z][a-z\d+.-]*:/i.test(href);
  * for an outside URL, which Next can neither route nor prefetch.
  */
 export function Anchor({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
-  return isOutside(href) || typeof self === "undefined" ? <a href={href} {...rest} /> : <Link href={href} {...rest} />;
+  return isOutside(href) || typeof self === "undefined" ? <a {...rest} href={href} /> : <Link href={href} {...rest} />;
 }
