@@ -238,7 +238,11 @@ export function VaultScreen() {
   );
 
   /** New note: an Untitled note, opened, title focused to type over (DA-71). */
-  async function createUntitled(kind: "note" | "canvas" | "folder" = "note") {
+  async function createUntitled() {
+    await createVaultItem("note");
+  }
+
+  async function createVaultItem(kind: "note" | "canvas" | "folder") {
     setError(null);
     try {
       const taken = new Set(flat.map((p) => readyCore().normalizeTitleKey(p.title)));
@@ -410,9 +414,9 @@ export function VaultScreen() {
           label={importing ? "Importing…" : "New"}
           disabled={importing}
           items={[
-            { id: "new-note", label: "New note", onSelect: () => void createUntitled("note") },
-            { id: "new-canvas", label: "New canvas", onSelect: () => void createUntitled("canvas") },
-            { id: "new-folder", label: "New folder", onSelect: () => void createUntitled("folder") },
+            { id: "new-note", label: "New note", onSelect: () => void createUntitled() },
+            { id: "new-canvas", label: "New canvas", onSelect: () => void createVaultItem("canvas") },
+            { id: "new-folder", label: "New folder", onSelect: () => void createVaultItem("folder") },
           ]}
         />
         {/* Imports and the wiki sit one click away, as on Papers: the wiki

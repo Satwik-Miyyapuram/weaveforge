@@ -57,7 +57,7 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 
 1. Use the chips on the graph bar: **Papers** and **Notes** show or hide those dots, **Tags** shows or hides tag dots.
 2. For more, click **Graph settings** (the sliders icon at the right of the graph bar; click again to close). On a wide screen the settings open as a card inside the graph.
-3. On the **Filters** tab, use the tag and list filters, or the **Search nodes…** box.
+3. On the **Filters** tab, use the tag and list filters (or use **Find node** in the header).
 4. Use **Relation types** to choose which kinds of line are drawn. **All** turns every kind on. **Cites only** keeps only citations.
 5. Click **Clear filters** if nothing matches. It also turns **Papers** and **Notes** back on.
 

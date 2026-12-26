@@ -16,7 +16,7 @@ out what the reference points to, so you do not have to type the metadata.
 ### Add a paper by pasting its reference
 
 1. In the Papers list, click **Add paper** (the +▾ at the top), then **Add paper** in its menu. The dialog is titled "Add paper".
-2. In the **…or import from** dropdown, choose **DOI**, **arXiv id**, **URL** or
+2. In the **Source** dropdown, choose **DOI**, **arXiv id**, **URL** or
    **Zotero key**. The field next to it takes the value, and its label and
    placeholder follow the kind you chose.
 3. Paste the reference. Any text that contains a DOI works, for example `10.1145/3592979` or a link to a DOI on any site.
@@ -31,7 +31,7 @@ out what the reference points to, so you do not have to type the metadata.
 
 ### Add a paper from a web page
 
-1. In **…or import from**, choose **URL**.
+1. In **Source**, choose **URL**.
 2. Paste the page address into the field labelled **URL**. WeaveForge reads the
    citation tags, Dublin Core, JSON-LD or OpenGraph data on the page.
 3. Click **Add paper**.
@@ -40,9 +40,9 @@ out what the reference points to, so you do not have to type the metadata.
 
 ### Add a paper from a PDF or a BibTeX file
 
-1. In the **Add paper** dialog, click **…or add from a PDF**, then **Choose PDFs…** and
+1. In the **Add paper** dialog, open the **PDF files** tab, click **Choose PDFs…** and
    pick one or more PDFs. The DOI or title on the first page finds the paper.
-2. Or, under **…or import a BibTeX file**, click **Choose .bib file…** and pick a `.bib` or `.bibtex` file.
+2. Or open the **BibTeX** tab, click **Choose .bib file…** and pick a `.bib` or `.bibtex` file.
    Entries with the same DOI or citation key as a paper already in the project are
    skipped.
 

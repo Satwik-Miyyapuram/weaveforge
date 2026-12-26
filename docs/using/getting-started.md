@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/startup
   - apps/web/src/app/page.tsx
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # Getting started
 
@@ -69,14 +69,13 @@ a thesis. See [Projects](projects.md) for more.
 
 1. Open **Papers**.
 2. Select **Add paper**.
-3. Under **…or import from**, choose **DOI**.
+3. Under **Source**, choose **DOI**.
 4. Paste a DOI, for example 10.1145/3592979. A doi.org link works too.
 5. Select **Add paper**. The title, authors and year are filled in for you, and
    the paper appears in the list.
 
-You can also add a paper from an arXiv id, a URL or a Zotero key. You can drop a
-PDF on the form (**…or add from a PDF**), or import a whole BibTeX file
-(**…or import a BibTeX file**). Dropping PDFs on the **Papers** list works too.
+You can also add a paper from an arXiv id, a URL or a Zotero key. You can switch to
+**PDF files** to upload PDFs, or **BibTeX** to import a whole `.bib` file. Dropping PDFs on the **Papers** list works too.
 
 If the paper is already in your library, WeaveForge does not add it twice. It
 tells you **Already in library**.
