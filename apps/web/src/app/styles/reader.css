@@ -618,6 +618,9 @@ body > canvas.hiddenCanvasElement { display: none; }
 .reader-split-head, .reader-activity-head {
   display: flex; justify-content: space-between; gap: 8px; align-items: start;
 }
+.reader-split-head-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.reader-split-editor { min-height: 280px; max-height: calc(100dvh - 220px); overflow: auto; }
+.reader-split-foot { display: flex; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--border); }
 .reader-split-body {
   margin: 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; font: inherit;
   font-size: var(--fs); background: var(--surface-alt, transparent); padding: 8px; border-radius: var(--r-sm);
@@ -635,7 +638,8 @@ body > canvas.hiddenCanvasElement { display: none; }
   padding: 8px; border: 1px solid var(--line); border-radius: var(--r-control);
   background: var(--surface); font-size: var(--fs);
 }
-.pdf-reader-sidebar-head { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 4px; }
+.pdf-reader-sidebar-head { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-bottom: 6px; }
+.pdf-reader-sidebar-head .search-input { flex: 1 1 auto; min-width: 0; }
 .pdf-reader-sidebar-kinds { display: flex; margin-bottom: 8px; }
 .pdf-reader-sidebar-kinds button { flex: 1; min-height: 32px; }
 .pdf-reader-sidebar-filters {

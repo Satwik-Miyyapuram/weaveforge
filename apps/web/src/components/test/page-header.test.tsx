@@ -79,7 +79,7 @@ test("the 404 has one primary and the rest as text links (DA-55)", () => {
 
 test("Git with no repository offers one way to settings (DA-56)", () => {
   const git = src("features/sync/ui/git-screen.tsx");
-  assert.match(git, /\{integration && <MoreMenu items=\{\[\{ id: "settings", label: "Settings", onSelect: \(\) => router\.push\("\/settings"\)/);
+  assert.match(git, /\{integration && \(\s*<MoreMenu[\s\S]*?router\.push\("\/settings/);
 });
 
 test("Git reports a tracked branch as a notice, not an error", () => {

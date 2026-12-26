@@ -258,9 +258,35 @@
   .layout.nav-collapsed .nav-label,
 .layout.nav-collapsed .nav-group > .wf-fold,
 .layout.nav-collapsed .app-name,
-.layout.nav-collapsed .proj-switcher,
 .layout.nav-collapsed .org-switcher,
 .layout.nav-collapsed .theme-toggle span { display: none; }
+  /* Keep compact project monogram chip reachable in collapsed rail (SHELL-1). */
+  .layout.nav-collapsed .nav-account-row {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .proj-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .nav-kbd {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: var(--fs-micro);
+    color: var(--muted);
+    padding: 1px 5px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--surface2);
+  }
+  /* Avoid stacking a second WeaveForge brand logo directly under DesktopTitleBar (SHELL-2). */
+  html[data-titlebar] .layout:not(.nav-collapsed) .nav-head .app-logo { display: none; }
   .layout.nav-collapsed .nav-bottom.desktop-only {
     align-items: center; gap: 8px; padding-top: 16px; padding-bottom: 16px;
     overflow: visible;

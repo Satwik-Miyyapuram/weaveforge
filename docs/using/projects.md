@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/projects
   - apps/web/src/backend/providers/files/file-project-repo.ts
   - crates/wf-core/src/projects.rs
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # Projects
 

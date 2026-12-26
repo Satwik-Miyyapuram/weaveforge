@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/ai-review
   - apps/web/src/features/ai-assistant/ui
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # AI review queue
 

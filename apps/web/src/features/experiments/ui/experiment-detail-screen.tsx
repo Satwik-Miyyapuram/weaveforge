@@ -38,6 +38,8 @@ import { Artifacts, MetricCurves, usePaperTitle } from "./experiment-panels";
 import { StatusSelect } from "@/components/status-select";
 import { FormError } from "@/components/form-error";
 import { Button, IconLink } from "@/components/button";
+import { MoreMenu } from "@/components/header-actions";
+import { deletedMessage, removeLater } from "@/lib/toast/index";
 import { experimentIdFromRoute } from "./route-id";
 import { Markdown } from "@/components/markdown/markdown";
 import { MarkdownField } from "@/components/markdown-field";
@@ -118,6 +120,7 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
   };
   const [resultError, setResultError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [dupBusy, setDupBusy] = useState(false);
   const [cmdCopied, setCmdCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -230,6 +233,48 @@ export function ExperimentDetailScreen({ id: idProp }: { id?: string }) {
             <IconLink label="Comment" href="#record-comments">
               <CommentsIcon />
             </IconLink>
+            <MoreMenu
+              items={[
+                {
+                  id: "duplicate",
+                  label: dupBusy ? "Duplicating…" : "Duplicate as baseline",
+                  disabled: dupBusy,
+                  onSelect: () => {
+                    setDupBusy(true);
+                    setStatusError(null);
+                    void getContainer()
+                      .experiments.manageExperiment.add({
+                        name: `${exp.name} (copy)`,
+                        hypothesis: exp.hypothesis || undefined,
+                        branch: exp.branch || undefined,
+                        commitSha: exp.commitSha || undefined,
+                        repoUrl: exp.repoUrl || undefined,
+                        config: exp.config,
+                        status: "planned",
+                      })
+                      .then((copy) => {
+                        router.push(readyCore().experimentHref(copy.id, isOfflineBuild()));
+                      })
+                      .catch((err) => setStatusError(formatError(err)))
+                      .finally(() => setDupBusy(false));
+                  },
+                },
+                { id: "sep", label: "", kind: "separator" },
+                {
+                  id: "delete",
+                  label: "Delete experiment",
+                  danger: true,
+                  onSelect: () => {
+                    removeLater({
+                      key: `experiment:${exp.id}`,
+                      message: deletedMessage(exp.name, "Experiment"),
+                      remove: () => getContainer().experiments.manageExperiment.remove(exp.id),
+                      onHidden: goBackToList,
+                    });
+                  },
+                },
+              ]}
+            />
           </div>
         </nav>
         {statusError && <FormError>{statusError}</FormError>}

@@ -147,6 +147,20 @@ export function PlanScreen() {
     [items, match],
   );
   const next = nextMilestone(ordered);
+  const doneCount = items.filter((m) => m.status === "done").length;
+  const remainingCount = items.length - doneCount;
+  const autoScrolled = useRef(false);
+
+  // Preserve the chained rail and scroll straight to the active `next` milestone
+  // on initial load when finished milestones sit above it (no URL focus).
+  useEffect(() => {
+    if (autoScrolled.current || focusFromUrl || !next || doneCount === 0) return;
+    autoScrolled.current = true;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(`milestone-${next.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusFromUrl, next, doneCount]);
 
   const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumpFrameRef = useRef(0);
@@ -223,19 +237,14 @@ export function PlanScreen() {
   return (
     <section className="screen plan-screen">
       <ScreenHead
-        eyebrow={`${items.length} milestone${items.length === 1 ? "" : "s"}`}
+        eyebrow={
+          doneCount > 0 && remainingCount > 0
+            ? `${remainingCount} remaining · ${doneCount} done`
+            : `${items.length} milestone${items.length === 1 ? "" : "s"}`
+        }
         search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search milestones" } : undefined}
       >
-        {/*
-         * The header offers the two actions the spec names (ui-spec §3.8), and
-         * "New milestone" opens the form itself.
-         *
-         * It used to open a "Plan actions" chooser first, whose entire contents
-         * were one or two bordered choice cards — so a button labelled "New
-         * milestone" produced a modal holding nothing but an outlined box, with
-         * the form one click further on. The chooser existed to carry the
-         * blanket "Share plan" action, which belongs in the header beside it.
-         */}
+        <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />
         {ownItems.length > 0 && (
           <ShareButton
             resourceType="milestone"
@@ -244,7 +253,6 @@ export function PlanScreen() {
             label="Share plan"
           />
         )}
-        <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />
       </ScreenHead>
 
       {composeOpen && (

@@ -22,6 +22,7 @@ import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
 import { Chip, RowButton } from "./controls";
+import { ViewSwitch } from "./view-switch";
 import { CloseButton } from "./button";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 
@@ -535,17 +536,31 @@ export function JumpToPalette() {
         }
       }}
     >
-      <input
-        autoFocus
-        placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setCreateError(null);
-          setActive(0);
-        }}
-        aria-label="Search"
-      />
+      <div className="jump-to-head">
+        <input
+          autoFocus
+          placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setCreateError(null);
+            setActive(0);
+          }}
+          aria-label="Search"
+        />
+        <ViewSwitch
+          label="Palette mode"
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setActive(0);
+          }}
+          options={[
+            { value: "search", label: "Search" },
+            { value: "commands", label: "Commands" },
+          ]}
+        />
+      </div>
       {mode === "search" && query.trim() && filtered.length > 1 && (
         <div className="jump-to-history" role="group" aria-label="Sort results">
           {HIT_SORTS.map((option) => (
@@ -561,16 +576,6 @@ export function JumpToPalette() {
             </Chip>
           ))}
         </div>
-      )}
-      {mode === "search" && indexReady && (
-        <AskLibraryRow
-          query={query}
-          search={(q) => searchHybrid(q, { limit: 8, kinds: PALETTE_KINDS, excerpts: true })}
-          onOpen={(href) => {
-            setOpen(false);
-            router.push(href);
-          }}
-        />
       )}
       {mode === "search" && !query.trim() && history.length > 0 && (
         <ul className="jump-to-history" aria-label="Recent searches">
@@ -623,6 +628,16 @@ export function JumpToPalette() {
         ))}
         {mode === "search" && filtered.length === 0 && <JumpToCreateRow query={query} onCreate={() => void createFromQuery()} />}
       </ul>
+      {mode === "search" && indexReady && (
+        <AskLibraryRow
+          query={query}
+          search={(q) => searchHybrid(q, { limit: 8, kinds: PALETTE_KINDS, excerpts: true })}
+          onOpen={(href) => {
+            setOpen(false);
+            router.push(href);
+          }}
+        />
+      )}
       {createError ? <FormError reportable={false}>{createError}</FormError> : null}
       {preview && flat[active] && <JumpPreview entry={flat[active]!} />}
       <p className="muted jump-to-meta jump-to-keys">

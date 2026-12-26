@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { LintFinding, WikiPagePlan } from "@weaveforge/core";
+import { getContainer } from "@/bootstrap";
+import { readyCore } from "@/lib/rust-core";
 import { Modal, ModalActions } from "@/components/modal";
 import { formatError } from "@/lib/format-error";
 import {
@@ -197,6 +199,22 @@ export function WikiScreen() {
     });
   }
 
+  async function createWikiPage() {
+    setError(null);
+    try {
+      const existing = await getContainer().vault.listPages();
+      const taken = new Set(existing.map((p) => readyCore().normalizeTitleKey(p.title)));
+      const title = readyCore().uniqueTitle("New concept", taken);
+      const page = await getContainer().vault.manageVaultPage.add({
+        title,
+        body: `# ${title}\n\n#wiki\n`,
+      });
+      router.push(`/notes?page=${encodeURIComponent(page.id)}`);
+    } catch (err) {
+      setError(formatError(err));
+    }
+  }
+
   return (
     <section className="screen wiki-screen">
       <ScreenHead
@@ -204,10 +222,12 @@ export function WikiScreen() {
         eyebrow={`${pages.length} page${pages.length === 1 ? "" : "s"}`}
         search={{ value: query, onChange: setQuery, label: "Search pages" }}
       >
-        <AddButton label="Choose what to scan" disabled={busy !== null} onClick={() => void chooseSources()} />
+        <Button disabled={busy !== null} onClick={openDraft}>
+          Scan notes…
+        </Button>
+        <AddButton label="New wiki page" disabled={busy !== null} onClick={() => void createWikiPage()} />
         <MoreMenu
           items={[
-            { id: "draft", label: "Draft new pages", onSelect: openDraft },
             { id: "recheck", label: "Re-check", disabled: busy !== null, onSelect: () => void refreshLint() },
             { id: "rebuild", label: "Rebuild index page", disabled: busy !== null, onSelect: () => void rebuildIndex() },
             { id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") },

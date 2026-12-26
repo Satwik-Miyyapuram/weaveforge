@@ -163,7 +163,6 @@ export function GraphScreen() {
       setSelectedPaperId(null);
       setSelectedNoteId(null);
       setSelectedSectionId(null);
-      setLocalSeed(node.id);
       return;
     }
     /**
@@ -188,7 +187,6 @@ export function GraphScreen() {
       setSelectedPaperId(null);
       setSelectedNoteId(null);
       setSelectedConcept(null);
-      setLocalSeed(sectionId);
       return;
     }
     if (node.kind === "note" || node.noteId) {
@@ -197,7 +195,6 @@ export function GraphScreen() {
       setSelectedPaperId(null);
       setSelectedSectionId(null);
       setSelectedConcept(null);
-      setLocalSeed(noteId);
       return;
     }
     if (node.kind === "paper" || node.paperId || !node.id.startsWith("tag:")) {
@@ -210,7 +207,6 @@ export function GraphScreen() {
     setSelectedNoteId(null);
     setSelectedSectionId(null);
     setSelectedConcept(null);
-    setLocalSeed(paperId);
   }
 
   function resetLocalGraph() {
@@ -268,28 +264,13 @@ export function GraphScreen() {
           : undefined
       }
     >
-      {/* The graph has no `+` (design rules §2): both ways to link sit in ⋯. */}
+      {papers.length >= 2 && (
+        <Button disabled={linking} onClick={() => setComposeOpen(true)}>
+          {linking ? "Linking…" : "Link papers"}
+        </Button>
+      )}
       <MoreMenu
         items={[
-          {
-            id: "focus",
-            label: "Focus",
-            disabled: !canvas,
-            onSelect: () => setFocus(true),
-          },
-          {
-            id: "fit",
-            label: "Fit to screen",
-            disabled: !canvas,
-            onSelect: () => setFitRequest((n) => n + 1),
-          },
-          {
-            id: "link",
-            label: linking ? "Linking…" : "Link papers",
-            disabled: linking || papers.length < 2,
-            title: papers.length < 2 ? "Add at least two papers to link them" : undefined,
-            onSelect: () => setComposeOpen(true),
-          },
           {
             id: "auto-link",
             label: "Auto-link citations",
@@ -360,9 +341,25 @@ export function GraphScreen() {
             <ToggleButton pressed={settings.showConcepts} onClick={() => patchSettings({ showConcepts: !settings.showConcepts })}>Tags</ToggleButton>
           </div>
           <div className="graph-kind-chips wf-seg" role="group" aria-label="Scope">
-            <ToggleButton pressed={!!localSeed} disabled={!localSeed} title={localSeed ? undefined : "Pick a node to see its local graph"} onClick={() => undefined}>Local</ToggleButton>
+            <ToggleButton
+              pressed={!!localSeed}
+              disabled={!localSeed && !(selectedPaper || selectedNote || selectedSection || selectedConcept)}
+              title={localSeed ? "Showing local neighborhood" : "Focus local graph on selected node"}
+              onClick={() => {
+                const seed = selectedPaperId ?? selectedNoteId ?? selectedSectionId ?? (selectedConcept ? `tag:${selectedConcept}` : null);
+                if (seed) setLocalSeed(seed);
+              }}
+            >
+              Local
+            </ToggleButton>
             <ToggleButton pressed={!localSeed} onClick={resetLocalGraph}>All</ToggleButton>
           </div>
+          {canvas && (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setFitRequest((n) => n + 1)}>Fit</Button>
+              <Button variant="ghost" size="sm" onClick={() => setFocus(true)}>Focus</Button>
+            </>
+          )}
           {settingsButton}
         </div>
       )}
@@ -411,6 +408,11 @@ export function GraphScreen() {
             setSelectedSectionId(null);
             setSelectedConcept(null);
           }}
+          onFocusLocal={() => {
+            const seed = selectedPaperId ?? selectedNoteId ?? selectedSectionId ?? (selectedConcept ? `tag:${selectedConcept}` : null);
+            if (seed) setLocalSeed(seed);
+          }}
+          localActive={Boolean(localSeed)}
           onRefresh={load}
           onSelectPaper={selectPaper}
           onSelectNote={(id) => {
@@ -418,14 +420,12 @@ export function GraphScreen() {
             setSelectedPaperId(null);
             setSelectedSectionId(null);
             setSelectedConcept(null);
-            setLocalSeed(id);
           }}
           onSelectConcept={(name) => {
             setSelectedConcept(name);
             setSelectedPaperId(null);
             setSelectedNoteId(null);
             setSelectedSectionId(null);
-            setLocalSeed(`tag:${name}`);
           }}
         />
       )}

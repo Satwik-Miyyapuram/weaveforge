@@ -583,6 +583,18 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
             },
             barEnd: (
               <>
+                <Button size="sm" onClick={() => createText(placeText(centre()))} title="Add text card">
+                  Card
+                </Button>
+                <Button size="sm" variant={adding === "file" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "file" ? null : "file"))} title="Add note or file card">
+                  Note
+                </Button>
+                <Button size="sm" variant={adding === "link" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "link" ? null : "link"))} title="Add web link card">
+                  Link
+                </Button>
+                <Button size="sm" onClick={addGroup} title="Group selected or add group">
+                  Group
+                </Button>
                 {adding === "file" ? (
                   <form onSubmit={addFile} className="canvas-editor__add">
                     <input

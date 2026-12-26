@@ -3,7 +3,7 @@
 import { ROLE_LABELS, type Role } from "@weaveforge/core";
 import { useAuth } from "@/features/auth";
 import { useProfile } from "@/features/org/profile";
-import { Modal } from "@/components/modal";
+import { Modal, ModalActions } from "@/components/modal";
 import { useState, type ReactNode } from "react";
 import { formatError } from "@/lib/format-error";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
@@ -186,10 +186,10 @@ export function AccountInfoPanel() {
             <label className="field"><span>Retype new password</span><input name="confirm-password" type="password" autoComplete="new-password" minLength={8} required /></label>
             {passwordError && <FormError>{passwordError}</FormError>}
             {passwordSuccess && <p className="success">Your login password was changed.</p>}
-            <div className="button-row">
+            <ModalActions>
+              <Button variant="ghost" onClick={() => setPasswordOpen(false)} disabled={passwordBusy}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={passwordBusy}>{passwordBusy ? "Saving…" : "Change password"}</Button>
-              <Button variant="cancel" onClick={() => setPasswordOpen(false)} disabled={passwordBusy}>Cancel</Button>
-            </div>
+            </ModalActions>
           </form>
         </Modal>
       )}

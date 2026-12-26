@@ -367,7 +367,26 @@ export function AiProposalReviewScreen() {
     { id: "settings", label: "AI settings", onSelect: () => router.push("/settings") },
   ];
   return <section className="screen ai-review-screen">
-    <ScreenHead title="AI suggestions" note={visible.length > 0 && <p className="ai-review-sub">{grouping === "newest" ? "Newest first" : grouping === "kind" ? "By kind" : "By document"} <span className="state-chip" data-state="attention">{visible.length} waiting</span></p>}><MoreMenu items={more} /></ScreenHead>
+    <ScreenHead
+      title="AI suggestions"
+      eyebrow={visible.length > 0 ? `${visible.length} waiting` : undefined}
+    >
+      {appendOnly.length > 1 && (
+        <Button size="sm" disabled={busy !== null} onClick={() => approveAll()}>
+          Accept safe ({appendOnly.length})
+        </Button>
+      )}
+      <MoreMenu items={more} />
+    </ScreenHead>
+    {visible.length > 0 && (
+      <div className="filter-row" role="group" aria-label="Organise suggestions">
+        <div className="wf-seg" role="group" aria-label="Group suggestions">
+          <Button variant={grouping === "newest" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("newest")}>Newest</Button>
+          <Button variant={grouping === "document" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("document")}>By document</Button>
+          <Button variant={grouping === "kind" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("kind")}>By kind</Button>
+        </div>
+      </div>
+    )}
     {error && <FormError>{error}</FormError>}
     {created && <p className="muted" role="status">Created &ldquo;{created.title}&rdquo;. <Link href={`/notes?page=${encodeURIComponent(created.id)}`}>Open page &rarr;</Link></p>}
     {undoWindow.scheduled && <div className="card ai-review-undo" role="status"><span>{undoWindow.scheduled.label}</span><Button variant="secondary" size="sm" onClick={undoWindow.undo}>Undo</Button></div>}
@@ -392,8 +411,8 @@ export function AiProposalReviewScreen() {
             </div>
           </div>
           <div className="ai-review-change">
-            {CREATES.has(item.kind) && <div className="ai-review-box is-before" data-state="problem"><span className="ai-review-boxlabel">Before</span><s>Nothing yet</s></div>}
-            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">After</span><ProposalMarkdown text={preview.body} /></div>}
+            {CREATES.has(item.kind) && <span className="state-chip" data-state="done" style={{ justifySelf: "start" }}>New</span>}
+            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">{CREATES.has(item.kind) ? "Content" : "After"}</span><ProposalMarkdown text={preview.body} /></div>}
             {evidence.length > 0 && <div className="ai-review-evidence">
               <h4 className="ai-review-colhead">Evidence</h4>
               {evidence.map((ev, i) => <EvidencePane key={`${item.id}-${ev.sourceId}-${i}`} evidence={ev} />)}
@@ -419,7 +438,7 @@ export function AiProposalReviewScreen() {
               </p>
             )}
           </div>
-          <div className="ai-review-actions"><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button></div>
+          <div className="ai-review-actions"><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button></div>
         </li>;
       })}</ul>
     </section>)}

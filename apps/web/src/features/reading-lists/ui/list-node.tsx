@@ -16,6 +16,8 @@ import { ExtractionTable } from "./extraction-table";
 import { ScreeningPanel } from "./screening-panel";
 import { runListAction } from "./run-list-action";
 import { Button, IconButton } from "@/components/button";
+import { Modal, ModalActions } from "@/components/modal";
+import { paperHref } from "@/features/papers";
 import { deferDelete, deletedMessage, useHiddenKeys } from "@/lib/toast/index";
 
 /** The key a list hides under while its Undo toast shows (D-07). */
@@ -219,10 +221,33 @@ export function ListNode(props: ListNodeProps) {
 
   const memberPaperIds = new Set(items.flatMap((i) => (i.paperId ? [i.paperId] : [])));
   const memberNoteIds = new Set(items.flatMap((i) => (i.vaultPageId ? [i.vaultPageId] : [])));
+  const papersById = new Map(papers.map((p) => [p.id, p]));
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState(list.name);
+  const [editColor, setEditColor] = useState(list.color ?? "#3b5b8c");
+  const [editBusy, setEditBusy] = useState(false);
   const availablePapers = papers.filter((p) => !memberPaperIds.has(p.id));
   const availableNotes = notes.filter((n) => !memberNoteIds.has(n.id));
   const canAdd = availablePapers.length > 0 || availableNotes.length > 0;
   const countLabel = listCountLabel(items);
+
+  async function saveListEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editName.trim() || editBusy) return;
+    setEditBusy(true);
+    try {
+      await runListAction(async () => {
+        await getContainer().readingLists.manageReadingList.updateList(list.id, {
+          name: editName.trim(),
+          color: editColor,
+        });
+        setEditOpen(false);
+        onChanged();
+      }, setActionError);
+    } finally {
+      setEditBusy(false);
+    }
+  }
 
   if (hiddenKeys.has(listKey(list.id))) return null;
 
@@ -260,6 +285,21 @@ export function ListNode(props: ListNodeProps) {
             name={list.name}
             onDelete={isPinned ? unpinList : deleteList}
             deleteLabel={isPinned ? "Remove from lists" : "Delete list"}
+            extraItems={
+              !readOnly
+                ? [
+                    {
+                      id: "edit-list",
+                      label: "Rename & colour…",
+                      onSelect: () => {
+                        setEditName(list.name);
+                        setEditColor(list.color ?? "#3b5b8c");
+                        setEditOpen(true);
+                      },
+                    },
+                  ]
+                : []
+            }
           />
         )}
         <CommentsToggle
@@ -299,7 +339,31 @@ export function ListNode(props: ListNodeProps) {
                   <span className="list-drag-handle" aria-hidden title="Drag to reorder">⋮⋮</span>
                   {/* Lists hold papers by default; only a note says what it is. */}
                   {i.vaultPageId && <span className="list-item-kind list-item-kind--note">note</span>}
-                  <span className="list-paper-title">{listItemTitle(i, paperTitles, noteTitles)}</span>
+                  <span className="list-paper-title">
+                    {i.paperId ? (
+                      <Button variant="link" href={paperHref(i.paperId)}>
+                        {listItemTitle(i, paperTitles, noteTitles)}
+                      </Button>
+                    ) : i.vaultPageId ? (
+                      <Button variant="link" href={`/notes?page=${encodeURIComponent(i.vaultPageId)}`}>
+                        {listItemTitle(i, paperTitles, noteTitles)}
+                      </Button>
+                    ) : (
+                      listItemTitle(i, paperTitles, noteTitles)
+                    )}
+                  </span>
+                  {i.paperId && (() => {
+                    const p = papersById.get(i.paperId);
+                    if (!p) return null;
+                    return (
+                      <span className="list-paper-meta">
+                        {p.year ? <span className="muted mono">{p.year}</span> : null}
+                        <span className="state-chip" data-status={p.status}>
+                          {readyCore().enumLabel("paperStatus", p.status)}
+                        </span>
+                      </span>
+                    );
+                  })()}
                   {i.inheritedFromListId && (
                     <span className="list-via-badge">
                       via {listNames.get(i.inheritedFromListId) ?? "sublist"}
@@ -390,6 +454,39 @@ export function ListNode(props: ListNodeProps) {
             </ul>
           )}
         </div>
+      )}
+      {editOpen && (
+        <Modal title="Edit list" onClose={() => !editBusy && setEditOpen(false)}>
+          <form className="add-form" onSubmit={(e) => void saveListEdit(e)}>
+            <div className="field">
+              <label htmlFor={`edit-list-name-${list.id}`}>Name</label>
+              <input
+                id={`edit-list-name-${list.id}`}
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`edit-list-color-${list.id}`}>Colour</label>
+              <input
+                id={`edit-list-color-${list.id}`}
+                type="color"
+                value={editColor}
+                onChange={(e) => setEditColor(e.target.value)}
+              />
+            </div>
+            <ModalActions>
+              <Button variant="ghost" disabled={editBusy} onClick={() => setEditOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={editBusy || !editName.trim()}>
+                {editBusy ? "Saving…" : "Save"}
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
       )}
     </li>
   );

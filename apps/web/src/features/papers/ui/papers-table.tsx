@@ -45,7 +45,7 @@ export function PapersTable({
   // Remembered per project, and read back through the sanitizer so a bad value falls back to the default.
   const projectId = useProject().current?.id;
   const [storedSort, setStoredSort] = usePersistedState<TableSort>(
-    projectScopedKey("thesis.papers.sort", projectId),
+    projectScopedKey("thesis.papers.tableSort", projectId),
     DEFAULT_TABLE_SORT,
   );
   const { key: sortKey, dir: sortDir } = sanitizeTableSort(storedSort);

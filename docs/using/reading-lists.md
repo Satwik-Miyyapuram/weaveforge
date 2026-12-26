@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reading-lists
   - crates/wf-core/src/reading_lists
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # Reading lists
 

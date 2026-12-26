@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { useProfile, useSupervisees } from "@/features/org/profile";
 import { useProject } from "@/features/projects";
+import { AddPaperForm, paperHref } from "@/features/papers";
+import { AddLogEntryForm } from "@/features/logbook";
+import { Modal } from "@/components/modal";
 import { formatError } from "@/lib/format-error";
 
 import type { DashboardLayout, DashboardCardType } from "@weaveforge/core";
@@ -59,6 +63,7 @@ function readLayoutSnapshot(projectId: string): DashboardLayout | null {
 }
 
 export function DashboardScreen() {
+  const router = useRouter();
   const { current: project, fromSnapshot: projectsFromSnapshot } = useProject();
   const projectId = project?.id;
   const { profile, loading: profileLoading } = useProfile();
@@ -69,6 +74,7 @@ export function DashboardScreen() {
   const [layoutLoading, setLayoutLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [quickModal, setQuickModal] = useState<"paper" | "log" | null>(null);
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const layoutReady = useRef(false);
@@ -294,6 +300,25 @@ export function DashboardScreen() {
     [markDirty],
   );
 
+  const handleQuickCreateVault = useCallback(
+    async (kind: "note" | "canvas") => {
+      try {
+        const existing = await getContainer().vault.listPages();
+        const taken = new Set(existing.map((p) => readyCore().normalizeTitleKey(p.title)));
+        const title = readyCore().uniqueTitle(kind === "canvas" ? "Untitled canvas" : "Untitled", taken);
+        const page = await getContainer().vault.manageVaultPage.add(
+          kind === "canvas" ? { title, kind: "canvas" } : { title },
+        );
+        router.push(`/notes?page=${encodeURIComponent(page.id)}`);
+      } catch (err) {
+        setLayoutError(formatError(err));
+      }
+    },
+    [router],
+  );
+
+  const activeCardTypes = useMemo(() => new Set<DashboardCardType>(cardTypes), [cardTypes]);
+
   const showGrid =
     syncLayouts !== null &&
     !layoutLoading &&
@@ -308,6 +333,10 @@ export function DashboardScreen() {
           onDone={handleDone}
           onReset={handleReset}
           onAdd={() => setPickerOpen(true)}
+          onQuickNote={() => void handleQuickCreateVault("note")}
+          onQuickCanvas={() => void handleQuickCreateVault("canvas")}
+          onQuickPaper={() => setQuickModal("paper")}
+          onQuickLog={() => setQuickModal("log")}
           disabled={fromSnapshot}
         />
       </ScreenHead>
@@ -367,9 +396,33 @@ export function DashboardScreen() {
         <CardPickerSheet
           supervises={isSupervisor}
           onIds={onIds}
+          activeTypes={activeCardTypes}
           onPick={handleAdd}
           onClose={() => setPickerOpen(false)}
         />
+      )}
+
+      {quickModal === "paper" && (
+        <Modal title="Add paper" onClose={() => setQuickModal(null)}>
+          <AddPaperForm
+            onAdded={(paper, created) => {
+              setQuickModal(null);
+              showToast(created ? "Paper added" : "Already in library");
+              router.push(paperHref(paper.id));
+            }}
+          />
+        </Modal>
+      )}
+
+      {quickModal === "log" && (
+        <Modal title="Log entry" onClose={() => setQuickModal(null)}>
+          <AddLogEntryForm
+            onAdded={() => {
+              setQuickModal(null);
+              showToast("Log entry saved");
+            }}
+          />
+        </Modal>
       )}
     </section>
   );

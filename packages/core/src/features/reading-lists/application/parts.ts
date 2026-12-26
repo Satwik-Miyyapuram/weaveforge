@@ -49,6 +49,21 @@ export class ManageReadingListUseCase {
     return list;
   }
 
+  async updateList(listId: string, patch: { name?: string; color?: string }): Promise<ReadingList> {
+    if (!listId) throw new ReadingListValidationError("listId is required.");
+    const existing = await this.deps.lists.getById(listId);
+    if (!existing) throw new NotFoundError(`List ${listId} not found.`);
+    const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+    if (!nextName) throw new ReadingListValidationError("List name is required.");
+    const updated: ReadingList = {
+      ...existing,
+      name: nextName,
+      color: patch.color !== undefined ? patch.color : existing.color,
+    };
+    await this.deps.lists.save(updated);
+    return updated;
+  }
+
   /** Add a paper to a list and every ancestor list. Idempotent per list. */
   async addPaperToList(
     listId: string,

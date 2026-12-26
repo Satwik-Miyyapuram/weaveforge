@@ -10,6 +10,8 @@ import { scaffoldNewPaperNote } from "../application/parts-2";
 import { useSubmit } from "@/lib/hooks/parts";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
+import { ModalActions } from "@/components/modal";
+import { SegmentedControl } from "@/components/segmented-control";
 import { formatError } from "@/lib/format-error";
 import type { BibImportOutcome, PdfDropOutcome } from "../application/parts-2";
 import { addPdfFiles } from "./pdf-drop";
@@ -57,13 +59,16 @@ export function AddPaperForm({
   onAdded,
   onPdfs,
   onBib,
+  onCancel,
 }: {
   onAdded?: (paper: Paper, created: boolean) => void;
   /** Offers a PDF picker; the outcomes are the caller's to announce. */
   onPdfs?: (outcomes: PdfDropOutcome[]) => void;
   /** Offers a `.bib` picker; the form lists what was skipped, the caller announces the rest. */
   onBib?: (outcome: BibImportOutcome) => void;
+  onCancel?: () => void;
 }) {
+  const [sourceTab, setSourceTab] = useState<"lookup" | "pdf" | "bib">("lookup");
   const fieldId = useId();
   const titleId = `${fieldId}-title`;
   const refKindId = `${fieldId}-refKind`;
@@ -153,69 +158,88 @@ export function AddPaperForm({
   }
 
   const bibIssues = bibOutcome ? [...bibOutcome.skipped, ...bibOutcome.problems] : [];
+  const tabOptions = [
+    { value: "lookup" as const, label: "DOI / arXiv / URL" },
+    ...(onPdfs ? [{ value: "pdf" as const, label: "PDF files" }] : []),
+    ...(onBib ? [{ value: "bib" as const, label: "BibTeX" }] : []),
+  ];
 
   return (
-    <form className="card add-form" onSubmit={submit}>
-      <div className="field">
-        <label htmlFor={titleId}>Title</label>
-        <input
-          id={titleId}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Paper title"
-          required={!refValue.trim()}
+    <form className="add-form" onSubmit={submit}>
+      {tabOptions.length > 1 && (
+        <SegmentedControl
+          label="How to add a paper"
+          value={sourceTab}
+          onChange={setSourceTab}
+          options={tabOptions}
         />
-      </div>
-      <div className="field-row import-row">
+      )}
+
+      {sourceTab === "lookup" && (
+        <>
+          <div className="field-row import-row">
+            <div className="field">
+              <label htmlFor={refKindId}>Source</label>
+              <Select
+                id={refKindId}
+                value={refKind}
+                onChange={(e) => setRefKind(e.target.value as RefKind)}
+              >
+                {REF_ORDER.map((k) => (
+                  <option key={k} value={k}>{REF_LABELS[k]}</option>
+                ))}
+              </Select>
+            </div>
+            <div className="field">
+              <label htmlFor={refValueId}>{REF_LABELS[refKind]}</label>
+              <input
+                id={refValueId}
+                value={refValue}
+                onChange={(e) => setRefValue(e.target.value)}
+                placeholder={REF_PLACEHOLDERS[refKind]}
+                aria-describedby={detected ? refValueHintId : undefined}
+                autoFocus
+              />
+              {detected && (
+                <p id={refValueHintId} className="muted field-hint">
+                  Recognized as {DETECTED_LABELS[detected.kind]}
+                  {detected.kind !== "url" ? ` — ${detected.value}` : ""}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="field-row import-row">
+            <div className="field">
+              <label htmlFor={titleId}>Title {refValue.trim() ? "(optional override)" : ""}</label>
+              <input
+                id={titleId}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Or enter a paper title manually"
+                required={!refValue.trim()}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={statusId}>Status</label>
+              <Select
+                id={statusId}
+                value={status}
+                onChange={(e) => setStatus(e.target.value as PaperStatus)}
+              >
+                {PAPER_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {readyCore().enumLabel("paperStatus", s)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        </>
+      )}
+
+      {sourceTab === "pdf" && onPdfs && (
         <div className="field">
-          <label htmlFor={refKindId}>…or import from</label>
-          <Select
-            id={refKindId}
-            value={refKind}
-            onChange={(e) => setRefKind(e.target.value as RefKind)}
-          >
-            {REF_ORDER.map((k) => (
-              <option key={k} value={k}>{REF_LABELS[k]}</option>
-            ))}
-          </Select>
-        </div>
-        <div className="field">
-          <label htmlFor={refValueId}>{REF_LABELS[refKind]}</label>
-          <input
-            id={refValueId}
-            value={refValue}
-            onChange={(e) => setRefValue(e.target.value)}
-            placeholder={REF_PLACEHOLDERS[refKind]}
-            aria-describedby={detected ? refValueHintId : undefined}
-          />
-          {detected && (
-            <p id={refValueHintId} className="muted field-hint">
-              Recognized as {DETECTED_LABELS[detected.kind]}
-              {detected.kind !== "url" ? ` — ${detected.value}` : ""}
-            </p>
-          )}
-        </div>
-        <div className="field">
-          <label htmlFor={statusId}>Status</label>
-          <Select
-            id={statusId}
-            value={status}
-            onChange={(e) => setStatus(e.target.value as PaperStatus)}
-          >
-            {PAPER_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {readyCore().enumLabel("paperStatus", s)}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      {onPdfs && (
-        <div className="field">
-          <label htmlFor={pdfFileId}>…or add from a PDF</label>
-          {/* The native input stays for the label and screen readers; the
-              app's own button opens it, since no theme can restyle the
-              browser's "Choose files / No file chosen". */}
+          <label htmlFor={pdfFileId}>Add from PDF files</label>
           <input
             ref={pdfRef}
             id={pdfFileId}
@@ -228,16 +252,17 @@ export function AddPaperForm({
             onChange={(e) => void pickPdfs(e.currentTarget)}
           />
           <div>
-            <Button size="sm" disabled={pdfBusy} onClick={() => pdfRef.current?.click()}>
+            <Button variant="primary" size="sm" disabled={pdfBusy} onClick={() => pdfRef.current?.click()}>
               {pdfBusy ? "Reading PDF…" : "Choose PDFs…"}
             </Button>
           </div>
-          <p id={pdfFileHintId} className="muted field-hint">The DOI or title on its first page finds the paper. You can also drop PDFs on Papers.</p>
+          <p id={pdfFileHintId} className="muted field-hint">The DOI or title on its first page finds the paper. You can also drop PDFs anywhere on Papers.</p>
         </div>
       )}
-      {onBib && (
+
+      {sourceTab === "bib" && onBib && (
         <div className="field">
-          <label htmlFor={bibFileId}>…or import a BibTeX file</label>
+          <label htmlFor={bibFileId}>Import a BibTeX (.bib) file</label>
           <input
             ref={bibRef}
             id={bibFileId}
@@ -249,12 +274,12 @@ export function AddPaperForm({
             onChange={(e) => void pickBib(e.currentTarget)}
           />
           <div>
-            <Button size="sm" disabled={bibBusy} onClick={() => bibRef.current?.click()}>
+            <Button variant="primary" size="sm" disabled={bibBusy} onClick={() => bibRef.current?.click()}>
               {bibBusy ? "Importing…" : "Choose .bib file…"}
             </Button>
           </div>
           <p id={bibFileHintId} className="muted field-hint">
-            Exports from Zotero, Mendeley, Google Scholar or Paperpile. From Paperpile: Settings → Export → BibTeX, then pick the downloaded file. Papers already in the library (same DOI or citation key) are skipped.
+            Exports from Zotero, Mendeley, Google Scholar or Paperpile. Papers already in the library (same DOI or citation key) are skipped.
           </p>
           {bibIssues.length > 0 && (
             <ul className="muted field-hint bib-import-issues" aria-label="Entries not imported">
@@ -265,10 +290,20 @@ export function AddPaperForm({
           )}
         </div>
       )}
+
       {(pdfError ?? error) && <FormError>{pdfError ?? error}</FormError>}
-      <Button type="submit" variant="primary" disabled={busy}>
-        {busy ? "Adding…" : "Add paper"}
-      </Button>
+      <ModalActions>
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel} disabled={busy || pdfBusy || bibBusy}>
+            Cancel
+          </Button>
+        )}
+        {sourceTab === "lookup" && (
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? "Adding…" : "Add paper"}
+          </Button>
+        )}
+      </ModalActions>
     </form>
   );
 }

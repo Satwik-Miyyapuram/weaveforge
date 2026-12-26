@@ -2098,14 +2098,7 @@ export function PdfReader({
               </span>
             </div>
             {sideTab === "outline" ? (
-              <>
-                <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
-                <span className="pdf-reader-side-refs">
-                  <Button variant="link" onClick={() => setActiveSideTab("references")}>
-                    {referencesLabel}
-                  </Button>
-                </span>
-              </>
+              <ReaderOutline items={outline} onNavigate={(n) => viewport.setPage(n)} />
             ) : sideTab === "references" ? (
               <ReferencesPanel
                 references={refs.index.references}

@@ -17,7 +17,8 @@ import { NavIcon } from "@/app/nav-icon";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { AddButton, MoreMenu } from "@/components/header-actions";
+import { Select } from "@/components/select";
+import { MoreMenu } from "@/components/header-actions";
 
 function repoWebUrl(i: Integration): string {
   const { repo } = readyCore().gitConnection(i);
@@ -126,11 +127,26 @@ export function GitScreen() {
   return (
     <section className="screen git-screen">
       <ScreenHead
-        eyebrow="Code for the experiments"
+        eyebrow={
+          integration
+            ? `${commits.length} ${commits.length === 1 ? "commit" : "commits"}${branches.length > 0 ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}` : ""}`
+            : undefined
+        }
         search={integration ? { value: search, onChange: setSearch, label: "Search commits" } : undefined}
       >
-        {integration && <AddButton label={loading ? "Syncing…" : "Sync now"} onClick={() => void load(branch)} disabled={loading} />}
-        {integration && <MoreMenu items={[{ id: "settings", label: "Settings", onSelect: () => router.push("/settings") }]} />}
+        {integration && (
+          <Button onClick={() => void load(branch)} disabled={loading}>
+            {loading ? "Syncing…" : "Sync now"}
+          </Button>
+        )}
+        {integration && (
+          <MoreMenu
+            items={[
+              { id: "vault-sync", label: "Workspace Git backup…", onSelect: () => router.push("/settings#settings-workspace") },
+              { id: "settings", label: "Project connections…", onSelect: () => router.push("/settings#settings-connections") },
+            ]}
+          />
+        )}
       </ScreenHead>
       {loading && !integration && <ScreenLoader status="Loading git history…" />}
       {!loading && !integration && (
@@ -170,6 +186,27 @@ export function GitScreen() {
               <div><dt>Latest</dt><dd>{commits[0]?.date ? shortDate(commits[0].date) : "—"}</dd></div>
             </dl>
           </div>
+
+          {branches.length > 1 && (
+            <div className="filter-row" role="group" aria-label="Branch">
+              <Select
+                className="filter-select"
+                aria-label="Select branch"
+                value={branch}
+                disabled={loading}
+                onChange={(e) => void load(e.target.value)}
+              >
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}{b.name === integration.branch ? " (default)" : ""}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" variant="ghost" onClick={() => void trackBranch()} disabled={loading || tracking || !branch}>
+                {tracking ? "Tracking…" : `Track ${branch}`}
+              </Button>
+            </div>
+          )}
 
           <div className="git-layout">
             <div className="card git-commits">

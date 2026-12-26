@@ -101,8 +101,11 @@
 .wf-menu .wf-item { display: flex; align-items: center; gap: var(--s2); }
 .wf-menu .wf-item .menu-row-value { margin-left: auto; }
 
-/* §2 view switch: icons only, one joined control, at the end of the filter row. */
-:root:root .filter-row .view-switch { margin-left: auto; }
+/* §2 view switch and trailing sort: pinned to the end of the filter row. */
+:root:root .filter-row .view-switch,
+:root:root .filter-row .filter-row-trail { margin-left: auto; }
+.filter-row-trail { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+:root:root .filter-row-trail .view-switch { margin-left: 0; }
 :root:root .view-switch--icons { display: inline-flex; }
 :root:root .view-switch--icons .wf-tab { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0 !important; border: 0 !important; border-radius: var(--wf-rc); color: var(--text); background: transparent; opacity: 1 !important; }
 :root:root .view-switch--icons .wf-tab[aria-selected="true"] { background: var(--accent) !important; color: var(--bg) !important; }
@@ -160,6 +163,9 @@
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
   :root:root .screen-actions > .popover:has(> .wf-icon) > button { width: auto; }
+  /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav). */
+  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
+  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav .nav { display: none; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */

@@ -13,7 +13,7 @@ import { useProject } from "@/features/projects";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
 import { overleafPapers } from "./overleaf-papers";
-import { AddButton } from "@/components/header-actions";
+import { Button } from "@/components/button";
 import { isTauriShell } from "@/features/experiments/infrastructure/parts";
 
 /**
@@ -67,7 +67,7 @@ export function ReportOverleafScreen() {
   const head = ({ eyebrow, search, menu }: OverleafHead) => (
     <>
       <ScreenHead title="Overleaf" eyebrow={eyebrow} search={search}>
-        <AddButton label="Export for Overleaf" onClick={() => setExportOpen(true)} />
+        <Button onClick={() => setExportOpen(true)}>Export for Overleaf</Button>
         {menu}
       </ScreenHead>
       {error && <FormError>{error}</FormError>}

@@ -115,15 +115,14 @@
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 12px;
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
   }
-  /* Mock B phone: no Find field and no hints; the account card sits above the list card. */
-  .settings-find, .settings-rail-hint { display: none; }
+  /* Keep Find a setting visible on phones and keep Account & security (incl. Access tokens) reachable. */
+  .settings-rail-hint { display: none; }
   .settings-layout:not(.is-drilled) .settings-account-link { display: block; color: inherit; text-decoration: none; }
   .settings-rail-group > .wf-row { justify-content: flex-start; text-align: start; }
   .settings-rail-icon { display: grid; width: 24px; height: 24px; border: 0; }
   .settings-rail-label { font-weight: 400; }
   /* Plain rows with no fill for the open group; :root:root outranks the shared row look. */
   :root:root .settings-layout:not(.is-drilled) .settings-rail-group > .wf-row { padding: var(--s1) 0; background: none; color: var(--text); font-weight: 400; }
-  .settings-layout:not(.is-drilled) .settings-rail-group[data-group="account"] { display: none; }
   .settings-rail-chevron { display: inline-flex; margin-left: auto; color: var(--muted); }
   .settings-layout:not(.is-drilled) > .settings-body { display: none; }
   .settings-layout:not(.is-drilled) .settings-rail-tabs { display: none; }

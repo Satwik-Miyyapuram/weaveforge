@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/ai-assistant
   - crates/wf-core/src/ai
   - crates/wf-core/src/mcp.rs
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # The AI assistant
 

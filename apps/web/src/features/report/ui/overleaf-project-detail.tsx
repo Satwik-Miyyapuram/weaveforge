@@ -105,8 +105,8 @@ export function OverleafProjectDetail({
         confirmUnlink ? (
           <>
             <span className="muted">Remove the link? Overleaf keeps the project.</span>
-            <Button variant="ghost" size="sm" disabled={unlinking} onClick={() => void confirmUnlinkOnce()}>Confirm</Button>
-            <Button variant="cancel" size="sm" onClick={() => setConfirmUnlink(false)}>Cancel</Button>
+            <Button variant="ghost" size="sm" disabled={unlinking} onClick={() => setConfirmUnlink(false)}>Cancel</Button>
+            <Button variant="danger" size="sm" disabled={unlinking} onClick={() => void confirmUnlinkOnce()}>Confirm</Button>
           </>
         ) : (
           <>

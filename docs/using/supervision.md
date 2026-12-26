@@ -3,7 +3,7 @@ covers:
   - apps/web/src/app/supervision
   - apps/web/src/features/org/ui/supervision-screen.tsx
   - apps/web/src/features/sharing/infrastructure/relay-supervision-feed.ts
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # Supervision
 

@@ -22,6 +22,7 @@ import { useInbox } from "./use-inbox";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
 import { FoldButton, NavButton, NavLink } from "@/components/controls";
 import { revealActiveNav } from "./reveal-active-nav";
+import { isMacPlatform } from "@/lib/parts";
 import dynamic from "next/dynamic";
 import { useRegistry } from "@/components/contributed-ui";
 import { modPageRegistry } from "@/lib/contributions";
@@ -165,6 +166,9 @@ export function TabBar({
         <NavButton aria-label="Search" onClick={() => openSearchPalette()}>
           <NavIcon name="search" />
           <span className="nav-label">Search</span>
+          {breakpoint === "desktop" && !collapsed && (
+            <kbd className="nav-kbd">{readyCore().shortcutLabel("⌘K", isMacPlatform())}</kbd>
+          )}
         </NavButton>
         {topNavItems
           .filter((item) => breakpoint === "desktop" || item.mobile !== false)
@@ -271,7 +275,7 @@ export function TabBar({
               does not have. In the rail the two switchers hide in CSS and the
               ⋯ keeps its place, which is where it already was. */}
           <div className="nav-account-row">
-            <ProjectSwitcher />
+            <ProjectSwitcher compact={Boolean(collapsed)} />
             <HeaderActions inbox={false} alone={collapsed} />
           </div>
           <AfterIdle>

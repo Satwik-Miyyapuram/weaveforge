@@ -3,6 +3,7 @@
  * shell import from here only — never from internal paths.
  */
 export { PapersScreen } from "./ui/papers-list";
+export { AddPaperForm } from "./ui/add-paper-form";
 /**
  * The paper note's read renderer and its image markdown, for the workspace
  * editor: a paper tab there stores images the way `/papers` does and renders

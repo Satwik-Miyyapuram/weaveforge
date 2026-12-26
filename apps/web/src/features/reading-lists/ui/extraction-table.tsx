@@ -1,6 +1,7 @@
 "use client";
 
 import { readyCore } from "@/lib/rust-core";
+import { paperHref } from "@/features/papers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
@@ -303,7 +304,13 @@ function ExtractionCell({
   disabled: boolean;
   onSave: (paperId: string, fieldId: string, value: PaperFieldValueData | null) => void;
 }) {
-  if (column === "title") return <span>{row.paper.title}</span>;
+  if (column === "title") {
+    return (
+      <Button variant="link" href={paperHref(row.paper.id)}>
+        {row.paper.title}
+      </Button>
+    );
+  }
   if (column === "year") return <span>{row.paper.year ?? "—"}</span>;
   if (column === "status") return <span>{readyCore().enumLabel("paperStatus", row.paper.status)}</span>;
 

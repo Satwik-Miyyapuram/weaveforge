@@ -6,13 +6,14 @@ import { desktop, type DesktopMenuGroup, type DesktopMenuItem } from "@/lib/desk
 import { openSearchPalette } from "./open-search-palette";
 import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
-import { goToRoute } from "@/lib/parts";
+import { goToRoute, isMacPlatform } from "@/lib/parts";
 import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { WeaveForgeLogo } from "./weave-forge-logo";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import { MenuItemButton } from "./controls";
-import { IconButton } from "./button";
+import { Button, IconButton } from "./button";
+import { NavIcon } from "@/app/nav-icon";
 import { runEditCommand } from "@/lib/desktop/menu-edit";
 import { showToast } from "@/lib/toast/index";
 
@@ -367,7 +368,15 @@ export function DesktopTitleBar() {
           </div>
         ))}
       </nav>
-      <div className="title-bar-drag" data-tauri-drag-region="" />
+      <div className="title-bar-drag" data-tauri-drag-region="">
+        <div className="title-bar-search">
+          <Button variant="ghost" size="sm" onClick={() => openSearchPalette()} aria-label="Search or jump to">
+            <NavIcon name="search" />
+            <span>Search or jump to…</span>
+            <kbd className="title-bar-kbd">{readyCore().shortcutLabel("⌘K", isMacPlatform())}</kbd>
+          </Button>
+        </div>
+      </div>
       {windowButtons ? (
         <div className="title-bar-window" role="group" aria-label="Window">
           {windowButtons.map((item) => (

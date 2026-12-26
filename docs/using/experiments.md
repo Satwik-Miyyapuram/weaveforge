@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # Experiments
 

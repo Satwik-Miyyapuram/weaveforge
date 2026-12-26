@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getContainer } from "@/bootstrap";
+import { BackButton } from "@/components/back-button";
 import { Markdown } from "@/components/markdown/markdown";
 import { collabRelayOrigin } from "@/lib/parts";
 import { readyCore } from "@/lib/rust-core";
@@ -25,6 +26,7 @@ import { noFileSave, recipientSession } from "@/features/collab/application/reci
  * allows. Either way it comes only from the relay and is never saved to a file.
  */
 export function RelaySharedNote({ shareKey }: { shareKey: string }) {
+  const router = useRouter();
   const [state, setState] = useState<NoteViewState>({ status: "loading" });
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<{ busy: boolean; message?: string }>({ busy: false });
@@ -85,51 +87,57 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
   }, [shareKey, editing, authorId]);
 
   return (
-    <div className="relay-shared-note">
-      <p>
-        <Link href="/shared">Back to shared with you</Link>
-      </p>
-      {state.status === "loading" && <p>Opening shared note...</p>}
-      {state.status === "offline" && <p>This note cannot be reached right now. Try again later.</p>}
-      {state.status === "denied" && <p>This note is no longer shared with you.</p>}
-      {editing ? (
-        <>
-          <Button size="sm" variant="secondary" onClick={() => setEditing(false)}>
-            Done editing
-          </Button>
-          <RelaySharedEditor shareKey={shareKey} />
-        </>
-      ) : null}
-      {!editing && state.status === "live" && (
-        <>
-          {state.canEdit ? (
-            <Button size="sm" onClick={() => setEditing(true)}>
-              Edit
-            </Button>
-          ) : (
-            <p className="muted">Read-only.</p>
+    <section className="screen">
+      <article className="record relay-shared-note">
+        <nav className="record-bar" aria-label="Shared note">
+          <BackButton label="Shared" onClick={() => router.push("/shared")} />
+          {state.status === "live" && !state.canEdit && (
+            <span className="state-chip" data-state="idle">Read-only</span>
           )}
-          <Button size="sm" disabled={saved.busy} onClick={() => void saveCopy(state.text)}>
-            Save a copy to my workspace
-          </Button>
-          {saved.message ? <p role="status">{saved.message}</p> : null}
-          <div ref={contentRef}>
-            {/* A shared paper note reads without its template's placeholders and empty fields. */}
-            <Markdown>{readyCore().readableMarkdown(state.text)}</Markdown>
+          <div className="record-actions">
+            {editing ? (
+              <Button size="sm" variant="primary" onClick={() => setEditing(false)}>
+                Done editing
+              </Button>
+            ) : state.status === "live" ? (
+              <>
+                {state.canEdit && (
+                  <Button size="sm" variant="primary" onClick={() => setEditing(true)}>
+                    Edit
+                  </Button>
+                )}
+                <Button size="sm" disabled={saved.busy} onClick={() => void saveCopy(state.text)}>
+                  Save a copy
+                </Button>
+              </>
+            ) : null}
           </div>
-          {commentStore ? (
-            <NoteComments
-              resourceType="relay_note"
-              resourceId={shareKey}
-              canComment
-              contentRef={contentRef}
-              contentKey={state.text}
-              store={commentStore}
-            />
-          ) : null}
-        </>
-      )}
-    </div>
+        </nav>
+        {state.status === "loading" && <p className="muted">Opening shared note…</p>}
+        {state.status === "offline" && <p className="muted">This note cannot be reached right now. Try again later.</p>}
+        {state.status === "denied" && <p className="muted">This note is no longer shared with you.</p>}
+        {saved.message ? <p className="muted" role="status">{saved.message}</p> : null}
+        {editing ? <RelaySharedEditor shareKey={shareKey} /> : null}
+        {!editing && state.status === "live" && (
+          <div className="record-main">
+            <div ref={contentRef}>
+              {/* A shared paper note reads without its template's placeholders and empty fields. */}
+              <Markdown>{readyCore().readableMarkdown(state.text)}</Markdown>
+            </div>
+            {commentStore ? (
+              <NoteComments
+                resourceType="relay_note"
+                resourceId={shareKey}
+                canComment
+                contentRef={contentRef}
+                contentKey={state.text}
+                store={commentStore}
+              />
+            ) : null}
+          </div>
+        )}
+      </article>
+    </section>
   );
 }
 

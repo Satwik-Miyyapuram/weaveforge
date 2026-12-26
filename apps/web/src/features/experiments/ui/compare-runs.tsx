@@ -4,6 +4,7 @@ import { Button } from "@/components/button";
 import { statusLabel } from "@/components/status-select";
 import { ArrowDownIcon, ArrowUpIcon } from "@/components/view-icons";
 import { stateOf } from "@/lib/head-count";
+import { isOfflineBuild } from "@/deployment/build-target";
 import { readyCore, typedCore } from "@/lib/rust-core";
 
 /** Okabe-Ito: a ticked run's series colour, by its place among the ticked runs. */
@@ -97,12 +98,14 @@ export function RunsTable({
       {rows.map((e) => {
         const color = runColor(selected, e.id);
         return (
-          <label key={e.id} className={color ? "cx-row is-on" : "cx-row"} style={color ? ({ "--run": color } as CSSProperties) : undefined}>
-            <span className="cx-tick">
+          <div key={e.id} className={color ? "cx-row is-on" : "cx-row"} style={color ? ({ "--run": color } as CSSProperties) : undefined}>
+            <label className="cx-tick">
               <input className="wf-check" type="checkbox" checked={color !== null} onChange={() => onToggle(e.id)} aria-label={`Compare ${e.name}`} />
-            </span>
+            </label>
             <span className="cx-run">
-              <b>{e.name}</b>
+              <Button variant="link" href={core.experimentHref(e.id, isOfflineBuild())}>
+                <b>{e.name}</b>
+              </Button>
               {e.hypothesis ? <span className="muted">{e.hypothesis}</span> : null}
             </span>
             <span className="cx-st">
@@ -126,7 +129,7 @@ export function RunsTable({
                 </span>
               );
             })}
-          </label>
+          </div>
         );
       })}
     </div>

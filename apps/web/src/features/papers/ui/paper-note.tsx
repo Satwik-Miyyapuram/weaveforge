@@ -8,7 +8,7 @@ import { removePaper } from "./remove-paper";
 import { describeRejection, formatError } from "@/lib/format-error";
 import { logToApp } from "@/lib/error-report/app-log";
 import { readyCore, typedCore } from "@/lib/rust-core";
-import { BellIcon, BellOffIcon, CommentsIcon, DeleteIcon, OpenIcon } from "@/components/view-icons";
+import { CommentsIcon } from "@/components/view-icons";
 import { useCitationFormatPreference, WORKSPACE_PATH } from "@/lib/hooks/parts";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import {
@@ -49,7 +49,8 @@ import { PaperIdentifiersEditor } from "./paper-identifiers-editor";
 import { RelatedPapersPanel } from "./related-papers-panel";
 import { TagEditor } from "./tag-editor";
 import { Modal, ModalActions } from "@/components/modal";
-import { Button, IconButton, IconLink } from "@/components/button";
+import { Button, IconLink } from "@/components/button";
+import { MoreMenu } from "@/components/header-actions";
 import { RowButton } from "@/components/controls";
 import { useRouter } from "next/navigation";
 import { isEditableTarget, openContextMenu } from "@/components/context-menu-store";
@@ -429,54 +430,61 @@ export function PaperNote({
         <StatusSelect value={paper.status} statuses={PAPER_STATUSES} disabled={readOnly || busy} onChange={(st) => void changeStatus(st)} label="Reading status" />
         <div className="record-actions">
           <DetailHeaderExtras />
-          {!readOnly && (
-            // Without an identifier this opens the editor that adds one, rather
-            // than sitting disabled with nowhere to go.
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-pressed={canTrackCitations ? trackingCitations ?? false : undefined}
-              onClick={() => (canTrackCitations ? void toggleCitationTracking() : setEditingIds(true))}
-              disabled={trackingCitations == null || trackingBusy}
-              title={
-                !canTrackCitations
-                  ? "Add a DOI or arXiv ID to track citations"
-                  : trackingCitations
-                    ? "Citation alerts on — click to stop"
-                    : "Track new citations"
-              }
-            >
-              {canTrackCitations ? <BellIcon /> : <BellOffIcon />}
-              <span>{trackingCitations ? "Watching" : "Watch"}</span>
-            </Button>
-          )}
-          {!readOnly && (
-            <Button variant="ghost" size="sm" href={`${WORKSPACE_PATH}?open=${encodeURIComponent(`paper:${paper.id}`)}`}>
-              <OpenIcon />
-              <span>Open in editor</span>
+          {readerHref && (
+            <Button variant="primary" size="sm" href={readerHref} title="Open in reader">
+              <PdfIcon />
+              <span>{!remoteReaderHref && preview.kind === "page" ? "Read article" : "Read"}</span>
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => void copyCitation()} title={`Copy the citation (${citationFormat})`}>
             <QuoteIcon />
             <span>{copied ? "Copied" : "Cite"}</span>
           </Button>
-          {readerHref && (
-            <Button variant="ghost" size="sm" href={readerHref} title="Open in reader">
-              <PdfIcon />
-              <span>{!remoteReaderHref && preview.kind === "page" ? "Web page" : "PDF"}</span>
-            </Button>
-          )}
           {!readOnly && (
             <ShareButton resourceType="paper" resourceId={paper.id} title={`Share: ${paper.title}`} showLabel />
           )}
           <IconLink label="Comment" href="#record-comments">
             <CommentsIcon />
           </IconLink>
-          {!readOnly && (
-            <IconButton size="sm" tone="danger" label="Delete paper" tip="Delete" onClick={() => void remove()} disabled={busy}>
-              <DeleteIcon />
-            </IconButton>
-          )}
+          <MoreMenu
+            items={[
+              ...(!readOnly
+                ? [
+                    {
+                      id: "open-editor",
+                      label: "Open in editor",
+                      onSelect: () => router.push(`${WORKSPACE_PATH}?open=${encodeURIComponent(`paper:${paper.id}`)}`),
+                    },
+                    {
+                      id: "watch",
+                      label: !canTrackCitations
+                        ? "Add DOI / arXiv to watch citations"
+                        : trackingCitations
+                          ? "Stop watching citations"
+                          : "Watch new citations",
+                      disabled: trackingCitations == null || trackingBusy,
+                      onSelect: () => (canTrackCitations ? void toggleCitationTracking() : setEditingIds(true)),
+                    },
+                    {
+                      id: "edit-ids",
+                      label: "Edit identifiers…",
+                      onSelect: () => setEditingIds(true),
+                    },
+                  ]
+                : []),
+              {
+                id: "copy-bibtex",
+                label: "Copy BibTeX",
+                onSelect: () => void copyPaperAs("bibtex", paper, getContainer().papers),
+              },
+              ...(!readOnly
+                ? [
+                    { id: "sep", label: "", kind: "separator" as const },
+                    { id: "delete", label: "Delete paper", danger: true, disabled: busy, onSelect: () => void remove() },
+                  ]
+                : []),
+            ]}
+          />
         </div>
       </nav>
 
@@ -613,7 +621,7 @@ export function PaperNote({
           </RecordSection>
 
           {!readOnly && (
-            <RecordSection label="Linked papers" tag="By hand">
+            <RecordSection label="Discover & citing papers">
               <RelatedPapersPanel paper={paper} library={library} onListChanged={onListChanged} />
             </RecordSection>
           )}

@@ -217,7 +217,9 @@ function SupervisionOverview({
               <span className="superv-week-who" role="rowheader">
                 <span className={`superv-avatar superv-avatar--${w.member.role}`} aria-hidden>{initials(w.member)}</span>
                 <span className="superv-team-info">
-                  <span className="superv-team-name">{w.member.fullName || w.member.email || "Unnamed"}</span>
+                  <Button variant="link" onClick={() => onOpen(w.member.id)}>
+                    <span className="superv-team-name">{w.member.fullName || w.member.email || "Unnamed"}</span>
+                  </Button>
                   <span className="muted superv-meta">{w.member.role}</span>
                 </span>
               </span>
@@ -312,15 +314,34 @@ function SuperviseePanel({ member, prefetched }: { member: Member; prefetched?: 
           </p>
         ) : (
           <>
-            <label className="muted superv-reviewing" htmlFor="superv-snapshot">
-              Reviewing
-            </label>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <label className="muted superv-reviewing" htmlFor="superv-snapshot">
+                Reviewing
+              </label>
+              <div className="wf-seg" role="group" aria-label="View mode">
+                <Button
+                  variant={showFrozen ? "primary" : "ghost"}
+                  size="sm"
+                  onClick={() => setSelectedSnapshotId(selectedSnapshotId ?? snapshots[0]?.id ?? null)}
+                >
+                  Check-in
+                </Button>
+                <Button
+                  variant={!showFrozen ? "primary" : "ghost"}
+                  size="sm"
+                  onClick={() => setSelectedSnapshotId(null)}
+                >
+                  Live workspace
+                </Button>
+              </div>
+            </div>
             <Select
               id="superv-snapshot"
               value={selectedSnapshotId ?? ""}
               onChange={(event) => setSelectedSnapshotId(event.target.value || null)}
               aria-label="Reviewing"
             >
+              <option value="">Live workspace (current)</option>
               {snapshots.map((snap) => (
                 <option key={snap.id} value={snap.id}>
                   {snap.title} · {snap.publishedAt.slice(0, 10)}
