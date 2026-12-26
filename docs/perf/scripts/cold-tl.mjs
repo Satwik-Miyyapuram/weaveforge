@@ -8,8 +8,9 @@ const CDP_URL = process.env.CDP_URL ?? `http://127.0.0.1:${process.env.CDP_PORT 
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 60000);
 const launch = Number(process.argv[2]);
 const b = await chromium.connectOverCDP(CDP_URL);
+const isAppOrigin = (url) => { try { return new URL(url).origin === "https://app.localhost"; } catch { return false; } };
 let p;
-for (let i = 0; i < 100 && !p; i++) { p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith("https://app.localhost")); if (!p) await new Promise((r) => setTimeout(r, 100)); }
+for (let i = 0; i < 100 && !p; i++) { p = b.contexts().flatMap((c) => c.pages()).find((x) => isAppOrigin(x.url())); if (!p) await new Promise((r) => setTimeout(r, 100)); }
 // wait until the dashboard shows real content
 await p.waitForFunction(() => document.querySelector("main") && document.querySelector("main").innerText.trim().length > 40 && !document.querySelector('main [aria-busy="true"]'), null, { timeout: 30000 }).catch(() => {});
 const r = await p.evaluate(() => {

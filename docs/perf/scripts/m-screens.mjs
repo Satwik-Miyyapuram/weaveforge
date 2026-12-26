@@ -9,7 +9,8 @@ const { chromium } = createRequire(path.join(REPO_ROOT, "apps/web/package.json")
 const CDP_URL = process.env.CDP_URL ?? `http://127.0.0.1:${process.env.CDP_PORT ?? "9223"}`;
 setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 15 * 60000);
 const b = await chromium.connectOverCDP(CDP_URL);
-const p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().startsWith("https://app.localhost"));
+const isAppOrigin = (url) => { try { return new URL(url).origin === "https://app.localhost"; } catch { return false; } };
+const p = b.contexts().flatMap((c) => c.pages()).find((x) => isAppOrigin(x.url()));
 const nav = ["Notes", "Papers", "Reading lists", "Log", "Plan", "Experiments", "Report", "Graph", "Home"];
 async function go(label) {
   return p.evaluate(async (label) => {

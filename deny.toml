@@ -9,6 +9,8 @@ yanked = "deny"
 ignore = [
   # Unmaintained, not vulnerable: a compile-time proc macro used by tokenizers.
   { id = "RUSTSEC-2024-0436", reason = "paste via tokenizers; proc macro, build-time only, no fixed release" },
+  # Only affects git2::DiffBinaryFile::data(), which is never called anywhere in this repo.
+  { id = "RUSTSEC-2026-0706", reason = "DiffBinaryFile::data() is never called in wf-store or weaveforge-shell; upgrade to git2 0.22 post-1.0.0" },
 ]
 
 [licenses]

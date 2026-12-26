@@ -415,9 +415,14 @@ async fn pump(
     let _ = ping_timer.tick().await;
     let mut last_heard = tokio::time::Instant::now();
     loop {
+        // Drain room events (including this client's own ignored broadcasts and revoke/close
+        // signals) before reading the next incoming frame, so a client sending a burst past
+        // `BROADCAST_CAPACITY` cannot lag on its own broadcasts and trigger a full-doc resync
+        // deadlock on its own socket.
         let next = tokio::select! {
-            frame = socket.recv() => Next::Frame(frame),
+            biased;
             event = rx.recv() => Next::Event(event),
+            frame = socket.recv() => Next::Frame(frame),
             _ = grant_timer.tick() => Next::GrantCheck,
             _ = retry_timer.tick(), if client.retry_needed() => Next::Retry,
             _ = ping_timer.tick() => Next::Ping,

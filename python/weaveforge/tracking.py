@@ -367,7 +367,7 @@ def track_experiment(
                 )
                 try:
                     run = await asyncio.shield(enter_task)
-                except asyncio.CancelledError as cancel_exc:
+                except asyncio.CancelledError:
                     entered = False
                     while True:
                         try:

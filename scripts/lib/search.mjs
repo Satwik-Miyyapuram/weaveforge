@@ -71,6 +71,7 @@ export function spawnFailureDetail(result) {
  */
 export function globToRegExp(glob) {
   const LITERAL = /[.*+?^$()|[\]\\]/;
+  const LITERAL_GLOBAL = /[.*+?^$()|[\]\\]/g;
   let pattern = "^";
 
   for (let i = 0; i < glob.length; i += 1) {
@@ -100,7 +101,7 @@ export function globToRegExp(glob) {
       pattern += `(?:${glob
         .slice(i + 1, close)
         .split(",")
-        .map((part) => part.replace(LITERAL, "\\$&"))
+        .map((part) => part.replace(LITERAL_GLOBAL, "\\$&"))
         .join("|")})`;
       i = close;
       continue;

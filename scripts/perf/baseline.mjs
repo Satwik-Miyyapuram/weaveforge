@@ -1,7 +1,7 @@
 // Speed baseline against WeaveForge Dev (CDP 9223). Usage: node scripts/perf/baseline.mjs [out-dir]. Env: PERF_ORIGIN (Tauri on Windows: https://app.localhost), PERF_APP_DIR (Tauri: folder of the Tauri exe). See docs/building/performance.md.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { send, run, shot, close } from "./cdp.mjs";
+import { send, run, callFn, shot, close } from "./cdp.mjs";
 
 const PAPER = process.env.PERF_PAPER ?? "e7b08520-e2e6-4dfc-b903-bc431b14c858";
 // Origin the app serves pages from: Tauri on Windows `https://app.localhost` (useHttpsScheme).
@@ -60,12 +60,28 @@ const OBSERVE = String.raw`(() => {
     .observe({ type: "event", durationThreshold: 16, buffered: false });
   return performance.now();
 })()`;
-async function click(selectorJs) {
-  const r = await run(`(() => { const el = ${selectorJs}; if (!el) return null; el.scrollIntoView({ block: "center" }); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
-  if (!r) throw new Error("no element: " + selectorJs);
+async function clickCenter(r, label) {
+  if (!r) throw new Error("no element: " + label);
   await sleep(150);
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
     await send("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "left", clickCount: 1 });
+}
+async function click(selectorJs) {
+  const r = await run(`(() => { const el = ${selectorJs}; if (!el) return null; el.scrollIntoView({ block: "center" }); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+  await clickCenter(r, selectorJs);
+}
+async function clickLeafText(text) {
+  const r = await callFn(
+    `function(target) {
+      const el = [...document.querySelectorAll("*")].filter((e) => e.children.length === 0 && e.textContent.trim() === target).at(-1);
+      if (!el) return null;
+      el.scrollIntoView({ block: "center" });
+      const b = el.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    }`,
+    text,
+  );
+  await clickCenter(r, `leaf:${text}`);
 }
 async function collect(t0) {
   return run(`JSON.stringify({ measures: performance.getEntriesByType("measure").filter((m) => m.startTime >= ${t0}).map((m) => ({ name: m.name, dur: m.duration, detail: m.detail })),
@@ -140,7 +156,7 @@ try {
   {
     await goto("/notes/");
     const t0 = await run(OBSERVE);
-    await click(`[...document.querySelectorAll("*")].filter((e) => e.children.length === 0 && e.textContent.trim() === ${JSON.stringify(NOTE_TITLE)}).at(-1)`);
+    await clickLeafText(NOTE_TITLE);
     await sleep(10000);
     out.inkOpen = await mem("ink note open");
     const ms = await scrollToEnd(SCROLLER, 800);
