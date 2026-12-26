@@ -494,6 +494,7 @@ export function PapersScreen() {
       {composeOpen && (
         <Modal title="Add paper" onClose={() => setComposeOpen(false)}>
           <AddPaperForm
+            onCancel={() => setComposeOpen(false)}
             onPdfs={onPdfsAdded}
             onBib={(outcome) => {
               // Keep the form open while it lists skipped or broken entries.
@@ -542,26 +543,28 @@ export function PapersScreen() {
             },
           ]}
         >
-          <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {PAPER_SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-          <div className="filter-sheet-extra is-inline">
-            <span className="filter-sheet-label">Layout</span>
-            <ViewSwitch
-              label="Papers layout"
-              iconOnly
-              value={layout}
-              onChange={setLayout}
-              options={[
-                { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
-                { value: "list", label: "List", icon: <ListViewIcon /> },
-              ]}
-            />
-          </div>
+          <span className="filter-row-trail">
+            <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {PAPER_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+            <div className="filter-sheet-extra is-inline">
+              <span className="filter-sheet-label">Layout</span>
+              <ViewSwitch
+                label="Papers layout"
+                iconOnly
+                value={layout}
+                onChange={setLayout}
+                options={[
+                  { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
+                  { value: "list", label: "List", icon: <ListViewIcon /> },
+                ]}
+              />
+            </div>
+          </span>
         </FilterRow>
       )}
 

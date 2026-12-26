@@ -231,7 +231,8 @@ export async function resyncSequences(client, schema = "public") {
 
   for (const row of rows) {
     await client.query(
-      `select setval('${row.seq}', coalesce((select max(${row.col}) from ${row.tbl}), 0) + 1, false)`,
+      `select setval($1::regclass, coalesce((select max(${row.col}) from ${row.tbl}), 0) + 1, false)`,
+      [row.seq],
     );
   }
   return rows.length;

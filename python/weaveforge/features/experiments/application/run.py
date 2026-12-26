@@ -11,9 +11,12 @@ behind "the decorator does everything down the line."
 from __future__ import annotations
 
 import io
+import math
+import numbers
 import threading
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 from ....shared.guards import best_effort
@@ -92,6 +95,7 @@ class Run:
         self._registry = registry
         self._mirror = mirror
         self._lock = threading.Lock()
+        self._exp_lock = threading.Lock()
         self._buffer: list[MetricPoint] = []
         self._last: dict[str, float] = {}
         self._fig_seq = 0
@@ -110,37 +114,103 @@ class Run:
         return self.experiment.id
 
     # --- metrics ---------------------------------------------------------
+    @staticmethod
+    def _require_finite_float(name: str, value: float) -> float:
+        if isinstance(value, bool):
+            raise ValueError(f"Metric {name!r} value must be a finite number, got {value!r}")
+        val = float(value)
+        if not math.isfinite(val):
+            raise ValueError(f"Metric {name!r} value must be a finite number, got {value!r}")
+        return val
+
+    @staticmethod
+    def _validate_summary_value(name: str, value: Any) -> None:
+        if isinstance(value, bool):
+            return
+        if isinstance(value, Decimal):
+            if not value.is_finite():
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+            return
+        if isinstance(value, int):
+            return
+        if isinstance(value, numbers.Real):
+            try:
+                val = float(value)
+            except OverflowError as exc:
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                ) from exc
+            if not math.isfinite(val):
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+            return
+        if (
+            type(value).__module__.split(".", 1)[0] == "numpy"
+            and hasattr(value, "__float__")
+            and not isinstance(value, complex)
+        ):
+            try:
+                val = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return
+            if not math.isfinite(val):
+                raise ValueError(
+                    f"Metric {name!r} value must be a finite number, got {value!r}"
+                )
+
     def log_metric(self, name: str, value: float, step: int | None = None) -> None:
         """One metric sample. With ``step`` it joins the curve (history); without
         a step it's a summary value written to ``experiments.metrics``."""
         if step is None:
             self.log_summary({name: value})
             return
+        val = self._require_finite_float(name, value)
+        step_int = int(step)
         wall = datetime.now(timezone.utc).isoformat()
-        point = MetricPoint(self.id, name, int(step), float(value), wall)
+        point = MetricPoint(self.id, name, step_int, val, wall)
         with self._lock:
             self._buffer.append(point)
             self._logged += 1
-            self._last[name] = float(value)
+            self._last[name] = val
+            mirror = self._mirror
         # Outside the lock: the mirror is network I/O and must not serialise the
         # buffer, and it never holds anything this object owns.
-        if self._mirror is not None:
-            self._mirror.log({name: float(value)}, int(step))
+        if mirror is not None:
+            mirror.log({name: val}, step_int)
         self._flush_when_full()
 
     def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
         if step is None:
             self.log_summary(metrics)
             return
-        for name, value in metrics.items():
-            self.log_metric(name, value, step)
+        if not metrics:
+            return
+        values = {name: self._require_finite_float(name, value) for name, value in metrics.items()}
+        step_int = int(step)
+        wall = datetime.now(timezone.utc).isoformat()
+        exp_id = self.id
+        points = [MetricPoint(exp_id, name, step_int, val, wall) for name, val in values.items()]
+        with self._lock:
+            self._buffer.extend(points)
+            self._logged += len(points)
+            self._last.update(values)
+            mirror = self._mirror
+        if mirror is not None:
+            mirror.log(values, step_int)
+        self._flush_when_full()
 
     def log_summary(self, metrics: dict[str, Any]) -> None:
         """Merge flat summary values into ``experiments.metrics`` (the chips the
         dashboard shows)."""
-        self.experiment = self._manage.record_metrics(
-            self.id, dict(metrics), existing=self.experiment
-        )
+        for name, value in metrics.items():
+            self._validate_summary_value(name, value)
+        with self._exp_lock:
+            self.experiment = self._manage.record_metrics(
+                self.id, dict(metrics), existing=self.experiment
+            )
 
     # --- artifacts -------------------------------------------------------
     def log_figure(self, figure: Any, name: str | None = None, fmt: str = "png") -> str:
@@ -151,14 +221,24 @@ class Run:
         """
         buf = io.BytesIO()
         figure.savefig(buf, format=fmt, bbox_inches="tight")
-        self._fig_seq += 1
-        fname = name or f"figure-{self._fig_seq}"
-        if "." not in fname:
-            fname = f"{fname}.{fmt}"
-        if name is None:
-            fname = self._unused_name(fname)
+        with self._lock:
+            self._fig_seq += 1
+            fname = name or f"figure-{self._fig_seq}"
+            if "." not in fname:
+                fname = f"{fname}.{fmt}"
+            reserved = False
+            if name is None:
+                fname = self._unused_name_locked(fname)
+                self._names.add(fname)
+                reserved = True
         ctype = _CONTENT_TYPES.get(fmt, "application/octet-stream")
-        return self.log_bytes(fname, buf.getvalue(), ctype)
+        try:
+            return self.log_bytes(fname, buf.getvalue(), ctype)
+        except BaseException:
+            if reserved:
+                with self._lock:
+                    self._names.discard(fname)
+            raise
 
     def log_bytes(
         self, name: str, data: bytes, content_type: str = "application/octet-stream"
@@ -169,23 +249,29 @@ class Run:
                 "Use a run created via track()/track_experiment(), or pass log_artifact(url)."
             )
         url = self._uploader(self.id, name, data, content_type)
-        self._names.add(name)
-        self.experiment = self._manage.add_artifacts(self.id, [url], existing=self.experiment)
+        with self._lock:
+            self._names.add(name)
+        with self._exp_lock:
+            self.experiment = self._manage.add_artifacts(self.id, [url], existing=self.experiment)
         return url
 
     def log_artifact(self, url: str) -> None:
         """Attach an already-hosted link (a wandb run, an S3 object, …)."""
-        self.experiment = self._manage.add_artifacts(self.id, [url], existing=self.experiment)
+        with self._exp_lock:
+            self.experiment = self._manage.add_artifacts(self.id, [url], existing=self.experiment)
 
     # --- status ----------------------------------------------------------
     def set_status(self, status: ExperimentStatus) -> None:
-        self.experiment = self._manage.set_status(self.id, status, existing=self.experiment)
+        with self._exp_lock:
+            self.experiment = self._manage.set_status(self.id, status, existing=self.experiment)
         # A run has one ending, and this is where every path reaches it: the
-        # mirror is told once and then forgotten, so a later status change
-        # cannot reopen a run somebody else has already closed.
-        if self._mirror is not None:
-            self._mirror.finish(status)
+        # mirror is swapped out under the lock, told once, and forgotten, so a
+        # later status change or concurrent log_metric cannot race with close.
+        with self._lock:
+            mirror = self._mirror
             self._mirror = None
+        if mirror is not None:
+            mirror.finish(status)
 
     # --- sync sources ----------------------------------------------------
     def sync(self, source_id: str, ref: Any) -> None:
@@ -226,12 +312,7 @@ class Run:
                 # holds: the matplotlib source starts at figure-0 on every call.
                 self.log_bytes(self._unused_name(art.name), art.data, art.content_type)
 
-    def _unused_name(self, name: str) -> str:
-        """``name``, or ``name`` with ``-2``, ``-3``… before its extension when
-        this run has already uploaded a file under it.
-
-        A name the user passed is left alone: naming a figure is how they say
-        "replace the last one"."""
+    def _unused_name_locked(self, name: str) -> str:
         if name not in self._names:
             return name
         stem, dot, ext = name.rpartition(".")
@@ -241,6 +322,15 @@ class Run:
         while (candidate := f"{stem}-{n}{dot}{ext}") in self._names:
             n += 1
         return candidate
+
+    def _unused_name(self, name: str) -> str:
+        """``name``, or ``name`` with ``-2``, ``-3``… before its extension when
+        this run has already uploaded a file under it.
+
+        A name the user passed is left alone: naming a figure is how they say
+        "replace the last one"."""
+        with self._lock:
+            return self._unused_name_locked(name)
 
     def _flush_when_full(self) -> None:
         """Flush once the buffer has reached the threshold and any backoff after

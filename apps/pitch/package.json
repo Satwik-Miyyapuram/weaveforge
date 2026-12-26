@@ -1,6 +1,6 @@
 {
   "name": "@weaveforge/pitch",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Statically exported product pitch site, published to GitHub Pages.",
   "scripts": {
@@ -9,11 +9,11 @@
     "dev": "next dev --webpack --port 3300",
     "build": "next build --webpack",
     "postbuild": "node scripts/finish-export.mjs && node scripts/write-docs-redirects.mjs",
+    "test": "node --test test/*.test.mjs",
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
     "@weaveforge/core": "*",
-    "marked": "^18.0.14",
     "mermaid": "^11.17.2",
     "next": "^16.4.2",
     "react": "^19.3.1",

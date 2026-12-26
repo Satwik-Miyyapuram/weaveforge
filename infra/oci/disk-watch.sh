@@ -53,6 +53,24 @@ done
 # instead of filling the filesystem and taking Postgres' neighbour down with it.
 # This warns long before that, so growth is a decision rather than an incident.
 BUCKET_WARN_GB=${BUCKET_WARN_GB:-40}
+# Pinned release tag rather than `:latest` (override via MC_IMAGE in .env if
+# mirroring or upgrading intentionally).
+MC_IMAGE=${MC_IMAGE:-minio/mc:RELEASE.2025-08-13T08-35-41Z}
+
+# Percent-encode every byte outside RFC 3986 unreserved characters so special
+# characters (`@`, `:`, `/`, `%`, `#`, `?`, whitespace) in MinIO credentials
+# cannot break or inject into the MC_HOST_local URL.
+url_encode() {
+  local LC_ALL=C str="$1" i ch out=""
+  for (( i = 0; i < ${#str}; i++ )); do
+    ch=${str:i:1}
+    case "$ch" in
+      [a-zA-Z0-9.~_-]) out+="$ch" ;;
+      *) printf -v out '%s%%%02X' "$out" "'$ch" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
 
 if [ -f /home/ubuntu/weaveforge-infra/.env ]; then
   # shellcheck disable=SC1091
@@ -63,10 +81,12 @@ if [ -f /home/ubuntu/weaveforge-infra/.env ]; then
   # Removed however the script exits, so the credentials never outlive it.
   trap 'rm -f "$mc_env"' EXIT
   chmod 600 "$mc_env"
-  printf 'MC_HOST_local=http://%s:%s@minio:9000\n' "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" > "$mc_env"
+  mc_user=$(url_encode "${MINIO_ROOT_USER:-}")
+  mc_pass=$(url_encode "${MINIO_ROOT_PASSWORD:-}")
+  printf 'MC_HOST_local=http://%s:%s@minio:9000\n' "$mc_user" "$mc_pass" > "$mc_env"
   used_bytes=$(docker run --rm --entrypoint sh --network weaveforge-infra_default \
     --env-file "$mc_env" \
-    minio/mc:latest -c "mc du --json local/weaveforge-cold" 2>/dev/null \
+    "$MC_IMAGE" -c "mc du --json local/weaveforge-cold" 2>/dev/null \
     | sed -n 's/.*"size":\([0-9]*\).*/\1/p' | head -1)
   rm -f "$mc_env"
 

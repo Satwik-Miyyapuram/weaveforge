@@ -82,3 +82,9 @@ fn open_accepts_padded_base64() {
     let padded = format!(r#"{{"iv":"AAECAwQFBgcICQoL","ciphertext":"{NODE_CIPHERTEXT}="}}"#);
     assert_eq!(open(&padded, Some(KEY)).unwrap(), PLAIN);
 }
+
+#[test]
+fn open_accepts_empty_plaintext_with_16_byte_tag() {
+    let sealed = seal_with_iv("", Some(KEY), &IV).unwrap();
+    assert_eq!(open(&sealed, Some(KEY)).unwrap(), "");
+}

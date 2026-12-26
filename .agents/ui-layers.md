@@ -40,6 +40,7 @@ Private bytes total every WebView2 process plus the shell (not Postgres or the C
 ## Rules
 
 - No fixed full-window overlays (`position: fixed; inset: 0` with paint, or `body::after` effects). Paint effects like CRT scanlines as `background-image` on `body`.
+  - **Approved exception (CRT theme):** `.crt-glass` and `.crt-glass-strip` (`apps/web/src/app/styles/brutal.css`, z-index `10099`, `pointer-events: none`) draw scanlines/vignette into small canvases (or strips around ink canvases) instead of a full-window CSS gradient so GPU memory stays bounded and scanlines appear over menus/ink. Under all non-CRT themes or with scanlines off, `.crt-glass` stays unmounted/0×0 (`sweep-checks.ts` verifies `.crt-glass`).
 - No `mix-blend-mode` or `filter` on anything over a scroller.
 - Put `contain: paint` on self-scrolling panes (verify popovers/menus inside are not clipped).
 - Do not add `isolation: isolate` or `will-change` speculatively; they raise tile memory.

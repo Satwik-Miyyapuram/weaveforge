@@ -224,7 +224,10 @@ function AnnotationOverlayInner({
             style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
             onClick={onSelect ? () => onSelect(box.id) : undefined}
           >
-            {pictureUrls.get(box.picture) ? <img src={pictureUrls.get(box.picture)} alt="" /> : null}
+            {pictureUrls.get(box.picture) ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={pictureUrls.get(box.picture)} alt="" />
+            ) : null}
           </span>
         ) : (
           <span

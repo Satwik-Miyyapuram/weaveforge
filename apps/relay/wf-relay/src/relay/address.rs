@@ -59,23 +59,41 @@ fn is_public_v6(address: &str) -> bool {
     };
     let [g0, g1, g2, g3, g4, g5, g6, g7] = addr.segments();
 
-    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms take the IPv4 rules.
-    if g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0 && (g5 == 0xffff || g5 == 0) {
+    // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), and IPv4-translated
+    // (::ffff:0:a.b.c.d, RFC 2765) forms take the IPv4 rules.
+    let v4_mapped_or_compat =
+        g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0 && (g5 == 0xffff || g5 == 0);
+    let v4_translated = g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0xffff && g5 == 0;
+    if v4_mapped_or_compat || v4_translated {
         if g6 == 0 && g7 == 0 {
             return false;
         }
-        if g5 == 0 && g6 == 0 && g7 == 1 {
+        if g4 == 0 && g5 == 0 && g6 == 0 && g7 == 1 {
             return false;
         }
         let embedded = Ipv4Addr::from((u32::from(g6) << 16) | u32::from(g7));
         return is_public_v4(embedded);
     }
 
-    if g0 == 0 && g1 == 0 && g2 == 0 && g3 == 0 && g4 == 0 && g5 == 0 && g6 == 0 && g7 == 0 {
+    // Non-::/96 0000::/8 reserved space (IPv4-mapped/compat/translated already returned above).
+    if (g0 & 0xff00) == 0 {
         return false;
     }
-    // fe80::/10 link-local, fec0::/10 site-local (deprecated but still routed in-site).
-    if (g0 & 0xff80) == 0xfe80 || (g0 & 0xfe00) == 0xfc00 || (g0 & 0xff00) == 0xff00 {
+    // 100::/64 discard-only (RFC 6666).
+    if g0 == 0x0100 && g1 == 0 && g2 == 0 && g3 == 0 {
+        return false;
+    }
+    // 3fff::/20 documentation (RFC 9637).
+    if g0 == 0x3fff && (g1 & 0xf000) == 0 {
+        return false;
+    }
+    // 5f00::/16 SRv6 SIDs (RFC 9602).
+    if g0 == 0x5f00 {
+        return false;
+    }
+    // fe00::/9 reserved, fe80::/10 link-local, fec0::/10 site-local (all of fe00::/8),
+    // fc00::/7 unique local, ff00::/8 multicast.
+    if (g0 & 0xff00) == 0xfe00 || (g0 & 0xfe00) == 0xfc00 || (g0 & 0xff00) == 0xff00 {
         return false;
     }
     if g0 == 0x2001 && g1 == 0x0db8 {
@@ -83,9 +101,6 @@ fn is_public_v6(address: &str) -> bool {
     }
     // 2001::/23 (IETF protocol assignments), the same /23 as the TS isPublicIpv6.
     if g0 == 0x2001 && (g1 & 0xfe00) == 0 {
-        return false;
-    }
-    if g0 == 0x0064 && g1 == 0xff9b {
         return false;
     }
     g0 != 0x2002

@@ -6,8 +6,7 @@
 
 use regex_lite::Regex;
 
-/// The characters JS `\s` matches (ECMAScript WhiteSpace and LineTerminator).
-const JS_SPACE: &str = "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+use crate::search::js_text::JS_SPACE;
 
 /// Rewrites `[\s\S]`, `\S` and `\s` outside a class. Inside another class, spell them out by hand.
 fn expand(pattern: &str) -> String {

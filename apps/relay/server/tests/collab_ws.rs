@@ -2812,3 +2812,27 @@ async fn the_owner_redeeming_their_own_link_gets_no_grant() {
     );
     assert_eq!(redeem(&relay, &token, "tok-nobody").await.0, 401);
 }
+
+#[tokio::test]
+async fn shutdown_rooms_closes_clients_and_blocks_post_shutdown_updates() {
+    let dir = TempDir::new("shutdown");
+    let store = Arc::new(MemoryStore::new());
+    seed(&store, ITEM, Vec::new()).await;
+    let relay = Relay::start(dir.path(), store.clone(), Duration::from_secs(3600)).await;
+
+    let mut owner = join(relay.port, ITEM, OWNER_TOKEN, Q1)
+        .await
+        .expect("owner joins");
+    let _hello = next_json(&mut owner).await;
+    send_frame(&mut owner, update_frame(text_update("before"))).await;
+    wait_for_room(&relay.state, ITEM, "before").await;
+
+    hub::shutdown_rooms(&relay.state).await;
+    let shutdown = expect_json(&mut owner, "shutdown").await;
+    assert_eq!(shutdown["type"], "shutdown");
+    expect_close(&mut owner).await;
+
+    hub::persist_all(&relay.state).await;
+    let saved = text_of(&store.doc(ITEM).expect("doc row").state);
+    assert!(saved.contains("before"), "pre-shutdown update was lost");
+}

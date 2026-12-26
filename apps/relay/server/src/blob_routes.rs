@@ -111,8 +111,11 @@ pub async fn signed_urls(
     }
     let ttl = clamp_ttl_seconds(fields.get("ttlSeconds").and_then(Value::as_f64));
     let fixed = state.storage.view_origin.clone();
-    let Some(origin) = fixed.or_else(|| origin_from(&headers)) else {
-        return error_response(400, "Missing host.");
+    let Some(origin) = fixed.or_else(|| {
+        let allowed = allowed_view_hosts(&state);
+        origin_from(&headers, &allowed)
+    }) else {
+        return error_response(400, "Missing or untrusted host.");
     };
     match mint_urls(&state, &caller, bucket, paths, ttl, &origin).await {
         Ok(urls) => json_response(200, &json!({"urls": urls})),
@@ -217,26 +220,118 @@ fn blob_error_response(err: &BlobError) -> Response {
     error_response(err.status(), &err.message())
 }
 
+/// Allowed canonical `host[:port]` entries for deriving a signed view origin
+/// when `BLOB_VIEW_ORIGIN` is unset: explicit `BLOB_VIEW_ALLOWED_HOSTS` plus
+/// HTTP(S) hosts from `RELAY_ALLOWED_ORIGINS`.
+fn allowed_view_hosts(state: &AppState) -> Vec<String> {
+    let mut hosts = Vec::new();
+    for raw in &state.storage.view_allowed_hosts {
+        if let Some(host) = canonical_host("https", raw) {
+            hosts.push(host);
+        }
+    }
+    for origin in &state.config.allowed_origins {
+        if let Ok(parsed) = url::Url::parse(origin)
+            && matches!(parsed.scheme(), "http" | "https")
+            && let Some(host) = parsed.host_str()
+        {
+            let entry = match parsed.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            };
+            hosts.push(entry);
+        }
+    }
+    hosts
+}
+
 /// The base URL the caller reached us at: the forwarded or plain host, plus the
 /// path prefix the proxy stripped (`x-forwarded-prefix`, e.g. `/relay`).
-fn origin_from(headers: &HeaderMap) -> Option<String> {
-    let proto = headers
+///
+/// Validates `proto` (`http`/`https`), `host` (strict `host[:port]` with no
+/// credentials, path, query, fragment, whitespace, or CRLF, AND matched against
+/// `allowed_hosts` — failing closed when `allowed_hosts` is empty), and `prefix`
+/// (empty or safe leading-`/` path with no `..`, `\`, whitespace, or scheme).
+fn origin_from(headers: &HeaderMap, allowed_hosts: &[String]) -> Option<String> {
+    if allowed_hosts.is_empty() {
+        return None;
+    }
+    let raw_proto = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(',').next())
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("https");
+    let proto = match raw_proto.to_ascii_lowercase().as_str() {
+        "http" => "http",
+        "https" => "https",
+        _ => return None,
+    };
     let host = headers
         .get("x-forwarded-host")
         .or_else(|| headers.get(HOST))
-        .and_then(|value| value.to_str().ok())?;
-    let prefix = headers
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .and_then(|value| canonical_host(proto, value))?;
+    if !allowed_hosts.iter().any(|allowed| allowed == &host) {
+        return None;
+    }
+    let raw_prefix = headers
         .get("x-forwarded-prefix")
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.trim().trim_end_matches('/'))
+        .map(str::trim)
         .unwrap_or("");
+    let prefix = validated_prefix(raw_prefix)?;
     Some(format!("{proto}://{host}{prefix}"))
+}
+
+/// Canonical lowercase `host[:port]` when `host` is strict (no userinfo, path,
+/// query, fragment, whitespace, or control characters), or `None` otherwise.
+fn canonical_host(proto: &str, host: &str) -> Option<String> {
+    if host.is_empty()
+        || host
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'/' | b'\\' | b'?' | b'#' | b'@'))
+    {
+        return None;
+    }
+    let parsed = url::Url::parse(&format!("{proto}://{host}/")).ok()?;
+    if parsed.scheme() != proto
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    let h = parsed.host_str()?;
+    Some(match parsed.port() {
+        Some(port) => format!("{h}:{port}"),
+        None => h.to_owned(),
+    })
+}
+
+/// Returns a safe normalized prefix (empty or leading `/` without trailing `/`),
+/// or `None` if `raw` contains traversal, backslashes, whitespace, control bytes,
+/// query/fragment markers, or a scheme.
+fn validated_prefix(raw: &str) -> Option<&str> {
+    if raw.is_empty() {
+        return Some("");
+    }
+    if !raw.starts_with('/')
+        || raw.starts_with("//")
+        || raw.contains("..")
+        || raw.contains("://")
+        || raw
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'\\' | b'?' | b'#'))
+    {
+        return None;
+    }
+    Some(raw.trim_end_matches('/'))
 }
 
 /// A multipart read failure: 413 when the body was too large, else 400.
@@ -318,6 +413,7 @@ async fn remove_blob(
 }
 
 /// Store one uploaded blob after the bucket and path checks.
+/// Active content types (HTML, SVG, XML, script) are coerced to `application/octet-stream`.
 async fn store_upload(
     state: &AppState,
     caller: &Caller,
@@ -328,8 +424,13 @@ async fn store_upload(
 ) -> Result<(), BlobError> {
     check_allowed_bucket(bucket)?;
     check_path_owned(path, &caller.user_id)?;
+    let safe_type = if crate::sdk_artifacts::is_inert_type(content_type) {
+        content_type.trim()
+    } else {
+        "application/octet-stream"
+    };
     let db = user_db(state, caller);
-    blob_store::upload(state, &db, bucket, path, bytes, content_type).await
+    blob_store::upload(state, &db, bucket, path, bytes, safe_type).await
 }
 
 /// Signed URL per requested path, `null` where the blob is unknown; records the access.

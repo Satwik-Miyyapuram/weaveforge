@@ -5,11 +5,7 @@
 
 use super::figure::{ink_page_figures, with_ink_page_figures};
 use super::ink_page::{ink_page_background, with_ink_page_background};
-
-/// JavaScript's `String.prototype.trim`: Unicode white space plus the byte-order mark.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{FEFF}')
-}
+use crate::search::js_text::js_trim;
 
 /// The page text after a recognition pass.
 ///

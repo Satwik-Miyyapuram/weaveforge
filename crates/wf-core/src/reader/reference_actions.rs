@@ -7,6 +7,7 @@
 use serde::Serialize;
 
 use crate::reader_analysis::types::AnalysisParsedReference;
+use crate::search::js_text::js_trim;
 
 /// Extra facts a bibliographic lookup can match on (TS `PaperRef` `hints`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -72,11 +73,6 @@ pub struct ManualPaperInput {
     /// The URL, when the entry gives one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-}
-
-/// Trim JavaScript's whitespace set, which includes the BOM (as `String.prototype.trim` does).
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
 /// The first `units` UTF-16 code units of `text`, as `String.prototype.slice(0, n)` cuts them.

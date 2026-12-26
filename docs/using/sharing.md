@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
   - apps/web/src/backend/providers/files/experiment-share-keys.ts
   - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
-checked: 2026-12-19
+checked: 2026-12-26
 ---
 # Sharing
 

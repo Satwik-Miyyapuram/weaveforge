@@ -26,7 +26,7 @@ import { useSupervisees } from "@/features/org/profile";
 import type { ShareableType } from "@weaveforge/core";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { AddButton, MoreMenu } from "@/components/header-actions";
+import { MoreMenu } from "@/components/header-actions";
 import { ViewSwitch } from "@/components/view-switch";
 import { CardsViewIcon, ListViewIcon } from "@/components/view-icons";
 
@@ -129,7 +129,30 @@ function SharedWithMeList() {
         phoneTitle="Shared"
         eyebrow={items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"}` : undefined}
       >
-        {items.length > 0 && (
+        <Button onClick={() => setHubOpen(true)}>Share my work</Button>
+        <MoreMenu
+          items={[
+            ...(canSupervise ? [{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }] : []),
+          ]}
+        />
+      </ScreenHead>
+
+      {items.length > 0 && (
+        <div className="filter-row" role="group" aria-label="Filter shared items">
+          {kinds.length > 1 && (
+            <div className="wf-seg" role="group" aria-label="Filter by type">
+              {(["all", ...kinds] as const).map((k) => (
+                <Button
+                  key={k}
+                  variant={activeKind === k ? "primary" : "ghost"}
+                  size="sm"
+                  onClick={() => setKindFilter(k)}
+                >
+                  {k === "all" ? "All" : pluralLabel(k)}
+                </Button>
+              ))}
+            </div>
+          )}
           <ViewSwitch
             label="Shared layout"
             iconOnly
@@ -140,24 +163,8 @@ function SharedWithMeList() {
               { value: "list", label: "List", icon: <ListViewIcon /> },
             ]}
           />
-        )}
-        <AddButton label="Share my work" onClick={() => setHubOpen(true)} />
-        <MoreMenu
-          items={[
-            // Mock B: the type filter sits in ⋯, not as chips in the head.
-            ...(kinds.length > 1
-              ? (["all", ...kinds] as const)
-                  .filter((k) => k !== activeKind)
-                  .map((k) => ({
-                    id: `show-${k}`,
-                    label: k === "all" ? "Show all" : `Show ${pluralLabel(k).toLowerCase()}`,
-                    onSelect: () => setKindFilter(k),
-                  }))
-              : []),
-            ...(canSupervise ? [{ id: "supervision", label: "Supervision", onSelect: () => router.push("/supervision") }] : []),
-          ]}
-        />
-      </ScreenHead>
+        </div>
+      )}
 
       {hubOpen && (
         <Modal title="Share my work" onClose={() => setHubOpen(false)}>

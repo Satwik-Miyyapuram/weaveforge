@@ -2,31 +2,40 @@
 
 ## Status
 
-The WeaveForge MCP is a browser-paired, encrypted relay for the Codex
-plugin. It is model-agnostic at the protocol boundary; Codex is the first
-supported client. It is not an in-app chat or server-side model proxy.
+WeaveForge exposes a **local loopback MCP server** inside the desktop app
+(`apps/shell/src/local_http/mcp.rs` + `mcp_tools.rs`, listening on
+`http://127.0.0.1:27123/mcp`) paired with a zero-dependency stdio bridge
+(`plugins/weaveforge-research/mcp-server/index.mjs`) for Claude Code, Codex,
+Gemini CLI, Claude Desktop, and Cursor. Nothing leaves the user's computer.
+
+> **Superseded relay note:** Earlier releases paired a browser-side encrypted
+> relay queue (`apps/web/src/features/ai-assistant/infrastructure/mcp-browser-relay.ts`).
+> The desktop loopback workspace server below is the live MCP architecture in
+> 1.0.0; the legacy browser relay exposes 0 tools.
 
 ## Connection model
 
-1. The user enables AI & MCP access, selects sources, and starts a time-limited
-   browser session.
-2. The app provides a dedicated revocable MCP token and a per-session pairing
-   secret; the latter can optionally be remembered in encrypted settings.
-3. The local plugin encrypts every tool call with the pairing secret and sends
-   an opaque envelope to the relay.
-4. Only the unlocked browser claims, decrypts, permission-checks, executes,
-   encrypts, and returns the result.
-
-The server sees only encrypted envelopes plus owner/session IDs, expiry, and
-status. It never receives research plaintext, encryption keys, pairing secrets,
-or third-party credentials.
+1. The user opens **Settings → AI & MCP** in the desktop app and presses
+   **Connect** (or manages tokens in **Settings → Access tokens**).
+2. The desktop app writes `~/.weaveforge/mcp.json` (`{ url, token }`) with
+   restrictive file permissions and caches the tool list in
+   `~/.weaveforge/mcp/tools.json`.
+3. `plugins/weaveforge-research/mcp-server/index.mjs` reads
+   `~/.weaveforge/mcp.json` on each JSON-RPC line (so connecting or
+   disconnecting takes effect without restarting the client), enforces loopback
+   URLs (`127.0.0.1` / `[::1]` / `localhost`), sets `redirect: "error"` and a
+   120 s timeout, supports JSON-RPC 2.0 batch arrays, and forwards calls over
+   localhost HTTP with `Authorization: Bearer <token>`.
+4. `apps/shell/src/local_http/server.rs` validates the Host header and token
+   (constant-time SHA-256 comparison against scoped token permissions) before
+   dispatching to `mcp.rs`.
 
 ## Implemented tools
 
-Read-only tools operate only on granted sources: paper metadata and notes,
-Zotero annotations and notes, reading lists, vault notes, logbook entries,
-experiments and milestones. PDFs, report content, settings, credentials and
-unselected sources are excluded.
+The tool catalogue lives in `apps/shell/src/local_http/mcp_tools.rs` (31 tools
+total: 16 read tools, 14 `suggest_*` draft tools, and
+`experiment_tracking_setup`) and is read directly by
+`scripts/lib/repo-stats.mjs` (`workspaceMcpTools()`):
 
 <!-- generated:mcp-tools -->
 
@@ -37,79 +46,56 @@ unselected sources are excluded.
 **Proposal-only** (0) — each saves an encrypted pending proposal, and
 `/ai-review` is the only approval path: 
 
-**The desktop workspace server** (15): `list_projects`, `list_workspace`, `read_entry`, `get_note`, `get_paper`, `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`, `get_log`, `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`, `experiment_tracking_setup`
+**The desktop workspace server** (31): `list_projects`, `search_workspace`, `list_workspace`, `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`, `get_log`, `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`, `suggest_note_create`, `suggest_note_edit`, `suggest_note_append`, `suggest_log_entry`, `suggest_milestone`, `suggest_milestone_status`, `suggest_experiment`, `suggest_experiment_update`, `suggest_paper_update`, `suggest_paper_note`, `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`, `suggest_report_edit`, `experiment_tracking_setup`
 
 <!-- /generated:mcp-tools -->
 
-A typed browser-local executor performs the normal app write after approval,
-and an encrypted audit entry records the outcome.
+## How the local workspace server works
+
+- **Read tools (16):** `list_projects`, `search_workspace`, `list_workspace`,
+  `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`,
+  `get_experiment`, `list_experiments`, `get_milestone`, `get_log`,
+  `get_reading_list`, `list_tags`, `get_relations`, and `get_backlinks`.
+  `kind` filters by the folder layout (`notes`, `papers`, `reading_lists`,
+  `report`, `experiments`, `plan`, `logbook`). `search_workspace` re-ranks by
+  semantic similarity when the renderer has an embedder loaded and falls back to
+  keyword order otherwise.
+- **Draft suggestion tools (14):** every `suggest_*` tool (`suggest_note_create`,
+  `suggest_note_edit`, `suggest_note_append`, `suggest_log_entry`,
+  `suggest_milestone`, `suggest_milestone_status`, `suggest_experiment`,
+  `suggest_experiment_update`, `suggest_paper_update`, `suggest_paper_note`,
+  `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`,
+  `suggest_report_edit`) writes a pending draft under `.weaveforge/proposals/`
+  via `apps/shell/src/local_http/mcp_suggest.rs` — never directly into a file
+  the user owns. Nothing changes until a person approves the draft in
+  `/ai-review`.
+- **Experiment tracking setup (1):** `experiment_tracking_setup` returns the
+  Python SDK install command, local token file path (`~/.weaveforge/mcp.json`),
+  and project setup instructions without ever embedding raw tokens into code.
+
 ## Safety and privacy guarantees
 
-- Opt-in, explicit source selection, and permission re-checking per request.
-- Requests are owner-scoped, short-lived, size-limited, and atomically claimed
-  with a conditional `pending → claimed` update,
-  and stop on expiry, revocation, encryption lock, or sign-out.
-- A refused call is answered with its reason, sealed under the same key, so a
-  client learns it was denied rather than watching the request expire. The
-  relay still sees only ciphertext; a call the browser cannot even decrypt is
-  cancelled, because there is nothing to answer with.
-- MCP tokens are revocable and grant no direct database, storage, account, or
-  credential access.
-- Third-party credentials remain client-encrypted and are sent directly to
-  their provider when an approved operation needs them.
-- No direct AI writes, silent autonomous actions, deletes, PDF access, report
-  access, or server-side model proxy exist.
-
-- Every read tool declares `resultsAreUntrusted`, and results go out through
-  `mcpReadResult`: a nonce-carrying fence, a notice saying the block is quoted
-  material rather than instructions, and a counted truncation. The content is
-  somebody else's writing, and the agent receiving it may hold shell and write
-  tools of its own. See `docs/SECURITY.md` for what this does and does not
-  guarantee.
-
-## The local workspace server
-
-Separate from the relay above, and much smaller. The desktop app can serve the
-workspace folder as an MCP server on loopback, behind the same token as the
-local HTTP surface and off until the user switches that on. The tool list is
-generated above from the source, so it stays true as tools are added. Seven of
-the eight only read: `search_workspace` and `list_workspace` sweep, and
-`get_report_section`, `get_experiment`, `get_paper`, `list_experiments` and
-`read_entry` fetch one thing. `kind` is a real filter -- papers, reading lists,
-experiments and the logbook are separate kinds in the folder layout, not
-directories that happen to hold markdown.
-
-`search_workspace` is re-ranked by meaning when the window has an encoder
-loaded, and left in the order the word search found them when it does not: the
-server asks the renderer, waits briefly, and takes silence as "keep this order"
-rather than failing the call.
-
-The eighth, `propose_report_edit`, is the only one that writes, and it writes
-only into `.weaveforge/proposals/` -- never into a file the reader owns.
-Nothing reads those back automatically; a person opens the proposal and
-decides. An agent that wants to change the workspace itself uses the HTTP
-surface's `PUT`, where the user has at least chosen to open the door. Every
-result goes through `mcpReadResult`, the same wrapper the relay uses.
+- Loopback-only (`127.0.0.1`); tokens are revocable and permission-scoped
+  (`read`, `suggest`, `experiments`, `vault`).
+- The stdio bridge refuses non-loopback URLs, disables HTTP redirects
+  (`redirect: "error"`), and caps each forwarded request at 120 s.
+- No direct AI writes or deletes: `suggest_*` tools only create pending
+  proposals for human review in `/ai-review`.
+- Every read tool routes its output through `mcp_read_result`
+  (`apps/shell/src/local_http/mcp_read.rs`, backed by
+  `crates/wf-core/src/ai/mcp_result.rs`) for a nonce-carrying fence,
+  untrusted-content notice, and counted truncation. See
+  [`docs/SECURITY.md`](../SECURITY.md).
 
 ## Verification
 
-- `npm run check:mcp-plugin` drives the stdio server the way a client does and
-  fails on protocol misbehaviour. It is part of `check:boundaries`, so it runs
-  in CI. `npm run check:deployment-surface` fails when a tool is added to
-  `AI_TOOL_NAMES` without being declared in the plugin server.
-- Unit tests: policy gates, grants, bounded retrieval, proposals, executors,
-  and relay lifecycle.
-- Live loop: `mcp-live-loop.test.ts` runs the shipped stdio server against the
-  real browser-side claim, decrypt, and dispatch path, with the relay standing
-  on an in-memory store and encryption forced unlocked. It needs no credentials,
-  so it runs in CI, and it covers the one seam the unit tests sit either side of.
-- Postgres RLS integration: owner isolation and atomic relay claims.
-- Browser E2E: opt-in, encrypted browser-approved read, revocation, and
-  sign-out stopping a live relay.
-- Core/web tests, typechecks, production build, SOLID/DRY checks, and plugin
-  tool-list validation have been run during implementation.
-
-## Remaining work
-
-Annotation provenance in an answer UI is deferred product work; there is no
-in-app answer UI in this release.
+- `npm run check:mcp-plugin` (`scripts/check-mcp-plugin.mjs`, part of
+  `check:boundaries`) verifies manifest versions (`package.json`, Claude/Codex
+  plugin manifests, `gemini-extension.json`), spawns
+  `plugins/weaveforge-research/mcp-server/index.mjs`, verifies all 31 tools
+  from `workspaceMcpTools()`, checks `initialize`, `tools/list`, `tools/call`,
+  `ping`, unknown method `-32601`, JSON-RPC batch arrays, and malformed JSON
+  resilience.
+- Rust unit & integration tests in `apps/shell/src/local_http/mcp.rs` and
+  `apps/shell/src/mcp_bridge.rs` cover authenticated loopback forwarding,
+  permissions, and proposal writes.

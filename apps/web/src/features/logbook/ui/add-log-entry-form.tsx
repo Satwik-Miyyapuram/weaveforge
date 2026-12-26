@@ -15,6 +15,7 @@ import {
   type LogDraft,
 } from "../application/log-draft";
 import { Button } from "@/components/button";
+import { ModalActions } from "@/components/modal";
 import { MarkdownField } from "@/components/markdown-field";
 import { logImageUpload } from "./log-image-upload";
 import { readyCore } from "@/lib/rust-core";
@@ -27,7 +28,7 @@ import { useProject } from "@/features/projects";
  * AddLogEntry use-case via the container. No persistence or business rules
  * live here (SRP).
  */
-export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
+export function AddLogEntryForm({ onAdded, onCancel }: { onAdded?: () => void; onCancel?: () => void }) {
   const projectId = useProject().current?.id;
   // The unsent draft is kept per project, so closing the modal does not lose it.
   const [draft, setDraft] = usePersistedState<LogDraft>(
@@ -115,9 +116,14 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
   }
 
   return (
-    <form className="card add-form" onSubmit={onFormSubmit}>
+    <form className="add-form" onSubmit={onFormSubmit}>
       <div className="field">
-        <label id="log-new-body">What did you do?</label>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <label id="log-new-body">What did you do?</label>
+          <Button variant="ghost" size="sm" onClick={() => void draftFromReading()} disabled={busy}>
+            Draft from today&apos;s reading
+          </Button>
+        </div>
         <MarkdownField
           value={body}
           onChange={setBody}
@@ -143,30 +149,34 @@ export function AddLogEntryForm({ onAdded }: { onAdded?: () => void }) {
       </div>
       {today && <p className="hint-text">Today already has an entry.</p>}
       {(error ?? imageError) && <FormError>{error ?? imageError}</FormError>}
-      <Button onClick={() => void draftFromReading()} disabled={busy}>
-        Draft from today&apos;s reading
-      </Button>
-      {today ? (
-        <>
+      <ModalActions>
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+        )}
+        {today ? (
+          <>
+            <Button
+              type="button"
+              onClick={() => {
+                intent.current = "create";
+                void submit();
+              }}
+              disabled={busy || !body.trim()}
+            >
+              New separate entry
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
+              {busy ? "Saving…" : "Append to today"}
+            </Button>
+          </>
+        ) : (
           <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
-            {busy ? "Saving…" : "Append to today's entry"}
+            {busy ? "Creating…" : "Create"}
           </Button>
-          <Button
-            type="button"
-            onClick={() => {
-              intent.current = "create";
-              void submit();
-            }}
-            disabled={busy || !body.trim()}
-          >
-            Create new entry
-          </Button>
-        </>
-      ) : (
-        <Button type="submit" variant="primary" disabled={busy || !body.trim()}>
-          {busy ? "Creating…" : "Create"}
-        </Button>
-      )}
+        )}
+      </ModalActions>
     </form>
   );
 }

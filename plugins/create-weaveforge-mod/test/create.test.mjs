@@ -44,3 +44,13 @@ test("refuses a bad id, an unknown example and an existing folder", () =>
     await run(process.execPath, [bin, "twice", "--into", dir]);
     await assert.rejects(run(process.execPath, [bin, "twice", "--into", dir]), /already exists/);
   }));
+
+test("accepts flags before <id> and rejects dangling or unknown flags", () =>
+  inTemp(async (dir) => {
+    await run(process.execPath, [bin, "--from", "word-count", "--into", dir, "before-id"]);
+    const manifest = JSON.parse(await readFile(join(dir, "before-id", "manifest.json"), "utf8"));
+    assert.equal(manifest.id, "before-id");
+    await assert.rejects(run(process.execPath, [bin, "bad-into", "--into"]), /argument missing|requires/i);
+    await assert.rejects(run(process.execPath, [bin, "bad-from", "--from", "--into", dir]), /ambiguous|requires/i);
+    await assert.rejects(run(process.execPath, [bin, "bad-flag", "--unknown", "--into", dir]), /Unknown option/i);
+  }));

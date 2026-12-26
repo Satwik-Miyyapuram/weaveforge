@@ -542,11 +542,11 @@
       into either one.
     </p>
     <div class="facts">
-      <div class="fact"><b>307,598</b><span>web app lines</span></div>
-      <div class="fact"><b>22,508</b><span>core lines</span></div>
-      <div class="fact"><b>50,191</b><span>shell lines</span></div>
-      <div class="fact"><b>3,421</b><span>python sdk</span></div>
-      <div class="fact"><b>163</b><span>migrations</span></div>
+      <div class="fact"><b>310,854</b><span>web app lines</span></div>
+      <div class="fact"><b>23,078</b><span>core lines</span></div>
+      <div class="fact"><b>51,877</b><span>shell lines</span></div>
+      <div class="fact"><b>3,607</b><span>python sdk</span></div>
+      <div class="fact"><b>165</b><span>migrations</span></div>
       <div class="fact"><b>35</b><span>web features</span></div>
     </div>
   </header>
@@ -656,7 +656,7 @@ flowchart TB
 
       <div class="tree">
 <pre><b>weaveforge/</b>
-├── <b>packages/core/src/</b>            <i>22,508 lines — the only place rules live</i>
+├── <b>packages/core/src/</b>            <i>23,078 lines — the only place rules live</i>
 │   ├── <u>features/</u>                 <i>19 slices: papers, experiments, plan, report,</i>
 │   │                              <i>logbook, library, vault, wiki, org, sharing,</i>
 │   │                              <i>collab, tags, relations, reading-lists,</i>
@@ -669,7 +669,7 @@ flowchart TB
 │   ├── config/                    <i>defineConfig + plugin contract</i>
 │   └── shared/                    <i>clock, dates, three-way-merge, tree, repository</i>
 │
-├── <b>apps/web/src/</b>                 <i>307,598 lines</i>
+├── <b>apps/web/src/</b>                 <i>310,854 lines</i>
 │   ├── <u>app/</u>                      <i>27 pages + 1 API routes</i>
 │   ├── <u>features/</u>                 <i>35 slices — core's 19 plus the web-only ones:</i>
 │   │                              <i>offline-sync, sync, workspace, editor-workspace,</i>
@@ -678,27 +678,27 @@ flowchart TB
 │   ├── backend/                   <i>provider wiring: postgrest | postgres | local</i>
 │   └── deployment/                <i>generated registry — the one composition root</i>
 │
-├── <b>apps/shell/src/</b>              <i>50,191 lines, 76 files, Tauri shell src/ only</i>
+├── <b>apps/shell/src/</b>              <i>51,877 lines, 77 files, Tauri shell src/ only</i>
 │   ├── main.ts  preload.ts  channels.ts
 │   ├── local-db.ts  local-db-host.ts     <i>PGlite in the main process</i>
 │   ├── local-api-server.ts  local-api.ts <i>127.0.0.1:27123</i>
-│   ├── local-sdk-api.ts  local-mcp.ts    <i>SDK routes + 15 MCP tools</i>
+│   ├── local-sdk-api.ts  local-mcp.ts    <i>SDK routes + 31 MCP tools</i>
 │   ├── vault-folder.ts  vault-watch.ts  vault-git.ts  vault-handlers.ts
 │   ├── auto-update.ts  update-check.ts  app-menu.ts  app-protocol.ts
 │   └── secret-store.ts  preference-store.ts  auth-loopback.ts  zotero-local.ts
 │
-├── <b>apps/pitch/</b>                    <i>425 lines — public site, GitHub Pages</i>
+├── <b>apps/pitch/</b>                    <i>555 lines — public site, GitHub Pages</i>
 │
-├── <b>python/weaveforge/</b>             <i>3,421 lines + 2,347 lines of tests</i>
+├── <b>python/weaveforge/</b>             <i>3,607 lines + 2,814 lines of tests</i>
 │   ├── features/{experiments,papers,projects}/{domain,application,infrastructure}
 │   ├── sync/                      <i>tensorboard · wandb · matplotlib · registry</i>
 │   ├── integrations/              <i>lightning · keras callbacks</i>
 │   └── tracking.py  container.py  cli.py
 │
-├── <b>db/migrations/</b>           <i>0001 → 0170, 8,943 lines</i>
+├── <b>db/migrations/</b>           <i>0001 → 0172, 9,031 lines</i>
 ├── <b>scripts/</b>                       <i>129 files — boundary gates, migration, seeding</i>
 ├── <b>plugins/weaveforge-research/</b>    <i>stdio MCP server, outside every workspace</i>
-└── <b>docs/</b>                          <i>157 files, 15,837 lines</i>
+└── <b>docs/</b>                          <i>157 files, 15,917 lines</i>
 </pre>
       </div>
     </section>
@@ -986,7 +986,7 @@ flowchart TB
   BRIDGE["preload.ts<br/>window.weaveforge<br/>one bridge object, 26 members"]
 
   subgraph main["Main process"]
-    DB["local-db.ts<br/>PGlite + the 163 migrations"]
+    DB["local-db.ts<br/>PGlite + the 165 migrations"]
     FOLDER["vault-folder.ts<br/>read / write / list / stat"]
     WATCH["vault-watch.ts<br/>notices outside edits"]
     GIT["vault-git.ts<br/>commit history"]
@@ -1123,7 +1123,7 @@ sequenceDiagram
             <li>Outside edits noticed and merged, not clobbered.</li>
             <li>Git history for the folder from inside the app.</li>
             <li>Loopback REST on the port Obsidian's REST plugin already uses.</li>
-            <li>Fifteen MCP tools over the same server.</li>
+            <li>31 MCP tools over the same server.</li>
           </ul>
         </div>
         <div class="card">
@@ -1291,7 +1291,7 @@ flowchart TB
     <section id="data">
       <h2>Data layer</h2>
       <p>
-        163 numbered migrations, applied in order, by all three backends. Access control is in
+        165 numbered migrations, applied in order, by all three backends. Access control is in
         the database rather than in the app: a missing check in a React component is a bug, a
         missing RLS policy is a breach, so the policy is the one that decides.
       </p>

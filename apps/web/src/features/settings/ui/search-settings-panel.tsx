@@ -263,7 +263,7 @@ function SemanticStatusLine({ status }: { status: SemanticStatus }) {
   const text = isLocalMode() ? "Semantic search needs an account. Keyword search still works." : readyCore().semanticStatusText(status);
   return (
     <div className="semantic-status" data-phase={status.phase} aria-live="polite">
-      <p className={status.phase === "error" ? "form-error" : "muted"}>{text}</p>
+      {status.phase === "error" ? <FormError>{text}</FormError> : <p className="muted">{text}</p>}
       {status.phase === "downloading" && <ModelDownloadLine />}
     </div>
   );

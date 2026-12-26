@@ -23,7 +23,7 @@
   max-width: 100%;
   margin: 0 0 16px;
   position: sticky;
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(var(--titlebar-h, 0px) + 8px + env(safe-area-inset-top, 0px));
   z-index: var(--z-sticky);
   /* The scrollbar would sit inside the pill's rounded border and clip against
      it; the overflowing edge is affordance enough, and the tabs are reachable
@@ -43,7 +43,7 @@
   padding: 8px 16px;
 }
 .settings-anchor {
-  scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px));
+  scroll-margin-top: calc(var(--titlebar-h, 0px) + 64px + env(safe-area-inset-top, 0px));
 }
 .privacy-disclaimer-modal .wf-primary { margin-top: 12px; }
 .privacy-disclaimer-summary {
@@ -61,7 +61,8 @@
 .settings-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
 .settings-rail {
   display: grid; gap: 4px; position: sticky;
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(var(--titlebar-h, 0px) + 8px + env(safe-area-inset-top, 0px));
+  z-index: var(--z-sticky);
 }
 /* A group head is a wf-row; the rail only lays it out. */
 .settings-rail-group > .wf-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; }
@@ -78,7 +79,7 @@
 .settings-body { min-width: 0; display: grid; gap: 16px; align-content: start; }
 /* The gap spaces the cards; a card's own margin would drop the first one below the rail. */
 .settings-body > * { margin: 0; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
   .settings-rail { position: static; display: flex; overflow-x: auto; scrollbar-width: none; }
   .settings-rail-group { display: contents; }
@@ -94,7 +95,7 @@
 .settings-find-hits > .wf-row .muted { font-size: var(--fs-xs); }
 .settings-find-empty { padding: 8px 12px; margin: 0; }
 .settings-back, .settings-rail-chevron, .settings-account-link { display: none; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   /* Groups sit in an even two-column grid under the field, and the open
      group's tabs follow as their own row: without it a phone could never
      reach Paste, Workspace, Org or Updates. */
@@ -107,22 +108,21 @@
     margin: 2px 0 0; padding: 8px 0 0; border-left: 0; border-top: 2px solid var(--line);
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   /* Mock B: the groups are one plain list card, a row each with a chevron;
      a tap opens the section, and All settings goes back to the list. */
   .settings-rail {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 12px;
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
   }
-  /* Mock B phone: no Find field and no hints; the account card sits above the list card. */
-  .settings-find, .settings-rail-hint { display: none; }
+  /* Keep Find a setting visible on phones and keep Account & security (incl. Access tokens) reachable. */
+  .settings-rail-hint { display: none; }
   .settings-layout:not(.is-drilled) .settings-account-link { display: block; color: inherit; text-decoration: none; }
   .settings-rail-group > .wf-row { justify-content: flex-start; text-align: start; }
   .settings-rail-icon { display: grid; width: 24px; height: 24px; border: 0; }
   .settings-rail-label { font-weight: 400; }
   /* Plain rows with no fill for the open group; :root:root outranks the shared row look. */
   :root:root .settings-layout:not(.is-drilled) .settings-rail-group > .wf-row { padding: var(--s1) 0; background: none; color: var(--text); font-weight: 400; }
-  .settings-layout:not(.is-drilled) .settings-rail-group[data-group="account"] { display: none; }
   .settings-rail-chevron { display: inline-flex; margin-left: auto; color: var(--muted); }
   .settings-layout:not(.is-drilled) > .settings-body { display: none; }
   .settings-layout:not(.is-drilled) .settings-rail-tabs { display: none; }

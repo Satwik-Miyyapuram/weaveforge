@@ -46,7 +46,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/plan_widget_setup_invalid"
-            android:textColor="@color/widget_late"
+            android:textColor="@color/widget_error"
             android:visibility="gone" />
 
         <LinearLayout
@@ -76,7 +76,7 @@
                 android:paddingHorizontal="20dp"
                 android:text="@string/plan_widget_setup_save"
                 android:textAllCaps="false"
-                android:textColor="@color/widget_text"
+                android:textColor="@color/widget_on_fill"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

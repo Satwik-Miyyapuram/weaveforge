@@ -6,8 +6,8 @@
 //! prefs. The page then runs the usual `vault_sync("connect")`. No client secret: the device
 //! flow needs none, and the token does not expire.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use reqwest::{StatusCode, Url};
@@ -18,6 +18,7 @@ use crate::commands::ShellError;
 use crate::prefs::{PrefValue, Prefs};
 use crate::relay::shared::{read_capped, relay_client};
 use crate::secrets::Secrets;
+use crate::util::lock_or_recover;
 
 /// The GitHub OAuth App's client id: public, not a secret. A build can set its own.
 pub const CLIENT_ID: &str = match option_env!("WF_GITHUB_CLIENT_ID") {
@@ -359,7 +360,7 @@ static FINISHED: tokio::sync::Mutex<Option<(u64, GithubConnected)>> =
     tokio::sync::Mutex::const_new(None);
 
 fn pending() -> std::sync::MutexGuard<'static, Option<(u64, DeviceCode)>> {
-    PENDING.lock().unwrap_or_else(PoisonError::into_inner)
+    lock_or_recover(&PENDING)
 }
 
 /// Runs `run` once per connect turn: a second call for the same turn (Tauri retries a

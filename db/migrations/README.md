@@ -4,9 +4,11 @@ The schema, in the order it was built. **This chain is the database.** It runs o
 Postgres 16 on the project's OCI server (with PostgREST, Realtime and MinIO beside it; see
 `infra/oci/docker-compose.yml`):
 
-- apply [`../migrations-self-hosted-postgres/`](../migrations-self-hosted-postgres/) **first** —
+- apply [`../migrations-self-hosted-postgres/0000_self_host_prereqs.sql`](../migrations-self-hosted-postgres/0000_self_host_prereqs.sql) **first** —
   it stubs the furniture a stock Postgres lacks (`auth.users`, `auth.uid()`, `storage.buckets`,
-  the `anon`/`authenticated`/`service_role` grants) — then this chain in order.
+  and the `anon`/`authenticated`/`service_role` roles) — then this chain in order, then the
+  remaining self-hosted follow-ups (`0025`–`0030`: auth stub, role grants, realtime policies,
+  user provisioning, and privileged RPC revokes). See [`../migrations-self-hosted-postgres/README.md`](../migrations-self-hosted-postgres/README.md).
 
 Supabase is used for sign-in only: the self-hosted PostgREST and Realtime verify the tokens
 Supabase Auth signs (`PGRST_JWT_SECRET` carries the project's public keys). All tables and files
@@ -114,3 +116,5 @@ live on the OCI server.
 | `0168` | `legacy_rows_pending_097()`: the 0.9.8 web old-user gate's row probe (promoted from `db/held`) |
 | `0169` | `delete_auth_user_mirror()`: account deletion removes the OCI copy of the auth user |
 | `0170` | `lab_snapshots.project_id` becomes text with no foreign key, so check-ins from a files workspace (project = folder name) save |
+| `0171` | Hardens `shared_doc_access(text, uuid)` (`SECURITY DEFINER`) with `SET search_path = public, pg_temp` |
+| `0172` | `highest_stored_metric_steps(uuid[], text[])` (`SECURITY INVOKER`): per-series `MAX(step)` RPC for SDK metric ingest |

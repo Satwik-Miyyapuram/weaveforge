@@ -13,7 +13,7 @@ import { noteKey } from "./note-key";
 import { toastLinkRewriteFailed } from "../../application/rename-link-toast";
 import type { RenamedVaultPage } from "../../application/rename-updates-links";
 import type { EditorHandle } from "@/components/editor-handle";
-import { CommentsIcon, DeleteIcon, OpenIcon } from "@/components/view-icons";
+import { CommentsIcon, OpenIcon } from "@/components/view-icons";
 import { RecordAsideToggle, RecordEmpty, RecordFacts, RecordSection, recordDate, useRecordAside, wordCount } from "@/components/record";
 import { BackButton } from "@/components/back-button";
 import { DetailHeaderExtras } from "@/components/detail-header-extras";
@@ -41,7 +41,8 @@ import { NoteTagEditor } from "./note-tag-editor";
 import { runNoteAction } from "./run-note-action";
 import { refreshOnModeChange } from "./note-mode-refresh";
 import { RowButton } from "@/components/controls";
-import { Button, IconButton, IconLink } from "@/components/button";
+import { Button, IconButton } from "@/components/button";
+import { MoreMenu } from "@/components/header-actions";
 
 /** The modes the switch offers, as the Editor's toolbar does. */
 const NOTE_MODES = ["edit", "ink"] as const;
@@ -351,13 +352,22 @@ export function PageEditor({
           {!readOnly && !sharedPage && (
             <ShareButton resourceType="vault_page" resourceId={page.id} title={`Share: ${page.title}`} showLabel />
           )}
-          <IconLink label="Comment" href="#record-comments">
+          <IconButton
+            size="sm"
+            label="Comments"
+            onClick={() => {
+              if (!aside.open) aside.toggle();
+              requestAnimationFrame(() => document.getElementById("record-comments")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+            }}
+          >
             <CommentsIcon />
-          </IconLink>
+          </IconButton>
           {!sharedPage && !readOnly && (
-            <IconButton size="sm" tone="danger" label="Delete note" tip="Delete" onClick={remove} disabled={busy}>
-              <DeleteIcon />
-            </IconButton>
+            <MoreMenu
+              items={[
+                { id: "delete", label: "Delete note", danger: true, disabled: busy, onSelect: remove },
+              ]}
+            />
           )}
         </div>
       </nav>
@@ -388,6 +398,7 @@ export function PageEditor({
           <h1 className="record-title"><MarkdownInline>{page.title}</MarkdownInline></h1>
         )}
         <p className="record-mono record-meta">{meta}</p>
+        {canEditBody && !canvas && <NoteTagEditor page={page} onChanged={onChanged} />}
       </header>
 
       <div className={`record-grid${aside.open ? "" : " record-grid--aside-shut"}`}>
@@ -460,7 +471,6 @@ export function PageEditor({
               </div>
             )}
             {saveError && <InlineError>{saveError}</InlineError>}
-            {view === "read" && canEditBody && !ink && <NoteTagEditor page={page} onChanged={onChanged} />}
           </RecordSection>
         </div>
 

@@ -49,12 +49,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inkOverlay: InkingOverlayView
     private lateinit var inkGesture: InkGestureView
 
-    /** The hosts the shell may load, from the build that produced it. */
+    /** Top-level hosts the shell may navigate to, from the build that produced it. */
     private val allowedHosts: Set<String> = HostAllowList.parse(BuildConfig.ALLOWED_HOSTS)
+
+    /** Hosts the shell may fetch sub-resources from (API, R2 blobs, fonts, OAuth assets). */
+    private val allowedResourceHosts: Set<String> = HostAllowList.parse(BuildConfig.ALLOWED_RESOURCE_HOSTS)
+
+    /** Configured development host permitted over cleartext `http://` (null in production). */
+    private val cleartextDevHost: String? = runCatching { URI(BuildConfig.APP_URL) }.getOrNull()
+        ?.takeIf { it.scheme?.lowercase() == "http" }
+        ?.host
+        ?.lowercase()
+        ?.takeIf { it.isNotEmpty() }
 
     private val accountPicker = GoogleAccountPicker(this)
 
-    private fun isAllowed(uri: Uri?): Boolean = HostAllowList.allows(uri?.host, allowedHosts)
+    private fun isAllowed(uri: Uri?): Boolean =
+        HostAllowList.allowsUrl(uri?.scheme, uri?.host, allowedHosts, cleartextDevHost)
+
+    private fun isAllowedResource(uri: Uri?): Boolean =
+        HostAllowList.allowsUrl(uri?.scheme, uri?.host, allowedResourceHosts, cleartextDevHost)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,13 +135,26 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?,
             ): Boolean {
                 val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase()
                 if (isAllowed(uri)) return false
-                if (uri.scheme == "about") return false
+                if (scheme == "about") return false
+
+                // Subframe (`<iframe>`) navigations must never launch external apps or
+                // system browsers; allow safe inline schemes and silently cancel everything else.
+                if (!request.isForMainFrame) {
+                    if (scheme == "data" || scheme == "blob") return false
+                    Log.w(TAG, "Blocked external subframe navigation to ${uri.host ?: scheme ?: "unknown"}")
+                    return true
+                }
 
                 // If navigation is to an external origin, hand it off to the system browser
-                // so the user can open links without breaking the inking shell.
+                // only for explicitly allowed external schemes (never intent://, file://, etc.).
+                if (!HostAllowList.isAllowedExternalScheme(uri.scheme)) {
+                    Log.w(TAG, "Blocked external navigation with disallowed scheme: ${uri.scheme ?: "none"}")
+                    return true
+                }
                 return try {
-                    val intent = Intent(Intent.ACTION_VIEW, uri)
+                    val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
                     view?.context?.startActivity(intent)
                     true
                 } catch (e: Exception) {
@@ -140,12 +167,20 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
+                val uri = request?.url
+                val scheme = uri?.scheme?.lowercase()
+                // Enforce top-level allowlist on main-frame requests too: Android does not
+                // invoke `shouldOverrideUrlLoading` for top-level HTTP POST form submissions.
+                if (request?.isForMainFrame == true) {
+                    if (isAllowed(uri) || scheme == "about") return null
+                    Log.w(TAG, "Blocked main-frame request to ${uri?.host ?: "an unknown host"}")
+                    return WebResourceResponse("text/plain", "utf-8", null)
+                }
                 // Sub-resources too: a page on an allowed origin can point a
                 // script or an image at an internal host, and that request would
                 // otherwise go out with the shell's network identity.
-                val uri = request?.url
-                if (request?.isForMainFrame == true || isAllowed(uri)) return null
-                if (uri?.scheme == "data" || uri?.scheme == "blob") return null
+                if (isAllowedResource(uri)) return null
+                if (scheme == "data" || scheme == "blob" || scheme == "about") return null
                 Log.w(TAG, "Blocked sub-resource from ${uri?.host ?: "an unknown host"}")
                 return WebResourceResponse("text/plain", "utf-8", null)
             }
@@ -246,6 +281,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         // Break the callback cycle first, so nothing can post into a dead renderer.
         inkOverlay.release()
+        accountPicker.release(webView)
         // Detach the capability before the page can be reloaded by anything else.
         webView.removeJavascriptInterface(BRIDGE_NAME)
         webView.stopLoading()

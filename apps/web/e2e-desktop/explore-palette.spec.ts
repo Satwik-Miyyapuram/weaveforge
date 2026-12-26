@@ -37,7 +37,9 @@ async function selected(app: Page): Promise<number> {
 }
 
 async function openPalette(app: Page, chord = "Control+k"): Promise<void> {
-  await app.locator("body").click({ position: { x: 2, y: 2 } });
+  // Blur any focused editor (CodeMirror binds Ctrl+K to insertLink). Avoid clicking
+  // `(2, 2)`, which lands on DesktopTitleBar (`onMouseDown(e.preventDefault())`).
+  await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await app.keyboard.press(chord);
   await expect(input(app)).toBeFocused({ timeout: 10_000 });
 }

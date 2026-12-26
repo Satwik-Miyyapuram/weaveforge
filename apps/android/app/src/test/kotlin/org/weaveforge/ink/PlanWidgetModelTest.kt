@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.time.LocalDate
 
 /**
@@ -28,6 +29,8 @@ class PlanWidgetModelTest {
     fun `a link to another host or path is refused`() {
         assertNull(PlanWidgetModel.widgetUrl("https://evil.example/api/plan/feed/$token/deadlines.ics", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://weaveforge.org.evil.example/api/plan/feed/$token/widget.json", hosts))
+        assertNull(PlanWidgetModel.widgetUrl("https://accounts.google.com/api/plan/feed/$token/deadlines.ics", hosts))
+        assertNull(PlanWidgetModel.widgetUrl("https://evil.supabase.co/api/plan/feed/$token/deadlines.ics", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://app.weaveforge.org/api/other/$token/widget.json", hosts))
         assertNull(PlanWidgetModel.widgetUrl("https://app.weaveforge.org/api/plan/feed/a%2Fb/widget.json", hosts))
         assertNull(PlanWidgetModel.widgetUrl("", hosts))
@@ -92,5 +95,16 @@ class PlanWidgetModelTest {
         assertTrue(PlanWidgetModel.isCurrentFetch(link, link))
         assertFalse(PlanWidgetModel.isCurrentFetch(link, other))
         assertFalse(PlanWidgetModel.isCurrentFetch(link, null))
+    }
+
+    @Test
+    fun `readCappedText reads up to the byte cap and rejects oversized payloads`() {
+        val exact = "a".repeat(PlanWidgetProvider.MAX_FEED_BYTES)
+        assertEquals(
+            exact,
+            PlanWidgetProvider.readCappedText(ByteArrayInputStream(exact.toByteArray())),
+        )
+        val tooBig = "a".repeat(PlanWidgetProvider.MAX_FEED_BYTES + 1)
+        assertNull(PlanWidgetProvider.readCappedText(ByteArrayInputStream(tooBig.toByteArray())))
     }
 }

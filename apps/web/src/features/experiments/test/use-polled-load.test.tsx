@@ -10,14 +10,13 @@ import { usePolledLoad } from "../ui/use-polled-load";
 type Seen = ReturnType<typeof usePolledLoad<string>>;
 type Out = { current: Seen | null; renders: number };
 
-function Probe(props: { k: string; load: () => Promise<string>; pollMs: number | null; out: Out }) {
-  props.out.renders += 1;
-  props.out.current = usePolledLoad(props.k, props.load, props.pollMs);
+function Probe({ k, load, pollMs, outRef }: { k: string; load: () => Promise<string>; pollMs: number | null; outRef: Out }) {
+  outRef.current = usePolledLoad(k, load, pollMs);
   return null;
 }
 
-function tree(k: string, load: () => Promise<string>, out: Out, pollMs: number | null = null): ReactElement {
-  return createElement(Probe, { k, load, pollMs, out });
+function tree(k: string, load: () => Promise<string>, outRef: Out, pollMs: number | null = null): ReactElement {
+  return createElement(Probe, { k, load, pollMs, outRef });
 }
 
 // Each test has a timeout: a leaked poll interval must fail the test, not hang the run.

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   CreateAiProposalDraftUseCase,
+  PermissionError,
+  httpStatusForError,
   type AiAccessSettings,
   type AiSessionGrant,
   type AiWriteProposal,
@@ -55,7 +57,12 @@ test("the generic MCP draft command refuses a proposal whose capability was not 
       content: "Create a log entry", payload: { body: "Draft" }, settings, grant, encryptionUnlocked: true,
       now: "2026-07-14T12:00:00.000Z",
     }),
-    /AI proposal denied: tool_not_allowed/,
+    (err: unknown) => {
+      assert.ok(err instanceof PermissionError);
+      assert.equal(httpStatusForError(err), 403);
+      assert.match(err.message, /AI proposal denied: tool_not_allowed/);
+      return true;
+    },
   );
 });
 

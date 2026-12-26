@@ -63,22 +63,32 @@ export function useExplorerWindow(listRef: React.RefObject<HTMLElement | null>) 
   const [views, setViews] = useState<Record<string, ExplorerViewport> | null>(null);
   const measured = useRef<Record<string, ExplorerViewport> | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const layoutBurst = useRef(0);
 
   // Re-measured after every render (a filter, a fold or new files move the
   // rows), and on scroll and resize. It sets state only when the view changed:
   // even an updater that returns the same view queues a render, and one queued
   // from every layout effect runs into React's nested-update limit (#185).
-  const measure = useCallback(() => {
+  const measure = useCallback((fromLayout = false) => {
     const body = bodyRef.current;
     if (!body) return;
+    if (fromLayout) {
+      if (layoutBurst.current >= 3) return;
+    } else {
+      layoutBurst.current = 0;
+    }
     const next = measureViews(body);
-    if (sameViews(measured.current, next)) return;
+    if (sameViews(measured.current, next)) {
+      if (fromLayout) layoutBurst.current = 0;
+      return;
+    }
+    if (fromLayout) layoutBurst.current += 1;
     measured.current = next;
     setViews(next);
   }, []);
 
   useLayoutEffect(() => {
-    measure();
+    measure(true);
     const key = pendingFocus.current;
     const row = key ? findRow(listRef.current, key) : null;
     if (row) {
@@ -87,16 +97,24 @@ export function useExplorerWindow(listRef: React.RefObject<HTMLElement | null>) 
     }
   });
 
+  // Reset the synchronous layout-burst guard once the commit/layout flush
+  // completes so it breaks React #185 loops without latching permanently across
+  // subsequent filter, fold, or file-add renders.
+  useEffect(() => {
+    layoutBurst.current = 0;
+  });
+
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
+    const onMeasure = () => measure(false);
     // Scroll does not bubble; a capturing listener also hears a section list
     // that scrolls on its own.
-    body.addEventListener("scroll", measure, { capture: true, passive: true });
-    const resize = new ResizeObserver(measure);
+    body.addEventListener("scroll", onMeasure, { capture: true, passive: true });
+    const resize = new ResizeObserver(onMeasure);
     resize.observe(body);
     return () => {
-      body.removeEventListener("scroll", measure, { capture: true });
+      body.removeEventListener("scroll", onMeasure, { capture: true });
       resize.disconnect();
     };
   }, [measure]);

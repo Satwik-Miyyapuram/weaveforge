@@ -296,7 +296,7 @@ pub(crate) fn leave_draft(
 fn random_hex4() -> Result<String, String> {
     let mut buf = [0u8; 4];
     getrandom::fill(&mut buf).map_err(|_| "no OS randomness".to_owned())?;
-    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(crate::util::hex_encode(&buf))
 }
 
 /// `None` for an absent, non-string, or blank value; otherwise the trimmed text (TS `optionalString`).

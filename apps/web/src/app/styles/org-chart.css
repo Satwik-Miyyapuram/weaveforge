@@ -1,4 +1,4 @@
-.superv-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.superv-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 /* The gap spaces the cards; a card's own margin would drop the first one below the team rail. */
 .superv-panels > * { margin: 0; }
 .superv-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -65,7 +65,8 @@
 .superv-week-cell { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; padding: 8px; min-width: 0; }
 .superv-week-who, .superv-week-cell { border-top: 1px solid var(--line); }
 .superv-week-cell.is-today { background: var(--tint-reading); border-radius: var(--r-control); }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .superv-layout { grid-template-columns: minmax(0, 1fr); }
+  .superv-panels { grid-template-columns: minmax(0, 1fr); }
   .superv-week { grid-template-columns: 144px repeat(5, 112px); }
 }

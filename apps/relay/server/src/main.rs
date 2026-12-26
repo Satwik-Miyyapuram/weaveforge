@@ -94,7 +94,8 @@ async fn run() -> Result<(), String> {
     });
     let recovered = hub::recover(&collab).await;
     eprintln!("recovered {recovered} co-edited document(s) from update logs");
-    let _persist = hub::spawn_persist_loop(collab.clone());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let persist = hub::spawn_persist_loop_until(collab.clone(), shutdown_rx);
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|e| format!("cannot bind {bind}: {e}"))?;
@@ -107,6 +108,9 @@ async fn run() -> Result<(), String> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await;
+    let _ = shutdown_tx.send(true);
+    let _ = persist.await;
+    hub::shutdown_rooms(&collab).await;
     hub::persist_all(&collab).await;
     served.map_err(|e| format!("server stopped: {e}"))
 }

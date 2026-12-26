@@ -59,10 +59,14 @@ pub fn changed_side_js(
 }
 
 /// [`wf_core::sync::change_origin::digest_text`] for JS.
+///
+/// # Errors
+///
+/// Fails when `text` is over `MAX_INDEX_TEXT_UTF16` UTF-16 units.
 #[wasm_bindgen(js_name = digestText)]
-#[must_use]
-pub fn digest_text_js(text: &str) -> String {
-    digest_text(text)
+pub fn digest_text_js(text: js_sys::JsString) -> JsResult<String> {
+    let text = &crate::guarded_text(&text)?;
+    Ok(digest_text(text))
 }
 
 /// [`wf_core::sync::git_policy::is_under_ignored_folder`] for JS.
@@ -454,8 +458,8 @@ pub fn read_ink_note_meta_js(
 ///
 /// Fails if `body` exceeds `MAX_INDEX_TEXT_UTF16` UTF-16 units.
 #[wasm_bindgen(js_name = splitInkTextLayer, unchecked_return_type = "string[]")]
-pub fn split_ink_text_layer_js(body: &str) -> JsResult<JsValue> {
-    check_text(body)?;
+pub fn split_ink_text_layer_js(body: js_sys::JsString) -> JsResult<JsValue> {
+    let body = &crate::guarded_text(&body)?;
     to_js(&wf_core::ink::text_layer::split_note_text_layer(body))
 }
 

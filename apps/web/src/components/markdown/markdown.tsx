@@ -72,7 +72,11 @@ function renderWikilink(inner: string, resolve: WikilinkResolver): string {
   return `<a class="${cls}" href="${readyCore().escapeHtml(href)}" data-wikilink="1"${create}>${escapeHtml(label)}</a>`;
 }
 
-function formatText(s: string, options?: MarkdownRenderOptions): string {
+function formatText(
+  s: string,
+  options?: MarkdownRenderOptions,
+  protectImage?: (imgHtml: string) => string,
+): string {
   // Escape the whole string once for text nodes, then rebuild media/links with
   // attribute escaping applied to the *raw* captures (escapeAttr includes &quot;
   // and re-runs & → &amp; — so do not pass already-escaped strings into it).
@@ -107,7 +111,8 @@ function formatText(s: string, options?: MarkdownRenderOptions): string {
         }
         const style = styles.length ? ` style="${styles.join(";")}"` : "";
         const alignClass = align ? ` md-figure-${align}` : "";
-        return `<img src="${safeSrc}" alt="${safeAlt}" data-md-alt="${safeAlt}" class="md-image${alignClass}" loading="lazy"${style} />`;
+        const img = `<img src="${safeSrc}" alt="${safeAlt}" data-md-alt="${safeAlt}" class="md-image${alignClass}" loading="lazy"${style} />`;
+        return protectImage ? protectImage(img) : img;
       },
     )
     // The target may hold one level of parentheses of its own
@@ -197,20 +202,32 @@ const ESCAPED = String.fromCharCode(0xe000);
  */
 const RENDERED = String.fromCharCode(0xe001);
 
-/** One HTML tag, open or close, with its attributes. Not `<https://…>`, `<a@b.c>` or `a < b`. */
-const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*?)?\/?>/y;
+/** One HTML tag, open or close, with its attributes (quote-aware so unclosed quotes cannot split tags). Not `<https://…>`, `<a@b.c>` or `a < b`. */
+const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+(?:"[^"]*"|'[^']*'|[^<>"'])*)?\/?>/y;
+
+function trustedNonce(source: string): string {
+  const bytes = new Uint8Array(12);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  while (source.includes(hex)) hex += "0";
+  return hex;
+}
 
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
   const resolve = options?.resolveWikilink;
-  const rendered: string[] = [];
+  const rendered: { html: string; trusted: boolean }[] = [];
   // Escaped characters wait behind a placeholder so formatText cannot read `\*` as emphasis.
   // Code spans wait there too, so the whole run is escaped in one Rust call.
   const escaped: string[] = [];
   let text = "";
   let hasHtml = false;
-  const push = (html: string) => {
-    rendered.push(html);
+  const push = (html: string, trusted = false) => {
+    rendered.push({ html, trusted });
     text += RENDERED;
   };
 
@@ -223,7 +240,10 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf(close, index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        push(s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options));
+        push(
+          s[index + 1] === "(" ? renderMath(source, false, options?.mathRenderer) : displayInline(source, options),
+          true,
+        );
         index = end + close.length - 1;
         continue;
       }
@@ -263,7 +283,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       INLINE_TAG.lastIndex = index;
       const tag = INLINE_TAG.exec(s);
       if (tag) {
-        push(tag[0]);
+        push(tag[0], false);
         hasHtml = true;
         index += tag[0].length - 1;
         continue;
@@ -285,7 +305,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = s.indexOf("$$", index + 2);
       const source = end === -1 ? "" : s.slice(index + 2, end);
       if (source.trim()) {
-        push(displayInline(source, options));
+        push(displayInline(source, options), true);
         index = end + 1;
         continue;
       }
@@ -296,7 +316,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
       const end = closingDollar(s, index + 1);
       const source = end === -1 ? "" : s.slice(index + 1, end);
       if (source && !source.includes("\n")) {
-        push(renderMath(source, false, options?.mathRenderer));
+        push(renderMath(source, false, options?.mathRenderer), true);
         index = end;
         continue;
       }
@@ -304,12 +324,35 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
 
     text += s[index];
   }
+  const willSanitize = hasHtml && Boolean(options?.sanitizeHtml);
+  const trusted: string[] = [];
+  const nonce = willSanitize ? trustedNonce(s) : "";
+  const stashTrusted = (pieceHtml: string): string => {
+    const id = trusted.length;
+    trusted.push(pieceHtml);
+    // Real empty placeholder element with an unguessable per-call nonce:
+    // DOMPurify escapes `"` to `&quot;` inside attributes and `<`/`>` in text
+    // nodes, so the post-sanitize pattern can only ever match this real element.
+    return `<span data-wf-trusted="${nonce}-${id}"></span>`;
+  };
+
   let piece = 0;
-  const html = (text ? formatText(text, options) : "").replaceAll(RENDERED, () => rendered[piece++] ?? "");
+  const formatted = text
+    ? formatText(text, options, willSanitize ? stashTrusted : undefined)
+    : "";
+  const html = formatted.replaceAll(RENDERED, () => {
+    const item = rendered[piece++];
+    if (!item) return "";
+    return willSanitize && item.trusted ? stashTrusted(item.html) : item.html;
+  });
   let next = 0;
   const safe = escaped.length ? readyCore().escapeHtmlAll(escaped) : [];
   const out = html.replaceAll(ESCAPED, () => safe[next++] ?? "");
-  return hasHtml && options?.sanitizeHtml ? options.sanitizeHtml(out) : out;
+  if (!willSanitize || !options?.sanitizeHtml) return out;
+  const sanitized = options.sanitizeHtml(out);
+  if (trusted.length === 0) return sanitized;
+  const tokenRe = new RegExp(`<span data-wf-trusted="${nonce}-(\\d+)"><\\/span>`, "g");
+  return sanitized.replace(tokenRe, (_m, idx: string) => trusted[Number(idx)] ?? "");
 }
 
 /** The line that closes a `$$` block opened at `index`, or -1 if a blank line comes first. */

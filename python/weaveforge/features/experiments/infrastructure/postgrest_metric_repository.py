@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..domain.metric_point import MetricPoint
+from .metric_row import metric_point_to_row
 
 _TABLE = "experiment_metrics"
 
@@ -26,16 +27,7 @@ class PostgrestMetricRepository:
         # adapter talks to PostgREST through the caller's client, whose
         # timeout is that client's configuration, not something a repository
         # call should override per batch.
-        rows = [
-            {
-                "experiment_id": p.experiment_id,
-                "metric": p.metric,
-                "step": p.step,
-                "value": p.value,
-                "wall_time": p.wall_time,
-            }
-            for p in points
-        ]
+        rows = [metric_point_to_row(p) for p in points]
         if rows:
             self._db.table(_TABLE).insert(rows).execute()
 

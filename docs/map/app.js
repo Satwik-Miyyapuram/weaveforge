@@ -26,11 +26,18 @@ const local = new Map();   // flow id -> level opened by hand on that card
 // ---------- small parts ----------
 const ghLink = (path, line) => `${M.repo}/blob/${M.ref}/${path}${line ? "#L" + line : ""}`;
 function copyBtn(text) {
-  const b = h("button", { type: "button", class: "copy", "aria-label": "Copy " + text, onclick: e => {
+  let resetTimer = null;
+  const b = h("button", { type: "button", class: "copy", "aria-label": "Copy " + text, onclick: async e => {
     e.stopPropagation();   // keep the card click handler out of it
-    navigator.clipboard?.writeText(text);
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return;
+    }
     b.classList.add("ok"); b.textContent = "Copied";
-    setTimeout(() => { b.classList.remove("ok"); b.textContent = "Copy"; }, 1000);
+    if (resetTimer !== null) clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => { resetTimer = null; b.classList.remove("ok"); b.textContent = "Copy"; }, 1000);
   } }, "Copy");
   return b;
 }
@@ -72,8 +79,8 @@ function hero(a) {
       h("p", { class: "eyebrow" }, "weaveforge map / ", a.id),
       h("h1", {}, a.name),
       h("pre", { class: "typed", "aria-label": "how to use it, what code it runs, where it breaks" }),
-      h("p", { class: "lead" }, a.journeys ? a.intro || a.blurb : a.blurb)),
-    a.journeys ? h("figure", { class: "art", "aria-hidden": "true" },
+      h("p", { class: "lead" }, a.journeys?.length ? a.intro || a.blurb : a.blurb)),
+    a.journeys?.length ? h("figure", { class: "art", "aria-hidden": "true" },
       h("div", { class: "art-top" }, h("i"), h("i"), h("i"), h("span", {}, a.journeys[0].name)),
       h("ol", { class: "trace" }), h("figcaption", {}, "One click, followed call by call down to the database.")) : null);
 }
@@ -166,7 +173,11 @@ function apply() {
       f.querySelector(".body").inert = !open;
       const g = f.querySelector(".ghost"); if (g) g.inert = open;
     }
-    $$(".dots button", card).forEach(b => b.classList.toggle("on", +b.dataset.l <= lv));
+    $$(".dots button", card).forEach(b => {
+      const on = +b.dataset.l <= lv;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(+b.dataset.l === lv));
+    });
   }
   $("#levels").style.setProperty("--i", level - 1);
   $$("#levels button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.l === level));

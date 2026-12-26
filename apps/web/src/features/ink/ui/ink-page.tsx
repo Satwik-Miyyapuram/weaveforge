@@ -16,7 +16,7 @@
  * which is why this component sends coordinates and not stroke indices.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { InkGesture, StrokeEdgeSplit } from "../application/parts-1";
 import { readInkTuning } from "../application/ink-tuning";
@@ -155,6 +155,14 @@ export function InkPage({
   const onPanRef = useRef(onPan);
   onPanRef.current = onPan;
   const [fling] = useState(() => new FingerPan((dx, dy) => onPanRef.current?.(-dx, -dy)));
+
+  useEffect(() => () => {
+    if (lassoFrame.current !== null) {
+      cancelAnimationFrame(lassoFrame.current);
+      lassoFrame.current = null;
+    }
+    fling.stop();
+  }, [fling]);
 
   const touchDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>): boolean => {

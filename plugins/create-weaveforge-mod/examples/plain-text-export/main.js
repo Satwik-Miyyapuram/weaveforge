@@ -5,10 +5,17 @@
  * A fenced block keeps its code as written; only its fence lines go.
  */
 export function toPlainText(markdown) {
-  return markdown
-    .split(/^(?:```|~~~).*\n?([\s\S]*?)^(?:```|~~~)[ \t]*$/m)
-    .map((part, i) => (i % 2 ? part.replace(/\n$/, "") : stripMarks(part)))
-    .join("");
+  const normalized = markdown.replace(/\r\n?/g, "\n");
+  const fence = /^(`{3,}|~{3,})[^\n]*\n?([\s\S]*?)^\1[ \t]*$/gm;
+  let out = "";
+  let last = 0;
+  for (const match of normalized.matchAll(fence)) {
+    out += stripMarks(normalized.slice(last, match.index));
+    out += match[2].replace(/\n$/, "");
+    last = match.index + match[0].length;
+  }
+  out += stripMarks(normalized.slice(last));
+  return out;
 }
 
 function stripMarks(markdown) {

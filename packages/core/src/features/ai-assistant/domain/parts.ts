@@ -1,4 +1,5 @@
 import type { AnchorConfidence, PdfLocus } from "../../../reader/parts.js";
+import { ValidationError } from "../../../shared/errors.js";
 import { rust } from "../../../shared/rust.js";
 
 // --- ai-extraction ---
@@ -114,9 +115,6 @@ export const AI_PROPOSAL_KINDS = [
 ] as const;
 
 export type AiProposalKind = (typeof AI_PROPOSAL_KINDS)[number];
-
-/** Drafts do not access Zotero. A future approved write still needs encrypted credentials. */
-export const AI_CREDENTIAL_PROTECTED_PROPOSAL_KINDS: readonly AiProposalKind[] = [];
 
 export const AI_TOOL_NAMES = [
   "search_workspace",
@@ -405,14 +403,14 @@ export class AiProposalExecutorRegistry {
 
   async execute(proposal: AiWriteProposal): Promise<AiProposalExecution> {
     const executor = this.executors.get(proposal.kind);
-    if (!executor) throw new Error(`No proposal executor is registered for ${proposal.kind}.`);
+    if (!executor) throw new ValidationError(`No proposal executor is registered for ${proposal.kind}.`);
     return executor.execute(proposal);
   }
 }
 
 export function appendPaperNote(existing: string | undefined, addition: string): string {
   const next = rust().appendPaperNote(existing, addition);
-  if (next === undefined) throw new Error("Note addition is required");
+  if (next === undefined) throw new ValidationError("Note addition is required");
   return next;
 }
 
@@ -541,10 +539,13 @@ export class AiModelRouter implements IModelConversation {
         selected,
       );
     } catch (error) {
-      throw error instanceof Error ? error : new Error(String(error));
+      if (error instanceof ValidationError) throw error;
+      throw new ValidationError(
+        typeof error === "string" ? error : error instanceof Error ? error.message : String(error),
+      );
     }
     const match = adapters.find((adapter) => adapter.provider === chosen && adapter.available);
-    if (!match) throw new Error(`AI provider "${chosen}" is not available.`);
+    if (!match) throw new ValidationError(`AI provider "${chosen}" is not available.`);
     this.adapter = match;
     this.provider = match.provider;
   }

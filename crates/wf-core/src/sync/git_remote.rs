@@ -196,6 +196,36 @@ pub fn describe_status(status: &RemoteStatus) -> String {
     )
 }
 
+/// True only when `asked_url` is an `https://` URL on the same host and port as `config_url`.
+/// Rejects control characters and backslashes in the authority so URL-parser discrepancies
+/// (`?`, `#`, `\`) cannot spoof the configured host.
+#[must_use]
+pub fn token_may_go_to(config_url: &str, asked_url: &str) -> bool {
+    let (Some(config), Some(asked)) = (parse_https_url(config_url), parse_https_url(asked_url))
+    else {
+        return false;
+    };
+    config.host().is_some()
+        && config.host() == asked.host()
+        && config.port_or_known_default() == asked.port_or_known_default()
+}
+
+fn parse_https_url(raw: &str) -> Option<Url> {
+    if raw.chars().any(char::is_control) {
+        return None;
+    }
+    let (scheme, rest) = raw.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if rest[..authority_end].contains('\\') {
+        return None;
+    }
+    let parsed = Url::parse(raw).ok()?;
+    (parsed.scheme() == "https" && parsed.host().is_some()).then_some(parsed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

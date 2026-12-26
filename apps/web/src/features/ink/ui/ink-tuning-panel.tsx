@@ -66,7 +66,17 @@ export function InkTuningPanel({ backend, delegating }: Props) {
       data-ink-tuning-panel=""
       role="dialog"
       aria-label="Ink tuning"
-      style={{ position: "fixed", right: 16, bottom: 16, zIndex: 50, width: 300, maxHeight: "70vh", overflowY: "auto", display: "grid", gap: 8 }}
+      style={{
+        position: "fixed",
+        right: "max(16px, env(safe-area-inset-right, 0px))",
+        bottom: "calc(var(--nav-clear, 16px) + env(safe-area-inset-bottom, 0px))",
+        zIndex: "var(--z-popover)",
+        width: 300,
+        maxHeight: "70dvh",
+        overflowY: "auto",
+        display: "grid",
+        gap: 8,
+      }}
     >
       <strong>Ink tuning</strong>
       <div data-ink-latency="">

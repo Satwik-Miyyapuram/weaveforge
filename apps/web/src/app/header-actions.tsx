@@ -134,6 +134,7 @@ export function HeaderActions({
             {row.badge !== undefined && <b className="nav-badge">{row.badge}</b>}
           </MenuItemLink>
         ))}
+      {(labs.length > 1 || (inbox && inboxRows.length > 0)) && <div className="wf-sep" role="separator" />}
       {readyCore().accountLinks({ hasProject: !!current, local: isLocalMode() }).map((link) => {
         const Icon = ICONS[link.id];
 
@@ -141,9 +142,12 @@ export function HeaderActions({
         // reloads onto the sign-in screen.
         if (link.id === "signout" || link.id === "signin") {
           return (
-            <MenuItemButton key={link.id} onClick={() => void signOut()} title={link.id === "signout" ? user.email : undefined}>
-              <Icon /><span>{link.label}</span>
-            </MenuItemButton>
+            <div key={link.id}>
+              <div className="wf-sep" role="separator" />
+              <MenuItemButton onClick={() => void signOut()} title={link.id === "signout" ? user.email : undefined}>
+                <Icon /><span>{link.label}</span>
+              </MenuItemButton>
+            </div>
           );
         }
         if (link.id === "projects") {
@@ -262,7 +266,7 @@ function OrgMenuSubmenu({
         </span>
       </MenuItemButton>
       {open && (
-        <SubmenuFlyout anchorRef={rowRef}>
+        <SubmenuFlyout anchorRef={rowRef} onClose={() => setOpen(false)}>
           <div className="org-menu-flyout-list" style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: "200px" }}>
             {labs.map((m) => (
               <MenuItemButton

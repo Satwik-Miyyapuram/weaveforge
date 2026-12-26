@@ -24,8 +24,9 @@ import { FormError } from "@/components/form-error";
 import { readyCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
 import { formatError } from "@/lib/format-error";
+import { useHiddenKeys } from "@/lib/toast/index";
 import { MilestoneForm } from "./milestone-form";
-import { MilestoneCard } from "./milestone-card";
+import { MilestoneCard, milestoneKey } from "./milestone-card";
 import { loadLinkedMilestone } from "./plan-deep-link";
 import { nextMilestone } from "./plan-next";
 import { Button } from "@/components/button";
@@ -64,7 +65,12 @@ export function PlanScreen() {
     setError(loadError);
   }, [loadError]);
 
-  const items = data?.milestones ?? emptyArray<Milestone>();
+  const allItems = data?.milestones ?? emptyArray<Milestone>();
+  const hiddenKeys = useHiddenKeys();
+  const items = useMemo(
+    () => allItems.filter((m) => !hiddenKeys.has(milestoneKey(m.id))),
+    [allItems, hiddenKeys],
+  );
   const papers = data?.papers ?? emptyArray<Paper>();
   const experiments = data?.experiments ?? emptyArray<Experiment>();
   const pinnedSharedBy = data?.pinnedSharedBy ?? emptyMap<string, string>();
@@ -141,15 +147,59 @@ export function PlanScreen() {
     [items, match],
   );
   const next = nextMilestone(ordered);
+  const doneCount = items.filter((m) => m.status === "done").length;
+  const remainingCount = items.length - doneCount;
+  const autoScrolled = useRef(false);
+
+  // Preserve the chained rail and scroll straight to the active `next` milestone
+  // on initial load when finished milestones sit above it (no URL focus).
+  useEffect(() => {
+    if (autoScrolled.current || focusFromUrl || !next || doneCount === 0) return;
+    autoScrolled.current = true;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(`milestone-${next.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusFromUrl, next, doneCount]);
+
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpFrameRef = useRef(0);
+  const jumpedElRef = useRef<HTMLElement | null>(null);
+  useEffect(() => () => {
+    if (jumpFrameRef.current) {
+      cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = 0;
+    }
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+    jumpedElRef.current?.classList.remove("is-jumped");
+    jumpedElRef.current = null;
+  }, []);
 
   const jumpTo = useCallback(
     (id: string) => {
-      requestAnimationFrame(() => {
+      if (jumpFrameRef.current) cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = requestAnimationFrame(() => {
+        jumpFrameRef.current = 0;
         const el = document.getElementById(`milestone-${id}`);
         if (!el) return;
+        if (jumpTimerRef.current !== null) {
+          clearTimeout(jumpTimerRef.current);
+          jumpTimerRef.current = null;
+        }
+        if (jumpedElRef.current && jumpedElRef.current !== el) {
+          jumpedElRef.current.classList.remove("is-jumped");
+        }
+        jumpedElRef.current = el;
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         el.classList.add("is-jumped");
-        window.setTimeout(() => el.classList.remove("is-jumped"), 1400);
+        jumpTimerRef.current = setTimeout(() => {
+          jumpTimerRef.current = null;
+          el.classList.remove("is-jumped");
+          if (jumpedElRef.current === el) jumpedElRef.current = null;
+        }, 1400);
       });
     },
     [],
@@ -187,19 +237,14 @@ export function PlanScreen() {
   return (
     <section className="screen plan-screen">
       <ScreenHead
-        eyebrow={`${items.length} milestone${items.length === 1 ? "" : "s"}`}
+        eyebrow={
+          doneCount > 0 && remainingCount > 0
+            ? `${remainingCount} remaining · ${doneCount} done`
+            : `${items.length} milestone${items.length === 1 ? "" : "s"}`
+        }
         search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search milestones" } : undefined}
       >
-        {/*
-         * The header offers the two actions the spec names (ui-spec §3.8), and
-         * "New milestone" opens the form itself.
-         *
-         * It used to open a "Plan actions" chooser first, whose entire contents
-         * were one or two bordered choice cards — so a button labelled "New
-         * milestone" produced a modal holding nothing but an outlined box, with
-         * the form one click further on. The chooser existed to carry the
-         * blanket "Share plan" action, which belongs in the header beside it.
-         */}
+        <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />
         {ownItems.length > 0 && (
           <ShareButton
             resourceType="milestone"
@@ -208,7 +253,6 @@ export function PlanScreen() {
             label="Share plan"
           />
         )}
-        <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />
       </ScreenHead>
 
       {composeOpen && (

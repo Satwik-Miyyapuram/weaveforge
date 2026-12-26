@@ -23,13 +23,16 @@ export async function showPageBitmap(
   const url = URL.createObjectURL(blob);
   // The old picture stays up until the new one has loaded, so a zoom does not flash white.
   img.src = url;
+  let decoded = true;
   try {
     await img.decode();
   } catch {
     // Replaced or cleared before it decoded; the newer src owns the img.
+    decoded = false;
   }
   // A loaded img keeps its picture; holding the URL would only keep a second copy alive.
   URL.revokeObjectURL(url);
+  if (!decoded || isStale()) return false;
   img.style.width = `${cssWidth}px`;
   img.style.height = `${cssHeight}px`;
   return true;

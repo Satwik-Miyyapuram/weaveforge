@@ -8,6 +8,7 @@ import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolvePagesDomain } from "./lib/pages-domain.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const from = path.resolve(here, "../../web/public/icons");
@@ -54,7 +55,7 @@ console.log(`copied ${wasm}`);
  * and it disappears on a clean checkout. Written here instead, where the host
  * the site answers on is a line of code like any other.
  */
-const domain = process.env.PAGES_DOMAIN || "www.weaveforge.org";
+const domain = resolvePagesDomain(process.env.PAGES_DOMAIN);
 await writeFile(path.resolve(here, "../public/CNAME"), `${domain}
 `);
 console.log(`wrote CNAME -> ${domain}`);

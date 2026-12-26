@@ -27,6 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        run: |
+          tag="${GITHUB_REF_NAME#android-v}"
+          ver=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          [ "$tag" = "$ver" ] || { echo "tag android-v$tag does not match app/build.gradle.kts $ver" >&2; exit 1; }
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -76,14 +83,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          NOTES="${RELEASE_NOTES//<version>/$VER}"
           # The desktop updater reads GitHub's "latest" release, so that must stay on a v* tag.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "Android ${TAG#android-}" \
               --latest=false \
-              --notes "$RELEASE_NOTES" || gh release view "$TAG" >/dev/null
+              --notes "$NOTES" || gh release view "$TAG" >/dev/null
           fi
-          gh release upload "$TAG" WeaveForge-*-Android.apk --clobber
+          gh release upload "$TAG" "WeaveForge-$VER-Android.apk" --clobber
 
       - name: Shred keystore
         if: always()

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from itertools import islice
 
 from ....infrastructure.api_client import ApiClient
 from ..domain.metric_point import MetricPoint
+from .metric_row import metric_point_to_row
 
 #: Points the ingest route accepts in one request (`metrics/limits.ts`).
 #: A longer flush is sent as several requests rather than refused.
@@ -16,7 +18,7 @@ class ApiMetricRepository:
     The SDK pushes curves; it does not draw them. The route is POST-only and the
     dashboard reads ``experiment_metrics`` through PostgREST directly, so no
     endpoint could implement ``history`` — read
-    ``apps/web/src/app/api/sdk/metrics/route.ts`` before adding one. Rather than
+    ``apps/relay/server/src/sdk_metrics.rs`` before adding one. Rather than
     invent a call, the read half refuses with a typed error (F4 of the pass-2
     review: a shipped adapter raised an unannounced ``NotImplementedError``).
     """
@@ -27,18 +29,10 @@ class ApiMetricRepository:
     def append(
         self, points: Iterable[MetricPoint], *, timeout: float | None = None
     ) -> None:
-        rows = [
-            {
-                "experiment_id": p.experiment_id,
-                "metric": p.metric,
-                "step": p.step,
-                "value": p.value,
-                "wall_time": p.wall_time,
-            }
-            for p in points
-        ]
-        for start in range(0, len(rows), MAX_POINTS_PER_REQUEST):
-            chunk = rows[start : start + MAX_POINTS_PER_REQUEST]
+        # Stream chunks of MAX_POINTS_PER_REQUEST rather than materializing the
+        # entire iterable into a single list in memory.
+        it = iter(points)
+        while chunk := [metric_point_to_row(p) for p in islice(it, MAX_POINTS_PER_REQUEST)]:
             self._api.post("/api/sdk/metrics", json={"points": chunk}, timeout=timeout)
 
     def clear(self, experiment_id: str) -> None:

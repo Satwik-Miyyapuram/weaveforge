@@ -19,6 +19,7 @@ import { latestGate } from "@/lib/parts";
 import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
 import { useProject } from "@/features/projects";
 import { readyCore } from "@/lib/rust-core";
+import { paperHref } from "@/features/papers";
 import { Button } from "@/components/button";
 import { ToggleButton } from "@/components/controls";
 import { applyDecision, isTypingTarget, screeningKeyAction } from "./screening-keys";
@@ -82,10 +83,15 @@ export function ScreeningPanel({
   const [summary, setSummary] = useState<ScreenSummary | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [reason, setReason] = useState<Record<string, string>>({});
+  const [expandedAbstract, setExpandedAbstract] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const papersById = useMemo(
+    () => new Map(papers.map((paper) => [paper.id, paper])),
+    [papers],
+  );
   const titleById = useMemo(
     () => new Map(papers.map((paper) => [paper.id, paper.title])),
     [papers],
@@ -228,7 +234,9 @@ export function ScreeningPanel({
             const verdict = summary ? readyCore().verdictFor(summary.decisions, item.id, stage) : null;
             const mine = decisionsFor(item.id).find((d) => d.reviewerId === me);
             const others = decisionsFor(item.id).filter((d) => d.reviewerId !== me);
-            const rowTitle = (item.paperId && titleById.get(item.paperId)) || "Untitled record";
+            const paper = item.paperId ? papersById.get(item.paperId) : undefined;
+            const rowTitle = paper?.title || "Untitled record";
+            const abstractOpen = Boolean(expandedAbstract[item.id]);
             return (
               <li
                 key={item.id}
@@ -236,10 +244,47 @@ export function ScreeningPanel({
                 tabIndex={index === Math.max(focused, 0) ? 0 : -1}
                 onFocus={() => setFocused(index)}
               >
-                <span className="screening-title">
-                  {rowTitle}
-                  {item.duplicateOfItemId && <em> — duplicate</em>}
-                </span>
+                <div className="screening-row-main">
+                  <span className="screening-title">
+                    {item.paperId ? (
+                      <Button variant="link" href={paperHref(item.paperId)}>
+                        {rowTitle}
+                      </Button>
+                    ) : (
+                      rowTitle
+                    )}
+                    {item.duplicateOfItemId && <em> — duplicate</em>}
+                  </span>
+                  {paper && (paper.year || paper.venue || paper.abstract) && (
+                    <span className="screening-row-meta">
+                      {paper.venue ? <span className="muted">{paper.venue}</span> : null}
+                      {paper.year ? <span className="muted mono">{paper.year}</span> : null}
+                      {paper.abstract && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() =>
+                            setExpandedAbstract((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                          }
+                        >
+                          {abstractOpen ? "Hide abstract" : "Abstract"}
+                        </Button>
+                      )}
+                      {item.paperId && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          href={readyCore().buildLocusLink({ paperId: item.paperId })}
+                        >
+                          Open reader
+                        </Button>
+                      )}
+                    </span>
+                  )}
+                  {abstractOpen && paper?.abstract && (
+                    <p className="screening-abstract muted">{paper.abstract}</p>
+                  )}
+                </div>
                 <span className="screening-verdict">
                   {verdict?.conflict
                     ? "reviewers disagree"

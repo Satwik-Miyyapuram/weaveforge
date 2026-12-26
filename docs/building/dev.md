@@ -91,7 +91,7 @@ When landing sharing, library, or org onboarding work, confirm:
 | **Share matching** | Use `shareCoversResource` / `shareAllowsComment` from `@weaveforge/core` in use-cases — never in UI components. |
 | **Library pins** | Writes go through `PinSharedResourceUseCase`; repos must pass `runLibraryPinRepositoryContract`. |
 | **Screen data** | Multi-repo orchestration lives in `Load*ScreenUseCase` classes wired in `bootstrap.ts`, not in React screens. Pin merge uses `mergePinnedScreenData` from `@weaveforge/core`. |
-| **Pinned owner labels** | `buildMemberNameMap` may be named only in `features/sharing/application/member-labels.ts` (the definition), `features/sharing/application/load-pinned-owner-names.ts` (the wrapper) and `features/sharing/ui/shared-with-me-screen.tsx` (which builds from members its use-case already loaded, so it costs no extra directory read). Anywhere else, call `loadPinnedOwnerNames()`. `check:dry` searches all of `features/`, not just `ui/`, and fails on a fourth caller — it could not see `application/` before, which is where the real callers are. |
+| **Pinned owner labels** | `memberNameMap` may be named only in `features/sharing/application/parts.ts` (the definition and wrapper), `features/sharing/ui/shared-with-me-screen.tsx`, and `features/sharing/ui/note-comments.tsx` (matching `MEMBER_LABEL_ALLOWED` in `scripts/check-dry.mjs`). Anywhere else, call `loadPinnedOwnerNames()`. `check:dry` searches all of `features/`, not just `ui/`, and fails on another caller. |
 | **Duplicate copy** | Papers: `DuplicateSharedPaperUseCase` (core). Vault pages: `DuplicateSharedVaultPageUseCase` (web, asset re-upload). Both require an active share grant. |
 | **Org API routes** | Shared helpers in `apps/relay/server/src/org_routes.rs`; code preview requires auth. |
 | **Standalone onboarding** | Client calls `complete_org_setup()` RPC; `/api/org/standalone` is the JWT fallback only. |
@@ -126,7 +126,7 @@ and a rule change belongs in both places.
 | **No source file over 800 lines** | Past that size a file is no longer one thing, and every reader pays to find the part they came for. | Fails on any `src/**` `.ts`/`.tsx` over the cap. A file that genuinely cannot be split goes in `OVERSIZED_ALLOWED` **with its reason**; the check also fails when an allowlisted file drops back under the cap, so the list cannot rot. |
 | **Core tests mirror `src/`** | `packages/core/test/` was 132 flat files — finding an area's tests meant already knowing their names. | Fails on a test sitting directly in `test/`, and on a test folder with no matching folder under `packages/core/src/`. |
 | **App tests live in a `test/` folder** | A test beside its subject is easy to find; a test loose in a feature folder is one more thing to skim past. | Fails on any `apps/*/src/**/*.test.ts(x)` not inside a `test/` directory. |
-| **The MCP plugin server answers like a server** | It lives outside every workspace, so no unit test imports it and no typecheck sees it. Two protocol bugs shipped that way: an unimplemented method got no reply at all, and one unparseable stdin line killed the process mid-session. | [`check:mcp-plugin`](../../scripts/check-mcp-plugin.mjs) spawns it, runs a real handshake, and asserts every `AI_TOOL_NAMES` tool is offered. |
+| **The MCP plugin server answers like a server** | It lives outside every workspace, so no unit test imports it and no typecheck sees it. Two protocol bugs shipped that way: an unimplemented method got no reply at all, and one unparseable stdin line killed the process mid-session. | [`check:mcp-plugin`](../../scripts/check-mcp-plugin.mjs) spawns it, runs a real handshake, and asserts all 31 tools from `workspaceMcpTools()` are offered. |
 | **Bounded arrays from request bodies** | Two routes took an array straight from the body and awaited a database round trip per element, so one request could buy unbounded work. | Fails on any `app/api/**/route.ts` that uses `Array.isArray` without comparing a `.length` against a **named constant in caps or a non-zero numeric literal** (`MAX_SIGNED_URL_PATHS`, `200`). An emptiness test (`> 0`, `=== 0`) does not count, and neither does a lowercase identifier. Comments are stripped before the test, so a cap merely quoted in a comment does not satisfy it. Name the cap as a constant and answer 400 above it — [`storage/signed-url-limits.ts`](../../apps/web/src/storage/signed-url-limits.ts) is the pattern. |
 | **Every path a doc names exists** | Renames and deletions do not touch prose, so docs accumulate paths into files removed many commits ago; two plans had drifted far enough that a reader following them landed on nothing. | Fails on a backticked repo-rooted path in any tracked `.md` that resolves to no file. A line introducing a file that does not exist yet is skipped, as is a doc under `plans/completed/` or one whose banner opens **Historical** or **Predates**. |
 
@@ -136,10 +136,7 @@ Two more rules the checker cannot see, so they are on you:
   splits into, with an `index.ts` re-exporting the entry point so importers do
   not change. `features/reader/ui/pdf-reader/` and `app/pitch/` are worked
   examples; see [`docs/building/design.md`](design.md) § 3.2.2.
-- **A precondition shared by two routes lives in one `_shared.ts`.** Two copies
-  of an auth check is a way for them to drift apart —
-  [`api/account/delete-user/_shared.ts`](../../apps/web/src/app/api/account/delete-user/_shared.ts)
-  and [`api/sdk/_shared.ts`](../../apps/web/src/app/api/sdk/_shared.ts).
+- **A precondition shared by two relay handlers lives in one shared module** (e.g. `apps/relay/server/src/auth.rs`, `apps/relay/server/src/org_routes.rs`, and `apps/shell/src/local_http/`). Two copies of an auth check is a way for them to drift apart.
 
 ## Dependencies that look unused
 
@@ -217,7 +214,7 @@ These tests run in `check:all` and on every PR.
 
 | Required check | What it runs |
 |----------------|--------------|
-| **build-and-test** | `npm run build:core`, core + web + desktop tests, schema and RLS tests (which now include the schema invariants: every `public` table has RLS, every RLS table has a policy, every `security definer` function pins `search_path`, no definer function is anon-executable outside its allowlist), typecheck, the eight boundary gates as **separate steps** plus an aggregate step that fails the job if any did not pass, lint, Next.js build, `check:deployment-surface` |
+| **build-and-test** | `npm run build:core`, core + web tests, schema and RLS tests (which now include the schema invariants: every `public` table has RLS, every RLS table has a policy, every `security definer` function pins `search_path`, no definer function is anon-executable outside its allowlist), typecheck, the eleven boundary gates as **separate steps** plus an aggregate step that fails the job if any did not pass, lint, Next.js build, `check:deployment-surface` |
 | **python-sdk** | ruff, mypy, pytest |
 | **dco** | [`scripts/check-dco.sh`](../../scripts/check-dco.sh) and its Node twin [`scripts/check-dco.mjs`](../../scripts/check-dco.mjs) — every commit the PR adds carries a `Signed-off-by:` line naming its own author. Bot commits are exempt (GitHub's `<name>[bot]@users.noreply.github.com` convention), because a sign-off certifies the author and Dependabot cannot write one — without it every dependency PR would block on this required check. CI runs both scripts, so the two cannot drift; the `.mjs` is the copy a Windows contributor can run: `npm run check:dco -- origin/main HEAD`. Commit with `git commit -s`; sign off a branch already written with `git rebase --signoff origin/main`. Reads only what the PR adds, so the unsigned history before the check is not its business. |
 
@@ -248,7 +245,7 @@ CI runs these as **separate steps** rather than through `check:boundaries`, so e
 
 Rules: **pull request required** — direct pushes to `main` are blocked, **including for repo admins**. Branch must be up to date with `main`; required checks must pass; no force-push or branch deletion. Approving review count is **0** (solo maintainer can merge their own PR after CI).
 
-**Releases:** Git tags / PyPI = Python SDK only. See [`docs/building/release.md`](release.md).
+**Releases:** Four independent tag tracks — desktop (`vX.Y.Z`), Python SDK (`py-vX.Y.Z`), Android (`android-vX.Y.Z`), and iOS (`ios-vX.Y.Z`). See [`docs/building/release.md`](release.md).
 
 Repo admins can re-apply protection: `.github/scripts/apply-main-branch-protection.sh` (needs `gh` with admin scope).
 

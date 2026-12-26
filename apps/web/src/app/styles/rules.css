@@ -64,7 +64,8 @@
 :root:root .screen-head .screen-eyebrow { display: none !important; }
 :root:root .screen-head { margin: 0 0 24px !important; padding-top: 0 !important; min-height: 0; }
 :root:root .screen-head .head-row { min-height: 56px; margin: 0; align-items: center !important; flex-wrap: nowrap; }
-:root:root .screen-head .screen-title { font-size: 32px; line-height: 40px; margin: 0; }
+:root:root:not([data-theme="crt"]) .screen-head .screen-title { font-size: 32px; line-height: 40px; margin: 0; }
+:root:root[data-theme="crt"] .screen-head .screen-title { margin: 0; }
 .head-count { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; margin-left: 12px; font-size: var(--fs); line-height: 20px; font-weight: 500; color: var(--muted); font-family: var(--font, system-ui); text-shadow: none; letter-spacing: 0; text-transform: none; }
 /* §3 the count sits beside the title on desktop; a phone shows a bare number there, chips on their own row. */
 .head-count--phone { display: none; }
@@ -73,20 +74,38 @@
 :root:root .screen-head + .filter-row, :root:root .screen-head ~ .filter-row { margin: -8px 0 24px !important; }
 :root:root .screen-head + .home-subtitle { margin: -24px 0 24px !important; }
 :root:root .screen-head .head-row, :root:root .screen-actions, :root:root .filter-row { align-items: center; }
-:root:root .screen-actions { gap: 8px !important; flex-wrap: nowrap !important; }
+:root:root .screen-actions { gap: 8px !important; flex-wrap: nowrap; }
+@media (max-width: 479px) {
+  :root:root .screen-actions { flex-wrap: wrap; }
+}
 
-/* §6 one control height: 40 desktop, 44 phone. Icon buttons square. */
-:root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 40px !important; min-height: 40px; box-sizing: border-box; }
-:root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 40px !important; min-width: 40px; padding: 0 !important; flex: none; justify-content: center; }
-:root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: 100%; }
-:root:root .filter-row { flex-wrap: nowrap !important; gap: 8px; }
+/* §6 one control height driven by tokens; buttons size via states.css + buttons.css. */
+:root:root :is(.screen-actions, .filter-row) :is(.search-input, .wf-select, .wf-seg, .view-switch) { min-height: var(--control-lg); box-sizing: border-box; }
+:root:root :is(.screen-actions, .filter-row) :is(.wf-seg, .view-switch) { align-items: stretch; }
+:root:root :is(.screen-actions, .filter-row) .wf-seg .wf-tab { height: auto; align-self: stretch; min-height: max(24px, calc(var(--control-lg) - 10px)); }
+:root:root .filter-row { gap: 8px; }
+@media (min-width: 900px) {
+  :root:root .filter-row { flex-wrap: nowrap; }
+}
+@media (pointer: coarse) {
+  :root:not([data-desktop]) :is(.screen-actions, .filter-row) :is(.search-input, .wf-select, .wf-seg, .view-switch) {
+    min-height: var(--touch-min);
+  }
+  :root:not([data-desktop]) .view-switch--icons .wf-tab {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+}
 :root:root .filter-row > .search-input { flex: 1 1 auto !important; min-width: 0; width: auto !important; order: 0 !important; }
 :root:root .filter-row > :not(.search-input, style) { flex: none !important; }
 .wf-menu .wf-item { display: flex; align-items: center; gap: var(--s2); }
 .wf-menu .wf-item .menu-row-value { margin-left: auto; }
 
-/* §2 view switch: icons only, one joined control, at the end of the filter row. */
-:root:root .filter-row .view-switch { margin-left: auto; }
+/* §2 view switch and trailing sort: pinned to the end of the filter row. */
+:root:root .filter-row .view-switch,
+:root:root .filter-row .filter-row-trail { margin-left: auto; }
+.filter-row-trail { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+:root:root .filter-row-trail .view-switch { margin-left: 0; }
 :root:root .view-switch--icons { display: inline-flex; }
 :root:root .view-switch--icons .wf-tab { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; padding: 0 !important; border: 0 !important; border-radius: var(--wf-rc); color: var(--text); background: transparent; opacity: 1 !important; }
 :root:root .view-switch--icons .wf-tab[aria-selected="true"] { background: var(--accent) !important; color: var(--bg) !important; }
@@ -111,11 +130,10 @@
 :root:root .screen-search-toggle { display: none; }
 
 @media (max-width: 899px) {
-  :root:root :is(.screen-actions, .filter-row) :is(.wf-btn, .search-input, .wf-select, .wf-seg, .view-switch) { height: 44px !important; min-height: 44px; }
-  :root:root :is(.screen-actions, .filter-row) .wf-btn.wf-icon { width: 44px !important; min-width: 44px; }
+  :root:root :is(.screen-actions, .filter-row) :is(.search-input, .wf-select, .wf-seg, .view-switch) { min-height: var(--touch-min); }
   :root:root .screen-head { margin: 0 0 12px !important; }
   :root:root .screen-head .head-row { min-height: 44px; }
-  :root:root .screen-head .screen-title { font-size: 28px; line-height: 36px; }
+  :root:root:not([data-theme="crt"]) .screen-head .screen-title { font-size: 28px; line-height: 36px; }
   .head-count { margin-left: 4px; font-size: var(--fs-lg); }
   .head-count--desk { display: none; }
   .head-count--phone { display: inline-flex; }
@@ -125,7 +143,7 @@
   :root:root .nav .nav-links .wf-nav { height: auto; min-height: 56px !important; }
   .head-chips { height: auto; row-gap: 4px; }
   /* §2 on a phone the header keeps ⋯; + / +▾ floats over the bottom bar. A primary with words stays put. */
-  :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) { position: fixed; right: var(--s4); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-nav); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
+  :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) { position: fixed; right: max(var(--s4), env(safe-area-inset-right)); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-fab); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
   :root:root .screen-actions .wf-btn.wf-primary :is(.add-split-rule, .popover-caret) { display: none; }
   /* Its wrapper stays in the row; with the + floating it must take no room, or it squeezes the title. */
   :root:root .screen-actions > .popover:is(:has(> .wf-primary.wf-icon), :has(> .wf-primary > .add-split-rule)) { flex: 0 0 0; }
@@ -145,6 +163,9 @@
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
   :root:root .screen-actions > .popover:has(> .wf-icon) > button { width: auto; }
+  /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav). */
+  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
+  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav .nav { display: none; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */

@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { WorkspaceCommit } from "@weaveforge/core";
 import { formatError } from "@/lib/format-error";
+import { logToApp } from "@/lib/error-report/app-log";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import {
   chooseDesktopFolder,
@@ -68,7 +69,9 @@ function useFolderPath(session: FolderSession | null): string | null {
       .then((root) => {
         if (live) setPath(root?.path ?? null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        logToApp({ level: "warn", source: "workspace-folder", message: "Could not read workspace folder path", detail: formatError(err) });
+      });
     return () => {
       live = false;
     };
@@ -133,7 +136,9 @@ export function WorkspaceFolderPanel() {
         const gone = await missingDesktopFolder();
         if (live) setMissing(gone);
       })
-      .catch(() => {});
+      .catch((err) => {
+        logToApp({ level: "warn", source: "workspace-folder", message: "Could not reconnect remembered folder", detail: formatError(err) });
+      });
     return () => {
       live = false;
     };

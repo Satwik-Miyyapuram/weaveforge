@@ -15,8 +15,11 @@ pub struct StorageConfig {
     /// Secret for signing blob view tokens (BLOB_VIEW_SECRET).
     pub view_secret: Option<String>,
     /// Fixed base URL for signed blob views (BLOB_VIEW_ORIGIN); None derives
-    /// it from the request headers.
+    /// it from the request headers only when the host is explicitly allowed.
     pub view_origin: Option<String>,
+    /// Allowed `host[:port]` values when deriving signed blob view origins from
+    /// request headers (BLOB_VIEW_ALLOWED_HOSTS), in addition to `allowed_origins`.
+    pub view_allowed_hosts: Vec<String>,
 }
 
 /// Reads a variable, trimmed; None when unset or blank.
@@ -102,6 +105,14 @@ impl StorageConfig {
             _ => None,
         };
 
+        let view_allowed_hosts = value(&get, "BLOB_VIEW_ALLOWED_HOSTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+
         StorageConfig {
             tiered,
             hot,
@@ -109,6 +120,7 @@ impl StorageConfig {
             view_secret: view_secret(&get),
             view_origin: value(&get, "BLOB_VIEW_ORIGIN")
                 .map(|v| v.trim_end_matches('/').to_string()),
+            view_allowed_hosts,
         }
     }
 

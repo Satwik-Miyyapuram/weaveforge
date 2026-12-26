@@ -30,5 +30,21 @@ test("planDeploy never deletes outside the two site directories", () => {
 
 test("planDeploy uses the given SSH key path without reading it", () => {
   const plan = planDeploy({ ...ENV, DEPLOY_SSH_KEY: "/run/secrets/deploy_key" }, []);
-  assert.ok(plan.every((step) => step.ssh.includes("/run/secrets/deploy_key")));
+  assert.ok(plan.every((step) => step.ssh.includes("'/run/secrets/deploy_key'")));
+});
+
+test("planDeploy quotes SSH option paths and rejects shell metacharacters", () => {
+  const plan = planDeploy({ ...ENV, DEPLOY_KNOWN_HOSTS: "/tmp/known hosts" }, []);
+  assert.ok(plan.every((step) => step.ssh.includes(`-o 'UserKnownHostsFile="/tmp/known hosts"'`)));
+  for (const bad of [
+    { DEPLOY_SSH_KEY: "/tmp/k; rm -rf /" },
+    { DEPLOY_KNOWN_HOSTS: "/tmp/h' -o ProxyCommand=evil" },
+    { DEPLOY_KNOWN_HOSTS: '/tmp/h" ProxyCommand=evil' },
+    { DEPLOY_KNOWN_HOSTS: "/tmp/h\tbad" },
+    { DEPLOY_HOST: "oci.example.test;id" },
+    { DEPLOY_USER: "-oProxyCommand=evil" },
+    { DEPLOY_PATH: "/home/ubuntu/../etc" },
+  ]) {
+    assert.throws(() => planDeploy({ ...ENV, ...bad }, []), /invalid characters/);
+  }
 });

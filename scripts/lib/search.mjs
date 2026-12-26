@@ -71,6 +71,7 @@ export function spawnFailureDetail(result) {
  */
 export function globToRegExp(glob) {
   const LITERAL = /[.*+?^$()|[\]\\]/;
+  const LITERAL_GLOBAL = /[.*+?^$()|[\]\\]/g;
   let pattern = "^";
 
   for (let i = 0; i < glob.length; i += 1) {
@@ -100,7 +101,7 @@ export function globToRegExp(glob) {
       pattern += `(?:${glob
         .slice(i + 1, close)
         .split(",")
-        .map((part) => part.replace(LITERAL, "\\$&"))
+        .map((part) => part.replace(LITERAL_GLOBAL, "\\$&"))
         .join("|")})`;
       i = close;
       continue;
@@ -279,11 +280,10 @@ export function searchedWith() {
  * prevent.
  */
 export function trackedFiles(root, paths) {
-  const quoted = paths.map((value) => `"${value}"`).join(" ");
-  const result = spawnSync(`git ls-files ${quoted}`, {
+  const result = spawnSync("git", ["ls-files", "-z", "--", ...paths], {
     cwd: root,
     encoding: "utf8",
-    shell: true,
+    shell: false,
     maxBuffer: 1 << 28,
   });
 
@@ -296,8 +296,7 @@ export function trackedFiles(root, paths) {
   }
 
   return result.stdout
-    .split("\n")
-    .map((line) => line.trim())
+    .split("\0")
     .filter(Boolean)
     .filter((file) => existsSync(path.join(root, file)));
 }

@@ -296,8 +296,8 @@
   /* Progress lives on Home; Plan keeps its timeline. */
   .screen:not(.plan-screen) .progress-card { display: none; }
 
-  /* Sticky SubNav must clear the notch once the brand row scrolls away. */
-  .sub-nav { top: env(safe-area-inset-top, 0px); }
+  /* Sticky SubNav must clear the title bar and notch once the brand row scrolls away. */
+  .sub-nav { top: calc(var(--titlebar-h, 0px) + env(safe-area-inset-top, 0px)); }
 
   /* Thumb-friendly text actions (edit / delete / share links). */
   .wf-link {

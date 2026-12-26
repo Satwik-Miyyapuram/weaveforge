@@ -1,6 +1,6 @@
 {
   "name": "@weaveforge/mod-api",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Public API, manifest checker and loader for WeaveForge mods.",
   "license": "AGPL-3.0-only",
   "private": true,

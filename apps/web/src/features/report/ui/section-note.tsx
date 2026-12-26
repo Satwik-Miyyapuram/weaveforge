@@ -22,9 +22,12 @@ import { ExperimentArtifactPicker } from "./experiment-artifact-picker";
 import { StatusSelect } from "@/components/status-select";
 import { removeSectionLater } from "./remove-section";
 import { RowButton } from "@/components/controls";
+import { Button } from "@/components/button";
+import { Modal, ModalActions } from "@/components/modal";
+import { ViewSwitch } from "@/components/view-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
 
-/** A section is text only: the switch offers Text, with Ink greyed. */
+/** A section is text only in DocumentModeSwitch; Read toggles cleanly beside it. */
 const SECTION_MODES = ["edit"] as const;
 type SectionMode = (typeof SECTION_MODES)[number];
 
@@ -62,6 +65,10 @@ export function SectionNote({
   const [mode, setMode] = useState<SectionMode>("edit");
   const editing = !readOnly && mode === "edit";
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [readView, setReadView] = useState(false);
+  const [editDetailsOpen, setEditDetailsOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState(section.title);
+  const [editBusy, setEditBusy] = useState(false);
   // Filled in while the editor is on screen, so the buttons can insert at the caret.
   const editorHandle = useRef<EditorHandle | null>(null);
   const { completions } = useCiteLinkCatalog();
@@ -144,90 +151,135 @@ export function SectionNote({
   }
 
   return (
-    <div className="paper-note">
-      <BackButton label="Report" onClick={onBack} />
-
-      {/* Status, then one toolbar, then the title: the order of the phone mock
-          (PhoneSectionDetail), which reads the same on a wide screen. Delete is
-          behind the ⋯ menu, not one stray tap beside Share. */}
-      <div className="section-note-status">
-        <div className="section-note-status-row">
-          {meta && <span className="muted section-note-meta">{meta}</span>}
-          {readOnly && <PinnedPaperBadge ownerName={sharedByName} />}
-          <span className="paper-note-status">
-            <StatusSelect
-              value={section.status}
-              statuses={REPORT_STATUSES}
-              disabled={readOnly || busy}
-              onChange={(st) => void changeStatus(st)}
-              label="Section status"
+    <div className="paper-note section-note">
+      <nav className="record-bar" aria-label="Section">
+        <BackButton label="Report" onClick={onBack} />
+        {section.sectionNo && <span className="record-mono record-bar-id">§{section.sectionNo}</span>}
+        {readOnly && <PinnedPaperBadge ownerName={sharedByName} />}
+        <StatusSelect
+          value={section.status}
+          statuses={REPORT_STATUSES}
+          disabled={readOnly || busy}
+          onChange={(st) => void changeStatus(st)}
+          label="Section status"
+        />
+        <div className="record-actions">
+          {!readOnly && (
+            <ViewSwitch
+              label="Section view"
+              value={readView ? "read" : "edit"}
+              onChange={(next) => setReadView(next === "read")}
+              options={[
+                { value: "edit", label: "Edit" },
+                { value: "read", label: "Read" },
+              ]}
             />
-          </span>
+          )}
+          <CommentsToggle
+            resourceType="report_section"
+            resourceId={section.id}
+            canComment={readOnly ? canComment : true}
+            isOwner={!readOnly}
+            variant="detail"
+          />
+          {!readOnly && (
+            <>
+              <ShareButton
+                resourceType="report_section"
+                resourceId={section.id}
+                title={`Share: ${section.title}`}
+              />
+              <CardMenu
+                label="More section actions"
+                items={[
+                  {
+                    id: "edit-details",
+                    label: "Rename section…",
+                    onSelect: () => {
+                      setEditTitle(section.title);
+                      setEditDetailsOpen(true);
+                    },
+                  },
+                  {
+                    id: "delete",
+                    label: "Delete section",
+                    danger: true,
+                    disabled: busy,
+                    onSelect: () => void remove(),
+                  },
+                ]}
+              />
+            </>
+          )}
         </div>
+      </nav>
+
+      {editDetailsOpen && (
+        <Modal title="Rename section" onClose={() => !editBusy && setEditDetailsOpen(false)}>
+          <form
+            className="add-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editTitle.trim() || editBusy) return;
+              setEditBusy(true);
+              void getContainer()
+                .report.manageReportSection.setTitle(section.id, editTitle.trim())
+                .then((updated) => {
+                  onReplace(updated);
+                  setEditDetailsOpen(false);
+                })
+                .catch((err) => setSaveError(formatError(err)))
+                .finally(() => setEditBusy(false));
+            }}
+          >
+            <div className="field">
+              <label htmlFor="sec-edit-title">Title</label>
+              <input id="sec-edit-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus required />
+            </div>
+            <ModalActions>
+              <Button variant="ghost" disabled={editBusy} onClick={() => setEditDetailsOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={editBusy || !editTitle.trim()}>
+                {editBusy ? "Saving…" : "Save"}
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      )}
+
+      <header className="record-head">
+        <h1 className="paper-article-title">
+          {section.sectionNo && <span className="muted">{section.sectionNo} </span>}
+          {section.title}
+        </h1>
+        {meta && <p className="record-mono record-meta">{meta}</p>}
         {progress !== null && (
           <div className="progress-bar section-note-progress" aria-hidden="true">
             <span style={{ width: `${progress}%` }} />
           </div>
         )}
-      </div>
+      </header>
 
-      <div className="paper-note-head section-note-toolbar" role="toolbar" aria-label="Section">
-        <CommentsToggle
-          resourceType="report_section"
-          resourceId={section.id}
-          canComment={readOnly ? canComment : true}
-          isOwner={!readOnly}
-          variant="detail"
-        />
-        {!readOnly && (
-          <div className="card-foot-right">
-            <ShareButton
-              resourceType="report_section"
-              resourceId={section.id}
-              title={`Share: ${section.title}`}
-            />
-            <CardMenu
-              label="More section actions"
-              items={[
-                {
-                  id: "delete",
-                  label: "Delete section",
-                  danger: true,
-                  disabled: busy,
-                  onSelect: () => void remove(),
-                },
-              ]}
-            />
-          </div>
-        )}
-      </div>
-
-      <h1 className="paper-article-title">
-        {section.sectionNo && <span className="muted">{section.sectionNo} </span>}
-        {section.title}
-      </h1>
-
-      <div className={editing ? "section-note-layout section-note-layout--editing" : "section-note-layout"}>
+      <div className={editing && !readView ? "section-note-layout section-note-layout--editing" : "section-note-layout"}>
       <div className="paper-note-body">
-        {!editing && !hasNotes ? (
+        {(!editing || readView) && !hasNotes ? (
           readOnly ? (
             <p className="muted summary-empty">No note yet.</p>
           ) : (
-            <RowButton onClick={() => setMode("edit")}>
+            <RowButton onClick={() => { setReadView(false); setMode("edit"); }}>
               <span className="record-note-empty">No note yet. Start writing — cite with [[ or @, math with $E = mc^2$.</span>
             </RowButton>
           )
         ) : (
-          <div className={editing ? "record-doc record-doc--edit" : "summary"}>
+          <div className={editing && !readView ? "record-doc record-doc--edit" : "summary"}>
             {pickingArtifact && (
               <ExperimentArtifactPicker onInsert={insertSnippet} onClose={() => setPickingArtifact(false)} />
             )}
             {/* The Editor's own document host, as a section tab mounts it:
                 Edit and Read here are that code, not a copy of it. */}
             <DocumentToolbar
-              lead={!readOnly ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
-              end={!readOnly ? <DocumentViewToggles mode={mode} visual={visual} onVisual={setVisual} /> : undefined}
-              editor={editing ? editorHandle : undefined}
+              lead={!readOnly && !readView ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
+              end={!readOnly && !readView ? <DocumentViewToggles mode={mode} visual={visual} onVisual={setVisual} /> : undefined}
+              editor={editing && !readView ? editorHandle : undefined}
               onError={setSaveError}
               insertItems={
                 editing && !busy
@@ -239,7 +291,7 @@ export function SectionNote({
             <DocumentBody
               key={editorKey}
               tab={{ kind: "report_section", id: section.id }}
-              mode={editing ? "edit" : "read"}
+              mode={editing && !readView ? "edit" : "read"}
               body={section.notes ?? ""}
               completions={completions}
               citationFormat={citationFormat}

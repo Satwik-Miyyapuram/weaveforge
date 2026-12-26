@@ -60,6 +60,7 @@ export function AnnotationSidebar({
 }: AnnotationSidebarProps) {
   // Remembered between visits (P11), like the tab that holds this list.
   const [kindFilter, setKindFilter] = usePersistedState<AnnotationKindFilter>("reader.sidebar.kind", "all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [pageFilter, setPageFilter] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -74,7 +75,13 @@ export function AnnotationSidebar({
   }, [annotations]);
 
   const showFilters = annotations.length > FILTER_AT;
-  const filtered = !showFilters ? annotations : annotations.filter((a) => {
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = annotations.filter((a) => {
+    if (q) {
+      const hay = `${a.text} ${a.comment} ${a.tags.join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (!showFilters) return true;
     if (!matchesKind(a, kindFilter)) return false;
     if (tagFilter && !a.tags.includes(tagFilter)) return false;
     if (pageFilter.trim() !== "") {
@@ -151,16 +158,26 @@ export function AnnotationSidebar({
 
   return (
     <aside className="pdf-reader-sidebar" aria-label="Annotations">
-      {filtered.length > 0 && (
-      <div className="pdf-reader-sidebar-head">
-        <IconButton label="Filtered annotations actions" size="sm" onClick={openFilteredMenu}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="12" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="19" cy="12" r="2" />
-          </svg>
-        </IconButton>
-      </div>
+      {annotations.length > 0 && (
+        <div className="pdf-reader-sidebar-head">
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Search annotations…"
+            aria-label="Search annotations"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {filtered.length > 0 && (
+            <IconButton label="Filtered annotations actions" size="sm" onClick={openFilteredMenu}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
+            </IconButton>
+          )}
+        </div>
       )}
       {/* What the list shows. Pressed buttons rather than a tablist: they
           filter one list, they do not switch between panels. Mock B keeps a

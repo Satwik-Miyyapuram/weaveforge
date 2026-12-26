@@ -97,12 +97,17 @@
    */
   /* The desktop title bar's height (title-bar.css), 0 unless it is showing. */
   --titlebar-h: 0px;
+  --nav-rail-width: 0px;
   --z-sticky: 20;    /* the sub-tab strip; sticky screen headers */
   --z-nav: 30;       /* the primary nav, sidebar or bottom bar */
+  --z-fab: 40;       /* floating action button above primary nav */
+  --z-sheet: 45;     /* mobile bottom/edge sheets above nav, below popovers */
   --z-popover: 60;   /* menus, sheets and selects anchored to a control */
   --z-overlay: 80;   /* full-screen takeovers: focus mode, jump-to, drawers */
+  --z-banner: 85;    /* session-expired and release-notice banners */
+  --z-titlebar: 90;  /* desktop window title bar and its menus, above overlays & banners */
   --z-modal: 10000;  /* .modal-backdrop, portalled to <body> */
-  --z-menu: 10050;   /* a select portalled to <body>, above the modal it opened from */
+  --z-menu: 10050;   /* a select or menu portalled to <body>, above the modal it opened from */
   --z-toast: 10100;  /* toasts, above everything */
 
   /* The editor's two tints (DA-107). Both used to be accent washes, so a

@@ -13,7 +13,7 @@ import {
   placeContextMenu,
   subscribeContextMenu,
 } from "./context-menu-store";
-import { useDismissOnOutside } from "@/lib/hooks/use-dismiss-on-outside";
+import { isTargetWithinOrOwnedFlyout, useDismissOnOutside } from "@/lib/hooks/use-dismiss-on-outside";
 
 /** Draws the right-click menu (`context-menu-store`). Mount once, in the app shell. */
 export function ContextMenuHost() {
@@ -37,13 +37,18 @@ export function ContextMenuHost() {
 
   useEffect(() => {
     if (!open) return;
-    // The menu points at what was under the pointer; once that moves it is stale.
+    // The menu points at what was under the pointer; once that moves it is stale,
+    // except scrolling inside the context menu itself or its submenu flyout.
     const close = () => closeContextMenu();
-    window.addEventListener("scroll", close, true);
+    const onScroll = (event: Event) => {
+      if (isTargetWithinOrOwnedFlyout(event.target, [panelRef])) return;
+      closeContextMenu();
+    };
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
     };
@@ -58,7 +63,7 @@ export function ContextMenuHost() {
         position: "fixed",
         left: place?.left ?? state.x,
         top: place?.top ?? state.y,
-        zIndex: 1000,
+        zIndex: "var(--z-menu)",
         visibility: place ? "visible" : "hidden",
       }}
       onContextMenu={(event) => event.preventDefault()}

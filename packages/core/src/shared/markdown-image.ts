@@ -35,24 +35,40 @@ export async function materializeBlobImages(
 ): Promise<MaterializedBody> {
   const normalized = normalize(body);
   let result = normalized;
+  let cursor = 0;
   const failures: unknown[] = [];
+  const uploaded = new Map<string, string>();
   const refs = rust().findImageRefs(normalized, "blob:", true);
   for (const ref of refs) {
-    let blob: Blob;
-    try {
-      const res = await fetch(ref.head + ref.rest);
-      if (!res.ok) continue;
-      blob = await res.blob();
-    } catch {
-      continue; // stale blob URL: keep the original ref
+    const idx = result.indexOf(ref.text, cursor);
+    if (idx === -1) continue;
+    const url = ref.head + ref.rest;
+    let path = uploaded.get(url);
+    if (path === undefined) {
+      let blob: Blob;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          cursor = idx + ref.text.length;
+          continue;
+        }
+        blob = await res.blob();
+      } catch {
+        cursor = idx + ref.text.length;
+        continue; // stale blob URL: keep the original ref
+      }
+      try {
+        path = await upload(ownerId, blob, rust().imageExtensionForMime(blob.type));
+        uploaded.set(url, path);
+      } catch (err) {
+        failures.push(err);
+        cursor = idx + ref.text.length;
+        continue;
+      }
     }
-    try {
-      const path = await upload(ownerId, blob, rust().imageExtensionForMime(blob.type));
-      // A function, so `$&`, `$$` and the like in the alt text are not expanded.
-      result = result.replace(ref.text, () => rust().markdownImage(`${prefix}${path}`, ref.alt || "image"));
-    } catch (err) {
-      failures.push(err);
-    }
+    const replacement = rust().markdownImage(`${prefix}${path}`, ref.alt || "image");
+    result = result.slice(0, idx) + replacement + result.slice(idx + ref.text.length);
+    cursor = idx + replacement.length;
   }
   return { body: result, uploadError: uploadFailure(failures) };
 }

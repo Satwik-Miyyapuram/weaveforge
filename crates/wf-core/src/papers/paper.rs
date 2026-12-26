@@ -134,13 +134,35 @@ pub fn extract_hashtag_refs(text: Option<&str>) -> Vec<HashtagRef> {
     out
 }
 
+/// Append normalized `#hashtags` from `text` into `out`, skipping any already in `seen`.
+pub(crate) fn collect_hashtags(text: &str, seen: &mut HashSet<String>, out: &mut Vec<String>) {
+    // '#' is not a tag character, so each match starts at a '#' and no '#' is skipped.
+    for (start, _) in text.match_indices('#') {
+        let body_len: usize = text[start + 1..]
+            .chars()
+            .take_while(|&ch| is_tag_char(ch))
+            .map(char::len_utf8)
+            .sum();
+        if body_len == 0 {
+            continue;
+        }
+        let tag = text[start + 1..start + 1 + body_len].to_lowercase();
+        if seen.insert(tag.clone()) {
+            out.push(tag);
+        }
+    }
+}
+
 /// Pull `#hashtags` out of free text, normalized (no '#', lowercase, deduped).
 #[must_use]
 pub fn extract_hashtags(text: Option<&str>) -> Vec<String> {
-    extract_hashtag_refs(text)
-        .into_iter()
-        .map(|r| r.tag)
-        .collect()
+    let Some(text) = text else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    collect_hashtags(text, &mut seen, &mut out);
+    out
 }
 
 /// Whether a paper's summary is missing, only whitespace, or only the old placeholder.

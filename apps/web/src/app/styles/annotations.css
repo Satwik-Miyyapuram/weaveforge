@@ -62,6 +62,8 @@
 .section-excerpt-actions select,
 .section-excerpt-actions .custom-select-container { max-width: 100%; min-width: 0; flex: 1 1 140px; }
 
+.jump-to-head { display: flex; align-items: center; gap: 8px; }
+.jump-to-head input { flex: 1; min-width: 0; }
 .jump-to-dialog input { width: 100%; }
 .jump-to-list { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow: auto; }
 .jump-to-list button {

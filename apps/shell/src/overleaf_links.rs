@@ -1,6 +1,5 @@
 //! Overleaf sync links: the folder rules, the stored link list, the list, link and unlink actions, and the git status, pull and push.
 
-use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
@@ -317,10 +316,7 @@ pub fn overleaf_git_dir(store: &Path, root: &Path, folder: &str, project_id: &st
     hasher.update(root_text.as_bytes());
     hasher.update([0_u8]);
     hasher.update(folder.as_bytes());
-    let mut hash = String::with_capacity(12);
-    for byte in hasher.finalize().iter().take(6) {
-        let _ = write!(hash, "{byte:02x}");
-    }
+    let hash = crate::util::hex_encode(&hasher.finalize()[..6]);
     store.join(format!("{hash}-{project_id}.git"))
 }
 
@@ -521,6 +517,7 @@ fn prune_git_dir(git: &OverleafGit, root: &Path, links: &[OverleafLink], project
         return;
     };
     let dir = overleaf_git_dir(&git.store, root, &folder, id);
+    crate::util::clear_read_only(&dir);
     let _ = std::fs::remove_dir_all(dir);
 }
 

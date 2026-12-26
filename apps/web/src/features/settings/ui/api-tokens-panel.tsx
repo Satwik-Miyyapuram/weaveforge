@@ -126,7 +126,7 @@ export function ApiTokensPanel() {
                 <span>Expires {formatWhen(t.expiresAt)}</span>
                 <span>Last used {formatWhen(t.lastUsedAt)}</span>
               </div>
-              <Button variant="danger" size="sm" onClick={() => setRevoking(t.id)}>
+              <Button variant="cancel" size="sm" onClick={() => setRevoking(t.id)}>
                 Revoke
               </Button>
             </li>

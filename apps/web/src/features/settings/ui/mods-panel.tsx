@@ -2,7 +2,7 @@
 
 import { MODS_DIR } from "@weaveforge/mod-api";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/button";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
@@ -46,7 +46,7 @@ export function ModRows({
           </label>
           <span className="muted">
             {row.version && <> v{row.version}</>}
-            {row.author && <> · {row.author}</>} · {STATE_LABEL[row.state]} · <Link href={`/mods?id=${row.id}`}>Open</Link>
+            {row.author && <> · {row.author}</>} · {STATE_LABEL[row.state]} · <Link href={`/mods?id=${encodeURIComponent(row.id)}`}>Open</Link>
           </span>
           {row.description && <p className="muted api-token-intro">{row.description}</p>}
           {row.permissions.length > 0 && <p className="muted api-token-intro">Can use: {row.permissions.join(", ")}</p>}
@@ -84,6 +84,7 @@ export function ModsPanel() {
   const [repo, setRepo] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   function toggle(id: string, on: boolean) {
     const next = on ? [...new Set([...enabled, id])] : enabled.filter((x) => x !== id);
@@ -157,17 +158,21 @@ export function ModsPanel() {
         <Button size="sm" disabled={busy || repo.trim() === ""} onClick={installFromGithub}>
           Install from GitHub
         </Button>
-        <label className="wf-btn wf-sm mod-folder-pick">
+        <Button size="sm" disabled={busy} onClick={() => folderInputRef.current?.click()}>
           Install from folder
-          <input
-            type="file"
-            hidden
-            disabled={busy}
-            // webkitdirectory picks a whole folder; React has no typed prop for it.
-            {...{ webkitdirectory: "" }}
-            onChange={(e) => installFromFolder(e.target.files)}
-          />
-        </label>
+        </Button>
+        <input
+          ref={folderInputRef}
+          type="file"
+          hidden
+          disabled={busy}
+          // webkitdirectory picks a whole folder; React has no typed prop for it.
+          {...{ webkitdirectory: "" }}
+          onChange={(e) => {
+            installFromFolder(e.target.files);
+            e.target.value = "";
+          }}
+        />
       </div>
       {message && (
         <p className={message.ok ? "muted" : "github-connect-reauth"} role={message.ok ? "status" : "alert"}>

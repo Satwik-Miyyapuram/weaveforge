@@ -64,16 +64,39 @@ class InkGestureView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (toolMode == InkToolMode.NONE) return false
+        // Capture prior route before re-evaluating: on ACTION_CANCEL the router
+        // resets to PASS_THROUGH, which would otherwise drop the cancel before
+        // `overlay` can clear wet ink and unlatch `penPointerId`.
+        val previousRoute = route
+        // Once `onInterceptTouchEvent` returns true, subsequent events in the same
+        // gesture go straight here; re-evaluate routing so a stylus arriving after
+        // an intercepted palm transitions to CAPTURE_PEN.
+        route = router.route(event.flatten(), toolMode, route)
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL && previousRoute == GestureRoute.CAPTURE_PEN) {
+            overlay?.dispatchTouchEvent(event)
+            overlay?.clear()
+            router.reset()
+            route = GestureRoute.PASS_THROUGH
+            return true
+        }
         return when (route) {
-            GestureRoute.PASS_THROUGH ->
+            GestureRoute.PASS_THROUGH -> {
                 // Not reachable through the framework — interception was false, so the
                 // child consumed the event — but a re-dispatch would land here, and
                 // forwarding an event the child has already seen would apply it twice.
+                if (endsGesture(event)) {
+                    router.reset()
+                    route = GestureRoute.PASS_THROUGH
+                }
                 true
+            }
 
             GestureRoute.CAPTURE_PEN -> {
                 overlay?.dispatchTouchEvent(event)
-                if (endsGesture(event)) router.reset()
+                if (endsGesture(event)) {
+                    router.reset()
+                    route = GestureRoute.PASS_THROUGH
+                }
                 true
             }
 
@@ -81,7 +104,10 @@ class InkGestureView @JvmOverloads constructor(
                 // Absorbed: a palm, or more fingers than a page gesture uses. If the
                 // page was moving it has been cancelled by now, so the paper simply
                 // stops under the resting hand.
-                if (endsGesture(event)) router.reset()
+                if (endsGesture(event)) {
+                    router.reset()
+                    route = GestureRoute.PASS_THROUGH
+                }
                 true
             }
         }

@@ -17,6 +17,7 @@ import { FormError } from "@/components/form-error";
 import { formatError } from "@/lib/format-error";
 import { ChevronIcon } from "@/components/chevron-icon";
 import { logToApp } from "@/lib/error-report/app-log";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { Button } from "@/components/button";
 import { Switch } from "@/components/controls";
 import { typedCore } from "@/lib/rust-core";
@@ -92,7 +93,7 @@ export function AiAccessPanel({ settings, onChange, onManageTokens }: {
   const [busy, setBusy] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [connection, setConnection] = useState<{ sessionId: string; secret: string } | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copiedKey: copied, copy: copyWithFeedback } = useCopyFeedback(1200);
   const [rememberConnection, setRememberConnection] = useState(() => Boolean(typedCore().getUserIntegrationField(settings, "mcp", "pairingSecret")));
   const access: AiAccessSettings = settings.aiAccess ?? DEFAULT_AI_ACCESS;
   /** Blocks empty persist until first rehydrate attempt finishes (avoids wiping ciphertext). */
@@ -264,14 +265,10 @@ export function AiAccessPanel({ settings, onChange, onManageTokens }: {
     });
   }
 
-  async function copyConnection(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-      window.setTimeout(() => setCopied(null), 1200);
-    } catch (err) {
-      setSessionError(`Your browser blocked copying this value. Allow clipboard access and try again. (${formatError(err)})`);
-    }
+  function copyConnection(label: string, value: string) {
+    return copyWithFeedback(label, value, (err) =>
+      setSessionError(`Your browser blocked copying this value. Allow clipboard access and try again. (${formatError(err)})`),
+    );
   }
 
   // The relay this panel drives is a server-side queue paired with a token

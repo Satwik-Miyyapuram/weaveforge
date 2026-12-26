@@ -3,68 +3,11 @@
 //! renderer, and the expensive direction — names, absolute coordinates, real
 //! numbers — is built here for segmentation, recognition, tests and `wf ink dump`.
 
-use super::chunk::{InkChunkLayout, check_ink_chunk_body};
-use super::ink_page::{
-    InkColour, InkLineRecord, InkPage, InkShape, InkStroke, InkStrokeInput, InkTool,
-    make_ink_stroke,
+use super::chunk::{
+    InkChunkLayout, check_ink_chunk_body, colour_at, i16_at, shape_at, tool_at, u16_at, u32_at,
 };
+use super::ink_page::{InkLineRecord, InkPage, InkStroke, InkStrokeInput, make_ink_stroke};
 use super::width::INK_PEN_WIDTH;
-
-fn u16_at(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at], bytes[at + 1]])
-}
-
-fn i16_at(bytes: &[u8], at: usize) -> i16 {
-    i16::from_le_bytes([bytes[at], bytes[at + 1]])
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
-/// The tool stored as `index`; an unknown index reads as the pen.
-fn tool_at(index: u8) -> InkTool {
-    match index {
-        1 => InkTool::Highlighter,
-        2 => InkTool::Shape,
-        _ => InkTool::Pen,
-    }
-}
-
-/// The colour stored as `index`; an unknown index reads as the text colour.
-fn colour_at(index: u8) -> InkColour {
-    const COLOURS: [InkColour; 14] = [
-        InkColour::Text,
-        InkColour::Accent,
-        InkColour::Warn,
-        InkColour::Good,
-        InkColour::Info,
-        InkColour::Danger,
-        InkColour::Yellow,
-        InkColour::Red,
-        InkColour::Green,
-        InkColour::Blue,
-        InkColour::Purple,
-        InkColour::Pink,
-        InkColour::Orange,
-        InkColour::Grey,
-    ];
-    COLOURS
-        .get(usize::from(index))
-        .copied()
-        .unwrap_or(InkColour::Text)
-}
-
-/// The shape stored as `index`; an unknown index reads as freehand.
-fn shape_at(index: u8) -> InkShape {
-    match index {
-        1 => InkShape::Line,
-        2 => InkShape::Rect,
-        3 => InkShape::Ellipse,
-        4 => InkShape::Arrow,
-        _ => InkShape::None,
-    }
-}
 
 /// Walk one stroke's points as absolute coordinates and raw `Int16` pressures, in
 /// stroke order. The deltas add up in `f64` as JS numbers do, so nothing wraps here;
@@ -94,15 +37,16 @@ fn walk_stroke(
 
 /// One stroke as the model holds it: absolute points, names, real numbers.
 fn stroke_at(body: &[u8], layout: &InkChunkLayout, index: usize) -> InkStroke {
-    let mut points = Vec::new();
-    let mut pressures = Vec::new();
+    let at = |section: u32, size: usize| section as usize + index * size;
+    let count = usize::from(u16_at(body, at(layout.stroke_point_count, 2)));
+    let mut points = Vec::with_capacity(count * 2);
+    let mut pressures = Vec::with_capacity(count);
     walk_stroke(body, layout, index, |x, y, pressure| {
         points.push(x);
         points.push(y);
         // The pressure cell is an Int16 read into a byte, as `Uint8Array` stores it.
         pressures.push(f64::from(pressure as u8));
     });
-    let at = |section: u32, size: usize| section as usize + index * size;
     let width = body[at(layout.stroke_width, 1)];
     make_ink_stroke(InkStrokeInput {
         points,
@@ -145,12 +89,17 @@ fn line_at(body: &[u8], layout: &InkChunkLayout, index: usize) -> InkLineRecord 
 /// Fails on a body whose tables do not add up, as [`check_ink_chunk_body`].
 pub fn stroke_point_triples(body: &[u8], stroke_index: usize) -> Result<Vec<f64>, String> {
     let layout = check_ink_chunk_body(body)?.layout;
-    let mut triples = Vec::new();
-    if stroke_index < layout.stroke_count as usize {
-        walk_stroke(body, &layout, stroke_index, |x, y, pressure| {
-            triples.extend([x, y, f64::from(pressure)]);
-        });
+    if stroke_index >= layout.stroke_count as usize {
+        return Ok(Vec::new());
     }
+    let count = usize::from(u16_at(
+        body,
+        layout.stroke_point_count as usize + stroke_index * 2,
+    ));
+    let mut triples = Vec::with_capacity(count * 3);
+    walk_stroke(body, &layout, stroke_index, |x, y, pressure| {
+        triples.extend([x, y, f64::from(pressure)]);
+    });
     Ok(triples)
 }
 
@@ -163,7 +112,7 @@ pub fn stroke_point_triples(body: &[u8], stroke_index: usize) -> Result<Vec<f64>
 /// Fails on a body whose tables do not add up, as [`check_ink_chunk_body`].
 pub fn absolute_point_triples(body: &[u8]) -> Result<Vec<i16>, String> {
     let layout = check_ink_chunk_body(body)?.layout;
-    let mut triples = Vec::new();
+    let mut triples = Vec::with_capacity(layout.point_count as usize * 3);
     for index in 0..layout.stroke_count as usize {
         walk_stroke(body, &layout, index, |x, y, pressure| {
             triples.extend([wrap_i16(x), wrap_i16(y), pressure]);
@@ -203,7 +152,7 @@ pub fn page_from_chunk_body(body: &[u8]) -> Result<InkPage, String> {
 mod tests {
     use super::*;
     use crate::chunk::encode_ink_chunk_body;
-    use crate::ink_page::blank_ink_page;
+    use crate::ink_page::{InkColour, InkShape, InkTool, blank_ink_page};
     use crate::paper::InkPaper;
 
     #[test]

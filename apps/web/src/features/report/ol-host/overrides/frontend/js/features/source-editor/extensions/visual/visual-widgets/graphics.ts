@@ -24,6 +24,17 @@ export class GraphicsWidget extends WidgetType {
   destroyed = false
   height = 300 // for estimatedHeight, updated when the image is loaded
   pdfInstance: PDFDocumentProxy | null = null
+  private pendingObjectUrls = new Set<string>()
+
+  private trackObjectUrl(url: string): string {
+    this.pendingObjectUrls.add(url)
+    return url
+  }
+
+  private releaseObjectUrl(url: string) {
+    this.pendingObjectUrls.delete(url)
+    URL.revokeObjectURL(url)
+  }
 
   constructor(
     public filePath: string,
@@ -91,6 +102,10 @@ export class GraphicsWidget extends WidgetType {
 
   destroy() {
     this.destroyed = true
+    for (const url of this.pendingObjectUrls) {
+      URL.revokeObjectURL(url)
+    }
+    this.pendingObjectUrls.clear()
     if (this.pdfInstance) {
       schedulePdfDestroy(this.pdfInstance)
       this.pdfInstance = null
@@ -174,14 +189,15 @@ export class GraphicsWidget extends WidgetType {
     fetchImageUrl(url)
       .then(objectUrl => {
         if (this.destroyed) return URL.revokeObjectURL(objectUrl)
+        this.trackObjectUrl(objectUrl)
         image.addEventListener('load', () => {
-          URL.revokeObjectURL(objectUrl)
+          this.releaseObjectUrl(objectUrl)
           image.classList.remove('ol-cm-graphics-loading')
           this.height = image.height // for estimatedHeight
           view.requestMeasure()
         })
         image.addEventListener('error', () => {
-          URL.revokeObjectURL(objectUrl)
+          this.releaseObjectUrl(objectUrl)
           showError()
         })
         image.src = objectUrl
@@ -221,10 +237,10 @@ export class GraphicsWidget extends WidgetType {
         }
 
         const blob = new Blob([svgText], { type: 'image/svg+xml' })
-        const objectUrl = URL.createObjectURL(blob)
+        const objectUrl = this.trackObjectUrl(URL.createObjectURL(blob))
 
         const showError = () => {
-          URL.revokeObjectURL(objectUrl)
+          this.releaseObjectUrl(objectUrl)
           const errorElement = this.createErrorElement(view)
           wrapper.replaceChildren(errorElement)
           this.height = wrapper.clientHeight
@@ -234,7 +250,7 @@ export class GraphicsWidget extends WidgetType {
         image.addEventListener(
           'load',
           () => {
-            URL.revokeObjectURL(objectUrl)
+            this.releaseObjectUrl(objectUrl)
             image.classList.remove('ol-cm-graphics-loading')
             this.height = image.height
             view.requestMeasure()

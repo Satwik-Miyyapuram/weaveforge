@@ -3,6 +3,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// File extension of a document's log.
 const EXT: &str = ".ylog";
@@ -110,10 +111,101 @@ fn keep_aside(path: &Path, tail: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// An open update log for one document.
-pub struct UpdateLog {
+/// Shared file state behind [`UpdateLog`] and [`LogHandle`].
+struct LogState {
     path: PathBuf,
     file: File,
+}
+
+/// Cloneable handle to a room's update log so blocking disk I/O can run on
+/// `tokio::task::spawn_blocking` without holding the room mutex.
+#[derive(Clone)]
+pub struct LogHandle {
+    state: Arc<Mutex<LogState>>,
+}
+
+impl LogHandle {
+    /// Appends one update and fsyncs it.
+    pub fn append(&self, update: &[u8]) -> io::Result<()> {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        append_to_file(&mut guard.file, update)
+    }
+
+    /// The log file's length in bytes.
+    pub fn byte_len(&self) -> io::Result<u64> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.file.metadata().map(|meta| meta.len())
+    }
+
+    /// Empties the log, after its updates are saved.
+    pub fn truncate(&self) -> io::Result<()> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        truncate_path(&guard.path)
+    }
+
+    /// Replaces the whole log with the single record `update`.
+    pub fn replace_with(&self, update: &[u8]) -> io::Result<()> {
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        replace_log_state(&mut guard, update)
+    }
+}
+
+fn append_to_file(file: &mut File, update: &[u8]) -> io::Result<()> {
+    let len = u32::try_from(update.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "update longer than u32::MAX"))?;
+    // One write, so a crash leaves at most a torn record at the tail.
+    let mut record = Vec::with_capacity(4 + update.len());
+    record.extend_from_slice(&len.to_le_bytes());
+    record.extend_from_slice(update);
+    file.write_all(&record)?;
+    file.sync_data()
+}
+
+fn truncate_path(path: &Path) -> io::Result<()> {
+    // An append-only handle cannot set_len on Windows, so truncate through a write handle.
+    let file = OpenOptions::new().write(true).open(path)?;
+    file.set_len(0)?;
+    file.sync_data()
+}
+
+fn replace_log_state(state: &mut LogState, update: &[u8]) -> io::Result<()> {
+    let name = state
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // Not ending in `.ylog`, so a side file left by a crash is never listed as a log.
+    let side = state.path.with_file_name(format!("{name}.tmp"));
+    let len = u32::try_from(update.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "update longer than u32::MAX"))?;
+    let mut out = File::create(&side)?;
+    out.write_all(&len.to_le_bytes())?;
+    out.write_all(update)?;
+    out.sync_all()?;
+    // Windows cannot rename over a file this process still holds open, so let go of the
+    // log first; `out` holds the slot until the log is reopened below.
+    drop(std::mem::replace(&mut state.file, out));
+    let renamed = fs::rename(&side, &state.path);
+    // Reopened either way: the new log after a rename, the untouched old one after a
+    // failed one. Appends must never go to the side file.
+    let reopened = OpenOptions::new().append(true).read(true).open(&state.path);
+    let reopen_failed = match reopened {
+        Ok(file) => {
+            state.file = file;
+            None
+        }
+        Err(err) => Some(err),
+    };
+    if renamed.is_err() || reopen_failed.is_some() {
+        let _gone: io::Result<()> = fs::remove_file(&side);
+    }
+    renamed?;
+    reopen_failed.map_or(Ok(()), Err)
+}
+
+/// An open update log for one document.
+pub struct UpdateLog {
+    state: Arc<Mutex<LogState>>,
 }
 
 impl UpdateLog {
@@ -145,26 +237,35 @@ impl UpdateLog {
             cut.set_len(good)?;
             cut.sync_data()?;
         }
-        Ok(Self { path, file })
+        Ok(Self {
+            state: Arc::new(Mutex::new(LogState { path, file })),
+        })
+    }
+
+    /// A cloneable handle for running disk I/O on a blocking worker thread.
+    #[must_use]
+    pub fn handle(&self) -> LogHandle {
+        LogHandle {
+            state: self.state.clone(),
+        }
     }
 
     /// Appends one update and fsyncs it.
     pub fn append(&mut self, update: &[u8]) -> io::Result<()> {
-        let len = u32::try_from(update.len()).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "update longer than u32::MAX")
-        })?;
-        // One write, so a crash leaves at most a torn record at the tail.
-        let mut record = Vec::with_capacity(4 + update.len());
-        record.extend_from_slice(&len.to_le_bytes());
-        record.extend_from_slice(update);
-        self.file.write_all(&record)?;
-        self.file.sync_data()
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        append_to_file(&mut guard.file, update)
     }
 
     /// Calls `visit` with each complete update in order, reading one record at a time so the
     /// whole log is never held in memory; a torn tail is skipped.
     pub fn for_each(&self, visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
-        visit_records(&self.path, visit).map(|_| ())
+        let path = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .path
+            .clone();
+        visit_records(&path, visit).map(|_| ())
     }
 
     /// Every complete update in the file, in order; a torn tail is ignored.
@@ -179,62 +280,32 @@ impl UpdateLog {
 
     /// Empties the log, after its updates are saved.
     pub fn truncate(&mut self) -> io::Result<()> {
-        // An append-only handle cannot set_len on Windows, so truncate through a write handle.
-        let file = OpenOptions::new().write(true).open(&self.path)?;
-        file.set_len(0)?;
-        file.sync_data()
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        truncate_path(&guard.path)
     }
 
     /// The log file's length in bytes.
     pub fn byte_len(&self) -> io::Result<u64> {
-        self.file.metadata().map(|meta| meta.len())
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.file.metadata().map(|meta| meta.len())
     }
 
     /// Replaces the whole log with the single record `update`. The record is written to a side
     /// file and renamed over the log, so a crash leaves either the old log or the new one.
     pub fn replace_with(&mut self, update: &[u8]) -> io::Result<()> {
-        let name = self
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        // Not ending in `.ylog`, so a side file left by a crash is never listed as a log.
-        let side = self.path.with_file_name(format!("{name}.tmp"));
-        let len = u32::try_from(update.len()).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "update longer than u32::MAX")
-        })?;
-        let mut out = File::create(&side)?;
-        out.write_all(&len.to_le_bytes())?;
-        out.write_all(update)?;
-        out.sync_all()?;
-        // Windows cannot rename over a file this process still holds open, so let go of the
-        // log first; `out` holds the slot until the log is reopened below.
-        drop(std::mem::replace(&mut self.file, out));
-        let renamed = fs::rename(&side, &self.path);
-        // Reopened either way: the new log after a rename, the untouched old one after a
-        // failed one. Appends must never go to the side file.
-        let reopened = OpenOptions::new().append(true).read(true).open(&self.path);
-        let reopen_failed = match reopened {
-            Ok(file) => {
-                self.file = file;
-                None
-            }
-            Err(err) => Some(err),
-        };
-        // No side file may outlive this call. If both steps failed, `self.file` is still the
-        // side handle and appends after this go nowhere lasting; the room stays dirty, so the
-        // next save keeps them in the database.
-        if renamed.is_err() || reopen_failed.is_some() {
-            let _gone: io::Result<()> = fs::remove_file(&side);
-        }
-        renamed?;
-        reopen_failed.map_or(Ok(()), Err)
+        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        replace_log_state(&mut guard, update)
     }
 
     /// Deletes the log file; a log that is already gone is fine.
     pub fn remove(self) -> io::Result<()> {
-        let Self { path, file } = self;
-        drop(file);
+        let path = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .path
+            .clone();
+        drop(self.state);
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),

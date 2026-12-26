@@ -238,6 +238,7 @@ export function MoreMenu({
               {onExportSvg ? (
                 <MenuItemButton onClick={choose(onExportSvg)}>
                   Vector SVG
+                  <kbd>{readyCore().shortcutLabel("⌘⇧G", isMacPlatform())}</kbd>
                 </MenuItemButton>
               ) : null}
             </div>

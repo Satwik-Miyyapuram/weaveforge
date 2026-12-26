@@ -60,6 +60,7 @@ fn tiered_storage(port: u16) -> StorageConfig {
         cold: None,
         view_secret: Some("s".to_string()),
         view_origin: None,
+        view_allowed_hosts: Vec::new(),
     }
 }
 
@@ -391,6 +392,7 @@ async fn upload_with_no_hot_store_is_500_and_sends_nothing() {
         cold: None,
         view_secret: None,
         view_origin: None,
+        view_allowed_hosts: Vec::new(),
     };
     let state = state(&up, storage);
     let client = reqwest::Client::new();
@@ -436,6 +438,105 @@ async fn upload_puts_to_hot_then_registers_the_size() {
     assert_eq!(put[0].body, vec![1, 2, 3]);
     assert_eq!(put[0].header("content-type"), Some("image/png"));
     assert_eq!(body_json(&calls(&up, REGISTRY)[0])["size_bytes"], json!(3));
+}
+
+#[tokio::test]
+async fn upload_rolls_back_object_when_registry_register_fails_and_no_prior_row() {
+    let up = serve(vec![
+        (HOT_PUT, vec![empty_reply(200), empty_reply(204)]),
+        (
+            REGISTRY,
+            vec![
+                json_reply(500, r#"{"code":"XX000","message":"boom"}"#),
+                json_reply(200, "[]"),
+            ],
+        ),
+    ])
+    .await;
+    let state = state(&up, tiered_storage(up.port));
+    let client = reqwest::Client::new();
+    let base = data_url(&up);
+    let db = UserDb::new(&client, &base, "anon", "token");
+    let err = blob_store::upload(
+        &state,
+        &db,
+        "paper-images",
+        "u1/a.png",
+        vec![1, 2, 3],
+        "image/png",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), 500);
+    let hot_calls = calls(&up, HOT_PUT);
+    let methods: Vec<&str> = hot_calls.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["PUT", "DELETE"]);
+}
+
+#[tokio::test]
+async fn upload_does_not_delete_object_when_prior_registry_row_exists() {
+    let up = serve(vec![
+        (HOT_PUT, vec![empty_reply(200)]),
+        (
+            REGISTRY,
+            vec![
+                json_reply(503, r#"{"message":"unavailable"}"#),
+                json_reply(200, r#"[{"tier":"hot"}]"#),
+            ],
+        ),
+    ])
+    .await;
+    let state = state(&up, tiered_storage(up.port));
+    let client = reqwest::Client::new();
+    let base = data_url(&up);
+    let db = UserDb::new(&client, &base, "anon", "token");
+    let err = blob_store::upload(
+        &state,
+        &db,
+        "paper-images",
+        "u1/a.png",
+        vec![1, 2, 3],
+        "image/png",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), 500);
+    let hot_calls = calls(&up, HOT_PUT);
+    let methods: Vec<&str> = hot_calls.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["PUT"]);
+}
+
+#[tokio::test]
+async fn upload_does_not_delete_object_when_registry_check_also_fails() {
+    let up = serve(vec![
+        (HOT_PUT, vec![empty_reply(200)]),
+        (
+            REGISTRY,
+            vec![
+                json_reply(503, r#"{"message":"unavailable"}"#),
+                json_reply(503, r#"{"message":"still down"}"#),
+            ],
+        ),
+    ])
+    .await;
+    let state = state(&up, tiered_storage(up.port));
+    let client = reqwest::Client::new();
+    let base = data_url(&up);
+    let db = UserDb::new(&client, &base, "anon", "token");
+    let err = blob_store::upload(
+        &state,
+        &db,
+        "paper-images",
+        "u1/a.png",
+        vec![1, 2, 3],
+        "image/png",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.status(), 500);
+    let hot_calls = calls(&up, HOT_PUT);
+    let methods: Vec<&str> = hot_calls.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["PUT"]);
 }
 
 #[tokio::test]
@@ -497,6 +598,7 @@ async fn remove_with_no_hot_store_is_500_before_the_registry_lookup() {
         cold: None,
         view_secret: None,
         view_origin: None,
+        view_allowed_hosts: Vec::new(),
     };
     let state = state(&up, storage);
     let client = reqwest::Client::new();

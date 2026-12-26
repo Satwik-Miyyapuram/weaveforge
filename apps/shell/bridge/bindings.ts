@@ -162,20 +162,6 @@ export const commands = {
 	 */
 	vaultWriteIf: (path: string, contents: string, expected: string | null) => typedError<boolean, ShellError_Serialize>(__TAURI_INVOKE("vault_write_if", { path, contents, expected })),
 	/**
-	 *  Reads a binary file in the chosen folder as base64.
-	 * 
-	 *  # Errors
-	 *  No folder chosen, a refused path, or a file over the size cap.
-	 */
-	vaultReadBytes: (path: string) => typedError<string | null, ShellError_Serialize>(__TAURI_INVOKE("vault_read_bytes", { path })),
-	/**
-	 *  Writes a binary file in the chosen folder from base64.
-	 * 
-	 *  # Errors
-	 *  Invalid base64, no folder chosen, a refused path, or contents over the size cap.
-	 */
-	vaultWriteBytes: (path: string, bytes: string) => typedError<null, ShellError_Serialize>(__TAURI_INVOKE("vault_write_bytes", { path, bytes })),
-	/**
 	 *  Lists a folder in the chosen folder; the root when `path` is absent.
 	 * 
 	 *  # Errors

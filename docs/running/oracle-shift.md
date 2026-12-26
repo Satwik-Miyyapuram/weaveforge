@@ -1386,6 +1386,31 @@ echo 1 | sudo tee /sys/class/block/sdX/device/rescan
 sudo resize2fs /dev/sdX
 ```
 
+## Full 1.0.0 rebuild checklist (additions since the initial shift)
+
+When rebuilding the OCI VM from scratch today, include these components from
+`infra/oci/docker-compose.yml` alongside Postgres, PostgREST, Caddy, and MinIO:
+
+1. **`JWT_KEYS` (JWKS)**: `docker-compose.yml` passes `JWT_KEYS` (the Supabase
+   Auth project's public JWK set JSON, alongside `SUPABASE_JWT_SECRET`) so
+   PostgREST and `weaveforge-relay` verify asymmetric ES256/RS256 tokens as well
+   as HS256.
+2. **Realtime tenant keys (`realtime-tenant-keys`)**: Run the one-shot
+   `realtime-tenant-keys` helper in `infra/oci/docker-compose.yml` after
+   Postgres and Realtime start so Supabase Realtime registers the tenant's JWT
+   verification keys.
+3. **Relay server (`--profile relay`)**: Start `weaveforge-relay` with
+   `docker compose --profile relay up -d` (providing `GITHUB_ISSUES_TOKEN`,
+   `BLOB_VIEW_ORIGIN`, and `OVERLEAF_SESSION_KEY` in `.env` as needed; see
+   [`infra/oci/.env.example`](../../infra/oci/.env.example) and
+   [`backend.md`](backend.md)).
+4. **Host watchdog & backup systemd timers**: Install all four timers from
+   `infra/oci/` under `/usr/local/bin/` and `/etc/systemd/system/`:
+   - `api-watch.sh` (every minute — restarts unhealthy PostgREST/Realtime containers or a wedged PostgREST pool)
+   - `disk-watch.sh` (daily — warns at 75% / 90% disk usage)
+   - `pg-backup.sh` (daily — compressed `pg_dump` backups with retention)
+   - `keepalive.sh` (hourly — prevents Always Free idle reclamation)
+
 ## Hardening, once it is real
 
 1. **TLS** — Caddy or nginx in front of PostgREST and MinIO.

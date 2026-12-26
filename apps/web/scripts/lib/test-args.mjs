@@ -13,6 +13,13 @@
 
 const DEFAULT_CONCURRENCY = "1";
 
+function resolveConcurrency(env) {
+  const raw = env?.WF_TEST_CONCURRENCY;
+  if (raw === undefined || raw === "") return DEFAULT_CONCURRENCY;
+  const parsed = Number.parseInt(String(raw), 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? String(parsed) : DEFAULT_CONCURRENCY;
+}
+
 export function testArgs(argv, { isDir, env }) {
   const out = [];
   let named = false;
@@ -32,12 +39,12 @@ export function testArgs(argv, { isDir, env }) {
   }
   if (!named) out.push("src/**/*.test.ts", "src/**/*.test.tsx");
   if (!argv.some((a) => a.startsWith("--test-concurrency"))) {
-    out.unshift(`--test-concurrency=${env.WF_TEST_CONCURRENCY ?? DEFAULT_CONCURRENCY}`);
+    out.unshift(`--test-concurrency=${resolveConcurrency(env)}`);
   }
   return out;
 }
 
 /** node:test arguments for the `*.integration.ts` files, one file at a time by default. */
 export function integrationArgs(files, env) {
-  return [`--test-concurrency=${env.WF_TEST_CONCURRENCY ?? DEFAULT_CONCURRENCY}`, ...files];
+  return [`--test-concurrency=${resolveConcurrency(env)}`, ...files];
 }

@@ -115,9 +115,10 @@ test("a failed citation-tracking check leaves Watch usable and rejects nothing (
       r = create(createElement(AppRouterContext.Provider, { value: router as never }, createElement(AuthContext.Provider, { value: auth }, createElement(ProfileProvider, null, createElement(ProjectContext.Provider, { value: project }, note)))));
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
-    const watch = r.root.findAll((n) => n.type === "button" && n.props.title === "Track new citations");
-    assert.equal(watch.length, 1, "no Watch button");
-    assert.equal(watch[0]!.props.disabled, false, "Watch stayed disabled after the check failed");
+    const menus = r.root.findAll((n) => Array.isArray(n.props?.items) && n.props.items.some((it: { id?: string }) => it.id === "watch"));
+    assert.equal(menus.length, 1, "no MoreMenu with watch item");
+    const watch = menus[0]!.props.items.find((it: { id?: string }) => it.id === "watch");
+    assert.equal(watch.disabled, false, "Watch stayed disabled after the check failed");
     assert.deepEqual(unhandled, []);
   } finally {
     act(() => r?.unmount());

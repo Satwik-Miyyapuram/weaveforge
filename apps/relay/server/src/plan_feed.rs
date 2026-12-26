@@ -6,6 +6,11 @@
 //! desktop app is off. Legacy tokens (anything not `wff_`) read the milestones
 //! tables 1.0.0 drops, so they answer 410 before any lookup (see `crate::gone`).
 //!
+//! Legacy 410 EOL window: keep answering 410 Gone for non-`wff_` calendar links
+//! through the 1.0.x release cycle after `db/held/0167_archive_ported_tables.sql`
+//! is applied (at least one full release cycle so subscribed calendar apps see a
+//! clear gone status), then remove the legacy 410 branch in 1.1.0 (answering 404).
+//!
 //! Laws:
 //! 1. The raw `wff_` token is never sent upstream or logged; only its SHA-256 is.
 //! 2. Rotation is publishing with a new token; the old link finds no row and 404s.
@@ -135,10 +140,31 @@ pub async fn publish(
     let mine = [
         ("item_id", eq(&request.feed_id)),
         ("owner", eq(&caller.user_id)),
+        ("kind", eq("feed")),
     ];
     match db.update_returning(SHARED_DOCS, &mine, &feed).await {
-        Ok(rows) if rows.is_empty() => error_response(403, "Not your feed."),
+        Ok(rows) if rows.is_empty() => {
+            classify_publish_refusal(&db, &request.feed_id, &caller.user_id).await
+        }
         Ok(_) => json_response(200, &json!({"ok": true})),
+        Err(err) => db_failure(&err, "plan-feed-publish"),
+    }
+}
+
+/// Distinguishes 409 Conflict (the caller owns `item_id`, but it is not a feed) from
+/// 403 Forbidden (another user owns `item_id`), after the atomic conditional update matched 0 rows.
+async fn classify_publish_refusal(db: &UserDb<'_>, feed_id: &str, user_id: &str) -> Response {
+    let query = [
+        ("select", "kind".to_owned()),
+        ("item_id", eq(feed_id)),
+        ("owner", eq(user_id)),
+        ("limit", "1".to_owned()),
+    ];
+    match db.select(SHARED_DOCS, &query).await {
+        Ok(rows) if !rows.is_empty() => {
+            error_response(409, "Item already exists with a non-feed kind.")
+        }
+        Ok(_) => error_response(403, "Not your feed."),
         Err(err) => db_failure(&err, "plan-feed-publish"),
     }
 }

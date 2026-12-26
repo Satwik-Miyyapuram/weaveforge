@@ -34,7 +34,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 25px;
+  height: 28px;
   padding-inline-end: 8px;
   color: var(--text);
   font-size: var(--fs);
@@ -429,6 +429,7 @@
    document always has the whole width; the drawer covers most of it and the
    rest stays visible so it is clear what is underneath. */
 .workspace-shell.is-phone {
+  box-sizing: border-box;
   grid-template-columns: 0 minmax(0, 1fr);
   /* The bottom nav floats over the end of the screen; without this it sat on
      the status bar, so "Saved" was never visible on a phone. */
@@ -443,7 +444,7 @@
 
 .workspace-shell.is-phone .explorer-panel {
   position: absolute;
-  inset-block: 0;
+  inset-block: 0 var(--nav-clear);
   inset-inline-start: 0;
   z-index: 6;
   width: min(86vw, 340px);
@@ -491,7 +492,7 @@
   /* Clear of the overlay scrollbar's 12px track, and above it: a thumb
      parked at the top of a scrolled page must not sit over the way out. */
   inset-inline-end: 16px;
-  z-index: 55;
+  z-index: calc(var(--z-overlay) + 1);
   display: inline-flex;
   opacity: 0.55;
   transition: opacity var(--dur-base) ease;
@@ -539,11 +540,11 @@
    above); corners sit 10px in. */
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="left"],
 .pdf-reader.is-focus .ink-palette[data-dock="left"] {
-  inset-inline-start: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto;
+  inset-inline-start: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto; padding: 4px;
 }
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="right"],
 .pdf-reader.is-focus .ink-palette[data-dock="right"] {
-  inset-inline-end: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto;
+  inset-inline-end: 10px; inset-block: 0; margin-block: auto; height: max-content; max-height: calc(100% - 20px); overflow-y: auto; padding: 4px;
 }
 :is(.workspace-shell, .record-ink-focus).is-focus .ink-palette[data-dock="top"],
 .pdf-reader.is-focus .ink-palette[data-dock="top"] {
@@ -734,12 +735,7 @@
   .explorer-row-actions { opacity: 1; }
 }
 
-/* In a 25px row the 28px icon button, lifting on hover, popped out and was cut
-   off. Here it is flat and fits the row: hover tints, nothing moves. */
-:root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon {
-  width: 22px; height: 22px; min-height: 0; min-width: 0; padding: 4px;
-}
-
+/* Keep explorer row icon buttons flat on hover (sized via standard .wf-sm token). */
 :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon svg { width: 16px; height: 16px; }
 
 :root:root .explorer-row .explorer-row-actions > .wf-btn.wf-icon:is(:hover, :active, [data-force~="hover"], [data-force~="press"]) {
@@ -2147,7 +2143,9 @@
 .overlay-scrollbar-track.overlay-scrollbar-window {
   position: fixed;
   top: var(--titlebar-h, 0px);
-  z-index: 1000;
+  right: env(safe-area-inset-right, 0px);
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: calc(var(--z-overlay) - 15);
 }
 
 .overlay-scrollbar-thumb {
@@ -2918,7 +2916,7 @@
  */
 .workspace-host:not([data-shown]) {
   position: fixed;
-  inset: var(--titlebar-h) 0 0 var(--nav-rail-width);
+  inset: var(--titlebar-h, 0px) 0 0 var(--nav-rail-width, 0px);
   visibility: hidden;
   content-visibility: hidden;
   pointer-events: none;

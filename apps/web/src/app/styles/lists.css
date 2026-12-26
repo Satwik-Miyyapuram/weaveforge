@@ -118,12 +118,13 @@
 /* Weight fades one step per level so deep trees read as subordinate, not louder. */
 .lists-screen .list-children .list-children { border-left-color: color-mix(in srgb, var(--line) 65%, transparent); }
 .list-empty { margin: 4px 0 2px; font-size: var(--fs-sm); }
-.list-papers { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; min-width: 0; }
+.list-papers { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 0; min-width: 0; }
 .list-paper-row {
-  display: flex; align-items: center; gap: 8px;
-  font-size: var(--fs); padding: 8px 12px; border-radius: var(--r-control);
+  display: flex; align-items: center; gap: 10px;
+  font-size: var(--fs); padding: 10px 12px; border-radius: var(--r-control);
   min-width: 0; cursor: grab;
 }
+.list-paper-row + .list-paper-row { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .list-paper-row:active { cursor: grabbing; }
 .list-paper-row:hover { background: var(--chip); }
 .list-paper-row.drag-over { background: color-mix(in srgb, var(--accent) 14%, var(--chip)); }
@@ -132,6 +133,14 @@
   user-select: none; line-height: 1;
 }
 .list-paper-title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.list-paper-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: var(--fs-xs); }
+.screening-row-main { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.screening-row-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-xs); }
+.screening-abstract { margin: 4px 0 0; font-size: var(--fs-sm); line-height: 1.5; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface2); }
+@media (max-width: 640px) {
+  .list-paper-row { flex-wrap: wrap; gap: 6px 10px; padding: 12px 10px; }
+  .list-paper-meta { order: 3; flex-basis: 100%; padding-left: 20px; }
+}
 .list-item-kind {
   flex: none; font-size: var(--fs-micro); letter-spacing: 0.02em;
   padding: 1px 4px; border-radius: var(--r-pill); background: var(--chip); color: var(--muted);
@@ -189,8 +198,8 @@
 }
 .lists-two-pane .list-tree-panel { margin: 0; }
 .lists-rail {
-  position: sticky; top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px;
-  max-height: calc(100vh - 140px); overflow-y: auto;
+  position: sticky; top: calc(var(--titlebar-h, 0px) + 12px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px;
+  max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow-y: auto;
 }
 /* A rail row is a wf-row; the slot only indents it by depth. */
 .lists-rail > .wf-row {
@@ -205,7 +214,7 @@
 }
 /* The picked list is always open, so its own collapse chevron has nothing to do. */
 .lists-two-pane .list-tree-root > .list-node > .list-row > .wf-btn:first-child { display: none; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .lists-two-pane { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .lists-rail {
     position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 8px;

@@ -85,6 +85,9 @@ pub struct InkStrokePacker {
     kept: Vec<usize>,
     curve_x: [f64; PACK_SPAN_STEPS + 1],
     curve_y: [f64; PACK_SPAN_STEPS + 1],
+    scratch_ids: Vec<usize>,
+    scratch_xs: Vec<f64>,
+    scratch_ys: Vec<f64>,
 }
 
 /// `span` and `at` are -1 for none, as in the TS copy.
@@ -122,6 +125,9 @@ impl InkStrokePacker {
             kept: Vec::new(),
             curve_x: [0.0; PACK_SPAN_STEPS + 1],
             curve_y: [0.0; PACK_SPAN_STEPS + 1],
+            scratch_ids: Vec::new(),
+            scratch_xs: Vec::new(),
+            scratch_ys: Vec::new(),
         }
     }
 
@@ -142,31 +148,72 @@ impl InkStrokePacker {
         }
     }
 
+    /// Writes the packed points (`x, y` pairs) into `out` without cloning `kept`.
+    pub fn write_points_into(&self, out: &mut Vec<f64>) {
+        let n = self.xs.len();
+        let extra = usize::from(n > 1);
+        out.reserve((self.kept.len() + extra) * 2);
+        for &i in &self.kept {
+            out.push(self.xs[i]);
+            out.push(self.ys[i]);
+        }
+        if n > 1 {
+            out.push(self.xs[n - 1]);
+            out.push(self.ys[n - 1]);
+        }
+    }
+
+    /// Writes the packed pressure bytes into `out` without cloning `kept`.
+    pub fn write_pressures_into(&self, out: &mut Vec<f64>) {
+        let n = self.xs.len();
+        let extra = usize::from(n > 1);
+        out.reserve(self.kept.len() + extra);
+        for &i in &self.kept {
+            out.push(self.ps[i]);
+        }
+        if n > 1 {
+            out.push(self.ps[n - 1]);
+        }
+    }
+
+    /// The packed points so far, as flat `x, y` pairs.
+    #[must_use]
+    pub fn packed_points(&self) -> Vec<f64> {
+        let mut points = Vec::new();
+        self.write_points_into(&mut points);
+        points
+    }
+
+    /// One pressure byte per point of [`Self::packed_points`].
+    #[must_use]
+    pub fn packed_pressures(&self) -> Vec<f64> {
+        let mut pressures = Vec::new();
+        self.write_pressures_into(&mut pressures);
+        pressures
+    }
+
     /// The stroke so far: every kept point, then the pen's latest sample.
     #[must_use]
     pub fn packed(&self) -> PackedInkStroke {
-        let n = self.xs.len();
-        let mut indices = self.kept.clone();
-        if n > 1 {
-            indices.push(n - 1);
-        }
         PackedInkStroke {
-            points: indices
-                .iter()
-                .flat_map(|&i| [self.xs[i], self.ys[i]])
-                .collect(),
-            pressures: indices.iter().map(|&i| self.ps[i]).collect(),
+            points: self.packed_points(),
+            pressures: self.packed_pressures(),
         }
     }
 
     fn advance(&mut self, c: usize) {
         let a = self.kept.last().copied().unwrap_or(0);
         // The last three kept points: the span behind the pen and its tangent.
-        let tail: Vec<usize> = self.kept[self.kept.len().saturating_sub(3)..].to_vec();
-        let first = tail.len().saturating_sub(2);
-        let mut with_pen = tail.clone();
-        with_pen.push(c);
-        if self.first_miss(&with_pen, first).span < 0 {
+        let tail_start = self.kept.len().saturating_sub(3);
+        let tail_len = self.kept.len() - tail_start;
+        let mut tail = [0_usize; 3];
+        tail[..tail_len].copy_from_slice(&self.kept[tail_start..]);
+        let first = tail_len.saturating_sub(2);
+
+        let mut with_pen = [0_usize; 4];
+        with_pen[..tail_len].copy_from_slice(&tail[..tail_len]);
+        with_pen[tail_len] = c;
+        if self.first_miss(&with_pen[..=tail_len], first).span < 0 {
             return;
         }
 
@@ -174,14 +221,17 @@ impl InkStrokePacker {
         // span to the pen only grows, so the first one that misses ends the scan.
         let mut best: isize = -1;
         let mut best_error = f64::INFINITY;
+        let mut candidate = [0_usize; 5];
+        candidate[..tail_len].copy_from_slice(&tail[..tail_len]);
+        candidate[tail_len + 1] = c;
+        let cand_len = tail_len + 2;
         let mut j = c - 1;
         while j > a {
-            let mut ids = tail.clone();
-            ids.extend([j, c]);
-            if self.worst_in(&ids, ids.len() - 2).at >= 0 {
+            candidate[tail_len] = j;
+            if self.worst_in(&candidate[..cand_len], cand_len - 2).at >= 0 {
                 break;
             }
-            let fit = self.first_miss(&ids, first);
+            let fit = self.first_miss(&candidate[..cand_len], first);
             if fit.span < 0 && fit.error < best_error {
                 best = j as isize;
                 best_error = fit.error;
@@ -197,7 +247,9 @@ impl InkStrokePacker {
         // worst sample until every span fits. When the span behind the pen is the
         // one off, keeping the sample just past the corner makes the next chord
         // short, so the tangent follows the edge it closes and the corner stays sharp.
-        let mut ids = tail.clone();
+        let mut ids = std::mem::take(&mut self.scratch_ids);
+        ids.clear();
+        ids.extend_from_slice(&tail[..tail_len]);
         ids.push(c);
         loop {
             let miss = self.first_miss(&ids, first);
@@ -217,12 +269,9 @@ impl InkStrokePacker {
         }
         let room = self.max_points - 1.0 - self.kept.len() as f64;
         let take = if room > 0.0 { room.trunc() as usize } else { 0 };
-        let picked: Vec<usize> = ids[tail.len()..ids.len() - 1]
-            .iter()
-            .copied()
-            .take(take)
-            .collect();
-        self.kept.extend(picked);
+        self.kept
+            .extend(ids[tail_len..ids.len() - 1].iter().copied().take(take));
+        self.scratch_ids = ids;
     }
 
     /// The first span from `first` on with a sample out of tolerance, and the worst error of those that fit.
@@ -260,10 +309,19 @@ impl InkStrokePacker {
                 distance: 0.0,
             };
         }
-        let xs: Vec<f64> = ids.iter().map(|&i| self.xs[i]).collect();
-        let ys: Vec<f64> = ids.iter().map(|&i| self.ys[i]).collect();
+        self.scratch_xs.clear();
+        self.scratch_ys.clear();
+        for &i in ids {
+            self.scratch_xs.push(self.xs[i]);
+            self.scratch_ys.push(self.ys[i]);
+        }
         for k in 0..=PACK_SPAN_STEPS {
-            let p = ink_curve_at(&xs, &ys, s, k as f64 / PACK_SPAN_STEPS as f64);
+            let p = ink_curve_at(
+                &self.scratch_xs,
+                &self.scratch_ys,
+                s,
+                k as f64 / PACK_SPAN_STEPS as f64,
+            );
             self.curve_x[k] = p.0;
             self.curve_y[k] = p.1;
         }
@@ -710,6 +768,27 @@ mod tests {
             }
             assert!(j < rounded.len() / 2, "point {i} is a sample");
             j += 1;
+        }
+    }
+
+    #[test]
+    fn write_into_and_packed_split_match_packed() {
+        let raw = box_points(120.0, 80.0, step_at(150.0), 1.5);
+        let pressures = taper(raw.len() / 2);
+        let mut packer = InkStrokePacker::new(InkStrokePackerOptions::default());
+        let mut pts_buf = Vec::new();
+        let mut prs_buf = Vec::new();
+        for i in 0..raw.len() / 2 {
+            packer.push(raw[2 * i], raw[2 * i + 1], pressures.get(i).copied());
+            let expected = packer.packed();
+            assert_eq!(packer.packed_points(), expected.points);
+            assert_eq!(packer.packed_pressures(), expected.pressures);
+            pts_buf.clear();
+            prs_buf.clear();
+            packer.write_points_into(&mut pts_buf);
+            packer.write_pressures_into(&mut prs_buf);
+            assert_eq!(pts_buf, expected.points);
+            assert_eq!(prs_buf, expected.pressures);
         }
     }
 }

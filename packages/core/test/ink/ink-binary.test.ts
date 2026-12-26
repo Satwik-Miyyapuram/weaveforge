@@ -22,6 +22,15 @@ import {
   pageFromChunk,
   readInkChunkHeader,
 } from "../../src/ink/parts-1.js";
+import {
+  decodeInkFlowChunk,
+  encodeInkFlowChunk,
+  inkAnchorPage,
+  inkBlockFingerprint,
+  inkMatchBlocks,
+  inkNoteLayout,
+  inkReanchorSection,
+} from "../../src/ink/flow.js";
 import { INK_PAPERS, type InkPage } from "../../src/ink/parts-2.js";
 import { rust } from "../../src/shared/rust.js";
 
@@ -141,4 +150,37 @@ test("inflateInkChunk yields the body decodeInkChunk parses, and rejects a short
   const compressed = await encodeInkChunk(densePage(), brotliQ5);
   const short: InkChunkCodec = { ...brotliQ5, decompress: async (b) => (await brotliQ5.decompress(b)).subarray(1) };
   await assert.rejects(inflateInkChunk(compressed, short), InkChunkError);
+});
+
+test("encodeInkFlowChunk / decodeInkFlowChunk share chunk framing and flow helpers accept typed arrays", async () => {
+  const page = smallPage();
+  const h0 = inkBlockFingerprint("intro paragraph");
+  const h1 = inkBlockFingerprint("second paragraph");
+  const hashes = new Uint32Array([h0, h1]);
+  const blocks = [
+    { left: 0, top: 0, height: 100 },
+    { left: 0, top: 120, height: 100 },
+  ];
+
+  assert.deepEqual(inkMatchBlocks(hashes, new Uint32Array([h1, h0])), [1, 0]);
+  const anchored = inkAnchorPage(page, blocks, hashes);
+  const reanchored = inkReanchorSection(anchored.section, new Uint32Array([h1, h0]));
+  assert.equal(reanchored.blockHashes.length, 2);
+
+  const layout = inkNoteLayout("alpha\n\nbeta", new Float64Array([1, 1, 1]), 50, 2970, 100, 100);
+  assert.equal(layout.blocks.length, 2);
+
+  const flowRaw = await encodeInkFlowChunk(anchored.page, anchored.section, brotliQ5);
+  const decodedRaw = await decodeInkFlowChunk(flowRaw, brotliQ5);
+  assert.equal(decodedRaw.page.strokes.length, page.strokes.length);
+  assert.deepEqual(decodedRaw.section.blockHashes, anchored.section.blockHashes);
+
+  const dense = densePage();
+  const denseSection = { strokeBlocks: dense.strokes.map(() => 0), blockHashes: [h0] };
+  const flowCompressed = await encodeInkFlowChunk(dense, denseSection, brotliQ5);
+  const decodedCompressed = await decodeInkFlowChunk(flowCompressed, brotliQ5);
+  assert.equal(decodedCompressed.page.strokes.length, dense.strokes.length);
+
+  const short: InkChunkCodec = { ...brotliQ5, decompress: async (b) => (await brotliQ5.decompress(b)).subarray(1) };
+  await assert.rejects(decodeInkFlowChunk(flowCompressed, short), InkChunkError);
 });

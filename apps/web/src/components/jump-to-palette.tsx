@@ -22,6 +22,7 @@ import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
 import { Chip, RowButton } from "./controls";
+import { ViewSwitch } from "./view-switch";
 import { CloseButton } from "./button";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 
@@ -394,6 +395,26 @@ export function JumpToPalette() {
     return all.filter((page, index) => all.findIndex((other) => other.path === page.path) === index);
   }, [registry]);
 
+  const go = useCallback(
+    (item: JumpItem) => {
+      saveHistory(readyCore().rememberSearchQuery(history, query));
+      // Only entity screens are recent targets; a PDF page or a highlight is a
+      // location inside one, and recording it would push the paper itself out of
+      // the list.
+      if (!isInDocument(item.kind)) {
+        rememberRecentTarget(getContainer().projects.context.projectId, {
+          kind: item.kind,
+          id: item.id,
+          title: item.title,
+          href: item.href,
+        });
+      }
+      setOpen(false);
+      router.push(item.href);
+    },
+    [history, query, router, saveHistory],
+  );
+
   const entries = useMemo(() => {
     const leave = (then: () => void) => () => {
       setOpen(false);
@@ -461,27 +482,9 @@ export function JumpToPalette() {
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
     return groupPaletteRows(rows);
-    // `go` reads the same state as these dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands]);
+  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go]);
   const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
-
-  function go(item: JumpItem) {
-    saveHistory(readyCore().rememberSearchQuery(history, query));
-    // Only entity screens are recent targets; a PDF page or a highlight is a
-    // location inside one, and recording it would push the paper itself out of
-    // the list.
-    if (!isInDocument(item.kind)) {
-      rememberRecentTarget(getContainer().projects.context.projectId, {
-        kind: item.kind,
-        id: item.id,
-        title: item.title,
-        href: item.href,
-      });
-    }
-    setOpen(false);
-    router.push(item.href);
-  }
+  const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
 
   /** Turn a fruitless search into the note it was looking for. */
   const createFromQuery = useCallback(async () => {
@@ -533,17 +536,31 @@ export function JumpToPalette() {
         }
       }}
     >
-      <input
-        autoFocus
-        placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setCreateError(null);
-          setActive(0);
-        }}
-        aria-label="Search"
-      />
+      <div className="jump-to-head">
+        <input
+          autoFocus
+          placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setCreateError(null);
+            setActive(0);
+          }}
+          aria-label="Search"
+        />
+        <ViewSwitch
+          label="Palette mode"
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setActive(0);
+          }}
+          options={[
+            { value: "search", label: "Search" },
+            { value: "commands", label: "Commands" },
+          ]}
+        />
+      </div>
       {mode === "search" && query.trim() && filtered.length > 1 && (
         <div className="jump-to-history" role="group" aria-label="Sort results">
           {HIT_SORTS.map((option) => (
@@ -559,16 +576,6 @@ export function JumpToPalette() {
             </Chip>
           ))}
         </div>
-      )}
-      {mode === "search" && indexReady && (
-        <AskLibraryRow
-          query={query}
-          search={(q) => searchHybrid(q, { limit: 8, kinds: PALETTE_KINDS, excerpts: true })}
-          onOpen={(href) => {
-            setOpen(false);
-            router.push(href);
-          }}
-        />
       )}
       {mode === "search" && !query.trim() && history.length > 0 && (
         <ul className="jump-to-history" aria-label="Recent searches">
@@ -594,7 +601,7 @@ export function JumpToPalette() {
             </div>
             <ul role="group" aria-label={group.label}>
               {group.rows.map((c) => {
-                const i = flat.indexOf(c);
+                const i = flatIndex.get(c) ?? -1;
                 return (
                 <li key={c.key} role="option" aria-selected={i === active}>
                   <RowButton onClick={c.run}>
@@ -621,6 +628,16 @@ export function JumpToPalette() {
         ))}
         {mode === "search" && filtered.length === 0 && <JumpToCreateRow query={query} onCreate={() => void createFromQuery()} />}
       </ul>
+      {mode === "search" && indexReady && (
+        <AskLibraryRow
+          query={query}
+          search={(q) => searchHybrid(q, { limit: 8, kinds: PALETTE_KINDS, excerpts: true })}
+          onOpen={(href) => {
+            setOpen(false);
+            router.push(href);
+          }}
+        />
+      )}
       {createError ? <FormError reportable={false}>{createError}</FormError> : null}
       {preview && flat[active] && <JumpPreview entry={flat[active]!} />}
       <p className="muted jump-to-meta jump-to-keys">

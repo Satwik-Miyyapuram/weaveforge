@@ -91,6 +91,13 @@ test.describe("G5 reader toolbars under a finger", () => {
     `));
     expect(await smallTargets(p)).toEqual(["Save 80x32 (min 44)", "Tiny 24x24 (min 44)"]);
   });
+
+  test("enforceCoarse checks the 44px bar even when data-desktop is set", async ({ page: p }) => {
+    await p.setContent(page(`<button class="wf-btn wf-sm" style="width:80px;height:32px">Save</button>`));
+    await p.evaluate(() => document.documentElement.setAttribute("data-desktop", ""));
+    expect(await smallTargets(p)).toEqual([]);
+    expect(await smallTargets(p, { enforceCoarse: true })).toEqual(["Save 80x32 (min 44)"]);
+  });
 });
 
 test.describe("G6 overflow", () => {

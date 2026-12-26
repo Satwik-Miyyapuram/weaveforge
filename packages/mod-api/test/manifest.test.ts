@@ -56,13 +56,44 @@ test("unknown permissions and platforms are rejected", () => {
 });
 
 test("network permissions name a host", () => {
-  assert.equal(checkManifest({ ...good, permissions: ["network:api.example.org"] }, "word-count").ok, true);
-  assert.equal(checkManifest({ ...good, permissions: ["network:"] }, "word-count").ok, false);
-  assert.equal(checkManifest({ ...good, permissions: ["network:a/b"] }, "word-count").ok, false);
+  for (const host of ["api.example.org", "api.example.org:443", "localhost:8080", "127.0.0.1:65535", "a-1.b-2.org"]) {
+    assert.equal(checkManifest({ ...good, permissions: [`network:${host}`] }, "word-count").ok, true, host);
+  }
+  for (const bad of [
+    "",
+    "a/b",
+    ".",
+    "..",
+    "a..b",
+    ".example.org",
+    "example.org.",
+    "-example.org",
+    "example-.org",
+    "-",
+    "api.example.org:",
+    "api.example.org:0",
+    "api.example.org:65536",
+    "api.example.org:080",
+    "api.example.org:80:80",
+  ]) {
+    assert.equal(checkManifest({ ...good, permissions: [`network:${bad}`] }, "word-count").ok, false, bad);
+  }
 });
 
 test("the entry stays inside the mod folder", () => {
-  for (const entry of ["../main.js", "/main.js", "C:/main.js", "a\\..\\b.js", "main.ts", ""]) {
+  for (const entry of [
+    "../main.js",
+    "/main.js",
+    "C:/main.js",
+    "a\\..\\b.js",
+    "main.ts",
+    "",
+    ".js",
+    "dist/.js",
+    "./main.js",
+    "a/./main.js",
+    "a\\.\\main.js",
+  ]) {
     assert.equal(checkManifest({ ...good, entry }, "word-count").ok, false, entry);
   }
   assert.equal(checkManifest({ ...good, entry: "dist/main.js" }, "word-count").ok, true);
@@ -74,10 +105,19 @@ test("every problem is reported, not only the first", () => {
   if (!result.ok) assert.equal(result.errors.length, 3);
 });
 
-test("appVersionAtLeast compares numerically", () => {
+test("appVersionAtLeast compares numerically and handles pre-release suffixes", () => {
   assert.equal(appVersionAtLeast("0.9.14", "0.9.14"), true);
   assert.equal(appVersionAtLeast("0.9.14", "0.9.9"), false);
   assert.equal(appVersionAtLeast("0.9.9", "0.9.14"), true);
   assert.equal(appVersionAtLeast("1.0.0", "0.99.99"), false);
   assert.equal(appVersionAtLeast("0.9.14", "1.0.0"), true);
+  assert.equal(appVersionAtLeast("0.9.14", "0.9.14-dev"), true);
+  assert.equal(appVersionAtLeast("0.9.13", "0.9.14-dev"), true);
+  assert.equal(appVersionAtLeast("0.9.14", "0.9.14-rc.1+build.7"), true);
+  assert.equal(appVersionAtLeast("0.9.15", "0.9.14-dev"), false);
+  assert.equal(appVersionAtLeast("0.9.14", "not-a-version"), false);
+  for (const bad of ["1.0.0-", "1.0.0+", "1.0.0-bad space!", "1.0.0+bad space!", "1.0.0-+meta"]) {
+    assert.equal(appVersionAtLeast("1.0.0", bad), false, bad);
+    assert.equal(appVersionAtLeast(bad, "1.0.0"), false, bad);
+  }
 });

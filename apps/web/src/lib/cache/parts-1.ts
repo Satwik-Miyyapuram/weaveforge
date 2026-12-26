@@ -92,11 +92,14 @@ export const BLOB_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
 const settled = new Map<string, Blob>();
 let settledBytes = 0;
 const inflight = new Map<string, Promise<Blob | null>>();
+let cacheGeneration = 0;
 
 /** Forget every fetched blob; sign-out calls this so the next user refetches. */
 export function clearBlobFetchCache(): void {
+  cacheGeneration += 1;
   settled.clear();
   settledBytes = 0;
+  inflight.clear();
 }
 
 function settledGet(key: string): Blob | undefined {
@@ -140,14 +143,15 @@ function fetchBlobCached(
   const pending = inflight.get(key);
   if (pending) return pending;
 
+  const gen = cacheGeneration;
   const promise = fetcher(path)
     .then((blob) => {
-      settledSet(key, blob);
+      if (gen === cacheGeneration) settledSet(key, blob);
       return blob;
     })
     .catch(() => null)
     .finally(() => {
-      inflight.delete(key);
+      if (inflight.get(key) === promise) inflight.delete(key);
     });
 
   inflight.set(key, promise);
@@ -172,9 +176,10 @@ export async function fetchBlobsCached(
   if (missing.length === 0) return out;
 
   if (fetchBatch && missing.length > 1) {
+    const gen = cacheGeneration;
     const batch = await fetchBatch(missing);
     for (const [path, blob] of batch) {
-      settledSet(cacheKey(bucket, path), blob);
+      if (gen === cacheGeneration) settledSet(cacheKey(bucket, path), blob);
       out.set(path, blob);
     }
     return out;

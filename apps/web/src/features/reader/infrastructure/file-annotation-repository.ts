@@ -251,7 +251,19 @@ export function annotationPageOf(annotation: Pick<ReaderAnnotation, "anchor" | "
   return Number.isFinite(fromSort) ? fromSort : 0;
 }
 
+function stripUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripUndefined);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = stripUndefined(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 /** An annotation as a file row: absent optional fields are left out. */
 function toRow(annotation: ReaderAnnotation): Row {
-  return JSON.parse(JSON.stringify(annotation)) as Row;
+  return stripUndefined(structuredClone(annotation)) as Row;
 }

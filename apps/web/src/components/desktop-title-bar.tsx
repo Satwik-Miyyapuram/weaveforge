@@ -6,13 +6,14 @@ import { desktop, type DesktopMenuGroup, type DesktopMenuItem } from "@/lib/desk
 import { openSearchPalette } from "./open-search-palette";
 import { readyCore } from "@/lib/rust-core";
 import { requestShortcuts } from "@/lib/parts-2";
-import { goToRoute } from "@/lib/parts";
+import { goToRoute, isMacPlatform } from "@/lib/parts";
 import { THEME_CHANGE_EVENT } from "@/lib/theme/theme-events";
 import { WeaveForgeLogo } from "./weave-forge-logo";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import { MenuItemButton } from "./controls";
-import { IconButton } from "./button";
+import { Button, IconButton } from "./button";
+import { NavIcon } from "@/app/nav-icon";
 import { runEditCommand } from "@/lib/desktop/menu-edit";
 import { showToast } from "@/lib/toast/index";
 
@@ -62,13 +63,21 @@ function isHere(pathname: string | null, route: string): boolean {
   return (pathname ?? "").replace(/\/+$/, "") === route.replace(/\/+$/, "");
 }
 
-/** `rgb(16, 16, 20)` → `#101014`, which is all the shell accepts. */
-function toHex(colour: string): string | null {
-  const parts = colour.match(/\d+(\.\d+)?/g);
+/** `rgb(16, 16, 20)` or `color(srgb 0.06 0.06 0.08)` → `#101014`, which is all the shell accepts. */
+export function toHex(colour: string): string | null {
+  const trimmed = colour.trim();
+  const isSrgb = /^color\(\s*srgb(?:\s|$)/i.test(trimmed);
+  const isRgb = /^rgba?\(/i.test(trimmed);
+  if (!isSrgb && !isRgb) return null;
+  const parts = trimmed.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi);
   if (!parts || parts.length < 3) return null;
   return `#${parts
     .slice(0, 3)
-    .map((part) => Math.round(Number(part)).toString(16).padStart(2, "0"))
+    .map((part) => {
+      const raw = Number(part);
+      const scaled = isSrgb ? raw * 255 : raw;
+      return Math.max(0, Math.min(255, Math.round(scaled))).toString(16).padStart(2, "0");
+    })
     .join("")}`;
 }
 
@@ -359,7 +368,15 @@ export function DesktopTitleBar() {
           </div>
         ))}
       </nav>
-      <div className="title-bar-drag" data-tauri-drag-region="" />
+      <div className="title-bar-drag" data-tauri-drag-region="">
+        <div className="title-bar-search">
+          <Button variant="ghost" size="sm" onClick={() => openSearchPalette()} aria-label="Search or jump to">
+            <NavIcon name="search" />
+            <span>Search or jump to…</span>
+            <kbd className="title-bar-kbd">{readyCore().shortcutLabel("⌘K", isMacPlatform())}</kbd>
+          </Button>
+        </div>
+      </div>
       {windowButtons ? (
         <div className="title-bar-window" role="group" aria-label="Window">
           {windowButtons.map((item) => (

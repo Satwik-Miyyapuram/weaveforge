@@ -149,17 +149,23 @@ export const ExplorerPanel = memo(function ExplorerPanel({
   /** The letters typed on a focused row, and when the last one came. */
   const typeAhead = useRef({ buffer: "", at: 0 });
   // The filter narrows every section at once and opens whatever it matched.
+  const trimmedQuery = query.trim();
   const filtered = useMemo(() => {
     const forced = new Set<string>();
     const byId = new Map<string, VisibleRow[]>();
+    const core = readyCore();
     for (const section of sections) {
-      const rows = readyCore().visibleRows(section.tree, expanded);
-      const result = readyCore().filterRows(rows, query);
+      const rows = core.visibleRows(section.tree, expanded);
+      if (!trimmedQuery) {
+        byId.set(section.id, rows);
+        continue;
+      }
+      const result = core.filterRows(rows, query);
       for (const key of result.expand) forced.add(key);
       byId.set(section.id, result.rows);
     }
     return { byId, forced };
-  }, [sections, expanded, query]);
+  }, [sections, expanded, query, trimmedQuery]);
 
   // A new note from the head lands in the open note's folder only when that
   // parent is a real folder.

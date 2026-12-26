@@ -250,6 +250,7 @@ async fn failed_tiered_delete_keeps_rows_and_counts_failures() {
         cold: None,
         view_secret: None,
         view_origin: None,
+        view_allowed_hosts: Vec::new(),
     };
     let err = purge_user_blobs(&state(&up, storage), "u1")
         .await

@@ -1,14 +1,16 @@
 "use client";
 
 import { formatError } from "@/lib/format-error";
+import { logToApp } from "@/lib/error-report/app-log";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { AiEvidence, AiWriteProposal } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { AI_PROPOSALS_CHANGED_EVENT, announceAiProposalsChanged } from "@/lib/parts";
 import { Markdown } from "@/components/markdown/markdown";
 import { ScreenHead } from "@/components/screen-head";
+import { FormError } from "@/components/form-error";
 import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { ScreenLoader } from "@/components/weaveforge-loader";
@@ -219,17 +221,44 @@ export function AiProposalReviewScreen() {
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ id: string; title: string } | null>(null);
   const sourceTargets = useSourceTargets();
+  const reloadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // Keeps the current list on screen while reloading; no loading flash.
   const reload = useCallback(async () => {
-    try { setItems(await getContainer().aiProposals.listPending()); setError(null); }
-    catch (err) { setError(formatError(err)); }
-    finally { setLoading(false); }
+    const mine = ++reloadSeqRef.current;
+    try {
+      const next = await getContainer().aiProposals.listPending();
+      if (!mountedRef.current || mine !== reloadSeqRef.current) return;
+      setItems(next);
+      setError(null);
+    } catch (err) {
+      if (!mountedRef.current || mine !== reloadSeqRef.current) return;
+      setError(formatError(err));
+    } finally {
+      if (mountedRef.current && mine === reloadSeqRef.current) setLoading(false);
+    }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   // Suggestions the folder inbox imports while this screen is open. Only the list is refreshed:
   // this screen announces its own changes too, and must not clear the error it shows after them.
   useEffect(() => {
-    const onChange = () => void getContainer().aiProposals.listPending().then(setItems).catch(() => undefined);
+    const onChange = () => {
+      const mine = ++reloadSeqRef.current;
+      void getContainer()
+        .aiProposals.listPending()
+        .then((next) => {
+          if (mountedRef.current && mine === reloadSeqRef.current) setItems(next);
+        })
+        .catch((err) => {
+          logToApp({ level: "warn", source: "ai-review", message: "Could not refresh pending AI proposals", detail: formatError(err) });
+        });
+    };
     window.addEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(AI_PROPOSALS_CHANGED_EVENT, onChange);
   }, []);
@@ -260,32 +289,38 @@ export function AiProposalReviewScreen() {
     } catch (err) { setError(formatError(err)); }
     finally { setBusy(null); }
   }
-  async function approveAll() {
-    if (!appendOnly.length) return;
-    setBusy("all"); setError(null);
-    try {
-      const conflicted = await getContainer().aiProposals.approveSafeBatch(appendOnly.map((item) => item.id));
-      changed(); await reload();
-      if (conflicted) setError(`${conflicted} not applied: the target changed since it was suggested.`);
-    }
-    catch (err) { setError(formatError(err)); }
-    finally { setBusy(null); }
-  }
   const [grouping, setGrouping] = useState<ProposalGrouping | "newest">("newest");
   const undoWindow = useUndoWindow();
+  const scheduled = undoWindow.scheduled;
   // Proposals waiting out the undo window leave the list, so the bulk action
   // reads as done; undo brings them back.
   const visible = useMemo(
-    () => items.filter((item) => !undoWindow.scheduled?.ids.has(item.id)),
-    [items, undoWindow.scheduled],
+    () => items.filter((item) => !scheduled?.ids.has(item.id)),
+    [items, scheduled],
   );
   // Bulk approve only touches what the user sees, so it follows the filtered list.
   const appendOnly = visible.filter((item) => item.kind === "append_paper_note");
+  function approveAll() {
+    if (!appendOnly.length) return;
+    const ids = appendOnly.map((item) => item.id);
+    const count = `${ids.length} suggestion${ids.length === 1 ? "" : "s"}`;
+    setError(null); setCreated(null);
+    undoWindow.schedule(`Accepting ${count}…`, ids, () => void (async () => {
+      setBusy("all");
+      try {
+        const conflicted = await getContainer().aiProposals.approveSafeBatch(ids);
+        changed(); await reload();
+        if (conflicted) setError(`${conflicted} not applied: the target changed since it was suggested.`);
+      } catch (err) { setError(formatError(err)); }
+      finally { setBusy(null); }
+    })());
+  }
   const groups = useMemo(
     () =>
-      grouping === "newest"
+      (grouping === "newest"
         ? [{ key: "", items: [...visible].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }]
-        : groupProposals(visible, grouping, [...sourceTargets.keys()]),
+        : groupProposals(visible, grouping, [...sourceTargets.keys()])
+      ).filter((g) => g.items.length > 0),
     [visible, grouping, sourceTargets],
   );
   function groupLabel(key: string): string {
@@ -322,7 +357,7 @@ export function AiProposalReviewScreen() {
     { id: "accept-all", label: "Accept all", disabled: bulkOff, onSelect: () => bulk(visible.map((item) => item.id), "approve") },
     { id: "dismiss-all", label: "Dismiss all", danger: true, disabled: bulkOff, onSelect: () => bulk(visible.map((item) => item.id), "reject") },
     ...(appendOnly.length > 1
-      ? [{ id: "append-only", label: `Accept the ${appendOnly.length} that only add`, disabled: busy !== null, onSelect: () => void approveAll() }]
+      ? [{ id: "append-only", label: `Accept the ${appendOnly.length} that only add`, disabled: busy !== null, onSelect: () => approveAll() }]
       : []),
     { id: "order-sep", label: "", kind: "separator" },
     { id: "newest", label: "Newest first", kind: "check", checked: grouping === "newest", onSelect: () => setGrouping("newest") },
@@ -332,8 +367,27 @@ export function AiProposalReviewScreen() {
     { id: "settings", label: "AI settings", onSelect: () => router.push("/settings") },
   ];
   return <section className="screen ai-review-screen">
-    <ScreenHead title="AI suggestions" note={visible.length > 0 && <p className="ai-review-sub">{grouping === "newest" ? "Newest first" : grouping === "kind" ? "By kind" : "By document"} <span className="state-chip" data-state="attention">{visible.length} waiting</span></p>}><MoreMenu items={more} /></ScreenHead>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    <ScreenHead
+      title="AI suggestions"
+      eyebrow={visible.length > 0 ? `${visible.length} waiting` : undefined}
+    >
+      {appendOnly.length > 1 && (
+        <Button size="sm" disabled={busy !== null} onClick={() => approveAll()}>
+          Accept safe ({appendOnly.length})
+        </Button>
+      )}
+      <MoreMenu items={more} />
+    </ScreenHead>
+    {visible.length > 0 && (
+      <div className="filter-row" role="group" aria-label="Organise suggestions">
+        <div className="wf-seg" role="group" aria-label="Group suggestions">
+          <Button variant={grouping === "newest" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("newest")}>Newest</Button>
+          <Button variant={grouping === "document" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("document")}>By document</Button>
+          <Button variant={grouping === "kind" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("kind")}>By kind</Button>
+        </div>
+      </div>
+    )}
+    {error && <FormError>{error}</FormError>}
     {created && <p className="muted" role="status">Created &ldquo;{created.title}&rdquo;. <Link href={`/notes?page=${encodeURIComponent(created.id)}`}>Open page &rarr;</Link></p>}
     {undoWindow.scheduled && <div className="card ai-review-undo" role="status"><span>{undoWindow.scheduled.label}</span><Button variant="secondary" size="sm" onClick={undoWindow.undo}>Undo</Button></div>}
     {!items.length ? <EmptyState variant="first-run" icon={<NavIcon name="sparkle" />} title="Nothing to review" body="New AI suggestions will appear here. Nothing changes in your research workspace until you accept it." /> : groups.map((group) => <section key={group.key} className="ai-review-group" aria-label={group.key ? groupLabel(group.key) : "Suggestions"}>
@@ -357,8 +411,8 @@ export function AiProposalReviewScreen() {
             </div>
           </div>
           <div className="ai-review-change">
-            {CREATES.has(item.kind) && <div className="ai-review-box is-before" data-state="problem"><span className="ai-review-boxlabel">Before</span><s>Nothing yet</s></div>}
-            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">After</span><ProposalMarkdown text={preview.body} /></div>}
+            {CREATES.has(item.kind) && <span className="state-chip" data-state="done" style={{ justifySelf: "start" }}>New</span>}
+            {preview.body && <div className="ai-review-box is-after" data-state="done"><span className="ai-review-boxlabel">{CREATES.has(item.kind) ? "Content" : "After"}</span><ProposalMarkdown text={preview.body} /></div>}
             {evidence.length > 0 && <div className="ai-review-evidence">
               <h4 className="ai-review-colhead">Evidence</h4>
               {evidence.map((ev, i) => <EvidencePane key={`${item.id}-${ev.sourceId}-${i}`} evidence={ev} />)}
@@ -384,7 +438,7 @@ export function AiProposalReviewScreen() {
               </p>
             )}
           </div>
-          <div className="ai-review-actions"><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button></div>
+          <div className="ai-review-actions"><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button></div>
         </li>;
       })}</ul>
     </section>)}

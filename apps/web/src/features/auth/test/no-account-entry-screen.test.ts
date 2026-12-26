@@ -26,7 +26,7 @@ test("the entry shows only on the desktop, and only where it is offered", () => 
 });
 
 test("the session-expired overlay does not offer it; the first sign-in screen does", () => {
-  assert.match(shell, /<CloseButton label="Not now"[^\n]*\/>\s*<LoginScreen offerNoAccount=\{false\} \/>/);
+  assert.match(shell, /<Modal title="Sign in again"[^\n]*>\s*<LoginScreen offerNoAccount=\{false\} \/>/);
   assert.match(shell, /<main className="app-shell"><LoginScreen \/><\/main>/);
 });
 

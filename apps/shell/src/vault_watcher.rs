@@ -4,9 +4,11 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use crate::util::lock_or_recover;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use wf_core::sync::git_policy::is_local_meta;
@@ -57,7 +59,7 @@ enum Msg {
 /// A running folder watch. Dropping it stops the thread and the notify watcher.
 pub struct VaultWatcher {
     watcher: Option<RecommendedWatcher>,
-    tx: SyncSender<Msg>,
+    tx: Option<SyncSender<Msg>>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Mutex<VaultWatch>>,
     halted: Arc<AtomicBool>,
@@ -133,7 +135,7 @@ impl VaultWatcher {
             .map_err(|_| CANNOT_WATCH.to_owned())?;
         Ok(Self {
             watcher: Some(watcher),
-            tx,
+            tx: Some(tx),
             thread: Some(thread),
             shared,
             halted,
@@ -143,7 +145,7 @@ impl VaultWatcher {
 
     /// Where to say the folder went away; a loss seen before this is set is said here once set.
     pub fn report_loss_to(&self, sink: LostSink) {
-        *self.lost.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
+        *lock_or_recover(&self.lost) = Some(sink);
     }
 
     /// Stops reporting at once, without waiting for the thread; dropping still joins it. Lets a
@@ -151,29 +153,38 @@ impl VaultWatcher {
     pub fn halt(&self) {
         self.halted.store(true, Ordering::Release);
         // Never blocks on a full queue: `halted` already silences the thread, and drop stops it.
-        let _ = self.tx.try_send(Msg::Stop);
+        if let Some(tx) = &self.tx {
+            let _ = tx.try_send(Msg::Stop);
+        }
     }
 
     /// The app just wrote `bytes` to `rel` (folder-relative); its echo is not reported.
     pub fn note_self_write(&self, rel: &str, bytes: &[u8]) {
-        lock(&self.shared).note_self_write(rel, content_digest(bytes), Instant::now());
+        lock_or_recover(&self.shared).note_self_write(rel, content_digest(bytes), Instant::now());
     }
 
     /// The app just deleted `rel` (folder-relative); the report that it is gone is not news.
     pub fn note_self_remove(&self, rel: &str) {
-        lock(&self.shared).note_self_remove(rel, Instant::now());
+        lock_or_recover(&self.shared).note_self_remove(rel, Instant::now());
     }
 
     /// The app's write or delete of `rel` failed; its note is dropped.
     pub fn forget_self(&self, rel: &str) {
-        lock(&self.shared).forget_self(rel);
+        lock_or_recover(&self.shared).forget_self(rel);
     }
 }
 
 impl Drop for VaultWatcher {
     fn drop(&mut self) {
-        let _ = self.tx.send(Msg::Stop);
+        self.halt();
+        // Drop the notify watcher first so its callback stops sending and releases its tx clone.
         let _ = self.watcher.take();
+        // Send a non-blocking stop and drop our own sender so even on a full queue `run()` sees
+        // `Disconnected` and exits without blocking Drop.
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.try_send(Msg::Stop);
+            drop(tx);
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -202,10 +213,7 @@ impl WatchSlot {
         if let (Some(watcher), Some(lost)) = (watcher.as_ref(), self.lost.as_ref()) {
             watcher.report_loss_to(Arc::clone(lost));
         }
-        let old = std::mem::replace(
-            &mut *self.running.lock().unwrap_or_else(PoisonError::into_inner),
-            watcher,
-        );
+        let old = std::mem::replace(&mut *lock_or_recover(&self.running), watcher);
         // Dropped outside the lock: stopping joins the watch thread.
         drop(old);
     }
@@ -213,53 +221,32 @@ impl WatchSlot {
     /// Takes the running watch out, still running; the caller halts and drops it.
     #[must_use]
     pub fn take(&self) -> Option<VaultWatcher> {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+        lock_or_recover(&self.running).take()
     }
 
     /// Whether a watch is running.
     #[must_use]
     pub fn is_watching(&self) -> bool {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        lock_or_recover(&self.running).is_some()
     }
 
     /// The app is about to write `bytes` to `rel`; does nothing when no watch runs.
     pub fn note_self_write(&self, rel: &str, bytes: &[u8]) {
-        if let Some(watcher) = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(watcher) = lock_or_recover(&self.running).as_ref() {
             watcher.note_self_write(rel, bytes);
         }
     }
 
     /// The app is about to delete `rel`; does nothing when no watch runs.
     pub fn note_self_remove(&self, rel: &str) {
-        if let Some(watcher) = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(watcher) = lock_or_recover(&self.running).as_ref() {
             watcher.note_self_remove(rel);
         }
     }
 
     /// The app's write or delete of `rel` failed; does nothing when no watch runs.
     pub fn forget_self(&self, rel: &str) {
-        if let Some(watcher) = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(watcher) = lock_or_recover(&self.running).as_ref() {
             watcher.forget_self(rel);
         }
     }
@@ -299,11 +286,6 @@ pub fn is_ignored(rel: &str) -> bool {
 /// no real path holds a NUL, so it never names a file.
 pub const OVERFLOW_MARK: &str = "\0overflow";
 
-/// Locks the shared batcher; a poisoned lock still holds usable state.
-fn lock(shared: &Mutex<VaultWatch>) -> MutexGuard<'_, VaultWatch> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Where the watch thread sends its news.
 struct Sinks<'a> {
     change: &'a ChangeSink,
@@ -322,12 +304,20 @@ fn run(
     let mut digests = DigestCache::default();
     let mut lost_said = false;
     loop {
-        let deadline = lock(shared).deadline();
+        if halted.load(Ordering::Acquire) {
+            lock_or_recover(shared).stop();
+            return;
+        }
+        let deadline = lock_or_recover(shared).deadline();
         let wait = deadline.map_or(ROOT_CHECK, |due| {
             due.saturating_duration_since(Instant::now())
                 .min(ROOT_CHECK)
         });
         let next = rx.recv_timeout(wait);
+        if halted.load(Ordering::Acquire) {
+            lock_or_recover(shared).stop();
+            return;
+        }
         if !lost_said
             && !halted.load(Ordering::Acquire)
             && roots.first().is_some_and(|root| !root.is_dir())
@@ -337,16 +327,16 @@ fn run(
         match next {
             Ok(Msg::Event(res)) => handle_event(roots, shared, &mut digests, res),
             Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                lock(shared).stop();
+                lock_or_recover(shared).stop();
                 return;
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
         // Reports were dropped on a full queue: the page must rescan, as on an OS overflow.
         if dropped.swap(false, Ordering::AcqRel) {
-            lock(shared).saw(OVERFLOW_MARK, None, Instant::now());
+            lock_or_recover(shared).saw(OVERFLOW_MARK, None, Instant::now());
         }
-        let batch = lock(shared).flush(Instant::now());
+        let batch = lock_or_recover(shared).flush(Instant::now());
         // A halted watch belongs to a folder no longer in use: its news must not reach the page.
         if !batch.is_empty() && !halted.load(Ordering::Acquire) {
             (sinks.change)(batch);
@@ -356,7 +346,7 @@ fn run(
 
 /// Says the folder is gone, once a sink is there to hear it; true when said.
 fn say_lost(lost: &Mutex<Option<LostSink>>) -> bool {
-    let sink = lost.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let sink = lock_or_recover(lost).clone();
     sink.is_some_and(|sink| {
         sink(WATCH_LOST.to_owned());
         true
@@ -380,7 +370,7 @@ fn handle_event(
     }
     // The OS queue overflowed: events were lost, so the page must rescan.
     if event.need_rescan() {
-        lock(shared).saw(OVERFLOW_MARK, None, Instant::now());
+        lock_or_recover(shared).saw(OVERFLOW_MARK, None, Instant::now());
     }
     for path in &event.paths {
         let Some(rel) = roots.iter().find_map(|root| relative_path(root, path)) else {
@@ -392,7 +382,7 @@ fn handle_event(
         // Only a path we wrote can be an echo; anything else is reported unread,
         // under the same lock so a write noted meanwhile is not mistaken for theirs.
         {
-            let mut watch = lock(shared);
+            let mut watch = lock_or_recover(shared);
             if !watch.expects(&rel) {
                 watch.saw(&rel, None, Instant::now());
                 continue;
@@ -400,7 +390,7 @@ fn handle_event(
         }
         // Hashed outside the lock: a large file must not stall the app's saves.
         let found = digest_of(digests, path);
-        let mut watch = lock(shared);
+        let mut watch = lock_or_recover(shared);
         match found {
             Found::Gone => watch.saw(&rel, None, Instant::now()),
             Found::Unreadable => watch.saw_unreadable(&rel, Instant::now()),

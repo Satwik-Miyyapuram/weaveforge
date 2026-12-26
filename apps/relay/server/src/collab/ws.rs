@@ -415,9 +415,14 @@ async fn pump(
     let _ = ping_timer.tick().await;
     let mut last_heard = tokio::time::Instant::now();
     loop {
+        // Drain room events (including this client's own ignored broadcasts and revoke/close
+        // signals) before reading the next incoming frame, so a client sending a burst past
+        // `BROADCAST_CAPACITY` cannot lag on its own broadcasts and trigger a full-doc resync
+        // deadlock on its own socket.
         let next = tokio::select! {
-            frame = socket.recv() => Next::Frame(frame),
+            biased;
             event = rx.recv() => Next::Event(event),
+            frame = socket.recv() => Next::Frame(frame),
             _ = grant_timer.tick() => Next::GrantCheck,
             _ = retry_timer.tick(), if client.retry_needed() => Next::Retry,
             _ = ping_timer.tick() => Next::Ping,
@@ -601,16 +606,30 @@ async fn on_update(
     if comments_only && !may_comment(client) {
         return send_text(socket, protocol::denied_json("read-only")).await;
     }
+    let log_handle = room.log_handle.clone();
+    let log_len = match tokio::task::spawn_blocking(move || log_handle.byte_len()).await {
+        Ok(Ok(len)) => len,
+        Ok(Err(err)) => {
+            eprintln!("collab log length: {err}");
+            return send_text(socket, protocol::denied_json("log-unreadable")).await;
+        }
+        Err(err) => {
+            eprintln!("collab log length task: {err}");
+            return send_text(socket, protocol::denied_json("log-unreadable")).await;
+        }
+    };
     let outcome = {
         let mut inner = room.inner.lock().await;
         apply_locked(
             &mut inner,
             &update,
+            log_len,
             comments_only.then_some(client.user.as_str()),
         )
     };
     match outcome {
         Ok(()) => {
+            append_log_async(room, update.clone()).await;
             room.send(Event::Binary {
                 from: client.id,
                 bytes: protocol::update_frame(update),
@@ -626,31 +645,47 @@ async fn on_update(
     }
 }
 
+/// Offloads the fsynced log append to the blocking pool under `room.log_io` so the room
+/// mutex and Tokio worker threads are never blocked on disk syncs.
+async fn append_log_async(room: &Room, update: Vec<u8>) {
+    let _log_io = room.log_io.lock().await;
+    if room.inner.lock().await.retired {
+        return;
+    }
+    let handle = room.log_handle.clone();
+    match tokio::task::spawn_blocking(move || handle.append(&update)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("collab log append: {error}"),
+        Err(error) => eprintln!("collab log append task: {error}"),
+    }
+}
+
 /// Whether a read-only client may still send comment updates: it has comment access and
 /// is on the doc's format.
 fn may_comment(client: &Client) -> bool {
     client.permission.can_comment() && client.client_format >= client.format_version
 }
 
-/// Decodes, logs and applies one update; the reason string is what the client is told.
+/// Decodes and applies one update in memory; the reason string is what the client is told.
 /// From a `commenter`, an update that changes anything but their own comments is refused.
 fn apply_locked(
     inner: &mut RoomInner,
     update: &[u8],
+    log_len: u64,
     commenter: Option<&str>,
 ) -> Result<(), &'static str> {
     if inner.retired {
         return Err("stale");
     }
+    if inner.shutting_down {
+        return Err("shutdown");
+    }
     if inner.status == DocStatus::Closing {
         return Err("closing");
     }
-    // An unreadable log length refuses the update, so the cap still holds.
-    let log_len = inner.log.byte_len().map_err(|err| {
-        eprintln!("collab log length: {err}");
-        "log-unreadable"
-    })?;
-    let unsaved = log_len.saturating_sub(inner.log_mark);
+    let unsaved = inner
+        .unsaved_bytes
+        .max(log_len.saturating_sub(inner.log_mark));
     if doc_too_large(inner.base_len, unsaved, update.len()) {
         return Err("too-large");
     }
@@ -669,11 +704,8 @@ fn apply_locked(
         .map_err(|_| "bad-update")?;
     inner.dirty = true;
     inner.version = inner.version.wrapping_add(1);
-    // A failed log write does not stop the broadcast: the doc is dirty, so the
-    // full state is saved on the next persist and the change is not lost.
-    if let Err(error) = inner.log.append(update) {
-        eprintln!("collab log append: {error}");
-    }
+    let added = u64::try_from(update.len()).unwrap_or(u64::MAX);
+    inner.unsaved_bytes = inner.unsaved_bytes.saturating_add(added);
     Ok(())
 }
 
@@ -733,6 +765,7 @@ async fn apply_grant(
     if permission.can_hold_lease() {
         return;
     }
+    let _writer_db = room.writer_db.lock().await;
     let released = room.inner.lock().await.lease.release_user(&client.user);
     if released {
         if let Err(error) = state.store.set_writer(&room.item_id, None, None).await {
@@ -754,28 +787,37 @@ async fn acquire(
         return send_text(socket, protocol::denied_json("read-only")).await;
     }
     let reply = {
-        let mut inner = room.inner.lock().await;
-        inner
-            .lease
-            .acquire(device, &client.user, state.clock.now_ms())
+        let _writer_db = room.writer_db.lock().await;
+        let reply = {
+            let mut inner = room.inner.lock().await;
+            inner
+                .lease
+                .acquire(device, &client.user, state.clock.now_ms())
+        };
+        // Record the holder before telling the client it has the lease. If the record fails, the
+        // grant is rolled back so no unrecorded holder blocks other devices.
+        if let LeaseReply::Granted { until_ms } = reply
+            && let Err(error) = state
+                .store
+                .set_writer(&room.item_id, Some(device), Some(until_ms))
+                .await
+        {
+            eprintln!("collab writer {}: {error}", room.item_id);
+            let _rolled_back = room.inner.lock().await.lease.release(device, &client.user);
+            Err("storage")
+        } else {
+            Ok(reply)
+        }
     };
-    // Record the holder before telling the client it has the lease. If the record fails, the
-    // grant is rolled back so no unrecorded holder blocks other devices.
-    if let LeaseReply::Granted { until_ms } = reply
-        && let Err(error) = state
-            .store
-            .set_writer(&room.item_id, Some(device), Some(until_ms))
-            .await
-    {
-        eprintln!("collab writer {}: {error}", room.item_id);
-        let _rolled_back = room.inner.lock().await.lease.release(device, &client.user);
-        return send_text(socket, protocol::denied_json("storage")).await;
+    match reply {
+        Ok(reply) => send_text(socket, protocol::lease_reply_json(&reply)).await,
+        Err(reason) => send_text(socket, protocol::denied_json(reason)).await,
     }
-    send_text(socket, protocol::lease_reply_json(&reply)).await
 }
 
 /// Clears the lease when `device` and `user` hold it; returns (released, doc is closing).
 async fn release_lease(state: &CollabState, room: &Room, device: &str, user: &str) -> (bool, bool) {
+    let _writer_db = room.writer_db.lock().await;
     let (released, closing) = {
         let mut inner = room.inner.lock().await;
         let released = inner.lease.release(device, user);

@@ -82,8 +82,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
-          # Node 22+: native WebSocket; also supply `ws` transport in tests for Node 20.
-          node-version: 22
+          node-version: 24.14.1
           cache: npm
       - run: npm ci
       - uses: ./.github/actions/generate

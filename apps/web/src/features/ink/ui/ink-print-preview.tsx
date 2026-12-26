@@ -29,6 +29,7 @@ export function InkPrintPreview({
           ref={frameRef}
           className="ink-print-preview-frame"
           title={title}
+          sandbox="allow-same-origin allow-modals"
           srcDoc={html}
         />
         <ModalActions>

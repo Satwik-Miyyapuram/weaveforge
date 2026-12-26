@@ -23,9 +23,27 @@ export interface ThemeInk {
   theme: InkTheme;
 }
 
-const HEX = /^#[0-9a-f]{6}$/i;
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const SLOT_RADIUS = 0.02;
 const ACCENT_TOKENS = ["accent", "info", "good", "warn", "danger"] as const satisfies readonly InkColour[];
+
+/** Normalize `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` into `#rrggbb` + optional 2-digit alpha. */
+function splitHex(stored: string): { rgb: string; alpha: string } | null {
+  const match = HEX.exec(stored);
+  if (!match) return null;
+  const digits = match[1]!.toLowerCase();
+  if (digits.length === 3) {
+    return { rgb: `#${digits[0]}${digits[0]}${digits[1]}${digits[1]}${digits[2]}${digits[2]}`, alpha: "" };
+  }
+  if (digits.length === 4) {
+    return {
+      rgb: `#${digits[0]}${digits[0]}${digits[1]}${digits[1]}${digits[2]}${digits[2]}`,
+      alpha: `${digits[3]}${digits[3]}`,
+    };
+  }
+  if (digits.length === 6) return { rgb: `#${digits}`, alpha: "" };
+  return { rgb: `#${digits.slice(0, 6)}`, alpha: digits.slice(6) };
+}
 
 /** A `#rrggbb` as channels in 0..1; plain TS so the palette builds before the Rust core loads. */
 function rgbOf(hex: string): InkRgb {
@@ -63,11 +81,12 @@ function nearestSlot(hex: string): InkColour | null {
 
 export function resolveInkColour(stored: string, ink: ThemeInk): string {
   if (isInkToken(stored)) return readyCore().paletteHex(ink.palette, stored);
-  if (!HEX.test(stored)) return stored;
-  const hex = stored.toLowerCase();
-  if (ink.theme === PAPER_INK_THEME) return hex;
-  const slot = nearestSlot(hex);
-  return slot ? readyCore().paletteHex(ink.palette, slot) : mapInkColour(hex, PAPER_INK_THEME, ink.theme);
+  const parsed = splitHex(stored);
+  if (!parsed) return stored;
+  if (ink.theme === PAPER_INK_THEME) return `${parsed.rgb}${parsed.alpha}`;
+  const slot = nearestSlot(parsed.rgb);
+  const mapped = slot ? readyCore().paletteHex(ink.palette, slot) : mapInkColour(parsed.rgb, PAPER_INK_THEME, ink.theme);
+  return `${mapped}${parsed.alpha}`;
 }
 
 export function canonicalInkColour(picked: string, theme: InkTheme): string {

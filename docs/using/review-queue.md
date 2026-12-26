@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/ai-review
   - apps/web/src/features/ai-assistant/ui
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # AI review queue
 
@@ -23,10 +23,9 @@ is in [The AI assistant](ai-assistant.md).
 
 1. The suggestions are rows of one card, newest first. The line under the title
    says how they are ordered and how many are waiting.
-2. The left of a row shows the kind, such as **Paper update**, over the title. The
-   title is the suggestion's own title. Without one, it is the kind's name, or a
-   sentence for a paper note append or a paper field. Under it are the time it
-   was made and a short reason, when there is one.
+2. The left of a row shows the kind icon and label, such as **Paper update**,
+   over the title. The title is the suggestion's own title; without one, it falls
+   back to the kind's name, or a sentence for a paper note append or a paper field.
 3. The middle shows the change. **After** is the text the suggestion writes. A
    suggestion that creates a note or a log entry also shows **Before** with
    "Nothing yet".

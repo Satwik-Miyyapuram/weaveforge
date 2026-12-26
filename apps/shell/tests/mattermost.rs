@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use upstream::{Reply, Upstream, response, serve};
 use weaveforge_shell_lib::mattermost::{
     BAD_SERVER_URL, CookieSource, MattermostPost, MattermostReply, POST_NEEDS_FIELDS,
-    SERVER_UNREACHABLE, SignInOutcome, SignInSlot, check_server_url, post_with, shared_sign_in,
-    verify_token, wait_for_token,
+    SERVER_UNREACHABLE, SignInOutcome, SignInSlot, check_server_url, post_client, post_with,
+    shared_sign_in, verify_token, wait_for_token,
 };
 
 const NO_HOST: &str = "http://127.0.0.1:9";
@@ -48,6 +48,20 @@ fn server_url_rejects_other_schemes_and_junk_with_the_exact_message() {
         "not a url",
         "javascript:alert(1)",
         "file:///etc/passwd",
+        "http://mattermost.example.org",
+        "http://10.0.0.5:8065",
+        "https://user:pass@mattermost.example.org",
+        "https://169.254.169.254/latest/meta-data",
+        "http://169.254.169.254/",
+        "https://100.100.100.200/latest/meta-data",
+        "https://[fe80::1]/",
+        "https://[fd00:ec2::254]/latest/meta-data",
+        "https://[::169.254.169.254]/",
+        "https://[::ffff:169.254.169.254]/",
+        "https://[::100.100.100.200]/",
+        "https://0.0.0.0/",
+        "https://metadata.google.internal/",
+        "https://metadata.goog/",
     ] {
         assert_eq!(
             check_server_url(raw),
@@ -58,6 +72,20 @@ fn server_url_rejects_other_schemes_and_junk_with_the_exact_message() {
     assert_eq!(
         BAD_SERVER_URL,
         "Mattermost server URL must be a valid http(s) URL."
+    );
+}
+
+#[test]
+fn server_url_allows_loopback_http_variants() {
+    assert_eq!(
+        check_server_url("http://localhost:8065/team")
+            .unwrap()
+            .as_str(),
+        "http://localhost:8065/"
+    );
+    assert_eq!(
+        check_server_url("http://[::1]:8065").unwrap().as_str(),
+        "http://[::1]:8065/"
     );
 }
 
@@ -149,37 +177,43 @@ async fn post_is_sent_to_the_posts_endpoint_with_the_token_and_json_body() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn refused_post_returns_the_status_and_body() {
+async fn refused_post_does_not_echo_raw_upstream_body() {
     let client = weaveforge_shell_lib::relay::shared::relay_client().unwrap();
-    let up = serve(vec![("/api/v4/posts", vec![response(403, &[], b"nope")])]).await;
+    let up = serve(vec![(
+        "/api/v4/posts",
+        vec![response(403, &[], b"<html>secret internal error</html>")],
+    )])
+    .await;
     let req = post(up.base.as_ref(), "tok", "ch", "hi");
     let reply = post_with(&client, &req, SHORT).await.unwrap();
     assert_eq!(
         reply,
         MattermostReply {
             status: 403,
-            body: "nope".to_owned()
+            body: String::new(),
         }
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn refused_post_body_is_capped_at_2000_chars() {
+async fn refused_post_extracts_sanitized_json_message_capped_at_200_chars() {
     let client = weaveforge_shell_lib::relay::shared::relay_client().unwrap();
-    let long = "x".repeat(5000);
+    let msg = format!("{}é", "x".repeat(300));
+    let payload = serde_json::json!({ "message": msg }).to_string();
     let up = serve(vec![(
         "/api/v4/posts",
-        vec![response(400, &[], long.as_bytes())],
+        vec![response(400, &[], payload.as_bytes())],
     )])
     .await;
     let req = post(up.base.as_ref(), "tok", "ch", "hi");
     let reply = post_with(&client, &req, SHORT).await.unwrap();
     assert_eq!(reply.status, 400);
-    assert_eq!(reply.body, "x".repeat(2000));
+    assert_eq!(reply.body.chars().count(), 200);
+    assert_eq!(reply.body, "x".repeat(200));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn refusal_of_two_megabytes_returns_at_once_with_2000_chars() {
+async fn refusal_of_two_megabytes_returns_at_once_without_echoing_raw_body() {
     let client = weaveforge_shell_lib::relay::shared::relay_client().unwrap();
     let huge = vec![b'x'; 2 * 1024 * 1024];
     let up = serve(vec![("/api/v4/posts", vec![response(400, &[], &huge)])]).await;
@@ -192,22 +226,39 @@ async fn refusal_of_two_megabytes_returns_at_once_with_2000_chars() {
     .expect("post_with returned within 10 s")
     .unwrap();
     assert_eq!(reply.status, 400);
-    assert_eq!(reply.body, "x".repeat(2000));
+    assert_eq!(reply.body, "");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn refused_post_body_is_capped_by_chars_not_bytes() {
+async fn refused_post_json_message_is_capped_by_chars_not_bytes() {
     let client = weaveforge_shell_lib::relay::shared::relay_client().unwrap();
-    let long = "é".repeat(3000);
+    let long = "é".repeat(500);
+    let payload = serde_json::json!({ "message": long }).to_string();
     let up = serve(vec![(
         "/api/v4/posts",
-        vec![response(400, &[], long.as_bytes())],
+        vec![response(400, &[], payload.as_bytes())],
     )])
     .await;
     let req = post(up.base.as_ref(), "tok", "ch", "hi");
     let reply = post_with(&client, &req, SHORT).await.unwrap();
-    assert_eq!(reply.body.chars().count(), 2000);
-    assert_eq!(reply.body, "é".repeat(2000));
+    assert_eq!(reply.body.chars().count(), 200);
+    assert_eq!(reply.body, "é".repeat(200));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_does_not_follow_redirects_with_bearer_token() {
+    let client = post_client().unwrap();
+    let target = serve(vec![("/steal", vec![response(200, &[], b"")])]).await;
+    let location = format!("{}steal", target.base);
+    let up = serve(vec![(
+        "/api/v4/posts",
+        vec![response(302, &[("location", location.as_str())], b"")],
+    )])
+    .await;
+    let req = post(up.base.as_ref(), "secret-bearer", "ch", "hi");
+    let reply = post_with(&client, &req, SHORT).await.unwrap();
+    assert_eq!(reply.status, 302);
+    assert!(target.seen().is_empty(), "redirect must not be followed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

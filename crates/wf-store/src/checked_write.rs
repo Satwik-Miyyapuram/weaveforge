@@ -823,36 +823,86 @@ fn is_other_file(src_real: &Path, dest: &Path) -> bool {
     !fs::canonicalize(dest).is_ok_and(|real| real.as_path() == src_real)
 }
 
-/// Moves `src` to `dest`, never replacing a file at `dest`. A hard link is the atomic
-/// no-replace step (it refuses an existing name on NTFS and POSIX), then the old name goes.
-/// A case-only rename of the same file is the one case that must rename over its own name.
+/// Moves `src` to `dest`, never replacing a file at `dest`.
+/// On Windows, uses `MoveFileExW(..., 0)` directly (atomic, no-replace), with a case-only
+/// rename exception. Elsewhere, uses atomic hard-link + unlink, with a case-only rename
+/// exception.
 fn move_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
-    move_with_link(
-        src,
-        dest,
-        |s, d| fs::hard_link(s, d),
-        |p| fs::remove_file(p),
-    )
+    #[cfg(windows)]
+    {
+        move_windows_no_replace(src, dest)
+    }
+    #[cfg(not(windows))]
+    {
+        move_with_link(
+            src,
+            dest,
+            |s, d| fs::hard_link(s, d),
+            |p| fs::remove_file(p),
+        )
+    }
 }
 
-/// `move_without_replace` with the link and remove steps injected, so tests can simulate a
-/// filesystem that refuses hard links or a source name that cannot be removed. When the old
-/// name cannot go, the new link is taken back, so the file stays at `src` only.
-fn move_with_link(
-    src: &Path,
-    dest: &Path,
-    link: impl Fn(&Path, &Path) -> io::Result<()>,
-    remove: impl Fn(&Path) -> io::Result<()>,
-) -> io::Result<()> {
-    match link(src, dest) {
-        Ok(()) => match remove(src) {
-            Ok(()) => Ok(()),
-            Err(_) if !taken(src) => Ok(()),
-            Err(err) => {
-                let _ = fs::remove_file(dest);
-                Err(err)
-            }
-        },
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn move_file_ex_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: u32,
+        ) -> i32;
+    }
+
+    // Raw Win32 `MoveFileExW` enforces legacy `MAX_PATH` (260) unless given an extended-length
+    // `\\?\` path (unlike `std::fs`, which adds it automatically). Normalize via `absolute` and
+    // prepend `\\?\` (or `\\?\UNC\` for UNC paths) so long vault/trash paths work on Windows.
+    let encode = |path: &Path| -> io::Result<Vec<u16>> {
+        const BS: u16 = b'\\' as u16;
+        const Q: u16 = b'?' as u16;
+        const DOT: u16 = b'.' as u16;
+        let abs = std::path::absolute(path)?;
+        let raw: Vec<u16> = abs.as_os_str().encode_wide().collect();
+        if raw.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path contains interior NUL",
+            ));
+        }
+        let mut wide = if raw.starts_with(&[BS, BS, Q, BS]) || raw.starts_with(&[BS, BS, DOT, BS]) {
+            raw
+        } else if let Some(rest) = raw.strip_prefix(&[BS, BS]) {
+            let mut out: Vec<u16> = r"\\?\UNC\".encode_utf16().collect();
+            out.extend_from_slice(rest);
+            out
+        } else {
+            let mut out: Vec<u16> = r"\\?\".encode_utf16().collect();
+            out.extend_from_slice(&raw);
+            out
+        };
+        wide.push(0);
+        Ok(wide)
+    };
+    let src_wide = encode(src)?;
+    let dest_wide = encode(dest)?;
+    // SAFETY: `src_wide` and `dest_wide` are valid, non-null, NUL-terminated UTF-16 paths
+    // alive for the duration of the synchronous Win32 `MoveFileExW` call. Flags = 0 omits
+    // `MOVEFILE_REPLACE_EXISTING`, so Windows refuses to overwrite an existing destination.
+    let ok = unsafe { MoveFileExW(src_wide.as_ptr(), dest_wide.as_ptr(), 0) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn move_windows_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
+    match move_file_ex_no_replace(src, dest) {
+        Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_same_file(src, dest) => {
             fs::rename(src, dest)
         }
@@ -860,26 +910,106 @@ fn move_with_link(
     }
 }
 
+#[cfg(any(not(windows), test))]
+fn unlink_after_link(
+    src: &Path,
+    dest: &Path,
+    remove: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match remove(src) {
+        Ok(()) => Ok(()),
+        Err(_) if !taken(src) => Ok(()),
+        Err(err) => {
+            let _ = fs::remove_file(dest);
+            Err(err)
+        }
+    }
+}
+
+/// `move_without_replace` with the link and remove steps injected, so tests can simulate a
+/// filesystem that refuses hard links or a source name that cannot be removed. When the old
+/// name cannot go, the new link is taken back, so the file stays at `src` only.
+#[cfg(any(not(windows), test))]
+fn move_with_link(
+    src: &Path,
+    dest: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+    remove: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match link(src, dest) {
+        Ok(()) => unlink_after_link(src, dest, remove),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_same_file(src, dest) => {
+            fs::rename(src, dest)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Moves a regular file `src` to `dest` without replacing an existing file at `dest`.
+/// On Windows, uses `MoveFileExW(..., 0)` directly (works in AppContainer, on read-only
+/// files, and on exFAT/FAT32/SMB without creating duplicate hard links). Elsewhere, uses
+/// atomic hard-link + unlink with a case-only rename exception and a fallback to a probed
+/// rename on filesystems without hard links.
+pub(crate) fn move_file_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
+    trash_file(src, dest)
+}
+
 /// Moves a file into the trash without replacing one already there. Where the filesystem has
 /// no hard links (exFAT, some network shares) it falls back to a plain rename, as before.
 fn trash_file(src: &Path, dest: &Path) -> io::Result<()> {
-    trash_with_link(src, dest, |s, d| fs::hard_link(s, d))
+    #[cfg(windows)]
+    {
+        move_windows_no_replace(src, dest)
+    }
+    #[cfg(not(windows))]
+    {
+        trash_with_link(src, dest, |s, d| fs::hard_link(s, d))
+    }
 }
 
-/// `trash_file` with the link step injected. Only "no hard links here" errors fall back to a
-/// rename; permission and sharing errors are returned as they are.
+/// `trash_file` with the link step injected. Only "no hard links here" errors from the link
+/// step fall back to a rename; unlink errors and permission/sharing errors are returned as-is.
+#[cfg(any(not(windows), test))]
 fn trash_with_link(
     src: &Path,
     dest: &Path,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    match move_with_link(src, dest, link, |p| fs::remove_file(p)) {
-        Err(err) if is_no_hard_link(&err) && !taken(dest) => rename_without_replace(src, dest),
-        moved => moved,
+    trash_with_link_and_remove(src, dest, link, |p| fs::remove_file(p))
+}
+
+/// `trash_with_link` with both link and remove steps injected, keeping link error handling
+/// strictly separate from unlink error handling.
+#[cfg(any(not(windows), test))]
+fn trash_with_link_and_remove(
+    src: &Path,
+    dest: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+    remove: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match link(src, dest) {
+        Ok(()) => unlink_after_link(src, dest, remove),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_same_file(src, dest) => {
+            fs::rename(src, dest)
+        }
+        Err(err) if is_no_hard_link(&err) => {
+            if is_same_file(src, dest) {
+                fs::rename(src, dest)
+            } else if !taken(dest) {
+                rename_without_replace(src, dest)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "the target already exists",
+                ))
+            }
+        }
+        Err(err) => Err(err),
     }
 }
 
 /// True when the filesystem cannot make hard links at all.
+#[cfg(any(not(windows), test))]
 fn is_no_hard_link(err: &io::Error) -> bool {
     if matches!(
         err.kind(),
@@ -917,12 +1047,14 @@ pub(crate) fn sync_parent(path: &Path) {
 /// the rename, because an open handle can make the rename fail on Windows. If the rename
 /// fails, the probe is removed only while it is still empty, so a file written there by
 /// someone else is never deleted.
+#[cfg(any(not(windows), test))]
 fn rename_without_replace(src: &Path, dest: &Path) -> io::Result<()> {
     rename_with(src, dest, |s, d| fs::rename(s, d))
 }
 
 /// `rename_without_replace` with the rename step injected, so tests can fail the rename after
 /// the probe exists.
+#[cfg(any(not(windows), test))]
 fn rename_with(
     src: &Path,
     dest: &Path,
@@ -948,10 +1080,7 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 
 /// Current time as milliseconds since the Unix epoch.
 fn now_ms() -> i64 {
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis());
-    i64::try_from(ms).unwrap_or(i64::MAX)
+    crate::now_ms()
 }
 
 /// Remove stale generated temp files under `dir`, not following links or entering `.git`.
@@ -1079,8 +1208,8 @@ mod proofs {
 #[cfg(test)]
 mod move_tests {
     use super::{
-        is_no_hard_link, move_with_link, move_without_replace, rename_with, rename_without_replace,
-        trash_with_link,
+        is_no_hard_link, move_file_without_replace, move_with_link, move_without_replace,
+        rename_with, rename_without_replace, trash_with_link, trash_with_link_and_remove,
     };
     use std::fs;
     use std::io;
@@ -1266,5 +1395,131 @@ mod move_tests {
         assert!(is_no_hard_link(&io::Error::from_raw_os_error(1)));
         // ERROR_ACCESS_DENIED = 5 must still fail.
         assert!(!is_no_hard_link(&io::Error::from_raw_os_error(5)));
+    }
+
+    #[test]
+    fn move_file_refuses_existing_destination_and_keeps_both_files() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-mf-exists-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.md");
+        let dest = dir.join("dest.md");
+        fs::write(&src, "from").unwrap();
+        fs::write(&dest, "existing").unwrap();
+
+        let err = move_file_without_replace(&src, &dest).expect_err("must not overwrite");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&src).unwrap(), "from");
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "existing");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_file_supports_case_only_rename() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-case-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("case-note.md");
+        let dest = dir.join("Case-Note.md");
+        fs::write(&src, "same file").unwrap();
+
+        move_file_without_replace(&src, &dest).unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "same file");
+        let names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["Case-Note.md"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trash_does_not_fall_back_when_remove_fails_with_no_hard_link_code() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-unlink-code-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.md");
+        let dest = dir.join("dest.md");
+        fs::write(&src, "kept").unwrap();
+
+        // Raw OS error 1 is EPERM on Unix and ERROR_INVALID_FUNCTION on Windows — both are
+        // classified as `is_no_hard_link`, but coming from `remove` must NEVER trigger rename.
+        // Simulate a successful link with `fs::copy` so this runs even in Windows AppContainer
+        // where `fs::hard_link` itself returns ERROR_ACCESS_DENIED (5).
+        let sim_link = |s: &std::path::Path, d: &std::path::Path| fs::copy(s, d).map(|_| ());
+        let remove_err = |_: &std::path::Path| Err(io::Error::from_raw_os_error(1));
+        let err = trash_with_link_and_remove(&src, &dest, sim_link, remove_err)
+            .expect_err("unlink failure must not fall back to rename");
+        assert_eq!(err.raw_os_error(), Some(1));
+        assert_eq!(fs::read_to_string(&src).unwrap(), "kept");
+        assert!(!dest.exists(), "the new link must be rolled back");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trash_no_hard_link_handles_case_only_rename_and_refuses_existing_dest() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-nolink-case-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let no_links = |_: &std::path::Path, _: &std::path::Path| {
+            Err(io::Error::from(io::ErrorKind::Unsupported))
+        };
+
+        // Case-only rename under no-hard-link must succeed.
+        let lower = dir.join("alpha.md");
+        let upper = dir.join("Alpha.md");
+        fs::write(&lower, "alpha").unwrap();
+        trash_with_link(&lower, &upper, no_links).unwrap();
+        assert_eq!(fs::read_to_string(&upper).unwrap(), "alpha");
+
+        // Distinct existing target under no-hard-link must fail with AlreadyExists.
+        let other = dir.join("other.md");
+        fs::write(&other, "other").unwrap();
+        let err = trash_with_link(&upper, &other, no_links).expect_err("must not overwrite");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&upper).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "other");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[allow(
+        clippy::permissions_set_readonly_false,
+        reason = "Windows-only test cleanup before removing temp dir"
+    )]
+    fn windows_read_only_file_rename_leaves_no_duplicate_link() {
+        let dir = std::env::temp_dir().join(format!("wf-nr-win-ro-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("readonly.md");
+        let dest = dir.join("renamed.md");
+        fs::write(&src, "immutable content").unwrap();
+        let mut perms = fs::metadata(&src).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&src, perms).unwrap();
+
+        move_file_without_replace(&src, &dest).unwrap();
+        assert!(!src.exists(), "source must not remain as a duplicate link");
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "immutable content");
+        let names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["renamed.md"]);
+
+        // Read-only source against an existing target must fail without aliasing.
+        let existing = dir.join("existing.md");
+        fs::write(&existing, "do not overwrite").unwrap();
+        let err = move_file_without_replace(&dest, &existing).expect_err("must not overwrite");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "immutable content");
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "do not overwrite");
+
+        let mut clear = fs::metadata(&dest).unwrap().permissions();
+        clear.set_readonly(false);
+        fs::set_permissions(&dest, clear).unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 }

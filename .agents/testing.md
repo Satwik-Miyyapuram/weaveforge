@@ -32,7 +32,7 @@ Single file or test examples:
 
 ```bash
 cd apps/shell && cargo test --lib launch::
-cd packages/core && node --import tsx --test test/features/reader/references.test.ts
+cd packages/core && node --import tsx --import ./test/preload-rust.mts --test test/features/reader/references.test.ts
 npm run test:web -- --test-name-pattern "find overlay"
 ```
 
@@ -88,7 +88,7 @@ cd apps\web; npm run test:e2e:desktop
 
 ## 4. Drive Dev over CDP & measure
 
-Targets are at `http://127.0.0.1:9223/json` (`type === "page"`). Copy the reusable `cdp.mjs` helper from [skills/weaveforge-verify/references/cdp-helper.md](skills/weaveforge-verify/references/cdp-helper.md) into your scratchpad (not the repo).
+Targets are at `http://127.0.0.1:9223/json` (`type === "page"`). Reuse `scripts/perf/cdp.mjs` (or copy it to your scratchpad) when driving Dev over CDP.
 
 Repo perf scripts (Dev running):
 - `node scripts/perf/memory.mjs` — JS heap, wasm, DOM, canvases, workers, WebView2 + shell working set and private bytes (plus private total).
@@ -96,7 +96,7 @@ Repo perf scripts (Dev running):
 
 CDP conventions:
 - Wrap `run()` bodies in `String.raw` so regexes/backslashes survive.
-- Navigate with `location.href = "app://weaveforge/<route>/?..."` (static export routes end in `/`).
+- Navigate with `location.href = "https://app.localhost/<route>/?..."` (static export routes end in `/`).
 - Test widths via `Emulation.setDeviceMetricsOverride` (`deviceScaleFactor: 1`, `mobile: false`), then `Emulation.clearDeviceMetricsOverride`.
 - Back layout claims with `getBoundingClientRect()` / `getComputedStyle()` numbers, not screenshots alone.
 - Offline reader shows "Load PDF…"; click it and wait for `.pdf-reader-page`.

@@ -378,6 +378,18 @@ async fn relay_get_missing_row_is_404() {
 }
 
 #[tokio::test]
+async fn relay_get_database_error_is_500() {
+    let up = upstream(vec![(
+        RELAY,
+        vec![json_reply(500, r#"{"code":"XX000","message":"boom"}"#)],
+    )])
+    .await;
+    let req = request("GET", &format!("{PATH}?id={REQ_ID}"), Some(SESSION), "");
+    let (status, _, _) = call(&up, enabled(), req).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
 async fn relay_get_reads_past_expiry_as_expired() {
     let stale =
         json!([{"id": REQ_ID, "status": "pending", "expires_at": "2000-01-01T00:00:00.000Z"}]);

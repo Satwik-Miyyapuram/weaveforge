@@ -10,13 +10,15 @@ import type { Integration, SyncProvider } from "../domain/parts";
 import { readyCore } from "@/lib/rust-core";
 import type { GitBranch, GitCommit } from "../infrastructure/parts";
 import { ScreenHead } from "@/components/screen-head";
-import { EmptyState } from "@/components/empty-state";
+import { ClearFiltersButton, EmptyState } from "@/components/empty-state";
+import { FormError } from "@/components/form-error";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { NavIcon } from "@/app/nav-icon";
 import { ScreenLoader } from "@/components/weaveforge-loader";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
-import { AddButton, MoreMenu } from "@/components/header-actions";
+import { Select } from "@/components/select";
+import { MoreMenu } from "@/components/header-actions";
 
 function repoWebUrl(i: Integration): string {
   const { repo } = readyCore().gitConnection(i);
@@ -59,6 +61,7 @@ export function GitScreen() {
     setError(null);
     try {
       const i = await pickIntegration();
+      if (mine !== seq.current) return;
       setIntegration(i);
       if (!i) return;
       const client = getContainer().sync.git;
@@ -119,15 +122,31 @@ export function GitScreen() {
   }
 
   const repo = integration ? readyCore().gitConnection(integration).repo : "";
+  const visibleCommits = match(commits, (c) => c.sha, (c) => `${c.message} ${c.author ?? ""} ${c.shortSha}`);
 
   return (
     <section className="screen git-screen">
       <ScreenHead
-        eyebrow="Code for the experiments"
+        eyebrow={
+          integration
+            ? `${commits.length} ${commits.length === 1 ? "commit" : "commits"}${branches.length > 0 ? ` · ${branches.length} ${branches.length === 1 ? "branch" : "branches"}` : ""}`
+            : undefined
+        }
         search={integration ? { value: search, onChange: setSearch, label: "Search commits" } : undefined}
       >
-        {integration && <AddButton label={loading ? "Syncing…" : "Sync now"} onClick={() => void load(branch)} disabled={loading} />}
-        {integration && <MoreMenu items={[{ id: "settings", label: "Settings", onSelect: () => router.push("/settings") }]} />}
+        {integration && (
+          <Button onClick={() => void load(branch)} disabled={loading}>
+            {loading ? "Syncing…" : "Sync now"}
+          </Button>
+        )}
+        {integration && (
+          <MoreMenu
+            items={[
+              { id: "vault-sync", label: "Workspace Git backup…", onSelect: () => router.push("/settings#settings-workspace") },
+              { id: "settings", label: "Project connections…", onSelect: () => router.push("/settings#settings-connections") },
+            ]}
+          />
+        )}
       </ScreenHead>
       {loading && !integration && <ScreenLoader status="Loading git history…" />}
       {!loading && !integration && (
@@ -143,7 +162,7 @@ export function GitScreen() {
           }
         />
       )}
-      {error && <p className="muted">{error}</p>}
+      {error && <FormError>{error}</FormError>}
       {notice && <p className="muted" role="status">{notice}</p>}
 
       {integration && (
@@ -168,29 +187,60 @@ export function GitScreen() {
             </dl>
           </div>
 
+          {branches.length > 1 && (
+            <div className="filter-row" role="group" aria-label="Branch">
+              <Select
+                className="filter-select"
+                aria-label="Select branch"
+                value={branch}
+                disabled={loading}
+                onChange={(e) => void load(e.target.value)}
+              >
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}{b.name === integration.branch ? " (default)" : ""}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" variant="ghost" onClick={() => void trackBranch()} disabled={loading || tracking || !branch}>
+                {tracking ? "Tracking…" : `Track ${branch}`}
+              </Button>
+            </div>
+          )}
+
           <div className="git-layout">
             <div className="card git-commits">
               <div className="git-card-head">
                 <h2>Commits</h2>
                 {loading && <ScreenLoader status="Refreshing git history…" showTips={false} compact />}
               </div>
-              <ul className="commit-list">
-                {match(commits, (c) => c.sha, (c) => `${c.message} ${c.author ?? ""} ${c.shortSha}`).map((c) => (
-                  <li key={c.sha} className="commit-item">
-                    <div className="commit-main">
-                      <span className="commit-msg">{c.message}</span>
-                      <span className="commit-meta">
-                        <a className="commit-sha" href={c.url ?? undefined} target="_blank" rel="noreferrer">{c.shortSha}</a>
-                        {c.author ? ` ${c.author}` : ""}
-                        {c.date ? ` · ${shortDate(c.date)}` : ""}
-                      </span>
-                    </div>
-                    <Button size="sm" onClick={() => void track(c)} disabled={busy}>
-                      Track
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              {commits.length === 0 && !loading ? (
+                <EmptyState variant="no-results" body="No commits found on this branch." />
+              ) : visibleCommits.length === 0 && !loading ? (
+                <EmptyState
+                  variant="no-results"
+                  body="No commits match your search."
+                  action={<ClearFiltersButton onClear={() => setSearch("")} />}
+                />
+              ) : (
+                <ul className="commit-list">
+                  {visibleCommits.map((c) => (
+                    <li key={c.sha} className="commit-item">
+                      <div className="commit-main">
+                        <span className="commit-msg">{c.message}</span>
+                        <span className="commit-meta">
+                          <a className="commit-sha" href={c.url ?? undefined} target="_blank" rel="noreferrer">{c.shortSha}</a>
+                          {c.author ? ` ${c.author}` : ""}
+                          {c.date ? ` · ${shortDate(c.date)}` : ""}
+                        </span>
+                      </div>
+                      <Button size="sm" onClick={() => void track(c)} disabled={busy}>
+                        Track
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <aside className="card git-branches" aria-label="Branches">

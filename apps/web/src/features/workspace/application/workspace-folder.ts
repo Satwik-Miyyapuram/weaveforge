@@ -404,13 +404,18 @@ function reportFolderChanges(paths: readonly string[]): void {
     const outside: string[] = [];
     let removed = false;
     for (const path of candidates) {
-      const text = await fs.readText(path).catch(() => null);
-      if (text === null) {
-        // A folder still there only says a file in it changed, the app's own
-        // writes included; that file is reported itself.
-        if ((await fs.stat(path).catch(() => null))?.kind === "dir") continue;
+      // Stat before reading so Windows directory watcher events never hit
+      // `ERROR_ACCESS_DENIED (os error 5)` in `readVaultFile`.
+      const info = await fs.stat(path).catch(() => null);
+      if (info?.kind === "dir") continue;
+      if (info === null) {
         // A removal, nothing to announce. The shell keeps quiet about the
         // app's own removals, so this one came from outside.
+        removed = true;
+        continue;
+      }
+      const text = await fs.readText(path).catch(() => null);
+      if (text === null) {
         removed = true;
         continue;
       }
