@@ -609,6 +609,8 @@ export function VaultScreen() {
               <ClearFiltersButton
                 onClear={() => {
                   setSearch("");
+                  setTypeFilter([]);
+                  setFolderFilter([]);
                   setListFilter([]);
                   setTagFilter([]);
                 }}

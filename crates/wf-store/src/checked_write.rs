@@ -857,14 +857,32 @@ fn move_file_ex_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
         ) -> i32;
     }
 
+    // Raw Win32 `MoveFileExW` enforces legacy `MAX_PATH` (260) unless given an extended-length
+    // `\\?\` path (unlike `std::fs`, which adds it automatically). Normalize via `absolute` and
+    // prepend `\\?\` (or `\\?\UNC\` for UNC paths) so long vault/trash paths work on Windows.
     let encode = |path: &Path| -> io::Result<Vec<u16>> {
-        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-        if wide.contains(&0) {
+        const BS: u16 = b'\\' as u16;
+        const Q: u16 = b'?' as u16;
+        const DOT: u16 = b'.' as u16;
+        let abs = std::path::absolute(path)?;
+        let raw: Vec<u16> = abs.as_os_str().encode_wide().collect();
+        if raw.contains(&0) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "path contains interior NUL",
             ));
         }
+        let mut wide = if raw.starts_with(&[BS, BS, Q, BS]) || raw.starts_with(&[BS, BS, DOT, BS]) {
+            raw
+        } else if let Some(rest) = raw.strip_prefix(&[BS, BS]) {
+            let mut out: Vec<u16> = r"\\?\UNC\".encode_utf16().collect();
+            out.extend_from_slice(rest);
+            out
+        } else {
+            let mut out: Vec<u16> = r"\\?\".encode_utf16().collect();
+            out.extend_from_slice(&raw);
+            out
+        };
         wide.push(0);
         Ok(wide)
     };

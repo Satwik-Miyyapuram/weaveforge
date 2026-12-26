@@ -6,7 +6,7 @@ covers:
   - apps/shell/src/local_http/server.rs
   - crates/wf-core/src/workspace
   - apps/web/src/features/workspace/application/workspace-folder.ts
-checked: 2026-12-25
+checked: 2026-12-26
 ---
 # The workspace folder
 

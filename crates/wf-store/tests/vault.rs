@@ -718,3 +718,22 @@ fn remove_without_recursive_deletes_only_an_empty_folder() {
     v.remove("b.md", false).unwrap();
     assert!(!dir.path().join("b.md").exists());
 }
+
+#[test]
+fn rename_and_trash_handle_long_paths_past_windows_max_path() {
+    let dir = TempDir::new();
+    let v = vault_in(&dir);
+    let long_stem = "long-".repeat(36);
+    let src = format!("project/sub-folder/deep-branch/{long_stem}a.note.md");
+    let renamed = format!("project/sub-folder/deep-branch/{long_stem}b.note.md");
+    assert!(
+        dir.path().join(&src).to_string_lossy().len() > 260,
+        "test path should exceed legacy Windows MAX_PATH"
+    );
+    v.write_file(&src, b"long-path body").unwrap();
+    v.rename(&src, &renamed).unwrap();
+    assert_eq!(v.read_text(&renamed).unwrap(), "long-path body");
+    let trashed = v.delete_to_trash(&renamed).unwrap();
+    assert!(v.stat(&renamed).is_none());
+    assert!(v.stat(&trashed).is_some());
+}
