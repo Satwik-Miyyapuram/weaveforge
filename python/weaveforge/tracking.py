@@ -367,7 +367,8 @@ def track_experiment(
                 )
                 try:
                     run = await asyncio.shield(enter_task)
-                except asyncio.CancelledError:
+                except asyncio.CancelledError as cancel_exc:
+                    latest_cancel = cancel_exc
                     entered = False
                     while True:
                         try:
@@ -375,18 +376,18 @@ def track_experiment(
                             entered = True
                             break
                         except asyncio.CancelledError as next_cancel:
-                            cancel_exc = next_cancel
+                            latest_cancel = next_cancel
                         except BaseException:
                             entered = False
                             break
                     if entered:
                         await _run_exit_shielded(
                             cm,
-                            type(cancel_exc),
-                            cancel_exc,
-                            cancel_exc.__traceback__,
+                            type(latest_cancel),
+                            latest_cancel,
+                            latest_cancel.__traceback__,
                         )
-                    raise cancel_exc
+                    raise latest_cancel from None
                 try:
                     result = await invoke(bound, run)
                     if isinstance(result, dict):

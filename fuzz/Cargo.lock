@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "wf-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "indexmap",
  "onenote_parser",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "wf-ink"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "libm",
  "serde",
