@@ -75,3 +75,37 @@ test("literal placeholder-like text in markdown cannot collide with or forge tru
   assert.match(html, /style="[^"]*border-bottom-width:/);
   assert.match(html, /<span>bad<\/span>/);
 });
+
+test("entity-encoded tokens and unclosed-quote tags cannot break out into XSS via trusted placeholders", async () => {
+  const mathRenderer = await loadMathRenderer();
+  // Simulates HTML5 .innerHTML serialization inside DOMPurify: decodes HTML entities
+  // inside quoted attributes (leaving `<`/`>` raw inside attributes, escaping `"` to `&quot;`).
+  const html5Serialize = (raw: string): string =>
+    sanitizeStyles(raw).replace(/title="([^"]*)"/gi, (_m, val: string) => {
+      const decoded = val
+        .replace(/&#(\d+);/g, (_e, n: string) => String.fromCharCode(Number(n)))
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"');
+      return `title="${decoded.replace(/"/g, "&quot;")}"`;
+    });
+
+  // PoC 1: entity-encoded token inside attribute value stays safely inside title="..."
+  const poc1 = '<span title="&#119;ftrusted0z &lt;img src=x onerror=alert(1)&gt;">x</span> $x$';
+  const out1 = renderProseMarkdown(poc1, { mathRenderer, sanitizeHtml: html5Serialize });
+  assert.match(out1, /<span title="wftrusted0z <img src=x onerror=alert\(1\)>">x<\/span>/, "title attribute must remain intact with no breakout");
+  assert.doesNotMatch(out1, /title="[^"]*class="katex"/, "trusted math must never expand inside an attribute");
+  assert.match(out1, /<\/span> <span class="katex">/);
+
+  // PoC 2: quote-aware INLINE_TAG consumes the whole quoted title="..." as one tag
+  // so `$x$` inside the attribute is never parsed as trusted math, preventing breakout.
+  const poc2 = '<span title=">$x$<img src=x onerror=alert(1)><b x="></b>';
+  const out2 = renderProseMarkdown(poc2, { mathRenderer, sanitizeHtml: html5Serialize });
+  assert.doesNotMatch(out2, /class="katex"/, "math inside quoted attribute must never expand");
+  assert.match(out2, /<span title=">\$x\$<img src=x onerror=alert\(1\)><b x="><\/b>/);
+
+  // PoC 3: truly unclosed quote fails to match INLINE_TAG and is escaped as plain text
+  const poc3 = '<span title=">$x$<img src=x onerror=alert(1)>';
+  const out3 = renderProseMarkdown(poc3, { mathRenderer, sanitizeHtml: html5Serialize });
+  assert.match(out3, /&lt;span title=&quot;&gt;/, "truly unclosed-quote tag is escaped as text");
+});

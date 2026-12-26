@@ -202,8 +202,20 @@ const ESCAPED = String.fromCharCode(0xe000);
  */
 const RENDERED = String.fromCharCode(0xe001);
 
-/** One HTML tag, open or close, with its attributes. Not `<https://…>`, `<a@b.c>` or `a < b`. */
-const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*?)?\/?>/y;
+/** One HTML tag, open or close, with its attributes (quote-aware so unclosed quotes cannot split tags). Not `<https://…>`, `<a@b.c>` or `a < b`. */
+const INLINE_TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+(?:"[^"]*"|'[^']*'|[^<>"'])*)?\/?>/y;
+
+function trustedNonce(source: string): string {
+  const bytes = new Uint8Array(12);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  while (source.includes(hex)) hex += "0";
+  return hex;
+}
 
 /** Render inline Markdown while treating code, URLs, and escaped dollars as text. */
 function inline(s: string, options?: MarkdownRenderOptions): string {
@@ -314,19 +326,15 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   }
   const willSanitize = hasHtml && Boolean(options?.sanitizeHtml);
   const trusted: string[] = [];
-  let tokenPrefix = "";
+  const nonce = willSanitize ? trustedNonce(s) : "";
   const stashTrusted = (pieceHtml: string): string => {
     const id = trusted.length;
     trusted.push(pieceHtml);
-    return `${tokenPrefix}${id}z`;
+    // Real empty placeholder element with an unguessable per-call nonce:
+    // DOMPurify escapes `"` to `&quot;` inside attributes and `<`/`>` in text
+    // nodes, so the post-sanitize pattern can only ever match this real element.
+    return `<span data-wf-trusted="${nonce}-${id}"></span>`;
   };
-  if (willSanitize) {
-    // Pure lowercase alphanumeric prefix guaranteed absent from input so
-    // markdown formatting and DOMPurify leave placeholders intact and untrusted
-    // input cannot forge a slot.
-    tokenPrefix = "wftrusted";
-    while (s.includes(tokenPrefix)) tokenPrefix += "x";
-  }
 
   let piece = 0;
   const formatted = text
@@ -343,7 +351,7 @@ function inline(s: string, options?: MarkdownRenderOptions): string {
   if (!willSanitize || !options?.sanitizeHtml) return out;
   const sanitized = options.sanitizeHtml(out);
   if (trusted.length === 0) return sanitized;
-  const tokenRe = new RegExp(`${tokenPrefix}(\\d+)z`, "g");
+  const tokenRe = new RegExp(`<span data-wf-trusted="${nonce}-(\\d+)"><\\/span>`, "g");
   return sanitized.replace(tokenRe, (_m, idx: string) => trusted[Number(idx)] ?? "");
 }
 

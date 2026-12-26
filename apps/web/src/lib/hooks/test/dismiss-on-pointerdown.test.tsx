@@ -145,3 +145,29 @@ test("Escape closes an owned SubmenuFlyout before dismissing its parent menu, an
 
   act(() => r.unmount());
 });
+
+test("Escape falls through to parent popover when an owned flyout has no onClose handler", () => {
+  listeners.length = 0;
+  let parentDismissed = 0;
+  const anchor = {} as unknown as HTMLElement;
+  const panel = { contains: (node: unknown) => node === anchor } as unknown as HTMLElement;
+  const flyout = {} as unknown as Element;
+  const unregister = registerMenuFlyout(flyout, anchor, undefined);
+
+  function Probe() {
+    const ref = useRef<HTMLElement | null>(panel);
+    useDismissOnOutside(true, () => void (parentDismissed += 1), ref);
+    return null;
+  }
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+
+  const keyListener = listeners.find((l) => l.type === "keydown");
+  keyListener?.fn({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  assert.equal(parentDismissed, 1, "parent dismisses instead of deadlocking when flyout has no onClose");
+
+  unregister();
+  act(() => r.unmount());
+});

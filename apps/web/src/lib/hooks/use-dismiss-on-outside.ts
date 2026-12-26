@@ -78,12 +78,12 @@ export function isTargetWithinOrOwnedFlyout(
   return false;
 }
 
-/** Close the deepest open flyout owned by `refs`, if any. Returns true if one was open. */
+/** Close the deepest open flyout owned by `refs` that can close itself, if any. */
 function closeDeepestOwnedFlyout(refs: readonly RefObject<HTMLElement | null>[]): boolean {
   for (let i = activeFlyouts.length - 1; i >= 0; i -= 1) {
     const entry = activeFlyouts[i]!;
-    if (isTargetWithinOrOwnedFlyout(entry.anchor, refs)) {
-      entry.onClose?.();
+    if (entry.onClose && isTargetWithinOrOwnedFlyout(entry.anchor, refs)) {
+      entry.onClose();
       return true;
     }
   }

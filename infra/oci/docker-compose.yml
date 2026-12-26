@@ -350,7 +350,7 @@ services:
       BLOB_VIEW_SECRET: ${BLOB_VIEW_SECRET:-}
       # Fixed base for signed view URLs, e.g. https://api.weaveforge.org/relay; when blank, only hosts in BLOB_VIEW_ALLOWED_HOSTS or RELAY_ALLOWED_ORIGINS are accepted.
       BLOB_VIEW_ORIGIN: ${BLOB_VIEW_ORIGIN:-}
-      BLOB_VIEW_ALLOWED_HOSTS: ${BLOB_VIEW_ALLOWED_HOSTS:-}
+      BLOB_VIEW_ALLOWED_HOSTS: ${BLOB_VIEW_ALLOWED_HOSTS:-${RELAY_PUBLIC_HOST:-api.weaveforge.org}}
       # /api/settings/*: MCP token switch ("false" or "0" turns it off) and the credential-sealing key.
       RELAY_MCP_ENABLED: ${RELAY_MCP_ENABLED:-true}
       OVERLEAF_CREDENTIAL_KEY: ${OVERLEAF_CREDENTIAL_KEY:-}

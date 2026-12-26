@@ -262,7 +262,7 @@ function OrgMenuSubmenu({
         </span>
       </MenuItemButton>
       {open && (
-        <SubmenuFlyout anchorRef={rowRef}>
+        <SubmenuFlyout anchorRef={rowRef} onClose={() => setOpen(false)}>
           <div className="org-menu-flyout-list" style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: "200px" }}>
             {labs.map((m) => (
               <MenuItemButton

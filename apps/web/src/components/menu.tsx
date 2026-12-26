@@ -179,13 +179,14 @@ export function SubmenuFlyout({
     Boolean(document.body) &&
     isDesktop;
 
+  const hasOnClose = Boolean(onClose);
   useLayoutEffect(() => {
     const flyout = flyoutRef.current;
     if (!flyout) return;
     const anchor = anchorRef?.current ?? flyout.parentElement;
     if (!anchor) return;
-    return registerMenuFlyout(flyout, anchor, () => onCloseRef.current?.());
-  }, [anchorRef, canPortal]);
+    return registerMenuFlyout(flyout, anchor, hasOnClose ? () => onCloseRef.current?.() : undefined);
+  }, [anchorRef, canPortal, hasOnClose]);
 
   useLayoutEffect(() => {
     if (!canPortal) {
