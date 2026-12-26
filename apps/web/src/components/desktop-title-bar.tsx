@@ -12,7 +12,7 @@ import { WeaveForgeLogo } from "./weave-forge-logo";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
 import { MenuItemButton } from "./controls";
-import { Button, IconButton } from "./button";
+import { IconButton } from "./button";
 import { NavIcon } from "@/app/nav-icon";
 import { runEditCommand } from "@/lib/desktop/menu-edit";
 import { showToast } from "@/lib/toast/index";
@@ -103,6 +103,8 @@ export function DesktopTitleBar() {
   const [groups, setGroups] = useState<DesktopMenuGroup[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [active, setActive] = useState<number>(-1);
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(isMacPlatform()), []);
   const barRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -370,11 +372,11 @@ export function DesktopTitleBar() {
       </nav>
       <div className="title-bar-drag" data-tauri-drag-region="">
         <div className="title-bar-search">
-          <Button variant="ghost" size="sm" onClick={() => openSearchPalette()} aria-label="Search or jump to">
+          <MenuItemButton onClick={() => openSearchPalette()} aria-label="Search or jump to">
             <NavIcon name="search" />
             <span>Search or jump to…</span>
-            <kbd className="title-bar-kbd">{readyCore().shortcutLabel("⌘K", isMacPlatform())}</kbd>
-          </Button>
+            <kbd className="title-bar-kbd">{mac ? "⌘K" : "Ctrl+K"}</kbd>
+          </MenuItemButton>
         </div>
       </div>
       {windowButtons ? (

@@ -424,6 +424,77 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       }
     }
 
+    // Controls inside fixed-height chrome strips (title bar, workspace pane tab bar) must fit inside the strip.
+    // This catches themed buttons/selects whose min-height or shadow spills out of the bar.
+    let stripOverflowIssues = 0;
+    for (const strip of document.querySelectorAll(".title-bar, .pane-tabs")) {
+      if (stripOverflowIssues >= 10) break;
+      const sr = visible(strip);
+      if (!sr) continue;
+      for (const ctrl of strip.querySelectorAll("button, a[href], select, input:not([type=hidden]), [role='button'], [role='tab']")) {
+        if (stripOverflowIssues >= 10) break;
+        if (ctrl.closest('[role="menu"], [role="listbox"], .popover-panel, .menu-flyout')) continue;
+        const r = visible(ctrl);
+        if (!r) continue;
+        if (r.top < sr.top - 2 || r.bottom > sr.bottom + 2 || r.left < sr.left - 2 || r.right > sr.right + 2) {
+          const name = (ctrl.getAttribute("aria-label") ?? (ctrl as HTMLElement).innerText ?? "").trim().slice(0, 30);
+          out.push({
+            kind: "strip-overflow",
+            detail: `${sel(ctrl)} "${name}" [${Math.round(r.top)}..${Math.round(r.bottom)}] outside ${sel(strip)} [${Math.round(sr.top)}..${Math.round(sr.bottom)}]`,
+          });
+          stripOverflowIssues++;
+        }
+      }
+    }
+
+    // Sibling controls inside the workspace explorer and Jump-To palette must not collide with each other
+    // (catches filter inputs, section headers, row actions, or recent-search chips overlapping in brutal/CRT/phone).
+    const clippedRect = (el: Element, stopAt: Element): DOMRect | null => {
+      const r = visible(el);
+      if (!r) return null;
+      let { left, top, right, bottom } = r;
+      for (let anc = el.parentElement; anc && anc !== stopAt.parentElement; anc = anc.parentElement) {
+        const s = getComputedStyle(anc);
+        if (/auto|scroll|hidden|clip/.test(s.overflowX)) {
+          const ar = anc.getBoundingClientRect();
+          left = Math.max(left, ar.left);
+          right = Math.min(right, ar.right);
+        }
+        if (/auto|scroll|hidden|clip/.test(s.overflowY)) {
+          const ar = anc.getBoundingClientRect();
+          top = Math.max(top, ar.top);
+          bottom = Math.min(bottom, ar.bottom);
+        }
+      }
+      const w = right - left;
+      const h = bottom - top;
+      return w > 2 && h > 2 ? new DOMRect(left, top, w, h) : null;
+    };
+    let controlOverlapIssues = 0;
+    for (const box of document.querySelectorAll(".workspace-explorer, .jump-to")) {
+      if (controlOverlapIssues >= 10) break;
+      if (!visible(box)) continue;
+      const ctrls = [...box.querySelectorAll("button, a[href], select, input:not([type=hidden]), [role='button'], [role='tab']")]
+        .filter((el) => !el.closest('[role="menu"], [role="listbox"], .popover-panel, .menu-flyout'))
+        .map((el) => ({
+          el,
+          r: clippedRect(el, box),
+          name: (el.getAttribute("aria-label") ?? (el as HTMLElement).innerText ?? (el as HTMLInputElement).placeholder ?? "").trim().slice(0, 30),
+        }))
+        .filter((c): c is { el: Element; r: DOMRect; name: string } => c.r !== null);
+      for (let i = 0; i < ctrls.length && controlOverlapIssues < 10; i++) {
+        for (let j = i + 1; j < ctrls.length && controlOverlapIssues < 10; j++) {
+          const ci = ctrls[i]!;
+          const cj = ctrls[j]!;
+          if (ci.el.contains(cj.el) || cj.el.contains(ci.el)) continue;
+          if (overlaps(ci.r, cj.r)) {
+            out.push({ kind: "control-overlap", detail: `${sel(box)} "${ci.name}" / "${cj.name}"` });
+            controlOverlapIssues++;
+          }
+        }
+      }
+    }
+
     const titlebarH = parseFloat(getComputedStyle(d).getPropertyValue("--titlebar-h")) || 0;
     const mobileNav = document.querySelector(".layout--mobile > nav.nav");
     const mobileNavRect = mobileNav ? visible(mobileNav) : null;

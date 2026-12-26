@@ -328,6 +328,8 @@
 :root:root button.wf-chip[aria-pressed="true"] { --chip-bg: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) button.wf-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--wf-line); }
 :root:root .wf-chip:focus-visible { outline: 2px solid var(--wf-focus); outline-offset: 2px; }
+:root:root span.wf-chip:has(> button.wf-chip) { padding-left: 0; gap: 0; }
+:root:root span.wf-chip > button.wf-chip { background: transparent; border: 0; box-shadow: none; }
 :root:root .wf-chip-x {
   display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: -6px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--wf-danger); font: inherit; line-height: 1; cursor: pointer;

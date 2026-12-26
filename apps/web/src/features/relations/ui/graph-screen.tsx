@@ -356,7 +356,7 @@ export function GraphScreen() {
           </div>
           {canvas && (
             <>
-              <Button variant="ghost" size="sm" onClick={() => setFitRequest((n) => n + 1)}>Fit</Button>
+              <Button variant="ghost" size="sm" onClick={() => setFitRequest((n) => n + 1)}>Fit view</Button>
               <Button variant="ghost" size="sm" onClick={() => setFocus(true)}>Focus</Button>
             </>
           )}

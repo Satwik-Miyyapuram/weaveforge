@@ -23,7 +23,6 @@ import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge
 import { showNewProject, useProject } from "@/features/projects";
 import { Chip, RowButton } from "./controls";
 import { ViewSwitch } from "./view-switch";
-import { CloseButton } from "./button";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 
 /** Search-hit order: Rust gives the indices; the rows stay the component's own. */
@@ -581,14 +580,13 @@ export function JumpToPalette() {
         <ul className="jump-to-history" aria-label="Recent searches">
           {history.slice(0, 6).map((entry) => (
             <li key={entry}>
-              <Chip onClick={() => setQuery(entry)}>{entry}</Chip>
-              {/* A search you regret is a search you should be able to drop,
-                  without clearing the five useful ones next to it. */}
-              <CloseButton
-                size="sm"
-                label={`Remove “${entry}” from recent searches`}
-                onClick={() => saveHistory(readyCore().forgetSearchQuery(history, entry))}
-              />
+              <Chip
+                onClick={() => setQuery(entry)}
+                onRemove={() => saveHistory(readyCore().forgetSearchQuery(history, entry))}
+                removeLabel={`Remove “${entry}” from recent searches`}
+              >
+                {entry}
+              </Chip>
             </li>
           ))}
         </ul>

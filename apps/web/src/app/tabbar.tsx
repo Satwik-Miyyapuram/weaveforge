@@ -111,6 +111,8 @@ export function TabBar({
   useEffect(() => {
     revealActiveNav(navScrollRef.current);
   }, [pathname, openGroups]);
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(isMacPlatform()), []);
   // The tip is the rail's; the phone bar gets `collapsed` too, and a tip there pushed the tabs mid-tap.
   const railTip = useRailTip(breakpoint === "desktop" && collapsed);
   const navClass = [
@@ -163,11 +165,11 @@ export function TabBar({
             undiscoverable and unreachable on a phone. It sits in the nav rather
             than in a header because the nav is the one surface present on every
             screen and at every breakpoint. */}
-        <NavButton aria-label="Search" onClick={() => openSearchPalette()}>
+        <NavButton aria-label="Search" data-nav-action="search" onClick={() => openSearchPalette()}>
           <NavIcon name="search" />
           <span className="nav-label">Search</span>
           {breakpoint === "desktop" && !collapsed && (
-            <kbd className="nav-kbd">{readyCore().shortcutLabel("⌘K", isMacPlatform())}</kbd>
+            <kbd className="nav-kbd">{mac ? "⌘K" : "Ctrl+K"}</kbd>
           )}
         </NavButton>
         {topNavItems

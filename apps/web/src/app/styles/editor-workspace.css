@@ -217,8 +217,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: 36px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 4px 8px;
 }
 
 .explorer-filter {
@@ -280,15 +280,15 @@
 .explorer-section-head {
   display: flex;
   align-items: center;
-  height: 26px;
-  padding: 0 8px 0 8px;
+  min-height: 30px;
+  padding: 2px 8px;
   position: sticky;
   inset-block-start: 0;
   z-index: var(--z-sticky);
   background: var(--surface);
 }
 
-.explorer-section-head > .wf-fold { flex: 1; min-width: 0; }
+:root:root .explorer-section-head > .wf-fold { flex: 1; min-width: 0; padding: 3px 6px; }
 
 .explorer-section-title {
   overflow: hidden;
@@ -449,6 +449,11 @@
   z-index: 6;
   width: min(86vw, 340px);
   box-shadow: var(--e3);
+}
+
+.workspace-shell.is-phone .explorer-row {
+  min-height: 36px;
+  height: auto;
 }
 
 .workspace-shell.is-phone.is-explorer-hidden .pane-stage > .pane > .pane-tabs .pane-tab-scroll,
@@ -1190,11 +1195,11 @@
   font-size: var(--fs);
 }
 
-/* The crumb buttons' 28px box, centred in the tab strip's height. */
-:root:root .explorer-filter {
+/* The crumb buttons' 28px box, centred in the search row; :root:root:root beats states.css:418. */
+:root:root:root .explorer-filter {
   height: 28px;
   min-height: 28px;
-  padding-block: 0;
+  padding: 0 24px 0 8px;
 }
 
 /* The suffix always shows here: two tabs can share a title, and the tab is the
@@ -2758,11 +2763,13 @@
   /* The shared Select, flattened into the tab bar. Scoped to the container
      and its trigger: the menu carries the same class and keeps its own look. */
   .custom-select-container.pane-tab-select { flex: 1; min-width: 0; width: auto; height: 100%; }
-  .pane-tab-select > .wf-select {
+  :root:root:root .pane-tab-select > .wf-select {
     height: 100%;
-    padding: 0 4px 0 0;
+    min-height: 0;
+    padding: 0 6px 0 0;
     border: none;
     border-radius: 0;
+    box-shadow: none;
     background: transparent;
     color: inherit;
     font: inherit;

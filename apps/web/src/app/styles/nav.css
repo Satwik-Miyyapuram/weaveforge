@@ -285,8 +285,9 @@
     border: 1px solid var(--line);
     background: var(--surface2);
   }
-  /* Avoid stacking a second WeaveForge brand logo directly under DesktopTitleBar (SHELL-2). */
+  /* Avoid stacking a second WeaveForge brand logo or duplicate Search entry under DesktopTitleBar (SHELL-2). */
   html[data-titlebar] .layout:not(.nav-collapsed) .nav-head .app-logo { display: none; }
+  html[data-titlebar] .nav .wf-nav[data-nav-action="search"] { display: none; }
   .layout.nav-collapsed .nav-bottom.desktop-only {
     align-items: center; gap: 8px; padding-top: 16px; padding-bottom: 16px;
     overflow: visible;

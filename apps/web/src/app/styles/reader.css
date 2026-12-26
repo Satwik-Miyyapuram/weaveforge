@@ -820,3 +820,6 @@ body > canvas.hiddenCanvasElement { display: none; }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) .pdf-reader-pill { border: var(--bw) solid var(--bw-line); }
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) .pdf-reader-pill { box-shadow: var(--sh-card, 4px 4px 0 var(--bw-line)); }
 :root[data-theme="crt"] .pdf-reader-pill { border-radius: var(--radius); border: var(--bw) solid var(--bw-line); }
+/* Side-by-side Paper note split inside /reader is a narrow pane: keep the editor single-column instead of splitting again. */
+.reader-paper-note-split .md-live--side { display: flex; flex-direction: column; }
+.reader-paper-note-split .md-live--side > .md-live-preview { display: none; }

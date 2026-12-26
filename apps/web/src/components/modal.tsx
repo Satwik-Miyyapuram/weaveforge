@@ -59,6 +59,8 @@ export function Modal({
   // release, so selecting the text in a field and letting go past the dialog's
   // edge "clicks" the backdrop. Only a press that began on the backdrop closes.
   const pressedBackdropRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const titleId = useId();
 
   useEffect(() => {
@@ -84,14 +86,13 @@ export function Modal({
   }, [mounted, screenActive]);
 
   useEffect(() => {
-    if (!mounted || !dismissible || !onClose || !screenActive) return;
-    const close = onClose;
+    if (!mounted || !dismissible || !screenActive) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
+      if (!e.defaultPrevented && e.key === "Escape") onCloseRef.current?.();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [mounted, dismissible, onClose, screenActive]);
+  }, [mounted, dismissible, screenActive]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -154,7 +155,13 @@ export function Modal({
         aria-label={variant === "palette" ? title : undefined}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (!e.defaultPrevented && e.key === "Escape" && dismissible && onCloseRef.current) {
+            e.preventDefault();
+            onCloseRef.current();
+          }
+        }}
       >
         {variant === "dialog" ? (
           <div className="modal-head">

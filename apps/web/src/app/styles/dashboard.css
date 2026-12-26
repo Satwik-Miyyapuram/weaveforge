@@ -432,4 +432,8 @@
   .hg-tiles { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
   .hg-tile { flex: 0 0 78%; scroll-snap-align: start; }
   .hg-row { height: 44px; }
+  .dashboard-card,
+  .dashboard-card--stat { padding: 10px 12px; }
+  .hg-prog { gap: 10px; margin: 2px 0 8px; }
+  .hg-chips { gap: 4px 6px; }
 }

@@ -37,8 +37,12 @@ async function selected(app: Page): Promise<number> {
 }
 
 async function openPalette(app: Page, chord = "Control+k"): Promise<void> {
-  // Blur any focused editor (CodeMirror binds Ctrl+K to insertLink). Avoid clicking
+  // Wait for the app shell (and AfterIdle's chord listener) to leave the Loading screen.
+  await expect(app.locator(".layout.has-nav")).toBeVisible({ timeout: 30_000 });
+  // Activate the WebView2 page so synthetic CDP key events reach `window`, and blur
+  // any focused editor (CodeMirror binds Ctrl+K to insertLink). Avoid clicking
   // `(2, 2)`, which lands on DesktopTitleBar (`onMouseDown(e.preventDefault())`).
+  await app.bringToFront();
   await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await app.keyboard.press(chord);
   await expect(input(app)).toBeFocused({ timeout: 10_000 });
