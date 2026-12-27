@@ -363,7 +363,22 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       return w > 4 && h > 4 && w * h > 0.1 * Math.min(a.width * a.height, b.width * b.height);
     };
     let overlapIssues = 0;
-    for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"], .head-row, .screen-actions, .filter-row')) {
+    const hardShadow = (el: Element): { r: number; b: number } => {
+      const sh = getComputedStyle(el).boxShadow;
+      if (!sh || sh === "none") return { r: 0, b: 0 };
+      let r = 0;
+      let b = 0;
+      for (const part of sh.split(/,(?![^(]*\))/)) {
+        if (/\binset\b/.test(part)) continue;
+        const [x = 0, y = 0, blur = 0, spread = 0] = (part.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+        if (blur <= 1 && (x >= 2 || y >= 2)) {
+          r = Math.max(r, x + spread);
+          b = Math.max(b, y + spread);
+        }
+      }
+      return { r, b };
+    };
+    for (const bar of document.querySelectorAll('[role="toolbar"], [role="group"], .head-row, .screen-actions, .filter-row, .ink-bar')) {
       // A tree's group is its child rows, and every row carries its own Rename. A PDF page's group is its text,
       // which can cite one source twice.
       if (!visible(bar) || bar.closest('[role="tree"], .pdf-reader-page-row')) continue;
@@ -393,6 +408,25 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
             out.push({ kind: "toolbar-overlap", detail: `${sel(bar)} "${ci.name}" / "${cj.name}"` });
             overlapIssues++;
             break outer;
+          }
+          // Raised hard-shadow buttons sharing a toolbar row must leave room for their cast shadow + hover lift.
+          if (
+            ci.el.parentElement === cj.el.parentElement &&
+            !ci.el.closest(".wf-seg") &&
+            ci.el.matches(".wf-btn:not(.wf-ghost, .wf-icon)") &&
+            cj.el.matches(".wf-btn:not(.wf-ghost, .wf-icon)")
+          ) {
+            const si = hardShadow(ci.el);
+            const sj = hardShadow(cj.el);
+            if (si.r >= 2 || sj.r >= 2 || si.b >= 2 || sj.b >= 2) {
+              const ox = Math.min(ci.r.right + si.r, cj.r.right + sj.r) - Math.max(ci.r.left, cj.r.left);
+              const oy = Math.min(ci.r.bottom + si.b, cj.r.bottom + sj.b) - Math.max(ci.r.top, cj.r.top);
+              if (ox >= -1 && oy >= -1) {
+                out.push({ kind: "shadow-overlap", detail: `${sel(bar)} "${ci.name}" / "${cj.name}"` });
+                overlapIssues++;
+                break outer;
+              }
+            }
           }
         }
       }

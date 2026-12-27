@@ -65,6 +65,7 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
   const { view, file, actions } = props;
   const gesture = useRef<{ g: Gesture; pointerId: number; rect: { left: number; top: number }; screen: Point } | null>(null);
   const [draft, setDraft] = useState<Box | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (gesture.current !== null || event.button !== 0 || isTextEntry(event.target)) return;
@@ -90,8 +91,12 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
     } else {
       return;
     }
+    // Prevent native text selection and HTML5 drag ghosts (which fire pointercancel and hijack card movement).
+    event.preventDefault();
     event.stopPropagation();
+    if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges?.();
     actions.press();
+    setDragging(true);
     gesture.current = { g, pointerId: event.pointerId, rect, screen: { x: event.clientX, y: event.clientY } };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
@@ -122,6 +127,7 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
     const held = gesture.current;
     if (!held || event.pointerId !== held.pointerId) return;
     gesture.current = null;
+    setDragging(false);
     const { g } = held;
     if (g.kind === "box") {
       setDraft(null);
@@ -140,14 +146,18 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
   return (
     <div
       className="canvas-board"
+      data-dragging={dragging ? "true" : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDragStart={(event) => {
+        if (!isTextEntry(event.target)) event.preventDefault();
+      }}
     >
       <div className="canvas-page" style={{ transform: boardPageTransform(view.scale) }}>
         <EdgeLayer nodes={file.nodes} edges={file.edges} />
-        {file.nodes.map((raw: RawCanvasNode) => {
+        {[...file.nodes.filter((n) => n.type === "group"), ...file.nodes.filter((n) => n.type !== "group")].map((raw: RawCanvasNode) => {
           const picture = pictureOf(raw, props.prefix);
           return (
             <CanvasCard

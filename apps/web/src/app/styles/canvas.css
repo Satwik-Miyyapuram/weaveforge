@@ -13,13 +13,18 @@
 .canvas-editor__add input { width: 12rem; max-width: 100%; }
 .canvas-editor__status { margin-left: auto; font-size: 0.85em; }
 .canvas-editor--broken { padding: var(--s4); }
+/* Raised canvas action buttons (Card, Note, Link, Group) need 8px gap so brutal/CRT shadows never collide. */
+.canvas-bar-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 
 /* The cards' layer over the ink board: it fills the board, and the page layer
    inside it is placed and scaled like the board's own canvas units. */
-.canvas-board { position: absolute; inset: 0; }
+.canvas-board { position: absolute; inset: 0; user-select: none; }
 /* Cards take the pointer only while the select or Text tool is in hand; the pen draws through them. */
 .ink-board-layer.is-pointer .canvas-node,
 .ink-board-layer.is-box-tool .canvas-node { pointer-events: auto; }
+.ink-board-layer.is-pointer .canvas-node:not(.canvas-node--editing) { cursor: grab; touch-action: none; }
+.canvas-board[data-dragging="true"],
+.canvas-board[data-dragging="true"] .canvas-node { cursor: grabbing; }
 /* The box a Text tool drag is drawing. */
 .canvas-board__draft {
   position: absolute;
@@ -44,7 +49,7 @@
   background: var(--surface);
   color: var(--text);
   overflow: hidden;
-  user-select: text;
+  user-select: none;
 }
 .canvas-node--selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .canvas-node--group {
@@ -64,7 +69,7 @@
   overflow: auto;
   box-sizing: border-box;
 }
-.canvas-node__editor { cursor: text; }
+.canvas-node__editor { cursor: text; user-select: text; }
 .canvas-node__path { font-size: 0.8em; word-break: break-all; }
 .canvas-node__picture {
   display: block;
@@ -73,15 +78,35 @@
   object-fit: contain;
   pointer-events: none;
 }
-.canvas-node__label {
+/* Group label sits cleanly above the dashed frame; beat forms.css and brutal.css field chrome. */
+:root:root .canvas-node__label {
   position: absolute;
-  top: -1.9em;
+  top: -28px;
   left: 0;
+  width: auto;
   max-width: 100%;
-  border: none;
+  min-height: 0;
+  height: auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   background: transparent;
+  box-shadow: none;
+  transform: none;
   color: var(--muted);
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.3;
+}
+:root:root .canvas-node__label:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+  outline: none;
+  user-select: text;
+  cursor: text;
 }
 .canvas-node__resize {
   position: absolute;

@@ -415,9 +415,30 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   };
 
   const addGroup = () => {
-    const at = centre();
-    const raw = makeNode("group", { x: at.x - 160, y: at.y - 100 }, GROUP_SIZE);
-    edit((f) => addNode(f, raw));
+    const picked = fileRef.current.nodes.filter((n) => live.has(n.id));
+    let x: number;
+    let y: number;
+    let width: number;
+    let height: number;
+    if (picked.length > 0) {
+      const minX = Math.min(...picked.map((n) => n.x));
+      const minY = Math.min(...picked.map((n) => n.y));
+      const maxX = Math.max(...picked.map((n) => n.x + n.width));
+      const maxY = Math.max(...picked.map((n) => n.y + n.height));
+      x = Math.round(minX - 24);
+      y = Math.round(minY - 36);
+      width = Math.max(GROUP_SIZE.width, Math.round(maxX - minX + 48));
+      height = Math.max(GROUP_SIZE.height, Math.round(maxY - minY + 60));
+    } else {
+      const at = centre();
+      x = at.x - 160;
+      y = at.y - 100;
+      width = GROUP_SIZE.width;
+      height = GROUP_SIZE.height;
+    }
+    const raw = makeNode("group", { x, y }, { width, height });
+    // Put groups behind cards so cards inside remain directly clickable and draggable.
+    edit((f) => ({ ...f, nodes: [raw, ...f.nodes] }));
     setSelected(new Set([raw.id]));
   };
 
@@ -583,18 +604,20 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
             },
             barEnd: (
               <>
-                <Button size="sm" onClick={() => createText(placeText(centre()))} title="Add text card">
-                  Card
-                </Button>
-                <Button size="sm" variant={adding === "file" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "file" ? null : "file"))} title="Add note or file card">
-                  Note
-                </Button>
-                <Button size="sm" variant={adding === "link" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "link" ? null : "link"))} title="Add web link card">
-                  Link
-                </Button>
-                <Button size="sm" onClick={addGroup} title="Group selected or add group">
-                  Group
-                </Button>
+                <div className="canvas-bar-actions">
+                  <Button size="sm" onClick={() => createText(placeText(centre()))} title="Add text card">
+                    Card
+                  </Button>
+                  <Button size="sm" variant={adding === "file" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "file" ? null : "file"))} title="Add note or file card">
+                    Note
+                  </Button>
+                  <Button size="sm" variant={adding === "link" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "link" ? null : "link"))} title="Add web link card">
+                    Link
+                  </Button>
+                  <Button size="sm" onClick={addGroup} title="Add a labeled group frame around selected cards (or an empty frame) to organize and move cards together">
+                    Group
+                  </Button>
+                </div>
                 {adding === "file" ? (
                   <form onSubmit={addFile} className="canvas-editor__add">
                     <input

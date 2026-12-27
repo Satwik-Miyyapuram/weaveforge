@@ -133,9 +133,12 @@ test("a click on a picture selects it but opens nothing", () => {
   assert.ok(!log.calls.some((c) => c.startsWith("edit:")));
 });
 
-test("a drag on a card moves it and closes as one history step", () => {
+test("a drag on a card prevents browser text selection/drag ghosts, moves it, and closes as one history step", () => {
   const { log, fire, event } = setup();
-  fire("onPointerDown", event(10, 10, { id: "t" }));
+  let prevented = false;
+  const down = { ...event(10, 10, { id: "t" }), preventDefault: () => { prevented = true; } };
+  fire("onPointerDown", down);
+  assert.equal(prevented, true);
   fire("onPointerMove", event(60, 30, { id: "t" }));
   fire("onPointerUp", event(60, 30, { id: "t" }));
   const t = log.file.nodes.find((n) => n.id === "t")!;

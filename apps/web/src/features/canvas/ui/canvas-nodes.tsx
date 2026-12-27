@@ -41,7 +41,7 @@ export function CanvasCard(props: CanvasCardProps) {
   const color = colorOf(raw.color);
   return (
     <div
-      className={`canvas-node canvas-node--${kind}${selected ? " canvas-node--selected" : ""}`}
+      className={`canvas-node canvas-node--${kind}${selected ? " canvas-node--selected" : ""}${props.editing ? " canvas-node--editing" : ""}`}
       data-node-id={raw.id}
       data-color={color.attr}
       style={{ left: box.x, top: box.y, width: box.width, height: box.height, ...color.style }}
