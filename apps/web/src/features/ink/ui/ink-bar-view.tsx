@@ -56,7 +56,7 @@ export function InsertMenu({ disabled = false, ...props }: InsertMenuProps & { d
   const hasExtras = Boolean(props.items?.length);
   const tip = hasExtras
     ? "Insert text box, note, link, group, or image"
-    : "Insert a picture, a snip or a text box";
+    : "Insert image, PDF pages, snip, or text box";
 
   return (
     <div className="ink-menu ink-menu-insert" ref={open ? menuRef : undefined}>
@@ -66,7 +66,7 @@ export function InsertMenu({ disabled = false, ...props }: InsertMenuProps & { d
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        {active === "clip" ? <ClipGlyph /> : active === "text" ? <TextGlyph /> : hasExtras ? <PlusIcon /> : <ImageGlyph />}
+        {active === "clip" ? <ClipGlyph /> : active === "text" ? <TextGlyph /> : <InsertGlyph />}
         <Caret open={open} />
       </ToolButton>
       {open ? (
@@ -317,9 +317,7 @@ export function PagePill({
         </ToolButton>
       </div>
       <ToolButton label="Add a blank page" onClick={onAddPage} disabled={!onAddPage}>
-        <Svg size={14} width={2.2}>
-          <path d="M12 5v14M5 12h14" />
-        </Svg>
+        <AddPageGlyph />
       </ToolButton>
     </>
   );
@@ -476,6 +474,27 @@ export function TextGlyph() {
   return (
     <Svg>
       <path d="M5 6V4h14v2M12 4v16M9 20h6" />
+    </Svg>
+  );
+}
+
+/** Consistent Insert trigger icon across Notes, Canvas, and PDF Reader: boxed plus. */
+function InsertGlyph() {
+  return (
+    <Svg size={16}>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M12 8v8M8 12h8" />
+    </Svg>
+  );
+}
+
+/** Distinct page-with-plus icon for "Add a blank page" so it never reads as a second zoom `+`. */
+function AddPageGlyph() {
+  return (
+    <Svg size={16}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M12 11v6M9 14h6" />
     </Svg>
   );
 }

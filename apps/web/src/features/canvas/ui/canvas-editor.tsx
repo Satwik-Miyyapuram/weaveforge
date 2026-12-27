@@ -18,8 +18,8 @@ import { isTextEntry } from "./use-space-held";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button } from "@/components/button";
+import { OptionButton } from "@/components/controls";
 import { Modal, ModalActions } from "@/components/modal";
-import { Select } from "@/components/select";
 import { InkHost, type InkHostDeps } from "@/features/ink/host";
 import { makeNode, parseCanvasFile, pictureOf, type CanvasFile } from "../application/canvas-doc";
 import { addNode, moveItems, removeItems } from "../application/freeform-edit";
@@ -140,6 +140,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   const editBaseRef = useRef<CanvasFile | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [filePath, setFilePath] = useState("");
+  const [fileCursor, setFileCursor] = useState(-1);
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState<"file" | "link" | null>(null);
   /** The board's chunk store, whose writes an import can wait for. */
@@ -444,14 +445,26 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
     setSelected(new Set([raw.id]));
   };
 
+  const filteredFilePaths = useMemo(() => {
+    const q = filePath.trim().toLowerCase();
+    if (!q) return filePaths;
+    return filePaths.filter((p) => p.toLowerCase().includes(q));
+  }, [filePaths, filePath]);
+
+  const commitFilePath = (rawPath: string) => {
+    const next = rawPath.trim();
+    if (!next) return;
+    const at = centre();
+    edit((f) => addNode(f, makeNode("file", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { file: next })));
+    setFilePath("");
+    setFileCursor(-1);
+    setAdding(null);
+  };
+
   const addFile = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const path = filePath.trim();
-    if (!path) return;
-    const at = centre();
-    edit((f) => addNode(f, makeNode("file", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { file: path })));
-    setFilePath("");
-    setAdding(null);
+    const picked = fileCursor >= 0 && fileCursor < filteredFilePaths.length ? filteredFilePaths[fileCursor]! : filePath;
+    commitFilePath(picked);
   };
   const addLink = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -646,46 +659,56 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
           title="Add note or file"
           onClose={() => {
             setFilePath("");
+            setFileCursor(-1);
             setAdding(null);
           }}
         >
           <form onSubmit={addFile} className="canvas-add-modal">
-            {filePaths.length > 0 ? (
-              <label className="canvas-add-modal__field">
-                <span>Choose from workspace</span>
-                <Select
-                  aria-label="Choose a workspace file"
-                  value={filePaths.includes(filePath) ? filePath : ""}
-                  searchable
-                  searchPlaceholder="Filter workspace files…"
-                  onChange={(event) => {
-                    if (event.target.value) setFilePath(event.target.value);
-                  }}
-                >
-                  <option value="">Select a note or file…</option>
-                  {filePaths.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            ) : null}
             <label className="canvas-add-modal__field">
-              <span>Path</span>
+              <span>Note or file</span>
               <input
                 aria-label="Note or file path"
-                placeholder="notes/my-note.note.md"
+                placeholder="Filter workspace files or type a path…"
                 autoFocus
                 value={filePath}
-                onChange={(event) => setFilePath(event.target.value)}
+                onChange={(event) => {
+                  setFilePath(event.target.value);
+                  setFileCursor(-1);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" && filteredFilePaths.length > 0) {
+                    event.preventDefault();
+                    setFileCursor((i) => Math.min(filteredFilePaths.length - 1, i + 1));
+                  } else if (event.key === "ArrowUp" && filteredFilePaths.length > 0) {
+                    event.preventDefault();
+                    setFileCursor((i) => Math.max(-1, i - 1));
+                  }
+                }}
               />
             </label>
+            {filePaths.length > 0 ? (
+              <div className="canvas-file-picker-list" role="listbox" aria-label="Workspace files">
+                {filteredFilePaths.length > 0 ? (
+                  filteredFilePaths.map((p, index) => (
+                    <OptionButton
+                      key={p}
+                      selected={index === fileCursor || p === filePath.trim()}
+                      onClick={() => commitFilePath(p)}
+                    >
+                      {p}
+                    </OptionButton>
+                  ))
+                ) : (
+                  <p className="muted canvas-file-picker-empty">No matching files — press Enter to link this path.</p>
+                )}
+              </div>
+            ) : null}
             <ModalActions>
               <Button
                 variant="cancel"
                 onClick={() => {
                   setFilePath("");
+                  setFileCursor(-1);
                   setAdding(null);
                 }}
               >
