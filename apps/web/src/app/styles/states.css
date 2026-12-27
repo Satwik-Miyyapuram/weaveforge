@@ -147,6 +147,8 @@
 :root:root :is(.wf-btn, .wf-link, .wf-tool, .wf-seg > button, .wf-nav, .wf-chip-x, .wf-swatch, .wf-toggle, .wf-check, .wf-radio):is(:focus-visible, [data-force~="focus"]) {
   outline: 2px solid var(--wf-focus); outline-offset: var(--wf-focus-off);
 }
+/* Flat toolbar tools cast no shadow, so a 2px offset (matching .wf-tab) keeps the ring crisp inside single-row bars. */
+:root:root:root .wf-tool:is(:focus-visible, [data-force~="focus"]) { outline-offset: 2px; }
 :root:root :is(.wf-btn, .wf-tool, .wf-seg > button, .wf-tab, .wf-nav, .wf-chip, .wf-swatch, .wf-toggle, .wf-check, .wf-radio, .wf-item, :is(.wf-input, .themed-input, .paper-field-input, .search-input, .input, .explorer-filter, .graph-search-input, .settings-find, .quick-open-input, .pdf-reader-pop-input), .wf-select):is(:disabled, [aria-disabled="true"]) {
   opacity: .45; cursor: not-allowed;
 }

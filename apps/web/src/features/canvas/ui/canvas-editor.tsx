@@ -23,7 +23,7 @@ import { Modal, ModalActions } from "@/components/modal";
 import { InkHost, type InkHostDeps } from "@/features/ink/host";
 import { makeNode, parseCanvasFile, pictureOf, type CanvasFile } from "../application/canvas-doc";
 import { addNode, moveItems, removeItems } from "../application/freeform-edit";
-import { pictureSize, placeText, type Size } from "../application/freeform-geometry";
+import { pictureSize, type Size } from "../application/freeform-geometry";
 import { BOARD_SIZE, canvasPointAt, migrateCanvasInk, settlingChunks } from "../application/canvas-board";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
@@ -615,10 +615,6 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
               },
             ],
             moreSections: canvasMoreSections({
-              onAddText: () => createText(placeText(centre())),
-              onAddGroup: addGroup,
-              onAddFile: () => setAdding("file"),
-              onAddLink: () => setAdding("link"),
               onImport: () => drawingInputRef.current?.click(),
               onExport: () => void exportDrawingFile(),
             }),

@@ -89,9 +89,9 @@ async function openPage(app: Page): Promise<void> {
   await expect.poll(() => pageFile(app), { timeout: 15_000 }).not.toBeNull();
 }
 
-async function more(app: Page, item: string): Promise<void> {
-  await button(app, "More ink options").click();
-  await app.getByRole("menu", { name: "More ink options", exact: true }).getByRole("menuitem", { name: item, exact: true }).click();
+async function insert(app: Page, item: string): Promise<void> {
+  await button(app, "Insert").click();
+  await app.getByRole("menu", { name: "Insert", exact: true }).getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 /** Undo until the page holds no nodes, then check the file agrees. */
@@ -150,22 +150,27 @@ test.describe("freeform page explorer", () => {
     for (let i = 0; i < 6; i++) await button(app, "Zoom out").click();
   });
 
-  test("More → Text card and Group each add one node, and undo takes them away", async ({ app }) => {
+  test("Insert → Text box and Group each add one node, and undo takes them away", async ({ app }) => {
     const errors = watchErrors(app);
-    await more(app, "Text card");
+    await button(app, "Insert").click();
+    await app.getByRole("menu", { name: "Insert", exact: true }).getByRole("menuitemradio", { name: "Text box", exact: true }).click();
+    const board = app.locator(".canvas-board").first();
+    const box = await board.boundingBox();
+    expect(box).not.toBeNull();
+    await app.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await app.keyboard.press("Escape");
     await expect.poll(() => nodeTypes(app), { timeout: 10_000 }).toEqual(["text"]);
-    await more(app, "Group");
+    await insert(app, "Group");
     await expect.poll(() => nodeTypes(app), { timeout: 10_000 }).toEqual(["group", "text"]);
     await expect(app.locator(".canvas-node--group")).toHaveCount(1);
     await undoAll(app);
-    const issues = errors.take("canvas-more-add");
+    const issues = errors.take("canvas-insert-add");
     expect(issues, formatIssues(issues)).toEqual([]);
   });
 
-  test("More → Note or file…: empty adds nothing, Escape closes, a path adds a file card", async ({ app }) => {
+  test("Insert → Note or file…: empty adds nothing, Escape closes, a path adds a file card", async ({ app }) => {
     const path = app.getByLabel("Note or file path", { exact: true });
-    await more(app, "Note or file…");
+    await insert(app, "Note or file…");
     await expect(path).toBeFocused();
     await app.getByRole("button", { name: "Add file", exact: true }).click();
     await path.fill("   ");
@@ -175,7 +180,7 @@ test.describe("freeform page explorer", () => {
     await path.press("Escape");
     await expect(path).toHaveCount(0);
 
-    await more(app, "Note or file…");
+    await insert(app, "Note or file…");
     await path.fill("notes/does-not-exist.md");
     await path.press("Enter");
     await expect(path).toHaveCount(0);
@@ -183,9 +188,9 @@ test.describe("freeform page explorer", () => {
     await undoAll(app);
   });
 
-  test("More → Link…: empty adds nothing, Escape closes, an address adds a link card", async ({ app }) => {
+  test("Insert → Link…: empty adds nothing, Escape closes, an address adds a link card", async ({ app }) => {
     const address = app.getByLabel("Web address", { exact: true });
-    await more(app, "Link…");
+    await insert(app, "Link…");
     await expect(address).toBeFocused();
     await app.getByRole("button", { name: "Add link", exact: true }).click();
     await app.waitForTimeout(500);
@@ -193,7 +198,7 @@ test.describe("freeform page explorer", () => {
     await address.press("Escape");
     await expect(address).toHaveCount(0);
 
-    await more(app, "Link…");
+    await insert(app, "Link…");
     await address.fill("https://example.org/a?b=c#d");
     await address.press("Enter");
     await expect(address).toHaveCount(0);
