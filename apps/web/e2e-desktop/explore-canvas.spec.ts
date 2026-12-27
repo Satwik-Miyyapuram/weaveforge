@@ -167,7 +167,7 @@ test.describe("freeform page explorer", () => {
     const path = app.getByLabel("Note or file path", { exact: true });
     await more(app, "Note or file…");
     await expect(path).toBeFocused();
-    await bar(app).getByRole("button", { name: "Add file", exact: true }).click();
+    await app.getByRole("button", { name: "Add file", exact: true }).click();
     await path.fill("   ");
     await path.press("Enter");
     await app.waitForTimeout(500);
@@ -187,7 +187,7 @@ test.describe("freeform page explorer", () => {
     const address = app.getByLabel("Web address", { exact: true });
     await more(app, "Link…");
     await expect(address).toBeFocused();
-    await bar(app).getByRole("button", { name: "Add link", exact: true }).click();
+    await app.getByRole("button", { name: "Add link", exact: true }).click();
     await app.waitForTimeout(500);
     expect(await nodeTypes(app), "empty address adds nothing").toEqual([]);
     await address.press("Escape");

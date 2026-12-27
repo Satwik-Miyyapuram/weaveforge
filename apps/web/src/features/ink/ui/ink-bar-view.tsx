@@ -53,16 +53,20 @@ export function hasInsertItems(props: InsertMenuProps): boolean {
 export function InsertMenu({ disabled = false, ...props }: InsertMenuProps & { disabled?: boolean }) {
   const { open, setOpen, menuRef, listRef, pos, choose } = useBarMenu();
   const active = props.active ?? null;
+  const hasExtras = Boolean(props.items?.length);
+  const tip = hasExtras
+    ? "Insert text box, note, link, group, or image"
+    : "Insert a picture, a snip or a text box";
 
   return (
     <div className="ink-menu ink-menu-insert" ref={open ? menuRef : undefined}>
-      <ToolButton label="Insert" tip="Insert a picture, a snip or a text box" pressed={active !== null}
+      <ToolButton label="Insert" tip={tip} pressed={active !== null}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        {active === "clip" ? <ClipGlyph /> : active === "text" ? <TextGlyph /> : <ImageGlyph />}
+        {active === "clip" ? <ClipGlyph /> : active === "text" ? <TextGlyph /> : hasExtras ? <PlusIcon /> : <ImageGlyph />}
         <Caret open={open} />
       </ToolButton>
       {open ? (
@@ -127,8 +131,10 @@ export function InsertItems({
               <span>Text box</span>
             </MenuItemButton>
           ) : null}
+          {items.length > 0 && (picture || onInsertPage || onClip || onTextBox) ? <hr className="ink-menu-rule" /> : null}
           {items.map((item) => (
             <MenuItemButton key={item.label} title={item.title} onClick={choose(item.onSelect)}>
+              {item.icon}
               <span>{item.label}</span>
             </MenuItemButton>
           ))}

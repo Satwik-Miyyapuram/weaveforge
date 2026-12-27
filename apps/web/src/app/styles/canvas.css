@@ -9,12 +9,12 @@
 }
 .canvas-editor:focus { outline: none; }
 .canvas-editor > .canvas-editor__status { padding: var(--s1) var(--s2); }
-.canvas-editor__add { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.canvas-editor__add input { width: 12rem; max-width: 100%; }
 .canvas-editor__status { margin-left: auto; font-size: 0.85em; }
 .canvas-editor--broken { padding: var(--s4); }
-/* Raised canvas action buttons (Card, Note, Link, Group) need 8px gap so brutal/CRT shadows never collide. */
-.canvas-bar-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.canvas-add-modal { display: grid; gap: var(--s3); }
+.canvas-add-modal__field { display: grid; gap: var(--s1); font-size: var(--fs-sm); }
+.canvas-add-modal__field > span { font-weight: 600; color: var(--muted); }
+.canvas-add-modal__field input { width: 100%; }
 
 /* The cards' layer over the ink board: it fills the board, and the page layer
    inside it is placed and scaled like the board's own canvas units. */

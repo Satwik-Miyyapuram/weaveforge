@@ -18,6 +18,8 @@ import { isTextEntry } from "./use-space-held";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button } from "@/components/button";
+import { Modal, ModalActions } from "@/components/modal";
+import { Select } from "@/components/select";
 import { InkHost, type InkHostDeps } from "@/features/ink/host";
 import { makeNode, parseCanvasFile, pictureOf, type CanvasFile } from "../application/canvas-doc";
 import { addNode, moveItems, removeItems } from "../application/freeform-edit";
@@ -579,6 +581,26 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
                 />
               );
             },
+            insertItems: [
+              {
+                label: "Note or file…",
+                title: "Add a workspace note, paper, or file card",
+                icon: <CanvasFileGlyph />,
+                onSelect: () => setAdding("file"),
+              },
+              {
+                label: "Link…",
+                title: "Add a web link card",
+                icon: <CanvasLinkGlyph />,
+                onSelect: () => setAdding("link"),
+              },
+              {
+                label: "Group",
+                title: "Wrap selected cards (or add an empty labeled frame to move cards together)",
+                icon: <CanvasGroupGlyph />,
+                onSelect: addGroup,
+              },
+            ],
             moreSections: canvasMoreSections({
               onAddText: () => createText(placeText(centre())),
               onAddGroup: addGroup,
@@ -603,79 +625,143 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
               },
             },
             barEnd: (
-              <>
-                <div className="canvas-bar-actions">
-                  <Button size="sm" onClick={() => createText(placeText(centre()))} title="Add text card">
-                    Card
-                  </Button>
-                  <Button size="sm" variant={adding === "file" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "file" ? null : "file"))} title="Add note or file card">
-                    Note
-                  </Button>
-                  <Button size="sm" variant={adding === "link" ? "primary" : "secondary"} onClick={() => setAdding((cur) => (cur === "link" ? null : "link"))} title="Add web link card">
-                    Link
-                  </Button>
-                  <Button size="sm" onClick={addGroup} title="Add a labeled group frame around selected cards (or an empty frame) to organize and move cards together">
-                    Group
-                  </Button>
-                </div>
-                {adding === "file" ? (
-                  <form onSubmit={addFile} className="canvas-editor__add">
-                    <input
-                      aria-label="Note or file path"
-                      placeholder="Note or file…"
-                      list="canvas-file-paths"
-                      autoFocus
-                      value={filePath}
-                      onChange={(event) => setFilePath(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") setAdding(null);
-                      }}
-                    />
-                    <datalist id="canvas-file-paths">
-                      {filePaths.map((path) => (
-                        <option key={path} value={path} />
-                      ))}
-                    </datalist>
-                    <Button type="submit" size="sm">
-                      Add file
-                    </Button>
-                  </form>
-                ) : null}
-                {adding === "link" ? (
-                  <form onSubmit={addLink} className="canvas-editor__add">
-                    <input
-                      aria-label="Web address"
-                      placeholder="https://…"
-                      type="url"
-                      autoFocus
-                      value={url}
-                      onChange={(event) => setUrl(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") setAdding(null);
-                      }}
-                    />
-                    <Button type="submit" size="sm">
-                      Add link
-                    </Button>
-                  </form>
-                ) : null}
-                <input
-                  ref={drawingInputRef}
-                  type="file"
-                  accept=".excalidraw,.md,.json,application/json"
-                  hidden
-                  aria-label="Excalidraw drawing"
-                  onChange={(event) => {
-                    const drawing = event.target.files?.[0];
-                    event.target.value = "";
-                    if (drawing) void importDrawingFile(drawing);
-                  }}
-                />
-              </>
+              <input
+                ref={drawingInputRef}
+                type="file"
+                accept=".excalidraw,.md,.json,application/json"
+                hidden
+                aria-label="Excalidraw drawing"
+                onChange={(event) => {
+                  const drawing = event.target.files?.[0];
+                  event.target.value = "";
+                  if (drawing) void importDrawingFile(drawing);
+                }}
+              />
             ),
           }}
         />
       ) : null}
+      {adding === "file" ? (
+        <Modal
+          title="Add note or file"
+          onClose={() => {
+            setFilePath("");
+            setAdding(null);
+          }}
+        >
+          <form onSubmit={addFile} className="canvas-add-modal">
+            {filePaths.length > 0 ? (
+              <label className="canvas-add-modal__field">
+                <span>Choose from workspace</span>
+                <Select
+                  aria-label="Choose a workspace file"
+                  value={filePaths.includes(filePath) ? filePath : ""}
+                  searchable
+                  searchPlaceholder="Filter workspace files…"
+                  onChange={(event) => {
+                    if (event.target.value) setFilePath(event.target.value);
+                  }}
+                >
+                  <option value="">Select a note or file…</option>
+                  {filePaths.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            ) : null}
+            <label className="canvas-add-modal__field">
+              <span>Path</span>
+              <input
+                aria-label="Note or file path"
+                placeholder="notes/my-note.note.md"
+                autoFocus
+                value={filePath}
+                onChange={(event) => setFilePath(event.target.value)}
+              />
+            </label>
+            <ModalActions>
+              <Button
+                variant="cancel"
+                onClick={() => {
+                  setFilePath("");
+                  setAdding(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Add file
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      ) : null}
+      {adding === "link" ? (
+        <Modal
+          title="Add web link"
+          onClose={() => {
+            setUrl("");
+            setAdding(null);
+          }}
+        >
+          <form onSubmit={addLink} className="canvas-add-modal">
+            <label className="canvas-add-modal__field">
+              <span>Web address</span>
+              <input
+                aria-label="Web address"
+                placeholder="https://…"
+                type="url"
+                autoFocus
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+            <ModalActions>
+              <Button
+                variant="cancel"
+                onClick={() => {
+                  setUrl("");
+                  setAdding(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Add link
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      ) : null}
     </div>
+  );
+}
+
+function CanvasFileGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+    </svg>
+  );
+}
+
+function CanvasLinkGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+function CanvasGroupGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="15" rx="2" strokeDasharray="3 2" />
+      <path d="M6 2h6" />
+    </svg>
   );
 }

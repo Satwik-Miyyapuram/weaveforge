@@ -752,8 +752,9 @@ export function InkHost({
           onGoToPage={onGoToPageNumber}
           zoom={zoom}
           onZoom={centredZoom}
-          pageGap={pageGap}
-          onPageGap={setPageGap}
+          pageGap={board ? undefined : pageGap}
+          onPageGap={board ? undefined : setPageGap}
+          insertItems={board?.insertItems}
           moreSections={board?.moreSections}
         >
           {board?.barEnd}
