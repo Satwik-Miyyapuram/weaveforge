@@ -1031,9 +1031,16 @@
 
 /* Wide enough to grab with a pointer, and a tab stop so it is keyboard-sizable. */
 .pane-divider {
+  position: relative;
   flex: none;
   background: var(--border);
   border: none;
+}
+
+.pane-divider::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
 }
 
 .pane-split-row > .pane-divider {
@@ -1041,9 +1048,17 @@
   cursor: col-resize;
 }
 
+.pane-split-row > .pane-divider::before {
+  inset: 0 -4px;
+}
+
 .pane-split-column > .pane-divider {
   height: 4px;
   cursor: row-resize;
+}
+
+.pane-split-column > .pane-divider::before {
+  inset: -4px 0;
 }
 
 .pane-divider:hover,
@@ -1051,18 +1066,37 @@
   background: var(--accent);
 }
 
-/* The explorer's right edge, over its border: the pane divider's look, placed
-   on the column line rather than as a grid cell so the shell's grid stays two
-   columns. Transparent until hovered, since the panel already draws a border. */
+/* The explorer's right edge, over its border: generous 12px grab strip
+   centered on the column line, showing a crisp 3px accent bar on hover/focus. */
 .explorer-resizer {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: calc(var(--workspace-explorer) - 2px);
+  inset-inline-start: calc(var(--workspace-explorer) - 6px);
   z-index: 4;
-  width: 4px;
+  width: 12px;
   cursor: col-resize;
   background: transparent;
   touch-action: none;
+}
+
+.explorer-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: transparent;
+}
+
+.explorer-resizer:hover,
+.explorer-resizer:focus-visible {
+  background: transparent;
+}
+
+.explorer-resizer:hover::after,
+.explorer-resizer:focus-visible::after {
+  background: var(--accent);
 }
 
 .pane {

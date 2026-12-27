@@ -6,11 +6,11 @@
  * only takes the Text tool's drag (a new box) and, with the select tool, a
  * card's click (open it), drag (move it) and corner drag (resize it).
  */
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { ImagePasteConfig } from "@/components/markdown/markdown-image-paste";
 import type { InkBoardView } from "@/features/ink";
 
-import { boardPageTransform, canvasPointAt, dragBox } from "../application/canvas-board";
+import { BOARD_UNITS_PER_PX, boardPageTransform, canvasPointAt, dragBox } from "../application/canvas-board";
 import { isPicturePath, nodeBox, nodeKind, pictureOf, type CanvasFile, type RawCanvasNode } from "../application/canvas-doc";
 import { moveItems, patchNode } from "../application/freeform-edit";
 import { MIN_SIZE, placeText, resizeKeepAspect, type Size } from "../application/freeform-geometry";
@@ -53,10 +53,36 @@ export interface CanvasBoardLayerProps {
   actions: CanvasBoardActions;
 }
 
+type ResizeDir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
 type Gesture =
   | { kind: "box"; from: Point }
   | { kind: "move"; base: CanvasFile; ids: Set<string>; from: Point; id: string; moved: boolean }
-  | { kind: "resize"; base: CanvasFile; id: string; from: Point; size: Size; picture: boolean };
+  | { kind: "resize"; base: CanvasFile; id: string; from: Point; box: Box; dir: ResizeDir; picture: boolean };
+
+/** Computes the resized box from a starting box and drag delta, keeping opposite edges anchored. */
+function resizedBox(start: Box, dir: ResizeDir, dx: number, dy: number, picture: boolean): Box {
+  if (picture) {
+    const signX = dir.includes("w") ? -1 : dir.includes("e") ? 1 : 0;
+    const delta = signX !== 0 ? dx * signX : dir.includes("n") ? -dy : dy;
+    const size = resizeKeepAspect({ width: start.width, height: start.height }, delta);
+    const x = dir.includes("w") ? Math.round(start.x + start.width - size.width) : start.x;
+    const y = dir.includes("n") ? Math.round(start.y + start.height - size.height) : start.y;
+    return { x, y, width: size.width, height: size.height };
+  }
+  let { x, y, width, height } = start;
+  if (dir.includes("e")) width = Math.max(MIN_SIZE, Math.round(start.width + dx));
+  if (dir.includes("s")) height = Math.max(MIN_SIZE, Math.round(start.height + dy));
+  if (dir.includes("w")) {
+    width = Math.max(MIN_SIZE, Math.round(start.width - dx));
+    x = Math.round(start.x + start.width - width);
+  }
+  if (dir.includes("n")) {
+    height = Math.max(MIN_SIZE, Math.round(start.height - dy));
+    y = Math.round(start.y + start.height - height);
+  }
+  return { x, y, width, height };
+}
 
 /** Screen pixels a press may wander and still be a click. */
 const CLICK_SLOP = 3;
@@ -80,9 +106,11 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
       const base = actions.fileNow();
       const raw = base.nodes.find((node) => node.id === card.dataset.nodeId);
       if (!raw) return;
-      if (target?.closest?.("[data-resize]")) {
+      const resizeHandle = target?.closest?.("[data-resize]") as HTMLElement | null;
+      if (resizeHandle) {
         const box = nodeBox(raw);
-        g = { kind: "resize", base, id: raw.id, from: at, size: { width: box.width, height: box.height }, picture: isPicturePath(raw.file) };
+        const dir = (resizeHandle.dataset?.resize || resizeHandle.getAttribute?.("data-resize") || "se") as ResizeDir;
+        g = { kind: "resize", base, id: raw.id, from: at, box, dir, picture: isPicturePath(raw.file) };
       } else {
         const ids = event.shiftKey ? new Set([...props.selected, raw.id]) : props.selected.has(raw.id) ? new Set(props.selected) : new Set([raw.id]);
         actions.select(ids);
@@ -117,10 +145,8 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
       if (g.moved) actions.preview(() => moveItems(g.base, g.ids, dx, dy));
       return;
     }
-    const size = g.picture
-      ? resizeKeepAspect(g.size, dx)
-      : { width: Math.max(MIN_SIZE, Math.round(g.size.width + dx)), height: Math.max(MIN_SIZE, Math.round(g.size.height + dy)) };
-    actions.preview(() => patchNode(g.base, g.id, { width: size.width, height: size.height }));
+    const next = resizedBox(g.box, g.dir, dx, dy, g.picture);
+    actions.preview(() => patchNode(g.base, g.id, { x: next.x, y: next.y, width: next.width, height: next.height }));
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -155,7 +181,15 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
         if (!isTextEntry(event.target)) event.preventDefault();
       }}
     >
-      <div className="canvas-page" style={{ transform: boardPageTransform(view.scale) }}>
+      <div
+        className="canvas-page"
+        style={
+          {
+            transform: boardPageTransform(view.scale),
+            "--canvas-scale": String(Math.max(0.1, BOARD_UNITS_PER_PX * view.scale)),
+          } as CSSProperties
+        }
+      >
         <EdgeLayer nodes={file.nodes} edges={file.edges} />
         {[...file.nodes.filter((n) => n.type === "group"), ...file.nodes.filter((n) => n.type !== "group")].map((raw: RawCanvasNode) => {
           const picture = pictureOf(raw, props.prefix);

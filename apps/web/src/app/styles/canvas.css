@@ -48,7 +48,7 @@
   border-radius: var(--r-control);
   background: var(--surface);
   color: var(--text);
-  overflow: hidden;
+  overflow: visible;
   user-select: none;
 }
 .canvas-node--selected { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -66,6 +66,7 @@
 .canvas-node__body {
   height: 100%;
   padding: var(--s2) var(--s3);
+  border-radius: inherit;
   overflow: auto;
   box-sizing: border-box;
 }
@@ -75,6 +76,7 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: contain;
   pointer-events: none;
 }
@@ -108,16 +110,49 @@
   user-select: text;
   cursor: text;
 }
+/* Zoom-invariant 8-way resize handles: generous screen-pixel hit targets (24px corners, 12px edges)
+   with crisp 10px visible corner grips so resizing is effortless at any zoom level. */
 .canvas-node__resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
-  border-top-left-radius: var(--r-control);
-  cursor: nwse-resize;
+  --edge: calc(12px / var(--canvas-scale, 1));
+  --corner: calc(24px / var(--canvas-scale, 1));
+  --grip: calc(10px / var(--canvas-scale, 1));
+  --half-edge: calc(var(--edge) / -2);
+  --half-corner: calc(var(--corner) / -2);
+  touch-action: none;
+  z-index: 2;
 }
+.canvas-node__resize--n { top: var(--half-edge); left: calc(var(--corner) / 2); right: calc(var(--corner) / 2); height: var(--edge); cursor: ns-resize; }
+.canvas-node__resize--s { bottom: var(--half-edge); left: calc(var(--corner) / 2); right: calc(var(--corner) / 2); height: var(--edge); cursor: ns-resize; }
+.canvas-node__resize--e { right: var(--half-edge); top: calc(var(--corner) / 2); bottom: calc(var(--corner) / 2); width: var(--edge); cursor: ew-resize; }
+.canvas-node__resize--w { left: var(--half-edge); top: calc(var(--corner) / 2); bottom: calc(var(--corner) / 2); width: var(--edge); cursor: ew-resize; }
+.canvas-node__resize--ne,
+.canvas-node__resize--nw,
+.canvas-node__resize--se,
+.canvas-node__resize--sw {
+  width: var(--corner);
+  height: var(--corner);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.canvas-node__resize--ne::after,
+.canvas-node__resize--nw::after,
+.canvas-node__resize--se::after,
+.canvas-node__resize--sw::after {
+  content: "";
+  width: var(--grip);
+  height: var(--grip);
+  border-radius: calc(2px / var(--canvas-scale, 1));
+  background: var(--surface);
+  border: calc(2px / var(--canvas-scale, 1)) solid var(--accent);
+  box-sizing: border-box;
+}
+.canvas-node__resize--ne { top: var(--half-corner); right: var(--half-corner); cursor: nesw-resize; }
+.canvas-node__resize--nw { top: var(--half-corner); left: var(--half-corner); cursor: nwse-resize; }
+.canvas-node__resize--se { bottom: var(--half-corner); right: var(--half-corner); cursor: nwse-resize; }
+.canvas-node__resize--sw { bottom: var(--half-corner); left: var(--half-corner); cursor: nesw-resize; }
 
 /* Straight edges sit under the cards. */
 .canvas-edges {

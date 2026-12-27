@@ -34,6 +34,8 @@ export interface CanvasCardProps {
  * One node drawn at its stored box in page coordinates; the surface finds it by `data-node-id`.
  * Cards are in the Tab order: focus selects one (so Delete and the arrows act on it), Enter opens it.
  */
+const RESIZE_HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
+
 export function CanvasCard(props: CanvasCardProps) {
   const { raw, selected } = props;
   const kind = nodeKind(raw);
@@ -59,7 +61,16 @@ export function CanvasCard(props: CanvasCardProps) {
       }}
     >
       <CardBody {...props} kind={kind} />
-      {selected ? <span className="canvas-node__resize" data-resize="" aria-hidden="true" /> : null}
+      {selected
+        ? RESIZE_HANDLES.map((dir) => (
+            <span
+              key={dir}
+              className={`canvas-node__resize canvas-node__resize--${dir}`}
+              data-resize={dir}
+              aria-hidden="true"
+            />
+          ))
+        : null}
     </div>
   );
 }
