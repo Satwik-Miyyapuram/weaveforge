@@ -57,13 +57,32 @@
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift {
   display: block;
   position: fixed;
-  inset: -20%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
+  overflow: hidden;
+}
+
+/* Soft blurred breathing blobs on ::before; crisp 1px dither grain on ::after
+ * eliminates 8-bit gradient banding ("island" contour rings) on dark/light displays. */
+:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::before {
+  content: "";
+  position: absolute;
+  inset: -25%;
   background:
-    radial-gradient(520px 420px at 20% 24%, var(--glass-drift-a), transparent 70%),
-    radial-gradient(540px 440px at 78% 72%, var(--glass-drift-b), transparent 72%);
+    radial-gradient(520px 420px at 22% 26%, var(--glass-drift-a) 0%, color-mix(in srgb, var(--glass-drift-a) 45%, transparent) 42%, transparent 78%),
+    radial-gradient(560px 460px at 78% 72%, var(--glass-drift-b) 0%, color-mix(in srgb, var(--glass-drift-b) 45%, transparent) 42%, transparent 80%);
+  filter: blur(72px);
   animation: wf-glass-drift calc(16s / var(--anim-speed, 1)) ease-in-out infinite alternate;
+}
+
+:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 128px 128px;
 }
 
 @keyframes wf-glass-drift {
@@ -215,7 +234,7 @@
   border-bottom-color: transparent;
 }
 
-:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .title-bar-search {
+:root:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .title-bar-search > .wf-item {
   background-color: var(--glass-fill);
   border-color: transparent;
   box-shadow: none;
@@ -269,7 +288,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-surfaces="glass"] .glass-drift {
+  :root[data-surfaces="glass"] .glass-drift::before {
     animation: none;
   }
 }
