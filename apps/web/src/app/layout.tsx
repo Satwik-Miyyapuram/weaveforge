@@ -13,6 +13,7 @@ import { DESKTOP_BOOT_SCRIPT, TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop
 import { DesktopWindowIcon } from "@/features/desktop-window-icon";
 import { PlanWidgetTheme } from "@/components/plan-widget-theme";
 import { CrtGlass } from "@/lib/theme/crt-glass-canvas";
+import { GlassBackdrop } from "@/components/glass-backdrop";
 import { ReactiveMotion } from "./reactive-motion";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { ClientRuntimeRecovery } from "@/components/client-runtime-recovery";
@@ -100,7 +101,7 @@ export default function RootLayout({
             <feDisplacementMap in="SourceGraphic" in2="noise" scale="77" />
           </filter>
         </svg>
-        <div className="glass-drift" aria-hidden="true" />
+        <GlassBackdrop />
         <AuthProvider>
           <SdkInboxDrain />
           <AppShell>{children}</AppShell>
