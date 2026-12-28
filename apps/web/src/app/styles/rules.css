@@ -117,9 +117,8 @@
 :root:root .screen-actions .wf-btn:has(> .add-split-rule) { width: auto !important; min-width: 0; padding: 0 calc(var(--s2) + 2px) 0 var(--s3) !important; gap: 8px; display: inline-flex; align-items: center; }
 .add-split-rule { align-self: stretch; width: 1px; margin: 8px 0; background: currentColor; opacity: .4; }
 
-/* §6 sidebar: brand row = title row (56); links 40; current = accent-soft, no shadow. */
-:root:root .nav .nav-head { min-height: 56px; align-items: center; margin-bottom: 8px; }
-:root:root .nav .nav-head > .wf-nav { min-height: 56px; }
+/* §6 sidebar: brand/project row; links 40; current = accent-soft, no shadow. */
+:root:root .nav .nav-head { min-height: 44px; align-items: center; margin-bottom: 8px; }
 :root:root .nav .nav-links .wf-nav { min-height: 40px !important; height: 40px; padding-top: 0 !important; padding-bottom: 0 !important; border-radius: var(--r-nav); }
 :root:root .nav .nav-links .wf-nav .nav-icon { width: 16px; height: 16px; }
 :root:root .nav .nav-links .wf-nav[aria-current="page"] { background: var(--accent-soft) !important; box-shadow: none !important; color: var(--text) !important; }
@@ -162,7 +161,6 @@
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
-  :root:root .screen-actions > .popover:has(> .wf-icon) > button { width: auto; }
   /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav). */
   html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
   html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav .nav { display: none; }

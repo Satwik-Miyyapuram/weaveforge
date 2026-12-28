@@ -352,9 +352,9 @@
    the row after evenly. */
 @media (max-width: 479px) {
   .screen-actions > .search-input { flex: 1 1 100%; order: -2; }
-  .screen-actions > :is(.wf-btn, .popover, a):not(.wf-icon) { flex: 1 1 0; justify-content: center; }
+  .screen-actions > :is(.wf-btn, .popover:not(:has(> .wf-icon)), a):not(.wf-icon) { flex: 1 1 0; justify-content: center; }
   .screen-actions > .wf-primary { flex: 1 1 100%; order: -1; }
-  .screen-actions > .popover > button { width: 100%; }
+  .screen-actions > .popover:not(:has(> .wf-icon)) > button { width: 100%; }
 }
 
 /* Tall-phone / short-height density (21:9 and similar). */

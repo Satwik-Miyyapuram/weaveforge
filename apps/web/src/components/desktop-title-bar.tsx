@@ -107,6 +107,7 @@ export function DesktopTitleBar() {
   useEffect(() => setMac(isMacPlatform()), []);
   const barRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const hoverOpenedRef = useRef<{ index: number; at: number } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -332,10 +333,16 @@ export function DesktopTitleBar() {
               aria-expanded={open === index}
               onClick={() => {
                 setActive(-1);
-                setOpen((at) => (at === index ? null : index));
+                setOpen((at) => {
+                  const h = hoverOpenedRef.current;
+                  hoverOpenedRef.current = null;
+                  if (at === index && h && h.index === index && Date.now() - h.at < 300) return index;
+                  return at === index ? null : index;
+                });
               }}
               onPointerEnter={() => {
                 if (open !== null && open !== index) {
+                  hoverOpenedRef.current = { index, at: Date.now() };
                   setActive(-1);
                   setOpen(index);
                 }

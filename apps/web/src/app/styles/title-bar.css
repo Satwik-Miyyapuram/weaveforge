@@ -42,7 +42,8 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
 .title-bar-mark { display: inline-flex; width: 30px; height: 30px; margin: -8px 2px -8px -4px; flex: none; }
 .title-bar-mark svg { width: 100%; height: 100%; }
 .title-bar-mark svg rect { display: none; }
-.title-bar-menus { display: flex; align-items: center; gap: 2px; height: 100%; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+/* Never clip overflow here: .title-bar-menu dropdowns are positioned children of .title-bar-group. */
+.title-bar-menus { display: flex; align-items: center; gap: 2px; height: 100%; flex: 0 0 auto; }
 .title-bar-group { position: relative; display: flex; align-items: center; height: 100%; }
 :root:root .title-bar-group > .wf-item {
   -webkit-app-region: no-drag;
@@ -70,7 +71,7 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
 .title-bar-sep { height: 1px; margin: 4px 8px; background: var(--line); }
 
 /* The Rust shell's window has no frame: the empty middle drags, the buttons sit at the right end. */
-.title-bar-drag { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 0; }
+.title-bar-drag { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 0; padding-inline: 8px; }
 .title-bar-search {
   -webkit-app-region: no-drag; app-region: no-drag;
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -85,10 +86,12 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
 }
 :root:root .title-bar-search > .wf-item:hover { color: var(--text); border-color: var(--border-strong, var(--line)); }
 .title-bar-search svg { width: 14px; height: 14px; flex: none; opacity: 0.7; }
-@media (max-width: 880px) {
+/* Menus occupy ~380px on the left and the pill is ~230px wide; leave absolute
+   window-centering above 1080px so the pill never collides with Help. */
+@media (max-width: 1080px) {
   .title-bar-search { position: static; left: auto; top: auto; transform: none; }
 }
-@media (max-width: 720px) { .title-bar-search { display: none; } }
+@media (max-width: 780px) { .title-bar-search { display: none; } }
 .title-bar-window { display: flex; align-self: stretch; flex: none; }
 /* Shared IconButtons restyled as OS caption buttons; the :root chain beats theme button rules. */
 :root:root:root .title-bar-window > .wf-btn {

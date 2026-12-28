@@ -505,7 +505,7 @@ export async function scanPage(page: Page, where: string): Promise<Issue[]> {
       return w > 2 && h > 2 ? new DOMRect(left, top, w, h) : null;
     };
     let controlOverlapIssues = 0;
-    for (const box of document.querySelectorAll(".workspace-explorer, .jump-to")) {
+    for (const box of document.querySelectorAll(".title-bar, .workspace-explorer, .jump-to")) {
       if (controlOverlapIssues >= 10) break;
       if (!visible(box)) continue;
       const ctrls = [...box.querySelectorAll("button, a[href], select, input:not([type=hidden]), [role='button'], [role='tab']")]
