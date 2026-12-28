@@ -125,12 +125,15 @@ export function applyTheme(mode: ThemeMode, themeId: string): void {
  * ------------------------------------------------------------------ */
 
 export const SURFACE_STYLE_OPTIONS: ReadonlyArray<{ id: SurfaceStyle; label: string }> = [
-  { id: "borderless", label: "Borderless (depth)" },
+  { id: "borderless", label: "Borderless (soft depth)" },
+  { id: "glass", label: "Liquid Glass" },
   { id: "bordered", label: "Bordered (high contrast)" },
 ];
 
 export function sanitizeSurfaceStyle(id: string | null | undefined): SurfaceStyle {
-  return id === "bordered" ? "bordered" : "borderless";
+  if (id === "bordered") return "bordered";
+  if (id === "glass") return "glass";
+  return "borderless";
 }
 
 /**
@@ -358,7 +361,7 @@ function buildThemeBootScript(): string {
   // upload; the regex here is a cheap re-check so a hand-edited localStorage
   // entry still cannot put arbitrary text into a declaration.
   const extras =
-    `var sf=localStorage.getItem("thesis.surfaces")==="bordered"?"bordered":"borderless";` +
+    `var _sf=localStorage.getItem("thesis.surfaces");var sf=_sf==="bordered"?"bordered":_sf==="glass"?"glass":"borderless";` +
     `document.documentElement.dataset.surfaces=sf;` +
     `var ct=localStorage.getItem("thesis.cardTint");document.documentElement.dataset.tint=ct==="full"||ct==="border"||ct==="none"?ct:"bar";` +
     `if(localStorage.getItem("thesis.cardTilt")==="0")document.documentElement.dataset.tilt="off";` +

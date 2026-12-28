@@ -226,7 +226,7 @@
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
 }
 :root:root :is(.entity-card, .paper-card)[role="presentation"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
-  translate: var(--wf-press-card-x) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
+  translate: var(--wf-press-card-x) var(--wf-press-card); box-shadow: var(--wf-sh-card-press, var(--wf-sh-flat)); transition-duration: var(--wf-t-press);
 }
 
 /* ---------- Card you cannot open (static) ---------- */

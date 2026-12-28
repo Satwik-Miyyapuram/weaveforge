@@ -93,6 +93,14 @@ export default function RootLayout({
         <DesktopWindowIcon />
         <PlanWidgetTheme />
         <CrtGlass />
+        {/* Hidden SVG filter + single-layer tonal drift backdrop for Liquid Glass surface mode. */}
+        <svg className="glass-svg" aria-hidden="true">
+          <filter id="glass-distortion">
+            <feTurbulence type="turbulence" baseFrequency="0.008" numOctaves="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="77" />
+          </filter>
+        </svg>
+        <div className="glass-drift" aria-hidden="true" />
         <AuthProvider>
           <SdkInboxDrain />
           <AppShell>{children}</AppShell>

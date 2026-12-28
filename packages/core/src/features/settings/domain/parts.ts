@@ -72,7 +72,7 @@ export const THEME_FONT_KEYS = ["sans", "serif", "mono"] as const;
 export const THEME_RADIUS_KEYS = ["card", "control", "chip"] as const;
 
 /** How surfaces are separated from each other. */
-export type SurfaceStyle = "borderless" | "bordered";
+export type SurfaceStyle = "borderless" | "bordered" | "glass";
 
 export interface ThemeConfig {
   /** Display name, shown in settings once the file is applied. */

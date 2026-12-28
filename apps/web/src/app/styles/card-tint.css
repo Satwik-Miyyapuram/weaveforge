@@ -73,8 +73,8 @@
   --status-ink: #12110f;
 }
 :is(.status-abandoned, [data-status="abandoned"], .status-not_started, [data-status="not_started"]) {
-  --status-chip: var(--well, var(--s-mute-bg));
-  --status-tint: var(--well, var(--s-mute-bg));
+  --status-chip: var(--s-mute-bg);
+  --status-tint: color-mix(in srgb, var(--s-mute-bg) 78%, var(--surface));
   --status-ink: var(--s-mute, var(--text));
 }
 /* Notes: six tints per theme, a card coloured by its first tag. */

@@ -1,6 +1,25 @@
 /* The brutal and CRT themes draw every surface with an ink border and a hard
  * shadow (brutal.css), so this variant excludes them: each root selector here
  * carries `:not([data-theme="brutal"], ...)`. */
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) {
+  --wf-sh-card-up: var(--card-clay-hover);
+  --wf-sh-card-press: var(--card-clay-press);
+}
+
+/* AMOLED keeps crisp borders on popovers, inputs, buttons, and chrome,
+ * while cards themselves stay cleanly borderless in borderless mode. */
+:root[data-surfaces="borderless"][data-theme="amoled"] :is(
+  .card,
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .github-link-card,
+  .screening-row
+) {
+  border-color: transparent;
+}
+
 /* ---- L1: resting surfaces ---------------------------------------------- */
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .card,
@@ -29,7 +48,7 @@
   .screening-row
 ) {
   border-color: transparent;
-  box-shadow: var(--e1), var(--rim);
+  box-shadow: var(--card-clay);
 }
 
 /* Images sit flat on the page: borderless like the surfaces above, with no
@@ -69,7 +88,7 @@
    resting set so the transition is not paid for by static panels. */
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card) {
   border-color: transparent;
-  box-shadow: var(--e1), var(--rim);
+  box-shadow: var(--card-clay);
   transition:
     box-shadow var(--dur-base) var(--layout-ease),
     transform var(--dur-base) var(--layout-ease),
@@ -98,12 +117,12 @@
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):hover {
   border-color: transparent;
   background: var(--surface);
-  box-shadow: var(--e2), var(--rim-strong);
+  box-shadow: var(--card-clay-hover);
   translate: var(--wf-lift-x) var(--wf-lift);
 }
 
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):active {
-  box-shadow: var(--rim);
+  box-shadow: var(--card-clay-press);
   translate: var(--wf-press) var(--wf-press);
   transition-duration: var(--wf-t-press);
 }

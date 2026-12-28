@@ -129,6 +129,7 @@ pub fn normalize_appearance(raw: &Value) -> Option<UserAppearance> {
         surfaces: match text("surfaces") {
             Some("borderless") => Some(SurfaceStyle::Borderless),
             Some("bordered") => Some(SurfaceStyle::Bordered),
+            Some("glass") => Some(SurfaceStyle::Glass),
             _ => None,
         },
         reactive_motion: boolean(o.get("reactiveMotion")),
