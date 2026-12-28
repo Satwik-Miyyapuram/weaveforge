@@ -48,9 +48,8 @@
   --wf-bw-btn: 0px;
 }
 
-/* Keep body transparent in glass mode so the triangular-PDF dithered
- * <GlassBackdrop /> canvas paints smoothly behind translucent cards & chrome
- * (zero 8-bit gradient banding, zero WebView2 compositor flicker). */
+/* Keep body transparent so html's exact default --bg (pure #000000 in AMOLED)
+ * shows everywhere, with three soft pre-dithered blobs drifting slowly over it. */
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) body {
   background: transparent;
 }
@@ -59,10 +58,57 @@
   display: block;
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
   z-index: -1;
   pointer-events: none;
+  overflow: hidden;
+}
+
+.glass-blob {
+  position: absolute;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.glass-blob--a {
+  width: 520px;
+  height: 520px;
+  left: -6%;
+  top: -8%;
+  animation: wf-glass-blob-a calc(26s / var(--anim-speed, 1)) ease-in-out infinite alternate;
+}
+
+.glass-blob--b {
+  width: 560px;
+  height: 560px;
+  right: -8%;
+  bottom: -10%;
+  animation: wf-glass-blob-b calc(32s / var(--anim-speed, 1)) ease-in-out infinite alternate;
+}
+
+.glass-blob--c {
+  width: 440px;
+  height: 440px;
+  left: 52%;
+  top: 18%;
+  animation: wf-glass-blob-c calc(29s / var(--anim-speed, 1)) ease-in-out infinite alternate;
+}
+
+@keyframes wf-glass-blob-a {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(14vw, 10vh, 0); }
+  100% { transform: translate3d(6vw, 22vh, 0); }
+}
+
+@keyframes wf-glass-blob-b {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-16vw, -12vh, 0); }
+  100% { transform: translate3d(-6vw, -22vh, 0); }
+}
+
+@keyframes wf-glass-blob-c {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-12vw, 14vh, 0); }
+  100% { transform: translate3d(10vw, -8vh, 0); }
 }
 
 /* Shared borderless glass baseline */
@@ -262,7 +308,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-surfaces="glass"] .glass-drift::before {
+  :root[data-surfaces="glass"] .glass-blob {
     animation: none;
   }
 }
