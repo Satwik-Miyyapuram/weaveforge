@@ -289,7 +289,7 @@
 /* ---------- Tabs ---------- */
 :root:root .wf-tabs { display: flex; gap: 2px; border-bottom: var(--wf-bw) solid var(--wf-line); }
 :root:root .wf-tab {
-  position: relative; padding: 8px 12px; border: 0; border-radius: var(--wf-rc) var(--wf-rc) 0 0; background: transparent;
+  position: relative; padding: 8px 12px; border: 0; border-radius: var(--wf-rc); background: transparent;
   color: var(--muted); font: inherit; font-size: var(--wf-fs-sm); font-weight: 600; cursor: pointer;
   transition: color var(--wf-t) var(--wf-ease), background-color var(--wf-t) var(--wf-ease);
 }

@@ -369,7 +369,7 @@
 }
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card {
   border-color: var(--status-edge, transparent);
-  background-color: var(--status-fill, color-mix(in srgb, var(--surface) 70%, transparent));
+  background-color: var(--status-fill, var(--surface));
 }
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card {
   box-shadow: var(--card-clay);

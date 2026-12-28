@@ -128,16 +128,16 @@
   --rim-strong: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   /* Subtle, sharpened diagonal claymorphism for borderless soft-theme cards. */
   --card-clay:
-    3px 5px 12px rgba(30, 30, 40, 0.075),
-    inset -2px -2.5px 4.5px rgba(30, 30, 40, 0.06),
-    inset 2px 2.5px 4px rgba(255, 255, 255, 0.18);
+    4px 6px 14px rgba(28, 25, 18, 0.10),
+    inset -2.5px -3px 5.5px rgba(28, 25, 18, 0.08),
+    inset 2.5px 3px 5px rgba(255, 255, 255, 0.34);
   --card-clay-hover:
-    5px 8px 18px rgba(30, 30, 40, 0.105),
-    inset -2px -2.5px 4.5px rgba(30, 30, 40, 0.065),
-    inset 2px 2.5px 4px rgba(255, 255, 255, 0.24);
+    6px 9px 20px rgba(28, 25, 18, 0.135),
+    inset -2.5px -3px 5.5px rgba(28, 25, 18, 0.085),
+    inset 2.5px 3px 5px rgba(255, 255, 255, 0.42);
   --card-clay-press:
-    inset 2.5px 3px 5.5px rgba(30, 30, 40, 0.10),
-    inset -2px -2.5px 4.5px rgba(255, 255, 255, 0.20);
+    inset 3px 3.5px 6px rgba(28, 25, 18, 0.12),
+    inset -2.5px -3px 5px rgba(255, 255, 255, 0.32);
   /* Recessed wells (inputs, code blocks) — depth *into* the page. */
   --e-inset: inset 0 1px 2px rgba(30, 30, 40, 0.06);
 }
@@ -181,16 +181,16 @@
   --rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --rim-strong: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --card-clay:
-    3px 5px 13px rgba(0, 0, 0, 0.36),
-    inset -2px -2.5px 4.5px rgba(0, 0, 0, 0.38),
-    inset 2px 2.5px 4px rgba(255, 255, 255, 0.032);
+    4px 6px 15px rgba(0, 0, 0, 0.42),
+    inset -2.5px -3px 5.5px rgba(0, 0, 0, 0.42),
+    inset 2.5px 3px 5px rgba(255, 255, 255, 0.055);
   --card-clay-hover:
-    5px 8px 18px rgba(0, 0, 0, 0.46),
-    inset -2px -2.5px 4.5px rgba(0, 0, 0, 0.42),
-    inset 2px 2.5px 4px rgba(255, 255, 255, 0.05);
+    6px 9px 22px rgba(0, 0, 0, 0.52),
+    inset -2.5px -3px 5.5px rgba(0, 0, 0, 0.46),
+    inset 2.5px 3px 5px rgba(255, 255, 255, 0.08);
   --card-clay-press:
-    inset 2.5px 3px 5.5px rgba(0, 0, 0, 0.50),
-    inset -2px -2.5px 4.5px rgba(255, 255, 255, 0.03);
+    inset 3px 3.5px 6px rgba(0, 0, 0, 0.54),
+    inset -2.5px -3px 5px rgba(255, 255, 255, 0.045);
   /* The sidebar's shadow is lost on a dark page; a hairline keeps the divider. */
   --nav-line: inset -1px 0 0 var(--border);
   --e-inset: inset 0 1px 2px rgba(0, 0, 0, 0.34);

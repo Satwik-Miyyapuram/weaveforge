@@ -164,8 +164,8 @@
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
   /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav).
      Ignore hidden keep-alive routes so navigating away from a note restores the bottom bar. */
-  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(.keep-alive-host:not([data-shown]) *)) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
-  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(.keep-alive-host:not([data-shown]) *)) .layout.has-nav .nav { display: none; }
+  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(:is(.keep-alive-host, .workspace-host):not([data-shown]) *)) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
+  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(:is(.keep-alive-host, .workspace-host):not([data-shown]) *)) .layout.has-nav .nav { display: none; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */
