@@ -140,6 +140,10 @@
   .head-chips--phone > .state-chip ~ .state-chip { display: none; }
   :root:root .screen-head ~ .filter-row { margin: 0 0 16px !important; }
   :root:root .nav .nav-links .wf-nav { height: auto; min-height: 56px !important; }
+  /* Soft themes draw the mobile bottom nav as a stadium pill (999px); match item radius concentrically.
+     Brutal/CRT themes draw a squarish rounded bar matching SubNav, so they keep --r-nav. */
+  :root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .nav .nav-links .wf-nav { border-radius: var(--r-pill); }
+  :root:root .nav .nav-links .wf-nav:is(:focus-visible, [data-force~="focus"]) { outline-offset: -2px; }
   .head-chips { height: auto; row-gap: 4px; }
   /* §2 on a phone the header keeps ⋯; + / +▾ floats over the bottom bar. A primary with words stays put. */
   :root:root .screen-actions .wf-btn.wf-primary:is(.wf-icon, :has(> .add-split-rule)) { position: fixed; right: max(var(--s4), env(safe-area-inset-right)); bottom: calc(var(--nav-clear) + var(--s1)); z-index: var(--z-fab); width: 56px !important; min-width: 56px; height: 56px !important; min-height: 56px; padding: 0 !important; border-radius: var(--r-card); justify-content: center; }
