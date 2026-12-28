@@ -22,7 +22,7 @@ import { MoreMenu } from "@/components/header-actions";
 import { ViewSwitch } from "@/components/view-switch";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { remoteSyncAvailable } from "@/features/workspace/application/parts-2";
-import { FolderRemoteSyncPanel } from "@/features/settings/ui/folder-remote-sync-panel";
+import { FolderRemoteSyncPanel } from "@/features/settings";
 
 function repoWebUrl(i: Integration): string {
   const { repo } = readyCore().gitConnection(i);

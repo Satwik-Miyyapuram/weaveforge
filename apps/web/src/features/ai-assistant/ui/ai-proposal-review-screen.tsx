@@ -311,6 +311,9 @@ export function AiProposalReviewScreen() {
     undoWindow.schedule("Dismissing suggestion…", [id], () => void run(id, "reject"));
   }
 
+  const keyHandlersRef = useRef({ run, dismissWithUndo });
+  keyHandlersRef.current = { run, dismissWithUndo };
+
   // Keyboard triage: j/k move between suggestions, a accepts, d dismisses (AI-2).
   useEffect(() => {
     if (visible.length === 0) return;
@@ -321,10 +324,10 @@ export function AiProposalReviewScreen() {
       else if (e.key === "k") { e.preventDefault(); setActiveIdx((i) => Math.max(0, i - 1)); }
       else if (e.key === "a" && busy === null) {
         const cur = visible[Math.min(activeIdx, visible.length - 1)];
-        if (cur) { e.preventDefault(); void run(cur.id, "approve"); }
+        if (cur) { e.preventDefault(); void keyHandlersRef.current.run(cur.id, "approve"); }
       } else if (e.key === "d" && busy === null) {
         const cur = visible[Math.min(activeIdx, visible.length - 1)];
-        if (cur) { e.preventDefault(); dismissWithUndo(cur.id); }
+        if (cur) { e.preventDefault(); keyHandlersRef.current.dismissWithUndo(cur.id); }
       }
     };
     window.addEventListener("keydown", onKey);

@@ -481,7 +481,10 @@ fn parse_surfaces(problems: &mut Problems, raw: Option<&Value>) -> Option<Surfac
         Some(Some("bordered")) => Some(SurfaceStyle::Bordered),
         Some(Some("glass")) => Some(SurfaceStyle::Glass),
         Some(_) => {
-            problems.add("surfaces", "must be \"borderless\", \"bordered\", or \"glass\"");
+            problems.add(
+                "surfaces",
+                "must be \"borderless\", \"bordered\", or \"glass\"",
+            );
             None
         }
     }
