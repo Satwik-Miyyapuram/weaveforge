@@ -438,7 +438,7 @@ export function PapersScreen() {
       {!isSharedView && onScreen && <PaperDropZone onPdfs={onPdfsAdded} onBib={onBibImported} />}
       <ScreenHead
         eyebrow={papersCountLine(papers)}
-        search={papers.length > 0 ? { value: search, onChange: setSearch, label: "Search papers", phoneIcon: true } : undefined}
+        search={papers.length > 0 ? { value: search, onChange: setSearch, label: "Search papers" } : undefined}
         note={syncMsg && <p className="muted">{syncMsg}</p>}
       >
         {/* Add paper and the imports are the ways to create (+▾); the wiki

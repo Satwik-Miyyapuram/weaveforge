@@ -16,8 +16,8 @@
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) {
-  --glass-fill: rgba(255, 255, 255, 0.42);
-  --glass-fill-float: rgba(255, 255, 255, 0.64);
+  --glass-fill: rgba(255, 255, 255, 0.30);
+  --glass-fill-float: rgba(255, 255, 255, 0.52);
   --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.11);
   --glass-drift-a: color-mix(in srgb, var(--accent) 20%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 16%, transparent);
@@ -157,9 +157,10 @@
   background-color: var(--glass-fill-float);
 }
 
-/* Clip ::before cleanly on floating nav & sub-nav so distortion stays strictly inside rounded edges */
+/* Floating nav & sub-nav share the exact same crystal-clear Liquid Glass fill & 4px distortion */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.nav, .sub-nav) {
   overflow: hidden;
+  background-color: var(--glass-fill);
 }
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
@@ -181,9 +182,9 @@
   border-radius: inherit;
   z-index: -1;
   pointer-events: none;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  filter: url(#glass-distortion) saturate(125%) brightness(1.08);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  filter: url(#glass-distortion) saturate(125%) brightness(1.10);
 }
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
