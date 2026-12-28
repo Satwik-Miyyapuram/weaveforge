@@ -1,8 +1,11 @@
 /* Liquid Glass surface mode (`data-surfaces="glass"`).
- * Built on the Snipzy 4-layer optical refraction architecture (borderless,
- * shadowless buttons/pills, tinted translucent glass cards & floating chrome,
- * plus a single-layer subtle tonal drift backdrop). Excludes ink themes
- * (Brutal, Brutal-Dark, CRT) and High Contrast. */
+ * Uses the exact Snipzy optical distortion recipe:
+ *   - Parent sets `isolation: isolate` + tinted translucent background (NO backdrop-filter
+ *     on the parent, which would create a competing backdrop root and wash out the distortion).
+ *   - `::before` (`z-index: -1`) runs `backdrop-filter: blur(4px); filter: url(#glass-distortion) saturate(120%) brightness(1.12);`
+ *     so the live background and scrolling cards visibly refract like liquid glass.
+ *   - Buttons & status pills are shadowless; borders are removed across all glass surfaces.
+ * Excludes ink themes (Brutal, Brutal-Dark, CRT) and High Contrast. */
 
 .glass-svg {
   position: absolute;
@@ -16,11 +19,11 @@
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) {
-  --glass-fill: color-mix(in srgb, var(--surface) 46%, transparent);
-  --glass-fill-float: color-mix(in srgb, var(--elev, var(--surface)) 62%, transparent);
+  --glass-fill: rgba(255, 255, 255, 0.34);
+  --glass-fill-float: rgba(255, 255, 255, 0.48);
   --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
-  --glass-drift-a: color-mix(in srgb, var(--accent) 18%, transparent);
-  --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 14%, transparent);
+  --glass-drift-a: color-mix(in srgb, var(--accent) 22%, transparent);
+  --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 16%, transparent);
   --wf-sh-rest: none;
   --wf-sh-up: none;
   --wf-sh-flat: none;
@@ -30,20 +33,20 @@
 }
 
 :root[data-surfaces="glass"]:is([data-theme="dark"], [data-theme="mocha"], [data-theme="dracula"], [data-theme="vivid-dark"], [data-theme="pastel-dark"], [data-theme="confetti-dark"]) {
-  --glass-fill: color-mix(in srgb, var(--text) 8%, transparent);
-  --glass-fill-float: color-mix(in srgb, var(--bg) 56%, transparent);
+  --glass-fill: rgba(255, 255, 255, 0.08);
+  --glass-fill-float: rgba(18, 22, 32, 0.52);
   --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
-  --glass-drift-a: color-mix(in srgb, var(--accent) 22%, transparent);
-  --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 14%, transparent);
+  --glass-drift-a: color-mix(in srgb, var(--accent) 24%, transparent);
+  --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 16%, transparent);
   --wf-sh-card-up: 0 10px 30px rgba(0, 0, 0, 0.48);
 }
 
 :root[data-surfaces="glass"][data-theme="amoled"] {
-  --glass-fill: color-mix(in srgb, #ffffff 6%, transparent);
-  --glass-fill-float: color-mix(in srgb, #080a0e 66%, transparent);
+  --glass-fill: rgba(255, 255, 255, 0.055);
+  --glass-fill-float: rgba(8, 10, 14, 0.62);
   --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.88);
-  --glass-drift-a: color-mix(in srgb, var(--accent) 16%, transparent);
-  --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 10%, transparent);
+  --glass-drift-a: color-mix(in srgb, var(--accent) 18%, transparent);
+  --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 12%, transparent);
   --wf-sh-card-up: 0 12px 32px rgba(0, 0, 0, 0.96);
   --wf-bw-btn: 0px;
 }
@@ -62,13 +65,13 @@
 }
 
 @keyframes wf-glass-drift {
-  0% { transform: translate3d(-4%, -3%, 0); }
-  50% { transform: translate3d(5%, 4%, 0); }
-  100% { transform: translate3d(-2%, 5%, 0); }
+  0% { transform: translate3d(-5%, -4%, 0); }
+  50% { transform: translate3d(6%, 5%, 0); }
+  100% { transform: translate3d(-3%, 6%, 0); }
 }
 
-/* Cards & panels: borderless tinted liquid glass */
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+/* Shared Snipzy distortion backdrop layer on cards, nav, popovers, buttons, and search */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .card,
   .entity-card,
   .paper-card,
@@ -81,22 +84,7 @@
   .paper-note-body,
   .reader-split-panel,
   .pdf-reader-outline,
-  .pdf-reader-refs
-) {
-  border-color: transparent;
-  background: var(--glass-fill);
-  backdrop-filter: blur(5px) saturate(135%);
-  -webkit-backdrop-filter: blur(5px) saturate(135%);
-  box-shadow: var(--glass-shadow);
-}
-
-/* Status-tinted cards stay translucent tinted glass */
-:root[data-surfaces="glass"][data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .card.entity-card:is([data-status], [data-tag-tone]) {
-  background: color-mix(in srgb, var(--status-tint, var(--surface)) 54%, transparent);
-}
-
-/* Floating chrome & popovers: Snipzy liquid distortion + frosted clarity */
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .pdf-reader-refs,
   .nav,
   .sub-nav,
   .custom-select-menu,
@@ -117,19 +105,71 @@
 ) {
   isolation: isolate;
   border-color: transparent;
-  background: var(--glass-fill-float);
-  backdrop-filter: blur(12px) saturate(155%);
-  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: var(--glass-shadow);
 }
 
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+/* Cards & panels: relative + overflow hidden so ::before clips cleanly to rounded corners */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .card:not(.popover-panel),
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .graph-wrap,
+  .github-link-card,
+  .screening-row
+) {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--glass-fill);
+}
+
+:root:root[data-surfaces="glass"][data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .card.entity-card:is([data-status], [data-tag-tone]) {
+  background-color: color-mix(in srgb, var(--status-tint, var(--surface)) 44%, transparent);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .nav,
   .sub-nav,
+  .custom-select-menu,
+  .popover-panel,
+  .proj-menu,
+  .header-menu,
+  .card-menu-flyout,
+  .menu-flyout,
+  .title-bar-menu,
+  .graph-link-tooltip,
+  .graph-settings-drawer,
+  .pdf-reader-chrome,
+  .pdf-reader-group,
+  .pdf-reader-search,
+  .pdf-reader-sidebar,
+  .modal,
+  .comments-sheet
+) {
+  background-color: var(--glass-fill-float);
+}
+
+/* Exact Snipzy #glass-distortion layer on every glass surface */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .card,
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .sub-nav,
+  .nav,
   .proj-menu,
   .popover-panel,
   .custom-select-menu,
   .header-menu,
-  .nav
+  .card-menu-flyout,
+  .menu-flyout,
+  .title-bar-menu,
+  .modal,
+  .comments-sheet
 )::before {
   content: "";
   position: absolute;
@@ -139,26 +179,54 @@
   pointer-events: none;
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  filter: url(#glass-distortion) saturate(120%) brightness(1.08);
+  filter: url(#glass-distortion) saturate(120%) brightness(1.12);
 }
 
-/* Buttons & inputs: borderless, shadowless tinted glass */
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-ghost, .wf-icon) {
+/* Floating popovers/menus get slightly higher frost inside ::before so underlying text never collides */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .popover-panel,
+  .proj-menu,
+  .custom-select-menu,
+  .header-menu,
+  .card-menu-flyout,
+  .menu-flyout,
+  .title-bar-menu,
+  .modal,
+  .comments-sheet
+)::before {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Buttons & inputs: borderless, shadowless tinted glass with Snipzy distortion */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-ghost, .wf-icon) {
+  isolation: isolate;
+  overflow: hidden;
   border-color: transparent;
   box-shadow: none;
-  backdrop-filter: blur(6px) saturate(140%);
-  -webkit-backdrop-filter: blur(6px) saturate(140%);
 }
 
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-primary, .wf-danger, .wf-ghost, .wf-icon) {
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-ghost, .wf-icon)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  filter: url(#glass-distortion) saturate(120%) brightness(1.12);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-primary, .wf-danger, .wf-ghost, .wf-icon) {
   --wf-bg: var(--glass-fill);
 }
 
-:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.wf-input, .search-input, .settings-find, .explorer-filter) {
-  background: var(--glass-fill);
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.wf-input, .search-input, .settings-find, .explorer-filter) {
+  background-color: var(--glass-fill);
   box-shadow: none;
-  backdrop-filter: blur(6px) saturate(135%);
-  -webkit-backdrop-filter: blur(6px) saturate(135%);
+  backdrop-filter: blur(4px) saturate(125%);
+  -webkit-backdrop-filter: blur(4px) saturate(125%);
 }
 
 @media (prefers-reduced-motion: reduce) {

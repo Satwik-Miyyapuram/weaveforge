@@ -371,6 +371,9 @@
   border-color: var(--status-edge, transparent);
   background-color: var(--status-fill, color-mix(in srgb, var(--surface) 70%, transparent));
 }
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card {
+  box-shadow: var(--card-clay);
+}
 /* Not in Poster/CRT: at (0,6,0) this beat their card hover and dropped the
    status tint and the stamped shadow. Pointer only, as a tap left it stuck. */
 @media (hover: hover) {
@@ -381,6 +384,12 @@
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card[role="presentation"]:hover {
   border-color: transparent;
   background-color: var(--surface2);
+}
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card[role="presentation"]:hover {
+  box-shadow: var(--card-clay-hover);
+}
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card[role="presentation"]:active {
+  box-shadow: var(--card-clay-press);
 }
 /* No hover lift unless reactive motion is on — then its tilt is the feedback,
    and cancelling `transform` here would silently switch that setting off. */
