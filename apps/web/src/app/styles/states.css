@@ -57,7 +57,7 @@
   --wf-sh-rest: var(--sh-sm, 0 1px 2px rgba(0, 0, 0, .4));
   --wf-sh-up: var(--sh-btn, 0 2px 4px rgba(0, 0, 0, .42), 0 10px 24px rgba(0, 0, 0, .38));
 }
-:root[data-theme="contrast"] { --wf-bw-btn: 1px; }
+:root:is([data-theme="contrast"], [data-theme="amoled"]) { --wf-bw-btn: 1px; }
 /* Poster */
 :root:is([data-theme="brutal"], [data-theme="brutal-dark"]) {
   --wf-bw: 2px; --wf-rc: 6px; --wf-rm: 4px; --wf-rcard: 6px; --wf-hover-pct: 8%; --wf-fw: 700;
@@ -639,8 +639,9 @@
   --wf-card-down: inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
   box-shadow: var(--wf-card-rest);
 }
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-theme="amoled"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
 :root:root:root[data-theme="contrast"] .card.entity-card:not(.paper-card) { border-color: var(--border-strong); }
+:root:root:root[data-theme="amoled"] .card.entity-card:not(.paper-card) { border-color: var(--border); }
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:hover, [data-force~="hover"]) {
   translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
 }

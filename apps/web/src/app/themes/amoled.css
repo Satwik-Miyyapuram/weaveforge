@@ -1,33 +1,33 @@
-/* Amoled — default dark. Steps from the Radix Colors dark scales
-   (radix-ui.com/colors): gray 3-12, blue 3/8/11, and step 3 (card) /
-   step 9 (chip) / step 11 (text) of amber, cyan, green and red. */
+/* Amoled — pure #000000 OLED black with crisp hairline borders and high-contrast ink.
+   Status accents follow Radix Colors dark scales; surface tints stay ultra-deep so
+   cards stay OLED-dark while preserving semantic separation and >=4.5:1 contrast. */
 [data-theme="amoled"] {
   --bg: #000000;
   --nav-bg: #000000;
-  --surface: #222222;
-  --surface2: #2a2a2a;
-  --elev: #313131;
-  --border: #3a3a3a;
-  --border-strong: #484848;
-  --text: #eeeeee;
-  --muted: #b4b4b4;
-  --faint: #7b7b7b;
+  --surface: #000000;
+  --surface2: #0d0d0d;
+  --elev: #000000;
+  --border: #2c2c2c;
+  --border-strong: #4a4a4a;
+  --text: #f5f5f5;
+  --muted: #b8b8b8;
+  --faint: #848484;
   --accent: #2870bd;
   --accent-fg: #ffffff;
   --accent-ink: #70b8ff;
-  --accent-soft: #0d2847;
+  --accent-soft: #0a1f38;
   --active-fg: #70b8ff;
-  --s-neutral: #b4b4b4;  --s-neutral-bg: #2a2a2a;
-  --s-info: #4ccce6;     --s-info-bg: #082c36;
-  --s-good: #3dd68c;     --s-good-bg: #132d21;
-  --s-warn: #ffca16;     --s-warn-bg: #302008;
-  --s-danger: #ff9592;   --s-danger-bg: #3b1219;
+  --s-neutral: #c0c0c0;  --s-neutral-bg: #141414;
+  --s-info: #4ccce6;     --s-info-bg: #041920;
+  --s-good: #3dd68c;     --s-good-bg: #081c13;
+  --s-warn: #ffca16;     --s-warn-bg: #1e1404;
+  --s-danger: #ff9592;   --s-danger-bg: #240a0e;
   /* The danger fill is a light red, so a filled danger button takes black text. */
   --danger-fg: #000000;
-  --s-mute: #b4b4b4;     --s-mute-bg: #191919;
-  --chip-to-read: #ffc53d;  --tint-to-read: #302008;
-  --chip-reading: #00a2c7;  --tint-reading: #082c36;
-  --chip-read: #30a46c;     --tint-read: #132d21;
-  --chip-skimmed: #ff9592;  --tint-skimmed: #3b1219;
-  --chip-danger: #e5484d;   --tint-danger: #500f1c;
+  --s-mute: #b8b8b8;     --s-mute-bg: #121212;
+  --chip-to-read: #ffc53d;  --tint-to-read: #1a1103;
+  --chip-reading: #00a2c7;  --tint-reading: #04171d;
+  --chip-read: #30a46c;     --tint-read: #081811;
+  --chip-skimmed: #ff9592;  --tint-skimmed: #1f080c;
+  --chip-danger: #e5484d;   --tint-danger: #26070d;
 }
