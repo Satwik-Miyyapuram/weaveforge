@@ -196,12 +196,17 @@
   background-color: var(--glass-fill-float);
 }
 
-/* Floating nav & sub-nav share the exact same crystal-clear Liquid Glass fill & 4px distortion.
+/* Floating sub-nav & mobile bottom .nav share the exact same crystal-clear Liquid Glass fill & 4px distortion.
  * Clear .sub-nav's scroll edge-fade mask-image, which otherwise creates a Chromium backdrop root
- * and prevents ::before from sampling/distorting the scrolling content behind it. */
+ * and prevents ::before from sampling/distorting the scrolling content behind it.
+ * On desktop (>= 900px), .nav is a static docked sidebar (nothing scrolls behind it), so it stays
+ * clean translucent glass without #glass-distortion (which otherwise posterizes faint dark blobs). */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.nav, .sub-nav) {
-  overflow: hidden;
   background-color: var(--glass-fill);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .sub-nav {
+  overflow: hidden;
   mask-image: none;
   -webkit-mask-image: none;
   animation: none;
@@ -209,7 +214,6 @@
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .sub-nav,
-  .nav,
   .proj-menu,
   .popover-panel,
   .custom-select-menu,
@@ -229,6 +233,24 @@
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   filter: url(#glass-distortion) saturate(125%) brightness(1.10);
+}
+
+@media (max-width: 899px) {
+  :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .nav {
+    overflow: hidden;
+  }
+
+  :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .nav::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    filter: url(#glass-distortion) saturate(125%) brightness(1.10);
+  }
 }
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(

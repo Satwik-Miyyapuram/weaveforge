@@ -94,11 +94,13 @@ export default function RootLayout({
         <DesktopWindowIcon />
         <PlanWidgetTheme />
         <CrtGlass />
-        {/* Hidden SVG filter + single-layer tonal drift backdrop for Liquid Glass surface mode. */}
+        {/* Hidden SVG filter + pre-dithered drifting blobs for Liquid Glass surface mode.
+            colorInterpolationFilters="sRGB" prevents Chromium's 8-bit linearRGB round-trip
+            from collapsing dark/AMOLED shades into posterized camo bands. */}
         <svg className="glass-svg" aria-hidden="true">
-          <filter id="glass-distortion">
+          <filter id="glass-distortion" colorInterpolationFilters="sRGB">
             <feTurbulence type="turbulence" baseFrequency="0.008" numOctaves="2" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="77" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="48" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </svg>
         <GlassBackdrop />
