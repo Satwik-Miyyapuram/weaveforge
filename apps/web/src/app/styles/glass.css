@@ -63,26 +63,27 @@
   overflow: hidden;
 }
 
-/* Soft blurred breathing blobs on ::before; crisp 1px dither grain on ::after
- * eliminates 8-bit gradient banding ("island" contour rings) on dark/light displays. */
+/* Full-bleed smooth ambient wash (no filter: blur() on the animated layer, which
+ * causes Chromium/WebView2 compositor flickering behind backdrop-filter cards).
+ * ::after adds a static fine-grain dither so 8-bit displays don't show contour bands. */
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::before {
   content: "";
   position: absolute;
-  inset: -25%;
+  inset: -15%;
   background:
-    radial-gradient(520px 420px at 22% 26%, var(--glass-drift-a) 0%, color-mix(in srgb, var(--glass-drift-a) 45%, transparent) 42%, transparent 78%),
-    radial-gradient(560px 460px at 78% 72%, var(--glass-drift-b) 0%, color-mix(in srgb, var(--glass-drift-b) 45%, transparent) 42%, transparent 80%);
-  filter: blur(72px);
-  animation: wf-glass-drift calc(16s / var(--anim-speed, 1)) ease-in-out infinite alternate;
+    radial-gradient(ellipse 95% 85% at 15% 20%, var(--glass-drift-a) 0%, color-mix(in srgb, var(--glass-drift-a) 40%, transparent) 45%, transparent 85%),
+    radial-gradient(ellipse 95% 85% at 85% 80%, var(--glass-drift-b) 0%, color-mix(in srgb, var(--glass-drift-b) 40%, transparent) 45%, transparent 85%);
+  will-change: transform;
+  animation: wf-glass-drift calc(20s / var(--anim-speed, 1)) ease-in-out infinite alternate;
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::after {
   content: "";
   position: absolute;
   inset: 0;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 128px 128px;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
 }
 
 @keyframes wf-glass-drift {
