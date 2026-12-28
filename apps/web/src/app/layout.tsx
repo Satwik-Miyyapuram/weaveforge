@@ -102,6 +102,10 @@ export default function RootLayout({
             <feTurbulence type="turbulence" baseFrequency="0.008" numOctaves="2" result="noise" />
             <feDisplacementMap in="SourceGraphic" in2="noise" scale="48" xChannelSelector="R" yChannelSelector="G" />
           </filter>
+          <filter id="glass-card-distortion" colorInterpolationFilters="sRGB">
+            <feTurbulence type="turbulence" baseFrequency="0.012" numOctaves="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="18" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
         </svg>
         <GlassBackdrop />
         <AuthProvider>

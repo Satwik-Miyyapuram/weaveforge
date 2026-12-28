@@ -19,6 +19,7 @@
   --glass-fill: rgba(255, 255, 255, 0.30);
   --glass-fill-float: rgba(255, 255, 255, 0.52);
   --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.11);
+  --glass-specular: inset 1px 1px 0 rgba(255, 255, 255, 0.55), inset -1px -1px 0 rgba(255, 255, 255, 0.18), inset 0 0 12px rgba(255, 255, 255, 0.18);
   --glass-drift-a: color-mix(in srgb, var(--accent) 20%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 16%, transparent);
   --wf-sh-rest: none;
@@ -33,6 +34,7 @@
   --glass-fill: rgba(255, 255, 255, 0.08);
   --glass-fill-float: rgba(18, 22, 32, 0.62);
   --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
+  --glass-specular: inset 1px 1px 0 rgba(255, 255, 255, 0.16), inset -1px -1px 0 rgba(255, 255, 255, 0.04), inset 0 0 10px rgba(255, 255, 255, 0.05);
   --glass-drift-a: color-mix(in srgb, var(--accent) 24%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 16%, transparent);
   --wf-sh-card-up: 0 10px 30px rgba(0, 0, 0, 0.48);
@@ -42,6 +44,7 @@
   --glass-fill: rgba(255, 255, 255, 0.06);
   --glass-fill-float: rgba(8, 10, 14, 0.68);
   --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.88);
+  --glass-specular: inset 1px 1px 0 rgba(255, 255, 255, 0.12), inset -1px -1px 0 rgba(255, 255, 255, 0.03), inset 0 0 8px rgba(255, 255, 255, 0.04);
   --glass-drift-a: color-mix(in srgb, var(--accent) 18%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 12%, transparent);
   --wf-sh-card-up: 0 12px 32px rgba(0, 0, 0, 0.96);
@@ -151,9 +154,8 @@
   box-shadow: var(--glass-shadow);
 }
 
-/* Cards & panels: clean translucent tinted glass over the dithered ambient backdrop
- * (no backdrop-filter on static cards — nothing scrolls behind them, and skipping it
- * avoids 20+ extra GPU render passes and preserves the crisp 8-bit dither underneath). */
+/* Cards & panels: true tinted Liquid Glass with gentle sRGB optical refraction (::before)
+ * and soft curved-glass inner specular sheen (::after, no hard outer border). */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .card:not(.popover-panel),
   .entity-card,
@@ -167,6 +169,46 @@
   position: relative;
   overflow: hidden;
   background-color: var(--glass-fill);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .card:not(.popover-panel),
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .graph-wrap,
+  .github-link-card,
+  .screening-row
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  filter: url(#glass-card-distortion) saturate(135%) brightness(1.06);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
+  .card:not(.popover-panel),
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .graph-wrap,
+  .github-link-card,
+  .screening-row
+)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow: var(--glass-specular);
 }
 
 :root:root[data-surfaces="glass"][data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .card.entity-card:is([data-status], [data-tag-tone]) {
