@@ -63,25 +63,24 @@
   overflow: hidden;
 }
 
-/* Full-bleed smooth ambient wash (no filter: blur() on the animated layer, which
- * causes Chromium/WebView2 compositor flickering behind backdrop-filter cards).
- * ::after adds a static fine-grain dither so 8-bit displays don't show contour bands. */
+/* Static full-bleed ambient wash + fine-grain 8-bit dither.
+ * Kept static (no per-frame animation) so Chromium/WebView2 never re-composites
+ * backdrop-filter + #glass-distortion chrome 60fps when idle (which caused flicker
+ * and crawling 8-bit gradient quantization bands). */
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::before {
   content: "";
   position: absolute;
-  inset: -15%;
+  inset: 0;
   background:
     radial-gradient(ellipse 95% 85% at 15% 20%, var(--glass-drift-a) 0%, color-mix(in srgb, var(--glass-drift-a) 40%, transparent) 45%, transparent 85%),
     radial-gradient(ellipse 95% 85% at 85% 80%, var(--glass-drift-b) 0%, color-mix(in srgb, var(--glass-drift-b) 40%, transparent) 45%, transparent 85%);
-  will-change: transform;
-  animation: wf-glass-drift calc(20s / var(--anim-speed, 1)) ease-in-out infinite alternate;
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift::after {
   content: "";
   position: absolute;
   inset: 0;
-  opacity: 0.04;
+  opacity: 0.055;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 160px 160px;
 }
@@ -132,7 +131,9 @@
   box-shadow: var(--glass-shadow);
 }
 
-/* Cards & panels: clean translucent tinted glass over the drifting backdrop */
+/* Cards & panels: clean translucent tinted glass over the dithered ambient backdrop
+ * (no backdrop-filter on static cards — nothing scrolls behind them, and skipping it
+ * avoids 20+ extra GPU render passes and preserves the crisp 8-bit dither underneath). */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .card:not(.popover-panel),
   .entity-card,
@@ -146,8 +147,6 @@
   position: relative;
   overflow: hidden;
   background-color: var(--glass-fill);
-  backdrop-filter: blur(10px) saturate(145%);
-  -webkit-backdrop-filter: blur(10px) saturate(145%);
 }
 
 :root:root[data-surfaces="glass"][data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .card.entity-card:is([data-status], [data-tag-tone]) {
