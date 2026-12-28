@@ -157,10 +157,15 @@
   background-color: var(--glass-fill-float);
 }
 
-/* Floating nav & sub-nav share the exact same crystal-clear Liquid Glass fill & 4px distortion */
+/* Floating nav & sub-nav share the exact same crystal-clear Liquid Glass fill & 4px distortion.
+ * Clear .sub-nav's scroll edge-fade mask-image, which otherwise creates a Chromium backdrop root
+ * and prevents ::before from sampling/distorting the scrolling content behind it. */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.nav, .sub-nav) {
   overflow: hidden;
   background-color: var(--glass-fill);
+  mask-image: none;
+  -webkit-mask-image: none;
+  animation: none;
 }
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
@@ -238,7 +243,7 @@
   --wf-fg: var(--text);
 }
 
-:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.status[class*="status-"], .wf-select[data-status], .state-chip[data-status]) {
+:root:root:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.status[class*="status-"], .wf-select[data-status], .state-chip[data-status]) {
   background: color-mix(in srgb, var(--status-chip, var(--s-neutral)) 46%, transparent) !important;
   color: var(--text) !important;
   border-color: transparent !important;

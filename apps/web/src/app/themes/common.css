@@ -136,8 +136,8 @@
     inset -2.5px -3px 5.5px rgba(28, 25, 18, 0.085),
     inset 2.5px 3px 5px rgba(255, 255, 255, 0.42);
   --card-clay-press:
-    inset 3px 3.5px 6px rgba(28, 25, 18, 0.12),
-    inset -2.5px -3px 5px rgba(255, 255, 255, 0.32);
+    inset 3.5px 4.5px 8px rgba(28, 25, 18, 0.16),
+    inset -2.5px -3px 6px rgba(255, 255, 255, 0.36);
   --well-clay:
     inset 2px 3px 6px rgba(28, 25, 18, 0.085),
     inset -2px -2px 5px rgba(255, 255, 255, 0.50);
@@ -192,8 +192,8 @@
     inset -2.5px -3px 5.5px rgba(0, 0, 0, 0.46),
     inset 2.5px 3px 5px rgba(255, 255, 255, 0.08);
   --card-clay-press:
-    inset 3px 3.5px 6px rgba(0, 0, 0, 0.54),
-    inset -2.5px -3px 5px rgba(255, 255, 255, 0.045);
+    inset 3.5px 4.5px 8px rgba(0, 0, 0, 0.62),
+    inset -2.5px -3px 6px rgba(255, 255, 255, 0.055);
   --well-clay:
     inset 2px 3px 6px rgba(0, 0, 0, 0.44),
     inset -2px -2px 5px rgba(255, 255, 255, 0.04);

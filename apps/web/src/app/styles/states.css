@@ -649,6 +649,9 @@
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:active, [data-force~="active"]) {
   translate: 0 1px; box-shadow: var(--wf-card-down); transition-duration: var(--wf-t-press);
 }
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:active, [data-force~="press"]) {
+  translate: 0 1px; box-shadow: var(--card-clay-press); transition-duration: var(--wf-t-press);
+}
 :root:root .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline: 2px solid var(--wf-focus); outline-offset: 3px; }
 :root:root:is([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline-offset: calc(var(--wf-depth) + 3px); }
 :root:root .card.entity-card[data-status] .wf-chip:not([data-status]) { background: color-mix(in oklab, var(--text) 8%, transparent); }
