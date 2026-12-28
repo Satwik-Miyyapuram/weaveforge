@@ -99,12 +99,14 @@ export default function RootLayout({
             from collapsing dark/AMOLED shades into posterized camo bands. */}
         <svg className="glass-svg" aria-hidden="true">
           <filter id="glass-distortion" colorInterpolationFilters="sRGB">
-            <feTurbulence type="turbulence" baseFrequency="0.008" numOctaves="2" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="48" xChannelSelector="R" yChannelSelector="G" />
+            <feTurbulence type="fractalNoise" baseFrequency="0.008" numOctaves="2" seed="2" result="rawNoise" />
+            <feGaussianBlur in="rawNoise" stdDeviation="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="44" xChannelSelector="R" yChannelSelector="G" />
           </filter>
           <filter id="glass-card-distortion" colorInterpolationFilters="sRGB">
-            <feTurbulence type="turbulence" baseFrequency="0.012" numOctaves="2" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="18" xChannelSelector="R" yChannelSelector="G" />
+            <feTurbulence type="fractalNoise" baseFrequency="0.010" numOctaves="2" seed="5" result="rawNoise" />
+            <feGaussianBlur in="rawNoise" stdDeviation="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="16" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </svg>
         <GlassBackdrop />
