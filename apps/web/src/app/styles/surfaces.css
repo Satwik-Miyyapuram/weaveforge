@@ -4,6 +4,7 @@
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) {
   --wf-sh-card-up: var(--card-clay-hover);
   --wf-sh-card-press: var(--card-clay-press);
+  --wf-field-rest: var(--card-clay-press);
 }
 
 /* AMOLED keeps crisp borders on popovers, inputs, buttons, and chrome,

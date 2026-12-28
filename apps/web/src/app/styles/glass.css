@@ -1,10 +1,7 @@
 /* Liquid Glass surface mode (`data-surfaces="glass"`).
- * Uses the exact Snipzy optical distortion recipe:
- *   - Parent sets `isolation: isolate` + tinted translucent background (NO backdrop-filter
- *     on the parent, which would create a competing backdrop root and wash out the distortion).
- *   - `::before` (`z-index: -1`) runs `backdrop-filter: blur(4px); filter: url(#glass-distortion) saturate(120%) brightness(1.12);`
- *     so the live background and scrolling cards visibly refract like liquid glass.
- *   - Buttons & status pills are shadowless; borders are removed across all glass surfaces.
+ * Uses the exact Snipzy optical distortion recipe across floating chrome,
+ * translucent tinted glass on cards, status pills, buttons, and search bars,
+ * plus a single-layer subtle tonal drift backdrop behind the app shell.
  * Excludes ink themes (Brutal, Brutal-Dark, CRT) and High Contrast. */
 
 .glass-svg {
@@ -19,22 +16,22 @@
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) {
-  --glass-fill: rgba(255, 255, 255, 0.34);
-  --glass-fill-float: rgba(255, 255, 255, 0.48);
-  --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
-  --glass-drift-a: color-mix(in srgb, var(--accent) 22%, transparent);
+  --glass-fill: rgba(255, 255, 255, 0.42);
+  --glass-fill-float: rgba(255, 255, 255, 0.64);
+  --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.11);
+  --glass-drift-a: color-mix(in srgb, var(--accent) 20%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 16%, transparent);
   --wf-sh-rest: none;
   --wf-sh-up: none;
   --wf-sh-flat: none;
   --wf-sh-card: var(--glass-shadow);
-  --wf-sh-card-up: 0 10px 30px rgba(15, 23, 42, 0.16);
+  --wf-sh-card-up: 0 10px 30px rgba(15, 23, 42, 0.15);
   --wf-sh-card-press: none;
 }
 
 :root[data-surfaces="glass"]:is([data-theme="dark"], [data-theme="mocha"], [data-theme="dracula"], [data-theme="vivid-dark"], [data-theme="pastel-dark"], [data-theme="confetti-dark"]) {
   --glass-fill: rgba(255, 255, 255, 0.08);
-  --glass-fill-float: rgba(18, 22, 32, 0.52);
+  --glass-fill-float: rgba(18, 22, 32, 0.62);
   --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.36);
   --glass-drift-a: color-mix(in srgb, var(--accent) 24%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 16%, transparent);
@@ -42,8 +39,8 @@
 }
 
 :root[data-surfaces="glass"][data-theme="amoled"] {
-  --glass-fill: rgba(255, 255, 255, 0.055);
-  --glass-fill-float: rgba(8, 10, 14, 0.62);
+  --glass-fill: rgba(255, 255, 255, 0.06);
+  --glass-fill-float: rgba(8, 10, 14, 0.68);
   --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.88);
   --glass-drift-a: color-mix(in srgb, var(--accent) 18%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-info, var(--accent)) 12%, transparent);
@@ -51,7 +48,12 @@
   --wf-bw-btn: 0px;
 }
 
-/* Single-layer subtle tonal drift behind the app shell */
+/* Keep body transparent in glass mode so .glass-drift paints visibly over html's --bg
+ * and behind the translucent app cards/chrome. */
+:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) body {
+  background: transparent;
+}
+
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .glass-drift {
   display: block;
   position: fixed;
@@ -59,8 +61,8 @@
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(460px 380px at 22% 28%, var(--glass-drift-a), transparent 70%),
-    radial-gradient(480px 400px at 76% 70%, var(--glass-drift-b), transparent 72%);
+    radial-gradient(520px 420px at 20% 24%, var(--glass-drift-a), transparent 70%),
+    radial-gradient(540px 440px at 78% 72%, var(--glass-drift-b), transparent 72%);
   animation: wf-glass-drift calc(16s / var(--anim-speed, 1)) ease-in-out infinite alternate;
 }
 
@@ -70,7 +72,7 @@
   100% { transform: translate3d(-3%, 6%, 0); }
 }
 
-/* Shared Snipzy distortion backdrop layer on cards, nav, popovers, buttons, and search */
+/* Shared borderless glass baseline */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .card,
   .entity-card,
@@ -110,8 +112,7 @@
   box-shadow: var(--glass-shadow);
 }
 
-/* Cards & panels: clean translucent tinted glass over the drifting backdrop
- * (no feDisplacementMap on cards — scale=77 pulls adjacent card edges in as corner smudges). */
+/* Cards & panels: clean translucent tinted glass over the drifting backdrop */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .card:not(.popover-panel),
   .entity-card,
@@ -125,14 +126,15 @@
   position: relative;
   overflow: hidden;
   background-color: var(--glass-fill);
-  backdrop-filter: blur(8px) saturate(145%);
-  -webkit-backdrop-filter: blur(8px) saturate(145%);
+  backdrop-filter: blur(10px) saturate(145%);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
 }
 
 :root:root[data-surfaces="glass"][data-tint="full"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .card.entity-card:is([data-status], [data-tag-tone]) {
-  background-color: color-mix(in srgb, var(--status-tint, var(--surface)) 44%, transparent);
+  background-color: color-mix(in srgb, var(--status-tint, var(--surface)) 52%, transparent);
 }
 
+/* Floating chrome & overlays: Snipzy #glass-distortion inside ::before */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .nav,
   .sub-nav,
@@ -155,7 +157,11 @@
   background-color: var(--glass-fill-float);
 }
 
-/* Exact Snipzy #glass-distortion layer ONLY on floating chrome/overlays that sit over scrolling content */
+/* Clip ::before cleanly on floating nav & sub-nav so distortion stays strictly inside rounded edges */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.nav, .sub-nav) {
+  overflow: hidden;
+}
+
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .sub-nav,
   .nav,
@@ -175,12 +181,11 @@
   border-radius: inherit;
   z-index: -1;
   pointer-events: none;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  filter: url(#glass-distortion) saturate(120%) brightness(1.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  filter: url(#glass-distortion) saturate(125%) brightness(1.08);
 }
 
-/* Floating popovers/menus get slightly higher frost inside ::before so underlying text never collides */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(
   .popover-panel,
   .proj-menu,
@@ -192,11 +197,25 @@
   .modal,
   .comments-sheet
 )::before {
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
-/* Buttons & inputs: borderless, shadowless tinted glass */
+/* Title bar & title-bar search: translucent glass matching the chrome below */
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .title-bar {
+  background-color: var(--glass-fill-float);
+  backdrop-filter: blur(12px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  border-bottom-color: transparent;
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .title-bar-search {
+  background-color: var(--glass-fill);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Buttons, status pills & inputs: borderless, shadowless tinted glass */
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn:not(.wf-ghost, .wf-icon) {
   border-color: transparent;
   box-shadow: none;
@@ -208,11 +227,30 @@
   --wf-bg: var(--glass-fill);
 }
 
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn.wf-primary:not(.wf-danger) {
+  --wf-bg: color-mix(in srgb, var(--accent) 44%, transparent);
+  --wf-fg: var(--text);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) .wf-btn.wf-danger:not(.wf-ghost, .wf-icon) {
+  --wf-bg: color-mix(in srgb, var(--wf-danger-fill) 42%, transparent);
+  --wf-fg: var(--text);
+}
+
+:root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.status[class*="status-"], .wf-select[data-status], .state-chip[data-status]) {
+  background: color-mix(in srgb, var(--status-chip, var(--s-neutral)) 46%, transparent) !important;
+  color: var(--text) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(8px) saturate(150%);
+  -webkit-backdrop-filter: blur(8px) saturate(150%);
+}
+
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(.wf-input, .search-input, .settings-find, .explorer-filter) {
   background-color: var(--glass-fill);
   box-shadow: none;
-  backdrop-filter: blur(4px) saturate(125%);
-  -webkit-backdrop-filter: blur(4px) saturate(125%);
+  backdrop-filter: blur(8px) saturate(140%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
 }
 
 @media (max-width: 899px) {
