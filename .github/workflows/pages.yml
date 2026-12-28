@@ -1,10 +1,13 @@
-name: Pitch and docs site
+name: Pitch site (GitHub Pages)
 
-# Publishes the statically exported pitch site (apps/pitch) to GitHub Pages.
+# Publishes the statically exported pitch site (apps/pitch) — including redirect
+# stubs for legacy /docs/* URLs pointing to docs.weaveforge.org — to GitHub Pages.
+# The full user help site (docs/.site) and live demo (docs/.site-demo) are built
+# and deployed separately by .github/workflows/docs-site.yml.
 #
-# The site renders the product's own page component from apps/web, so a change
-# to the real EntityCard or to the graph palette republishes the marketing page
-# too — which is the point of building it this way rather than as a copy.
+# The pitch site renders the product's own page component from apps/web, so a
+# change to the real EntityCard or to the graph palette republishes the marketing
+# page too — which is the point of building it this way rather than as a copy.
 
 on:
   push:
@@ -41,7 +44,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.14.1
           cache: npm
 
       - run: npm ci

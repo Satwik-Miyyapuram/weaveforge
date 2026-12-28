@@ -15,7 +15,8 @@ The [WeaveForge](../README.md) web app tracks literature, milestones, and report
 ## Install
 
 ```bash
-pip install weaveforge                 # core (supabase + httpx)
+pip install weaveforge                 # core (httpx only)
+pip install 'weaveforge[supabase]'     # optional direct PostgREST/Supabase adapter
 pip install 'weaveforge[figures]'      # matplotlib/Pillow artifacts
 pip install 'weaveforge[tensorboard]'  # tbparse import
 pip install 'weaveforge[wandb]'        # wandb import
@@ -33,11 +34,12 @@ Use them with the [`weaveforge`](https://pypi.org/project/weaveforge/) package:
 ```bash
 pip install weaveforge
 export WEAVEFORGE_TOKEN=tt_...
-export WEAVEFORGE_API_URL=http://localhost:3000
-export WEAVEFORGE_PROJECT="My Thesis"   # or WEAVEFORGE_PROJECT_ID=<uuid>
+export WEAVEFORGE_API_URL=https://api.weaveforge.org/relay
+export WEAVEFORGE_PROJECT_ID=<project-id>
 ```
 
-The SDK sends the token to your WeaveForge instance, which validates it and applies row-level security as your user.
+The SDK sends the token to your WeaveForge relay, which validates it and applies row-level security as your user.
+Against the cloud relay, pass `WEAVEFORGE_PROJECT_ID` (the legacy `/api/sdk/projects` name-lookup route is retired and returns `410 Gone`; `WEAVEFORGE_PROJECT` name lookup remains available against the desktop app's loopback server).
 
 ### Against the desktop app, with no account
 
@@ -112,10 +114,11 @@ imports a run somebody else already finished.
 ## CLI
 
 ```bash
-weaveforge list --project "My Thesis"
 weaveforge import-tb runs/beta4 --name "beta-vae sweep"
 weaveforge import-wandb entity/project/run_id
 ```
+
+(`weaveforge list` is not currently supported over the SDK HTTP API — browse runs in the WeaveForge app or query PostgREST directly.)
 
 ## Extend (Open/Closed)
 

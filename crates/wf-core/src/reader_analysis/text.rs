@@ -22,7 +22,7 @@
 )]
 
 use crate::ink::js_math;
-use crate::search::js_text::{is_js_whitespace, is_letter_or_number, utf16_len};
+use crate::search::js_text::{is_js_whitespace, is_letter_or_number, js_trim, utf16_len};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
@@ -178,11 +178,6 @@ fn is_letter(c: char) -> bool {
 /// True for `\p{M}`.
 fn is_mark(c: char) -> bool {
     c.general_category_group() == GeneralCategoryGroup::Mark
-}
-
-/// JS `String.prototype.trim` over the JS whitespace set.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_whitespace)
 }
 
 /// `item.transform[index] ?? default`.

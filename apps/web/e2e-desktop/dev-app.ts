@@ -54,6 +54,21 @@ const WRAPPER_SOURCE = `
 })();
 `;
 
+/** Finds the running WeaveForge Dev page (`https://app.localhost`) over CDP. */
+export function findDevPage(dev: Browser): Page | undefined {
+  for (const context of dev.contexts()) {
+    const found = context.pages().find((p) => {
+      try {
+        return new URL(p.url()).origin === ORIGIN;
+      } catch {
+        return false;
+      }
+    });
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export const test = base.extend<{ app: Page }, { dev: Browser }>({
   dev: [
     async ({}, provide) => {
@@ -72,11 +87,7 @@ export const test = base.extend<{ app: Page }, { dev: Browser }>({
   // `provide`, not `use`: react-hooks/rules-of-hooks reads a call to `use` as React's hook.
   app: async ({ dev }, provide) => {
     // Use the Dev app page only; never close it, the user's session lives there.
-    let found: Page | undefined;
-    for (const context of dev.contexts()) {
-      found = context.pages().find((p) => p.url().startsWith("https://app.localhost"));
-      if (found) break;
-    }
+    const found = findDevPage(dev);
     if (!found) throw new Error("No WeaveForge Dev page at https://app.localhost found over CDP");
     // A minimized window reports a tiny viewport and every click then waits out the test timeout.
     const size = await found.evaluate(() => ({ w: innerWidth, h: innerHeight }));
@@ -138,9 +149,16 @@ export async function openRoute(page: Page, route: string): Promise<void> {
   try {
     await page.goto(url, { waitUntil: "load" });
   } catch (e) {
+    const msg = String(e);
     // The app's router can start the same navigation mid-goto; that navigation still lands.
-    if (!String(e).includes(`interrupted by another navigation to "${url}"`)) throw e;
-    await page.waitForLoadState("load");
+    if (msg.includes(`interrupted by another navigation to "${url}"`)) {
+      await page.waitForLoadState("load");
+    } else if (msg.includes("net::ERR_ABORTED")) {
+      await page.waitForLoadState("load").catch(() => undefined);
+      if (!page.url().startsWith(url)) await page.goto(url, { waitUntil: "load" });
+    } else {
+      throw e;
+    }
   }
 }
 

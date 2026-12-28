@@ -13,6 +13,7 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
 import { encodeImagePath, nextImageName, noteImageDir } from "@/features/vault/infrastructure/note-image-paths";
 import { moveToTrash } from "@/lib/workspace-trash";
+import { sameBytes } from "./same-bytes";
 
 const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const EXT = "(?:webp|png|jpe?g|gif|svg|avif)";
@@ -36,10 +37,6 @@ export interface LegacyImageFile {
 
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const join = (...parts: string[]) => parts.filter(Boolean).join("/");
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i]);
-}
 
 function decoded(path: string): string {
   try {

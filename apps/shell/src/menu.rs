@@ -18,8 +18,6 @@ pub const DOCS_URL: &str = "https://docs.weaveforge.org/";
 pub const NOT_AVAILABLE: &str = "That menu entry is not available.";
 /// The error for a title bar colour that is not `#rrggbb`.
 pub const BAD_TITLE_BAR_COLOR: &str = "Title bar colours must be #rrggbb.";
-/// The title bar's height in CSS pixels, as the TS sets it. Tauri takes no overlay height here, so nothing reads it yet.
-pub const TITLE_BAR_HEIGHT: u32 = 36;
 
 /// Script that asks the page to route through its router; loads the route itself if no one takes it.
 /// The page listens for a DOM event, so a Tauri `emit` never reaches it.

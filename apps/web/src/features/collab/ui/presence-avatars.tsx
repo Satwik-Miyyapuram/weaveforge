@@ -1,15 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { memberInitials } from "@/lib/member-initials";
 import type { Peer } from "../domain/presence";
 import { peersFor, subscribePeers } from "../application/parts";
 
 const SHOWN = 4;
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
-}
 
 /** Coloured initials, one per person, in the colour of their caret. */
 export function PresenceAvatars({ peers }: { peers: readonly Peer[] }) {
@@ -19,7 +15,7 @@ export function PresenceAvatars({ peers }: { peers: readonly Peer[] }) {
     <span className="pane-peers" role="status" aria-label={`Also editing: ${peers.map((p) => p.name).join(", ")}`}>
       {peers.slice(0, SHOWN).map((peer) => (
         <span className="pane-peer" key={peer.key} title={peer.name} style={{ background: peer.color }}>
-          {initials(peer.name)}
+          {memberInitials(peer.name)}
         </span>
       ))}
       {extra > 0 ? (

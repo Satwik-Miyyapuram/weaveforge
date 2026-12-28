@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState, type MouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { OpenIcon } from "@/components/view-icons";
@@ -30,12 +30,15 @@ import { DEFAULT_TABLE_SORT, sanitizeTableSort, type TableSort, type TableSortKe
  */
 export function PapersTable({
   papers,
+  externalSort,
   isReadOnly,
   sharedOwnerName,
   onOpen,
   onReplace,
 }: {
   papers: readonly (PaperSummary | Paper)[];
+  /** Sort selected in FilterRow; overrides column sort until a header is clicked. */
+  externalSort?: string;
   isReadOnly: (id: string) => boolean;
   sharedOwnerName: (id: string) => string | undefined;
   onOpen: (id: string) => void;
@@ -45,17 +48,42 @@ export function PapersTable({
   // Remembered per project, and read back through the sanitizer so a bad value falls back to the default.
   const projectId = useProject().current?.id;
   const [storedSort, setStoredSort] = usePersistedState<TableSort>(
-    projectScopedKey("thesis.papers.sort", projectId),
+    projectScopedKey("thesis.papers.tableSort", projectId),
     DEFAULT_TABLE_SORT,
   );
   const { key: sortKey, dir: sortDir } = sanitizeTableSort(storedSort);
+  const [useExternalOrder, setUseExternalOrder] = useState(Boolean(externalSort));
+  const prevExternal = useRef(externalSort);
+
+  useEffect(() => {
+    if (externalSort === prevExternal.current) return;
+    prevExternal.current = externalSort;
+    if (!externalSort) return;
+    if (externalSort === "title") {
+      setStoredSort({ key: "title", dir: "asc" });
+      setUseExternalOrder(false);
+    } else if (externalSort === "year" || externalSort === "year_desc") {
+      setStoredSort({ key: "year", dir: "desc" });
+      setUseExternalOrder(false);
+    } else if (externalSort === "year_asc") {
+      setStoredSort({ key: "year", dir: "asc" });
+      setUseExternalOrder(false);
+    } else if (externalSort === "status") {
+      setStoredSort({ key: "status", dir: "asc" });
+      setUseExternalOrder(false);
+    } else {
+      setUseExternalOrder(true);
+    }
+  }, [externalSort, setStoredSort]);
 
   function toggleSort(key: SortKey) {
+    setUseExternalOrder(false);
     if (sortKey === key) setStoredSort({ key, dir: sortDir === "asc" ? "desc" : "asc" });
     else setStoredSort({ key, dir: key === "year" ? "desc" : "asc" });
   }
 
   const rows = useMemo(() => {
+    if (useExternalOrder) return [...papers];
     const list = [...papers];
     const dir = sortDir === "asc" ? 1 : -1;
     list.sort((a, b) => {
@@ -77,13 +105,13 @@ export function PapersTable({
       return (ai - bi) * dir;
     });
     return list;
-  }, [papers, sortKey, sortDir]);
+  }, [papers, sortKey, sortDir, useExternalOrder]);
 
   const sortHeader = (key: SortKey, label: string, className: string) => (
     <SortHeader
       label={label}
       className={className}
-      active={sortKey === key}
+      active={!useExternalOrder && sortKey === key}
       dir={sortDir}
       onSort={() => toggleSort(key)}
     />

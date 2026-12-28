@@ -1,4 +1,4 @@
-WeaveForge (WeaveForge)
+WeaveForge
 Copyright 2026 Satwik Miyyapuram
 
 ================================================================================
@@ -8,9 +8,14 @@ Licence
 This entire repository is licensed under the GNU Affero General Public License,
 version 3 only (AGPL-3.0-only). See LICENSE for the full text.
 
-That covers everything without exception: the web application, packages/core,
-the `weaveforge` Python SDK under python/, and the Codex MCP plugin under
-plugins/weaveforge-research/.
+That covers everything without exception: the web application (`apps/web`),
+the pitch site (`apps/pitch`), the Tauri desktop shell (`apps/shell`), the
+Android and iOS shells (`apps/android`, `apps/ios`), the OCI relay server
+(`apps/relay`), the Rust workspace crates (`crates/`), the TypeScript packages
+(`packages/core`, `packages/mod-api`, `packages/wf-wasm`), the `weaveforge`
+Python SDK (`python/`), the database migrations and infrastructure (`db/`,
+`infra/`), and the plugins (`plugins/weaveforge-research/`,
+`plugins/create-weaveforge-mod/`).
 
 WeaveForge is open source for the people who use it. The copyleft is
 deliberate. If you build on this work, run it as a service, or ship a
@@ -54,15 +59,16 @@ Third-party components
 ================================================================================
 
 This product includes software developed by third parties. Each remains under
-its own licence. The list below records vendored or bundled components and is
-not exhaustive of transitive dependencies -- see package.json,
-package-lock.json, and python/pyproject.toml for the complete dependency sets.
+its own licence. The list below records vendored, bundled, or statically linked
+third-party components and is not exhaustive of transitive dependencies -- see
+package.json, package-lock.json, Cargo.toml, Cargo.lock, and
+python/pyproject.toml for the complete dependency sets.
 
-Because this project is AGPL-3.0, components under permissive licences
-(Apache-2.0, MIT, BSD) may be included. Components under licences incompatible
-with AGPL-3.0 may not.
+Because this project is AGPL-3.0, components under compatible licences
+(Apache-2.0, MIT, BSD, MPL-2.0, ISC, Zlib) may be included. Components under
+licences incompatible with AGPL-3.0 may not.
 
-  Bundled and redistributed:
+  Bundled, copied, and statically linked components:
 
   PDFium (npm package `@embedpdf/pdfium`)
     https://github.com/embedpdf/embed-pdf-viewer
@@ -78,31 +84,54 @@ with AGPL-3.0 may not.
     Apache License 2.0
     Used only by the vendored Overleaf IDE's PDF preview. Not modified.
 
-  Excalidraw freedraw path (copied code)
+  Excalidraw freedraw path (copied / ported code)
     https://github.com/excalidraw/excalidraw
     MIT License. Copyright (c) 2020 Excalidraw.
     Tag v0.18.1, commit a2ec2889babf7d2295469c6d90ebe77fae57df84,
     packages/excalidraw/renderer/renderElement.ts (getFreeDrawSvgPath, med,
-    TO_FIXED_PRECISION, getSvgPathFromStroke). Copied into
-    apps/web/src/features/ink/render/excalidraw-freedraw.ts, which carries the
-    full MIT notice. Local modifications: the element argument is an interface
-    of the fields the function reads, and non-null index assertions satisfy
-    strict TypeScript. The options and path logic are unchanged.
+    TO_FIXED_PRECISION, getSvgPathFromStroke). Ported into `crates/wf-ink`
+    for ink stroke outline generation.
 
-  perfect-freehand 1.2.0 (npm dependency, not copied)
+  perfect-freehand (ported stroke outline algorithm)
     https://github.com/steveruizok/perfect-freehand
-    MIT License. Copyright Steve Ruiz. Pinned exactly to 1.2.0 in
-    apps/web/package.json. Its getStroke is called by
-    apps/web/src/features/ink/render/excalidraw-freedraw.ts. The golden output
-    was generated with 1.2.3 and is reproduced exactly by 1.2.0.
+    MIT License. Copyright Steve Ruiz.
+    Outline generation ported into `crates/wf-ink` reproducing perfect-freehand
+    1.2.x output.
 
-  Planned, not yet vendored -- see docs/internal/plans/completed/pdf-viewer-plan.md §1.2:
+  onenote_parser (Rust crate `onenote_parser =2.1.0`, statically linked)
+    https://github.com/msiemens/onenote.rs
+    Mozilla Public License 2.0 (MPL-2.0)
+    Linked into `wf-core` / `wf-wasm` / `apps/shell` to parse Microsoft OneNote
+    `.one` sections. In accordance with MPL-2.0 section 3.2, unmodified source
+    code for `onenote_parser` 2.1.0 is publicly available from the upstream
+    repository above and on crates.io (https://crates.io/crates/onenote_parser/2.1.0).
+    Test fixture `crates/wf-core/tests/fixtures/onenote/handwriting_recognition.one`
+    also originates from `onenote.rs` (see its adjacent NOTICE.md).
 
-  Zotero Reader (selective vendoring: selection geometry, text-layer
-  alignment, zoom/rotation handling, annotation overlay positioning)
-    https://github.com/zotero/reader
+  libgit2 & libssh2 (via Rust crate `git2`, vendored & statically linked)
+    https://libgit2.org/ · https://libssh2.org/
+    GPL-2.0-only WITH GCC-exception-2.0 (libgit2) / BSD-3-Clause (libssh2)
+    Statically linked into `wf-store` and `apps/shell` for local workspace Git
+    synchronisation.
+
+  ONNX Runtime (via Rust crate `ort`, statically linked on desktop)
+    https://onnxruntime.ai/
+    MIT License
+    Statically linked into `apps/shell` for local desktop semantic search
+    embeddings.
+
+  SQLite (via Rust crate `rusqlite` bundled feature, statically linked)
+    https://www.sqlite.org/
+    Public Domain (blessing)
+    Statically linked into `wf-store` and `apps/shell` for rebuildable local
+    workspace search and metadata caches.
+
+  Tauri (Rust crate `tauri`)
+    https://tauri.app/
+    Apache-2.0 OR MIT
+    Desktop application shell framework for `apps/shell`.
+
+  Overleaf Community Edition IDE (submodule `third_party/overleaf`)
+    https://github.com/overleaf/overleaf
     GNU Affero General Public License v3.0
-    No code has been copied from this project. If any is, per-file
-    provenance -- upstream commit SHAs and a record of local modifications --
-    must be recorded in apps/web/src/features/reader/vendor/PROVENANCE.md
-    before the copy is committed.
+    Bundled for the desktop live Overleaf editor; see `third_party/README.md`.

@@ -1,13 +1,17 @@
 //! Mattermost sign-in in a window of its own, and the post sent from the shell. Ported from the retired Electron shell.
 
 use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use tauri::Manager;
 use tokio::sync::watch;
 
 use crate::commands::ShellError;
+use crate::util::lock_or_recover;
 
 /// The server URL is not an http(s) URL.
 pub const BAD_SERVER_URL: &str = "Mattermost server URL must be a valid http(s) URL.";
@@ -25,9 +29,9 @@ const POLL: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(10 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const POST_TIMEOUT: Duration = Duration::from_secs(15);
-/// Most characters of an error body the page gets.
-const REPLY_CHARS: usize = 2000;
-/// Bytes read from a refusal before it is cut; enough for `REPLY_CHARS` of any text.
+/// Most characters of a structured Mattermost error message forwarded to the page.
+const REPLY_CHARS: usize = 200;
+/// Bytes read from a refusal before it is cut; enough to parse a small JSON error reply.
 const ERROR_BODY_BYTES: usize = 8192;
 
 /// What a sign-in answers: the token, or the message the page shows.
@@ -71,14 +75,155 @@ pub trait CookieSource {
     fn is_open(&self) -> bool;
 }
 
-/// The server's origin as an `http(s)` URL, or the message the page shows.
+/// Alibaba Cloud instance metadata IPv4 address.
+const ALIBABA_METADATA_V4: Ipv4Addr = Ipv4Addr::new(100, 100, 100, 200);
+/// AWS EC2 IPv6 IMDS address (`fd00:ec2::254`).
+const AWS_IMDS_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+
+/// Whether an IPv4 address is a link-local, cloud metadata, unspecified, broadcast, multicast, or
+/// documentation target. RFC 1918 LAN addresses and loopback remain allowed for self-hosted servers.
+fn is_blocked_v4(ip: Ipv4Addr) -> bool {
+    ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || ip == ALIBABA_METADATA_V4
+}
+
+/// Whether an IPv6 address is link-local (`fe80::/10`), AWS EC2 IPv6 IMDS (`fd00:ec2::254`),
+/// unspecified, multicast, or wraps a blocked IPv4 (IPv4-mapped or IPv4-compatible).
+fn is_blocked_v6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() {
+        return false;
+    }
+    if ip == AWS_IMDS_V6 {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped().or_else(|| ip.to_ipv4()) {
+        return is_blocked_v4(v4);
+    }
+    let seg0 = ip.segments()[0];
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    is_link_local || ip.is_unspecified() || ip.is_multicast()
+}
+
+/// Whether `ip` is blocked as a Mattermost target.
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_blocked_v4(v4),
+        IpAddr::V6(v6) => is_blocked_v6(v6),
+    }
+}
+
+/// Whether a normalized lowercase hostname (without trailing dot) is a known cloud metadata host.
+fn is_blocked_hostname(lower: &str) -> bool {
+    matches!(
+        lower,
+        "metadata.google.internal" | "metadata.goog" | "instance-data"
+    )
+}
+
+/// Extracts the bare host string, stripping IPv6 brackets when present.
+fn bare_host(url: &reqwest::Url) -> Option<&str> {
+    let host = url.host_str()?;
+    Some(
+        host.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(host),
+    )
+}
+
+/// Whether `url` targets a loopback host (`localhost`, `127.0.0.0/8`, `::1`).
+fn is_loopback_host(url: &reqwest::Url) -> bool {
+    let Some(host) = bare_host(url) else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Whether `url` targets a cloud metadata hostname or link-local/unspecified address.
+fn is_blocked_host(url: &reqwest::Url) -> bool {
+    let Some(host) = bare_host(url) else {
+        return true;
+    };
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if is_blocked_hostname(&lower) {
+        return true;
+    }
+    lower.parse::<IpAddr>().is_ok_and(is_blocked_ip)
+}
+
+/// Filters resolved socket addresses against `is_blocked_ip`; errors if no allowed address remains.
+fn filter_resolved_addrs(
+    host: &str,
+    addrs: impl IntoIterator<Item = SocketAddr>,
+) -> Result<Vec<SocketAddr>, String> {
+    let allowed: Vec<SocketAddr> = addrs
+        .into_iter()
+        .filter(|addr| !is_blocked_ip(addr.ip()))
+        .collect();
+    if allowed.is_empty() {
+        return Err(format!("{host} resolved to no allowed addresses"));
+    }
+    Ok(allowed)
+}
+
+/// Custom DNS resolver for Mattermost HTTP clients: allows self-hosted RFC 1918 LAN and loopback
+/// addresses while filtering out link-local, cloud metadata, unspecified, multicast, and broadcast
+/// addresses after DNS resolution.
+struct MattermostResolver;
+
+impl Resolve for MattermostResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move { resolve_allowed_addrs(&host).await })
+    }
+}
+
+async fn resolve_allowed_addrs(
+    host: &str,
+) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    let lower = bare.trim_end_matches('.').to_ascii_lowercase();
+    if is_blocked_hostname(&lower) {
+        return Err(format!("{host} is a blocked host").into());
+    }
+    let resolved: Vec<SocketAddr> = if let Ok(ip) = lower.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, 0)]
+    } else {
+        tokio::net::lookup_host((bare, 0))
+            .await
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?
+            .collect()
+    };
+    let allowed = filter_resolved_addrs(host, resolved)?;
+    Ok(Box::new(allowed.into_iter()))
+}
+
+/// The server's origin as an `https` URL (or loopback `http` for local development),
+/// refusing link-local/cloud-metadata addresses and embedded credentials.
 ///
 /// # Errors
-/// `BAD_SERVER_URL` when the text is not an http or https URL.
+/// `BAD_SERVER_URL` when the text is not an allowed Mattermost server URL.
 pub fn check_server_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw.trim_matches(crate::fetch::is_js_space))
         .map_err(|_| BAD_SERVER_URL.to_owned())?;
-    if !matches!(url.scheme(), "http" | "https") {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(BAD_SERVER_URL.to_owned());
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" if is_loopback_host(&url) => {}
+        _ => return Err(BAD_SERVER_URL.to_owned()),
+    }
+    if is_blocked_host(&url) {
         return Err(BAD_SERVER_URL.to_owned());
     }
     reqwest::Url::parse(&url.origin().ascii_serialization()).map_err(|_| BAD_SERVER_URL.to_owned())
@@ -237,10 +382,7 @@ struct ClearSlot<'a>(&'a SignInSlot);
 
 impl Drop for ClearSlot<'_> {
     fn drop(&mut self) {
-        match self.0.lock() {
-            Ok(mut slot) => *slot = None,
-            Err(poisoned) => *poisoned.into_inner() = None,
-        }
+        *lock_or_recover(self.0) = None;
     }
 }
 
@@ -271,7 +413,7 @@ async fn sign_in_window(
     if app.get_webview_window(SIGNIN_LABEL).is_none() {
         open_window(app, &MATTERMOST_WINDOW, login).map_err(|()| SIGN_IN_NOT_OPENED.to_owned())?;
     }
-    let client = crate::relay::shared::relay_client().map_err(|_| SERVER_UNREACHABLE.to_owned())?;
+    let client = post_client().map_err(|_| SERVER_UNREACHABLE.to_owned())?;
     let cookies = WindowCookies {
         app: app.clone(),
         server: tauri::Url::parse(server.as_str()).map_err(|_| BAD_SERVER_URL.to_owned())?,
@@ -335,19 +477,48 @@ pub async fn post_with(
     })
 }
 
-/// The start of a refusal's body, read only as far as needed so a huge reply cannot stall the call.
+/// Extracts only Mattermost's structured JSON `message` field from a refusal body,
+/// never echoing raw upstream HTML or arbitrary error bodies back to the page.
 async fn refusal_body(mut reply: reqwest::Response) -> String {
     let mut bytes: Vec<u8> = Vec::new();
     while bytes.len() < ERROR_BODY_BYTES {
         match reply.chunk().await {
-            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(Some(chunk)) => {
+                let room = ERROR_BODY_BYTES - bytes.len();
+                bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
             _ => break,
         }
     }
-    String::from_utf8_lossy(&bytes)
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    else {
+        return String::new();
+    };
+    let Some(message) = map.get("message").and_then(serde_json::Value::as_str) else {
+        return String::new();
+    };
+    message
         .chars()
+        .filter(|c| !c.is_control() || *c == ' ')
         .take(REPLY_CHARS)
-        .collect()
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Builds the HTTP client for Mattermost requests with redirects explicitly disabled so Bearer
+/// tokens are never forwarded across redirect hops, and with a custom DNS resolver that blocks
+/// link-local, cloud metadata, unspecified, multicast, and broadcast addresses after resolution.
+///
+/// # Errors
+/// When reqwest cannot build the client (TLS backend failed to load).
+pub fn post_client() -> Result<reqwest::Client, reqwest::Error> {
+    crate::tls::with_roots(reqwest::Client::builder())
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(MattermostResolver))
+        .connect_timeout(CHECK_TIMEOUT)
+        .read_timeout(POST_TIMEOUT)
+        .build()
 }
 
 /// Opens the Mattermost sign-in window and answers the session token, or null if it was closed.
@@ -372,9 +543,66 @@ pub async fn mattermost_sign_in(
 #[tauri::command]
 #[specta::specta]
 pub async fn mattermost_post(post: MattermostPost) -> Result<MattermostReply, ShellError> {
-    let client = crate::relay::shared::relay_client()
-        .map_err(|_| ShellError::from(SERVER_UNREACHABLE.to_owned()))?;
+    let client = post_client().map_err(|_| ShellError::from(SERVER_UNREACHABLE.to_owned()))?;
     post_with(&client, &post, POST_TIMEOUT)
         .await
         .map_err(ShellError::from)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn addr(ip: &str) -> SocketAddr {
+        SocketAddr::new(ip.parse::<IpAddr>().unwrap(), 443)
+    }
+
+    #[test]
+    fn dns_filter_blocks_metadata_link_local_and_unspecified_ips() {
+        for blocked in [
+            "169.254.169.254",
+            "100.100.100.200",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "fe80::1",
+            "fd00:ec2::254",
+            "::169.254.169.254",
+            "::ffff:169.254.169.254",
+            "::100.100.100.200",
+            "::ffff:100.100.100.200",
+            "::",
+            "ff02::1",
+        ] {
+            assert!(
+                filter_resolved_addrs("evil.example", [addr(blocked)]).is_err(),
+                "{blocked} must be blocked after DNS resolution"
+            );
+        }
+    }
+
+    #[test]
+    fn dns_filter_allows_self_hosted_lan_and_loopback_and_strips_blocked_entries() {
+        for allowed in [
+            "192.168.1.50",
+            "10.0.0.5",
+            "127.0.0.1",
+            "::1",
+            "fd12:3456::1",
+        ] {
+            let got = filter_resolved_addrs("mm.internal", [addr(allowed)]).unwrap();
+            assert_eq!(got, vec![addr(allowed)], "{allowed} must be allowed");
+        }
+        let mixed = filter_resolved_addrs(
+            "mm.local",
+            [
+                addr("fe80::1"),
+                addr("169.254.169.254"),
+                addr("192.168.1.50"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(mixed, vec![addr("192.168.1.50")]);
+    }
 }

@@ -27,6 +27,7 @@ import { evictReaderPdfCache, fetchTypedPdfToCache, getReaderPdfByteCache, resol
 import { linkPdfSource, pdfProxyNeedsToken } from "../application/parts";
 import { AnnotationSidebar } from "./annotation-sidebar";
 import { readyCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { relayUrl } from "@/lib/parts";
 import { PaperHtmlView } from "./paper-html-view";
@@ -557,18 +558,23 @@ export function PaperPdfPane({
           <p>{freeStatus?.text ?? "The paper is a web page, so its text is fetched and kept here."}</p>
         </div>
       )}
-      {!loading && !error && articlePlan?.kind === "live" && (
-        <div className="card empty-state">
-          <h2>The page did not load here</h2>
-          <p>{freeStatus?.text}</p>
-          <p>
-            <a href={articlePlan.url} target="_blank" rel="noopener noreferrer">
-              Open the page on {articlePlan.host}
-            </a>
-          </p>
-          {freeCopy}
-        </div>
-      )}
+      {!loading && !error && articlePlan?.kind === "live" && (() => {
+        const safeArticleHref = sanitizeExternalHref(articlePlan.url);
+        return (
+          <div className="card empty-state">
+            <h2>The page did not load here</h2>
+            <p>{freeStatus?.text}</p>
+            {safeArticleHref ? (
+              <p>
+                <a href={safeArticleHref} target="_blank" rel="noopener noreferrer">
+                  Open the page on {articlePlan.host}
+                </a>
+              </p>
+            ) : null}
+            {freeCopy}
+          </div>
+        );
+      })()}
       {!loading && !error && articlePlan?.kind === "sign-in" && (
         <div className="card empty-state">
           <h2>Sign in to preview this page</h2>

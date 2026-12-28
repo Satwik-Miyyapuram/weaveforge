@@ -8,7 +8,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { boundsArrayLength } from "./lib/array-bounds.mjs";
 
@@ -20,7 +20,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
  * quoted path does not exist on disk, and the file is silently never checked.
  */
 function tracked(...globs) {
-  return execSync(`git ls-files -z ${globs.map((g) => `"${g}"`).join(" ")}`, {
+  return execFileSync("git", ["ls-files", "-z", "--", ...globs], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 1e8,
@@ -44,7 +44,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 function checkIgnore(paths) {
   if (!paths.length) return [];
   try {
-    return execSync("git check-ignore --stdin", {
+    return execFileSync("git", ["check-ignore", "--stdin"], {
       cwd: root,
       encoding: "utf8",
       input: paths.join("\n"),

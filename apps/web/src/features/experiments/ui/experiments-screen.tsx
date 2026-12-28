@@ -229,6 +229,7 @@ export function ExperimentsScreen() {
       {composeOpen && (
         <Modal title="New experiment" onClose={() => setComposeOpen(false)}>
           <AddExperimentForm
+            onCancel={() => setComposeOpen(false)}
             onAdded={(id) => {
               setComposeOpen(false);
               void load();

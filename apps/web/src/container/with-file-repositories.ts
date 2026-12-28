@@ -1,6 +1,13 @@
-import type { Experiment, Share } from "@weaveforge/core";
+import { ManageSettingsUseCase, type Experiment, type IWorkspaceFs, type Share } from "@weaveforge/core";
+import type { BackendConfig } from "@/backend/parts";
+import { activeProjectFolder } from "@/backend/providers/files/active-project-folder";
+import { FileBlobStore } from "@/backend/providers/files/file-blob-store";
 import type { FileRepositories } from "@/backend/providers/files/wire-file-backend";
-import type { WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
+import { wirePostgrestBackend, type WiredPostgrestBackend } from "@/backend/providers/postgrest/wire-postgrest-backend";
+import { systemClock } from "@/lib/parts";
+import { FileModeBlobStore } from "./file-mode-blob-store";
+import { guardOrgDb } from "./org-db-guard";
+import { readOnlyDb } from "./read-only-repositories";
 
 /** 0.9.8: a wired backend with its personal repositories from files. The integrations store exists only here; the server wiring has none. */import type { NoteShareKeys } from "@/features/sharing/infrastructure/relay-share-repository";
 import type { NoteBringIn } from "@/features/collab/application/bring-in";
@@ -88,6 +95,40 @@ export function overlayFileRepositories<W extends object>(
     Object.entries(PERSONAL_ALIASES).map(([alias, target]) => [alias, fileRepos[target]]),
   );
   return { ...postgrestBackend, ...fileRepos, ...aliased } as Omit<W, keyof FileRepositories> & FileRepositories;
+}
+
+/**
+ * Shared composition for browser, desktop, and no-account file backends:
+ * wires PostgREST in filesMode over readOnlyDb, overlays file repositories,
+ * rebuilds ManageSettingsUseCase over the file settings repo, wraps
+ * FileModeBlobStore, and guards the org db client.
+ */
+export function composeFileBackend<E extends object = Record<string, never>>(opts: {
+  config: BackendConfig;
+  projectContext: { projectId: string | null };
+  pid: () => string | null;
+  fs: IWorkspaceFs;
+  buildFiles: (ctx: {
+    postgrest: WiredPostgrestBackend;
+    projectRoot: () => string;
+  }) => FileRepositories;
+  extra?: (ctx: {
+    postgrest: WiredPostgrestBackend;
+    files: FileRepositories;
+    projectRoot: () => string;
+  }) => E;
+}): PersonalBackend & E {
+  const postgrest = wirePostgrestBackend(opts.config, opts.projectContext, opts.pid, undefined, { filesMode: true }, readOnlyDb);
+  const projectRoot = activeProjectFolder(opts.projectContext);
+  const files = opts.buildFiles({ postgrest, projectRoot });
+  const manageSettings = new ManageSettingsUseCase({ repository: files.settingsRepository, clock: systemClock });
+  return {
+    ...overlayFileRepositories(postgrest, files),
+    manageSettings,
+    rawBlobStore: new FileModeBlobStore(new FileBlobStore(opts.fs, projectRoot), postgrest.rawBlobStore),
+    db: guardOrgDb(postgrest.db),
+    ...(opts.extra ? opts.extra({ postgrest, files, projectRoot }) : ({} as E)),
+  };
 }
 
 /**

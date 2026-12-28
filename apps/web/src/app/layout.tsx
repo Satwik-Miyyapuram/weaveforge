@@ -13,6 +13,7 @@ import { DESKTOP_BOOT_SCRIPT, TITLE_BAR_BOOT_SCRIPT } from "@/components/desktop
 import { DesktopWindowIcon } from "@/features/desktop-window-icon";
 import { PlanWidgetTheme } from "@/components/plan-widget-theme";
 import { CrtGlass } from "@/lib/theme/crt-glass-canvas";
+import { GlassBackdrop } from "@/components/glass-backdrop";
 import { ReactiveMotion } from "./reactive-motion";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { ClientRuntimeRecovery } from "@/components/client-runtime-recovery";
@@ -93,6 +94,22 @@ export default function RootLayout({
         <DesktopWindowIcon />
         <PlanWidgetTheme />
         <CrtGlass />
+        {/* Hidden SVG filter + pre-dithered drifting blobs for Liquid Glass surface mode.
+            colorInterpolationFilters="sRGB" prevents Chromium's 8-bit linearRGB round-trip
+            from collapsing dark/AMOLED shades into posterized camo bands. */}
+        <svg className="glass-svg" aria-hidden="true">
+          <filter id="glass-distortion" colorInterpolationFilters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.008" numOctaves="2" seed="2" result="rawNoise" />
+            <feGaussianBlur in="rawNoise" stdDeviation="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="44" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          <filter id="glass-card-distortion" colorInterpolationFilters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.010" numOctaves="2" seed="5" result="rawNoise" />
+            <feGaussianBlur in="rawNoise" stdDeviation="2" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="16" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </svg>
+        <GlassBackdrop />
         <AuthProvider>
           <SdkInboxDrain />
           <AppShell>{children}</AppShell>

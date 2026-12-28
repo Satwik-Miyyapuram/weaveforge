@@ -70,32 +70,39 @@ function chromaScale(theme: InkTheme): number {
   return lightness(theme.bg) < 0.5 ? Math.min(k, 1) : k;
 }
 
-function sameTheme(a: InkTheme, b: InkTheme): boolean {
-  return a.bg === b.bg && a.fg === b.fg && a.accents.join() === b.accents.join();
+function themeKey(t: InkTheme): string {
+  return `${t.bg},${t.fg},${t.accents.join(",")}`;
 }
 
 const cache = new Map<string, string>();
 
 export function mapInkColour(hex: string, from: InkTheme, to: InkTheme): string {
+  const fromKey = themeKey(from);
+  const toKey = themeKey(to);
+  const key = `${hex}|${fromKey}|${toKey}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+
   const core = readyCore();
   const [colourL, colourC, colourH] = core.inkHexToOklch(hex);
   if (colourL === undefined) return hex;
-  if (sameTheme(from, to)) return core.inkNormalizeHex(hex) ?? hex;
+  if (fromKey === toKey) {
+    const out = core.inkNormalizeHex(hex) ?? hex;
+    if (cache.size > 4096) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
   const fromBg = lightness(from.bg);
   const toBg = lightness(to.bg);
   const span = lightness(from.fg) - fromBg;
   const t = span === 0 ? 1 : (colourL - fromBg) / span;
   const l = Math.min(1, Math.max(0, toBg + t * (lightness(to.fg) - toBg)));
   const c = (colourC ?? 0) * (chromaScale(to) / chromaScale(from));
-  const key = `${hex}|${JSON.stringify(from)}|${JSON.stringify(to)}`;
-  let out = cache.get(key);
-  if (out === undefined) {
-    if (cache.size > 4096) cache.clear();
-    // Gamut clamp (chroma along the hue line), then the closest 8-bit hex
-    // whose hue stays within 2 degrees: plain rounding can swing the hue near
-    // grey or the gamut edge, and its error is amplified on the way back.
-    out = core.inkOklchToHex(l, c, colourH ?? Number.NaN);
-    cache.set(key, out);
-  }
+  if (cache.size > 4096) cache.clear();
+  // Gamut clamp (chroma along the hue line), then the closest 8-bit hex
+  // whose hue stays within 2 degrees: plain rounding can swing the hue near
+  // grey or the gamut edge, and its error is amplified on the way back.
+  const out = core.inkOklchToHex(l, c, colourH ?? Number.NaN);
+  cache.set(key, out);
   return out;
 }

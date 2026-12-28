@@ -39,11 +39,14 @@ const PRESSABLE = [
 const DRAWN = ".cm-editor, canvas, svg, [class*=ink-canvas], [class*=pdf-reader-page]";
 
 /** G5: pressable things smaller than their bar, as "label WxH (min N)". */
-export function smallTargets(page: Page): Promise<string[]> {
+export function smallTargets(page: Page, options?: { enforceCoarse?: boolean }): Promise<string[]> {
   return page.evaluate(
-    ({ pressable, drawn, exempt, min, readerMin }) => {
-      // The desktop app keeps desktop sizes under a coarse pointer (a pen laptop).
-      const coarse = matchMedia("(pointer: coarse)").matches && !document.documentElement.hasAttribute("data-desktop");
+    ({ pressable, drawn, exempt, min, readerMin, enforceCoarse }) => {
+      // The desktop app keeps desktop sizes under a coarse pointer (a pen laptop),
+      // unless a touch-emulation guard explicitly asks to enforce the 44px bar.
+      const coarse =
+        matchMedia("(pointer: coarse)").matches &&
+        (enforceCoarse || !document.documentElement.hasAttribute("data-desktop"));
       const all: { box: Element; r: DOMRect; bar: number; label: string }[] = [];
       for (const el of document.querySelectorAll<HTMLElement>(pressable)) {
         if (el.closest(drawn) && !el.closest("[role=toolbar]")) continue;
@@ -83,7 +86,14 @@ export function smallTargets(page: Page): Promise<string[]> {
         .filter((t) => small(t) && (t.bar !== min || !spaced(t)))
         .map((t) => `${t.label} ${Math.round(t.r.width)}x${Math.round(t.r.height)} (min ${t.bar})`);
     },
-    { pressable: PRESSABLE, drawn: DRAWN, exempt: COARSE_EXEMPT, min: TARGET_MIN, readerMin: READER_TOOLBAR_MIN },
+    {
+      pressable: PRESSABLE,
+      drawn: DRAWN,
+      exempt: COARSE_EXEMPT,
+      min: TARGET_MIN,
+      readerMin: READER_TOOLBAR_MIN,
+      enforceCoarse: options?.enforceCoarse === true,
+    },
   );
 }
 

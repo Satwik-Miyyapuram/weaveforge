@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useSubmit } from "@/lib/hooks/parts";
 import type { ReadingList } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
@@ -24,6 +24,9 @@ export function AddListForm({
   defaultParentId?: string;
   onAdded?: () => void;
 }) {
+  const fieldId = useId();
+  const nameId = `${fieldId}-name`;
+  const parentFieldId = `${fieldId}-parent`;
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState(defaultParentId);
   const [color, setColor] = useState<string>(LIST_COLOR_PRESETS[0]);
@@ -42,9 +45,9 @@ export function AddListForm({
     <form className="card add-form" onSubmit={submit}>
       <div className="field-row">
         <div className="field">
-          <label htmlFor="name">List name</label>
+          <label htmlFor={nameId}>List name</label>
           <input
-            id="name"
+            id={nameId}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Disentanglement"
@@ -52,9 +55,9 @@ export function AddListForm({
           />
         </div>
         <div className="field">
-          <label htmlFor="parent">Sublist of</label>
+          <label htmlFor={parentFieldId}>Sublist of</label>
           <Select
-            id="parent"
+            id={parentFieldId}
             value={parentId}
             onChange={(e) => setParentId(e.target.value)}
           >

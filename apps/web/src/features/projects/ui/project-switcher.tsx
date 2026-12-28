@@ -17,21 +17,31 @@ const DOT_TITLE = "Project colour";
  * measurement, it drops down when there is room below the chip and flips up when
  * there is not — which is the whole point of the shared control.
  */
-export function ProjectSwitcher() {
+export function ProjectSwitcher({ compact = false }: { compact?: boolean } = {}) {
   const { current, projects, setProject } = useProject();
   if (!current) return null;
+  const monogram = (current.name.trim()[0] ?? "P").toUpperCase();
 
   return (
     <div className="proj-switcher">
       <Popover
         portal
         align="left"
+        trigger={compact ? "icon" : "button"}
+        caret={!compact}
         ariaLabel={`Project: ${current.name}`}
         label={
-          <>
-            <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: projectColour(current.color) ?? "var(--muted)" }} />
-            <span title={current.name}>{current.name}</span>
-          </>
+          compact ? (
+            <span className="proj-monogram" title={current.name}>
+              <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: projectColour(current.color) ?? "var(--muted)" }} />
+              <span>{monogram}</span>
+            </span>
+          ) : (
+            <>
+              <span className="project-dot" aria-hidden title={DOT_TITLE} style={{ background: projectColour(current.color) ?? "var(--muted)" }} />
+              <span title={current.name}>{current.name}</span>
+            </>
+          )
         }
       >
         {(close) => (

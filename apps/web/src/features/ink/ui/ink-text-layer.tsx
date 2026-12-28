@@ -20,6 +20,7 @@ import { Markdown } from "@/components/markdown/markdown";
 import { isCommitEnter } from "@/lib/parts";
 import { useWikilinkNavigation } from "@/lib/hooks/use-cite-links";
 import { Button } from "@/components/button";
+import { RowButton } from "@/components/controls";
 import { readyCore } from "@/lib/rust-core";
 
 export interface InkTextLayerProps {
@@ -135,17 +136,17 @@ export function InkTextLayer({
               />
             </div>
           ) : (
-            <p
-              key={index}
-              className={lineClass(line)}
-              title={
-                line.conf >= 1
-                  ? "Accepted"
-                  : `Confidence ${Math.round(line.conf * 100)} % — click to correct`
-              }
-              onClick={() => open(index)}
-            >
-              {line.text || <span className="ink-empty">(unreadable)</span>}
+            <p key={index} className={lineClass(line)}>
+              <RowButton
+                title={
+                  line.conf >= 1
+                    ? "Accepted"
+                    : `Confidence ${Math.round(line.conf * 100)} % — click to correct`
+                }
+                onClick={() => open(index)}
+              >
+                {line.text || <span className="ink-empty">(unreadable)</span>}
+              </RowButton>
             </p>
           ),
         )

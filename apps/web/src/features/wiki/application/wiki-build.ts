@@ -144,12 +144,39 @@ export async function proposeWikiPages(plans: readonly WikiPagePlan[]): Promise<
   return queued;
 }
 
-export async function runWikiLint(): Promise<{ report: LintReport; steps: FixStep[] }> {
-  const [pages, papers] = await Promise.all([notes(), getContainer().papers.listPapers()]);
+function lintFrom(
+  pages: Awaited<ReturnType<typeof notes>>,
+  papers: readonly { title: string }[],
+): { report: LintReport; steps: FixStep[] } {
   // Links to ordinary notes and papers resolve; only wiki pages are linted (E39).
   const outside = [...takenTitles(pages), ...papers.map((paper) => paper.title)];
   const report = typedCore().lintWiki(readyCore().wikiPageRefs(pages), outside) as LintReport;
   return { report, steps: typedCore().planFixOrder(report) as FixStep[] };
+}
+
+function pageListFrom(
+  pages: Awaited<ReturnType<typeof notes>>,
+): { id: string; title: string; links: number }[] {
+  const core = readyCore();
+  return core.wikiPageRefs(pages).map((page) => ({
+    id: page.id,
+    title: page.title,
+    links: new Set(core.extractWikilinks(page.body).map((link) => link.target).filter(Boolean)).size,
+  }));
+}
+
+export async function runWikiLint(): Promise<{ report: LintReport; steps: FixStep[] }> {
+  const [pages, papers] = await Promise.all([notes(), getContainer().papers.listPapers()]);
+  return lintFrom(pages, papers);
+}
+
+/** Load wiki pages and lint findings together from a single vault read. */
+export async function wikiOverview(): Promise<{
+  pages: { id: string; title: string; links: number }[];
+  lint: { report: LintReport; steps: FixStep[] };
+}> {
+  const [pages, papers] = await Promise.all([notes(), getContainer().papers.listPapers()]);
+  return { pages: pageListFrom(pages), lint: lintFrom(pages, papers) };
 }
 
 /** The pages' `updatedAt` as the preview read them; the apply checks they still hold. */
@@ -225,12 +252,28 @@ export async function applyMerge(
     ? `\n\n<!-- also known as: ${merged.aliases.join(", ")} -->`
     : "";
 
+  const nextBody = `${merged.body}${aliasNote}`;
   await container.vault.manageVaultPage.update(primary.id, {
     baseBody: primary.body,
     title: merged.title,
-    body: `${merged.body}${aliasNote}`,
+    body: nextBody,
   });
-  await container.vault.manageVaultPage.remove(secondaryId);
+  try {
+    await container.vault.manageVaultPage.remove(secondaryId);
+  } catch (err) {
+    // Roll back the primary update if removing the secondary failed so we do
+    // not leave duplicated content across both pages.
+    try {
+      await container.vault.manageVaultPage.update(primary.id, {
+        baseBody: nextBody,
+        title: primary.title,
+        body: primary.body,
+      });
+    } catch {
+      // Preserve the original removal failure if rollback also fails.
+    }
+    throw err;
+  }
 }
 
 /**
@@ -274,10 +317,5 @@ export async function proposeMissingPages(targets: readonly string[]): Promise<n
 
 /** The wiki's pages, each with how many distinct pages it links to. */
 export async function wikiPageList(): Promise<{ id: string; title: string; links: number }[]> {
-  const core = readyCore();
-  return core.wikiPageRefs(await notes()).map((page) => ({
-    id: page.id,
-    title: page.title,
-    links: new Set(core.extractWikilinks(page.body).map((link) => link.target).filter(Boolean)).size,
-  }));
+  return pageListFrom(await notes());
 }

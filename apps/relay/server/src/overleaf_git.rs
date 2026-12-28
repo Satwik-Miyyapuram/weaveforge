@@ -184,17 +184,20 @@ fn clone_project(url: &str, dir: &Path, token: &str, limit: Duration) -> Result<
     })?;
     // Read stderr on its own thread so a chatty git cannot fill the pipe and stall.
     let (sender, receiver) = std::sync::mpsc::channel();
-    if let Some(mut pipe) = child.stderr.take() {
-        let _reader = std::thread::spawn(move || {
+    let reader = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
             let mut text = Vec::new();
             let _ = pipe.by_ref().take(MAX_STDERR_BYTES).read_to_end(&mut text);
             let _ = sender.send(text);
             // Keep draining past the cap, so git never blocks on a full pipe.
             let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-        });
-    }
+        })
+    });
     let status = wait_within(&mut child, limit)?;
     if status.success() {
+        if let Some(handle) = reader {
+            let _ = handle.join();
+        }
         return Ok(());
     }
     // A helper left holding the pipe open must not hold the request: wait briefly only.

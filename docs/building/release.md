@@ -7,18 +7,23 @@ This monorepo ships **four release tracks**, one tag prefix each. Do not mix the
 | Tag | `vX.Y.Z` | `py-vX.Y.Z` | `android-vX.Y.Z` | `ios-vX.Y.Z` |
 | Covers | Tauri shell (`apps/shell`) + the offline web build | The `weaveforge` SDK on PyPI | Native app (`apps/android`) | WKWebView shell (`apps/ios`) |
 | Artifact | Windows x64 and arm64 MSI and NSIS installers | PyPI wheel + sdist | `WeaveForge-<v>-Android.apk` | `WeaveForge-<v>-iOS.ipa` (unsigned) |
-| Workflow | None yet. Publishing is manual, see below | `publish-python.yml` | `android.yml` | `ios.yml` |
+| Workflow | `release-desktop.yml` (draft → check → pre-release; promote to Latest manually) | `publish-python.yml` | `android.yml` | `ios.yml` |
 | Changelog | [`../../CHANGELOG.md`](../../CHANGELOG.md) | Same | Same | Same |
 
 ## Overview
 
 The desktop app is a Tauri shell. It ships a web export, the MCP bridge and the
-ink recogniser helper inside the installer. CI builds the Windows installers on
-every run of the `shell-bundle-windows` job in `.github/workflows/ci.yml`, but
-no workflow publishes them. Releasing the desktop app is a manual step today.
+ink recogniser helper inside the installer. Pushing a `vX.Y.Z` tag runs
+`.github/workflows/release-desktop.yml`, which builds Windows x64 and arm64
+installers natively, signs them with the Tauri updater key, writes
+`latest-v2.json` and the `0.9.7` `latest.json` bridge, verifies the draft
+assets, and publishes a GitHub **pre-release**; promotion to **Latest** remains
+manual after smoke verification.
 
-Windows x64 and arm64 are both published for the desktop app (v0.9.0 shipped
-setup.exe and msi for each). macOS and Linux are not built.
+Windows x64 and arm64 are both published for the desktop app (Tauri-updater
+signed; not Windows Authenticode signed). macOS and Linux installers are not
+built by CI yet; build from source on those platforms. iOS ships as an unsigned
+`.ipa` for sideloading.
 
 The Node sidecar shipped in 0.9 only to import old PGlite data, and is now
 removed. A user still on the old PGlite database must install 0.9 and open it
@@ -31,22 +36,24 @@ they move separately: the desktop app going to 0.7.0 does not oblige the SDK to
 follow, and an SDK patch does not reissue the app. What a track's number means
 is what changed *in that track*.
 
-| Track | Version lives in | Free to move |
-| --- | --- | --- |
-| Desktop app | `apps/shell/tauri.conf.json` `version` | independently |
-| Python SDK | `python/weaveforge/__init__.py` `__version__` | independently |
-| Android | `apps/android/app/build.gradle.kts` `versionName` / `versionCode` | independently |
-| iOS | `apps/ios/project.yml` `MARKETING_VERSION` | independently |
+| Track | Version lives in | 1.0.0 baseline | Free to move |
+| --- | --- | --- | --- |
+| Desktop app | `apps/shell/tauri.conf.json` `version` | `1.0.0` | independently |
+| Python SDK | `python/weaveforge/__init__.py` `__version__` | `1.0.0` | independently |
+| Android | `apps/android/app/build.gradle.kts` `versionName` / `versionCode` | `1.0.0` | independently |
+| iOS | `apps/ios/project.yml` `MARKETING_VERSION` | `1.0.0` | independently |
 
-`package.json`, `apps/web/package.json` and `packages/core/package.json` are
-**not** release numbers. Core is consumed as `"*"` by every workspace that uses
-it, so nothing resolves against those values; they track the desktop app
-because that is the artifact they are built into.
+`package.json`, `apps/web/package.json`, `packages/core/package.json`,
+`packages/mod-api/package.json`, `Cargo.toml` (`[workspace.package]`),
+`gemini-extension.json`, and `plugins/**` manifests are aligned to `1.0.0` for
+the 1.0.0 cut. `check:mcp-plugin` enforces that `gemini-extension.json` and the
+Claude/Codex plugin manifests match root `package.json`.
 
-Nothing enforces agreement between tracks, because nothing depends on it: the
-SDK does not send its version to the server and the server does not ask for it.
-The one check that does exist is per track — each workflow refuses a tag that
-disagrees with its own version file.
+Nothing enforces agreement between the four release tracks after 1.0.0, because
+nothing depends on it: the SDK does not send its version to the server and the
+server does not ask for it. The check that *is* enforced is per track — every
+release workflow (`release-desktop.yml`, `publish-python.yml`, `android.yml`,
+and `ios.yml`) refuses a tag that disagrees with its own version file.
 
 Releases before 0.6.0 were cut in lockstep, so `py-v0.5.1` and `v0.5.1` are the
 same commit. From 0.6.0 on they need not be.
@@ -151,8 +158,9 @@ longer built or released.
    git tag android-vX.Y.Z      # match versionName
    git push origin android-vX.Y.Z
    ```
-3. `android.yml` (trigger: tag `android-v*`, or manual run) builds and signs the
-   APK and attaches it to the GitHub Release.
+3. `android.yml` (trigger: tag `android-v*`, or manual run) checks that the
+   `android-v<version>` tag matches `versionName` in `apps/android/app/build.gradle.kts`,
+   runs unit tests, builds and signs the APK, and attaches it to the GitHub Release.
 
 Manual rebuild without a tag: **Actions → Build Android → Run workflow** (the
 APK lands on the run as an artifact, no release).
@@ -298,18 +306,22 @@ are verified differently: the app installs an update only when its `.sig` matche
 the public key in `apps/shell/tauri.conf.json`. Do not describe the installers as
 verified by Windows.
 
-## Web app (no product tag)
+## Web app & user docs (no product tag)
 
-Merge to `main` → deploy. Document breaking schema changes in `db/migrations/`, and add user-visible changes to [`../../CHANGELOG.md`](../../CHANGELOG.md) under `[Unreleased]`.
+- **Web app:** Merge to `main` → deploy (`apps/web`). Document breaking schema changes in `db/migrations/`, and add user-visible changes to [`../../CHANGELOG.md`](../../CHANGELOG.md) under `[Unreleased]`.
+- **Pitch site (`www.weaveforge.org`):** `.github/workflows/pages.yml` automatically deploys `apps/pitch` (and `/docs/*` redirects) to GitHub Pages on push to `main`.
+- **User help site (`docs.weaveforge.org`):** Trigger `.github/workflows/docs-site.yml` manually with `deploy=true` (requires the `docs-hosting` environment) as part of a release cut.
 
 ## Checklist
 
 - [ ] Version bumped in the track's version file (see [Versioning](#versioning)).
 - [ ] CHANGELOG entry added under the track's heading.
+- [ ] Nightly proptest/fuzz pass (`nightly.yml` via `workflow_dispatch`) run for major/minor cuts.
 - [ ] PR merged to `main` with CI green.
 - [ ] Tag matches the version file exactly (`vX.Y.Z`, `py-vX.Y.Z`, `android-vX.Y.Z`, `ios-vX.Y.Z`).
 - [ ] Tag pushed from `main` after `git pull`.
-- [ ] Desktop: installers built, attached to a GitHub release, notes written.
+- [ ] Desktop: installers built, attached to a GitHub release, notes written, promoted after smoke test.
+- [ ] User docs site deployed (`docs-site.yml` with `deploy=true`) if user docs changed.
 - [ ] Python: `publish-python.yml` run passed; PyPI version confirmed.
 - [ ] Android and iOS: artifact attached to the release.
 - [ ] No PyPI version reused.

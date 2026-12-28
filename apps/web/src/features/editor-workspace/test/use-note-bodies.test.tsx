@@ -97,3 +97,34 @@ test("the tab shows the problem and a Retry button instead of the loader", async
   assert.equal(retried, 1);
   root.unmount();
 });
+
+test("drop invalidates an in-flight hydrate so a closed tab is never re-populated", async () => {
+  let resolveFirst!: (v: unknown) => void;
+  let calls = 0;
+  withPage(() => {
+    calls += 1;
+    if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve; });
+    return Promise.resolve({ body: "fresh body" });
+  });
+  const docUpdates: number[] = [];
+  const h = await renderHook(
+    () => useNoteBodies(() => void docUpdates.push(1), () => {}),
+    undefined,
+  );
+  await act(async () => h.current.hydrate(TAB));
+  // Drop while the first fetch is still in flight.
+  await act(async () => h.current.drop(["n1"]));
+  // Stale first fetch resolves after drop: must be ignored.
+  await act(async () => {
+    resolveFirst({ body: "stale body" });
+    await Promise.resolve();
+  });
+  await h.flush();
+  assert.equal(h.current.bodies.has("n1"), false, "stale hydrate must not repopulate bodies");
+
+  // Reopening immediately starts a fresh fetch without being blocked by the stale one.
+  await act(async () => h.current.hydrate(TAB));
+  await h.flush();
+  assert.equal(calls, 2);
+  assert.equal(h.current.bodies.get("n1"), "fresh body");
+});

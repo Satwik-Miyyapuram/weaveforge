@@ -70,7 +70,7 @@ test("the rail takes its words from the shown tabs", () => {
 test("the account panel links to the web app and copies the whole Account ID", () => {
   const panel = read("ui/account-info-panel.tsx");
   assert.match(panel, /<a href=\{WEB_APP_URL\} target="_blank" rel="noreferrer">web app<\/a>/);
-  assert.match(panel, /navigator\.clipboard\.writeText\(user\.id\)/);
+  assert.match(panel, /copyWithFeedback\("account-id",\s*user\.id\)/);
   assert.match(panel, /aria-label="Copy Account ID"/);
 });
 

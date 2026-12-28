@@ -60,6 +60,21 @@ export function closeWouldLoseWork(state: {
 /** How many closed tabs `⌘⇧T` can bring back. */
 export const CLOSED_TABS_KEPT = 20;
 
+/**
+ * Serialize open note IDs into a stable React effect dependency key without
+ * splitting on spaces (note IDs/paths may contain spaces or any other character).
+ */
+export function encodeOpenNoteIds(ids: readonly string[]): string {
+  return JSON.stringify(ids);
+}
+
+/** Inverse of `encodeOpenNoteIds`. */
+export function decodeOpenNoteIds(key: string): string[] {
+  if (!key) return [];
+  const parsed: unknown = JSON.parse(key);
+  return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+}
+
 const SNAPSHOT_KEY = "wf.workspace.snapshot";
 /** A snapshot keeps a lazy note's preview only: the full body is read when the note opens. */
 const SNAPSHOT_PREVIEW = 320;

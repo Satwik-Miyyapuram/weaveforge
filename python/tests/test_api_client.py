@@ -73,6 +73,8 @@ def test_delete_tolerates_an_empty_body() -> None:
 
     api = _client(httpx.MockTransport(handle))
     assert api.delete("/api/sdk/artifacts") == {}
+    assert api.get("/api/sdk/empty") == {}
+    assert api.post("/api/sdk/empty", json={}) == {}
 
 
 def test_the_client_is_a_context_manager_that_closes_its_pool() -> None:

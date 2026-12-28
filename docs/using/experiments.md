@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # Experiments
 
@@ -54,6 +54,13 @@ or a training script can log it for you with the Python SDK.
 
 4. Open the Experiments screen. The run is there. Its curves appear on the
    experiment's page.
+
+#### Desktop off
+
+If a training script logs against the remote relay while the desktop app is closed,
+runs, metrics, and artifacts queue in the server's SDK inbox (`/api/sdk/inbox`).
+The next time you open the desktop app signed in, it drains the queued rows into
+your workspace folder automatically and acknowledges them on the server.
 
 ### Compare runs
 

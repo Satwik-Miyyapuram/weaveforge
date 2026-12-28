@@ -19,8 +19,11 @@ const OUT = path.join(root, "docs/.site-demo");
 const reuse = process.argv.includes("--reuse");
 
 function run(cmd, args, opts) {
-  const r = spawnSync(cmd, args, { stdio: "inherit", shell: process.platform === "win32", ...opts });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed`);
+  const r = spawnSync(cmd, args, { stdio: "inherit", shell: false, ...opts });
+  if (r.error || r.status !== 0) {
+    const detail = r.error ? `: ${r.error.message}` : ` (exit ${r.status})`;
+    throw new Error(`${cmd} ${args.join(" ")} failed${detail}`);
+  }
 }
 
 if (!reuse || !existsSync(path.join(demo, "workspace.json"))) {

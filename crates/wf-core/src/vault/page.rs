@@ -15,7 +15,7 @@ use crate::canvas::{Canvas, canvas_text};
 use crate::js_collate::locale_compare;
 use crate::papers::js_regex::compile;
 use crate::papers::paper::extract_hashtags;
-use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::search::js_text::{is_js_whitespace, js_trim, utf16_len};
 use crate::sync::frontmatter::split_fences;
 use crate::sync::markdown_image::{
     image_paths_in_body, markdown_image, normalize_markdown_image_syntax,
@@ -91,12 +91,6 @@ pub struct ParsedFrontmatter {
     pub tags: Vec<String>,
     /// `aliases:` values, whole (multi-word names stay one entry).
     pub aliases: Vec<String>,
-}
-
-/// JS `String.prototype.trim`: trims the ECMAScript whitespace set, not Rust's.
-#[must_use]
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_whitespace)
 }
 
 /// Splits on JS whitespace and joins with one space: JS `trim()` plus `replace(/\s+/g, " ")`.

@@ -89,14 +89,6 @@ export function GraphSettingsDrawer({
 
           {tab === "filters" && (
             <div className="graph-tab-panel" role="tabpanel" aria-label="Filters">
-              <input
-                type="search"
-                className="graph-search-input"
-                placeholder="Search nodes…"
-                value={settings.searchQuery}
-                onChange={(e) => onChange({ searchQuery: e.target.value })}
-                aria-label="Search graph"
-              />
               {allTags.length > 0 && (
                 <MultiSelect
                   id="gd-tags"

@@ -6,7 +6,7 @@ covers:
   - apps/shell/src/local_http/server.rs
   - crates/wf-core/src/workspace
   - apps/web/src/features/workspace/application/workspace-folder.ts
-checked: 2026-12-19
+checked: 2026-12-26
 ---
 # The workspace folder
 
@@ -105,9 +105,11 @@ and a request with no token gets `401`. **Revoke** asks first, because scripts
 using that token stop working. You can create up to 5 tokens.
 
 What is served: reading, writing, deleting and listing files under `/vault/`,
-`POST /search/simple/?query=...`, and an MCP server at `/mcp` for agents running
-on this machine, with three read tools: `search_workspace`, `list_workspace` and
-`read_entry`.
+`POST /search/simple/?query=...`, and a local MCP server at `/mcp` for agents
+running on this machine exposing all 31 workspace tools (16 read tools such as
+`list_projects`, `search_workspace`, `list_workspace`, `read_entry`, `get_*`,
+`list_tags`; 14 `suggest_*` draft tools; and `experiment_tracking_setup` — see
+[MCP reference](../building/mcp.md)).
 
 ## Keeping a history
 

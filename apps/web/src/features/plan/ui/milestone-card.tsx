@@ -138,20 +138,18 @@ export function MilestoneCard({
       }
       badge={readOnly ? <PinnedPaperBadge ownerName={sharedByName} /> : undefined}
       status={
-        next ? undefined : (
-          <>
-            {due != null && due < 0 && m.status !== "done" && (
-              <strong className="milestone-overdue">{-due}d overdue</strong>
-            )}
-            <StatusSelect
-              value={m.status}
-              statuses={readyCore().MILESTONE_STATUSES}
-              onChange={(st) => void setStatus(st)}
-              disabled={readOnly}
-              label={`Status of ${m.title}`}
-            />
-          </>
-        )
+        <>
+          {due != null && due < 0 && m.status !== "done" && (
+            <strong className="milestone-overdue">{-due}d overdue</strong>
+          )}
+          <StatusSelect
+            value={m.status}
+            statuses={readyCore().MILESTONE_STATUSES}
+            onChange={(st) => void setStatus(st)}
+            disabled={readOnly}
+            label={`Status of ${m.title}`}
+          />
+        </>
       }
       menu={
         <EntityCardMenu

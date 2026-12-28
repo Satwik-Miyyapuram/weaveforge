@@ -73,9 +73,9 @@
   --status-ink: #12110f;
 }
 :is(.status-abandoned, [data-status="abandoned"], .status-not_started, [data-status="not_started"]) {
-  --status-chip: var(--well, var(--s-mute));
-  --status-tint: var(--well, var(--s-mute-bg));
-  --status-ink: var(--text);
+  --status-chip: var(--s-mute-bg);
+  --status-tint: color-mix(in srgb, var(--s-mute-bg) 78%, var(--surface));
+  --status-ink: var(--s-mute, var(--text));
 }
 /* Notes: six tints per theme, a card coloured by its first tag. */
 [data-tag-tone="1"] { --status-chip: var(--tag-1-chip, var(--s-info)); --status-tint: var(--tag-1-tint, color-mix(in srgb, var(--s-info) 24%, var(--surface))); }

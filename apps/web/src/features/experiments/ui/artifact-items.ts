@@ -13,6 +13,21 @@ export interface MissingArtifact {
 
 const LOCAL_PREFIX = "app://artifacts/";
 
+const SAFE_RASTER_DATA_URL = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,/i;
+
+function isSafeArtifactUrl(url: string, kind: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (kind === "image" && SAFE_RASTER_DATA_URL.test(trimmed)) return true;
+  if (trimmed.startsWith("/artifacts/") || trimmed.startsWith("/api/blobs/")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "blob:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pair each stored entry with the URL it resolved to, split into figures,
  * PDFs and links. Kind and name come from the entry: a signed URL may not
@@ -43,6 +58,10 @@ export function artifactItems(
       return;
     }
     const kind = readyCore().artifactKind(entry);
+    if (!isSafeArtifactUrl(url, kind)) {
+      missing.push({ label: readyCore().figureLabel(entry, missing.length), reason: "missing" });
+      return;
+    }
     const group = kind === "image" ? images : kind === "pdf" ? pdfs : links;
     group.push({ url, label: readyCore().figureLabel(entry, group.length) });
   });

@@ -47,10 +47,16 @@ export default function GlobalError({ error, reset }: ErrorBoundaryProps) {
             </details>
           ) : null}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
-            <RowButton onClick={() => reset()}>
+            <RowButton
+              style={{ width: "auto", background: "#262626", color: "#f5f5f5", border: "1px solid #555", padding: "8px 14px", borderRadius: 6 }}
+              onClick={() => reset()}
+            >
               Try again
             </RowButton>
-            <RowButton onClick={() => void leaveAfterFlush(() => window.location.reload())}>
+            <RowButton
+              style={{ width: "auto", background: "#262626", color: "#f5f5f5", border: "1px solid #555", padding: "8px 14px", borderRadius: 6 }}
+              onClick={() => void leaveAfterFlush(() => window.location.reload())}
+            >
               Reload this page
             </RowButton>
           </div>

@@ -28,26 +28,22 @@ function render(element: ReturnType<typeof createElement>): ReactTestRenderer {
   return tree;
 }
 
-test("canvasMoreSections lists add and Excalidraw items in order, each calling its own action once", () => {
+test("canvasMoreSections lists Excalidraw transfer items in order, each calling its own action once", () => {
   const calls: string[] = [];
   const sections = canvasMoreSections({
-    onAddText: () => calls.push("text"),
-    onAddGroup: () => calls.push("group"),
-    onAddFile: () => calls.push("file"),
-    onAddLink: () => calls.push("link"),
     onImport: () => calls.push("import"),
     onExport: () => calls.push("export"),
   });
   const items = sections.flatMap((s) => s.items);
-  assert.deepEqual(items.map((i) => i.label), ["Text card", "Group", "Note or file…", "Link…", "Import…", "Export"]);
+  assert.deepEqual(items.map((i) => i.label), ["Import…", "Export"]);
   for (const item of items) item.onSelect();
-  assert.deepEqual(calls, ["text", "group", "file", "link", "import", "export"]);
+  assert.deepEqual(calls, ["import", "export"]);
 });
 
 test("the More menu draws the canvas's sections as real buttons", () => {
-  const sections = canvasMoreSections({ onAddText: noop, onAddGroup: noop, onAddFile: noop, onAddLink: noop, onImport: noop, onExport: noop });
+  const sections = canvasMoreSections({ onImport: noop, onExport: noop });
   const tree = render(createElement(MenuSections, { sections, choose: (run: () => void) => run }));
-  for (const label of ["Text card", "Group", "Note or file…", "Link…", "Import…", "Export"]) {
+  for (const label of ["Import…", "Export"]) {
     const buttons = tree.root.findAll((n) => n.type === "button" && n.props.children === label);
     assert.equal(buttons.length, 1, label);
   }
@@ -57,6 +53,7 @@ test("canvas-editor draws on the ink page's board with its bar, not pen, zoom or
   const editor = src("../ui/canvas-editor.tsx");
   assert.match(editor, /<InkHost/);
   assert.match(editor, /board=\{\{/);
+  assert.match(editor, /insertItems: \[/);
   assert.match(editor, /moreSections: canvasMoreSections\(/);
   assert.doesNotMatch(editor, /type="color"/);
   assert.doesNotMatch(editor, /ToolbarSlot/);

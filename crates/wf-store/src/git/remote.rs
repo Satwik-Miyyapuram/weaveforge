@@ -4,18 +4,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    AutotagOption, CheckoutNotificationType, Cred, ErrorCode, FetchOptions, Index, IndexConflict,
-    IndexEntry, Object, ObjectType, Oid, PushOptions, RemoteCallbacks, RemoteRedirect, Repository,
-    Signature, Tree, TreeWalkMode, TreeWalkResult,
+    AutotagOption, CheckoutNotificationType, Cred, Delta, ErrorCode, FetchOptions, Index,
+    IndexConflict, IndexEntry, Object, Oid, PushOptions, RemoteCallbacks, RemoteRedirect,
+    Repository, Signature,
 };
 
 use crate::git::repo::{Author, FolderRepo, RepoError, write_excludes};
+use crate::now_ms;
 use wf_core::ink::ink_paths::{ink_chunk_path, ink_strokes_dir, parse_ink_chunk_path};
 use wf_core::sync::folder_layout::{conflict_copy_path, day_stamp};
+use wf_core::workspace::safe_workspace_path;
 
 /// Name of the remote WeaveForge adds; the user's own remotes (e.g. origin) are never touched.
 pub const SYNC_REMOTE: &str = "weaveforge";
@@ -230,18 +231,36 @@ fn pull_inner(
     {
         return Ok(PullOutcome::UpToDate);
     }
-    let head_files = match head {
-        Some(h) => tree_files(&r.find_commit(h)?.tree()?)?,
-        None => BTreeSet::new(),
-    };
-    let theirs_files = tree_files(&r.find_commit(theirs)?.tree()?)?;
-    let collisions: Vec<String> = theirs_files
-        .difference(&head_files)
-        .filter(|path| fs::symlink_metadata(repo.root().join(path)).is_ok())
-        .cloned()
-        .collect();
+    let head_tree = head
+        .map(|h| r.find_commit(h).and_then(|c| c.tree()))
+        .transpose()?;
+    let theirs_tree = r.find_commit(theirs)?.tree()?;
+    let diff = r.diff_tree_to_tree(head_tree.as_ref(), Some(&theirs_tree), None)?;
+    let mut collisions = BTreeSet::new();
+    for delta in diff.deltas() {
+        if matches!(delta.status(), Delta::Added | Delta::Typechange)
+            && let Some(path) = delta.new_file().path()
+        {
+            let Some(path_str) = path.to_str() else {
+                return Err(RepoError::Git(format!(
+                    "Refusing non-UTF-8 remote path: {}",
+                    path.display()
+                )));
+            };
+            if !is_safe_conflict_path(path_str) {
+                return Err(RepoError::Git(format!(
+                    "Refusing unsafe remote path: {path_str}"
+                )));
+            }
+            if fs::symlink_metadata(repo.root().join(path)).is_ok() {
+                let _ = collisions.insert(path_str.to_owned());
+            }
+        }
+    }
     if !collisions.is_empty() {
-        return Ok(PullOutcome::Conflict { files: collisions });
+        return Ok(PullOutcome::Conflict {
+            files: collisions.into_iter().collect(),
+        });
     }
     match head {
         Some(ours) if !r.graph_descendant_of(theirs, ours)? => {
@@ -463,23 +482,10 @@ fn redact_error(error: RepoError, config: &RemoteConfig) -> RepoError {
     }
 }
 
-/// True only when `asked_url` is on the configured https host; the token may only go there.
+/// True only when `asked_url` is on the configured https host and port; the token may only go there.
 #[must_use]
 pub fn token_may_go_to(config_url: &str, asked_url: &str) -> bool {
-    let (Some((scheme, host)), Some((asked_scheme, asked_host))) =
-        (split_url(config_url), split_url(asked_url))
-    else {
-        return false;
-    };
-    scheme == "https" && scheme == asked_scheme && host == asked_host
-}
-
-/// Lowercased scheme and host (with port) of `url`, userinfo dropped.
-fn split_url(url: &str) -> Option<(String, String)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split('/').next()?;
-    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    Some((scheme.to_lowercase(), host.to_lowercase()))
+    wf_core::sync::git_remote::token_may_go_to(config_url, asked_url)
 }
 
 /// The one-line reason for a refused push; hook and protection messages are shown as given.
@@ -622,22 +628,26 @@ fn checkout_safely(r: &Repository, target: &Object<'_>) -> Result<Option<Vec<Str
     }
 }
 
-/// Every blob path under `tree`, sorted.
-fn tree_files(tree: &Tree<'_>) -> Result<BTreeSet<String>, git2::Error> {
-    let mut files = BTreeSet::new();
-    tree.walk(TreeWalkMode::PreOrder, |dir, entry| {
-        if entry.kind() == Some(ObjectType::Blob)
-            && let Ok(name) = entry.name()
-        {
-            let _ = files.insert(format!("{dir}{name}"));
-        }
-        TreeWalkResult::Ok
-    })?;
-    Ok(files)
-}
-
 /// Index entry bits that hold the merge stage.
 const STAGE_MASK: u16 = 0x3000;
+
+/// True when `path` is already a normalized, safe relative workspace path
+/// (delegating to [`safe_workspace_path`] for cross-platform safety, rejecting
+/// backslashes, NUL bytes, `.git` segments, and Windows drive-prefixed segments).
+fn is_safe_conflict_path(path: &str) -> bool {
+    if path.contains(['\\', '\0']) {
+        return false;
+    }
+    if path.split('/').any(|seg| {
+        seg.eq_ignore_ascii_case(".git")
+            || (seg.len() >= 2
+                && seg.as_bytes()[0].is_ascii_alphabetic()
+                && seg.as_bytes()[1] == b':')
+    }) {
+        return false;
+    }
+    safe_workspace_path(path).as_deref() == Ok(path)
+}
 
 /// Replaces every conflict in `index` with the side(s) `choice` keeps.
 fn resolve_conflicts(
@@ -658,6 +668,11 @@ fn resolve_conflicts(
         else {
             continue;
         };
+        if !is_safe_conflict_path(&path) {
+            return Err(RepoError::Git(format!(
+                "Refusing unsafe conflict path: {path}"
+            )));
+        }
         index.conflict_remove(Path::new(&path))?;
         let (keep, beside) = match choice {
             PullChoice::KeepMine => (conflict.our, None),
@@ -673,9 +688,14 @@ fn resolve_conflicts(
         }
         if let Some(mut entry) = beside {
             // An ink page is read by its chunk id, so their side becomes a new page of the note.
-            let copy = parse_ink_chunk_path(&path)
+            let copy = match parse_ink_chunk_path(&path)
                 .and_then(|page| free_page_name(index, workdir, &page.note_path))
-                .unwrap_or_else(|| free_name(index, workdir, &path));
+            {
+                Some(copy) => copy,
+                None => free_name(index, workdir, &path).ok_or_else(|| {
+                    RepoError::Git(format!("Refusing unsafe conflict copy path for: {path}"))
+                })?,
+            };
             entry.path = copy.clone().into_bytes();
             index.add(&unstaged(entry))?;
             copies.push((path, copy));
@@ -716,27 +736,31 @@ fn unstaged(mut entry: IndexEntry) -> IndexEntry {
 }
 
 /// `dir/name (conflict <day>).ext`, numbered when that name is taken in the index or,
-/// as an untracked file, on disk (F97-P2-7).
-fn free_name(index: &Index, workdir: Option<&Path>, path: &str) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-    let day = day_stamp(now);
-    (1..)
+/// as an untracked file, on disk (F97-P2-7). Refuses unsafe conflict paths.
+fn free_name(index: &Index, workdir: Option<&Path>, path: &str) -> Option<String> {
+    if !is_safe_conflict_path(path) {
+        return None;
+    }
+    let day = day_stamp(now_ms());
+    (1u32..=999_999)
         .map(|n| conflict_copy_path(path, &day, n))
         .find(|candidate| {
-            index.get_path(Path::new(candidate), 0).is_none()
+            is_safe_conflict_path(candidate)
+                && index.get_path(Path::new(candidate), 0).is_none()
                 && !workdir.is_some_and(|dir| dir.join(candidate).symlink_metadata().is_ok())
         })
-        .unwrap_or_default()
 }
 
 /// A path for a new page of `note` that is free in the index and on disk: the first free
-/// `page-<n>`, which the note's page order lists after its own pages.
+/// `page-<n>`, which the note's page order lists after its own pages. Refuses unsafe paths.
 fn free_page_name(index: &Index, workdir: Option<&Path>, note: &str) -> Option<String> {
+    if !is_safe_conflict_path(note) {
+        return None;
+    }
     (1u32..=999_999).find_map(|n| {
         let candidate = ink_chunk_path(note, &format!("page-{n}")).ok()?;
-        (index.get_path(Path::new(&candidate), 0).is_none()
+        (is_safe_conflict_path(&candidate)
+            && index.get_path(Path::new(&candidate), 0).is_none()
             && !workdir.is_some_and(|dir| dir.join(&candidate).symlink_metadata().is_ok()))
         .then_some(candidate)
     })
@@ -752,4 +776,59 @@ fn conflict_paths(index: &Index) -> Result<Vec<String>, RepoError> {
         }
     }
     Ok(paths.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_conflict_path_rejects_traversal_and_absolute_paths() {
+        assert!(is_safe_conflict_path("notes/hello.md"));
+        assert!(is_safe_conflict_path("a.md"));
+        assert!(is_safe_conflict_path(".gitignore"));
+        assert!(is_safe_conflict_path(".weaveforge/config.json"));
+        for bad in [
+            "",
+            "../escape.md",
+            "notes/../../escape.md",
+            "/etc/passwd",
+            "C:/Windows/win.ini",
+            "notes/C:/escape.md",
+            "note.md:hidden",
+            "notes/CON.md",
+            "notes/a.",
+            "notes/./a.md",
+            "notes//a.md",
+            ".git/config",
+            ".GIT/hooks/pre-commit",
+            "sub/.git/config",
+            "notes\\escape.md",
+            "./a.md",
+            "a\0b.md",
+        ] {
+            assert!(!is_safe_conflict_path(bad), "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn free_name_and_free_page_name_refuse_unsafe_paths() {
+        let Ok(index) = Index::new() else {
+            return;
+        };
+        for bad in [
+            "../escape.md",
+            "a/../../escape.md",
+            "/etc/passwd",
+            "C:/escape.md",
+            "a\\b.md",
+        ] {
+            assert!(free_name(&index, None, bad).is_none(), "free_name({bad})");
+            assert!(
+                free_page_name(&index, None, bad).is_none(),
+                "free_page_name({bad})"
+            );
+        }
+        assert!(free_name(&index, None, "notes/page.md").is_some());
+    }
 }

@@ -6,8 +6,7 @@ use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
-/// JS `\s` character set body, spliced into regex classes.
-const WS: &str = "\t\n\u{0B}\u{0C}\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+use crate::search::js_text::JS_SPACE as WS;
 
 /// One source file of a LaTeX project.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

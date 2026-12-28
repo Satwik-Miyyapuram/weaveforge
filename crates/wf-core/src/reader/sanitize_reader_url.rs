@@ -10,6 +10,8 @@ use regex_lite::Regex;
 use serde::Deserialize;
 use url::Url;
 
+use crate::search::js_text::{is_js_whitespace, js_trim};
+
 /// Hosts the same-origin PDF proxy will fetch. Shared by the web route and the desktop shell.
 ///
 /// Hosts that serve a PDF **without credentials**. The proxy fetches anonymously, so a paywalled
@@ -60,15 +62,6 @@ const PDF_PROXY_ALLOWED_HOSTS: &[&str] = &[
     "link.springer.com",
 ];
 
-/// JS `\s` and `String.prototype.trim`: Unicode White_Space without U+0085, plus the BOM.
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
-
-fn js_trim(raw: &str) -> &str {
-    raw.trim_matches(is_js_space)
-}
-
 /// The trimmed value, or `None` when absent or blank (the TS `if (!raw) return null`).
 fn non_empty_trimmed(raw: Option<&str>) -> Option<&str> {
     let trimmed = js_trim(raw?);
@@ -76,7 +69,7 @@ fn non_empty_trimmed(raw: Option<&str>) -> Option<&str> {
 }
 
 fn has_space_or_backslash(value: &str) -> bool {
-    value.chars().any(|c| is_js_space(c) || c == '\\')
+    value.chars().any(|c| is_js_whitespace(c) || c == '\\')
 }
 
 fn has_credentials(url: &Url) -> bool {

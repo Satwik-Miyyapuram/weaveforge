@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use super::js_regex::{compile, space_class};
+use crate::search::js_text::js_trim;
 use serde::{Deserialize, Serialize};
 
 /// Arxiv id core: modern `2305.12345` or legacy `cs.LG/0501001`. Digits are ASCII, as in JS.
@@ -145,11 +146,6 @@ pub fn parse_paper_ref(kind: PaperRefKind, value: &str) -> PaperRef {
         kind,
         value: text.to_owned(),
     }
-}
-
-/// JS `String.prototype.trim` also strips the byte-order mark.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
 /// Capture group `index` of the first match, or `None` when there is no match.

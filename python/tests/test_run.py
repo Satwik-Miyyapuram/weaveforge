@@ -155,7 +155,7 @@ def test_a_mirrored_run_is_carried_along_and_closed_with_this_one(monkeypatch):
 
     mirror = source.opened[0]
     assert mirror.name == "mirrored" and mirror.config == {"lr": 0.1}
-    assert mirror.logged == [({"loss": 0.5}, 0), ({"loss": 0.4}, 1), ({"acc": 0.9}, 1)]
+    assert mirror.logged == [({"loss": 0.5}, 0), ({"loss": 0.4, "acc": 0.9}, 1)]
     assert mirror.finished == "done"
 
 
@@ -375,6 +375,158 @@ def test_the_decorator_tracks_an_async_function(monkeypatch):
     assert experiment.status == "done"
     assert experiment.metrics["val_loss"] == 0.25
     assert [p.step for p in container.metrics.history(experiment.id, "loss")] == [0]
+
+
+def test_log_metric_rejects_nan_and_inf(monkeypatch):
+    from decimal import Decimal
+
+    _no_git(monkeypatch)
+    container = MemoryContainer()
+    with track("finite-guard", container=container) as run:
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metric("loss", bad, step=0)
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metrics({"loss": bad}, step=1)
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metric("loss", bad)
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metrics({"loss": bad})
+            with pytest.raises(ValueError, match="finite"):
+                run.log_summary({"loss": bad})
+        for bad_dec in (Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")):
+            with pytest.raises(ValueError, match="finite"):
+                run.log_summary({"loss": bad_dec})
+            with pytest.raises(ValueError, match="finite"):
+                run.log_metric("loss", bad_dec)
+        # Simulate a NumPy scalar float without requiring numpy to be installed.
+        FakeNpFloat = type(
+            "FakeNpFloat",
+            (),
+            {
+                "__module__": "numpy",
+                "__init__": lambda self, v: setattr(self, "_v", v),
+                "__float__": lambda self: float(self._v),
+            },
+        )
+        with pytest.raises(ValueError, match="finite"):
+            run.log_summary({"loss": FakeNpFloat(float("nan"))})
+        with pytest.raises(ValueError, match="finite"):
+            run.log_summary({"loss": FakeNpFloat(float("inf"))})
+
+        # Valid summary values (finite Decimal, int, bool, str) still work.
+        run.log_summary({"exact": Decimal("0.25"), "epochs": 10, "converged": True, "tag": "ok"})
+        run.log_metrics({"loss": 0.2, "acc": 0.95}, step=2)
+    exp = container.experiments.list()[0]
+    hist = container.metrics.history(exp.id)
+    assert len(hist) == 2
+    assert hist[0].wall_time == hist[1].wall_time
+    assert exp.metrics["converged"] is True
+    assert exp.metrics["tag"] == "ok"
+
+
+def test_decorator_rejects_non_finite_summary_dict_return(monkeypatch):
+    from decimal import Decimal
+
+    _no_git(monkeypatch)
+    container = MemoryContainer()
+
+    @track_experiment(name="bad-return", container=container)
+    def train():
+        return {"val_loss": Decimal("NaN")}
+
+    with pytest.raises(ValueError, match="finite"):
+        train()
+
+    assert container.experiments.list()[0].status == "failed"
+
+
+def test_async_decorator_cleans_up_on_cancellation_during_enter(monkeypatch):
+    import threading
+
+    _no_git(monkeypatch)
+    container, api = _container_with_api()
+    source = RecordingMirrorSource()
+    registry = SyncRegistry()
+    registry.register(source)
+    entered_add = threading.Event()
+    release_add = threading.Event()
+    orig_add = container.manage_experiment.add
+
+    def slow_add(data):
+        entered_add.set()
+        release_add.wait(timeout=5.0)
+        return orig_add(data)
+
+    monkeypatch.setattr(container.manage_experiment, "add", slow_add)
+    monkeypatch.setattr("weaveforge.tracking._connect", lambda project=None: container)
+
+    @track_experiment(name="cancel-enter", registry=registry, mirror="recorder")
+    async def train(run):
+        return {"ok": 1}
+
+    async def scenario():
+        task = asyncio.create_task(train())
+        await asyncio.to_thread(entered_add.wait, 5.0)
+        task.cancel()
+        await asyncio.sleep(0)
+        release_add.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    assert api.closed is True
+    assert len(source.opened) == 1
+    assert source.opened[0].finished == "failed"
+    assert container.experiments.list()[0].status == "failed"
+
+
+def test_async_decorator_shields_exit_from_second_cancellation(monkeypatch):
+    import threading
+
+    _no_git(monkeypatch)
+    container, api = _container_with_api()
+    source = RecordingMirrorSource()
+    registry = SyncRegistry()
+    registry.register(source)
+    in_set_status = threading.Event()
+    release_set_status = threading.Event()
+    orig_set_status = container.manage_experiment.set_status
+
+    def slow_set_status(exp_id, status, existing=None):
+        in_set_status.set()
+        release_set_status.wait(timeout=5.0)
+        return orig_set_status(exp_id, status, existing=existing)
+
+    monkeypatch.setattr(container.manage_experiment, "set_status", slow_set_status)
+    monkeypatch.setattr("weaveforge.tracking._connect", lambda project=None: container)
+
+    body_started = asyncio.Event()
+
+    @track_experiment(name="cancel-exit", registry=registry, mirror="recorder")
+    async def train(run):
+        body_started.set()
+        await asyncio.sleep(10)
+
+    async def scenario():
+        task = asyncio.create_task(train())
+        await body_started.wait()
+        task.cancel()
+        await asyncio.to_thread(in_set_status.wait, 5.0)
+        # Deliver a second cancellation while __exit__ is still running.
+        task.cancel()
+        await asyncio.sleep(0)
+        release_set_status.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    assert api.closed is True
+    assert len(source.opened) == 1
+    assert source.opened[0].finished == "failed"
+    assert container.experiments.list()[0].status == "failed"
 
 
 def test_the_decorator_captures_positional_arguments(monkeypatch):

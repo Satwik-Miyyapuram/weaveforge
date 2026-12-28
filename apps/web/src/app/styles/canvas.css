@@ -9,17 +9,34 @@
 }
 .canvas-editor:focus { outline: none; }
 .canvas-editor > .canvas-editor__status { padding: var(--s1) var(--s2); }
-.canvas-editor__add { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.canvas-editor__add input { width: 12rem; max-width: 100%; }
 .canvas-editor__status { margin-left: auto; font-size: 0.85em; }
 .canvas-editor--broken { padding: var(--s4); }
+.canvas-add-modal { display: grid; gap: var(--s3); }
+.canvas-add-modal__field { display: grid; gap: var(--s1); font-size: var(--fs-sm); }
+.canvas-add-modal__field > span { font-weight: 600; color: var(--muted); }
+.canvas-add-modal__field input { width: 100%; }
+.canvas-file-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  border: var(--bw, 1px) solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+.canvas-file-picker-empty { margin: 0; padding: 8px 10px; font-size: var(--fs-sm); }
 
 /* The cards' layer over the ink board: it fills the board, and the page layer
    inside it is placed and scaled like the board's own canvas units. */
-.canvas-board { position: absolute; inset: 0; }
+.canvas-board { position: absolute; inset: 0; user-select: none; }
 /* Cards take the pointer only while the select or Text tool is in hand; the pen draws through them. */
 .ink-board-layer.is-pointer .canvas-node,
 .ink-board-layer.is-box-tool .canvas-node { pointer-events: auto; }
+.ink-board-layer.is-pointer .canvas-node:not(.canvas-node--editing) { cursor: grab; touch-action: none; }
+.canvas-board[data-dragging="true"],
+.canvas-board[data-dragging="true"] .canvas-node { cursor: grabbing; }
 /* The box a Text tool drag is drawing. */
 .canvas-board__draft {
   position: absolute;
@@ -43,8 +60,8 @@
   border-radius: var(--r-control);
   background: var(--surface);
   color: var(--text);
-  overflow: hidden;
-  user-select: text;
+  overflow: visible;
+  user-select: none;
 }
 .canvas-node--selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .canvas-node--group {
@@ -61,38 +78,93 @@
 .canvas-node__body {
   height: 100%;
   padding: var(--s2) var(--s3);
+  border-radius: inherit;
   overflow: auto;
   box-sizing: border-box;
 }
-.canvas-node__editor { cursor: text; }
+.canvas-node__editor { cursor: text; user-select: text; }
 .canvas-node__path { font-size: 0.8em; word-break: break-all; }
 .canvas-node__picture {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: contain;
   pointer-events: none;
 }
-.canvas-node__label {
+/* Group label sits cleanly above the dashed frame; beat forms.css and brutal.css field chrome. */
+:root:root .canvas-node__label {
   position: absolute;
-  top: -1.9em;
+  top: -28px;
   left: 0;
+  width: auto;
   max-width: 100%;
-  border: none;
+  min-height: 0;
+  height: auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   background: transparent;
+  box-shadow: none;
+  transform: none;
   color: var(--muted);
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.3;
 }
+:root:root .canvas-node__label:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+  outline: none;
+  user-select: text;
+  cursor: text;
+}
+/* Zoom-invariant 8-way resize handles: generous screen-pixel hit targets (24px corners, 12px edges)
+   with crisp 10px visible corner grips so resizing is effortless at any zoom level. */
 .canvas-node__resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
-  border-top-left-radius: var(--r-control);
-  cursor: nwse-resize;
+  --edge: calc(12px / var(--canvas-scale, 1));
+  --corner: calc(24px / var(--canvas-scale, 1));
+  --grip: calc(10px / var(--canvas-scale, 1));
+  --half-edge: calc(var(--edge) / -2);
+  --half-corner: calc(var(--corner) / -2);
+  touch-action: none;
+  z-index: 2;
 }
+.canvas-node__resize--n { top: var(--half-edge); left: calc(var(--corner) / 2); right: calc(var(--corner) / 2); height: var(--edge); cursor: ns-resize; }
+.canvas-node__resize--s { bottom: var(--half-edge); left: calc(var(--corner) / 2); right: calc(var(--corner) / 2); height: var(--edge); cursor: ns-resize; }
+.canvas-node__resize--e { right: var(--half-edge); top: calc(var(--corner) / 2); bottom: calc(var(--corner) / 2); width: var(--edge); cursor: ew-resize; }
+.canvas-node__resize--w { left: var(--half-edge); top: calc(var(--corner) / 2); bottom: calc(var(--corner) / 2); width: var(--edge); cursor: ew-resize; }
+.canvas-node__resize--ne,
+.canvas-node__resize--nw,
+.canvas-node__resize--se,
+.canvas-node__resize--sw {
+  width: var(--corner);
+  height: var(--corner);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.canvas-node__resize--ne::after,
+.canvas-node__resize--nw::after,
+.canvas-node__resize--se::after,
+.canvas-node__resize--sw::after {
+  content: "";
+  width: var(--grip);
+  height: var(--grip);
+  border-radius: calc(2px / var(--canvas-scale, 1));
+  background: var(--surface);
+  border: calc(2px / var(--canvas-scale, 1)) solid var(--accent);
+  box-sizing: border-box;
+}
+.canvas-node__resize--ne { top: var(--half-corner); right: var(--half-corner); cursor: nesw-resize; }
+.canvas-node__resize--nw { top: var(--half-corner); left: var(--half-corner); cursor: nwse-resize; }
+.canvas-node__resize--se { bottom: var(--half-corner); right: var(--half-corner); cursor: nwse-resize; }
+.canvas-node__resize--sw { bottom: var(--half-corner); left: var(--half-corner); cursor: nesw-resize; }
 
 /* Straight edges sit under the cards. */
 .canvas-edges {

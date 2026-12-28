@@ -290,6 +290,6 @@ test("Papers shows a drop zone only while a file is dragged over it", () => {
   // The add form offers the same thing as a file picker: the app's own
   // button, with the native input kept only for the label and screen readers.
   const form = read("add-paper-form.tsx");
-  assert.match(form, /<input\s+ref=\{pdfRef\}\s+id="pdfFile"\s+className="sr-only"\s+type="file"\s+accept="application\/pdf,\.pdf"/);
+  assert.match(form, /<input\s+ref=\{pdfRef\}\s+id=\{pdfFileId\}\s+className="sr-only"\s+type="file"\s+accept="application\/pdf,\.pdf"/);
   assert.match(form, /<Button[^>]*onClick=\{\(\) => pdfRef\.current\?\.click\(\)\}[^>]*>\s*\{pdfBusy \? "Reading PDF…" : "Choose PDFs…"\}/);
 });

@@ -17,7 +17,7 @@ import { FormError } from "@/components/form-error";
 import { formatError } from "@/lib/format-error";
 import { logToApp } from "@/lib/error-report/app-log";
 import { statusLabel } from "@/components/status-select";
-import { Button } from "@/components/button";
+import { Button, CloseButton } from "@/components/button";
 import { MarkdownField } from "@/components/markdown-field";
 import { readyCore } from "@/lib/rust-core";
 
@@ -238,14 +238,11 @@ export function MilestoneForm({
                 ))}
               </Select>
             )}
-            <Button variant="danger"
-             
+            <CloseButton
               size="sm"
+              label="Remove dependency"
               onClick={() => setDeps((prev) => prev.filter((_, k) => k !== i))}
-              aria-label="Remove dependency"
-            >
-              Remove
-            </Button>
+            />
           </div>
         ))}
         <span className="builder-add">
@@ -287,14 +284,11 @@ export function MilestoneForm({
               placeholder="notes"
               aria-label="Notes"
             />
-            <Button variant="danger"
-             
+            <CloseButton
               size="sm"
+              label="Remove compute need"
               onClick={() => setCompute((prev) => prev.filter((_, k) => k !== i))}
-              aria-label="Remove compute need"
-            >
-              Remove
-            </Button>
+            />
           </div>
         ))}
         <span className="builder-add">

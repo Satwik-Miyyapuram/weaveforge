@@ -64,7 +64,6 @@ import {
   limitCrdtSnapshotStore,
   limitCrdtUpdateStore,
 } from "@/features/collab/infrastructure/files-mode-crdt-limit";
-import { PrefetchProjectUseCase } from "@/application/prefetch-project.use-case";
 import { readBackendConfig } from "@/backend/parts";
 import {
   PapersFacade,
@@ -437,19 +436,6 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       : [],
   );
 
-  const prefetchProject = new PrefetchProjectUseCase({
-    listPapers: () => paperRepository.listSummaries(),
-    listLogEntries: () => logEntryRepository.list(),
-    listReportSections: () => reportSectionRepository.list(),
-    listReadingLists: () => readingListRepository.list(),
-    getRelationGraph: () => backend.paperRelationRepository.getGraph(),
-    listExperiments: () => experimentRepository.list(),
-    listMilestones: () => (pid() ? milestoneRepository.list() : Promise.resolve([])),
-    listVaultPages: () => vaultPageRepository.listSummaries(),
-    listTags: () => backend.tagRepository.listWithCounts(),
-    listPins: () => backend.libraryPinRepository.listForProject(),
-  });
-
   const deletePaper = new DeletePaperUseCase({
     bibliography,
     updatePaper,
@@ -789,7 +775,6 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       projectId: pid,
       loadSettings: async () => (await backend.manageSettings.get()).search,
     })),
-    prefetchProject,
     integrationConfig: wiredIntegrations.config,
   };
   lifecycle.registerReset(() => container.aiProposals.forgetPending()); // the next user's queue, not ours

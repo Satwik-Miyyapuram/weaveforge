@@ -380,6 +380,37 @@ fn rename_moves_creates_parents_and_refuses_existing_targets() {
         Err(VaultError::UnsafePath(_))
     ));
     assert!(dir.path().join("src.md").exists());
+
+    // Case-only rename must succeed without losing the file.
+    v.write_file("case.md", b"same").unwrap();
+    v.rename("case.md", "Case.md").unwrap();
+    assert_eq!(v.read_text("Case.md").unwrap(), "same");
+}
+
+#[cfg(windows)]
+#[test]
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "Windows-only test cleanup before removing temp dir"
+)]
+fn rename_moves_a_read_only_file_without_leaving_a_duplicate_link() {
+    let dir = TempDir::new();
+    let v = vault_in(&dir);
+
+    v.write_file("ro.md", b"locked").unwrap();
+    let src = dir.path().join("ro.md");
+    let mut perms = fs::metadata(&src).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&src, perms).unwrap();
+
+    v.rename("ro.md", "moved.md").unwrap();
+    assert!(!src.exists());
+    assert_eq!(v.read_text("moved.md").unwrap(), "locked");
+
+    let dest = dir.path().join("moved.md");
+    let mut clear = fs::metadata(&dest).unwrap().permissions();
+    clear.set_readonly(false);
+    fs::set_permissions(&dest, clear).unwrap();
 }
 
 #[test]
@@ -686,4 +717,23 @@ fn remove_without_recursive_deletes_only_an_empty_folder() {
     v.write_file("b.md", b"x").unwrap();
     v.remove("b.md", false).unwrap();
     assert!(!dir.path().join("b.md").exists());
+}
+
+#[test]
+fn rename_and_trash_handle_long_paths_past_windows_max_path() {
+    let dir = TempDir::new();
+    let v = vault_in(&dir);
+    let long_stem = "long-".repeat(36);
+    let src = format!("project/sub-folder/deep-branch/{long_stem}a.note.md");
+    let renamed = format!("project/sub-folder/deep-branch/{long_stem}b.note.md");
+    assert!(
+        dir.path().join(&src).to_string_lossy().len() > 260,
+        "test path should exceed legacy Windows MAX_PATH"
+    );
+    v.write_file(&src, b"long-path body").unwrap();
+    v.rename(&src, &renamed).unwrap();
+    assert_eq!(v.read_text(&renamed).unwrap(), "long-path body");
+    let trashed = v.delete_to_trash(&renamed).unwrap();
+    assert!(v.stat(&renamed).is_none());
+    assert!(v.stat(&trashed).is_some());
 }

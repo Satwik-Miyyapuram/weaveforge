@@ -86,11 +86,11 @@ export function StoragePanel() {
             {area.bytes > 0 &&
               (confirming === area.id ? (
                 <div className="app-log-actions">
-                  <Button variant="danger" disabled={busy} onClick={() => void clear(area.id)}>
-                    {busy ? "Deleting…" : `Delete ${files}`}
-                  </Button>
                   <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
                     Cancel
+                  </Button>
+                  <Button variant="danger" disabled={busy} onClick={() => void clear(area.id)}>
+                    {busy ? "Deleting…" : `Delete ${files}`}
                   </Button>
                 </div>
               ) : (

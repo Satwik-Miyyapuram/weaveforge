@@ -21,6 +21,7 @@
 
 import { useEffect, useState } from "react";
 
+import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 import { isOfflineBuild } from "./build-target";
 
 export type Capability =
@@ -61,13 +62,12 @@ const ACCOUNT_CAPABILITIES: readonly Capability[] = [
 /**
  * Whether this copy has an account behind it.
  *
- * Every copy now has an account behind it: local mode is gone (0.9.8), so the
- * answer is fixed. "Has an account" is not the same as "has the routes that account's features are
- * served by", and asking this one for both is what put a Tokens tab and an Org
- * tab on a build that cannot answer either. See `hasServerRoutes`.
+ * Returns false in no-account desktop mode (`isLocalMode()`), and true on the
+ * server (where no browser storage exists to read) or when signed in.
  */
 export function hasAccount(): boolean {
-  return true;
+  if (typeof window === "undefined") return true;
+  return !isLocalMode();
 }
 
 /**

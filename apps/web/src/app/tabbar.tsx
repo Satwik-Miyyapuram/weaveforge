@@ -7,11 +7,10 @@ import { activeNavItem } from "@/registry";
 import { prefetchScreenForPath } from "@/lib/cache/parts-1";
 import type { LayoutBreakpoint, NavEnterAnim } from "@/lib/hooks/use-layout-breakpoint";
 import { NavIcon } from "./nav-icon";
-import { ChevronIcon } from "@/components/chevron-icon";
 import { openSearchPalette } from "@/components/open-search-palette";
 import { AfterIdle } from "@/lib/hooks/after-idle";
 import { WeaveForgeLogo } from "@/components/weave-forge-logo";
-import { ProjectSwitcher } from "@/features/projects";
+import { ProjectSwitcher, useProject } from "@/features/projects";
 import { HeaderActions } from "./header-actions";
 import { useRailTip } from "./rail-tip";
 import { loadOpenGroups, saveOpenGroups } from "./nav-open-groups";
@@ -20,8 +19,9 @@ import { modNavPath, sidebarGroups } from "@/lib/sidebar-groups";
 import { shownModPage } from "@/lib/mods/shown-page";
 import { useInbox } from "./use-inbox";
 import { OverlayScrollbar } from "@/components/overlay-scrollbar";
-import { FoldButton, NavButton, NavLink } from "@/components/controls";
+import { FoldButton, NavButton, NavLink, ToolButton } from "@/components/controls";
 import { revealActiveNav } from "./reveal-active-nav";
+import { isMacPlatform } from "@/lib/parts";
 import dynamic from "next/dynamic";
 import { useRegistry } from "@/components/contributed-ui";
 import { modPageRegistry } from "@/lib/contributions";
@@ -61,6 +61,7 @@ export function TabBar({
 } = {}) {
   const { effectivePath } = useNavPending();
   const { homeNavItem, topNavItems, navGroups } = useModuleRegistry();
+  const { current: activeProject } = useProject();
   const homeActive = effectivePath === "/dashboard" || effectivePath?.startsWith("/dashboard/");
   // What the AI and other people sent you, last in the sidebar (D-04). Built
   // here rather than in the registry because it depends on who is signed in.
@@ -110,6 +111,8 @@ export function TabBar({
   useEffect(() => {
     revealActiveNav(navScrollRef.current);
   }, [pathname, openGroups]);
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(isMacPlatform()), []);
   // The tip is the rail's; the phone bar gets `collapsed` too, and a tip there pushed the tabs mid-tap.
   const railTip = useRailTip(breakpoint === "desktop" && collapsed);
   const navClass = [
@@ -123,20 +126,29 @@ export function TabBar({
     <nav className={navClass} aria-label="Primary" {...railTip.handlers}>
       {railTip.element}
       {onToggle && (
-        // One button: the mark, the name and the chevron fold the sidebar
-        // together. Home is the first link below. The chevron points the way it
-        // goes: left to fold into the rail, right to open it again.
-        <div className="nav-head">
-          <NavButton
+        // Approved sidebar header (SHELL-2): expanded shows active ProjectSwitcher
+        // beside an explicit flat collapse toggle; collapsed shows only the expand
+        // icon (no stacked second WeaveForge logo under DesktopTitleBar).
+        <div className="nav-head desktop-only">
+          {!collapsed && (
+            activeProject ? (
+              <ProjectSwitcher compact={false} />
+            ) : (
+              <span className="nav-head-brand">
+                <WeaveForgeLogo className="app-logo" />
+                <span className="app-name">WeaveForge</span>
+              </span>
+            )
+          )}
+          <ToolButton
+            label={collapsed ? "Expand menu" : "Collapse menu"}
+            tip={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={onToggle}
-            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
             aria-expanded={!collapsed}
             aria-controls="nav-links"
           >
-            <WeaveForgeLogo className="app-logo" />
-            <span className="app-name">WeaveForge</span>
-            <ChevronIcon open={false} />
-          </NavButton>
+            <SidebarToggleGlyph collapsed={Boolean(collapsed)} />
+          </ToolButton>
         </div>
       )}
       <div className="nav-links-wrap">
@@ -162,9 +174,12 @@ export function TabBar({
             undiscoverable and unreachable on a phone. It sits in the nav rather
             than in a header because the nav is the one surface present on every
             screen and at every breakpoint. */}
-        <NavButton aria-label="Search" onClick={() => openSearchPalette()}>
+        <NavButton aria-label="Search" data-nav-action="search" onClick={() => openSearchPalette()}>
           <NavIcon name="search" />
           <span className="nav-label">Search</span>
+          {breakpoint === "desktop" && !collapsed && (
+            <kbd className="nav-kbd">{mac ? "⌘K" : "Ctrl+K"}</kbd>
+          )}
         </NavButton>
         {topNavItems
           .filter((item) => breakpoint === "desktop" || item.mobile !== false)
@@ -266,13 +281,10 @@ export function TabBar({
         // as a different app from the sidebar. The brand is not here any more —
         // it is the control at the top.
         <div className="desktop-only nav-bottom">
-          {/* Account, project and the account menu on one row. Three things
-              that say whose work this is; a row each was height the column
-              does not have. In the rail the two switchers hide in CSS and the
-              ⋯ keeps its place, which is where it already was. */}
+          {/* Expanded sidebar holds ProjectSwitcher in .nav-head and a full-width
+              Account row here; collapsed rail keeps only the Account icon. */}
           <div className="nav-account-row">
-            <ProjectSwitcher />
-            <HeaderActions inbox={false} alone={collapsed} />
+            <HeaderActions inbox={false} alone={Boolean(collapsed)} showName={!collapsed} />
           </div>
           <AfterIdle>
             <PdfIndexChip />
@@ -281,6 +293,17 @@ export function TabBar({
         </div>
       )}
     </nav>
+  );
+}
+
+/** Explicit sidebar collapse/expand glyph (panel-left icon), never a duplicate brand logo. */
+function SidebarToggleGlyph({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18" />
+      {collapsed ? <path d="m14 9 3 3-3 3" /> : <path d="m16 9-3 3 3 3" />}
+    </svg>
   );
 }
 

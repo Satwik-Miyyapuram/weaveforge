@@ -4,15 +4,18 @@ covers:
   - apps/web/src/features/collab/test/live-sync.test.ts
   - apps/web/src/features/collab/test/fake-realtime.ts
   - apps/web/src/features/collab/test/yjs-provider-sync.test.ts
-checked: 2026-11-16
+checked: 2026-12-25
 ---
 # Live collaboration
 
 How one co-editing session starts, saves, survives a dropped connection and
 catches up. The user-facing side is in
-[collaborative-editing.md](../using/collaborative-editing.md). Everything here
-lives in `RealtimeYjsProvider`; the editor only builds the `Y.Doc` and the
-`Awareness` and hands them over.
+[collaborative-editing.md](../using/collaborative-editing.md). Supabase
+Realtime sessions run through `RealtimeYjsProvider`; shared-copy sessions over
+the OCI relay run through `RelayYjsProvider` (`relay-yjs-provider.ts`) and
+`relay-note-transport.ts`, paired with `BringInBar`, `MergeView`,
+`files-mode-crdt-limit.ts`, and `YjsCommentRepository`. The editor only builds
+the `Y.Doc` and the `Awareness` and hands them over.
 
 ## The pieces
 

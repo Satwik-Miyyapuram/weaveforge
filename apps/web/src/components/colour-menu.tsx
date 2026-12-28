@@ -31,6 +31,7 @@ export function ColourMenu({
       colour={value}
       ariaLabel={ariaLabel}
       label={null}
+      portal
     >
       {(close) => {
         const swatch = (entry: string) => (

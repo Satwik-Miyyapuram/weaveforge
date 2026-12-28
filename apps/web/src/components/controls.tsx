@@ -169,6 +169,16 @@ export function Chip(
     );
   }
   if (props.onClick) {
+    if (x) {
+      return (
+        <span title={title} className="wf-chip">
+          <button type="button" aria-pressed={props.pressed} aria-label={props["aria-label"]} disabled={props.disabled} onClick={props.onClick} className="wf-chip">
+            {children}
+          </button>
+          {x}
+        </span>
+      );
+    }
     return (
       <button type="button" aria-pressed={props.pressed} aria-label={props["aria-label"]} title={title} disabled={props.disabled} onClick={props.onClick} className="wf-chip">
         {children}

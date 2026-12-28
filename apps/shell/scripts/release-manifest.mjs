@@ -10,9 +10,14 @@ export const PRODUCT = "WeaveForge";
 export const PLATFORMS = { "windows-x86_64": "x64", "windows-aarch64": "arm64" };
 /** The manifest's file name on a release. */
 export const MANIFEST_NAME = "latest-v2.json";
-/** The bridge manifest 0.9.6 and older clients read; pinned to BRIDGE_VERSION from 0.9.8 on. */
+/**
+ * The bridge manifest 0.9.6 and older clients read; pinned to BRIDGE_VERSION from 0.9.8 on.
+ * Retained for 1.0.0 so remaining 0.9.6 installs can still step through v0.9.7 onto
+ * `latest-v2.json`; v0.9.7 must stay published and immutable until pre-0.9.7 updates are
+ * retired (planned no earlier than 1.1.0).
+ */
 export const LEGACY_MANIFEST_NAME = "latest.json";
-/** The last release that keeps latest.json; 0.9.6 clients update to it first. */
+/** The last release that keeps latest.json; 0.9.6 clients update to it first before 1.0.0+. */
 export const BRIDGE_VERSION = "0.9.7";
 
 const TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;

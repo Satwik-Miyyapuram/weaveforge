@@ -137,8 +137,6 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::cmd_vault::vault_read_many,
         crate::cmd_vault::vault_write,
         crate::cmd_vault::vault_write_if,
-        crate::cmd_vault::vault_read_bytes,
-        crate::cmd_vault::vault_write_bytes,
         crate::cmd_vault::vault_list,
         crate::cmd_vault::vault_stat,
         crate::cmd_vault::vault_remove,

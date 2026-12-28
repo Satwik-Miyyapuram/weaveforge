@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "../../../shared/errors.js";
+import { ConflictError, NotFoundError, PermissionError } from "../../../shared/errors.js";
 import type { Clock } from "../../../shared/parts.js";
 import { rust } from "../../../shared/rust.js";
 import type { IPaperRepository } from "../../papers/domain/parts.js";
@@ -126,7 +126,7 @@ export class CreateAiProposalDraftUseCase {
       now: input.now, tool: input.tool, proposalKind: input.kind,
       resourceType: input.resourceType, resourceId: input.resourceId,
     });
-    if (!decision.allowed) throw new Error(`AI proposal denied: ${decision.reason}`);
+    if (!decision.allowed) throw new PermissionError(`AI proposal denied: ${decision.reason}`);
     // Trimming, the blank-preview check and evidence shaping are Rust (wf-core `ai::proposal_draft`).
     const proposal = rust().shapeAiProposalDraft({
       id: input.id, kind: input.kind, resourceId: input.resourceId, content: input.content,
@@ -196,7 +196,12 @@ export class ExecuteAiProposalUseCase {
       status = await this.deps.executors.execute(proposal);
     } catch (error) {
       // Nothing was decided: put it back in the queue so it can be retried.
-      await this.deps.proposals.save({ ...proposal, status: "pending" });
+      // A rollback failure must not mask the original executor error.
+      try {
+        await this.saveOutcome({ ...proposal, status: "pending" });
+      } catch {
+        // Best-effort reset exhausted; propagate the original executor error.
+      }
       throw error;
     }
     // The change has landed. Never back to pending from here: a second

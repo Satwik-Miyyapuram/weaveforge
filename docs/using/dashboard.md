@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/dashboard
   - crates/wf-core/src/dashboard
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # The dashboard
 

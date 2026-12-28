@@ -6,7 +6,7 @@ covers:
   - apps/web/src/app/styles/states.css
   - apps/web/src/app/styles/buttons.css
   - apps/web/src/app/styles/base.css
-checked: 2026-12-14
+checked: 2026-12-26
 ---
 # Settings
 

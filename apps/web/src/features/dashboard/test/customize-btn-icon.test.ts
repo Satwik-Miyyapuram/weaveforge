@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 
 const src = readFileSync(fileURLToPath(new URL("../ui/dashboard-edit-bar.tsx", import.meta.url)), "utf8");
 
-test("Quick add is one +▾ button, and Customize sits in ⋯", () => {
+test("Quick add is one +▾ button, Customize is a ghost button, and Reset sits in edit mode", () => {
   assert.match(src, /<AddMenu\s+label="Quick add"/);
   assert.doesNotMatch(src, /<AddButton|More ways to add/);
-  assert.match(src, /<MoreMenu/);
-  assert.match(src, /label: "Customize"/);
+  assert.match(src, />\s*Customize\s*</);
+  assert.match(src, />\s*Reset layout\s*</);
   assert.doesNotMatch(src, /dashboard-customize-btn/);
 });
 

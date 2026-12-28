@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ILogEntryManager, LogEntry } from "../../../src/features/logbook/domain/parts.js";
 import { CheckCitationAlertsUseCase } from "../../../src/features/relations/application/parts.js";
+import { NotFoundError, ValidationError, httpStatusForError } from "../../../src/shared/errors.js";
 import type {
   CitationCandidate,
   ICitationSource,
@@ -390,4 +391,37 @@ test("aborts further writes when project id changes mid-check", async () => {
   assert.equal((await logs.list()).length, 0);
   assert.deepEqual((await tracks.getByPaperId(paper.id))?.seenCitingIds, ["p1-old"]);
   assert.equal(result.found, 0);
+});
+
+test("setTracking throws typed 4xx errors for missing paper, missing identifier, or missing provider", async () => {
+  const { papers, useCase } = setup();
+
+  await assert.rejects(useCase.setTracking("missing-id", true), (err: unknown) => {
+    assert.ok(err instanceof NotFoundError);
+    assert.equal(httpStatusForError(err), 404);
+    return true;
+  });
+
+  const noIdPaper: Paper = { ...paper, id: "paper-no-id", doi: undefined, arxivId: undefined };
+  await papers.save(noIdPaper);
+  await assert.rejects(useCase.setTracking(noIdPaper.id, true), (err: unknown) => {
+    assert.ok(err instanceof ValidationError);
+    assert.equal(httpStatusForError(err), 400);
+    return true;
+  });
+
+  const noProvider = new CheckCitationAlertsUseCase({
+    papers,
+    tracks: new InMemoryCitationAlertTrackRepository(),
+    sources: [],
+    logs: logManager(new InMemoryLogEntryRepository(), { nowIso: () => "2026-07-01T12:00:00.000Z" }, () => "l1", false),
+    notifications: new Notifications(),
+    clock: { nowIso: () => "2026-07-01T12:00:00.000Z" },
+  });
+  await papers.save(paper);
+  await assert.rejects(noProvider.setTracking(paper.id, true), (err: unknown) => {
+    assert.ok(err instanceof ValidationError);
+    assert.equal(httpStatusForError(err), 400);
+    return true;
+  });
 });

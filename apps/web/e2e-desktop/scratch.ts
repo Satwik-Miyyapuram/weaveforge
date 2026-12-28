@@ -1,6 +1,6 @@
 /** Scratch-project helpers shared by the explorer specs: each spec writes only inside its own throwaway project. */
 import type { Browser, Page } from "@playwright/test";
-import { expect, openProjectsScreen, waitForProject } from "./dev-app";
+import { expect, findDevPage, openProjectsScreen, waitForProject } from "./dev-app";
 
 /** Makes a project from the projects screen and waits until it is the open one. */
 export async function createProject(app: Page, name: string): Promise<void> {
@@ -31,11 +31,7 @@ export async function newNote(app: Page, name: string): Promise<void> {
 
 /** The Dev page, for hooks that only get the worker's browser. */
 export function devPage(dev: Browser): Page | undefined {
-  for (const context of dev.contexts()) {
-    const found = context.pages().find((p) => new URL(p.url()).origin === "https://app.localhost");
-    if (found) return found;
-  }
-  return undefined;
+  return findDevPage(dev);
 }
 
 /** Returns the vault path of the first text file whose content holds the marker; papers/ is skipped unless asked for. */

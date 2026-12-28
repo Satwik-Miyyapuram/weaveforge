@@ -9,6 +9,6 @@ test("the reset screen's status shell wraps its content in the card (13-18)", ()
   const html = renderToStaticMarkup(createElement(ResetShell, { title: "Password changed" }, createElement("p", null, "body")));
   assert.equal(
     html,
-    '<main class="app-shell"><div class="card crypto-setup-card"><h1 class="screen-title">Password changed</h1><p>body</p></div></main>',
+    '<main class="app-shell"><div class="card auth-card"><h1 class="screen-title">Password changed</h1><p>body</p></div></main>',
   );
 });

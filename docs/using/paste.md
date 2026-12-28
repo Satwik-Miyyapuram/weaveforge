@@ -1,7 +1,7 @@
 ---
 covers:
   - crates/wf-core/src/paste
-checked: 2026-11-14
+checked: 2026-12-25
 ---
 # Paste
 

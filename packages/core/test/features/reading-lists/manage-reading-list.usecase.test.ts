@@ -250,3 +250,99 @@ test("a stale inherited link falls back to a plain row (04-14)", async () => {
     assert.equal(rows[0]!.inheritedFromListId, undefined, code);
   }
 });
+
+test("ancestorListIds stops on parent cycles instead of looping forever", async () => {
+  const { lists, items, uc } = makeUseCase();
+  const a = await uc.createList({ name: "A" });
+  const b = await uc.createList({ name: "B", parentId: a.id });
+  // Introduce a 2-node cycle A -> B -> A and a self-cycle C -> C.
+  await lists.save({ ...a, parentId: b.id });
+  const c = await uc.createList({ name: "C" });
+  await lists.save({ ...c, parentId: c.id });
+
+  await uc.addPaperToList(a.id, "p1");
+  assert.equal((await items.listItems(a.id)).length, 1);
+  assert.equal((await items.listItems(b.id)).length, 1);
+
+  await uc.addPaperToList(c.id, "p2");
+  assert.equal((await items.listItems(c.id)).length, 1);
+});
+
+test("reorderItems runs writes concurrently and restores previous sortOrders on failure", async () => {
+  const { items, uc } = makeUseCase();
+  const list = await uc.createList({ name: "L" });
+  const i1 = await uc.addPaperToList(list.id, "p1");
+  const i2 = await uc.addPaperToList(list.id, "p2");
+  const i3 = await uc.addPaperToList(list.id, "p3");
+
+  // Concurrency check
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const origAdd = items.add.bind(items);
+  items.add = async (item) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 10));
+    inFlight -= 1;
+    return origAdd(item);
+  };
+  await uc.reorderItems(list.id, [i3.id, i1.id, i2.id]);
+  assert.ok(maxInFlight > 1, `expected parallel reorder writes, saw max concurrency ${maxInFlight}`);
+
+  // Mid-loop failure rollback check (every item changes position: i1 1->0, i2 2->1, i3 0->2)
+  const before = new Map((await items.listItems(list.id)).map((i) => [i.id, i.sortOrder]));
+  let failOnce = true;
+  items.add = async (item) => {
+    if (failOnce && item.id === i2.id) {
+      failOnce = false;
+      throw new Error("write failed mid-reorder");
+    }
+    return origAdd(item);
+  };
+  await assert.rejects(() => uc.reorderItems(list.id, [i1.id, i2.id, i3.id]), /write failed mid-reorder/);
+  const after = new Map((await items.listItems(list.id)).map((i) => [i.id, i.sortOrder]));
+  assert.deepEqual(after, before);
+});
+
+test("removeList removes items concurrently and rolls back on mid-loop failure", async () => {
+  const { lists, items, uc } = makeUseCase();
+  const root = await uc.createList({ name: "Root" });
+  const child = await uc.createList({ name: "Child", parentId: root.id });
+  await uc.addPaperToList(child.id, "p1");
+  await uc.addPaperToList(child.id, "p2");
+  await uc.addPaperToList(child.id, "p3");
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const origRemove = items.remove.bind(items);
+  items.remove = async (id) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 10));
+    inFlight -= 1;
+    return origRemove(id);
+  };
+  const origDelete = lists.delete.bind(lists);
+  lists.delete = async (id) => {
+    if (id === root.id) throw new Error("root delete failed");
+    return origDelete(id);
+  };
+
+  await assert.rejects(() => uc.removeList(root.id), /root delete failed/);
+  assert.ok(maxInFlight > 1, `expected parallel item removals, saw max concurrency ${maxInFlight}`);
+  // Child list and all items should be restored after root delete failed.
+  assert.ok(await lists.getById(root.id));
+  assert.ok(await lists.getById(child.id));
+  assert.equal((await items.listItems(child.id)).length, 3);
+  assert.equal((await items.listItems(root.id)).length, 3);
+});
+
+test("addPaperToList rolls back newly created items when an ancestor write fails", async () => {
+  const { items, uc } = failingInheritedAdd(new Error("ancestor write failed"));
+  const parent = await uc.createList({ name: "Parent" });
+  const child = await uc.createList({ name: "Child", parentId: parent.id });
+
+  await assert.rejects(() => uc.addPaperToList(child.id, "p1"), /ancestor write failed/);
+  assert.equal((await items.listItems(child.id)).length, 0);
+  assert.equal((await items.listItems(parent.id)).length, 0);
+});

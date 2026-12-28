@@ -1,7 +1,7 @@
 "use client";
 
 import { errorMessage } from "@weaveforge/core";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { NewReaderAnnotation, ReaderAnnotation } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import {
@@ -74,6 +74,14 @@ export function useAnnotationActions({
 }: AnnotationActionsDeps): AnnotationActions {
   const [annError, setAnnError] = useState<string | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
+  // Monotonic mutation token per annotation ID so an older failed/slow edit
+  // never overwrites or rolls back a newer edit on the same annotation.
+  const editVersionRef = useRef(new Map<string, number>());
+  const bumpVersion = useCallback((id: string) => {
+    const next = (editVersionRef.current.get(id) ?? 0) + 1;
+    editVersionRef.current.set(id, next);
+    return next;
+  }, []);
 
   const persistDraft = useCallback(
     async (draft: NewReaderAnnotation): Promise<ReaderAnnotation | null> => {
@@ -115,24 +123,27 @@ export function useAnnotationActions({
     async (id: string, patch: { comment?: string; tags?: string[]; color?: string; text?: string }) => {
       if (!onAnnotationsChange) return false;
       const change: ChangeAnnotations = onAnnotationsChange;
+      const version = bumpVersion(id);
       // A colour change repaints the highlight, so waiting for the write shows a
       // swatch that stays wrong until the network answers. Apply, then reconcile.
       let previous: ReaderAnnotation | undefined;
       change((prev) =>
         prev.map((a) => {
           if (a.id !== id) return a;
-          previous = a;
+          previous ??= a;
           return applyAnnotationPatch(a, patch);
         }),
       );
       setAnnError(null);
       try {
         const updated = await getContainer().papers.updateReaderAnnotation(id, patch);
-        change((prev) => prev.map((a) => (a.id === id ? updated : a)));
+        if (editVersionRef.current.get(id) === version) {
+          change((prev) => prev.map((a) => (a.id === id ? updated : a)));
+        }
         onActivity?.("annotate", "Updated annotation");
         return true;
       } catch (err) {
-        if (previous) {
+        if (previous && editVersionRef.current.get(id) === version) {
           const restore = previous;
           change((prev) => prev.map((a) => (a.id === id ? restore : a)));
         }
@@ -140,7 +151,7 @@ export function useAnnotationActions({
         return false;
       }
     },
-    [onAnnotationsChange, onActivity],
+    [onAnnotationsChange, onActivity, bumpVersion],
   );
 
   /** Delete a local annotation. No dialog: undo is the safety net. */
@@ -148,9 +159,10 @@ export function useAnnotationActions({
     async (id: string): Promise<boolean> => {
       if (!onAnnotationsChange) return false;
       const change: ChangeAnnotations = onAnnotationsChange;
+      const version = bumpVersion(id);
       let removed: ReaderAnnotation | undefined;
       change((prev) => {
-        removed = prev.find((a) => a.id === id);
+        removed ??= prev.find((a) => a.id === id);
         return prev.filter((a) => a.id !== id);
       });
       // Functional, so this callback does not change with every selection.
@@ -161,7 +173,7 @@ export function useAnnotationActions({
         onActivity?.("annotate", "Deleted annotation");
         return true;
       } catch (err) {
-        if (removed) {
+        if (removed && editVersionRef.current.get(id) === version) {
           const restore = removed;
           change((prev) => (prev.some((a) => a.id === restore.id) ? prev : [...prev, restore]));
         }
@@ -169,7 +181,7 @@ export function useAnnotationActions({
         return false;
       }
     },
-    [onAnnotationsChange, onActivity, setSelectedAnnId],
+    [onAnnotationsChange, onActivity, setSelectedAnnId, bumpVersion],
   );
 
   const pinLocal = useCallback(

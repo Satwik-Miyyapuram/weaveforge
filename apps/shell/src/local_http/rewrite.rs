@@ -252,8 +252,15 @@ fn write_rewrite(
     fs::rename(tmp, file)?;
     // The backup can hold other servers' API keys; once the rewrite reads back it is not needed.
     // One an earlier run made is not this run's to remove.
-    if made_backup && reads_back(file, config) {
-        let _ = fs::remove_file(with_suffix(file, BACKUP_SUFFIX));
+    if made_backup
+        && reads_back(file, config)
+        && let Err(error) = fs::remove_file(with_suffix(file, BACKUP_SUFFIX))
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!(
+            "[local-api] failed to remove MCP config backup: {}",
+            error.kind()
+        );
     }
     Ok(())
 }

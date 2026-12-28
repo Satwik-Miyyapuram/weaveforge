@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::org::{Membership, ORG_INVITE_ROLES, is_explicit_lab_membership};
+use crate::search::js_text::js_trim;
 
 /// Rank of a role for creation rules. Higher ranks can create lower ones; `None` is unknown.
 #[must_use]
@@ -66,11 +67,6 @@ pub fn validate_new_member(
         role: role.to_owned(),
         supervisor_id: non_empty(supervisor_id),
     })
-}
-
-/// Trim with JS `String.prototype.trim` semantics, which also strip the BOM.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
 
 /// Trim an optional value and drop it when empty.

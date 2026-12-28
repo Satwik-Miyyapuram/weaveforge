@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 
-use super::ink_page::{InkPage, InkStroke, clamp_ink_page_size};
+use super::ink_page::{InkColour, InkPage, InkShape, InkStroke, InkTool, clamp_ink_page_size};
 use super::js_math::{max, min, round};
 use super::pressure_byte;
 use super::width::{INK_PEN_WIDTH, clamp_ink_note_width};
@@ -215,11 +215,15 @@ pub fn ink_chunk_layout(
     })
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> u16 {
+pub(super) fn u16_at(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
+pub(super) fn i16_at(bytes: &[u8], at: usize) -> i16 {
+    i16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+pub(super) fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
@@ -382,13 +386,57 @@ pub fn check_ink_chunk_body(body: &[u8]) -> Result<InkChunkBodyInfo, String> {
 }
 
 /// The paper stored as `index`; an unknown index reads as blank.
-fn paper_at(index: u8) -> InkPaper {
+pub(super) fn paper_at(index: u8) -> InkPaper {
     match index {
         1 => InkPaper::Dotted,
         2 => InkPaper::Ruled,
         3 => InkPaper::Grid,
         4 => InkPaper::Wide,
         _ => InkPaper::Blank,
+    }
+}
+
+/// The tool stored as `index`; an unknown index reads as the pen.
+pub(super) fn tool_at(index: u8) -> InkTool {
+    match index {
+        1 => InkTool::Highlighter,
+        2 => InkTool::Shape,
+        _ => InkTool::Pen,
+    }
+}
+
+/// The colour stored as `index`; an unknown index reads as the text colour.
+pub(super) fn colour_at(index: u8) -> InkColour {
+    const COLOURS: [InkColour; 14] = [
+        InkColour::Text,
+        InkColour::Accent,
+        InkColour::Warn,
+        InkColour::Good,
+        InkColour::Info,
+        InkColour::Danger,
+        InkColour::Yellow,
+        InkColour::Red,
+        InkColour::Green,
+        InkColour::Blue,
+        InkColour::Purple,
+        InkColour::Pink,
+        InkColour::Orange,
+        InkColour::Grey,
+    ];
+    COLOURS
+        .get(usize::from(index))
+        .copied()
+        .unwrap_or(InkColour::Text)
+}
+
+/// The shape stored as `index`; an unknown index reads as freehand.
+pub(super) fn shape_at(index: u8) -> InkShape {
+    match index {
+        1 => InkShape::Line,
+        2 => InkShape::Rect,
+        3 => InkShape::Ellipse,
+        4 => InkShape::Arrow,
+        _ => InkShape::None,
     }
 }
 
@@ -945,5 +993,55 @@ mod tests {
             4.0 * 1024.0 * 1024.0,
             4.0 * 1024.0 * 1024.0 + 1.0
         ]));
+    }
+
+    #[test]
+    fn binary_enum_tables_round_trip_every_variant() {
+        for paper in [
+            InkPaper::Blank,
+            InkPaper::Dotted,
+            InkPaper::Ruled,
+            InkPaper::Grid,
+            InkPaper::Wide,
+        ] {
+            assert_eq!(paper_at(paper as u8), paper);
+        }
+        assert_eq!(paper_at(255), InkPaper::Blank);
+
+        for tool in [InkTool::Pen, InkTool::Highlighter, InkTool::Shape] {
+            assert_eq!(tool_at(tool as u8), tool);
+        }
+        assert_eq!(tool_at(255), InkTool::Pen);
+
+        for colour in [
+            InkColour::Text,
+            InkColour::Accent,
+            InkColour::Warn,
+            InkColour::Good,
+            InkColour::Info,
+            InkColour::Danger,
+            InkColour::Yellow,
+            InkColour::Red,
+            InkColour::Green,
+            InkColour::Blue,
+            InkColour::Purple,
+            InkColour::Pink,
+            InkColour::Orange,
+            InkColour::Grey,
+        ] {
+            assert_eq!(colour_at(colour as u8), colour);
+        }
+        assert_eq!(colour_at(255), InkColour::Text);
+
+        for shape in [
+            InkShape::None,
+            InkShape::Line,
+            InkShape::Rect,
+            InkShape::Ellipse,
+            InkShape::Arrow,
+        ] {
+            assert_eq!(shape_at(shape as u8), shape);
+        }
+        assert_eq!(shape_at(255), InkShape::None);
     }
 }

@@ -6,7 +6,7 @@
  * 1. desktop.ini purge
  * 2. Architecture map & docs freshness (check:docs)
  * 3. Commit DCO sign-offs (check:dco)
- * 4. Architectural & code boundaries (check:boundaries - 10 gates)
+ * 4. Architectural & code boundaries (check:boundaries - 11 gates)
  * 5. Generate the bindings and WASM package (generate:rust), then its tests, size budget and typecheck
  * 6. Linter (lint)
  * 7. Bundle budget (bundle:budget, when a .next build manifest exists)
@@ -14,7 +14,7 @@
  * 9. Design page guards (test:e2e:design: targets and overflow, D20 G5/G6)
  * 10. Rust gates (check:rust --local: fmt, clippy, nextest, doctest, deny; scripts/lib/rust-gates.mjs)
  */
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,17 +32,26 @@ function run(cmd, desc) {
   }
 }
 
+function runFile(file, args, desc) {
+  console.log(`\n==> [pre-push] ${desc}...`);
+  try {
+    execFileSync(file, args, { cwd: root, stdio: "inherit" });
+  } catch {
+    console.error(`\n[pre-push] FAILED: ${desc} (${file} ${args.join(" ")})`);
+    process.exit(1);
+  }
+}
+
 // 1. Purge any rogue desktop.ini files
-run("node scripts/clean-desktop-ini.mjs", "Cleaning rogue desktop.ini files");
+runFile(process.execPath, ["scripts/clean-desktop-ini.mjs"], "Cleaning rogue desktop.ini files");
 
 // 2. Ensure docs are fresh. The pre-commit hook leaves them alone (their line
 // counts change with every commit), so they are regenerated here and, when
 // stale, committed on their own. A push cannot pick up a commit made during
 // it, so the push stops and asks to be run again.
 run("npm run docs:generate", "Regenerating architecture docs");
-const docs = GENERATED_DOCS.join(" ");
-if (execSync(`git status --porcelain -- ${docs}`, { cwd: root, encoding: "utf8" }).trim()) {
-  run(`git commit -q -s -m "docs: regenerate generated blocks" -- ${docs}`, "Committing regenerated docs");
+if (execFileSync("git", ["status", "--porcelain", "--", ...GENERATED_DOCS], { cwd: root, encoding: "utf8" }).trim()) {
+  runFile("git", ["commit", "-q", "-s", "-m", "docs: regenerate generated blocks", "--", ...GENERATED_DOCS], "Committing regenerated docs");
   console.error("\n[pre-push] Docs were out of date and are now committed. Run git push again.");
   process.exit(1);
 }
@@ -51,11 +60,11 @@ run("npm run check:docs", "Verifying architecture docs freshness");
 // 3. DCO check against origin/main (or upstream)
 let baseSha = "origin/main";
 try {
-  execSync("git rev-parse --verify origin/main", { stdio: "ignore" });
+  execFileSync("git", ["rev-parse", "--verify", "origin/main"], { cwd: root, stdio: "ignore" });
 } catch {
   baseSha = "HEAD~1";
 }
-run(`node scripts/check-dco.mjs ${baseSha} HEAD`, `Checking DCO sign-offs (${baseSha}..HEAD)`);
+runFile(process.execPath, ["scripts/check-dco.mjs", baseSha, "HEAD"], `Checking DCO sign-offs (${baseSha}..HEAD)`);
 
 // 4. Boundary gates (SOLID, DRY, API routes, UI, contrast, hygiene, MCP, Android, CI parity)
 run("npm run check:boundaries", "Running architectural boundary gates");

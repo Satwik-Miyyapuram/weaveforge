@@ -2,7 +2,7 @@
 covers:
   - apps/shell
   - apps/android
-checked: 2026-12-10
+checked: 2026-12-26
 ---
 # The desktop app
 
@@ -230,9 +230,11 @@ then unlock the keyring and try again.
 - **0.9.8** keeps your device passwords and tokens only in your operating
   system's keychain. The no-account copy of your data runs on your workspace
   files, not on the local database.
-- **1.0.0** is the first stable release. Everything in 0.9.8 is included. The
-  server's personal-table removal is not part of 1.0.0 yet: those tables stay on
-  the server until a later 1.0.x applies it.
+- **1.0.0** is the first stable release. Everything in 0.9.8–0.9.15 is included,
+  along with Tauri CSP hardening, performance and accessibility fixes, and
+  Windows x64/arm64 desktop installers (Tauri-updater signed; not Windows
+  Authenticode signed). The server's personal-table removal stays held until a
+  post-1.0.0 release cycle.
 
 ## A folder on your disk
 
@@ -270,20 +272,6 @@ What this covers:
   account features and stay unavailable. Comments and the lab and team lists
   are among them: they show empty, and adding a comment says to sign in.
 
-## Opening on your last screen
-
-When the window opens, the screen you left is there straight away, while the
-app starts behind it. That first look is a picture of the screen you last saw.
-You cannot click or type in it, and it is swapped for the live screen as soon
-as the app is ready, usually within a second or two. Click or press a key
-before then and the picture goes; that first click is not passed on, so nothing
-you do lands on it.
-
-The picture is kept only on this computer, only for the last three screens of
-the project you had open, and only for the version of the app that drew it.
-Signing out removes it. A different account, a new version, or a screen that
-was too big to keep simply opens the normal way, with the loading screen.
-
 ## Updates
 
 The window checks for a newer version in the background. When one is out,
@@ -312,8 +300,9 @@ The window has its own menu bar:
 - **Help**: Documentation, Keyboard shortcuts, Check for updates… and the
   version number, greyed out.
 
-On Windows, minimizing the window tells it to use less memory: it trims what
-it can rebuild, and gives the normal level back when you restore it.
+On Windows, minimizing the window — or leaving it unfocused for 5 minutes or
+idle without input for 30 seconds — tells WebView2 to use less memory: it trims
+what it can rebuild, and gives the normal level back when you return.
 
 Menu navigation happens inside the page, not with `loadURL` — a load driven from
 the main process starts a fresh document, which would log an account-less copy

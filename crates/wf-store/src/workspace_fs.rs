@@ -1,19 +1,16 @@
 //! The folder mirror's filesystem port, backed by [`Vault`].
 
 use std::io::ErrorKind;
-use std::time::UNIX_EPOCH;
 
 use wf_core::sync::workspace_fs::{FsError, FsKind, WorkspaceFs, WorkspaceStat};
 use wf_core::workspace::UnsafePath;
 
+use crate::to_epoch_ms;
 use crate::vault::{Entry, EntryKind, Vault, VaultError};
 
 /// Converts a vault entry to the port's stat, with the modified time in epoch milliseconds.
 fn to_stat(entry: Entry) -> WorkspaceStat {
-    let modified_ms = entry
-        .modified
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let modified_ms = to_epoch_ms(entry.modified);
     let kind = match entry.kind {
         EntryKind::File => FsKind::File,
         EntryKind::Dir => FsKind::Dir,

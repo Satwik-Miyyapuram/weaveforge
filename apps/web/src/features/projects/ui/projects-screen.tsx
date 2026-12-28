@@ -17,6 +17,8 @@ import { RowButton, Swatch } from "@/components/controls";
 import { recordDate } from "@/components/record";
 import { AddButton } from "@/components/header-actions";
 import type { Project } from "@weaveforge/core";
+import { logToApp } from "@/lib/error-report/app-log";
+import { formatError } from "@/lib/format-error";
 import { projectColour, projectTint } from "../application/project-colour";
 import type { ActivityItem, ActivityKind, DayGroup, ProjectOverview } from "../application/project-overview";
 
@@ -370,6 +372,21 @@ interface Overviews {
   groupByDay?: OverviewModule["groupByDay"];
 }
 
+const OVERVIEW_CONCURRENCY = 4;
+
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 /**
  * Card details and recent items, read from each project folder once the list is in. The module is
  * loaded lazily (root layout budget); without a workspace folder (web) the cards show titles only.
@@ -381,22 +398,33 @@ function useOverviews(projects: readonly Project[]): Overviews {
     if (!key) return;
     let live = true;
     void (async () => {
-      const [{ activeWorkspaceFs }, mod] = await Promise.all([
-        import("@/features/workspace/application/workspace-folder"),
-        import("../application/project-overview"),
-      ]);
-      const fs = activeWorkspaceFs();
-      if (!fs) return;
-      // Folder names cannot hold "/", so it splits the key back into ids safely.
-      const ids = key.split("/");
-      const loaded = await Promise.all(ids.map((id) => mod.loadOverview(fs, { id }).catch(() => null)));
-      if (!live) return;
-      const overviews: Record<string, ProjectOverview> = {};
-      ids.forEach((id, i) => {
-        const o = loaded[i];
-        if (o) overviews[id] = o;
-      });
-      setState({ overviews, groupByDay: mod.groupByDay });
+      try {
+        const [{ activeWorkspaceFs }, mod] = await Promise.all([
+          import("@/features/workspace/application/workspace-folder"),
+          import("../application/project-overview"),
+        ]);
+        const fs = activeWorkspaceFs();
+        if (!fs) return;
+        // Folder names cannot hold "/", so it splits the key back into ids safely.
+        const ids = key.split("/");
+        const loaded = await mapLimit(ids, OVERVIEW_CONCURRENCY, (id) =>
+          mod.loadOverview(fs, { id }).catch(() => null),
+        );
+        if (!live) return;
+        const overviews: Record<string, ProjectOverview> = {};
+        ids.forEach((id, i) => {
+          const o = loaded[i];
+          if (o) overviews[id] = o;
+        });
+        setState({ overviews, groupByDay: mod.groupByDay });
+      } catch (err) {
+        logToApp({
+          level: "warn",
+          source: "projects",
+          message: "Could not load project overviews",
+          detail: formatError(err),
+        });
+      }
     })();
     return () => {
       live = false;

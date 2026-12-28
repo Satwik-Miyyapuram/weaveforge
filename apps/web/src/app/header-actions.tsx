@@ -21,7 +21,7 @@ import { isLocalMode } from "@/backend/providers/files/no-account-mode";
 /** A person, for the account menu. The ellipsis said "more things"; this says
  *  whose things they are, which is what the menu contains. */
 const UserIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="action-icon">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="action-icon" aria-hidden="true">
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21a8 8 0 0 1 16 0" />
   </svg>
@@ -76,11 +76,14 @@ const LogoutIcon = () => (
 export function HeaderActions({
   inbox = true,
   alone = false,
+  showName = false,
 }: {
   /** The Inbox rows, where no sidebar shows them: the phone and the project picker. */
   inbox?: boolean;
   /** No project chip beside it (the collapsed rail): the plain icon button. */
   alone?: boolean;
+  /** Show the account name/email beside the person icon (expanded sidebar footer). */
+  showName?: boolean;
 }) {
   const { user, signOut } = useAuth();
   const { profile, memberships, activeOrgId, switchOrg } = useProfile();
@@ -134,6 +137,7 @@ export function HeaderActions({
             {row.badge !== undefined && <b className="nav-badge">{row.badge}</b>}
           </MenuItemLink>
         ))}
+      {(labs.length > 1 || (inbox && inboxRows.length > 0)) && <div className="wf-sep" role="separator" />}
       {readyCore().accountLinks({ hasProject: !!current, local: isLocalMode() }).map((link) => {
         const Icon = ICONS[link.id];
 
@@ -141,9 +145,16 @@ export function HeaderActions({
         // reloads onto the sign-in screen.
         if (link.id === "signout" || link.id === "signin") {
           return (
-            <MenuItemButton key={link.id} onClick={() => void signOut()} title={link.id === "signout" ? user.email : undefined}>
-              <Icon /><span>{link.label}</span>
-            </MenuItemButton>
+            <div key={link.id}>
+              <div className="wf-sep" role="separator" />
+              <MenuItemButton
+                danger={link.id === "signout"}
+                onClick={() => void signOut()}
+                title={link.id === "signout" ? user.email : undefined}
+              >
+                <Icon /><span>{link.label}</span>
+              </MenuItemButton>
+            </div>
           );
         }
         if (link.id === "projects") {
@@ -191,9 +202,18 @@ export function HeaderActions({
       // like a disclosure that folds, and animated on every open. The chip's own
       // secondary button, so the pair rests and lifts alike; alone, the icon button.
       trigger={alone ? "icon" : "button"}
-      caret={false}
+      caret={showName}
       ariaLabel={attention.total > 0 ? `Account, ${attention.total} waiting` : "Account"}
-      label={<UserIcon />}
+      label={
+        showName ? (
+          <>
+            <UserIcon />
+            <span className="account-btn-name">{profile?.fullName || user.email || "Account"}</span>
+          </>
+        ) : (
+          <UserIcon />
+        )
+      }
       count={attention.total}
     >
       {(close) => (
@@ -262,7 +282,7 @@ function OrgMenuSubmenu({
         </span>
       </MenuItemButton>
       {open && (
-        <SubmenuFlyout anchorRef={rowRef}>
+        <SubmenuFlyout anchorRef={rowRef} onClose={() => setOpen(false)}>
           <div className="org-menu-flyout-list" style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: "200px" }}>
             {labs.map((m) => (
               <MenuItemButton

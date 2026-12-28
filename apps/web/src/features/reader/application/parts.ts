@@ -1,3 +1,4 @@
+import { registerSessionReset } from "@/lib/cache/parts";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { type AppLogInput, logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
@@ -65,9 +66,17 @@ export async function linkPdfSource(
  * blob here, and the reader hands pdf.js the bytes instead of the URL.
  */
 const blobs = new Map<string, Blob>();
+let blobsResetRegistered = false;
 
 /** Makes an object URL for `blob` and remembers the blob until `revokePdfObjectUrl`. */
 export function createPdfObjectUrl(blob: Blob, create: (blob: Blob) => string = (b) => URL.createObjectURL(b)): string {
+  if (!blobsResetRegistered) {
+    blobsResetRegistered = true;
+    registerSessionReset(() => {
+      for (const url of blobs.keys()) URL.revokeObjectURL(url);
+      blobs.clear();
+    });
+  }
   const url = create(blob);
   blobs.set(url, blob);
   return url;

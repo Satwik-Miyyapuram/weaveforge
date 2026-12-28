@@ -136,16 +136,16 @@ ${css.map((file) => `<link rel="stylesheet" href="app/${file}">`).join("\n")}
 <a class="docs-cta" href="https://app.weaveforge.org">Open the app</a>
 </header>
 <div class="docs-backdrop" data-docs-backdrop hidden></div>
-<nav class="docs-tree docs-sheet" aria-label="All topics">
+<nav class="docs-tree docs-sheet" aria-label="All topics" aria-hidden="true" inert>
 ${tree}
 </nav>
 <main class="docs-wrap${home ? "" : " docs-page"}">
 ${main}
 </main>
 <footer class="docs-foot"><div class="docs-wrap"><a href="index.html#stages">All topics</a><a href="release-notices.html">What's new</a><a href="${ISSUES}">Report a problem with the docs</a></div></footer>
-<div class="docs-palette" data-docs-palette hidden>
-<div class="docs-palette-box"><input data-docs-palette-input placeholder="Search help" aria-label="Search help"><ul data-docs-palette-list></ul></div>
-</div>
+<dialog class="docs-palette" data-docs-palette aria-label="Search help">
+<div class="docs-palette-box"><input data-docs-palette-input placeholder="Search help" aria-label="Search help" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="docs-palette-list"><ul id="docs-palette-list" data-docs-palette-list role="listbox"></ul></div>
+</dialog>
 <script src="search-index.js"></script>
 <script src="site.js"></script>
 </body>

@@ -8,26 +8,13 @@
 import type { InkMenuSection } from "@/features/ink";
 
 export interface CanvasMoreActions {
-  onAddText: () => void;
-  onAddGroup: () => void;
-  onAddFile: () => void;
-  onAddLink: () => void;
   onImport: () => void;
   onExport: () => void;
 }
 
-/** What the canvas puts in More: adding cards and moving drawings in and out. */
+/** What the canvas puts in More: Excalidraw transfer (adding items lives solely in Insert). */
 export function canvasMoreSections(actions: CanvasMoreActions): InkMenuSection[] {
   return [
-    {
-      label: "Add",
-      items: [
-        { label: "Text card", onSelect: actions.onAddText },
-        { label: "Group", onSelect: actions.onAddGroup },
-        { label: "Note or file…", onSelect: actions.onAddFile },
-        { label: "Link…", onSelect: actions.onAddLink },
-      ],
-    },
     {
       label: "Excalidraw",
       items: [

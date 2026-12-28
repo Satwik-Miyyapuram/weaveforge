@@ -44,15 +44,16 @@ See `docs/building/design.md` §4 for the full SOLID rubric.
 
 The data lives in Postgres on the project's OCI server (behind PostgREST at
 `api.weaveforge.org`); Supabase handles sign-in only. Apply **every** migration
-to that database before running the app or the integration suite, the
-self-hosted prerequisites first; `0132` is the current head. They are ordered
-and cumulative:
+to that database before running the app or the integration suite, in the
+three-phase order documented in [`db/README.md`](db/README.md) (see
+[`db/migrations/README.md`](db/migrations/README.md) for the full list):
 
 ```bash
-for f in db/migrations-self-hosted-postgres/*.sql db/migrations/*.sql; do
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
-done
+npm run migrate:schema
 ```
+
+Or manually via `psql` (`0000_self_host_prereqs.sql` first, `db/migrations/*.sql`
+second, then self-hosted follow-ups `0025`–`0030`).
 
 The schema started on a Supabase-hosted database and kept its layout
 (`auth.uid()`, the `anon` and `authenticated` roles) when it moved to OCI.
@@ -106,7 +107,7 @@ To add or swap a provider (bibliography, citation, notification, log sync, git r
 1. Implement the port in `@weaveforge/core` (or reuse an existing one).
 2. Add an adapter under `integrations/providers/<name>/`.
 3. Register in `integrations/config.ts`, the wire switch (`wire-integrations.ts` or `wire-citations.ts`), and `integrations/descriptors.ts`.
-4. Add an API proxy route if the browser needs CORS help (`app/api/<name>/route.ts`).
+4. Add a relay route in `apps/relay/server/src/routes.rs` (and local desktop command/route in `apps/shell/src/local_http/` if needed) if the browser needs CORS help.
 5. Project-scoped connector settings go through `FileIntegrationsStore` (workspace-folder settings, keys in the secret store), not a server table.
 6. Document the `NEXT_PUBLIC_*` env var; defaults keep stock behavior.
 
@@ -116,10 +117,10 @@ Run `npm run check:solid` — UI must not import repositories or Supabase direct
 
 The SDK mirrors the same modular shape (`features/<name>/{domain,application,infrastructure}`
 + `container.py` composition root). Nothing in the SDK imports `supabase` — it
-authenticates with a bearer token and talks to the web app's `/api/sdk/*`
-endpoints, which is what keeps database URLs and keys out of training
-environments. HTTP access stays in `infrastructure/`; domain and application
-code must not reach for it.
+authenticates with a bearer token and talks to the `/api/sdk/*` endpoints served
+by the desktop app's local HTTP server or the OCI relay, which is what keeps
+database URLs and keys out of training environments. HTTP access stays in
+`infrastructure/`; domain and application code must not reach for it.
 
 ```bash
 cd python

@@ -56,6 +56,8 @@ export function GraphSidePanel({
   tagToPapers,
   tagToNotes,
   onClose,
+  onFocusLocal,
+  localActive = false,
   onRefresh,
   onSelectPaper,
   onSelectNote,
@@ -71,6 +73,8 @@ export function GraphSidePanel({
   tagToPapers: Map<string, string[]>;
   tagToNotes: Map<string, string[]>;
   onClose: () => void;
+  onFocusLocal?: () => void;
+  localActive?: boolean;
   onRefresh: () => void;
   onSelectPaper: (id: string) => void;
   onSelectNote: (id: string) => void;
@@ -104,6 +108,11 @@ export function GraphSidePanel({
           {paper && <span className="status-pill">{readyCore().enumLabel("paperStatus", paper.status)}</span>}
           {section && <span className="status-pill">{readyCore().humanise(section.status)}</span>}
         </span>
+        {onFocusLocal && !localActive && (
+          <Button variant="ghost" size="sm" onClick={onFocusLocal}>
+            Focus local
+          </Button>
+        )}
         <CloseButton label="Close panel" onClick={onClose} />
       </div>
       {paper && (

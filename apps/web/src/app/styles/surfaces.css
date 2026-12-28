@@ -1,8 +1,29 @@
 /* The brutal and CRT themes draw every surface with an ink border and a hard
  * shadow (brutal.css), so this variant excludes them: each root selector here
  * carries `:not([data-theme="brutal"], ...)`. */
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) {
+  --wf-sh-card-up: var(--card-clay-hover);
+  --wf-sh-card-press: var(--card-clay-press);
+  --wf-field: var(--wf-sunken);
+  --wf-field-rest: var(--well-clay);
+}
+
+/* AMOLED keeps crisp borders on popovers, inputs, buttons, and chrome,
+ * while cards themselves stay cleanly borderless in borderless mode. */
+:root[data-surfaces="borderless"][data-theme="amoled"] :is(
+  .card:not(.popover-panel),
+  .entity-card,
+  .paper-card,
+  .dashboard-card,
+  .artifact-card,
+  .github-link-card,
+  .screening-row
+) {
+  border-color: transparent;
+}
+
 /* ---- L1: resting surfaces ---------------------------------------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .card,
   .graph-wrap,
   .github-link-card,
@@ -29,12 +50,12 @@
   .screening-row
 ) {
   border-color: transparent;
-  box-shadow: var(--e1), var(--rim);
+  box-shadow: var(--card-clay);
 }
 
 /* Images sit flat on the page: borderless like the surfaces above, with no
  * shadow at rest or on hover. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.artifact-thumbs a, .image-thumb, .card-thumb) {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.artifact-thumbs a, .image-thumb, .card-thumb) {
   border-color: transparent;
 }
 
@@ -42,7 +63,7 @@
  * layer above would erase half the effect. Both attributes sit on <html>, so
  * chaining them here is (0,4,0) and outranks the (0,3,0) rule above — the two
  * are otherwise equal, and that one wins only by coming later in the file. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"])[data-theme^="confetti-"] .card {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"])[data-theme^="confetti-"] .card {
   border-color: var(--card-edge, transparent);
 }
 
@@ -51,7 +72,7 @@
    list to (0,3,0) and quietly outranked every later override written against a
    single class — which is how a form nested in a modal kept its rim ("double
    wall"). Anything needing a compound selector gets its own rule. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .graph-focus-legend .graph-legend.card {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .graph-focus-legend .graph-legend.card {
   border-color: transparent;
   box-shadow: var(--e1), var(--rim);
 }
@@ -60,16 +81,16 @@
    subordinate surface, and the tree already says so through indentation and
    the rail on its left — it gets the inset, not a rim, so depth still reads
    downwards through the levels. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .lists-screen .list-children .list-row {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .lists-screen .list-children .list-row {
   border-color: transparent;
   box-shadow: var(--e-inset);
 }
 
 /* Interactive cards animate between levels. Declared separately from the
    resting set so the transition is not paid for by static panels. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card, .paper-card) {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card) {
   border-color: transparent;
-  box-shadow: var(--e1), var(--rim);
+  box-shadow: var(--card-clay);
   transition:
     box-shadow var(--dur-base) var(--layout-ease),
     transform var(--dur-base) var(--layout-ease),
@@ -78,7 +99,7 @@
 
 /* Nested cards stay flat and recessed — a card inside a card that also lifts
    destroys the hierarchy the outer card just established. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card--nested {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .entity-card--nested {
   border-color: transparent;
   box-shadow: var(--e-inset);
 }
@@ -90,31 +111,31 @@
    `.card` is carried in the compound on purpose: L1's `:is()` weighs as much
    as its most specific argument (`.graph-focus-legend .graph-legend.card`),
    so this needs the same weight and must stay *after* L1 to win the cascade. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .modal :is(.add-form, .list-add).card {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .modal :is(.add-form, .list-add).card {
   box-shadow: none;
 }
 
 /* ---- L2: interactive lift ---------------------------------------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):hover {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):hover {
   border-color: transparent;
   background: var(--surface);
-  box-shadow: var(--e2), var(--rim-strong);
+  box-shadow: var(--card-clay-hover);
   translate: var(--wf-lift-x) var(--wf-lift);
 }
 
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):active {
-  box-shadow: var(--rim);
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):active {
+  box-shadow: var(--card-clay-press);
   translate: var(--wf-press) var(--wf-press);
   transition-duration: var(--wf-t-press);
 }
 
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .entity-card--nested[role="button"]:hover {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .entity-card--nested[role="button"]:hover {
   box-shadow: var(--e1), var(--rim);
   transform: none;
 }
 
 /* ---- L3: floating & sticky chrome --------------------------------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .sub-nav,
   .custom-select-menu,
   .popover-panel,
@@ -134,7 +155,7 @@
    `.seg` control, and controls keep their outline. */
 
 /* ---- L4: interrupts ----------------------------------------------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.modal, .comments-sheet) {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.modal, .comments-sheet) {
   border-color: transparent;
   box-shadow: var(--e4), var(--rim);
 }
@@ -144,14 +165,14 @@
    the borderless L1 rule above is more specific and put the rim back, so the
    form read as a card inside a card ("double wall"). Direct children only:
    deliberately nested surfaces (choice cards, thumbs) keep their depth. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.modal, .comments-sheet) > :is(.card, .add-form, .list-add) {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.modal, .comments-sheet) > :is(.card, .add-form, .list-add) {
   border-color: transparent;
   box-shadow: none;
   background: none;
 }
 
 /* ---- Recessed wells: depth *into* the page, not out of it --------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .ai-proposal-content,
   .ai-source-picker,
   .shiki-markdown pre.shiki,
@@ -174,23 +195,23 @@
    to the right — occlusion is the strongest depth cue available on a flat
    viewport, and a shadow falling *onto* the content says "in front" in a way
    a 1px line never does. */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .nav {
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .nav {
   border-color: transparent;
   box-shadow: var(--e3), var(--rim);
 }
 
 @media (min-width: 900px) {
-  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .nav {
+  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .nav {
     border-right-color: transparent;
     box-shadow: var(--sh-nav), var(--nav-line, 0 0 transparent);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card, .paper-card) {
+  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card) {
     transition: box-shadow var(--dur-base) var(--layout-ease);
   }
-  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):hover {
+  :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card[role="presentation"], .paper-card[role="presentation"]):hover {
     transform: none;
   }
 }

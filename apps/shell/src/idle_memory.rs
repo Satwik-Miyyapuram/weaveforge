@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use crate::util::lock_or_recover;
+
 /// How long the window sits unfocused before WebView2 is asked to keep less.
 pub const AWAY_AFTER: Duration = Duration::from_secs(300);
 
@@ -27,6 +29,9 @@ struct Idle {
     /// Bumped on every focus change, so a countdown started by an older blur is void.
     ticket: u64,
     sent_low: bool,
+    /// Handle for the active away countdown task, aborted on focus change so old timers stop immediately.
+    #[cfg(windows)]
+    countdown: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
 /// The one main window's state, shared by the window watcher and `set_input_idle`.
@@ -37,6 +42,8 @@ static IDLE: std::sync::Mutex<Idle> = std::sync::Mutex::new(Idle {
     input_idle: false,
     ticket: 0,
     sent_low: false,
+    #[cfg(windows)]
+    countdown: None,
 });
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -63,6 +70,10 @@ impl Idle {
     /// A focus change. Returns the ticket for the away countdown a blur starts.
     fn focused(&mut self, focused: bool) -> (u64, Option<bool>) {
         self.ticket += 1;
+        #[cfg(windows)]
+        if let Some(handle) = self.countdown.take() {
+            handle.abort();
+        }
         if focused {
             self.away = false;
         }
@@ -73,6 +84,10 @@ impl Idle {
     fn away_elapsed(&mut self, ticket: u64) -> Option<bool> {
         if ticket != self.ticket {
             return None;
+        }
+        #[cfg(windows)]
+        {
+            self.countdown = None;
         }
         self.away = true;
         self.change()
@@ -89,15 +104,16 @@ pub fn watch(window: &tauri::WebviewWindow) {
             // Minimize and restore arrive as resizes on Windows (to and from 0x0).
             tauri::WindowEvent::Resized(_) => {
                 let minimized = watched.is_minimized().unwrap_or(false);
-                lock(&IDLE).resized(minimized)
+                lock_or_recover(&IDLE).resized(minimized)
             }
             tauri::WindowEvent::Focused(focused) => {
-                let (ticket, change) = lock(&IDLE).focused(*focused);
+                let mut idle = lock_or_recover(&IDLE);
+                let (ticket, change) = idle.focused(*focused);
                 if !*focused {
                     let window = watched.clone();
-                    drop(tauri::async_runtime::spawn(async move {
+                    idle.countdown = Some(tauri::async_runtime::spawn(async move {
                         tokio::time::sleep(AWAY_AFTER).await;
-                        if let Some(low) = lock(&IDLE).away_elapsed(ticket) {
+                        if let Some(low) = lock_or_recover(&IDLE).away_elapsed(ticket) {
                             set_target(&window, low);
                         }
                     }));
@@ -125,16 +141,10 @@ pub fn set_input_idle(window: tauri::WebviewWindow<tauri::Wry>, idle: bool) {
     if window.label() != crate::MAIN_WINDOW {
         return;
     }
-    let change = lock(&IDLE).input(idle);
+    let change = lock_or_recover(&IDLE).input(idle);
     if let Some(low) = change {
         set_target(&window, low);
     }
-}
-
-/// A poisoned lock still holds a usable state; the memory target is best effort.
-fn lock(idle: &std::sync::Mutex<Idle>) -> std::sync::MutexGuard<'_, Idle> {
-    idle.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// No memory target outside WebView2.

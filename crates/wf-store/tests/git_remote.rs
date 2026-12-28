@@ -705,6 +705,7 @@ fn token_goes_only_to_the_configured_https_host() {
     let base = "https://github.com/a/b.git";
     assert!(token_may_go_to(base, base));
     assert!(token_may_go_to(base, "https://GitHub.com/other.git"));
+    assert!(token_may_go_to(base, "https://github.com:443/other.git"));
     assert!(token_may_go_to(
         "https://user@github.com/a.git",
         "https://github.com/a.git"
@@ -718,6 +719,16 @@ fn token_goes_only_to_the_configured_https_host() {
     ));
     assert!(!token_may_go_to("not a url", "not a url"));
     assert!(!token_may_go_to("", ""));
+    // Authority-spoofing bypass attempts using `?`, `#`, `\`, or control chars must be rejected.
+    assert!(!token_may_go_to(base, "https://evil.com?@github.com/"));
+    assert!(!token_may_go_to(base, "https://evil.com#@github.com/"));
+    assert!(!token_may_go_to(base, "https://evil.com\\@github.com/"));
+    assert!(!token_may_go_to(base, "https://github.com\\@evil.com/"));
+    assert!(!token_may_go_to(base, "https://git\thub.com/a/b.git"));
+    assert!(!token_may_go_to(
+        base,
+        "https://github.com.evil.com/a/b.git"
+    ));
 }
 
 #[test]

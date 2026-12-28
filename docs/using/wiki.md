@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/wiki
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # The wiki
 

@@ -143,3 +143,17 @@ def test_add_artifacts_with_stale_copy_writes_only_the_artifacts():
     got = repo.get_by_id(exp.id)
     assert got.artifacts == ["https://x/ckpt"]
     assert got.result_note == "mine"
+
+
+def test_mutate_does_not_corrupt_caller_experiment_when_save_fails():
+    repo, _metrics, uc = make_uc()
+    exp = uc.add(NewExperimentInput(name="run", metrics={"a": 1}))
+
+    def boom(_id, _fields):
+        raise RuntimeError("network down")
+
+    repo.save_fields = boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="network down"):
+        uc.record_metrics(exp.id, {"b": 2}, existing=exp)
+    assert exp.metrics == {"a": 1}
+    assert exp.status == "planned"

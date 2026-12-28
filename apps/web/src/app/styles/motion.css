@@ -393,7 +393,8 @@
   position: absolute;
   pointer-events: none;
   border-radius: 2px;
-  mix-blend-mode: multiply;
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
   animation: pdf-reader-target-pulse 2.4s ease-out forwards;
 }
 @media (prefers-reduced-motion: reduce) {

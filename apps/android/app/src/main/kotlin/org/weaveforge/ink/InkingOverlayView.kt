@@ -92,9 +92,15 @@ class InkingOverlayView @JvmOverloads constructor(
     private var lastX = 0f
     private var lastY = 0f
     private var hasLast = false
+    @Volatile
     private var baseWidth = 4f
+    @Volatile
+    private var penColour = Color.BLACK
+    @Volatile
+    private var released = false
 
-    private val penPaint = Paint().apply {
+    /** Owned exclusively by the front-buffer renderer callback thread. */
+    private val rendererPaint = Paint().apply {
         color = Color.BLACK
         strokeWidth = 4f
         style = Paint.Style.STROKE
@@ -104,7 +110,14 @@ class InkingOverlayView @JvmOverloads constructor(
     }
 
     /** One segment of the wet stroke: the renderer's per-call parameter. */
-    private class Segment(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val width: Float)
+    private class Segment(
+        val x0: Float,
+        val y0: Float,
+        val x1: Float,
+        val y1: Float,
+        val width: Float,
+        val colour: Int,
+    )
 
     private val renderer = CanvasFrontBufferedRenderer(
         this,
@@ -115,8 +128,9 @@ class InkingOverlayView @JvmOverloads constructor(
                 bufferHeight: Int,
                 param: Segment,
             ) {
-                penPaint.strokeWidth = param.width
-                canvas.drawLine(param.x0, param.y0, param.x1, param.y1, penPaint)
+                rendererPaint.color = param.colour
+                rendererPaint.strokeWidth = param.width
+                canvas.drawLine(param.x0, param.y0, param.x1, param.y1, rendererPaint)
             }
 
             override fun onDrawMultiBufferedLayer(
@@ -156,7 +170,7 @@ class InkingOverlayView @JvmOverloads constructor(
     }
 
     fun setPenStyle(colour: Int, widthPx: Float) {
-        penPaint.color = colour
+        penColour = colour
         baseWidth = widthPx.coerceAtLeast(0.5f)
     }
 
@@ -166,19 +180,23 @@ class InkingOverlayView @JvmOverloads constructor(
         isStylusDrawing = false
         hasLast = false
         penPointerId = -1
-        renderer.clear()
+        if (!released) renderer.clear()
     }
 
     /** Release everything that outlives the surface. Called from `onDestroy`. */
     fun release() {
         onStrokeFinished = null
+        if (released) return
         clear()
+        released = true
+        renderer.release(cancelPending = true)
     }
 
     private fun inViewport(x: Float, y: Float): Boolean = viewport?.contains(x, y) ?: false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (released) return false
         // Every event that reaches this view is the pen's. The decision about which
         // view owns a touch stream lives in `InkGestureRouter`, behind
         // `InkGestureView.onInterceptTouchEvent` — a palm is rejected and a finger is
@@ -245,12 +263,10 @@ class InkingOverlayView @JvmOverloads constructor(
                             event.getHistoricalX(p, h),
                             event.getHistoricalY(p, h),
                             event.getHistoricalPressure(p, h),
-                            // `getHistoricalEventTime` takes only the pointer index:
-                            // a batched sample has one timestamp per *event*, and
-                            // `historySize` is shared across pointers. Passing `h`
-                            // here is a compile error, which is the good outcome —
-                            // the shape of the API is the documentation.
-                            event.getHistoricalEventTime(p),
+                            // `getHistoricalEventTime(pos)` takes the historical sample
+                            // index `h`: all pointers in a historical sample share one
+                            // event timestamp.
+                            event.getHistoricalEventTime(h),
                         )
                     }
                     record(
@@ -308,6 +324,7 @@ class InkingOverlayView @JvmOverloads constructor(
     }
 
     private fun record(x: Float, y: Float, pressure: Float, t: Long) {
+        if (released) return
         if (strokePoints.size >= MAX_STROKE_SAMPLES * SAMPLES_PER_LINE) {
             // Bounded rather than unbounded: past the ceiling samples are dropped,
             // and the stroke commits what it has when the pen lifts. It ends a
@@ -324,7 +341,7 @@ class InkingOverlayView @JvmOverloads constructor(
         // The first sample is a dot: a zero-length round-capped line.
         val fromX = if (hasLast) lastX else x
         val fromY = if (hasLast) lastY else y
-        renderer.renderFrontBufferedLayer(Segment(fromX, fromY, x, y, width))
+        renderer.renderFrontBufferedLayer(Segment(fromX, fromY, x, y, width, penColour))
         lastX = x
         lastY = y
         hasLast = true

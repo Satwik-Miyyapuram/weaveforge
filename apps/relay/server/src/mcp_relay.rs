@@ -108,7 +108,7 @@ pub async fn relay_get(
     ];
     let mut row = match user_db(&state, &caller).select(TABLE, &query).await {
         Ok(rows) => first_row(rows),
-        Err(_) => Value::Null,
+        Err(err) => return db_failure(&err, "mcp-relay"),
     };
     if row.is_null() {
         return error_response(404, "Relay request not found.");

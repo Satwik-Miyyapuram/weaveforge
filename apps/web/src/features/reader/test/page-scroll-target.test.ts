@@ -59,7 +59,7 @@ test("a page change while a zoom holds the view does not scroll, and releases th
 test("the reader's page scroll goes through it", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../ui/pdf-reader/pdf-reader.tsx", import.meta.url), "utf8");
-  assert.match(src, /pageScrollStep\(pageScrolled\.current, pdf, viewport\.page, trackedPages\.current, suppressPageScroll\.current\)/);
+  assert.match(src, /pageScrollStep\(pageScrolled\.current, pdf, viewport\.page, trackedPages\.current, suppressPageScrollRef\.current\)/);
   assert.match(src, /trackedPages\.current = \[\.\.\.trackedPages\.current, bestPage\]/);
 });
 

@@ -35,10 +35,39 @@ begin
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind = 'r'
   loop
-    execute format(
-      'grant select, insert, update, delete on public.%I to authenticated',
-      t.relname
-    );
+    -- Server-only tables (0078) must never gain authenticated privileges, even
+    -- transiently before 0030 runs.
+    if t.relname in ('share_link_rate_limits', 'org_invite_codes') then
+      null;
+    -- Read-only or definer-written tables (0114, 0118, 0134, 0151, 0156, 0161)
+    -- must never gain direct authenticated writes.
+    elsif t.relname in (
+      'sync_tables',
+      'sync_tombstones',
+      'experiment_metric_names',
+      'release_notices',
+      'shared_docs'
+    ) then
+      execute format('grant select on public.%I to authenticated', t.relname);
+    -- Published snapshots are immutable (0112): no UPDATE.
+    elsif t.relname = 'lab_snapshots' then
+      execute format('grant select, insert, delete on public.%I to authenticated', t.relname);
+    -- Grants are revoked in place, never hard-deleted by clients (0161).
+    elsif t.relname = 'grants' then
+      execute format('grant select, insert, update on public.%I to authenticated', t.relname);
+    -- SDK inbox rows allow client updates only on lease columns (0161).
+    elsif t.relname = 'sdk_inbox' then
+      execute format('grant select, insert, delete on public.%I to authenticated', t.relname);
+      execute format(
+        'grant update (claimed_by, claimed_until) on public.%I to authenticated',
+        t.relname
+      );
+    else
+      execute format(
+        'grant select, insert, update, delete on public.%I to authenticated',
+        t.relname
+      );
+    end if;
     -- service_role bypasses RLS; it is for sync jobs and admin paths, and is
     -- never the role a browser request runs as.
     execute format('grant all on public.%I to service_role', t.relname);

@@ -26,7 +26,7 @@ const rule = (selector: string) => {
 test("hidden, the workspace keeps its size and takes no clicks", () => {
   const hidden = rule(".workspace-host:not([data-shown])");
   assert.match(hidden, /position:\s*fixed/);
-  assert.match(hidden, /inset:\s*var\(--titlebar-h\) 0 0 var\(--nav-rail-width\)/);
+  assert.match(hidden, /inset:\s*var\(--titlebar-h(?:,\s*0px)?\) 0 0 var\(--nav-rail-width(?:,\s*0px)?\)/);
   assert.match(hidden, /visibility:\s*hidden/);
   assert.match(hidden, /pointer-events:\s*none/);
   assert.doesNotMatch(hidden, /display:\s*none/, "display: none would lay every editor out again");

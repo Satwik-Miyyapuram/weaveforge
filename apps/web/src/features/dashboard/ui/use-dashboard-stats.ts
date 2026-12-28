@@ -35,8 +35,17 @@ type StatsCacheEntry = {
   supervision: SupervisionStats | null;
 };
 
+const MAX_STATS_CACHE = 32;
 const statsCache = new Map<string, StatsCacheEntry>();
 registerDashboardUiCacheClear(() => statsCache.clear());
+
+function setStatsCache(key: string, entry: StatsCacheEntry): void {
+  statsCache.delete(key);
+  statsCache.set(key, entry);
+  while (statsCache.size > MAX_STATS_CACHE) {
+    statsCache.delete(statsCache.keys().next().value as string);
+  }
+}
 
 function statsCacheKey(
   projectId: string | null,
@@ -129,7 +138,7 @@ export function useDashboardStats(
       // A partial result is shown but not kept: the next visit should try again
       // rather than paint a failure from the cache as if it were the data.
       if (!result.criticalError && !result.supervisionError) {
-        statsCache.set(cacheKey, entry);
+        setStatsCache(cacheKey, entry);
         writeDeviceSnapshot(snapshotName(projectId), entry);
       }
       setStats(entry.stats);

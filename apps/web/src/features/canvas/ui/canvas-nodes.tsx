@@ -34,6 +34,8 @@ export interface CanvasCardProps {
  * One node drawn at its stored box in page coordinates; the surface finds it by `data-node-id`.
  * Cards are in the Tab order: focus selects one (so Delete and the arrows act on it), Enter opens it.
  */
+const RESIZE_HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
+
 export function CanvasCard(props: CanvasCardProps) {
   const { raw, selected } = props;
   const kind = nodeKind(raw);
@@ -41,7 +43,7 @@ export function CanvasCard(props: CanvasCardProps) {
   const color = colorOf(raw.color);
   return (
     <div
-      className={`canvas-node canvas-node--${kind}${selected ? " canvas-node--selected" : ""}`}
+      className={`canvas-node canvas-node--${kind}${selected ? " canvas-node--selected" : ""}${props.editing ? " canvas-node--editing" : ""}`}
       data-node-id={raw.id}
       data-color={color.attr}
       style={{ left: box.x, top: box.y, width: box.width, height: box.height, ...color.style }}
@@ -59,7 +61,16 @@ export function CanvasCard(props: CanvasCardProps) {
       }}
     >
       <CardBody {...props} kind={kind} />
-      {selected ? <span className="canvas-node__resize" data-resize="" aria-hidden="true" /> : null}
+      {selected
+        ? RESIZE_HANDLES.map((dir) => (
+            <span
+              key={dir}
+              className={`canvas-node__resize canvas-node__resize--${dir}`}
+              data-resize={dir}
+              aria-hidden="true"
+            />
+          ))
+        : null}
     </div>
   );
 }
@@ -177,6 +188,13 @@ function GroupBody({ raw, onChange, onEditStart, onEditEnd }: CanvasCardProps) {
       placeholder="Group"
       onFocus={onEditStart}
       onBlur={onEditEnd}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" || event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
       onChange={(event) => onChange({ label: event.target.value })}
     />
   );

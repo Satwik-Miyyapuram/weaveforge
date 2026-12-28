@@ -3,6 +3,7 @@
 // through `window.fetch`, which the fetch bridge (`ol-host/fetch-bridge.ts`)
 // sends on to Overleaf; the host adds the session and CSRF token.
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { Button } from '@/components/button'
 
 type Handler = (...args: any[]) => any
 
@@ -310,13 +311,13 @@ export function Dashboard({
     >
       <p className="wf-uppy-hint">Drop or paste files here, or</p>
       <div className="wf-uppy-actions">
-        <button type="button" className="uppy-Dashboard-browse btn btn-secondary btn-sm" onClick={() => filesInput.current?.click()}>
+        <Button variant="secondary" size="sm" onClick={() => filesInput.current?.click()}>
           {strings.browseFiles || 'Select files'}
-        </button>
+        </Button>
         {fileManagerSelectionType !== 'files' && (
-          <button type="button" className="btn btn-link btn-sm" onClick={() => folderInput.current?.click()}>
+          <Button variant="link" size="sm" onClick={() => folderInput.current?.click()}>
             {strings.browseFolders || 'select a folder'}
-          </button>
+          </Button>
         )}
       </div>
       <input ref={filesInput} type="file" multiple hidden onChange={onPick} />
@@ -342,15 +343,15 @@ export function Dashboard({
         </ul>
       )}
       {manual && (
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
+        <Button
+          variant="primary"
+          size="sm"
           onClick={() => {
             uppy.upload().catch(() => undefined)
           }}
         >
           Upload {waiting.length} file{waiting.length === 1 ? '' : 's'}
-        </button>
+        </Button>
       )}
     </div>
   )

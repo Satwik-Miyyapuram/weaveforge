@@ -20,6 +20,8 @@ const CONNECT_HINT: &str = "Open WeaveForge, go to Settings → AI & MCP and pre
 const CLOSED_HINT: &str = "WeaveForge is not running. Open WeaveForge, then try again.";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const LOG_PREFIX: &str = "[weaveforge-mcp] ";
+/// Hard cap on the loopback HTTP response size read into memory (16 MiB).
+const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Where the bridge finds the app and the token.
 #[derive(Debug, Clone)]
@@ -238,7 +240,13 @@ async fn exchange(target: &Target, request: &[u8]) -> io::Result<Outcome> {
     };
     stream.write_all(request).await?;
     let mut raw = Vec::new();
-    let _ = stream.read_to_end(&mut raw).await?;
+    let _ = (&mut stream)
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .await?;
+    if raw.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err(invalid("response exceeds size limit"));
+    }
     parse_response(&raw)
 }
 

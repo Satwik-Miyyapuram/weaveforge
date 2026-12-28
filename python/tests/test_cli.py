@@ -24,3 +24,31 @@ def test_import_wandb_parses():
 def test_requires_subcommand():
     with pytest.raises(SystemExit):
         build_parser().parse_args([])
+
+
+def test_list_handles_not_implemented_cleanly(monkeypatch, capsys):
+    closed = []
+
+    class StubExperiments:
+        def list(self):
+            raise NotImplementedError("no GET /api/sdk/experiments")
+
+    class StubApi:
+        def close(self):
+            closed.append(True)
+
+    class StubContainer:
+        experiments = StubExperiments()
+        api = StubApi()
+
+    import weaveforge.container as container_mod
+
+    monkeypatch.setattr(container_mod, "connect", lambda project=None: StubContainer())
+    from weaveforge.cli import main
+
+    rc = main(["list"])
+    assert rc == 1
+    assert closed == [True]
+    err = capsys.readouterr().err
+    assert "not available" in err.lower()
+    assert "Traceback" not in err

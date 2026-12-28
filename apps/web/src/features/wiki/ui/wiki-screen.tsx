@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { LintFinding, WikiPagePlan } from "@weaveforge/core";
+import { getContainer } from "@/bootstrap";
+import { readyCore } from "@/lib/rust-core";
 import { Modal, ModalActions } from "@/components/modal";
 import { formatError } from "@/lib/format-error";
 import {
@@ -19,11 +21,12 @@ import {
   proposeWikiPages,
   regenerateWikiIndex,
   runWikiLint,
-  wikiPageList,
+  wikiOverview,
   type WikiBuildPreview,
 } from "../application/wiki-build";
 import { FormError } from "@/components/form-error";
 import { ScreenHead } from "@/components/screen-head";
+import { ScreenLoader } from "@/components/weaveforge-loader";
 import { WikiPagesCard, type WikiPageRow } from "./wiki-pages";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
@@ -59,6 +62,8 @@ export function WikiScreen() {
   const [sources, setSources] = useState<{ id: string; title: string }[] | null>(null);
   const [scope, setScope] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<WikiPageRow[]>([]);
+  const [pagesLoading, setPagesLoading] = useState(true);
+  const [pagesError, setPagesError] = useState<string | null>(null);
   const [pagesKey, setPagesKey] = useState(0);
   const [query, setQuery] = useState("");
   // On a phone the draft card folds behind the header's "Draft new pages" button.
@@ -68,12 +73,20 @@ export function WikiScreen() {
 
   useEffect(() => {
     let current = true;
-    void wikiPageList()
-      .then((rows) => {
-        if (current) setPages(rows);
+    setPagesLoading(true);
+    setPagesError(null);
+    void wikiOverview()
+      .then((overview) => {
+        if (!current) return;
+        setPages(overview.pages);
+        setLint(overview.lint);
       })
-      .catch(() => {
-        if (current) setPages([]);
+      .catch((err) => {
+        if (!current) return;
+        setPagesError(formatError(err));
+      })
+      .finally(() => {
+        if (current) setPagesLoading(false);
       });
     return () => {
       current = false;
@@ -96,10 +109,6 @@ export function WikiScreen() {
       setBusy(null);
     }
   }, []);
-
-  useEffect(() => {
-    void refreshLint();
-  }, [refreshLint]);
 
   /** Show the documents so a scan can be narrowed before it costs anything. */
   async function chooseSources() {
@@ -190,6 +199,22 @@ export function WikiScreen() {
     });
   }
 
+  async function createWikiPage() {
+    setError(null);
+    try {
+      const existing = await getContainer().vault.listPages();
+      const taken = new Set(existing.map((p) => readyCore().normalizeTitleKey(p.title)));
+      const title = readyCore().uniqueTitle("New concept", taken);
+      const page = await getContainer().vault.manageVaultPage.add({
+        title,
+        body: `# ${title}\n\n#wiki\n`,
+      });
+      router.push(`/notes?page=${encodeURIComponent(page.id)}`);
+    } catch (err) {
+      setError(formatError(err));
+    }
+  }
+
   return (
     <section className="screen wiki-screen">
       <ScreenHead
@@ -197,10 +222,12 @@ export function WikiScreen() {
         eyebrow={`${pages.length} page${pages.length === 1 ? "" : "s"}`}
         search={{ value: query, onChange: setQuery, label: "Search pages" }}
       >
-        <AddButton label="Choose what to scan" disabled={busy !== null} onClick={() => void chooseSources()} />
+        <Button disabled={busy !== null} onClick={openDraft}>
+          Scan notes…
+        </Button>
+        <AddButton label="New wiki page" disabled={busy !== null} onClick={() => void createWikiPage()} />
         <MoreMenu
           items={[
-            { id: "draft", label: "Draft new pages", onSelect: openDraft },
             { id: "recheck", label: "Re-check", disabled: busy !== null, onSelect: () => void refreshLint() },
             { id: "rebuild", label: "Rebuild index page", disabled: busy !== null, onSelect: () => void rebuildIndex() },
             { id: "review", label: "Open review queue", onSelect: () => router.push("/ai-review") },
@@ -209,7 +236,18 @@ export function WikiScreen() {
       </ScreenHead>
 
       {error && <FormError>{error}</FormError>}
+      {pagesError && (
+        <div>
+          <FormError>{pagesError}</FormError>
+          <Button variant="ghost" size="sm" onClick={() => setPagesKey((k) => k + 1)}>
+            Retry
+          </Button>
+        </div>
+      )}
 
+      {pagesLoading && pages.length === 0 && !lint ? (
+        <ScreenLoader status="Loading wiki…" />
+      ) : (
       <div className="wiki-layout">
       <WikiPagesCard pages={pages} query={query} />
       <div
@@ -436,6 +474,7 @@ export function WikiScreen() {
         {indexed && <p className="muted">{indexed}</p>}
       </div>
       </div>
+      )}
       {merge && (
         <MergeDialog
           primaryId={merge.primaryId}
@@ -444,7 +483,6 @@ export function WikiScreen() {
           onMerged={() => {
             setMerge(null);
             setPagesKey((k) => k + 1);
-            void refreshLint();
           }}
         />
       )}

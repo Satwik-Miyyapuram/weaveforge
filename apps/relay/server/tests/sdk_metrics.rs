@@ -142,12 +142,15 @@ async fn non_numeric_step_is_refused_with_its_text() {
 async fn happy_path_downsamples_and_removes_stale_tip() {
     let routes: Routes = vec![
         (
+            "/rest/v1/rpc/highest_stored_metric_steps",
+            vec![json_reply(
+                200,
+                r#"[{"experiment_id":"e1","metric":"m","max_step":10001}]"#,
+            )],
+        ),
+        (
             "/rest/v1/experiment_metrics",
-            vec![
-                json_reply(200, r#"[{"step":10001}]"#),
-                empty_reply(201),
-                empty_reply(204),
-            ],
+            vec![empty_reply(201), empty_reply(204)],
         ),
         ("/rest/v1/experiments", vec![empty_reply(204)]),
     ];
@@ -160,7 +163,22 @@ async fn happy_path_downsamples_and_removes_stale_tip() {
     assert_eq!(run.status, StatusCode::OK);
     assert_eq!(run.json, json!({"ok": true, "received": 3, "stored": 2}));
 
-    let insert = run.seen.iter().find(|s| s.method == "POST").unwrap();
+    let rpc = run
+        .seen
+        .iter()
+        .find(|s| s.target == "/rest/v1/rpc/highest_stored_metric_steps")
+        .unwrap();
+    let rpc_body: Value = serde_json::from_slice(&rpc.body).unwrap();
+    assert_eq!(
+        rpc_body,
+        json!({"p_experiment_ids": ["e1"], "p_metrics": ["m"]})
+    );
+
+    let insert = run
+        .seen
+        .iter()
+        .find(|s| s.method == "POST" && s.target == "/rest/v1/experiment_metrics")
+        .unwrap();
     let rows: Value = serde_json::from_slice(&insert.body).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 2);
     assert_eq!(rows[0]["step"], json!(10002));
@@ -171,18 +189,101 @@ async fn happy_path_downsamples_and_removes_stale_tip() {
 }
 
 #[tokio::test]
+async fn multi_series_batch_uses_single_rpc_and_single_delete() {
+    let routes: Routes = vec![
+        (
+            "/rest/v1/rpc/highest_stored_metric_steps",
+            vec![json_reply(
+                200,
+                r#"[{"experiment_id":"e1","metric":"loss","max_step":10001},{"experiment_id":"e1","metric":"acc","max_step":10001}]"#,
+            )],
+        ),
+        (
+            "/rest/v1/experiment_metrics",
+            vec![empty_reply(201), empty_reply(204)],
+        ),
+        ("/rest/v1/experiments", vec![empty_reply(204)]),
+    ];
+    let points = json!({"points": [
+        {"experiment_id": "e1", "metric": "loss", "step": 10002},
+        {"experiment_id": "e1", "metric": "loss", "step": 10003},
+        {"experiment_id": "e1", "metric": "acc", "step": 10002},
+        {"experiment_id": "e1", "metric": "acc", "step": 10003},
+    ]});
+    let run = ingest(routes, Some(points)).await;
+    assert_eq!(run.status, StatusCode::OK);
+    let methods: Vec<&str> = run.seen.iter().map(|s| s.method.as_str()).collect();
+    assert_eq!(methods, ["POST", "POST", "DELETE", "PATCH"]);
+    assert_eq!(
+        run.seen[0].target,
+        "/rest/v1/rpc/highest_stored_metric_steps"
+    );
+    let rpc_body: Value = serde_json::from_slice(&run.seen[0].body).unwrap();
+    assert_eq!(
+        rpc_body,
+        json!({"p_experiment_ids": ["e1", "e1"], "p_metrics": ["loss", "acc"]})
+    );
+    let delete = run.seen.iter().find(|s| s.method == "DELETE").unwrap();
+    assert!(delete.target.contains("or="), "{}", delete.target);
+}
+
+#[tokio::test]
+async fn delete_stale_tips_chunks_200_long_metrics_under_4kib() {
+    let mut rpc_rows = Vec::new();
+    let mut points = Vec::new();
+    for i in 0..200 {
+        let metric = format!("m{i:03}_{}", "a".repeat(240));
+        rpc_rows.push(json!({"experiment_id": "e1", "metric": metric, "max_step": 10001}));
+        points.push(json!({"experiment_id": "e1", "metric": metric, "step": 10002}));
+        points.push(json!({"experiment_id": "e1", "metric": metric, "step": 10003}));
+    }
+    let mut metrics_replies = vec![empty_reply(201)];
+    for _ in 0..40 {
+        metrics_replies.push(empty_reply(204));
+    }
+    let routes: Routes = vec![
+        (
+            "/rest/v1/rpc/highest_stored_metric_steps",
+            vec![json_reply(200, &Value::Array(rpc_rows).to_string())],
+        ),
+        ("/rest/v1/experiment_metrics", metrics_replies),
+        ("/rest/v1/experiments", vec![empty_reply(204)]),
+    ];
+    let run = ingest(routes, Some(json!({"points": points}))).await;
+    assert_eq!(run.status, StatusCode::OK);
+    let deletes: Vec<&Seen> = run.seen.iter().filter(|s| s.method == "DELETE").collect();
+    assert!(
+        deletes.len() > 10,
+        "expected chunked DELETEs, got {}",
+        deletes.len()
+    );
+    for del in &deletes {
+        assert!(
+            del.target.len() < 4096,
+            "DELETE URL exceeded 4 KiB: {} bytes",
+            del.target.len()
+        );
+    }
+}
+
+#[tokio::test]
 async fn numeric_string_step_is_accepted() {
     let routes: Routes = vec![
         (
-            "/rest/v1/experiment_metrics",
-            vec![json_reply(200, "[]"), empty_reply(201)],
+            "/rest/v1/rpc/highest_stored_metric_steps",
+            vec![json_reply(200, "[]")],
         ),
+        ("/rest/v1/experiment_metrics", vec![empty_reply(201)]),
         ("/rest/v1/experiments", vec![empty_reply(204)]),
     ];
     let run = ingest(routes, Some(json!({"points": [point(&json!(" 7 "))]}))).await;
     assert_eq!(run.status, StatusCode::OK);
     assert_eq!(run.json, json!({"ok": true, "received": 1, "stored": 1}));
-    let insert = run.seen.iter().find(|s| s.method == "POST").unwrap();
+    let insert = run
+        .seen
+        .iter()
+        .find(|s| s.method == "POST" && s.target == "/rest/v1/experiment_metrics")
+        .unwrap();
     let rows: Value = serde_json::from_slice(&insert.body).unwrap();
     assert_eq!(rows[0]["step"], json!(7));
 }
@@ -211,9 +312,10 @@ async fn falsy_metric_passes_through_without_a_read() {
 async fn ingest_touches_running_experiments() {
     let routes: Routes = vec![
         (
-            "/rest/v1/experiment_metrics",
-            vec![json_reply(200, "[]"), empty_reply(201)],
+            "/rest/v1/rpc/highest_stored_metric_steps",
+            vec![json_reply(200, "[]")],
         ),
+        ("/rest/v1/experiment_metrics", vec![empty_reply(201)]),
         ("/rest/v1/experiments", vec![empty_reply(204)]),
     ];
     let run = ingest(routes, Some(json!({"points": [point(&json!(1))]}))).await;

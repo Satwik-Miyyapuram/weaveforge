@@ -28,39 +28,84 @@ val appUrl: String = System.getenv("WEAVEFORGE_URL")?.takeIf { it.isNotBlank() }
  * parts and fall back rather than failing the whole build on a malformed dev URL.
  */
 val appUri: URI? = runCatching { URI(appUrl) }.getOrNull()
-val appHost: String = appUri?.host?.takeIf { it.isNotBlank() } ?: "app.weaveforge.org"
+val rawAppHost: String = appUri?.host?.takeIf { it.isNotBlank() } ?: "app.weaveforge.org"
+val safeHostPattern = Regex("^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]+\\])$")
+require(safeHostPattern.matches(rawAppHost)) {
+    "Invalid WEAVEFORGE_URL host: $rawAppHost"
+}
+val appHost: String = rawAppHost
 val appIsCleartext: Boolean = (appUri?.scheme ?: "https").lowercase() == "http"
 
+val rawAuthHost: String? = System.getenv("WEAVEFORGE_AUTH_HOST")?.trim()?.takeIf { it.isNotEmpty() }
+if (rawAuthHost != null) {
+    require(safeHostPattern.matches(rawAuthHost)) {
+        "Invalid WEAVEFORGE_AUTH_HOST host: $rawAuthHost"
+    }
+}
+val authHost: String? = rawAuthHost
+
+fun javaStringLiteral(value: String): String {
+    val escaped = buildString(value.length + 4) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                else -> append(ch)
+            }
+        }
+    }
+    return "\"$escaped\""
+}
+
 /**
- * Hosts the WebView may load, and the ones it may then call the ink bridge from.
+ * Top-level hosts the WebView may navigate to (and expose the ink bridge on).
  *
  * The bridge is a capability granted to a *WebView*, not to an origin: a
  * `@JavascriptInterface` object is visible to every document that loads in it,
  * and Android's own lint calls untrusted content in a WebView with a JS
- * interface the most common WebView vulnerability. A default `WebViewClient`
- * has no navigation policy at all — `shouldOverrideUrlLoading` returns false,
- * meaning "load everything here" — so an OAuth redirect, a DOI link in a paper,
- * or a collaborator's `<a href>` in a shared note all become callers.
- *
- * The list is deliberately a build-time constant rather than something read from
- * the page: a policy the loaded document can influence is not a policy.
+ * interface the most common WebView vulnerability. Keep this top-level list
+ * narrow to exact first-party and OAuth origins; sub-resource origins (CDN,
+ * fonts, avatars, R2 storage) live in [appAllowedResourceHosts] below.
  */
 val appAllowedHosts: String = buildList {
     add("app.weaveforge.org")
     add("api.weaveforge.org")
     add("weaveforge.org")
-    add("supabase.co")
-    add("google.com")
-    add("gstatic.com")
-    add("googleusercontent.com")
-    add("googleapis.com")
-    add("google-analytics.com")
-    add("googletagmanager.com")
-    add("cloudflarestorage.com")
+    add("accounts.google.com")
+    // Self-hosters using a custom auth host (e.g. a pinned Supabase project host)
+    // can opt in at build time without wildcarding all of *.supabase.co.
+    if (authHost != null && !contains(authHost)) add(authHost)
     // A development URL names its own host, and it is the only other one the
     // shell may ever load.
     if (appHost.isNotBlank() && !contains(appHost)) add(appHost)
 }.joinToString(",")
+
+/**
+ * First-party hosts permitted for the deadlines widget feed URL. Never includes
+ * third-party OAuth or auth hosts.
+ */
+val appWidgetAllowedHosts: String = buildList {
+    add("app.weaveforge.org")
+    add("api.weaveforge.org")
+    add("weaveforge.org")
+    if (appHost.isNotBlank() && !contains(appHost)) add(appHost)
+}.joinToString(",")
+
+/**
+ * Hosts the WebView may fetch sub-resources (API, R2 blobs, fonts, OAuth
+ * scripts/avatars) from without granting them top-level document navigation.
+ */
+val appAllowedResourceHosts: String = buildList {
+    addAll(appAllowedHosts.split(","))
+    add("cloudflarestorage.com")
+    add("fonts.googleapis.com")
+    add("fonts.gstatic.com")
+    add("ssl.gstatic.com")
+    add("apis.google.com")
+    add("googleusercontent.com")
+}.distinct().joinToString(",")
 
 /**
  * A scoped cleartext policy, generated rather than global.
@@ -80,10 +125,13 @@ val generateNetworkSecurityConfig by tasks.registering {
     val httpsHosts = appAllowedHosts
     inputs.property("host", host)
     inputs.property("cleartext", cleartext.toString())
+    inputs.property("httpsHosts", httpsHosts)
     outputs.dir(outDir)
     doLast {
         val xmlDir = outDir.get().asFile.resolve("xml")
         xmlDir.mkdirs()
+        // XML 1.0 forbids `--` inside comments (e.g. punycode IDN `xn--...` hosts).
+        val safeHostsComment = httpsHosts.replace("--", "- -")
         // Only the named development host is exempted, and only in a build that
         // asked for plaintext. Everything else is offline in the clear.
         val domainConfig = if (cleartext) {
@@ -106,7 +154,7 @@ val generateNetworkSecurityConfig by tasks.registering {
               application-wide android:usesCleartextTraffic flag this replaces
               could not express "this host only".
 
-              Hosts the shell may load: $httpsHosts
+              Hosts the shell may load: $safeHostsComment
             -->
             <network-security-config>
               <base-config cleartextTrafficPermitted="false">
@@ -129,12 +177,14 @@ android {
         applicationId = "org.weaveforge.ink"
         minSdk = 29
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.9.11"
-        buildConfigField("String", "APP_URL", "\"$appUrl\"")
+        versionCode = 17
+        versionName = "1.0.0"
+        buildConfigField("String", "APP_URL", javaStringLiteral(appUrl))
         // Comma-separated. The navigation policy reads this; nothing in the page
         // can add to it.
-        buildConfigField("String", "ALLOWED_HOSTS", "\"$appAllowedHosts\"")
+        buildConfigField("String", "ALLOWED_HOSTS", javaStringLiteral(appAllowedHosts))
+        buildConfigField("String", "ALLOWED_RESOURCE_HOSTS", javaStringLiteral(appAllowedResourceHosts))
+        buildConfigField("String", "WIDGET_ALLOWED_HOSTS", javaStringLiteral(appWidgetAllowedHosts))
         // Google's web OAuth client (public). The account picker asks for an ID
         // token for this audience, which is the one the auth server accepts.
         buildConfigField(

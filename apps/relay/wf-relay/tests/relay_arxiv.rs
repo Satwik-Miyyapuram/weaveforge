@@ -177,6 +177,10 @@ async fn relays_atom_verbatim() {
                 "content-type".to_string(),
                 "application/atom+xml".to_string()
             ),
+            (
+                "content-security-policy".to_string(),
+                "default-src 'none'; sandbox".to_string()
+            ),
             ("x-content-type-options".to_string(), "nosniff".to_string()),
         ]
     );
@@ -235,6 +239,10 @@ async fn missing_content_type_defaults() {
     assert_eq!(
         answer.header("content-type"),
         Some("application/atom+xml; charset=utf-8")
+    );
+    assert_eq!(
+        answer.header("content-security-policy"),
+        Some("default-src 'none'; sandbox")
     );
     assert_eq!(answer.header("x-content-type-options"), Some("nosniff"));
     assert_eq!(answer.body, b"<feed/>".to_vec());

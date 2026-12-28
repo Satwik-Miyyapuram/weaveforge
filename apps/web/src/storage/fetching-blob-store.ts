@@ -50,7 +50,11 @@ export class FetchingBlobStore implements IBlobFetcher {
     if (this.reader) return this.reader.fetchBlob(bucket, path, fallbackContentType);
     const bytes = await this.fetchBytes(bucket, path);
     const type = fallbackContentType ?? (await loadCore()).guessBlobContentType(path);
-    return new Blob([bytes.slice()], { type });
+    const part: BlobPart =
+      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? (bytes.buffer as ArrayBuffer)
+        : bytes.slice();
+    return new Blob([part], { type });
   }
 
   async fetchBlobs(
@@ -69,9 +73,9 @@ export class FetchingBlobStore implements IBlobFetcher {
         try {
           const res = await fetch(url);
           if (!res.ok) return;
-          const bytes = new Uint8Array(await res.arrayBuffer());
+          const buf = await res.arrayBuffer();
           const type = fallbackContentType ?? (await loadCore()).guessBlobContentType(path);
-          out.set(path, new Blob([bytes.slice()], { type }));
+          out.set(path, new Blob([buf], { type }));
         } catch {
           // skip broken assets
         }

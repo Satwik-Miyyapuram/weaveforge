@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use crate::papers::paper::extract_hashtags;
+use crate::papers::paper::collect_hashtags;
 
 /// The part of a paper the graph tags read: its tag list.
 #[derive(Debug, Clone, Deserialize)]
@@ -39,10 +39,22 @@ pub struct NamedList {
     pub name: String,
 }
 
+/// The hashtags of one note from borrowed `title` and optional `body`, in order.
+#[must_use]
+pub(crate) fn note_tags_from_parts(title: &str, body: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    collect_hashtags(title, &mut seen, &mut out);
+    if let Some(body) = body {
+        collect_hashtags(body, &mut seen, &mut out);
+    }
+    out
+}
+
 /// The hashtags of one note, in the order they appear.
 #[must_use]
 pub fn note_tags(note: &TaggedNote) -> Vec<String> {
-    extract_hashtags(Some(&format!("{}\n{}", note.title, note.body)))
+    note_tags_from_parts(&note.title, Some(&note.body))
 }
 
 /// Every tag the graph can filter by, sorted in UTF-16 order: paper tags, note

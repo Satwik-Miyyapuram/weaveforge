@@ -22,7 +22,16 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
     c = connect(project=args.project)
     try:
-        rows = c.experiments.list()
+        try:
+            rows = c.experiments.list()
+        except NotImplementedError as exc:
+            print(
+                f"weaveforge list is not available over the SDK HTTP API: {exc}\n"
+                "Open Experiments in the WeaveForge app to browse runs, or query "
+                "PostgREST directly with PostgrestExperimentRepository.",
+                file=sys.stderr,
+            )
+            return 1
     finally:
         c.api.close()
     if not rows:

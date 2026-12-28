@@ -171,10 +171,37 @@ const openUrl = (() => {
   return readyCore().sanitizePdfUrl(url);
 })();
 
+  const evictCanvas = useCallback((pageNumber: number) => {
+    renderedPages.current.delete(pageNumber);
+    renderingPages.current.delete(pageNumber);
+    paintedPages.current.delete(pageNumber);
+    evicted.current.set(pageNumber, (evicted.current.get(pageNumber) ?? 0) + 1);
+
+    const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
+    if (host) {
+      const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
+      if (img) clearPageBitmap(img);
+      const textLayer = host.querySelector<HTMLElement>(".pdf-reader-textlayer");
+      if (textLayer) clearTextLayerBuilt(textLayer);
+      textLayer?.replaceChildren();
+    }
+  }, []);
+
+  const evictPage = useCallback((pageNumber: number) => {
+    evictCanvas(pageNumber);
+    textLayers.current.delete(pageNumber);
+    const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
+    if (textLayer) {
+      clearTextLayerBuilt(textLayer);
+      textLayer.replaceChildren();
+    }
+  }, [evictCanvas]);
+
 useEffect(() => {
   // Released: nothing is open (the cleanup of the last show closed it).
   if (!keepDoc) return;
   let cancelled = false;
+  const controller = new AbortController();
   let doc: PdfiumDocument | null = null;
   renderGeneration.current += 1;
   renderedPages.current.clear();
@@ -227,7 +254,7 @@ useEffect(() => {
         if (objectBytes) {
           bytes = objectBytes;
         } else {
-          const res = await fetch(safeUrl, { headers: httpHeaders });
+          const res = await fetch(safeUrl, { headers: httpHeaders, signal: controller.signal });
           if (!res.ok) throw new Error(`This PDF could not be fetched (${res.status}).`);
           bytes = new Uint8Array(await res.arrayBuffer());
         }
@@ -374,7 +401,7 @@ useEffect(() => {
         }
       })();
     } catch (err) {
-      if (cancelled) return;
+      if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
       // A cached copy that will not open is recoverable: the screen can drop
       // it and refetch from the network. Offer that before showing an error,
       // so a bad cache entry is not a dead end.
@@ -389,6 +416,7 @@ useEffect(() => {
   const layers = textLayers.current;
   return () => {
     cancelled = true;
+    controller.abort();
     // Pages whose bitmap went but whose text layer stayed are held too.
     const held = new Set([...painted, ...layers.keys()]);
     layers.clear();
@@ -427,32 +455,6 @@ useEffect(() => {
     async (pageNumber: number) => (pdf ? pageTextItems(pdf, pageNumber) : []),
     [pdf],
   );
-
-  const evictCanvas = useCallback((pageNumber: number) => {
-    renderedPages.current.delete(pageNumber);
-    renderingPages.current.delete(pageNumber);
-    paintedPages.current.delete(pageNumber);
-    evicted.current.set(pageNumber, (evicted.current.get(pageNumber) ?? 0) + 1);
-
-    const host = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`);
-    if (host) {
-      const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
-      if (img) clearPageBitmap(img);
-      const textLayer = host.querySelector<HTMLElement>(".pdf-reader-textlayer");
-      if (textLayer) clearTextLayerBuilt(textLayer);
-      textLayer?.replaceChildren();
-    }
-  }, []);
-
-  const evictPage = useCallback((pageNumber: number) => {
-    evictCanvas(pageNumber);
-    textLayers.current.delete(pageNumber);
-    const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
-    if (textLayer) {
-      clearTextLayerBuilt(textLayer);
-      textLayer.replaceChildren();
-    }
-  }, [evictCanvas]);
 
   const renderPage = useCallback(
     async (pageNumber: number) => {

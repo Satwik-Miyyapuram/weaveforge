@@ -5,7 +5,7 @@
 import type { RowMetrics } from "@weaveforge/wasm";
 
 /** One row's height, matching `.explorer-row` in editor-workspace.css. */
-export const EXPLORER_ROW_PX = 25;
+export const EXPLORER_ROW_PX = 28;
 /** Painted before the panel has a size to measure: more than a screenful. */
 export const EXPLORER_FIRST_PAINT_ROWS = 60;
 /** Painted past each edge of the view, so a scroll never shows a blank row. */

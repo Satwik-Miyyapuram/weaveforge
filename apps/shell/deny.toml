@@ -26,6 +26,8 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5 (tauri-plugin-opener); merged into zbus 6, no fix on 5" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5 (tauri-plugin-opener); merged into zbus 6, no fix on 5" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5 (tauri-plugin-opener); merged into zbus 6, no fix on 5" },
+  # Only affects git2::DiffBinaryFile::data(), which is never called anywhere in this repo.
+  { id = "RUSTSEC-2026-0706", reason = "DiffBinaryFile::data() is never called in wf-store or weaveforge-shell; upgrade to git2 0.22 post-1.0.0" },
 ]
 
 [licenses]
@@ -92,8 +94,6 @@ skip = [
   { crate = "foreign-types-shared@0.1", reason = "foreign-types 0.3 via openssl, see above" },
   { crate = "openssl-probe@0.1", reason = "git2 0.21 on 0.1; native-tls on 0.2" },
   { crate = "windows-sys@0.60", reason = "rfd 0.16 (folder picker of tauri-plugin-dialog) on 0.60; the rest on 0.61" },
-  # The skip below is for the relay server (axum); the local Postgres stack was removed in 0.9.8.
-  { crate = "base64@0.22", reason = "axum 0.8 (wf-relay-server) on 0.22; the rest on 0.23" },
 ]
 
 [sources]

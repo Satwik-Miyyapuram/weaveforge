@@ -12,7 +12,7 @@ import type { InkRecogniser, InkRecognitionHints } from "@weaveforge/core";
 import type { PenHaptics } from "../application/parts-4";
 import type { InkChunkStore, InkStoredPage } from "../application/parts-1";
 import type { InkBoardView } from "./ink-board-layer";
-import type { InkMenuSection } from "./ink-bar-menus";
+import type { InkMenuAction, InkMenuSection } from "./ink-bar-menus";
 import type { InkNoteBackup } from "./use-ink-note-store";
 
 /** A page as the host holds it: the sidecar's view of it. */
@@ -65,6 +65,7 @@ export interface InkHostProps {
   board?: {
     size: number;
     layer: (view: InkBoardView) => ReactNode;
+    insertItems?: readonly InkMenuAction[];
     moreSections?: readonly InkMenuSection[];
     barEnd?: ReactNode;
     history?: {

@@ -83,7 +83,7 @@
     cursor: grab;
   }
   h1 { margin: 0; font-size: calc(var(--fs) + 3px); font-weight: 800; letter-spacing: -0.02em; }
-  .today { font-size: var(--fs-sm); font-weight: 600; opacity: 0.75; }
+  .today { font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); }
   .late-count {
     margin-left: auto;
     font-size: var(--fs-sm);
@@ -132,7 +132,14 @@
   }
   .when.soon { background: var(--soon); color: var(--soon-ink); }
   .when.late { background: var(--late); color: var(--late-ink); }
-  .blocked { color: var(--late-ink); font-weight: 700; }
+  .blocked {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    background: var(--late);
+    color: var(--late-ink);
+    font-weight: 700;
+  }
   .empty { padding: 22px 14px; color: var(--muted); font-size: var(--fs); }
   footer {
     display: flex;
@@ -145,6 +152,11 @@
   }
   footer .undated { flex: 1; }
   button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    min-width: 44px;
     font: inherit;
     font-size: var(--fs-sm);
     font-weight: 700;
@@ -152,9 +164,15 @@
     background: var(--well);
     border: var(--bw) solid var(--line);
     border-radius: var(--radius-sm);
-    padding: 3px 10px;
+    padding: 4px 10px;
     box-shadow: var(--sh-sm);
     cursor: pointer;
+  }
+  @media (pointer: coarse) {
+    button {
+      min-height: 44px;
+      min-width: 44px;
+    }
   }
   button:hover { filter: brightness(1.06); }
   button:active { transform: translate(2px, 2px); box-shadow: none; }
@@ -180,15 +198,37 @@
   "use strict";
   const DAY = 86400000;
 
-  /** Days from today to `date`, counted in this computer's own time zone. */
+  /** Strict YYYY-MM-DD parser; returns null for missing or invalid calendar dates. */
+  function parseIsoDate(date) {
+    if (typeof date !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+    if (!match) return null;
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    const utc = Date.UTC(y, m - 1, d);
+    const check = new Date(utc);
+    if (
+      check.getUTCFullYear() !== y ||
+      check.getUTCMonth() !== m - 1 ||
+      check.getUTCDate() !== d
+    ) {
+      return null;
+    }
+    return { y, m, d, utc };
+  }
+
+  /** Days from today to `date`, counted in this computer's own time zone; null if malformed. */
   function daysUntil(date) {
-    const [y, m, d] = date.split("-").map(Number);
+    const parsed = parseIsoDate(date);
+    if (!parsed) return null;
     const now = new Date();
     const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-    return Math.round((Date.UTC(y, m - 1, d) - today) / DAY);
+    return Math.round((parsed.utc - today) / DAY);
   }
 
   function whenText(days) {
+    if (days === null || !Number.isFinite(days)) return "Undated";
     if (days === 0) return "Today";
     if (days === 1) return "Tomorrow";
     if (days === -1) return "1 day late";
@@ -216,8 +256,12 @@
       document.getElementById("list").replaceChildren(el("li", "empty", "Open WeaveForge to load your plan"));
       return;
     }
-    const items = data.items.map((item) => ({ ...item, days: daysUntil(item.date) }));
-    const late = items.filter((item) => item.days < 0 && item.status !== "done").length;
+    const rawItems = Array.isArray(data.items) ? data.items : [];
+    const items = rawItems.map((item) => {
+      const parsed = parseIsoDate(item.date);
+      return { ...item, parsed, days: parsed ? daysUntil(item.date) : null };
+    });
+    const late = items.filter((item) => item.days !== null && item.days < 0 && item.status !== "done").length;
     const lateBadge = document.getElementById("late");
     lateBadge.hidden = late === 0;
     lateBadge.textContent = `${late} late`;
@@ -233,13 +277,12 @@
       what.append(el("div", "title", item.title));
       const meta = el("div", "meta");
       if (item.status === "blocked") meta.append(el("span", "blocked", "Blocked"), " · ");
-      meta.append(
-        item.project ?? "No project",
-        " · ",
-        new Date(`${item.date}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }),
-      );
+      const dateLabel = item.parsed
+        ? new Date(item.parsed.y, item.parsed.m - 1, item.parsed.d).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+        : "Undated";
+      meta.append(item.project ?? "No project", " · ", dateLabel);
       what.append(meta);
-      const tone = item.days < 0 ? " late" : item.days <= 3 ? " soon" : "";
+      const tone = item.days === null ? "" : item.days < 0 ? " late" : item.days <= 3 ? " soon" : "";
       row.append(what, el("span", `when${tone}`, whenText(item.days)));
       list.append(row);
     }

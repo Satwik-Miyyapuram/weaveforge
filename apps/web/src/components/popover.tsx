@@ -13,11 +13,17 @@ import { VIEWPORT_PAD } from "./viewport-pad";
  * above when it fits there, else on the roomier side. `maxHeight` is the room on
  * that side, so a panel taller than the window scrolls inside it.
  */
-export function placePopover(tr: { top: number; bottom: number }, ph: number, vh: number, pad: number): { top: number; maxHeight: number } {
+export function placePopover(
+  tr: { top: number; bottom: number },
+  ph: number,
+  vh: number,
+  pad: number,
+  topPad = pad,
+): { top: number; maxHeight: number } {
   const below = vh - pad - (tr.bottom + 6);
-  const above = tr.top - 6 - pad;
-  if (ph <= below || above <= below) return { top: tr.bottom + 6, maxHeight: Math.max(0, below) };
-  return { top: Math.max(pad, tr.top - 6 - ph), maxHeight: above };
+  const above = tr.top - 6 - topPad;
+  if (ph <= below || above <= below) return { top: Math.max(topPad, tr.bottom + 6), maxHeight: Math.max(0, below) };
+  return { top: Math.max(topPad, tr.top - 6 - ph), maxHeight: Math.max(0, above) };
 }
 
 /** What the trigger is drawn as; each maps to one button primitive. */
@@ -112,7 +118,12 @@ export function Popover({
       let left = align === "right" ? tr.right - pw : tr.left;
       left = Math.max(VIEWPORT_PAD, Math.min(left, vw - pw - VIEWPORT_PAD));
 
-      const { top, maxHeight } = placePopover(tr, ph, vh, VIEWPORT_PAD);
+      const titlebarH =
+        typeof getComputedStyle === "function"
+          ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--titlebar-h")) || 0
+          : 0;
+      const topPad = Math.max(VIEWPORT_PAD, titlebarH + 6);
+      const { top, maxHeight } = placePopover(tr, ph, vh, VIEWPORT_PAD, topPad);
 
       setPanelPos({
         position: "fixed",
@@ -228,9 +239,10 @@ export function Popover({
               {typeof children === "function" ? children(() => setOpen(false)) : children}
             </div>
           );
-          // `document.body` is safe here: the panel only exists once `open`, and
-          // open is false in any server render.
-          return portal ? createPortal(panel, document.body) : panel;
+          // `document.body` is safe here in a browser; headless tests without a body fall back inline.
+          return portal && typeof document !== "undefined" && document.body
+            ? createPortal(panel, document.body)
+            : panel;
         })()}
     </div>
   );

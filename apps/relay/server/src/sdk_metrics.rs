@@ -28,6 +28,10 @@ use crate::sdk::{
 pub const MAX_POINTS_PER_REQUEST: usize = 5000;
 /// Most distinct `(experiment, metric)` series one request may carry.
 pub const MAX_SERIES_PER_REQUEST: usize = 200;
+/// Maximum `or=(...)` clauses per stale-tip DELETE request.
+const MAX_DELETE_CLAUSES_PER_BATCH: usize = 20;
+/// Maximum URL-encoded byte length of the `or=(...)` query value per stale-tip DELETE.
+const MAX_DELETE_QUERY_BYTES: usize = 3500;
 
 /// Rows to insert and stale tips to clear, from one batch.
 struct Batch {
@@ -108,22 +112,7 @@ pub async fn ingest_metrics(db: &UserDb<'_>, body: Option<Value>, now_ms: i64) -
         return db_failure(&err, "sdk-metrics");
     }
     // After the insert, so a failed insert leaves the stored curve untouched.
-    for tip in batch.stale_tips {
-        let query = [
-            ("experiment_id", eq(&tip.experiment_id)),
-            ("metric", eq(&tip.metric)),
-            ("step", eq(&tip.step.to_string())),
-        ];
-        if let Err(err) = db.delete("experiment_metrics", &query).await {
-            eprintln!(
-                "{}",
-                log_line(
-                    &err,
-                    &format!("sdk-metrics stale tip delete, step {}", tip.step)
-                )
-            );
-        }
-    }
+    delete_stale_tips(db, &batch.stale_tips).await;
     if !ids.is_empty() {
         // Heartbeat: metric streams keep the run alive; revive wrongly-abandoned live SDK runs.
         let query = [
@@ -131,13 +120,117 @@ pub async fn ingest_metrics(db: &UserDb<'_>, body: Option<Value>, now_ms: i64) -
             ("status", "in.(\"running\",\"abandoned\")".to_string()),
         ];
         let patch = json!({"started_at": format_instant(now_ms), "status": "running"});
-        // A failed heartbeat must not fail a batch that is already stored.
-        let _ = db.update("experiments", &query, &patch).await;
+        // A failed heartbeat must not fail a batch that is already stored, but it is logged.
+        if let Err(err) = db.update("experiments", &query, &patch).await {
+            eprintln!("{}", log_line(&err, "sdk-metrics heartbeat"));
+        }
     }
     json_response(
         200,
         &json!({"ok": true, "received": received, "stored": stored}),
     )
+}
+
+/// Removes superseded off-grid tips. One tip uses a plain filter; multiple tips are
+/// chunked into bounded PostgREST `or=(and(...),...)` DELETEs so long metric names
+/// never exceed URL length limits.
+async fn delete_stale_tips(db: &UserDb<'_>, tips: &[StaleTip]) {
+    match tips {
+        [] => {}
+        [tip] => {
+            let query = [
+                ("experiment_id", eq(&tip.experiment_id)),
+                ("metric", eq(&tip.metric)),
+                ("step", eq(&tip.step.to_string())),
+            ];
+            if let Err(err) = db.delete("experiment_metrics", &query).await {
+                eprintln!(
+                    "{}",
+                    log_line(
+                        &err,
+                        &format!("sdk-metrics stale tip delete, step {}", tip.step)
+                    )
+                );
+            }
+        }
+        many => {
+            let batches = stale_tip_delete_batches(many);
+            for (batch_idx, or_filter) in batches.iter().enumerate() {
+                let query = [("or", or_filter.clone())];
+                if let Err(err) = db.delete("experiment_metrics", &query).await {
+                    eprintln!(
+                        "{}",
+                        log_line(
+                            &err,
+                            &format!(
+                                "sdk-metrics stale tip batch delete ({}/{}, {} tips total)",
+                                batch_idx + 1,
+                                batches.len(),
+                                many.len()
+                            )
+                        )
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Formats stale tips into PostgREST `or=(...)` filter values, each bounded by
+/// `MAX_DELETE_CLAUSES_PER_BATCH` clauses and `MAX_DELETE_QUERY_BYTES` encoded bytes.
+fn stale_tip_delete_batches(tips: &[StaleTip]) -> Vec<String> {
+    let mut batches = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    // `or=(` + `)` encoded is 2 * 3 = 6 bytes for `(` and `)`.
+    let mut current_encoded_bytes: usize = 6;
+    for tip in tips {
+        let clause = format!(
+            "and(experiment_id.eq.{},metric.eq.{},step.eq.{})",
+            quote_filter(&tip.experiment_id),
+            quote_filter(&tip.metric),
+            tip.step
+        );
+        // Comma separator `,` encodes to `%2C` (3 bytes).
+        let sep_bytes = if current.is_empty() { 0 } else { 3 };
+        let clause_bytes = url_encoded_len(&clause);
+        if !current.is_empty()
+            && (current.len() >= MAX_DELETE_CLAUSES_PER_BATCH
+                || current_encoded_bytes + sep_bytes + clause_bytes > MAX_DELETE_QUERY_BYTES)
+        {
+            batches.push(format!("({})", current.join(",")));
+            current.clear();
+            current_encoded_bytes = 6;
+        }
+        if !current.is_empty() {
+            current_encoded_bytes += 3;
+        }
+        current_encoded_bytes += clause_bytes;
+        current.push(clause);
+    }
+    if !current.is_empty() {
+        batches.push(format!("({})", current.join(",")));
+    }
+    batches
+}
+
+/// Byte length of `value` after `application/x-www-form-urlencoded` percent-encoding.
+fn url_encoded_len(value: &str) -> usize {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'*' | b' ') {
+                1
+            } else {
+                3
+            }
+        })
+        .sum()
+}
+
+/// Double-quoted PostgREST value for composite `or=(and(...))` filters.
+fn quote_filter(value: &str) -> String {
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
 }
 
 /// Checks the body shape and the point count, and hands back the points.
@@ -211,38 +304,54 @@ fn group_by_series(points: Vec<Value>) -> Result<Vec<Vec<Value>>, Response> {
     Ok(groups)
 }
 
+/// Validated series ready for downsampling against its highest stored step.
+struct AttributedSeries {
+    experiment_id: String,
+    metric: String,
+    points: Vec<Value>,
+    steps: Vec<f64>,
+}
+
 async fn plan_batch(db: &UserDb<'_>, points: Vec<Value>) -> Result<Batch, Response> {
     let mut batch = Batch {
         rows: Vec::new(),
         stale_tips: Vec::new(),
     };
+    let mut attributed = Vec::new();
     for series in group_by_series(points)? {
-        plan_series(db, series, &mut batch).await?;
+        let Some(first) = series.first() else {
+            continue;
+        };
+        // Unattributed points cannot be grouped into a series, so they pass through unchanged.
+        if !is_truthy(first.get("experiment_id")) || !is_truthy(first.get("metric")) {
+            batch.rows.extend(series);
+            continue;
+        }
+        let experiment_id = js_string(first.get("experiment_id"));
+        let metric = js_string(first.get("metric"));
+        let steps = read_steps(&series)?;
+        attributed.push(AttributedSeries {
+            experiment_id,
+            metric,
+            points: series,
+            steps,
+        });
+    }
+    let stored_steps = highest_stored_steps(db, &attributed).await?;
+    for series in attributed {
+        let stored = stored_steps
+            .get(&(series.experiment_id.clone(), series.metric.clone()))
+            .copied();
+        plan_attributed_series(series, stored, &mut batch);
     }
     Ok(batch)
 }
 
 /// Downsamples one series against its stored tip and adds the kept points to `batch`.
-async fn plan_series(
-    db: &UserDb<'_>,
-    series: Vec<Value>,
-    batch: &mut Batch,
-) -> Result<(), Response> {
-    let Some(first) = series.first() else {
-        return Ok(());
-    };
-    // Unattributed points cannot be grouped into a series, so they pass through unchanged.
-    if !is_truthy(first.get("experiment_id")) || !is_truthy(first.get("metric")) {
-        batch.rows.extend(series);
-        return Ok(());
-    }
-    let experiment_id = js_string(first.get("experiment_id"));
-    let metric = js_string(first.get("metric"));
-    let steps = read_steps(&series)?;
-    let stored = highest_stored_step(db, &experiment_id, &metric).await?;
-    let decision = plan_series_ingest(&steps, stored);
+fn plan_attributed_series(series: AttributedSeries, stored: Option<f64>, batch: &mut Batch) {
+    let decision = plan_series_ingest(&series.steps, stored);
     for i in decision.keep {
-        if let (Some(point), Some(&step)) = (series.get(i), steps.get(i)) {
+        if let (Some(point), Some(&step)) = (series.points.get(i), series.steps.get(i)) {
             let mut row = point.clone();
             row["step"] = js_number_value(step);
             batch.rows.push(row);
@@ -250,12 +359,68 @@ async fn plan_series(
     }
     if let Some(step) = decision.superseded_tip_step {
         batch.stale_tips.push(StaleTip {
-            experiment_id,
-            metric,
+            experiment_id: series.experiment_id,
+            metric: series.metric,
             step,
         });
     }
-    Ok(())
+}
+
+/// Fetches the highest stored step for every attributed series in a single Postgres
+/// RPC (`highest_stored_metric_steps`), avoiding full-history downloads.
+async fn highest_stored_steps(
+    db: &UserDb<'_>,
+    series: &[AttributedSeries],
+) -> Result<HashMap<(String, String), f64>, Response> {
+    let mut out = HashMap::new();
+    if series.is_empty() {
+        return Ok(out);
+    }
+    let (exp_ids, metrics) = unique_series_pairs(series);
+    let args = json!({
+        "p_experiment_ids": exp_ids,
+        "p_metrics": metrics,
+    });
+    let reply = db
+        .rpc("highest_stored_metric_steps", &args)
+        .await
+        .map_err(|err| db_failure(&err, "sdk-metrics"))?;
+    let Some(rows) = reply.as_array() else {
+        return Ok(out);
+    };
+    for row in rows {
+        let Some(exp_id) = row.get("experiment_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(metric) = row.get("metric").and_then(Value::as_str) else {
+            continue;
+        };
+        let step = js_number(row.get("max_step"));
+        if !step.is_finite() {
+            continue;
+        }
+        let key = (exp_id.to_owned(), metric.to_owned());
+        let entry = out.entry(key).or_insert(step);
+        if step > *entry {
+            *entry = step;
+        }
+    }
+    Ok(out)
+}
+
+/// Distinct `(experiment_id, metric)` pairs in first-seen order as parallel vectors.
+fn unique_series_pairs(series: &[AttributedSeries]) -> (Vec<&str>, Vec<&str>) {
+    let mut seen = HashSet::new();
+    let mut exp_ids = Vec::with_capacity(series.len());
+    let mut metrics = Vec::with_capacity(series.len());
+    for entry in series {
+        let pair = (entry.experiment_id.as_str(), entry.metric.as_str());
+        if seen.insert(pair) {
+            exp_ids.push(pair.0);
+            metrics.push(pair.1);
+        }
+    }
+    (exp_ids, metrics)
 }
 
 /// Each point's step as a number; a step that is not finite is refused.
@@ -273,30 +438,6 @@ fn read_steps(series: &[Value]) -> Result<Vec<f64>, Response> {
         steps.push(step);
     }
     Ok(steps)
-}
-
-/// The highest step already stored for a series, or None when it is new.
-async fn highest_stored_step(
-    db: &UserDb<'_>,
-    experiment_id: &str,
-    metric: &str,
-) -> Result<Option<f64>, Response> {
-    let query = [
-        ("select", "step".to_string()),
-        ("experiment_id", eq(experiment_id)),
-        ("metric", eq(metric)),
-        ("order", "step.desc".to_string()),
-        ("limit", "1".to_string()),
-    ];
-    let rows = db
-        .select("experiment_metrics", &query)
-        .await
-        .map_err(|err| db_failure(&err, "sdk-metrics"))?;
-    Ok(rows
-        .first()
-        .and_then(|row| row.get("step"))
-        .map(|step| js_number(Some(step)))
-        .filter(|step| step.is_finite()))
 }
 
 fn now_ms() -> i64 {
@@ -396,7 +537,10 @@ fn js_number_value(step: f64) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::js_string_number;
+    use super::{
+        AttributedSeries, MAX_DELETE_CLAUSES_PER_BATCH, MAX_DELETE_QUERY_BYTES, StaleTip,
+        js_string_number, stale_tip_delete_batches, unique_series_pairs, url_encoded_len,
+    };
 
     #[test]
     fn string_steps_follow_js_number() {
@@ -411,5 +555,53 @@ mod tests {
         for nan in ["0x", "0xg", "-0x10", "inf", "NaN", "infinity", "abc", "1_0"] {
             assert!(js_string_number(nan).is_nan(), "{nan} should be NaN");
         }
+    }
+
+    #[test]
+    fn stale_tip_delete_batches_bounds_query_length_for_200_long_metrics() {
+        let tips: Vec<StaleTip> = (0..200)
+            .map(|i| StaleTip {
+                experiment_id: "00000000-0000-0000-0000-000000000001".to_owned(),
+                metric: format!("metric_{i:03}/{}", "x".repeat(240)),
+                step: 10001.0 + f64::from(i),
+            })
+            .collect();
+        let batches = stale_tip_delete_batches(&tips);
+        assert!(
+            batches.len() > 10,
+            "expected multiple batches, got {}",
+            batches.len()
+        );
+        let mut total_clauses = 0usize;
+        for batch in &batches {
+            let encoded = url_encoded_len(batch);
+            assert!(
+                encoded <= MAX_DELETE_QUERY_BYTES,
+                "encoded length {encoded} exceeded {MAX_DELETE_QUERY_BYTES}"
+            );
+            let clauses = batch.matches("and(experiment_id.eq.").count();
+            assert!((1..=MAX_DELETE_CLAUSES_PER_BATCH).contains(&clauses));
+            total_clauses += clauses;
+        }
+        assert_eq!(total_clauses, 200);
+    }
+
+    #[test]
+    fn unique_series_pairs_preserves_order_and_deduplicates() {
+        let make = |e: &str, m: &str| AttributedSeries {
+            experiment_id: e.to_owned(),
+            metric: m.to_owned(),
+            points: Vec::new(),
+            steps: Vec::new(),
+        };
+        let series = vec![
+            make("e1", "loss"),
+            make("e2", "loss"),
+            make("e1", "loss"),
+            make("e1", "acc"),
+        ];
+        let (ids, metrics) = unique_series_pairs(&series);
+        assert_eq!(ids, vec!["e1", "e2", "e1"]);
+        assert_eq!(metrics, vec!["loss", "loss", "acc"]);
     }
 }

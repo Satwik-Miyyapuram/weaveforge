@@ -458,8 +458,24 @@ export function InkBar({
 
       <ViewMenu {...zoomView} />
 
-      {/* 5b. Find: the reader's search, or its place held greyed */}
-      {find ?? <FindPlaceholder />}
+      {/* Direct writing margin toggle on /reader beside 100% ▾ (READER-1). */}
+      {zoomView.onWritingPage && (
+        <ToolButton
+          label={zoomView.writingPage ? "Hide writing margin" : "Writing margin beside each page"}
+          tip={zoomView.writingPage ? "Hide writing margin" : "Writing margin"}
+          pressed={Boolean(zoomView.writingPage)}
+          onClick={() => zoomView.onWritingPage?.(!zoomView.writingPage)}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M14 3v18" />
+            <path d="M17 8h2M17 12h2M17 16h2" />
+          </svg>
+        </ToolButton>
+      )}
+
+      {/* 5b. Find: only shown when the surface supports it (never dead on Canvas). */}
+      {find ?? null}
       </>)}
 
       {!viewOnly && (<>

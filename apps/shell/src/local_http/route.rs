@@ -387,10 +387,7 @@ mod tests {
     }
 
     fn sha256_hex(text: &str) -> String {
-        Sha256::digest(text.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        crate::util::hex_encode(&Sha256::digest(text.as_bytes()))
     }
 
     /// Stored grants for `TOKEN` with the given permissions and expiry.

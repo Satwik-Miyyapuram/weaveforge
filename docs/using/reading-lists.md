@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reading-lists
   - crates/wf-core/src/reading_lists
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # Reading lists
 
@@ -90,7 +90,7 @@ your copy. The toast reads `"<name>" removed from your lists`.
    **Exclude** or **Unsure**.
 4. Every reviewer's answer shows on the row. If two reviewers differ, the verdict reads
    **reviewers disagree**.
-5. Click **Copy PRISMA figure** to copy a LaTeX figure. Paste it into a report section.
+5. Click **Copy screening figure** to copy a LaTeX figure. Paste it into a report section.
 
 Screening covers only the list's own items. Items inherited from a sublist are not
 screened in the parent.
@@ -144,7 +144,7 @@ screened in the parent.
 | Every paper in this column already has a pending fill — review or reject those first. | **Propose fill** found no paper without a pending fill. |
 | Clipboard unavailable: followed by the error | The browser refused the copy. |
 | Copied markdown table, Copied CSV | A table copy worked. |
-| PRISMA figure copied — paste it into a report section. | **Copy PRISMA figure** worked. |
+| Screening flow figure copied — paste it into a report section. | **Copy screening figure** worked. |
 | Loading reading lists… | The screen is loading. |
 
 ## How it works

@@ -4,7 +4,7 @@
 //! Pure string in, string out. Whitespace follows JavaScript (`\S`, `trim`), so
 //! the checks use [`crate::search::js_text::is_js_whitespace`].
 
-use crate::search::js_text::is_js_whitespace;
+use crate::search::js_text::{is_js_whitespace, js_trim};
 
 /// Whether `text` is one http(s) address and nothing else (TS `BARE_URL`,
 /// `/^https?:\/\/\S+$/`): the scheme, then at least one non-whitespace character.
@@ -67,11 +67,6 @@ fn fold_line_breaks(text: &str) -> String {
         }
     }
     out
-}
-
-/// JavaScript `String.prototype.trim`.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_whitespace)
 }
 
 #[cfg(test)]

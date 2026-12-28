@@ -1,6 +1,7 @@
 "use client";
 
 import { readyCore } from "@/lib/rust-core";
+import { paperHref } from "@/features/papers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
@@ -8,6 +9,7 @@ import type { Paper, PaperFieldDef, PaperFieldValueData, ReadingListTreeNode } f
 import { getContainer } from "@/bootstrap";
 import { AI_PROPOSALS_CHANGED_EVENT, latestGate } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
+import { useTransientFlag } from "@/lib/hooks/use-copy-feedback";
 import { Select } from "@/components/select";
 import { MultiSelect } from "@/components/multi-select";
 import { buildProposeFillPrompt, emptyCellPaperIds, extractionCsv, extractionMarkdown, flattenPaperRows, relationTitles, type ExtractionColumnId, type ExtractionRow, type PendingFieldFill } from "../application/parts";
@@ -36,7 +38,7 @@ export function ExtractionTable({
   // Cells being saved, keyed by pendingKey(paperId, fieldId): only that cell waits (P2-176).
   const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const { activeKey: msg, trigger: flashMsg } = useTransientFlag(2000);
   const [promptFieldId, setPromptFieldId] = useState<string | null>(null);
   // Reloads overlap (mount, each save, each proposals event): keep the newest.
   const [beginReload] = useState(latestGate);
@@ -141,8 +143,7 @@ export function ExtractionTable({
         : extractionCsv(rows, defs, columns);
     try {
       await navigator.clipboard.writeText(text);
-      setMsg(kind === "md" ? "Copied markdown table" : "Copied CSV");
-      window.setTimeout(() => setMsg(null), 1500);
+      flashMsg(kind === "md" ? "Copied markdown table" : "Copied CSV");
     } catch (err) {
       setError(`Clipboard unavailable: ${formatError(err)}`);
     }
@@ -178,12 +179,11 @@ export function ExtractionTable({
     try {
       await navigator.clipboard.writeText(prompt);
       setPromptFieldId(null);
-      setMsg(
+      flashMsg(
         targets.length
           ? `Copied fill prompt for ${targets.length} empty cell${targets.length === 1 ? "" : "s"}`
           : `Copied fill prompt for ${promptPapers.length} paper${promptPapers.length === 1 ? "" : "s"}`,
       );
-      window.setTimeout(() => setMsg(null), 2500);
     } catch (err) {
       setError(`Clipboard unavailable: ${formatError(err)}`);
     }
@@ -304,7 +304,13 @@ function ExtractionCell({
   disabled: boolean;
   onSave: (paperId: string, fieldId: string, value: PaperFieldValueData | null) => void;
 }) {
-  if (column === "title") return <span>{row.paper.title}</span>;
+  if (column === "title") {
+    return (
+      <Button variant="link" href={paperHref(row.paper.id)}>
+        {row.paper.title}
+      </Button>
+    );
+  }
   if (column === "year") return <span>{row.paper.year ?? "—"}</span>;
   if (column === "status") return <span>{readyCore().enumLabel("paperStatus", row.paper.status)}</span>;
 

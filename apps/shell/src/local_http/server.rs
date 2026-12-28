@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::{BoxFuture, LocalApiRequest, LocalApiResponse};
 
@@ -27,10 +27,12 @@ pub type Handler =
 
 /// Most bytes read while waiting for the end of the request head (Node's default header cap).
 const MAX_HEAD: usize = 16 * 1024;
-/// How long a connection may take to send its request head (Node's `headersTimeout`).
-const HEAD_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a connection may take to send its body (Node's `requestTimeout`).
+/// How long a connection may take to send its request head.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a connection may take to send its entire body.
 const BODY_TIMEOUT: Duration = Duration::from_secs(300);
+/// Most time allowed between body chunks before a stalled socket is dropped.
+const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a refused upload may keep arriving before the connection is dropped unanswered.
 const MAX_REFUSAL_DRAIN: Duration = Duration::from_secs(30);
 /// How long `serve` waits after a failed accept, so it cannot spin.
@@ -135,7 +137,7 @@ async fn handle(mut stream: TcpStream, handler: Handler, port: u16) {
         write_response(&mut stream, &LocalApiResponse::fail(400, "Bad request.")).await;
         return;
     };
-    let mut body = buf[head_len..].to_vec();
+    let body = buf[head_len..].to_vec();
 
     if !is_loopback_host(head.host.as_deref(), port) {
         let answer = LocalApiResponse::fail(421, "Not for this host.");
@@ -154,15 +156,9 @@ async fn handle(mut stream: TcpStream, handler: Handler, port: u16) {
         return;
     }
 
-    body.truncate(length);
-    let filled = body.len();
-    body.resize(length, 0);
-    if !matches!(
-        timeout(BODY_TIMEOUT, stream.read_exact(&mut body[filled..])).await,
-        Ok(Ok(_))
-    ) {
+    let Some(body) = read_body(&mut stream, body, length).await else {
         return;
-    }
+    };
     // Lossy like TS's Buffer.toString("utf8"): bad bytes become U+FFFD, zero-copy when valid.
     let text = match String::from_utf8(body) {
         Ok(valid) => valid,
@@ -177,6 +173,24 @@ async fn handle(mut stream: TcpStream, handler: Handler, port: u16) {
     };
     let response = (*handler)(request).await;
     write_response(&mut stream, &response).await;
+}
+
+/// Reads the rest of a `length`-byte body incrementally so an untrusted `Content-Length` cannot
+/// pre-allocate up to `MAX_BODY` bytes, and drops stalled sockets after `BODY_READ_TIMEOUT`.
+async fn read_body(stream: &mut TcpStream, mut body: Vec<u8>, length: usize) -> Option<Vec<u8>> {
+    body.truncate(length);
+    let deadline = Instant::now() + BODY_TIMEOUT;
+    let mut chunk = [0_u8; 8192];
+    while body.len() < length {
+        let remaining = deadline.checked_duration_since(Instant::now())?;
+        let step = remaining.min(BODY_READ_TIMEOUT);
+        let want = (length - body.len()).min(chunk.len());
+        match timeout(step, stream.read(&mut chunk[..want])).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return None,
+            Ok(Ok(n)) => body.extend_from_slice(&chunk[..n]),
+        }
+    }
+    Some(body)
 }
 
 /// Reads until the blank line ending the head, or until `MAX_HEAD` or EOF; may hold some body bytes too.
@@ -552,6 +566,18 @@ mod tests {
             let task = tokio::spawn(serve(listener, echo_handler(), rx));
             stop.send(true).unwrap();
             task.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn premature_eof_with_large_content_length_drops_cleanly() {
+        run(async {
+            let (port, _stop) = start(echo_handler()).await;
+            let request = format!(
+                "POST /big HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {MAX_BODY}\r\n\r\nshort"
+            );
+            let out = exchange(port, request.as_bytes()).await;
+            assert_eq!(out, "");
         });
     }
 

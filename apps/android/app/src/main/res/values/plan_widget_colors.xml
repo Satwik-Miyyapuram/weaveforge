@@ -8,6 +8,8 @@
     <color name="widget_muted">#574E3F</color>
     <color name="widget_accent">#FFC536</color>
     <color name="widget_late">#FF654D</color>
+    <!-- High-contrast error copy on widget_bg (#FFF0D9): ~5.6:1 (WCAG AA >= 4.5:1). -->
+    <color name="widget_error">#B3261E</color>
     <color name="widget_soon">#FFE5A9</color>
     <color name="widget_shadow">#12110F</color>
     <!-- Text on the accent and late fills: dark in both themes. -->

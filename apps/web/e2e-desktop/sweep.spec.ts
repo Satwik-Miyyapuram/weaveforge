@@ -20,10 +20,10 @@ import { armLongTasks, fileTimes, formatIssues, idleWrites, motionTypes, overLay
 // DENY keeps the sweep off anything that writes, sends, closes or leaves. Theme, size, URL and localStorage are restored after each test.
 
 const ORIGIN = "https://app.localhost";
-const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
+const ROUTES = (process.env.WF_SWEEP_ROUTES?.split(",") ?? ["/workspace","/dashboard","/notes","/papers","/reader","/lists","/log","/plan","/experiments","/report","/report/overleaf","/graph","/wiki","/git","/settings","/shared","/supervision","/org","/ai-review"]);
 const THEMES = ["amoled","brutal-dark","brutal","confetti-dark","confetti-light","contrast","crt","dark","dracula","honey","latte","light","mocha","pastel-dark","pastel-light","vivid-dark","vivid-light"];
 const DARK = new Set(["amoled","brutal-dark","confetti-dark","contrast","dark","dracula","mocha","pastel-dark","vivid-dark"]);
-const SIZES = [[1400, 900], [1024, 768], [800, 900], [390, 844]] as const;
+const SIZES = [[1400, 900], [1024, 768], [900, 900], [800, 900], [390, 844]] as const;
 const CLICK_ROUTES = process.env.WF_SWEEP_CLICK_ROUTES?.split(",") ?? ROUTES.filter((r) => r !== "/settings");
 const PER_KIND = Number(process.env.WF_SWEEP_PER_KIND ?? 3);
 const MAX_CLICKS = Number(process.env.WF_SWEEP_MAX_CLICKS ?? 80);
@@ -65,19 +65,22 @@ test.describe("sweep", () => {
   // With no project open every route shows the projects screen, and the sweep would check nothing.
   // Pressed controls save prefs (a layout switch, a sort) that later specs depend on, so localStorage is put back
   // after each test, and the page reloaded because screens kept alive still hold the pressed value.
-  let stored: Record<string, string> = {};
+  let stored: Record<string, string> | null = null;
   test.beforeEach(async ({ app }) => {
+    stored = null;
     await openInProject(app, "/dashboard");
     stored = await app.evaluate(() => ({ ...localStorage }));
   });
 
   // A failed test restarts the worker, which empties ALL, so each test writes its own file.
   test.afterEach(async ({ app }, info) => {
-    await app.evaluate((saved) => {
-      localStorage.clear();
-      for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
-    }, stored);
-    await app.reload({ waitUntil: "load" });
+    if (stored !== null) {
+      await app.evaluate((saved) => {
+        localStorage.clear();
+        for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+      }, stored);
+      await app.reload({ waitUntil: "load" });
+    }
     const dir = "test-results/desktop-sweep";
     mkdirSync(dir, { recursive: true });
     const slug = info.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
@@ -86,6 +89,7 @@ test.describe("sweep", () => {
 
   test.afterAll(() => {
     const dir = "test-results/desktop-sweep";
+    if (!existsSync(dir)) return;
     const all: Issue[] = readdirSync(dir).flatMap((f) => JSON.parse(readFileSync(`${dir}/${f}`, "utf8")) as Issue[]);
     const perKind: Record<string, number> = {};
     for (const i of all) perKind[i.kind] = (perKind[i.kind] ?? 0) + 1;
@@ -159,6 +163,7 @@ test.describe("sweep", () => {
     await goto(app, "/workspace");
     // The explorer's hidden state persists, so a run after a hidden session would see no rows.
     const show = app.getByRole("button", { name: "Show explorer" });
+    await app.locator('.explorer-body, button[aria-label="Show explorer"]').first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
     if (await show.isVisible()) await show.click();
 
     for (let pass = 0; pass < 10; pass++) {
@@ -173,6 +178,7 @@ test.describe("sweep", () => {
 
     // The explorer paints only the rows in view (use-explorer-window), so read the keys a screenful at a time.
     const body = app.locator(".explorer-body");
+    await expect(body).toBeVisible({ timeout: 30_000 });
     const seen = new Set<string>();
     for (let top = 0; ; ) {
       await body.evaluate((el, t) => (el.scrollTop = t), top);

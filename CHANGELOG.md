@@ -13,25 +13,25 @@ tracks at once.
 
 ## [Unreleased]
 
-### Desktop
+## [1.0.0] - 2026-12-25
 
-### Web
-- **Removed:** The web "Install 0.9.7 first." gate.
-- **Changed:** Offline sync is removed; notes are files in the workspace folder. What the server still holds for you, your Overleaf sign-in, stays encrypted.
-- **Changed:** On the desktop and without an account, the app's database client now refuses personal tables before a request is sent, as the web app already did. Organisation, sharing and live-share rows still reach the server.
-- **Fixed:** Error messages no longer repeat text from Overleaf, the sign-in server or storage. They are fixed short messages, with the HTTP status where it helps. Too many confirmation-code requests now ask you to wait a minute, and a sign-in server problem while a code is checked no longer looks like a wrong code. Server logs record only the error kind or status.
-- **Changed:** Sync to folder no longer writes `.weaveforge/tables/`, and Apply no longer restores table rows. Table files that 0.9.7 wrote stay in the folder unread. See [The workspace folder](docs/using/workspace-folder.md).
-- **Removed:** The server no longer keeps API keys, Overleaf Git links or the SDK project list. `/api/settings/credentials`, `/api/overleaf/reports`, `/api/overleaf/connections` and `/api/sdk/projects` answer 410. On the web, keys can't be saved in the browser, and the Overleaf tab no longer offers "Link a project (Git token)". Signing in to Overleaf still works.
-- **Removed:** Calendar links made in earlier versions stop working. Remove that calendar from your calendar app. Settings no longer makes new calendar links.
-- **Changed:** Adding a lab member sends them an email invite to set their own password. You no longer set a password for them.
-- **Changed:** An Overleaf sign-in lasts 24 hours. After that, sign in again.
+Desktop (`v1.0.0`), Python SDK (`py-v1.0.0`), Android (`android-v1.0.0`), iOS (`ios-v1.0.0`), and workspace plugins aligned to `1.0.0`.
+
+### Desktop & Web
+- **Security:** Configured a strict Tauri Content Security Policy in `apps/shell/tauri.conf.json`; hardened desktop Overleaf Git, Mattermost, vault-choice, and `wf-store` Git credential host validation; sanitized URL schemes and inline CSS in Markdown/reader/report views; switched `apps/shell` local HTTP reads to incremental bounded buffering; added 120s timeout, `redirect: "error"`, and JSON-RPC batch support to the `weaveforge-research` MCP bridge.
+- **Performance & Memory:** Split optional WASM features (`onenote`, `ink`, `reader`, `graph`, `vector-index`), switched ink WASM/packers/colour-mapping hot paths to direct typed slices and pre-cache lookups, moved Overleaf session restore off the synchronous desktop startup path, batched PostgREST SDK metric queries on the relay, raised the relay container memory limit, and eliminated redundant vault reads and buffer copies.
+- **UI, Themes & Accessibility:** Fixed z-index/portal stacking for colour menus, context menus, reader reference popovers, modals, graph drawers, and session-expired overlays; fixed dark/brutal/CRT theme contrast for avatars, sync indicators, danger buttons, and Android widget controls; fixed mobile responsive wrapping and 44px touch targets; upgraded user-docs site steps, search palette (`<dialog>`), and `inert` navigation drawer.
+- **Correctness & Reliability:** Fixed space-containing note paths in open-tab workspace guards, fixed `mirrorWorkspace` base-digest updates and reading-list cycle guards, added race/unmount guards across async web hooks and mod reloads, cleared all ESLint warnings, and fixed Windows `check:oci-infra` and `workspaceMcpTools()` (31 tools).
+- **Removed:** The web "Install 0.9.7 first." gate; offline sync (notes are plain files in the workspace folder); server-stored API keys, Overleaf Git links, and `/api/sdk/projects` (410 Gone); legacy calendar links.
+- **Changed:** On desktop and without an account, the database client refuses personal tables locally while organisation, sharing, and live-share rows reach the server; adding a lab member sends an email invite; Overleaf sessions last 24 hours; error messages use fixed safe text without echoing raw upstream bodies.
+- **Note:** Desktop `1.0.0` installers ship for Windows (x64 and arm64) without Authenticode signing; iOS `1.0.0` ships as an unsigned `.ipa` for sideloading.
 
 ### Python SDK
-- **Added:** The SDK reads the token file the desktop app's Connect panel writes under `~/.weaveforge`, so it reaches the local API without a pasted token.
+- **Added:** Reads `~/.weaveforge/mcp.json` written by the desktop app's Connect panel so scripts reach the local API without pasting a token.
+- **Changed:** Removed unused `supabase` core dependency; batched `Run.log_metrics` under one lock/timestamp/mirror call; streamed metric uploads in 5,000-row chunks; guarded non-finite (`NaN`/`Inf`) metric values and non-dict `mcp.json`; fixed mutation rollback on save failures and path-traversal validation on artifact uploads.
 
-### Android
-
-### iOS
+### Android & iOS
+- **Fixed:** Multi-touch stylus timestamp indexing and palm-to-stylus transition in the Android ink overlay; dark-mode widget button and light-mode error contrast; iOS external scheme handling (`mailto`/`tel`/`sms`) in `createWebViewWith`; release tag vs version validation in `android.yml` and `ios.yml`.
 
 ## [0.9.15] - 2026-12-20
 
@@ -188,7 +188,7 @@ Your data is already in your workspace folder from 0.9.7. Update to 0.9.7 first:
 - **Added:** A PDFium page renderer for the PDF reader, off by default. Turn it on with the `pdfEngine` flag.
 - **Added:** Notes others share with you over the relay show under Shared with me. They open read-only, titled "Shared note" until opened.
 
-## [0.9.7] - 2026-11-23 (set at tag time)
+## [0.9.7] - 2026-11-23
 
 Desktop (`v0.9.7`). Python SDK stays on 0.7.1; iOS stays on 0.8.0. Android (`0.9.7`) stores its data as files too, with no local database; sharing and organisations use the server only.
 Your notes, papers, ink and other work now live as normal files in your workspace folder, not in the app's internal database. Nothing is deleted automatically.

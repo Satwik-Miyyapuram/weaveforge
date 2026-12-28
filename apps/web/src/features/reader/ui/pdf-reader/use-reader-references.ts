@@ -90,6 +90,8 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
 
   useEffect(() => {
     return () => {
+      queueActiveRef.current = false;
+      queueRef.current = [];
       if (queueTimerRef.current) {
         clearTimeout(queueTimerRef.current);
         queueTimerRef.current = null;
@@ -133,6 +135,7 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
     void lookUp("Lookup", entry);
   }, [lookUp]);
 
+  const processQueueRef = useRef<() => void>(() => {});
   const processQueue = useCallback(() => {
     if (!queueActiveRef.current) return;
     while (queueRef.current.length > 0) {
@@ -152,13 +155,16 @@ export function useReaderReferences(input: UseReaderReferencesInput) {
             const waitTime = Math.max(100, 1000 - elapsed);
             queueTimerRef.current = setTimeout(() => {
               queueTimerRef.current = null;
-              processQueue();
+              processQueueRef.current();
             }, waitTime);
           }
         });
       return;
     }
   }, [lookUp]);
+  useEffect(() => {
+    processQueueRef.current = processQueue;
+  }, [processQueue]);
 
   const startPrefetch = useCallback(() => {
     queueActiveRef.current = true;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { APP_URL } from "@/app/pitch/links";
 import { RouteNotFound } from "@/app/route-not-found";
+import { appHref } from "../scripts/lib/app-url.mjs";
 
 /**
  * The exported site's 404.
@@ -28,7 +29,7 @@ export default function NotFound() {
           <Link className="btn-primary" href="/">
             Back to the home page
           </Link>
-          <a className="btn-secondary" href={`${APP_URL}papers`}>
+          <a className="btn-secondary" href={appHref(APP_URL, "papers")}>
             Browse the papers
           </a>
           <a className="btn-secondary" href="https://docs.weaveforge.org/">

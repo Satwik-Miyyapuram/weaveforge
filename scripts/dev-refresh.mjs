@@ -127,12 +127,14 @@ if (flags.has("--dry-run")) {
 function refreshShell() {
   console.log("== shell: tauri build (tauri.dev.json) ==");
   // --config tauri.dev.json is required: without the overlay the build migrates from the installed app's data.
-  execFileSync("npm", ["run", "tauri", "--", "build", "--no-bundle", "--config", "tauri.dev.json"], {
+  const tauriArgs = ["run", "tauri", "--", "build", "--no-bundle", "--config", "tauri.dev.json"];
+  const npmBin = process.platform === "win32" ? "cmd.exe" : "npm";
+  const npmArgs = process.platform === "win32" ? ["/d", "/s", "/c", "npm", ...tauriArgs] : tauriArgs;
+  execFileSync(npmBin, npmArgs, {
     cwd: shellCwd,
     // Incremental reuses work inside the shell crate; Dev only, never CI release.
     env: { ...process.env, CARGO_PROFILE_RELEASE_INCREMENTAL: "true" },
     stdio: "inherit",
-    shell: process.platform === "win32",
   });
   try {
     copyFileSync(exeSource, join(out, "weaveforge-shell.exe"));

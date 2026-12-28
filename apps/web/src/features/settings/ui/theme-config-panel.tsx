@@ -6,6 +6,7 @@ import {
   type ThemeConfig,
 } from "@weaveforge/core";
 import { persistThemeChange } from "@/lib/theme/theme-persistence";
+import { convertVsCodeTheme, THEME_UPLOAD_MAX_BYTES } from "@/lib/theme/vscode-theme";
 import { Button } from "@/components/button";
 import { typedCore } from "@/lib/rust-core";
 
@@ -33,8 +34,8 @@ export function ThemeConfigPanel({
     if (!file) return;
     // Checked before reading, not after: the point of a cap is to avoid
     // pulling an arbitrarily large file into memory in the first place.
-    if (file.size > THEME_CONFIG_MAX_BYTES) {
-      setErrors([`file: larger than ${Math.floor(THEME_CONFIG_MAX_BYTES / 1024)} KB`]);
+    if (file.size > THEME_UPLOAD_MAX_BYTES) {
+      setErrors([`file: larger than ${Math.floor(THEME_UPLOAD_MAX_BYTES / 1024)} KB`]);
       return;
     }
     let text: string;
@@ -44,7 +45,14 @@ export function ThemeConfigPanel({
       setErrors(["file: could not be read"]);
       return;
     }
-    const { config, errors: problems } = typedCore().parseThemeConfig(text);
+    // Auto-detect VS Code color-theme JSON and map it into a WeaveForge config
+    // before passing through Rust's `parseThemeConfig` validation boundary.
+    const converted = convertVsCodeTheme(text, file.name);
+    if (!converted && file.size > THEME_CONFIG_MAX_BYTES) {
+      setErrors([`file: larger than ${Math.floor(THEME_CONFIG_MAX_BYTES / 1024)} KB`]);
+      return;
+    }
+    const { config, errors: problems } = typedCore().parseThemeConfig(converted ?? text);
     if (!config) {
       setErrors(problems);
       return;
@@ -80,9 +88,8 @@ export function ThemeConfigPanel({
       <div className="appearance-row-text">
         <label htmlFor="theme-config-file">Theme file</label>
         <p>
-          A <code>config.json</code> that overrides colours, fonts and corner radii. Only
-          known keys with recognised values are accepted — anything else is reported
-          and nothing is applied.
+          Upload a WeaveForge <code>config.json</code> or a VS Code color theme <code>.json</code>{" "}
+          to override colours, fonts and corner radii. Only recognised values are accepted.
         </p>
       </div>
 

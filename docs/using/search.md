@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/search
   - crates/wf-core/src/search
-checked: 2026-11-14
+checked: 2026-12-25
 ---
 # Search
 
@@ -91,11 +91,14 @@ does not hide them.
 ### Semantic results
 
 When semantic search is on in Settings, its results are fused with the keyword
-results rather than replacing them. The app drops semantic matches with a score
-below 0.3.
+results rather than replacing them. Each embedding model carries its own minimum
+similarity score: the default `arctic-embed-m-v1.5` drops semantic matches below
+`0.28` (`0.3` is used for `minilm-l6` and as the fallback threshold).
 
-Semantic search is off until you turn it on in Settings, and it needs a browser
-that supports Workers and WebAssembly. Keyword search works without it.
+Semantic search is off until you turn it on in Settings. On desktop it runs
+through the native local embedder (ONNX Runtime) with background PDF indexing
+status shown in the search chip; in a browser it requires Web Workers and
+WebAssembly. Keyword search works without it.
 
 ### Limits
 

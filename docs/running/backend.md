@@ -27,15 +27,16 @@ fetch`, indistinguishable from a dead network.
 
 | Host | Serves | Deployed from |
 |---|---|---|
-| `app.weaveforge.org` | the web app (and the Android TWA wraps this host) | `apps/web` on Vercel |
+| `app.weaveforge.org` | the web app (and the Android/iOS shells load this host) | `apps/web` on Vercel |
 | `www.weaveforge.org` | the pitch site; old `/docs/*` pages redirect to the help site | `apps/pitch` on GitHub Pages (`apps/pitch/public/CNAME`) |
 | `docs.weaveforge.org` | the help site; `www.weaveforge.org/docs/*` redirects here | the OCI server |
 | `api.weaveforge.org` | PostgREST data + realtime | the self-hosted box — [oracle-shift-guide](oracle-shift.md) |
 
-`CORS_ALLOWED_ORIGINS` on the API box must list `https://app.weaveforge.org`
-and `app://weaveforge` — the desktop shell's renderer sends the latter as its
-Origin, and the Caddyfile's allowlist (`infra/oci/Caddyfile`) names both.
-Without the desktop origin the app can still work on this computer, but every
+`CORS_ALLOWED_ORIGINS` on the API box must list `https://app.weaveforge.org`,
+`https://app.localhost` (Tauri desktop on Windows), and `app://localhost`
+(Tauri desktop on macOS/Linux) — the Caddyfile's allowlist
+(`infra/oci/Caddyfile`) includes them alongside the legacy origin.
+Without the desktop origins the app can still work on this computer, but every
 sign-in or sync attempt from it dies as "Could not reach api.weaveforge.org".
 Preview deployments (`*.vercel.app`) are deliberately not on it: they would be
 new origins on every deploy. Test previews against a local API, or add the one
@@ -118,16 +119,17 @@ Without `GITHUB_ISSUES_TOKEN` the report panel falls back to GitHub's own
 new-issue form, prefilled with the same report; the reader submits it from their
 own account. A report is never silently dropped.
 
-**Where that variable goes** is worth being precise about, because the obvious
-guess is wrong: the route that files reports (`/api/report-issue`) is served by
-`apps/web`, which runs on **Vercel** — not on the API box. So:
+**Where `GITHUB_ISSUES_TOKEN` goes:** `POST /api/report-issue` is served by the
+Rust relay (`weaveforge-relay`, `apps/relay/server/src/report_issue.rs`) running
+on the **OCI box** (`infra/oci/docker-compose.yml` passes `GITHUB_ISSUES_TOKEN`
+and `GITHUB_ISSUES_REPO` to `weaveforge-relay`). `apps/web` is a static export
+and does not host `/api/*` server routes.
 
 | Context | Where to set it |
 |---|---|
-| Production | the `apps/web` project on Vercel → Settings → Environment Variables (`GITHUB_ISSUES_TOKEN`, optionally `GITHUB_ISSUES_REPO`). Redeploy for it to take effect. |
-| Local development | `apps/web/.env.local` — Next only reads it from the app directory, and it is git-ignored. |
-| The OCI box | **nothing.** `infra/oci/docker-compose.yml` runs the database, PostgREST, Realtime, the gateway and MinIO; the web app is not in it. Setting the token there would look configured and do nothing. |
-| A packaged desktop build | **nothing** — it serves a static copy of the app, which has no server and therefore no report endpoint. Its report button opens GitHub's prefilled new-issue form instead. |
+| Production (OCI) | `infra/oci/.env` on the OCI host (`GITHUB_ISSUES_TOKEN`, optionally `GITHUB_ISSUES_REPO`), then recreate `weaveforge-relay` with `docker compose --profile relay up -d`. |
+| Local relay dev | Environment of `apps/relay/server` when running the relay locally. |
+| Browser / Desktop client | **Nothing** — clients post to `NEXT_PUBLIC_RELAY_URL/api/report-issue`; if the relay returns unavailable or unconfigured, the report panel falls back to GitHub's prefilled new-issue form. |
 
 The token is a fine-grained PAT with `issues: write` on one repository. When it is
 set, the app files an issue containing what the reader saw, what they added, and
@@ -155,8 +157,11 @@ The web app finds the relay through `NEXT_PUBLIC_RELAY_URL`, read at build time.
 Set it wherever `apps/web` is built, for example
 `NEXT_PUBLIC_RELAY_URL=https://api.weaveforge.org/relay`. Without it the app
 calls `/api/...` on its own origin, where a web build has no routes, so
-Settings, the PDF reader, Overleaf and MCP access all get 404. The desktop app
-does not use it.
+Settings, the PDF reader, Overleaf and MCP access all get 404. The desktop build
+also sets `NEXT_PUBLIC_RELAY_URL` (see `.github/workflows/release-desktop.yml`
+and `.github/workflows/ci.yml`) for online features such as shared workspaces,
+collaboration, Overleaf, and issue reporting, while local-first workspace routes
+talk to the desktop shell's loopback HTTP server.
 
 | Path | Method | What it does |
 |---|---|---|
@@ -169,11 +174,13 @@ does not use it.
 | `/api/url-meta` | GET | Paper metadata: arXiv, then Crossref, then a guarded page fetch. |
 | `/api/report-issue` | POST | Files an error report as a GitHub issue. |
 | `/api/plan/feed/{token}/{file}` | GET | Serves `deadlines.ics` or `widget.json` for a plan feed token. |
+| `/api/plan/feed/publish` | POST | Publishes or updates a file-backed plan feed snapshot. |
 | `/api/sdk/whoami` | GET | Returns the account behind an SDK bearer token. |
-| `/api/sdk/projects` | GET | Lists projects for the SDK. |
 | `/api/sdk/experiments` | GET, POST, DELETE | Lists, creates or deletes experiments. |
 | `/api/sdk/metrics` | POST, DELETE | Stores a batch of metric points; `DELETE` drops one run's curves. |
 | `/api/sdk/artifacts` | POST | Uploads an experiment artifact. |
+| `/api/sdk/inbox` | GET | Lists queued SDK experiment/metric/artifact rows for desktop drain. |
+| `/api/sdk/inbox/ack` | POST | Acknowledges drained SDK inbox rows. |
 | `/api/org/codes` | GET, POST | Looks up a join code (`?code=`); makes a new invite code for a role. |
 | `/api/org/create` | POST | Creates a lab owned by the caller. |
 | `/api/org/join` | POST | Joins a lab with its invite code. |
@@ -188,21 +195,27 @@ does not use it.
 | `/api/blobs/upload` | POST | Uploads a blob (larger body limit). |
 | `/api/settings/api-tokens` | GET, POST, DELETE | Lists, issues or revokes SDK API tokens. |
 | `/api/settings/mcp-tokens` | GET, POST, DELETE | Lists, issues or revokes MCP tokens. |
-| `/api/settings/credentials` | GET, POST | Reads or stores sealed integration credentials. |
 | `/api/account/delete-user` | POST | Deletes the caller's account after the emailed code is confirmed. |
 | `/api/account/delete-user/otp` | POST | Emails the one-time code for account deletion. |
 | `/api/admin/create-user` | POST | Creates a lower-rank member account under the caller. |
-| `/api/overleaf/connections` | GET, POST, DELETE | Lists, adds or removes Overleaf connections. |
-| `/api/overleaf/reports` | GET, POST, PATCH, DELETE | Lists, links, updates or unlinks Overleaf reports. |
-| `/api/overleaf/reports/{id}/content` | GET | Reads the content of one Overleaf report. |
-| `/api/overleaf/workshop/session` | POST, DELETE | Stores (sealed) or forgets an Overleaf session cookie. |
+| `/api/overleaf/workshop/session` | POST, DELETE | Stores (sealed) or forgets an Overleaf session cookie (24h). |
 | `/api/overleaf/workshop/projects` | POST | Lists the caller's Overleaf projects. |
 | `/api/overleaf/workshop/compile` | POST | Compiles an Overleaf project with a stored session. |
 | `/api/overleaf/workshop/pdf` | POST | Compiles and returns `output.pdf`. |
 | `/api/integrations/zotero/collections` | POST | Lists a Zotero library's collections. |
+| `/api/github/device/code` | POST | Starts GitHub OAuth device flow for workspace Git sync. |
+| `/api/github/device/token` | POST | Polls GitHub OAuth device flow token. |
+| `/api/github/token/refresh` | POST | Refreshes a GitHub OAuth token. |
 | `/api/mcp` | GET, POST | MCP pairing notice. |
-| `/api/mcp/relay` | GET, POST, PATCH | MCP request queue. |
-| `/api/mcp/relay/browser` | GET | Browser side of the MCP relay queue. |
+| `/api/mcp/relay` | GET, POST, PATCH | Legacy MCP request queue. |
+| `/api/mcp/relay/browser` | GET | Legacy browser side of the MCP relay queue. |
+| `/collab/ws/{item_id}` | GET (WebSocket) | Live Yjs co-editing room for a shared document. |
+| `/shared-docs/*`, `/grants*`, `/links/redeem` | GET, POST, PATCH, DELETE | Shared-copy management, member grants, and view-link redemption (collab router). |
+
+**Retired routes (`410 Gone`):** `/api/sdk/projects`, `/api/settings/credentials`,
+`/api/overleaf/connections`, `/api/overleaf/reports`, and
+`/api/overleaf/reports/{id}/content` are retired in `RETIRED_PATHS` and answer
+`410 Gone` on all methods.
 
 Most routes need a signed-in session or an SDK/MCP bearer token. The response
 codes and error bodies are the handlers' own; see the module named in each
@@ -282,10 +295,11 @@ Do **not** abstract PostgREST per-table — one adapter class per repository is 
 ## Python SDK
 
 The SDK does not touch the database, so a backend swap costs it nothing.
-`python/weaveforge/container.py` wires everything against the web app's
-`/api/sdk/*` endpoints using a single bearer token, which is what keeps database
-URLs and keys out of training environments. Whatever the web app runs on behind
-those endpoints, the SDK is unchanged.
+`python/weaveforge/container.py` wires everything against the `/api/sdk/*`
+endpoints served by the desktop app's local HTTP server or the OCI relay using a
+single bearer token, which is what keeps database URLs and keys out of training
+environments. Whatever the backend runs on behind those endpoints, the SDK is
+unchanged.
 
 ---
 

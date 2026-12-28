@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
 import type { McpTokenRecord } from "@/container/facades";
 import { formatError } from "@/lib/format-error";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { FormError } from "@/components/form-error";
@@ -29,7 +30,8 @@ export function freshAfterRevoke(fresh: FreshToken | null, revokedId: string): F
 export function McpTokensPanel() {
   const [tokens, setTokens] = useState<readonly McpTokenRecord[]>([]);
   const [fresh, setFresh] = useState<FreshToken | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copiedKey, copy: copyWithFeedback, clear: clearCopied } = useCopyFeedback(1500);
+  const copied = copiedKey === "mcp-token";
   const [revoking, setRevoking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export function McpTokensPanel() {
     try {
       const { plaintext, record } = await getContainer().settings.mcpTokens.create();
       setFresh({ id: record?.id ?? null, plaintext });
-      setCopied(false);
+      clearCopied();
       if (record) setTokens((list) => [record, ...list]);
     } catch (err) {
       setError(formatError(err));
@@ -73,13 +75,10 @@ export function McpTokensPanel() {
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      setError("Could not copy. Select the token and copy it by hand.");
-    }
+  function copy(value: string) {
+    return copyWithFeedback("mcp-token", value, () =>
+      setError("Could not copy. Select the token and copy it by hand."),
+    );
   }
 
   return (

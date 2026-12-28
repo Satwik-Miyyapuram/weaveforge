@@ -22,6 +22,7 @@ mod ai_tool_name;
 mod ai_wiki_plan;
 mod ask_library;
 mod auth_transition;
+#[cfg(feature = "reader")]
 mod batch_annotation_ops;
 mod cache_invalidation;
 mod cache_policy;
@@ -29,6 +30,7 @@ mod calendar_date;
 mod canvas;
 mod card_snippet;
 mod citation_alerts;
+#[cfg(feature = "ink")]
 mod clip_to_area;
 mod dashboard_layout;
 mod dashboard_packing;
@@ -48,20 +50,33 @@ mod figure;
 mod folder;
 mod folder_layout_extra;
 mod format_error;
+#[cfg(feature = "graph")]
 mod graph_settings;
+#[cfg(feature = "graph")]
 mod graph_tags;
+#[cfg(feature = "graph")]
 mod graph_topology;
+#[cfg(feature = "graph")]
 mod graph_vault_extra;
 mod heading_slug;
+#[cfg(feature = "ink")]
 mod hit_test;
 mod hybrid_fusion;
+#[cfg(feature = "ink")]
 mod ink;
+#[cfg(feature = "ink")]
 mod ink_chunk;
+#[cfg(feature = "ink")]
 mod ink_colour;
+#[cfg(feature = "ink")]
 mod ink_engine_title;
+#[cfg(feature = "ink")]
 mod ink_flow;
+#[cfg(feature = "ink")]
 mod ink_page;
+#[cfg(feature = "ink")]
 mod ink_palette;
+#[cfg(feature = "ink")]
 mod ink_paths;
 mod integration_config;
 mod integration_credentials;
@@ -76,12 +91,15 @@ mod markdown_image_refs;
 mod markdown_image_width;
 mod mattermost_options;
 mod merge;
+#[cfg(feature = "reader")]
 mod merge_reader_annotations;
 mod metrics_overleaf;
 mod milestone;
+#[cfg(feature = "graph")]
 mod node_colouring;
 mod org;
 mod overleaf_text_ot;
+#[cfg(feature = "ink")]
 mod page_background;
 mod palette_groups;
 mod palette_sort;
@@ -102,44 +120,74 @@ mod papers_zotero_mapping;
 mod papers_zotero_pull;
 mod papers_zotero_sync_plan;
 mod paste;
+#[cfg(feature = "reader")]
 mod pdf_cache_eviction;
+#[cfg(feature = "ink")]
 mod pdf_pages;
 mod personalized_pagerank;
 mod plan_feed;
 mod projects;
 mod proposal_inputs;
 mod proposal_preview;
+#[cfg(feature = "reader")]
 mod reader_analysis_citations;
+#[cfg(feature = "reader")]
 mod reader_analysis_document;
+#[cfg(feature = "reader")]
 mod reader_analysis_lines;
+#[cfg(feature = "reader")]
 mod reader_analysis_outline;
+#[cfg(feature = "reader")]
 mod reader_analysis_text;
+#[cfg(feature = "reader")]
 mod reader_anchor;
+#[cfg(feature = "reader")]
 mod reader_annotation;
+#[cfg(feature = "reader")]
 mod reader_annotation_backlinks;
+#[cfg(feature = "reader")]
 mod reader_annotation_draft;
+#[cfg(feature = "reader")]
 mod reader_annotation_geometry;
+#[cfg(feature = "reader")]
 mod reader_annotation_helpers;
+#[cfg(feature = "reader")]
 mod reader_build_locus_link;
+#[cfg(feature = "reader")]
 mod reader_github_repo_path;
+#[cfg(feature = "reader")]
 mod reader_ink_stroke;
+#[cfg(feature = "reader")]
 mod reader_ink_undo;
+#[cfg(feature = "reader")]
 mod reader_link_citations;
+#[cfg(feature = "reader")]
 mod reader_locate;
+#[cfg(feature = "reader")]
 mod reader_locus;
+#[cfg(feature = "reader")]
 mod reader_pdf_resolver_rules;
+#[cfg(feature = "reader")]
 mod reader_pdf_source_ladder;
+#[cfg(feature = "reader")]
 mod reader_pdf_theme;
+#[cfg(feature = "reader")]
 mod reader_pdf_url_scheme;
+#[cfg(feature = "reader")]
 mod reader_reference_lookup;
+#[cfg(feature = "reader")]
 mod reader_selection;
+#[cfg(feature = "reader")]
 mod reader_split;
+#[cfg(feature = "reader")]
 mod reader_viewport;
+#[cfg(feature = "reader")]
 mod reader_zotero_sync;
 mod reading_list;
 mod reading_list_extra;
 mod reading_list_extraction_keys;
 mod relation_phrase;
+#[cfg(feature = "graph")]
 mod relations_local_graph;
 mod repo_step;
 mod repo_web_url;
@@ -160,6 +208,7 @@ mod search_related;
 mod search_retry;
 mod search_settings;
 mod search_tuning;
+#[cfg(feature = "vector-index")]
 mod search_vector_codec;
 mod sharing;
 mod storage_config;
@@ -176,7 +225,9 @@ mod user_appearance;
 mod user_settings;
 mod vault_page;
 mod vault_template;
+#[cfg(feature = "vector-index")]
 mod vector_index;
+#[cfg(feature = "ink")]
 mod vocab_match;
 mod wiki_graph;
 mod wiki_index;
@@ -573,6 +624,7 @@ mod dashboard_registry;
 mod duplicate_note;
 mod editor_workspace_typing_target;
 mod enum_label;
+#[cfg(feature = "ink")]
 mod eraser_sweep;
 mod error_log;
 mod error_report_detail;
@@ -581,26 +633,45 @@ mod explorer_state;
 mod export_files;
 mod figure_label;
 mod github_connect;
+#[cfg(feature = "graph")]
 mod graph_build;
+#[cfg(feature = "graph")]
 mod graph_colour;
+#[cfg(feature = "graph")]
 mod graph_sizing;
+#[cfg(feature = "graph")]
 mod graph_timeline;
+#[cfg(feature = "ink")]
 mod ink_capture;
+#[cfg(feature = "ink")]
 mod ink_clipboard;
+#[cfg(feature = "ink")]
 mod ink_gesture;
+#[cfg(feature = "ink")]
 mod ink_native_stroke;
+#[cfg(feature = "ink")]
 mod ink_page_buffer;
+#[cfg(feature = "ink")]
 mod ink_page_history;
+#[cfg(feature = "ink")]
 mod ink_page_math;
+#[cfg(feature = "ink")]
 mod ink_page_source;
+#[cfg(feature = "ink")]
 mod ink_print;
+#[cfg(feature = "ink")]
 mod ink_recognition_request;
+#[cfg(feature = "ink")]
 mod ink_render_instances;
-mod ink_render_strokes;
+#[cfg(feature = "ink")]
 mod ink_stroke_history;
+#[cfg(feature = "ink")]
 mod ink_stroke_index;
+#[cfg(feature = "ink")]
 mod ink_svg;
+#[cfg(feature = "ink")]
 mod ink_trail;
+#[cfg(feature = "ink")]
 mod ink_worker;
 mod integration_bibliography;
 mod integration_hint;
@@ -617,7 +688,9 @@ mod metric_csv;
 mod migrated_notice;
 mod nav_open_groups;
 mod net_semantic_scholar_retry;
+#[cfg(feature = "ink")]
 mod one_euro;
+#[cfg(feature = "onenote")]
 mod onenote;
 mod outline;
 mod overleaf_bibtex;
@@ -632,6 +705,7 @@ mod overleaf_tree;
 mod overleaf_upload;
 mod overleaf_upload_reason;
 mod overleaf_workshop;
+#[cfg(feature = "ink")]
 mod page_text;
 mod paper_note;
 mod papers_note_tags;
@@ -640,6 +714,7 @@ mod papers_preview;
 mod papers_quote_block;
 mod papers_reading_digest;
 mod papers_zotero_local;
+#[cfg(feature = "ink")]
 mod pen_pointer;
 mod pitch_share_card;
 mod plan_chip;
@@ -653,32 +728,59 @@ mod proposal_created_page;
 mod proposal_groups;
 mod quick_open;
 mod rail_group_text;
+#[cfg(feature = "reader")]
 mod reader_annotation_consts;
+#[cfg(feature = "reader")]
 mod reader_citation_spans;
+#[cfg(feature = "reader")]
 mod reader_container_resize;
+#[cfg(feature = "reader")]
 mod reader_create_tool;
+#[cfg(feature = "reader")]
 mod reader_dom_selection_range;
+#[cfg(feature = "reader")]
 mod reader_find_marks;
+#[cfg(feature = "reader")]
 mod reader_free_copy;
+#[cfg(feature = "reader")]
 mod reader_free_copy_attempts;
+#[cfg(feature = "reader")]
 mod reader_highlight_rects;
+#[cfg(feature = "reader")]
 mod reader_margin_notes;
+#[cfg(feature = "reader")]
 mod reader_mark_actions;
+#[cfg(feature = "reader")]
 mod reader_page_window;
+#[cfg(feature = "reader")]
 mod reader_paper_html;
+#[cfg(feature = "reader")]
 mod reader_paper_html_rules;
+#[cfg(feature = "reader")]
 mod reader_paper_html_sanitize;
+#[cfg(feature = "reader")]
 mod reader_paper_html_store;
+#[cfg(feature = "reader")]
 mod reader_pdf_response;
+#[cfg(feature = "reader")]
 mod reader_picture;
+#[cfg(feature = "reader")]
 mod reader_print;
+#[cfg(feature = "reader")]
 mod reader_reader_references;
+#[cfg(feature = "reader")]
 mod reader_reference_actions;
+#[cfg(feature = "reader")]
 mod reader_reference_locate;
+#[cfg(feature = "reader")]
 mod reader_reference_notice;
+#[cfg(feature = "reader")]
 mod reader_sanitize_reader_url;
+#[cfg(feature = "reader")]
 mod reader_text_snap;
+#[cfg(feature = "reader")]
 mod reader_zotero_projection;
+#[cfg(feature = "reader")]
 mod reader_zotero_write_back;
 mod reading_lists_extraction;
 mod reading_lists_order;

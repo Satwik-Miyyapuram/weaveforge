@@ -1,13 +1,17 @@
 # Security Policy
 
-WeaveForge's data lives in Postgres on the project's own server on Oracle
-Cloud (OCI), reached through PostgREST, with files in MinIO on the same server,
-all behind Caddy at `api.weaveforge.org`. Supabase is used for sign-in only: it
-issues the session tokens, and PostgREST checks them against the shared JWT
-secret. The web app holds the sign-in project's public anon key plus your
-session, and the Python SDK uses
-**personal access tokens** that act on your behalf under Row-Level Security.
-Please treat credential handling and access-control (RLS) issues as
+WeaveForge is files-first on desktop (your personal workspace lives as plain
+files on your disk, with third-party integration tokens stored in your OS
+keychain). Shared organisation, collaboration, and relay data lives in Postgres
+on the project's own server on Oracle Cloud (OCI), reached through PostgREST
+and the Rust relay (`apps/relay/server`), with blobs in MinIO/R2, all behind
+Caddy at `api.weaveforge.org`. Supabase is used for sign-in only: it issues the
+session tokens, and PostgREST and the relay check them against the shared JWT
+keys. The web app holds the sign-in project's public anon key plus your session,
+and the Python SDK uses either the local token file (`~/.weaveforge/mcp.json`)
+written by the desktop app or a **personal access token** (`WEAVEFORGE_TOKEN`)
+acting on your behalf under Row-Level Security. Please treat credential
+handling, local loopback auth, and access-control (RLS) issues as
 security-sensitive.
 
 > **Note:** client-side E2EE has been dropped, and WeaveForge adds no encryption
@@ -114,10 +118,10 @@ characters (zero-width, bidi overrides, control codes) are removed.
 
 **Outbound — results we return.** WeaveForge's own MCP tools hand library
 content to a third-party agent that may hold shell and write tools of its own,
-so the same treatment is applied on the way out by `mcpReadResult`: notice,
-fence, and an honest, counted truncation. Every read tool declares
-`resultsAreUntrusted` in the tool manifest, which makes shipping raw content a
-contradiction of the manifest rather than an omission nobody notices.
+so the same treatment is applied on the way out by `mcp_read_result` (wired
+through `apps/shell/src/local_http/mcp_read.rs` and
+`crates/wf-core/src/ai/mcp_result.rs`): notice, nonce-carrying fence, and an
+honest, counted truncation.
 
 **What is actually guaranteed.** Fencing and neutralising are mitigation, not
 proof — no prompt-level defence is. The guarantee is structural: no executor is
@@ -134,10 +138,12 @@ a proposal somebody has to read.
 - **Access control:** RLS is the boundary. A row is readable only by its owner
   or someone it is explicitly shared with. External share links grant scoped
   read access to whoever redeems them at `/link` — treat link URLs like passwords.
-- **Integration secrets** (Zotero / GitLab / Semantic Scholar keys) are encrypted
-  with a server-held key, not exposed to the AI/MCP layer.
-- **API tokens** (`tt_…`) are shown once at creation; revoke unused tokens in
-  Settings. Tokens grant the same RLS scope as your user account.
+- **Integration secrets** (Zotero, GitHub/GitLab, Semantic Scholar, Mattermost)
+  live in your OS keychain on desktop and are never exposed to the AI/MCP layer.
+  Legacy server-side credential routes (`/api/settings/credentials`,
+  `/api/overleaf/connections`, `/api/overleaf/reports`) are retired (`410 Gone`).
+- **API & local tokens** (`tt_…` and `~/.weaveforge/mcp.json`): revoke unused
+  tokens in Settings. Never copy `~/.weaveforge/mcp.json` into code or commits.
 - Scope experiments to a project and keep buckets private (the migrations set
   them private by default).
 - Leaked-password protection is a setting of the sign-in (Supabase Auth)
@@ -153,8 +159,6 @@ before exposing the instance, and keep storage buckets private (the migrations
 set them private by default).
 
 > History: earlier releases shipped client-side E2EE (migrations `0037`–`0041`,
-> key/recovery tables `0089`–`0095`). It was dropped in favour of the at-rest +
-> RLS model. No code reads those tables any more, and no migration drops them,
-> so they are still in the schema of every deployment that ran those migrations.
-> They are empty of anything the app depends on; dropping them is a schema
-> cleanup nobody has needed enough to write.
+> key/recovery tables `0089`–`0095`). It was dropped in favour of the files-first
+> + RLS model, and migration `0099_drop_e2ee_schema.sql` drops those E2EE tables
+> and functions from the schema.

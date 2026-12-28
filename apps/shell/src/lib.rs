@@ -60,6 +60,7 @@ pub mod secrets;
 pub mod settings_secrets;
 pub mod shim;
 pub mod update_check;
+pub(crate) mod util;
 pub mod vault;
 pub mod vault_choice;
 pub mod vault_search;
@@ -157,21 +158,19 @@ pub fn run() -> tauri::Result<()> {
     // One-click updates (app_update): desktop only; the config's pubkey gates the checks.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let specta = commands::specta_builder();
+    let specta_handler = specta.invoke_handler();
+    let raw_handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+        Box::new(tauri::generate_handler![
+            cmd_vault::vault_read_bytes,
+            cmd_vault::vault_write_bytes
+        ]);
     let app = builder
-        .invoke_handler(commands::specta_builder().invoke_handler())
-        .setup(|app| {
-            start_stores(app.handle());
-            boot_mark(app.handle(), "stores ready");
-            start_ink(app.handle());
-            start_vault_watch(app.handle());
-            start_routes(app.handle());
-            start_local_api(app.handle());
-            open_main_window(app.handle())?;
-            plan_widget_window::open_at_start(app.handle());
-            start_sign_in(app.handle());
-            app_update::start(app.handle());
-            Ok(())
+        .invoke_handler(move |invoke| match invoke.message.command() {
+            "vault_read_bytes" | "vault_write_bytes" => raw_handler(invoke),
+            _ => specta_handler(invoke),
         })
+        .setup(|app| setup_app(app.handle()))
         .register_asynchronous_uri_scheme_protocol(
             protocol::APP_SCHEME,
             |ctx, request, responder| {
@@ -202,6 +201,22 @@ pub fn run() -> tauri::Result<()> {
         }
         _ => {}
     });
+    Ok(())
+}
+
+/// Initialises all shell stores, routes, watchers, and windows during Tauri setup.
+fn setup_app(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    start_stores(app);
+    boot_mark(app, "stores ready");
+    start_ink(app);
+    start_vault_watch(app);
+    start_routes(app);
+    start_local_api(app);
+    open_main_window(app)?;
+    hydrate_workshop(app);
+    plan_widget_window::open_at_start(app);
+    start_sign_in(app);
+    app_update::start(app);
     Ok(())
 }
 
@@ -510,10 +525,21 @@ fn start_routes(app: &tauri::AppHandle) {
             .map(|s| s.inner().clone()),
         workshop: app
             .try_state::<secrets::Secrets>()
-            .map(|s| overleaf_workshop::WorkshopSessions::remembered(s.inner().clone()))
+            .map(|s| overleaf_workshop::WorkshopSessions::with_keychain(s.inner().clone()))
             .unwrap_or_default(),
     };
     let _ = app.manage(routes);
+}
+
+/// Loads any saved Overleaf Workshop session from the keychain off the startup thread.
+fn hydrate_workshop(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let _task = tauri::async_runtime::spawn(async move {
+        use tauri::Manager as _;
+        if let Some(routes) = handle.try_state::<app_route::AppRoutes>() {
+            routes.workshop.hydrate().await;
+        }
+    });
 }
 
 /// The label of the one app window, as `tauri.conf.json` names it.

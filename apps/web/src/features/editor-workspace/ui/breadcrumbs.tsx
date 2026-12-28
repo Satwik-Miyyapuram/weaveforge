@@ -13,21 +13,23 @@ import { Button } from "@/components/button";
 
 export function Breadcrumbs({
   crumbs,
-  suffix,
   onOpen,
 }: {
   crumbs: readonly Crumb[];
-  /** The file suffix of the document on screen, shown on the last crumb. */
+  /** Kept optional for callers; the active tab already displays the filename & extension. */
   suffix?: string | null;
   /** A crumb that names a document can be clicked to open it. */
   onOpen?: (crumb: Crumb) => void;
 }) {
-  if (crumbs.length === 0) return null;
+  // Show parent folder path only so the breadcrumb strip never repeats the
+  // open tab's filename directly underneath it (WS-2).
+  const trail = crumbs.length > 1 && crumbs[crumbs.length - 1]?.current ? crumbs.slice(0, -1) : crumbs;
+  if (trail.length === 0) return null;
 
   return (
     <nav className="breadcrumbs" aria-label="Document path">
-      {crumbs.map((crumb, index) => {
-        const last = index === crumbs.length - 1;
+      {trail.map((crumb, index) => {
+        const last = index === trail.length - 1;
         return (
           <span className="breadcrumb" key={`${crumb.label}-${index}`}>
             {index > 0 ? (
@@ -35,14 +37,13 @@ export function Breadcrumbs({
                 ›
               </span>
             ) : null}
-            {crumb.key && onOpen && !last ? (
+            {crumb.key && onOpen ? (
               <Button variant="link" onClick={() => onOpen(crumb)}>
                 {crumb.label}
               </Button>
             ) : (
               <span className={last ? "breadcrumb-current" : "breadcrumb-plain"}>{crumb.label}</span>
             )}
-            {last && suffix ? <span className="breadcrumb-ext">{suffix}</span> : null}
           </span>
         );
       })}

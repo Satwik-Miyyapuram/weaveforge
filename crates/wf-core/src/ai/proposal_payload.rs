@@ -6,12 +6,10 @@
 
 use serde_json::{Map, Value};
 
-use crate::search::js_text::is_js_whitespace;
-
 /// JS `String.prototype.trim`.
 #[must_use]
 pub fn js_trim(value: &str) -> &str {
-    value.trim_matches(is_js_whitespace)
+    crate::search::js_text::js_trim(value)
 }
 
 /// The payload as an object. Missing, null, array and scalar payloads are refused.

@@ -9,6 +9,7 @@ import { Modal } from "@/components/modal";
 import { FormError } from "@/components/form-error";
 import { Select } from "@/components/select";
 import { formatError } from "@/lib/format-error";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { useCapability } from "@/deployment/capabilities";
 import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
@@ -298,6 +299,7 @@ export function OrgCodesPanel({ orgId, orgName }: { orgId: string; orgName: stri
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { copiedKey, copy } = useCopyFeedback(1200);
 
   async function regen(role: string) {
     setBusy(role);
@@ -341,9 +343,9 @@ export function OrgCodesPanel({ orgId, orgName }: { orgId: string; orgName: stri
               {revealed[r.id] && (
                 <Button
                   size="sm"
-                  onClick={() => void navigator.clipboard.writeText(revealed[r.id]!)}
+                  onClick={() => void copy(r.id, revealed[r.id]!, (err) => setError(`Could not copy code. (${formatError(err)})`))}
                 >
-                  Copy
+                  {copiedKey === r.id ? "Copied" : "Copy"}
                 </Button>
               )}
             </div>

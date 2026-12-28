@@ -6,7 +6,7 @@ covers:
   - crates/wf-core/src/overleaf
   - crates/wf-core/src/overleaf.rs
   - crates/wf-core/src/overleaf_export_package.rs
-checked: 2026-12-11
+checked: 2026-12-25
 ---
 # Using citations, excerpts, and Overleaf export
 
@@ -120,7 +120,10 @@ What to expect:
 - Linking the same project to another folder later starts fresh there; the old
   folder is left as it was.
 
-Live, as-you-type sync with Overleaf's editor is not supported yet.
+For live, as-you-type editing without Git, open any Overleaf project tile in
+the desktop app and switch to the **Write** tab: it mounts Overleaf's own IDE
+with live sync alongside the **PDF** preview (in a browser, the Overleaf tile
+opens PDF preview only).
 
 ---
 

@@ -8,7 +8,15 @@ export function onload(api) {
     id: "main",
     label: "My mod",
     mount(el) {
-      el.innerHTML = `<div class="my-mod"><h2>Hello from ${api.id}</h2><p>Edit main.js, then press Reload mods in Settings → Mods.</p></div>`;
+      el.textContent = "";
+      const wrap = document.createElement("div");
+      wrap.className = "my-mod";
+      const heading = document.createElement("h2");
+      heading.textContent = `Hello from ${api.id}`;
+      const body = document.createElement("p");
+      body.textContent = "Edit main.js, then press Reload mods in Settings → Mods.";
+      wrap.append(heading, body);
+      el.append(wrap);
     },
   });
 }

@@ -47,7 +47,7 @@ class ApiClient:
         r = self._client.get(path, params=params)
         _check_redirect(r)
         r.raise_for_status()
-        return r.json()
+        return r.json() if r.content else {}
 
     def post(
         self, path: str, json: dict, timeout: float | None = None
@@ -67,7 +67,7 @@ class ApiClient:
             r = self._client.post(path, json=json, timeout=timeout)
         _check_redirect(r)
         r.raise_for_status()
-        return r.json()
+        return r.json() if r.content else {}
 
     def delete(self, path: str, params: dict | None = None) -> dict:
         r = self._client.delete(path, params=params)

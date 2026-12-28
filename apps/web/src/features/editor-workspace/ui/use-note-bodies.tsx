@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import { getContainer } from "@/bootstrap";
 import { Button } from "@/components/button";
 import { ScreenLoader } from "@/components/weaveforge-loader";
+import { awaitInkWrites } from "@/features/ink/application/parts";
 import { formatError } from "@/lib/format-error";
-import type { TabRef } from "@weaveforge/wasm";
+import { hasLazyBody, type PaneLayout, type TabRef } from "@weaveforge/wasm";
 import type { Document } from "../application/parts";
+import { openTabs } from "./pane-view";
 
 /**
  * Full note bodies for the workspace's tabs. The summary the set was built from
@@ -30,7 +32,8 @@ export function useNoteBodies(
   setError: (message: string) => void,
 ) {
   const bodies = useRef(new Map<string, string>());
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, number>());
+  const generations = useRef(new Map<string, number>());
   const [unavailable, setUnavailable] = useState<ReadonlyMap<string, BodyProblem>>(() => new Map());
   const markUnavailable = useCallback((id: string, problem: BodyProblem | null) => {
     setUnavailable((current) => {
@@ -43,11 +46,13 @@ export function useNoteBodies(
   }, []);
   const hydrate = useCallback(
     (tab: TabRef) => {
-      if (inFlight.current.has(tab.id)) return;
-      inFlight.current.add(tab.id);
+      const gen = generations.current.get(tab.id) ?? 0;
+      if (inFlight.current.get(tab.id) === gen) return;
+      inFlight.current.set(tab.id, gen);
       void getContainer()
         .vault.getPage(tab.id)
         .then((page) => {
+          if ((generations.current.get(tab.id) ?? 0) !== gen) return;
           if (!page) {
             markUnavailable(tab.id, { message: "This note no longer exists. Close its tab.", retryable: false });
             return;
@@ -64,11 +69,14 @@ export function useNoteBodies(
           );
         })
         .catch((err) => {
+          if ((generations.current.get(tab.id) ?? 0) !== gen) return;
           const message = formatError(err);
           setError(message);
           markUnavailable(tab.id, { message: `Could not load this note: ${message}`, retryable: true });
         })
-        .finally(() => inFlight.current.delete(tab.id));
+        .finally(() => {
+          if (inFlight.current.get(tab.id) === gen) inFlight.current.delete(tab.id);
+        });
     },
     [setDocuments, setError, markUnavailable],
   );
@@ -87,7 +95,73 @@ export function useNoteBodies(
       return new Map([...current].filter(([, problem]) => problem.retryable));
     });
   }, []);
-  return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone };
+  // Closing a tab drops its cached full body and unavailable mark so the cache
+  // does not grow without bound across a session, and invalidates any in-flight
+  // hydrate so it cannot re-populate the closed tab.
+  const drop = useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    const dropped = new Set(ids);
+    for (const id of dropped) {
+      generations.current.set(id, (generations.current.get(id) ?? 0) + 1);
+      inFlight.current.delete(id);
+      bodies.current.delete(id);
+    }
+    setUnavailable((current) => {
+      if (!ids.some((id) => current.has(id))) return current;
+      const next = new Map(current);
+      for (const id of dropped) next.delete(id);
+      return next;
+    });
+    setDocuments((current) =>
+      current?.map((doc) =>
+        dropped.has(doc.id) && doc.hydrated
+          ? { ...doc, body: doc.body.slice(0, 320), hydrated: false }
+          : doc,
+      ) ?? current,
+    );
+  }, [setDocuments]);
+  return { bodies: bodies.current, hydrate, unavailable, retry, forgetGone, drop };
+}
+
+/**
+ * Waits for unmounting editors to flush pending saves (both ink sidecars and
+ * the NoteSaves queue) before dropping cached full bodies for closed tabs.
+ */
+export function useDeferredDropBodies(
+  layout: PaneLayout,
+  layoutRef: MutableRefObject<PaneLayout>,
+  settled: (id: string) => Promise<void>,
+  dropBodies: (ids: readonly string[]) => void,
+) {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const prevOpenLazyIdsRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const openNow = new Set(openTabs(layout).filter((tab) => hasLazyBody(tab.kind)).map((tab) => tab.id));
+    const closedLazyIds: string[] = [];
+    for (const id of prevOpenLazyIdsRef.current) {
+      if (!openNow.has(id)) closedLazyIds.push(id);
+    }
+    prevOpenLazyIdsRef.current = openNow;
+    if (closedLazyIds.length === 0) return;
+    for (const id of closedLazyIds) {
+      void (async () => {
+        await awaitInkWrites(id);
+        await settled(id);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await awaitInkWrites(id);
+        await settled(id);
+        if (!mountedRef.current) return;
+        const stillOpen = new Set(openTabs(layoutRef.current).map((tab) => tab.id));
+        if (!stillOpen.has(id)) dropBodies([id]);
+      })();
+    }
+  }, [layout, layoutRef, settled, dropBodies]);
 }
 
 /**

@@ -10,13 +10,10 @@
  */
 import { INK_CHUNK_EXT, type IWorkspaceFs } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
+import { sameBytes } from "./same-bytes";
 
 const ORDER = "ink-page-order";
 const PAGE = "page-";
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i]);
-}
 
 /**
  * Renames the legacy pages in `dir`. `meta` is the ink.json text beside them

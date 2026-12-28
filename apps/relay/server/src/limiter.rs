@@ -28,10 +28,20 @@ pub const PAGE_FETCH_LIMIT: Limit = Limit {
     refill_per_second: 0.2,
 };
 
+/// Thirty in a burst and one per second, per client IP, for unauthenticated `/api/arxiv`.
+pub const ARXIV_FETCH_LIMIT: Limit = Limit {
+    capacity: 30.0,
+    refill_per_second: 1.0,
+};
+
 /// Above this many keys, buckets that have refilled to capacity are dropped.
 /// A full bucket behaves exactly like a missing one, so this bounds memory
 /// without changing any decision.
 const MAX_BUCKETS: usize = 10_000;
+
+/// Target bucket count after batch-evicting oldest entries (90% of `MAX_BUCKETS`),
+/// amortizing eviction work to O(1) per insert under key floods.
+const EVICT_TARGET: usize = MAX_BUCKETS * 9 / 10;
 
 /// Upper bound on a retry-after, so a near-zero refill rate cannot overflow.
 const MAX_RETRY_SECONDS: f64 = 86_400.0;
@@ -87,7 +97,20 @@ impl RateLimiter {
         if buckets.len() > MAX_BUCKETS {
             buckets.retain(|_, bucket| !self.is_full(*bucket, now));
         }
+        if buckets.len() > MAX_BUCKETS {
+            let excess = buckets.len() - EVICT_TARGET;
+            evict_oldest(&mut buckets, excess);
+        }
         outcome
+    }
+
+    /// Number of buckets currently tracked; bounded by `MAX_BUCKETS`.
+    #[must_use]
+    pub fn bucket_count(&self) -> usize {
+        self.buckets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 
     /// The bucket's token count at `now`, after refill and capped at capacity.
@@ -114,4 +137,73 @@ fn retry_seconds(secs: f64) -> u64 {
         MAX_RETRY_SECONDS
     };
     bounded as u64
+}
+
+/// Removes the `count` entries with the oldest `updated_at` timestamps in O(N)
+/// average time, cloning only the evicted keys to enforce `MAX_BUCKETS` under key floods.
+fn evict_oldest(buckets: &mut HashMap<String, Bucket>, count: usize) {
+    let count = count.min(buckets.len());
+    if count == 0 {
+        return;
+    }
+    let evicted: Vec<String> = {
+        let mut entries: Vec<(Instant, &str)> = buckets
+            .iter()
+            .map(|(k, b)| (b.updated_at, k.as_str()))
+            .collect();
+        if count < entries.len() {
+            let _ = entries.select_nth_unstable_by_key(count, |(updated_at, _)| *updated_at);
+        }
+        entries
+            .into_iter()
+            .take(count)
+            .map(|(_, k)| k.to_owned())
+            .collect()
+    };
+    for key in evicted {
+        let _ = buckets.remove(&key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn hard_caps_buckets_at_max_buckets_under_key_flood() {
+        let limiter = RateLimiter::new(Limit {
+            capacity: 5.0,
+            refill_per_second: 0.001,
+        });
+        let start = Instant::now();
+        for i in 0..(MAX_BUCKETS + 250) {
+            let now = start + Duration::from_micros(u64::try_from(i).unwrap_or(0));
+            let _ = limiter.take(&format!("ip-{i}"), now);
+        }
+        assert!(limiter.bucket_count() <= MAX_BUCKETS);
+    }
+
+    #[test]
+    fn batch_eviction_drops_to_evict_target_and_keeps_newest_keys() {
+        let limiter = RateLimiter::new(Limit {
+            capacity: 1.0,
+            refill_per_second: 0.0001,
+        });
+        let start = Instant::now();
+        for i in 0..=MAX_BUCKETS {
+            let now = start + Duration::from_micros(u64::try_from(i).unwrap_or(0));
+            assert!(limiter.take(&format!("k-{i}"), now).is_ok());
+        }
+        assert_eq!(limiter.bucket_count(), EVICT_TARGET);
+        let check_time = start + Duration::from_micros(u64::try_from(MAX_BUCKETS + 1).unwrap_or(0));
+        // The oldest key was evicted so it starts fresh (allowed); the newest key stays exhausted.
+        assert!(limiter.take("k-0", check_time).is_ok());
+        assert!(
+            limiter
+                .take(&format!("k-{MAX_BUCKETS}"), check_time)
+                .is_err()
+        );
+    }
 }

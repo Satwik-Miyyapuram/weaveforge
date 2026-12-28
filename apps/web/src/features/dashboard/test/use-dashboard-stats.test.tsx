@@ -54,22 +54,22 @@ function ports(listTags: () => Promise<TagWithPaperCount[]>): DashboardStatsPort
 
 type Seen = ReturnType<typeof useDashboardStats>;
 
-function Probe({ getPorts, out, cards = CARDS }: {
+function Probe({ getPorts, outRef, cards = CARDS }: {
   getPorts: () => DashboardStatsPorts;
-  out: { current: Seen | null };
+  outRef: { current: Seen | null };
   cards?: readonly DashboardCardType[];
 }) {
-  out.current = useDashboardStats(cards, NO_SUPERVISEES, getPorts);
+  outRef.current = useDashboardStats(cards, NO_SUPERVISEES, getPorts);
   return null;
 }
 
 function tree(
   state: ProjectState,
   getPorts: () => DashboardStatsPorts,
-  out: { current: Seen | null },
+  outRef: { current: Seen | null },
   cards?: readonly DashboardCardType[],
 ): ReactElement {
-  return createElement(ProjectContext.Provider, { value: state }, createElement(Probe, { getPorts, out, cards }));
+  return createElement(ProjectContext.Provider, { value: state }, createElement(Probe, { getPorts, outRef, cards }));
 }
 
 const flush = () => act(async () => { await new Promise((r) => setImmediate(r)); });

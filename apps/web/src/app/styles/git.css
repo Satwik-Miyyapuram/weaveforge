@@ -14,7 +14,7 @@
 .git-hero-stats dt { color: var(--muted); font-family: var(--font); font-size: var(--fs-xs); }
 .git-hero-stats dd { margin: 4px 0 0; font-weight: 700; font-size: var(--fs-lg); }
 .git-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 340px); gap: 16px; align-items: start; }
-@media (max-width: 900px) { .git-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 899px) { .git-layout { grid-template-columns: minmax(0, 1fr); } }
 .git-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .git-commits h2, .git-branches h2 { margin: 0 0 8px; font-size: var(--fs-lg); }
 .git-branch-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
@@ -105,24 +105,6 @@ th:is([aria-sort="ascending"], [aria-sort="descending"]) .sort-icon { opacity: 0
   .table-scroll { max-height: 75vh; overflow-y: auto; }
 }
 .cmp-table tr.leader td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-
-/* Sharing + comments — viewport overlay (Modal portals to document.body). */
-.modal-backdrop {
-  position: fixed !important;
-  inset: 0 !important;
-  z-index: var(--z-modal);
-  width: 100vw;
-  height: 100dvh;
-  margin: 0;
-  background: color-mix(in srgb, var(--black) 50%, transparent);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 6vh 16px;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  isolation: isolate;
-}
 
 /* Plan dependency chips: one wf-chip per dependency. */
 .plan-chips { display: flex; flex-wrap: wrap; gap: 8px; }

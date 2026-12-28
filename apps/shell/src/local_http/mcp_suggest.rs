@@ -55,7 +55,7 @@ fn random_uuid() -> Result<String, String> {
     getrandom::fill(&mut bytes).map_err(|err| err.to_string())?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = crate::util::hex_encode(&bytes);
     Ok(format!(
         "{}-{}-{}-{}-{}",
         &hex[0..8],

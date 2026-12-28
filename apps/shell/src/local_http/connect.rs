@@ -8,6 +8,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -286,26 +287,45 @@ fn pretty_with_newline<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<S
 
 /// Writes the token file with mode 0600 from the start on unix; `mode` only applies on create.
 fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
-    // Write a sibling temp file and rename it over the target, so a crash mid-write never
-    // leaves a truncated file behind.
+    // Write a unique sibling temp file (`create_new(true)`) and rename it over the target, so a
+    // crash mid-write never leaves a truncated file behind and a pre-existing symlink is never
+    // followed.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().map_or_else(
         || std::ffi::OsString::from("file"),
         std::ffi::OsStr::to_os_string,
     );
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(&name);
-    temp_name.push(".tmp");
-    let temp = path.with_file_name(temp_name);
-    let written = write_new_private_file(&temp, text).and_then(|()| fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
+    let pid = std::process::id();
+    for _ in 0..16 {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut temp_name = std::ffi::OsString::from(".");
+        temp_name.push(&name);
+        temp_name.push(format!(".{pid}.{seq}.tmp"));
+        let temp = path.with_file_name(temp_name);
+        match write_new_private_file(&temp, text) {
+            Ok(()) => {
+                let renamed = fs::rename(&temp, path);
+                if renamed.is_err() {
+                    let _ = fs::remove_file(&temp);
+                }
+                return renamed;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => {
+                let _ = fs::remove_file(&temp);
+                return Err(error);
+            }
+        }
     }
-    written
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not create a unique temporary file",
+    ))
 }
 
 fn write_new_private_file(path: &Path, text: &str) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
-    let _ = options.write(true).create(true).truncate(true);
+    let _ = options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

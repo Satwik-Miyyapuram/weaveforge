@@ -10,7 +10,8 @@ use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use serde_json::{Map, Value, json};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use wf_core::storage::blob_access::{MAX_BLOB_BYTES, base64_byte_length, is_safe_segment};
 
 use crate::routes::AppState;
@@ -62,13 +63,12 @@ pub async fn artifacts_post(State(state): State<Arc<AppState>>, request: Request
         let db = user_db(&state, &who);
         return sdk_inbox::enqueue(&db, "artifacts", parse_body(&bytes)).await;
     }
-    let fields = match parse_body(&bytes) {
-        Some(Value::Object(fields)) => fields,
-        // An array counts as an object with no keys, as in the Next route.
-        Some(_) => Map::new(),
-        None => return bad_json(),
+    let Some(payload) = parse_payload(&bytes) else {
+        return bad_json();
     };
-    let artifact = match parse_artifact(&fields) {
+    // Release the raw ~35 MB request buffer before base64 decoding.
+    drop(bytes);
+    let artifact = match parse_artifact(payload) {
         Ok(artifact) => artifact,
         Err((status, message)) => return error_response(status, message),
     };
@@ -110,29 +110,149 @@ fn exceeds_declared_limit(headers: &HeaderMap) -> bool {
         .is_some_and(|declared| declared > limit)
 }
 
+/// Typed JSON body deserialization: avoids building a full `serde_json::Value` tree
+/// around the ~35 MB `dataBase64` string, and ignores unknown fields without allocating.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtifactPayload {
+    experiment_id: Option<Value>,
+    name: Option<Value>,
+    content_type: Option<Value>,
+    data_base64: Option<DataField>,
+}
+
+/// Distinguishes a string `dataBase64` from missing/falsy vs non-string values
+/// without allocating a `Value` wrapper around the base64 payload.
+enum DataField {
+    Text(String),
+    Falsy,
+    NonString,
+}
+
+struct DataVisitor;
+
+impl<'de> serde::de::Visitor<'de> for DataVisitor {
+    type Value = DataField;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any JSON value")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(if v.is_empty() {
+            DataField::Falsy
+        } else {
+            DataField::Text(v.to_owned())
+        })
+    }
+
+    fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+        Ok(if v.is_empty() {
+            DataField::Falsy
+        } else {
+            DataField::Text(v)
+        })
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(if v {
+            DataField::NonString
+        } else {
+            DataField::Falsy
+        })
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(if v == 0 {
+            DataField::Falsy
+        } else {
+            DataField::NonString
+        })
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(if v == 0 {
+            DataField::Falsy
+        } else {
+            DataField::NonString
+        })
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(if v == 0.0 {
+            DataField::Falsy
+        } else {
+            DataField::NonString
+        })
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(DataField::Falsy)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(DataField::Falsy)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+        Ok(DataField::NonString)
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map
+            .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+            .is_some()
+        {}
+        Ok(DataField::NonString)
+    }
+}
+
+impl<'de> Deserialize<'de> for DataField {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(DataVisitor)
+    }
+}
+
+/// Parses the JSON body directly into `ArtifactPayload`; valid JSON arrays
+/// read as empty fields, and JSON primitives/null are refused as invalid body
+/// (matching `sdk::parse_body`).
+fn parse_payload(bytes: &[u8]) -> Option<ArtifactPayload> {
+    let first = bytes.iter().copied().find(|b| !b.is_ascii_whitespace())?;
+    match first {
+        b'{' => serde_json::from_slice::<ArtifactPayload>(bytes).ok(),
+        b'[' => serde_json::from_slice::<serde::de::IgnoredAny>(bytes)
+            .ok()
+            .map(|_| ArtifactPayload::default()),
+        _ => None,
+    }
+}
+
 /// Checks the fields in the TS order; the status and message of the first refusal.
-fn parse_artifact(fields: &Map<String, Value>) -> Result<Artifact, (u16, &'static str)> {
-    if is_missing(fields.get("experimentId"))
-        || is_missing(fields.get("name"))
-        || is_missing(fields.get("dataBase64"))
+fn parse_artifact(payload: ArtifactPayload) -> Result<Artifact, (u16, &'static str)> {
+    let data_missing = matches!(payload.data_base64, None | Some(DataField::Falsy));
+    if is_missing(payload.experiment_id.as_ref())
+        || is_missing(payload.name.as_ref())
+        || data_missing
     {
         return Err((400, MISSING));
     }
-    let experiment_id = match fields.get("experimentId").and_then(Value::as_str) {
+    let experiment_id = match payload.experiment_id.as_ref().and_then(Value::as_str) {
         Some(id) if is_safe_segment(id) => id.to_owned(),
         _ => return Err((400, BAD_EXPERIMENT_ID)),
     };
-    let name = match fields.get("name").and_then(Value::as_str) {
+    let name = match payload.name.as_ref().and_then(Value::as_str) {
         Some(name) if is_safe_segment(name) => name.to_owned(),
         _ => return Err((400, BAD_NAME)),
     };
-    let Some(data) = fields.get("dataBase64").and_then(Value::as_str) else {
+    let Some(DataField::Text(data)) = payload.data_base64 else {
         return Err((400, DATA_NOT_STRING));
     };
-    if base64_byte_length(data) > MAX_BLOB_BYTES {
+    if base64_byte_length(&data) > MAX_BLOB_BYTES {
         return Err((413, TOO_LARGE_ARTIFACT));
     }
-    let bytes = decode_base64(data).ok_or((400, "dataBase64 must be valid base64."))?;
+    let bytes = decode_base64(&data).ok_or((400, "dataBase64 must be valid base64."))?;
+    drop(data);
     // Re-checked after decoding: the estimate above assumes well-formed base64.
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_BLOB_BYTES {
         return Err((413, TOO_LARGE_ARTIFACT));
@@ -143,7 +263,7 @@ fn parse_artifact(fields: &Map<String, Value>) -> Result<Artifact, (u16, &'stati
     Ok(Artifact {
         experiment_id,
         name,
-        content_type: content_type(fields),
+        content_type: content_type(payload.content_type.as_ref()),
         bytes,
     })
 }
@@ -162,16 +282,16 @@ fn is_missing(value: Option<&Value>) -> bool {
 /// The `contentType` field when it is a well-formed type a browser will not run, else the
 /// default type. A signed URL serves the blob inline, so html, svg, xml or script would
 /// be a stored XSS on the storage origin (F97-P2-3).
-fn content_type(fields: &Map<String, Value>) -> String {
-    match fields.get("contentType").and_then(Value::as_str) {
-        Some(content_type) if is_inert_type(content_type) => content_type.trim().to_owned(),
+fn content_type(value: Option<&Value>) -> String {
+    match value.and_then(Value::as_str) {
+        Some(ct) if is_inert_type(ct) => ct.trim().to_owned(),
         _ => CONTENT_TYPE_DEFAULT.to_owned(),
     }
 }
 
 /// Whether `value` is a plain `type/subtype` (parameters allowed) that no browser renders
 /// as a document or runs as script.
-fn is_inert_type(value: &str) -> bool {
+pub(crate) fn is_inert_type(value: &str) -> bool {
     let essence = value.split(';').next().unwrap_or_default().trim();
     let token = |part: &str| {
         !part.is_empty()
@@ -191,30 +311,43 @@ fn is_inert_type(value: &str) -> bool {
     well_formed && !active
 }
 
-/// Decodes base64 the way Node's `Buffer.from(s, "base64")` does: stops at `=`,
-/// skips characters outside the alphabet, and accepts the URL-safe alphabet too.
+/// Decodes base64 in 64 KiB chunks (no full-payload filtered copy), matching Node's
+/// `Buffer.from(s, "base64")`: stops at `=`, skips characters outside the alphabet,
+/// and accepts the URL-safe alphabet too.
 fn decode_base64(data: &str) -> Option<Vec<u8>> {
-    let mut clean: String = data
-        .chars()
-        .take_while(|c| *c != '=')
-        .filter_map(|c| match c {
-            '-' => Some('+'),
-            '_' => Some('/'),
-            c if c.is_ascii_alphanumeric() || c == '+' || c == '/' => Some(c),
-            _ => None,
-        })
-        .collect();
-    // A lone trailing character carries no whole byte; Node drops it.
-    if clean.len() % 4 == 1 {
-        let _ = clean.pop();
-    }
+    const CHUNK_CAP: usize = 64 * 1024;
     let engine = GeneralPurpose::new(
         &base64::alphabet::STANDARD,
         GeneralPurposeConfig::new()
             .with_decode_padding_mode(DecodePaddingMode::Indifferent)
             .with_decode_allow_trailing_bits(true),
     );
-    engine.decode(clean).ok()
+    let mut out = Vec::with_capacity((data.len() / 4).saturating_mul(3));
+    let mut chunk = Vec::with_capacity(CHUNK_CAP);
+    for byte in data.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let mapped = match byte {
+            b'-' => b'+',
+            b'_' => b'/',
+            b if b.is_ascii_alphanumeric() || b == b'+' || b == b'/' => b,
+            _ => continue,
+        };
+        chunk.push(mapped);
+        if chunk.len() == CHUNK_CAP {
+            engine.decode_vec(&chunk, &mut out).ok()?;
+            chunk.clear();
+        }
+    }
+    // A lone trailing character carries no whole byte; Node drops it.
+    if chunk.len() % 4 == 1 {
+        let _ = chunk.pop();
+    }
+    if !chunk.is_empty() {
+        engine.decode_vec(&chunk, &mut out).ok()?;
+    }
+    Some(out)
 }
 
 /// Writes the bytes to the caller's own folder as the caller; `false` when storage refused.

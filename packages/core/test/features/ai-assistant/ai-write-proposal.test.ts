@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   AppendPaperNoteUseCase,
+  ValidationError,
   appendPaperNote,
+  httpStatusForError,
   proposalApplies,
   type Paper,
 } from "../../../src/index.js";
@@ -11,7 +13,10 @@ import { InMemoryPaperRepository } from "../../support/in-memory.js";
 test("paper note additions are append-only", () => {
   assert.equal(appendPaperNote("Existing note", "AI addition"), "Existing note\n\nAI addition");
   assert.equal(appendPaperNote(undefined, "AI addition"), "AI addition");
-  assert.throws(() => appendPaperNote("Existing note", "  "));
+  assert.throws(
+    () => appendPaperNote("Existing note", "  "),
+    (err: unknown) => err instanceof ValidationError && httpStatusForError(err) === 400,
+  );
 });
 
 // --- the append itself ------------------------------------------------------

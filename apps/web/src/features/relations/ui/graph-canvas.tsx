@@ -66,6 +66,7 @@ export function GraphCanvas({
   lists,
   fill = false,
   fitRequest = 0,
+  selectedNodeId = null,
   localSeed,
   localDepth,
   pinned,
@@ -89,6 +90,8 @@ export function GraphCanvas({
   fill?: boolean;
   /** Each bump re-frames the whole graph, taking the camera back from the user. */
   fitRequest?: number;
+  /** Currently inspected node ID; keeps its 1-hop neighborhood lit after pointer leaves (GRAPH-1). */
+  selectedNodeId?: string | null;
   localSeed: string | null;
   localDepth: number;
   pinned: Map<string, { x: number; y: number }>;
@@ -132,7 +135,7 @@ export function GraphCanvas({
   const labelBoxesRef = useRef<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
   const [selectedEdge, setSelectedEdge] = useState<{ edge: PaperRelation; x: number; y: number } | null>(null);
 
-  const closeEdge = useCallback(() => setSelectedEdge(null), []);
+  const closeEdge = useCallback(() => setSelectedEdge(null), [setSelectedEdge]);
   useEscapeToClear(selectedEdge !== null, closeEdge);
 
   const autoFit = useCallback((ms = 0) => {
@@ -244,7 +247,10 @@ export function GraphCanvas({
 
   const colours = useGraphColours(settings);
   const stampOn = colours.stamp != null;
+  const fontFamilyRef = useRef("sans-serif");
   useEffect(() => {
+    const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
+    fontFamilyRef.current = css?.getPropertyValue("--font").trim() || "sans-serif";
     fgRef.current?.refresh?.();
   }, [colours]);
 
@@ -308,22 +314,22 @@ export function GraphCanvas({
    */
   const lit = useCallback(
     (id: string): boolean => {
-      const hovered = hoverRef.current.nodeId;
-      if (!hovered) return true;
-      if (id === hovered) return true;
-      return neighbors.get(hovered)?.has(id) ?? false;
+      const active = hoverRef.current.nodeId ?? selectedNodeId;
+      if (!active) return true;
+      if (id === active) return true;
+      return neighbors.get(active)?.has(id) ?? false;
     },
-    [neighbors, hoverRef],
+    [neighbors, hoverRef, selectedNodeId],
   );
 
-  /** A link survives the hover dim only if it is one of the hovered node's own. */
+  /** A link survives the hover/selection dim only if it is one of the active node's own. */
   const linkLit = useCallback((l: GLink): boolean => {
-    const hovered = hoverRef.current.nodeId;
-    if (!hovered) return true;
+    const active = hoverRef.current.nodeId ?? selectedNodeId;
+    if (!active) return true;
     const src = readyCore().linkNodeId(l.source);
     const tgt = readyCore().linkNodeId(l.target);
-    return src === hovered || tgt === hovered;
-  }, [hoverRef]);
+    return src === active || tgt === active;
+  }, [hoverRef, selectedNodeId]);
 
   // The stamp's outline eats into a small shape, so the brutal themes draw
   // every node a size up; hit areas and labels follow the drawn size.
@@ -386,9 +392,6 @@ export function GraphCanvas({
     },
     [traceShape, nodeR],
   );
-
-  const css = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
-  const fontFamily = css?.getPropertyValue("--font").trim() || "sans-serif";
 
   const relationById = useMemo(() => new Map(relations.map((e) => [e.id, e])), [relations]);
 
@@ -470,7 +473,7 @@ export function GraphCanvas({
       const pick = tgt?.kind === "tag" ? tgt : src?.kind === "tag" ? src : tgt ?? src;
       if (pick) handleNodeClick(pick, ev);
     },
-    [relationById, resolveGraphNode, handleNodeClick],
+    [relationById, resolveGraphNode, handleNodeClick, setSelectedEdge],
   );
 
   const centerOnSearch = useCallback(() => {
@@ -575,6 +578,7 @@ export function GraphCanvas({
             const label = node.label.length > 28 ? `${node.label.slice(0, 27)}…` : node.label;
             const labelBox = readyCore().labelSize(node.kind, zoom, settings.boundedZoomScale !== false);
             const { font: fontSize, gap } = labelBox;
+            const fontFamily = fontFamilyRef.current;
             ctx.font = colours.stamp ? `700 ${fontSize}px ${fontFamily}` : `${fontSize}px ${fontFamily}`;
             const lx = node.x ?? 0;
             const ly = (node.y ?? 0) - r - gap - fontSize * 0.4;

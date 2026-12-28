@@ -15,7 +15,7 @@ use super::graph_settings::{
     show_concept_edges, show_relation_edges,
 };
 use super::graph_sizing::link_radius;
-use super::graph_tags::{TaggedNote, note_tags};
+use super::graph_tags::note_tags_from_parts;
 use super::paper_relation::{PaperRelation, RelationSource};
 use crate::reading_lists::reading_list::display_colour;
 use crate::vault::page::{extract_wikilinks, normalize_title_key};
@@ -376,18 +376,11 @@ fn members_of<'a>(input: &'a GraphBuildInput, list_id: &str) -> &'a [String] {
     }
 }
 
-fn in_any_list(input: &GraphBuildInput, id: &str) -> bool {
-    input
-        .lists
-        .iter()
-        .any(|l| members_of(input, &l.id).iter().any(|m| m.as_str() == id))
-}
-
 /// Paper node colour for the active colour and group modes. Ports `paperColor`.
 fn paper_colour(
     p: &GraphBuildPaper,
     settings: &GraphViewSettings,
-    input: &GraphBuildInput,
+    first_list_by_member: &HashMap<&str, &GraphBuildList>,
     palette: &GraphPalette,
 ) -> String {
     if settings.color_by == ColorBy::Type {
@@ -400,11 +393,7 @@ fn paper_colour(
         };
     }
     if settings.color_by == ColorBy::List || settings.group_by == GroupBy::List {
-        let list = input
-            .lists
-            .iter()
-            .find(|l| members_of(input, &l.id).iter().any(|m| m == &p.id));
-        return match list {
+        return match first_list_by_member.get(p.id.as_str()) {
             Some(l) => display_colour(&l.name, l.color.as_deref()),
             None => reading_status_colour(palette, &p.status),
         };
@@ -413,10 +402,7 @@ fn paper_colour(
 }
 
 fn tags_of_note(n: &GraphBuildNote) -> Vec<String> {
-    note_tags(&TaggedNote {
-        title: n.title.clone(),
-        body: n.body.clone().unwrap_or_default(),
-    })
+    note_tags_from_parts(&n.title, n.body.as_deref())
 }
 
 fn union_ordered(existing: &[String], extra: &[&String]) -> Vec<String> {
@@ -484,6 +470,12 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     let paper_ids: HashSet<&str> = input.papers.iter().map(|p| p.id.as_str()).collect();
     let note_ids: HashSet<&str> = input.notes.iter().map(|n| n.id.as_str()).collect();
     let note_tag_lists: Vec<Vec<String>> = input.notes.iter().map(tags_of_note).collect();
+    let mut first_list_by_member: HashMap<&str, &GraphBuildList> = HashMap::new();
+    for l in &input.lists {
+        for m in members_of(input, &l.id) {
+            let _ = first_list_by_member.entry(m.as_str()).or_insert(l);
+        }
+    }
 
     let mut links: Vec<GraphLink> = Vec::new();
     let mut degree = Degrees::default();
@@ -801,7 +793,8 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             .iter()
             .filter(|t| !show_concepts || visible_set.contains(t.as_str()))
             .count();
-        let in_visible_list = show_concepts && include_lists && in_any_list(input, &p.id);
+        let in_visible_list =
+            show_concepts && include_lists && first_list_by_member.contains_key(p.id.as_str());
         let orphan = is_orphan(degree.rel.get(&p.id), paper_tag_count.get(&p.id));
         if settings.hide_orphans
             && orphan
@@ -819,7 +812,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 NodeKind::Paper,
                 p.title.clone(),
                 link_radius(degree.of(&p.id)) * ns,
-                paper_colour(p, settings, input, &palette),
+                paper_colour(p, settings, &first_list_by_member, &palette),
             )
         });
     }
@@ -829,7 +822,8 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             .iter()
             .filter(|t| !show_concepts || visible_set.contains(t.as_str()))
             .count();
-        let in_visible_list = show_concepts && include_lists && in_any_list(input, &n.id);
+        let in_visible_list =
+            show_concepts && include_lists && first_list_by_member.contains_key(n.id.as_str());
         if settings.hide_orphans
             && note_tag_count.get(&n.id) == 0
             && tags_on_note == 0
@@ -1097,5 +1091,46 @@ mod tests {
         let vals: Vec<f64> = result.data.nodes.iter().map(|n| n.val).collect();
         assert_eq!(vals.len(), 2, "{vals:?}");
         assert!((vals[0] - vals[1]).abs() < 1e-9, "{vals:?}");
+    }
+
+    #[test]
+    fn first_list_colours_paper_and_keeps_list_members_out_of_orphans() {
+        let mut data = input(vec![paper("p1", "to_read"), paper("p2", "to_read")]);
+        data.settings.hide_orphans = true;
+        data.settings.include_lists_as_concepts = true;
+        data.settings.show_concepts = true;
+        data.settings.color_by = ColorBy::List;
+        data.lists = vec![
+            GraphBuildList {
+                id: "l1".to_owned(),
+                name: "First".to_owned(),
+                color: Some("#112233".to_owned()),
+            },
+            GraphBuildList {
+                id: "l2".to_owned(),
+                name: "Second".to_owned(),
+                color: Some("#445566".to_owned()),
+            },
+        ];
+        let _ = data
+            .membership
+            .insert("l1".to_owned(), vec!["p1".to_owned()]);
+        let _ = data
+            .membership
+            .insert("l2".to_owned(), vec!["p1".to_owned(), "n1".to_owned()]);
+        data.notes = vec![GraphBuildNote {
+            id: "n1".to_owned(),
+            title: "Tagged #ml".to_owned(),
+            body: Some("Also #ml and #cv".to_owned()),
+        }];
+
+        let result = build_graph_data(&data);
+        let p1 = result.data.nodes.iter().find(|n| n.id == "p1");
+        assert!(p1.is_some());
+        assert_eq!(p1.map(|n| n.color.as_str()), Some("#112233"));
+        assert!(result.data.nodes.iter().all(|n| n.id != "p2"));
+        assert!(result.data.nodes.iter().any(|n| n.id == "n1"));
+        assert_eq!(result.tag_to_notes.get("ml"), Some(&vec!["n1".to_owned()]));
+        assert_eq!(result.tag_to_notes.get("cv"), Some(&vec!["n1".to_owned()]));
     }
 }

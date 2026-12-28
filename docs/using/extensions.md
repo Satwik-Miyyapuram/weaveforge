@@ -3,7 +3,7 @@ covers:
   - plugins
   - apps/web/src/integrations
   - weaveforge.config.ts
-checked: 2026-12-10
+checked: 2026-12-25
 ---
 # Extending WeaveForge
 
@@ -80,7 +80,7 @@ The closest thing to a “plugin” today. Env vars select the implementation at
 2. Add a manifest under `apps/web/src/integrations/manifests/<name>.ts` (see `zotero.ts`).
 3. Add the manifest under `apps/web/src/integrations/manifests/`. It reaches the app through `apps/web/src/deployment/generated-registry.ts`, which `npm run generate:deployment` writes — edit the generator's inputs, never the generated file.
 4. Set `NEXT_PUBLIC_*_PROVIDER` env var to the manifest `id`.
-5. Optional: `apps/web/src/app/api/<name>/route.ts` for CORS-safe browser calls.
+5. Optional: add a relay route in `apps/relay/server/src/routes.rs` (and local desktop handler in `apps/shell/src/local_http/` if needed) for CORS-safe browser calls.
 6. Run `npm run check:solid`.
 
 **Example:** `NEXT_PUBLIC_BIBLIOGRAPHY_PROVIDER=zotero` → the Zotero manifest's `wire()` builds `ZoteroBibliographyIntegration` inside `wireIntegrations()`, and `apps/web/src/create-app-container.ts` injects it into `ZoteroFacade`.

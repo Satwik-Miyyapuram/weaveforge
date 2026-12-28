@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   EXPLORER_WIDTH_DEFAULT,
   EXPLORER_WIDTH_MAX,
@@ -25,6 +26,12 @@ export function ExplorerResizer({
   onWidth: (width: number) => void;
   onCommit: (width: number) => void;
 }) {
+  const stopDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    stopDragRef.current?.();
+    stopDragRef.current = null;
+  }, []);
+
   const set = (next: number) => {
     const clamped = clampExplorerWidth(next);
     onWidth(clamped);
@@ -53,19 +60,26 @@ export function ExplorerResizer({
       }}
       onPointerDown={(event) => {
         event.preventDefault();
+        stopDragRef.current?.();
         event.currentTarget.setPointerCapture(event.pointerId);
         const startX = event.clientX;
         const startWidth = width;
         let last: number | null = null;
-        followPointer(window, (move) => {
+        const stopFollow = followPointer(window, (move) => {
           last = clampExplorerWidth(startWidth + move.clientX - startX);
           onWidth(last);
         });
-        const end = () => {
+        const cleanup = () => {
+          stopFollow();
           window.removeEventListener("pointerup", end);
           window.removeEventListener("pointercancel", end);
+          if (stopDragRef.current === cleanup) stopDragRef.current = null;
+        };
+        const end = () => {
+          cleanup();
           if (last != null) onCommit(last);
         };
+        stopDragRef.current = cleanup;
         window.addEventListener("pointerup", end);
         window.addEventListener("pointercancel", end);
       }}

@@ -67,6 +67,14 @@ fn target_rules() {
     for path in [
         "/api/semantic-scholar/",
         "/api/semantic-scholar/a/../b",
+        "/api/semantic-scholar/a\\b",
+        "/api/semantic-scholar/a/%2e%2e/b",
+        "/api/semantic-scholar/a/%2E%2E/b",
+        "/api/semantic-scholar/a/%2f/b",
+        "/api/semantic-scholar/a/%5c/b",
+        "/api/semantic-scholar/a/%252e%252e/b",
+        "/api/semantic-scholar/a/%252f/b",
+        "/api/semantic-scholar/a/%255c/b",
         "/api/semantic-scholar//evil.com/x",
         "/api/semantic-scholar/https://evil.com/x",
         "/api/semantic-scholar/HTTP://evil.com",
@@ -177,6 +185,7 @@ async fn get_relays_status_and_body() {
         answer.headers,
         pairs(&[
             ("content-type", "application/json"),
+            ("content-security-policy", "default-src 'none'; sandbox"),
             ("x-content-type-options", "nosniff"),
         ])
     );

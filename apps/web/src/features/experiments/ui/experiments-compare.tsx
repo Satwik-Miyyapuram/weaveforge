@@ -4,6 +4,7 @@ import { type CSSProperties, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Experiment, type MetricPoint } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
+import { Button } from "@/components/button";
 import { ViewSwitch } from "@/components/view-switch";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { readyCore } from "@/lib/rust-core";
@@ -73,7 +74,35 @@ export function CompareView({
         </div>
       )}
       <section className="sc-sec">
-        <h2 className="sc-h">Runs <span className="sc-n">tick to plot</span></h2>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <h2 className="sc-h" style={{ margin: 0 }}>Runs <span className="sc-n">tick to plot</span></h2>
+          {rows.length > 0 && (
+            <div style={{ display: "inline-flex", gap: 6 }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const topIds = rows.slice(0, 3).map((r) => r.id);
+                  for (const id of selected) if (!topIds.includes(id)) onToggle(id);
+                  for (const id of topIds) if (!selected.includes(id)) onToggle(id);
+                }}
+              >
+                Tick top 3
+              </Button>
+              {selected.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    for (const id of selected) onToggle(id);
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
         <RunsTable
           rows={rows}
           metricKeys={metricKeys}

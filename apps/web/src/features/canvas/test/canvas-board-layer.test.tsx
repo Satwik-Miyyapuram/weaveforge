@@ -71,7 +71,7 @@ function setup(tool: Partial<InkBoardView> = {}) {
   });
   const root = tree.root.findByProps({ className: "canvas-board" });
   /** A pointer event at canvas (x, y) whose target is inside `id`'s card (or its resize handle). */
-  const event = (x: number, y: number, on?: { id: string; resize?: boolean }) => ({
+  const event = (x: number, y: number, on?: { id: string; resize?: boolean | string }) => ({
     ...over(x, y),
     pointerId: 1,
     button: 0,
@@ -79,7 +79,13 @@ function setup(tool: Partial<InkBoardView> = {}) {
     pointerType: "mouse",
     target: {
       closest: (sel: string) =>
-        sel === "[data-node-id]" && on ? { dataset: { nodeId: on.id } } : sel === "[data-resize]" && on?.resize ? {} : null,
+        sel === "[data-node-id]" && on
+          ? { dataset: { nodeId: on.id } }
+          : sel === "[data-resize]" && on?.resize
+            ? typeof on.resize === "string"
+              ? { dataset: { resize: on.resize } }
+              : {}
+            : null,
     },
     currentTarget: { getBoundingClientRect: () => RECT, setPointerCapture: () => {} },
     stopPropagation: () => {},
@@ -133,9 +139,12 @@ test("a click on a picture selects it but opens nothing", () => {
   assert.ok(!log.calls.some((c) => c.startsWith("edit:")));
 });
 
-test("a drag on a card moves it and closes as one history step", () => {
+test("a drag on a card prevents browser text selection/drag ghosts, moves it, and closes as one history step", () => {
   const { log, fire, event } = setup();
-  fire("onPointerDown", event(10, 10, { id: "t" }));
+  let prevented = false;
+  const down = { ...event(10, 10, { id: "t" }), preventDefault: () => { prevented = true; } };
+  fire("onPointerDown", down);
+  assert.equal(prevented, true);
   fire("onPointerMove", event(60, 30, { id: "t" }));
   fire("onPointerUp", event(60, 30, { id: "t" }));
   const t = log.file.nodes.find((n) => n.id === "t")!;
@@ -154,6 +163,20 @@ test("a drag on a card's corner resizes it, never below the smallest size", () =
   t = log.file.nodes.find((n) => n.id === "t")!;
   assert.deepEqual([t.width, t.height], [40, 40]);
   fire("onPointerUp", event(-500, -500, { id: "t", resize: true }));
+  assert.ok(log.calls.includes("commit:true"));
+});
+
+test("a drag on a card's west or north edge moves that edge while anchoring the opposite edge", () => {
+  const { log, fire, event } = setup();
+  fire("onPointerDown", event(0, 0, { id: "t", resize: "nw" }));
+  fire("onPointerMove", event(-40, 20, { id: "t", resize: "nw" }));
+  let t = log.file.nodes.find((n) => n.id === "t")!;
+  assert.deepEqual([t.x, t.y, t.width, t.height], [-40, 20, 240, 80]);
+  // Dragging past minimum size clamps at the opposite edge (200, 100) minus 40.
+  fire("onPointerMove", event(500, 500, { id: "t", resize: "nw" }));
+  t = log.file.nodes.find((n) => n.id === "t")!;
+  assert.deepEqual([t.x, t.y, t.width, t.height], [160, 60, 40, 40]);
+  fire("onPointerUp", event(500, 500, { id: "t", resize: "nw" }));
   assert.ok(log.calls.includes("commit:true"));
 });
 

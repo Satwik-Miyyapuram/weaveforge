@@ -33,17 +33,26 @@ export function usePinnedOwnerNames<T extends WithOwnerNames>(
   data: T | null,
   setData: (updater: (prev: T | null) => T | null) => void,
 ): void {
-  const pinnedCount = data?.pinnedSharedBy.size ?? 0;
-  const resolvedCount = data?.ownerNames.size ?? 0;
+  const missingKey = data?.pinnedSharedBy.size
+    ? [...new Set(data.pinnedSharedBy.values())]
+        .filter((id) => !data.ownerNames.has(id))
+        .sort()
+        .join("\0")
+    : "";
 
   useEffect(() => {
-    // Nothing shared, or the names are already in hand (including from cache).
-    if (pinnedCount === 0 || resolvedCount > 0) return;
+    // Nothing shared, or every sharer's name is already in hand (including from cache).
+    if (!missingKey) return;
     let active = true;
     void loadPinnedOwnerNames(data!.pinnedSharedBy)
       .then((names) => {
         if (!active || names.size === 0) return;
-        setData((prev) => (prev ? { ...prev, ownerNames: names } : prev));
+        setData((prev) => {
+          if (!prev) return prev;
+          const merged = new Map(prev.ownerNames);
+          for (const [id, name] of names) merged.set(id, name);
+          return { ...prev, ownerNames: merged };
+        });
       })
       .catch(() => {
         /* labels are optional — a failure must not disturb the screen */
@@ -51,8 +60,8 @@ export function usePinnedOwnerNames<T extends WithOwnerNames>(
     return () => {
       active = false;
     };
-    // Keyed on the counts, not the object: `data` is replaced on every reload,
-    // and depending on it would refetch the directory each time.
+    // Keyed on the sorted missing sharer IDs, not the `data` object:
+    // `data` is replaced on every reload, and depending on it would refetch each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinnedCount, resolvedCount, setData]);
+  }, [missingKey, setData]);
 }

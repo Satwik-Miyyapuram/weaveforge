@@ -7,6 +7,7 @@ import type { ModPlatform } from "@weaveforge/mod-api";
 import { getContainer } from "@/bootstrap";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { registerSessionReset } from "@/lib/cache/parts";
 import { isAndroidApp } from "@/lib/client-runtime-recovery";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import { logToApp } from "@/lib/error-report/app-log";
@@ -22,7 +23,11 @@ function platform(): ModPlatform {
   return "web";
 }
 
-/** Evaluates a mod bundle as an ES module from a blob URL. */
+/**
+ * Evaluates an enabled community mod bundle as an in-process ES module from a
+ * blob URL. Community mods are full-trust code gated behind explicit opt-in
+ * (`allowCommunityMods` in Settings → Mods, where users are warned).
+ */
 async function importCode(code: string): Promise<unknown> {
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   try {
@@ -41,11 +46,16 @@ function addStyle(modId: string, css: string): () => void {
 }
 
 let runtime: ModRuntime | null = null;
+let resetRegistered = false;
 
 export function appModRuntime(): ModRuntime {
   if (runtime) return runtime;
-  const ai = getContainer().aiAssistant;
-  const bridge = createModToolBridge({ ai, host: ai, workspaceName: "WeaveForge" });
+  if (!resetRegistered) {
+    resetRegistered = true;
+    registerSessionReset(() => {
+      runtime?.reset();
+    });
+  }
   runtime = createModRuntime({
     files: () => {
       const fs = activeWorkspaceFs();
@@ -54,8 +64,12 @@ export function appModRuntime(): ModRuntime {
     appVersion: process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0",
     platform: platform(),
     switches: () => readModSwitches((key) => workspaceSettings.get(key)),
-    host: (manifest, report) =>
-      createAppModHost({
+    host: (manifest, report) => {
+      // Resolve the container dynamically on each mod start so session resets
+      // or container rebuilds never leave mods talking to a disposed container.
+      const ai = getContainer().aiAssistant;
+      const bridge = createModToolBridge({ ai, host: ai, workspaceName: "WeaveForge" });
+      return createAppModHost({
         callTool: bridge(manifest.id, { canWrite: manifest.permissions.includes("files:write") }),
         getSetting: (key) => {
           const path = modDataPath(key);
@@ -69,7 +83,8 @@ export function appModRuntime(): ModRuntime {
           report(error);
           logToApp({ level: "error", source: `mod:${modId}`, message: error instanceof Error ? error.message : String(error) });
         },
-      }),
+      });
+    },
     importCode,
     addStyle,
   });

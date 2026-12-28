@@ -8,6 +8,8 @@ import { useDismissOnOutside } from "@/lib/hooks/use-dismiss-on-outside";
 import { CommentsBadge } from "./comments-badge";
 import { NoteComments, type CommentStore } from "./note-comments";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Comments trigger. Cards use the compact icon; detail pages use a labeled
  * control so the action isn't lost among tiny chrome icons.
@@ -42,6 +44,12 @@ export function CommentsToggle({
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (!detail || open) return;
+    // Server comments store UUID resource_ids; skip local workspace file paths
+    // so opening an unshared local section/note never fires a 400 Bad Request.
+    if (!store && !UUID_RE.test(resourceId)) {
+      setCount(0);
+      return;
+    }
     let alive = true;
     (store?.comments ?? getContainer().sharing.manageComments)
       .list(resourceType, resourceId)

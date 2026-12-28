@@ -75,7 +75,6 @@ export * from "./workspace";
 export * from "./ink";
 
 import type { IntegrationsRegistry } from "@/integrations/parts";
-import type { PrefetchProjectUseCase } from "@/application/prefetch-project.use-case";
 import type { LibraryTidyFacade } from "./library-tidy";
 import type { LogbookFacade } from "./logbook";
 import type { OrgFacade } from "./org";
@@ -124,7 +123,6 @@ export interface AppContainer {
   workspace: WorkspaceFacade;
   ink: InkFacade;
   search: import("@/features/search/application/workspace-search").WorkspaceSearch;
-  prefetchProject: PrefetchProjectUseCase;
   /** Active integration providers for this deployment (env-driven). */
   integrationConfig: import("@/integrations/config").IntegrationConfig;
   backendConfig: import("@/backend/parts").BackendConfig;

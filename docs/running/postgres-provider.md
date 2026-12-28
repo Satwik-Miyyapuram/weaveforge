@@ -39,13 +39,18 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 # R2 for hot tier (see docs/running/storage/r2-setup.md)
 ```
 
-**Order matters.** Apply
-[`db/migrations-self-hosted-postgres/`](../../db/migrations-self-hosted-postgres/)
-**first**, then every file in [`db/migrations/`](../../db/migrations/). A stock Postgres
-has none of the furniture a Supabase-hosted database provides implicitly — `auth.users` in a foreign key, `auth.uid()`
-in every RLS policy, `storage.buckets`, the `anon`/`authenticated`/`service_role` grants — and the
-base chain uses it from the first file, so `0001_papers.sql` fails on line 28 and nothing after it
-runs. This paragraph used to give the two in the opposite order.
+**Order matters (three phases).** Prefer `npm run migrate:schema`
+(`scripts/apply-migrations-oci.mjs`), or apply manually in the exact order from
+[`db/README.md`](../../db/README.md):
+
+1. `db/migrations-self-hosted-postgres/0000_self_host_prereqs.sql` **first**
+   (creates `auth.users`, `auth.uid()`, `storage.buckets`, and the
+   `anon`/`authenticated`/`service_role` roles so `0001_papers.sql` succeeds).
+2. Every file in [`db/migrations/`](../../db/migrations/) **second**, in numeric
+   order.
+3. The remaining self-hosted follow-ups in
+   [`db/migrations-self-hosted-postgres/`](../../db/migrations-self-hosted-postgres/)
+   (`0025`–`0030`) **last**, after the base tables and functions exist.
 
 `0025` creates a minimal `auth.users` stub with **RLS enabled** and **no
 policies**; sync user ids from Supabase via service role or direct postgres.

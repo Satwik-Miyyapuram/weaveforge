@@ -284,7 +284,7 @@ function DocumentHostView({
   const createRef = useRef(onCreateNote);
   createRef.current = onCreateNote;
 
-  const textOf = useMemo(docText, []);
+  const textOf = useMemo(() => docText(), []);
 
   const watch = useCallback((view: EditorView) => {
     const report = () => reportMetrics({ text: textOf(view.state.doc), cursor: cursorAt(view) });

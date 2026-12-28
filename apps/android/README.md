@@ -58,8 +58,8 @@ identities do not belong in a repository.
 ## What is native
 
 - `MainActivity.kt` — loads `APP_URL`, installs `window.AndroidInkingBridge`
-  (`setToolMode`, `setViewport`, `clearViewport`, `setTool`, `setPenOnly`,
-  `setHandedness`, `clearOverlay`), and calls
+  (`setToolMode`, `setViewport`, `clearViewport`, `setTool`, `setPenOnly` [no-op],
+  `setHandedness` [no-op], `clearOverlay`), and calls
   `window.onNativeStrokeComplete([x, y, p, t, …])` on pen lift. It also owns the
   WebView's origin allow-list and its teardown.
 - `InkGestureView.kt` — the layout's root, and the **only** place that decides who
@@ -123,18 +123,14 @@ extra, never a URL, so nothing that can start it can point the WebView elsewhere
 
 The script copies the project to `%LOCALAPPDATA%\weaveforge-android-build` first, and
 that is not tidiness: a checkout under a cloud-synced folder (Documents, OneDrive)
-fails the build at `generateDebugBuildConfig` with
-`java.nio.file.AccessDeniedException`, because the sync client holds the generated
-tree. Building the copy is the workaround, and the copy is also where
-`local.properties` can live without being committed.
+drops `desktop.ini` files and holds sync locks on the generated tree, which can fail
+`generateDebugBuildConfig` with `java.nio.file.AccessDeniedException`. Building the
+copy is the workaround, and the copy is also where `local.properties` can live
+without being committed.
 
-Needs **JDK 17–21** and the Android SDK (`ANDROID_HOME`, default
-`%LOCALAPPDATA%\Android\Sdk`). `build-apk.ps1` finds a JDK 17/21 under
-`~/.jdks` on its own; if only a newer JDK is on `PATH`, set `JAVA_HOME`.
-
-JDK 22 and later will not work: the pinned Android Gradle Plugin (8.7.3) fails before
-Kotlin runs, with `IllegalArgumentException: <version>` — that is AGP's version
-parsing, not this module's code.
+Needs **JDK 17–24** (Gradle 8.14 does not run on JDK 25) and the Android SDK
+(`ANDROID_HOME`, default `%LOCALAPPDATA%\Android\Sdk`). `build-apk.ps1` finds a
+supported JDK under `~/.jdks` on its own; if only JDK 25 is on `PATH`, set `JAVA_HOME`.
 
 Verified on JDK 21.0.12: `:app:compileDebugKotlin`, `:app:assembleDebug`,
 `:app:assembleRelease` and `:app:testDebugUnitTest` all succeed.

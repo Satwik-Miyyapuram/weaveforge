@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use crate::checked_write::PREV_SUFFIX;
+use crate::checked_write::{PREV_SUFFIX, move_file_without_replace};
 
 use wf_core::workspace::{UnsafePath, safe_workspace_path};
 
@@ -370,7 +370,21 @@ impl Vault {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|source| io_err("create folder", to, source))?;
         }
-        fs::rename(&src, &dest).map_err(|source| io_err("rename", from, source))
+        let is_regular_file = fs::symlink_metadata(&src)
+            .ok()
+            .is_some_and(|meta| meta.file_type().is_file());
+        if is_regular_file {
+            move_file_without_replace(&src, &dest).map_err(|source| {
+                let side = if source.kind() == io::ErrorKind::AlreadyExists {
+                    to
+                } else {
+                    from
+                };
+                io_err("rename", side, source)
+            })
+        } else {
+            fs::rename(&src, &dest).map_err(|source| io_err("rename", from, source))
+        }
     }
 
     /// Move a file in one step, creating its parent folders and replacing a file at `to`.
@@ -552,10 +566,25 @@ fn nearest_existing(target: &Path) -> Option<(PathBuf, PathBuf)> {
 /// nearest existing ancestor is what gets checked.
 fn assert_inside(real_root: &Path, target: &Path, shown: &str) -> Result<(), VaultError> {
     let Some((existing, tail)) = nearest_existing(target) else {
-        return Ok(());
+        return Err(VaultError::Escape(shown.to_owned()));
     };
     if existing.join(tail).strip_prefix(real_root).is_err() {
         return Err(VaultError::Escape(shown.to_owned()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assert_inside_fails_closed_when_no_ancestor_exists() {
+        let missing = Path::new("nonexistent-wf-ancestor-dir/note.md");
+        assert!(nearest_existing(missing).is_none());
+        assert!(matches!(
+            assert_inside(Path::new("/vault"), missing, "note.md"),
+            Err(VaultError::Escape(path)) if path == "note.md"
+        ));
+    }
 }

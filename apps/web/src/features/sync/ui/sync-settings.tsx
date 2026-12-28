@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { getContainer } from "@/bootstrap";
 import { Modal } from "@/components/modal";
 import { ConnectionState } from "@/components/connection-state";
@@ -35,13 +35,23 @@ export function SyncSettings() {
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
     if (!current || descriptors.length === 0) return;
+    const mine = ++loadSeqRef.current;
     setLoading(true);
     const store = getContainer().sync.integrations;
     const providers = [...new Set(descriptors.map((d) => d.provider))];
     const { items: loaded, error } = await loadIntegrations((p) => store.get(current.id, p), providers);
+    if (!mountedRef.current || mine !== loadSeqRef.current) return;
     setItems(loaded);
     setLoadError(error);
     setLoading(false);
@@ -98,6 +108,7 @@ function IntegrationRow({
   projectId: string;
   onChange: (v: Integration) => void;
 }) {
+  const fieldIdPrefix = useId();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -167,18 +178,22 @@ function IntegrationRow({
               />
             )}
             {fieldsShown(descriptor.fields, isMattermost && signIn)
-              .map((field) => (
-                <div className="field" key={field.key}>
-                  <label>{field.label}</label>
-                  <input
-                    type={field.type}
-                    value={value[field.key] ?? ""}
-                    onChange={(e) => patch({ [field.key]: e.target.value })}
-                    placeholder={field.placeholder}
-                    autoComplete="off"
-                  />
-                </div>
-              ))}
+              .map((field) => {
+                const inputId = `${fieldIdPrefix}-${field.key}`;
+                return (
+                  <div className="field" key={field.key}>
+                    <label htmlFor={inputId}>{field.label}</label>
+                    <input
+                      id={inputId}
+                      type={field.type}
+                      value={value[field.key] ?? ""}
+                      onChange={(e) => patch({ [field.key]: e.target.value })}
+                      placeholder={field.placeholder}
+                      autoComplete="off"
+                    />
+                  </div>
+                );
+              })}
             {descriptor.provider === "mattermost" && (
               <MattermostEventControls value={value} onChange={patch} onError={setError} />
             )}

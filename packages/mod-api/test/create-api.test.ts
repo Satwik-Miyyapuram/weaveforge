@@ -137,3 +137,82 @@ test("a cleanup a mount returns is wrapped too", () => {
   assert.doesNotThrow(() => cleanup());
   assert.deepEqual(h.errors, ["mod-a: cleanup"]);
 });
+
+test("importer sync throws and rejected promises are reported via host.reportError", async () => {
+  const h = fakeHost();
+  const { api } = createModApi(manifest, h.host);
+  api.files.registerImporter({
+    id: "sync-boom",
+    label: "Sync Boom",
+    extensions: [".a"],
+    import() {
+      throw new Error("sync import fail");
+    },
+  });
+  api.files.registerImporter({
+    id: "async-boom",
+    label: "Async Boom",
+    extensions: [".b"],
+    async import() {
+      throw new Error("async import fail");
+    },
+  });
+  const syncImp = h.live.get("importer/mod-a:sync-boom") as { import: (f: { name: string; text: string }) => Promise<unknown> };
+  const asyncImp = h.live.get("importer/mod-a:async-boom") as { import: (f: { name: string; text: string }) => Promise<unknown> };
+  await assert.rejects(() => syncImp.import({ name: "x.a", text: "" }), /sync import fail/);
+  await assert.rejects(() => asyncImp.import({ name: "x.b", text: "" }), /async import fail/);
+  assert.deepEqual(h.errors, ["mod-a: sync import fail", "mod-a: async import fail"]);
+});
+
+test("exporter sync throws and rejected promises are reported via host.reportError", async () => {
+  const h = fakeHost();
+  const { api } = createModApi(manifest, h.host);
+  api.files.registerExporter({
+    id: "ok",
+    label: "OK",
+    extension: ".txt",
+    export(note) {
+      return note.body;
+    },
+  });
+  api.files.registerExporter({
+    id: "sync-boom",
+    label: "Sync Boom",
+    extension: ".a",
+    export() {
+      throw new Error("sync export fail");
+    },
+  });
+  api.files.registerExporter({
+    id: "async-boom",
+    label: "Async Boom",
+    extension: ".b",
+    async export() {
+      throw new Error("async export fail");
+    },
+  });
+  const okExp = h.live.get("exporter/mod-a:ok") as { export: (n: { title: string; body: string }) => string | Promise<string> };
+  const syncExp = h.live.get("exporter/mod-a:sync-boom") as { export: (n: { title: string; body: string }) => string | Promise<string> };
+  const asyncExp = h.live.get("exporter/mod-a:async-boom") as { export: (n: { title: string; body: string }) => string | Promise<string> };
+
+  assert.equal(okExp.export({ title: "T", body: "hello" }), "hello");
+  assert.throws(() => syncExp.export({ title: "T", body: "" }), /sync export fail/);
+  await assert.rejects(() => Promise.resolve(asyncExp.export({ title: "T", body: "" })), /async export fail/);
+  assert.deepEqual(h.errors, ["mod-a: sync export fail", "mod-a: async export fail"]);
+});
+
+test("an async command rejection is reported via host.reportError", async () => {
+  const h = fakeHost();
+  const { api } = createModApi(manifest, h.host);
+  api.ui.registerCommand({
+    id: "async-boom",
+    label: "Async Boom",
+    run: (async () => {
+      throw new Error("async command fail");
+    }) as unknown as () => void,
+  });
+  const command = h.live.get("command/mod-a:async-boom") as { run: () => void };
+  command.run();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(h.errors, ["mod-a: async command fail"]);
+});

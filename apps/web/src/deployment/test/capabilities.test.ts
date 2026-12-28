@@ -38,11 +38,13 @@ describe("capabilities", () => {
     }
   });
 
-  it("ignores a stored local-mode key: there is no local mode any more", async () => {
+  it("reports no account when no-account local mode is active", async () => {
     store.set("weaveforge.local-mode", "1");
     const { can, hasAccount } = await load();
-    assert.equal(hasAccount(), true);
-    assert.equal(can("account"), true);
+    assert.equal(hasAccount(), false);
+    for (const capability of ["account", "org", "sharing", "sync", "apiTokens", "operatorDisclosure"] as const) {
+      assert.equal(can(capability), false, capability);
+    }
   });
 
   it("answers yes on the server, where there is no window to ask", async () => {

@@ -4,11 +4,12 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
 
 use crate::commands::ShellError;
+use crate::util::lock_or_recover;
 
 /// Every preference the shell keeps.
 pub const PREFERENCE_NAMES: [&str; 11] = [
@@ -92,7 +93,7 @@ impl Prefs {
     pub fn write(&self, name: &str, value: Option<PrefValue>) -> Result<(), PrefError> {
         check_name(name)?;
         // One read-modify-write at a time, or two writes lose each other's key.
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = lock_or_recover(&self.lock);
         let mut map = load(&self.file).map_err(|_| PrefError::Unreadable)?;
         match value {
             Some(PrefValue::Text(text)) => {

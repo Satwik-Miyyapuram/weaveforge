@@ -31,8 +31,19 @@ const profile = path.join(os.tmpdir(), `weaveforge-app-${PORT}`);
 
 if (args.includes("--kill")) {
   try {
-    const response = await fetch(`http://127.0.0.1:${PORT}/json/close/${process.pid}`);
-    console.log(response.ok ? "closed" : "nothing to close");
+    const listRes = await fetch(`http://127.0.0.1:${PORT}/json/list`);
+    if (!listRes.ok) {
+      console.log("nothing to close");
+      process.exit(0);
+    }
+    const targets = await listRes.json();
+    const pages = Array.isArray(targets) ? targets.filter((t) => t?.id && t.type === "page") : [];
+    let closed = 0;
+    for (const target of pages) {
+      const response = await fetch(`http://127.0.0.1:${PORT}/json/close/${encodeURIComponent(target.id)}`);
+      if (response.ok) closed += 1;
+    }
+    console.log(closed > 0 ? `closed ${closed} target(s)` : "nothing to close");
   } catch {
     console.log("nothing listening there");
   }

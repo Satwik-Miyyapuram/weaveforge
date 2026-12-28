@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-12-11
+checked: 2026-12-25
 ---
 # Integrations
 
@@ -16,7 +16,7 @@ Credentials and connections in WeaveForge belong to two distinct scopes:
 - **Personal credentials** (**Settings → Integrations**): Your individual API keys
   (e.g., Zotero API key, Semantic Scholar key). In the desktop app they are kept in
   this computer's keychain and shared across all your projects. On the web, API keys
-  can't be saved in 0.9.8; use the desktop app.
+  cannot be saved; use the desktop app.
 - **Project connectors** (**Settings → Integrations**): Repository links, Overleaf
   sync, and notification channels tied to the active project. Switching projects
   automatically switches the active connectors.
@@ -92,7 +92,7 @@ Once connected, the **Git** item appears in the main navigation bar:
 
 - **Branch switching**: Inspect any branch in the repository without leaving WeaveForge.
 - **Commit history**: Browse chronological commits with authors, timestamps, and commit messages.
-- **Diff viewer**: Click any commit to view changed files and side-by-side or inline diffs.
+- **Commit links & tracking**: Click a commit's short SHA to open it on GitHub or GitLab, or click **Track** to record that commit as an experiment.
 
 ---
 
@@ -183,64 +183,58 @@ Enrich your literature library with automated citation graphs and paper recommen
 
 ## 6. AI Assistant & MCP (Model Context Protocol)
 
-WeaveForge exposes an MCP server (`plugins/weaveforge-research`) so external AI agents
-(such as Claude Desktop, Cursor, or Gemini CLI) can explore your research workspace and
-propose edits safely.
+WeaveForge exposes a local MCP server on the desktop app (`http://127.0.0.1:27123/mcp`)
+and ships a zero-dependency stdio bridge (`plugins/weaveforge-research/mcp-server/index.mjs`)
+so external AI agents (such as Claude Code, Codex, Claude Desktop, Cursor, or Gemini CLI)
+can explore your research workspace and propose drafts safely. Nothing leaves your computer.
 
-### Connecting Claude Desktop or Cursor
+### Connecting an AI Client
 
-Add the WeaveForge MCP server to your AI client's configuration file (e.g. `claude_desktop_config.json`):
+Press **Connect** in **Settings → AI & MCP** (which writes `~/.weaveforge/mcp.json`
+and configures supported clients), or add the bridge manually:
 
 ```json
 {
   "mcpServers": {
     "weaveforge": {
       "command": "node",
-      "args": ["<path-to-weaveforge>/plugins/weaveforge-research/dist/index.js"]
+      "args": ["<path-to-weaveforge>/plugins/weaveforge-research/mcp-server/index.mjs"]
     }
   }
 }
 ```
 
-### Available MCP Tools
+### Available MCP Tools (31 total)
 
-- **Read-only tools**:
-  - `search_workspace`: Search notes, papers, logs, and experiments.
-  - `get_source_excerpt`: Retrieve specific quotes and annotations from a paper.
-  - `get_workspace_outline`: Inspect your current report structure and plan milestones.
-- **Proposal tools**:
-  - `suggest_append_paper_note`: Suggest a note to add to a paper.
-  - `suggest_create_vault_note`: Propose a new vault note.
-  - `suggest_create_log_entry`: Propose a logbook entry.
-  - `suggest_paper_update`: Propose a change to a paper's details.
-  - `suggest_paper_field_value`: Propose a value for one paper field.
-  - `suggest_reading_list_change`: Propose adding a paper to a reading list.
-  - `suggest_relation`: Propose a link between two papers.
-  - `suggest_zotero_import`: Propose importing a paper from Zotero.
-  - `suggest_milestone_follow_up`: Propose follow-up tasks for a milestone.
-  - `suggest_experiment_follow_up`: Propose follow-up tasks for an experiment.
+- **Read-only tools (16)**: `list_projects`, `search_workspace`, `list_workspace`,
+  `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`,
+  `get_experiment`, `list_experiments`, `get_milestone`, `get_log`,
+  `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`.
+- **Draft suggestion tools (14)**: `suggest_note_create`, `suggest_note_edit`,
+  `suggest_note_append`, `suggest_log_entry`, `suggest_milestone`,
+  `suggest_milestone_status`, `suggest_experiment`, `suggest_experiment_update`,
+  `suggest_paper_update`, `suggest_paper_note`, `suggest_annotation`,
+  `suggest_relation`, `suggest_reading_list_change`, `suggest_report_edit`.
+- **Experiment tracking setup (1)**: `experiment_tracking_setup` (returns Python SDK
+  install, local token file path, and project setup instructions).
 
 ### Human-in-the-Loop Review (`/ai-review`)
 
 AI assistants cannot write directly to your workspace. Any modification suggested by an
-AI assistant is saved as a proposal in **`/ai-review`**. Nothing changes until you
+AI assistant is saved as a pending draft in **`/ai-review`**. Nothing changes until you
 click **Accept** or **Dismiss**. Some proposals show **Accept and append** or
 **Accept and write cell** instead of **Accept**. See
-[`../building/mcp.md`](../building/mcp.md) for tool specifications.
+[`../building/mcp.md`](../building/mcp.md) for full tool specifications.
 
 ---
 
-## Where your keys are stored on the web
+## Where your keys are stored
 
-Keys you enter on the web (Zotero, Semantic Scholar and other integration tokens) are
-stored encrypted on our server, not as plain text. Some older accounts still hold keys
-saved only as plain text. The server encrypts those keys the next time the web app loads them,
-or earlier if the server operator runs the one-time conversion. Your keys keep working and
-you do not need to enter them again.
-
-If an older version of the app saved a key as plain text after your keys were encrypted,
-the encrypted copy is the one used. If a key you changed in an older version does not
-take effect, enter it again in Settings.
+On the desktop app, personal integration keys (Zotero, Semantic Scholar, GitHub/GitLab,
+Mattermost, Overleaf) are stored in your operating system's keychain and never uploaded
+to the WeaveForge server. The legacy server-side credential routes
+(`/api/settings/credentials`, `/api/overleaf/connections`, `/api/overleaf/reports`)
+are retired (`410 Gone`), so API keys cannot be saved from the browser.
 
 ## 7. Web Browser Capture & Paper Import
 

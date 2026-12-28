@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { copyTable, cutoverVerdict, hasAnyRows, rowFingerprintSql, silenceTriggers, tableLoadOrder } from "../pg-migrate.mjs";
+import { copyTable, cutoverVerdict, hasAnyRows, resyncSequences, rowFingerprintSql, silenceTriggers, tableLoadOrder } from "../pg-migrate.mjs";
 
 /** A pg client that knows two columns, a primary key, and a cursor over `rows`. */
 function fakeClient(rows = []) {
@@ -193,4 +193,21 @@ test("hasAnyRows probes the tables, not the n_live_tup statistic (P2-101)", asyn
   });
   assert.equal(await hasAnyRows(client("b")), true);
   assert.equal(await hasAnyRows(client(null)), false);
+});
+
+test("resyncSequences binds sequence name as a $1::regclass parameter", async () => {
+  const calls = [];
+  const client = {
+    async query(text, params) {
+      calls.push({ text, params });
+      if (text.includes("pg_depend")) {
+        return { rows: [{ seq: 'public."items_id_seq"', tbl: 'public."items"', col: '"id"' }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const count = await resyncSequences(client, "public");
+  assert.equal(count, 1);
+  assert.match(calls[1].text, /setval\(\$1::regclass,/);
+  assert.deepEqual(calls[1].params, ['public."items_id_seq"']);
 });

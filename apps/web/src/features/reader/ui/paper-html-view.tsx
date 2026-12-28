@@ -12,6 +12,7 @@
 import { useMemo } from "react";
 import type { PaperHtmlPage } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { useDarkPdf } from "./pdf-reader/use-dark-pdf";
 import { Button } from "@/components/button";
 
@@ -26,6 +27,7 @@ export interface PaperHtmlViewProps {
 export function PaperHtmlView({ page, toolbarExtra, onRemove }: PaperHtmlViewProps) {
   const dark = useDarkPdf();
   const doc = useMemo(() => readyCore().buildPaperHtmlDocument(page,{ scheme: dark ? "dark" : "light" }), [page, dark]);
+  const safeHref = useMemo(() => sanitizeExternalHref(page.url), [page.url]);
   const host = useMemo(() => {
     try {
       return new URL(page.url).hostname;
@@ -38,9 +40,13 @@ export function PaperHtmlView({ page, toolbarExtra, onRemove }: PaperHtmlViewPro
     <div className="paper-html-view">
       <div className="paper-html-bar" role="toolbar" aria-label="Web page">
         <span className="paper-html-kind">Web page</span>
-        <a className="paper-html-source" href={page.url} target="_blank" rel="noopener noreferrer" title={page.url}>
-          {host} ↗
-        </a>
+        {safeHref ? (
+          <a className="paper-html-source" href={safeHref} target="_blank" rel="noopener noreferrer" title={safeHref}>
+            {host} ↗
+          </a>
+        ) : (
+          <span className="paper-html-source">{host}</span>
+        )}
         <span className="paper-html-spacer" />
         <Button
           size="sm"

@@ -1,4 +1,5 @@
 import type { IWorkspaceFs } from "@weaveforge/core";
+import { registerSessionReset } from "@/lib/cache/parts";
 import { rootOf, type RootLike } from "@/backend/providers/files/file-entity-store";
 
 /**
@@ -91,9 +92,16 @@ export async function addToIdMapFile(
 }
 
 let known: ReadonlyMap<string, string> = new Map();
+let knownResetRegistered = false;
 
 /** The maps of the folders opened this session, for per-device records that still hold old ids. */
 export function rememberLegacyIds(map: Record<string, string>): void {
+  if (!knownResetRegistered) {
+    knownResetRegistered = true;
+    registerSessionReset(() => {
+      known = new Map();
+    });
+  }
   const next = new Map(known);
   for (const [id, path] of Object.entries(map)) next.set(id, path);
   known = next;

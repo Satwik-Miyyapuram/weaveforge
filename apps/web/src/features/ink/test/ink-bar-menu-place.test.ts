@@ -33,3 +33,9 @@ test("without a dock the list drops under the button, right-aligned", () => {
 test("a left-docked focus palette opens its list beside the button", () => {
   assert.deepEqual(placeBarMenu(button, "left", view), { top: 100, left: 76, maxHeight: 792 });
 });
+
+test("a tall top-bar drop-down stays below its trigger and scrolls instead of covering the title bar", () => {
+  const topBarBtn = { top: 43, bottom: 75, left: 1027, right: 1059 };
+  const tall = { lw: 282, lh: 950, vw: 1440, vh: 900 };
+  assert.deepEqual(placeBarMenu(topBarBtn, "", tall), { top: 81, left: 777, maxHeight: 811 });
+});

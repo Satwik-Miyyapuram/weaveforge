@@ -4,7 +4,7 @@
    narrows, and it narrows to the reading measure (`.markdown`). */
 .ai-review-screen { max-width: min(var(--app-max), 100%); }
 .ai-review-screen .screen-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-.ai-review-screen .screen-head h1 { margin: 4px 0 8px; font-family: var(--font-serif); }
+.ai-review-screen .screen-head h1 { margin: 4px 0 8px; }
 .ai-review-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* Bulk actions and grouping: one row each, wrapping on narrow screens. */
 .ai-review-bulk, .ai-review-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -34,7 +34,7 @@
 :root:root .ai-review-box :is(.ai-proposal-content, .ai-proposal-content :is(p, ul, ol)) { margin: 0; font: inherit; }
 .ai-review-box .wikilink-markdown-scope { min-width: 0; flex: 1; }
 .ai-review-actions > * { flex: none; }
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .ai-review-row { grid-template-columns: 1fr; }
   .ai-review-actions { justify-content: flex-end; }
 }

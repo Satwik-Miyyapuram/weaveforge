@@ -4,8 +4,11 @@
 //! saved in the OS keychain (`overleaf-session`), so the sign-in survives a restart.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use crate::util::lock_or_recover;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -71,6 +74,8 @@ const SAVED_SESSION: &str = "overleaf-session";
 pub struct WorkshopSessions {
     map: Mutex<HashMap<String, String>>,
     keychain: Option<crate::secrets::Secrets>,
+    /// Ensures the saved keychain session is loaded at most once (off the UI thread).
+    hydrated: tokio::sync::OnceCell<()>,
     /// Open live-edit connections.
     live: crate::overleaf_live::Rooms,
     /// Recent sign-ins by session cookies, so a burst of changes reads the project page once.
@@ -78,6 +83,36 @@ pub struct WorkshopSessions {
 }
 
 impl WorkshopSessions {
+    /// Sessions backed by `secrets`, without reading the keychain synchronously.
+    /// Call [`hydrate`](Self::hydrate) off the startup thread (and `serve` awaits it on demand).
+    #[must_use]
+    pub fn with_keychain(secrets: crate::secrets::Secrets) -> Self {
+        Self {
+            map: Mutex::default(),
+            keychain: Some(secrets),
+            hydrated: tokio::sync::OnceCell::new(),
+            live: crate::overleaf_live::Rooms::default(),
+            signed: Mutex::default(),
+        }
+    }
+
+    /// Loads the saved session from the keychain once, off the async worker thread.
+    pub async fn hydrate(&self) {
+        let _ = self
+            .hydrated
+            .get_or_init(|| async {
+                let Some(secrets) = &self.keychain else {
+                    return;
+                };
+                if let Ok(Some(saved)) = secrets.queued(|s| s.read(SAVED_SESSION)).await
+                    && let Some((id, cookies)) = parse_saved(&saved)
+                {
+                    let _ = lock_or_recover(&self.map).entry(id).or_insert(cookies);
+                }
+            })
+            .await;
+    }
+
     /// Sessions backed by `secrets`, starting with the one saved before the last quit, if any.
     /// Reads the keychain, so it blocks briefly.
     #[must_use]
@@ -94,6 +129,7 @@ impl WorkshopSessions {
         Self {
             map: Mutex::new(map),
             keychain: Some(secrets),
+            hydrated: tokio::sync::OnceCell::new_with(Some(())),
             live: crate::overleaf_live::Rooms::default(),
             signed: Mutex::default(),
         }
@@ -192,17 +228,17 @@ pub fn format_uuid_v4(mut bytes: [u8; 16]) -> String {
         if matches!(i, 4 | 6 | 8 | 10) {
             out.push('-');
         }
-        out.push_str(&format!("{byte:02x}"));
+        let _ = write!(out, "{byte:02x}");
     }
     out
 }
 
-/// A fresh random session id.
 /// A random id for a live-edit connection.
 pub(crate) fn new_live_id() -> Option<String> {
     new_session_id()
 }
 
+/// A fresh random session id.
 fn new_session_id() -> Option<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).ok()?;
@@ -832,6 +868,7 @@ pub async fn serve(
     query: Option<&str>,
     body: &[u8],
 ) -> Answer {
+    sessions.hydrate().await;
     let action = path.strip_prefix(PREFIX).unwrap_or_default();
     match (method, action) {
         ("POST", "session") => sign_in(client, sessions, body).await,
@@ -1011,6 +1048,15 @@ mod tests {
         let first = WorkshopSessions::remembered(secrets.clone());
         let id = first.insert("a=1".to_owned()).unwrap();
         first.save(&id, "a=1").await;
+
+        let lazy = WorkshopSessions::with_keychain(secrets.clone());
+        assert_eq!(
+            lazy.get(&id),
+            None,
+            "with_keychain does not block on keychain"
+        );
+        lazy.hydrate().await;
+        assert_eq!(lazy.get(&id).as_deref(), Some("a=1"));
         let stored = secrets.read(SAVED_SESSION).unwrap().unwrap();
         assert_eq!(parse_saved(&stored), Some((id.clone(), "a=1".to_owned())));
 

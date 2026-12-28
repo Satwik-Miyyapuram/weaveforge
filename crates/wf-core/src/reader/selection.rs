@@ -19,7 +19,7 @@ use super::anchor::{
     AnchorZoteroPosition,
 };
 use crate::ink::js_math;
-use crate::search::js_text::{is_js_whitespace, utf16_len};
+use crate::search::js_text::{is_js_whitespace, js_trim, utf16_len};
 use serde::{Deserialize, Serialize};
 
 /// Context kept on each side of the quote (TS `maxChars` default in `contextBefore`/`contextAfter`).
@@ -88,11 +88,6 @@ pub struct SelectionTextRange {
 /// UTF-16 code units of `s`.
 fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
-}
-
-/// `String.prototype.trim`, which differs from Rust `str::trim`.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_whitespace)
 }
 
 /// True for a JS whitespace code unit.

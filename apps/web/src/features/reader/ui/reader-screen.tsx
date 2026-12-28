@@ -17,7 +17,7 @@ import {
   appendActivityLog,
   type ActivityLogEntry,
 } from "../application/parts";
-import { ActivityCenter, ReaderSplitPanel } from "./reader-loop-panels";
+import { ActivityCenter, ReaderPaperNoteSplit, ReaderSplitPanel } from "./reader-loop-panels";
 import { Button } from "@/components/button";
 import { DocumentToolbar } from "@/components/document-toolbar";
 
@@ -47,6 +47,7 @@ export function ReaderScreen() {
   const [annotations, setAnnotations] = useState<ReaderAnnotation[]>([]);
   const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
   const [showActivity, setShowActivity] = useState(false);
+  const [paperNoteOpen, setPaperNoteOpen] = useState(false);
   const [splitTitle, setSplitTitle] = useState("Untitled");
   const [splitBody, setSplitBody] = useState("");
   const [splitHref, setSplitHref] = useState("/report");
@@ -140,9 +141,11 @@ export function ReaderScreen() {
     setShowActivity(true);
   }
 
+  const splitOpen = Boolean(pane || (paperId && paperNoteOpen));
+
   return (
-    <section className={`screen reader-screen${pane ? " reader-screen--split" : ""}`}>
-      {/* One bar, the mock's: back, the paper's title, and the two batch tools.
+    <section className={`screen reader-screen${splitOpen ? " reader-screen--split" : ""}`}>
+      {/* One bar, the mock's: back, the paper's title, and Paper Note split toggle.
           The page count, zoom and find sit in the reader's own bar below. */}
       <div className="reader-screen-bar">
         {paperId && (
@@ -158,16 +161,28 @@ export function ReaderScreen() {
         )}
         <h1 className="reader-screen-title">{title ?? "Reader"}</h1>
         <div className="reader-screen-actions">
-          <Button
-            variant="ghost" size="sm"
-            aria-pressed={showActivity}
-            onClick={() => setShowActivity((v) => !v)}
-          >
-            Activity
-          </Button>
+          {paperId && (
+            <Button
+              variant={paperNoteOpen ? "primary" : "ghost"}
+              size="sm"
+              aria-pressed={paperNoteOpen}
+              onClick={() => setPaperNoteOpen((v) => !v)}
+            >
+              Paper note
+            </Button>
+          )}
           {imageRegionCount > 0 && (
             <Button variant="ghost" size="sm" onClick={runBatchExtractImages}>
               List images
+            </Button>
+          )}
+          {activity.length > 0 && (
+            <Button
+              variant="ghost" size="sm"
+              aria-pressed={showActivity}
+              onClick={() => setShowActivity((v) => !v)}
+            >
+              Activity ({activity.length})
             </Button>
           )}
         </div>
@@ -202,6 +217,12 @@ export function ReaderScreen() {
                 bodyPreview={splitBody.slice(0, 4000)}
                 href={splitHref}
                 onClose={closeSplit}
+              />
+            ) : paperId && paperNoteOpen ? (
+              <ReaderPaperNoteSplit
+                paperId={paperId}
+                paperTitle={title}
+                onClose={() => setPaperNoteOpen(false)}
               />
             ) : undefined
           }

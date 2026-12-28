@@ -81,6 +81,7 @@ export function PapersScreen() {
   const [statusFilter, setStatusFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.status", projectId), []);
   const [listFilter, setListFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.list", projectId), []);
   const [tagFilter, setTagFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.tags", projectId), []);
+  const [yearFilter, setYearFilter] = usePersistedState<string[]>(projectScopedKey("thesis.papers.years", projectId), []);
   const [search, setSearch] = usePersistedState<string>(projectScopedKey("thesis.papers.search", projectId), "");
   const [storedSort, setSort] = usePersistedState<string>("thesis.papers.sort", "added");
   const sort = sanitizePaperSort(storedSort);
@@ -337,6 +338,12 @@ export function PapersScreen() {
     return [...set].sort();
   }, [papers]);
 
+  const allYears = useMemo(() => {
+    const set = new Set<number>();
+    for (const p of papers) if (typeof p.year === "number") set.add(p.year);
+    return [...set].sort((a, b) => b - a).map(String);
+  }, [papers]);
+
   // Papers deleted but still undoable leave the grid at once (D-07).
   const hiddenKeys = useHiddenKeys();
   const visible = useMemo(() => {
@@ -344,19 +351,21 @@ export function PapersScreen() {
     const inAnyList = (id: string) =>
       listFilter.some((lid) => membership.get(lid)?.has(id) ?? false);
     const hasAnyTag = (p: PaperSummary) => tagFilter.some((t) => p.tags.includes(t));
+    const years = new Set(yearFilter);
     // Facet filters first; the ranked pass then orders what survives them.
     const scoped = papers.filter(
       (p) =>
         !hiddenKeys.has(paperKey(p.id)) &&
         (statuses.size === 0 || statuses.has(p.status)) &&
         (listFilter.length === 0 || inAnyList(p.id)) &&
-        (tagFilter.length === 0 || hasAnyTag(p)),
+        (tagFilter.length === 0 || hasAnyTag(p)) &&
+        (years.size === 0 || (p.year != null && years.has(String(p.year)))),
     );
     // Now also matches on abstract, summary, venue, and identifiers — not just
     // title and author.
     // Sorted first: a search keeps this order among equal ranks.
     return match(sortPapers(scoped, sort), (p) => p.id, (p) => `${p.title}\n${p.authors.join(" ")}`);
-  }, [papers, statusFilter, listFilter, tagFilter, membership, match, hiddenKeys, sort]);
+  }, [papers, statusFilter, listFilter, tagFilter, yearFilter, membership, match, hiddenKeys, sort]);
 
   /*
    * The open paper must be the hydrated row, never the list's summary.
@@ -494,6 +503,7 @@ export function PapersScreen() {
       {composeOpen && (
         <Modal title="Add paper" onClose={() => setComposeOpen(false)}>
           <AddPaperForm
+            onCancel={() => setComposeOpen(false)}
             onPdfs={onPdfsAdded}
             onBib={(outcome) => {
               // Keep the form open while it lists skipped or broken entries.
@@ -540,28 +550,41 @@ export function PapersScreen() {
               onChange: setTagFilter,
               options: allTags.map((t) => ({ value: t, label: `#${t}` })),
             },
+            ...(allYears.length > 0
+              ? [{
+                  id: "fyear",
+                  label: "Year",
+                  anyLabel: "Any year",
+                  chipPrefix: "Year: ",
+                  values: yearFilter,
+                  onChange: setYearFilter,
+                  options: allYears.map((y) => ({ value: y, label: y })),
+                }]
+              : []),
           ]}
         >
-          <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {PAPER_SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-          <div className="filter-sheet-extra is-inline">
-            <span className="filter-sheet-label">Layout</span>
-            <ViewSwitch
-              label="Papers layout"
-              iconOnly
-              value={layout}
-              onChange={setLayout}
-              options={[
-                { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
-                { value: "list", label: "List", icon: <ListViewIcon /> },
-              ]}
-            />
-          </div>
+          <span className="filter-row-trail">
+            <Select className="filter-select" aria-label="Sort papers" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {PAPER_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+            <div className="filter-sheet-extra is-inline">
+              <span className="filter-sheet-label">Layout</span>
+              <ViewSwitch
+                label="Papers layout"
+                iconOnly
+                value={layout}
+                onChange={setLayout}
+                options={[
+                  { value: "cards", label: "Cards", icon: <CardsViewIcon /> },
+                  { value: "list", label: "List", icon: <ListViewIcon /> },
+                ]}
+              />
+            </div>
+          </span>
         </FilterRow>
       )}
 
@@ -595,6 +618,7 @@ export function PapersScreen() {
                 setStatusFilter([]);
                 setListFilter([]);
                 setTagFilter([]);
+                setYearFilter([]);
               }}
             />
           }
@@ -604,6 +628,7 @@ export function PapersScreen() {
       {visible.length > 0 && layout === "list" && (
         <PapersTable
           papers={visible}
+          externalSort={sort}
           isReadOnly={isReadOnlyPaper}
           sharedOwnerName={sharedOwnerName}
           onOpen={openPaperById}

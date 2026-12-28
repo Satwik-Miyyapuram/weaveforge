@@ -266,7 +266,6 @@ export function useInkLayout(deps: InkLayoutDeps) {
     if (target) {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIndex, scrollRef]);
 
   /**
@@ -396,17 +395,23 @@ export function useCanvasPress(
   const releaseRef = useRef(onRelease);
   releaseRef.current = onRelease;
   useEffect(() => {
+    let frame = 0;
     const down = (event: PointerEvent) => {
       if (targetRef.current?.contains(event.target as Node)) held.current.add(event.pointerId);
     };
     const up = (event: PointerEvent) => {
       if (!held.current.delete(event.pointerId) || held.current.size > 0) return;
-      requestAnimationFrame(() => releaseRef.current());
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        releaseRef.current();
+      });
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);

@@ -46,10 +46,18 @@ export function LogbookScreen() {
   const [kind, setKind] = useState<LogKind | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [pickedMonth, setPickedMonth] = useState<Date | null>(null);
+  const [quickText, setQuickText] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
 
   const loadEntries = useCallback(() => getContainer().logbook.loadEntries(), []);
   const { data, loading, error, reload: load } = useScreenData("logbook", loadEntries);
-  const entries = data ?? emptyArray<LogEntry>();
+  const allEntries = data ?? emptyArray<LogEntry>();
+  const hiddenKeys = useHiddenKeys();
+  const entries = useMemo(
+    () => allEntries.filter((e) => !hiddenKeys.has(logKey(e.id))),
+    [allEntries, hiddenKeys],
+  );
   const [checkIns, setCheckIns] = useState<LabSnapshot[]>([]);
   const [checkInsError, setCheckInsError] = useState<string | null>(null);
   const loadCheckIns = useCallback(async () => {
@@ -77,6 +85,32 @@ export function LogbookScreen() {
   // Mock B: open on the latest month with entries until the reader pages away.
   const month = pickedMonth ?? calendarStartMonth(dayKeys, new Date());
   const monthName = month.toLocaleDateString(undefined, { month: "long" });
+  const weekCutoff = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return localIsoDate(d);
+  }, []);
+  const thisWeekCount = useMemo(
+    () => entries.filter((e) => (e.createdAt ?? "").slice(0, 10) >= weekCutoff).length,
+    [entries, weekCutoff],
+  );
+
+  async function submitQuick(e: React.FormEvent) {
+    e.preventDefault();
+    const text = quickText.trim();
+    if (!text || quickBusy) return;
+    setQuickBusy(true);
+    setQuickError(null);
+    try {
+      await getContainer().logbook.addLogEntry.add({ body: text, kind: "daily" });
+      setQuickText("");
+      await load();
+    } catch (err) {
+      setQuickError(formatError(err));
+    } finally {
+      setQuickBusy(false);
+    }
+  }
 
   if (loading) {
     return <ScreenLoading status="Loading logbook…" />;
@@ -85,6 +119,11 @@ export function LogbookScreen() {
   return (
     <section className="screen log-screen">
       <ScreenHead
+        eyebrow={
+          entries.length > 0
+            ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}${thisWeekCount > 0 ? ` · ${thisWeekCount} this week` : ""}`
+            : undefined
+        }
         search={entries.length > 0 ? { value: search, onChange: setSearch, label: "Search log" } : undefined}
       >
         <AddButton label="New entry" onClick={() => setAddOpen(true)} />
@@ -93,7 +132,7 @@ export function LogbookScreen() {
 
       {addOpen && (
         <Modal title="New entry" onClose={() => setAddOpen(false)}>
-          <AddLogEntryForm onAdded={() => { setAddOpen(false); void load(); }} />
+          <AddLogEntryForm onCancel={() => setAddOpen(false)} onAdded={() => { setAddOpen(false); void load(); }} />
         </Modal>
       )}
 
@@ -103,7 +142,7 @@ export function LogbookScreen() {
         </Modal>
       )}
 
-      {error && <FormError>{error}</FormError>}
+      {(error ?? quickError) && <FormError>{error ?? quickError}</FormError>}
       {/* Phone only (mock B): search, the calendar behind the month button, and the kind filter. */}
       {entries.length > 0 && (
         <div className="filter-row log-phone-bar">
@@ -168,21 +207,46 @@ export function LogbookScreen() {
       )}
       {entries.length > 0 && (
         <div className="log-layout">
-          <ol className={`log-timeline ${entries.length > 20 ? "long-list" : ""}`}>
-            {days.map(([date, dayEntries], i) => (
-              <li key={date} id={`log-day-${date}`} className="log-day">
-                <DayMark
-                  date={date}
-                  showMonth={date.slice(0, 7) !== (i === 0 ? localIsoDate(new Date()) : days[i - 1]![0]).slice(0, 7)}
-                />
-                <ul className="log-list">
-                  {dayEntries.map((e) => (
-                    <LogItem key={e.id} entry={e} onChanged={load} />
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ol>
+          <div style={{ minWidth: 0, display: "grid", gap: 12, alignContent: "start" }}>
+            <form
+              onSubmit={(e) => void submitQuick(e)}
+              style={{ display: "flex", gap: 8, alignItems: "center" }}
+            >
+              <input
+                className="search-input"
+                style={{ flex: 1, minWidth: 0 }}
+                placeholder="Today I… (press Enter to log)"
+                aria-label="Quick log entry"
+                value={quickText}
+                disabled={quickBusy}
+                onChange={(e) => setQuickText(e.target.value)}
+              />
+              <Button type="submit" size="sm" variant="primary" disabled={quickBusy || !quickText.trim()}>
+                {quickBusy ? "Saving…" : "Log"}
+              </Button>
+            </form>
+            {kind && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="state-chip" data-state="active">Kind: {statusLabel(kind)}</span>
+                <Button variant="ghost" size="sm" onClick={() => setKind(null)}>Clear</Button>
+              </div>
+            )}
+            <ol className={`log-timeline ${entries.length > 20 ? "long-list" : ""}`}>
+              {days.map(([date, dayEntries], i) => (
+                <li key={date} id={`log-day-${date}`} className="log-day">
+                  <DayMark
+                    date={date}
+                    showMonth={date.slice(0, 7) !== (i === 0 ? localIsoDate(new Date()) : days[i - 1]![0]).slice(0, 7)}
+                  />
+                  <ul className="log-list">
+                    {dayEntries.map((e) => (
+                      <LogItem key={e.id} entry={e} onChanged={load} />
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </div>
           <aside className="log-side" aria-label="Logbook overview">
             <LogCalendar entries={entries} month={month} onMonth={setPickedMonth} />
             <LogKinds entries={entries} active={kind} onPick={setKind} />
@@ -354,6 +418,8 @@ function EditLogForm({
   const [kind, setKind] = useState<LogKind>(entry.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quickText, setQuickText] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
   // The body the next save is based on (the one opened, then each one saved), and the saves still running.
   const savedBody = useRef(entry.body);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -523,13 +589,36 @@ function LogCalendar({
   const legend = calendarLegend(kindsByDay, monthKey, isCurrent);
   const step = (by: number) => onMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
 
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpedElRef = useRef<HTMLElement | null>(null);
+  useEffect(() => () => {
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+    jumpedElRef.current?.classList.remove("is-jumped");
+    jumpedElRef.current = null;
+  }, []);
+
   function jump(ymd: string) {
     onJump?.();
     const el = document.getElementById(`log-day-${ymd}`);
     if (!el) return;
+    if (jumpTimerRef.current !== null) {
+      clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = null;
+    }
+    if (jumpedElRef.current && jumpedElRef.current !== el) {
+      jumpedElRef.current.classList.remove("is-jumped");
+    }
+    jumpedElRef.current = el;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     el.classList.add("is-jumped");
-    window.setTimeout(() => el.classList.remove("is-jumped"), 1400);
+    jumpTimerRef.current = setTimeout(() => {
+      jumpTimerRef.current = null;
+      el.classList.remove("is-jumped");
+      if (jumpedElRef.current === el) jumpedElRef.current = null;
+    }, 1400);
   }
 
   return (

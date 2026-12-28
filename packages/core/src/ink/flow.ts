@@ -6,14 +6,21 @@
  */
 import { rust } from "../shared/rust.js";
 import {
-  INK_CHUNK_HEADER_BYTES,
   InkChunkError,
   identityInkChunkCodec,
+  packInkChunk,
   pageFromChunkBytes,
+  unpackInkChunk,
   type InkChunkBodyInfo,
   type InkChunkCodec,
 } from "./parts-1.js";
 import type { InkPage } from "./parts-2.js";
+
+const asU32 = (values: Uint32Array | readonly number[]): Uint32Array =>
+  values instanceof Uint32Array ? values : Uint32Array.from(values);
+
+const asF64 = (values: Float64Array | readonly number[]): Float64Array =>
+  values instanceof Float64Array ? values : Float64Array.from(values);
 
 /** One top-level markdown block as laid out on the text column (Rust `Block`). */
 export interface InkFlowBlock {
@@ -70,8 +77,11 @@ export function inkBlockFingerprint(text: string): number {
 }
 
 /** Each old block's index among the new ones, or null when it is gone. */
-export function inkMatchBlocks(old: readonly number[], next: readonly number[]): (number | null)[] {
-  return rust().inkMatchBlocks(Uint32Array.from(old), Uint32Array.from(next));
+export function inkMatchBlocks(
+  old: Uint32Array | readonly number[],
+  next: Uint32Array | readonly number[],
+): (number | null)[] {
+  return rust().inkMatchBlocks(asU32(old), asU32(next));
 }
 
 /** Anchors moved onto the new blocks; ink of a deleted block keeps its place on the previous one. */
@@ -92,9 +102,9 @@ export function inkPaginate(blocks: readonly InkPageBlock[], pageHeight: number)
 export function inkAnchorPage(
   page: InkPage,
   blocks: readonly InkFlowBlock[],
-  hashes: readonly number[],
+  hashes: Uint32Array | readonly number[],
 ): { page: InkPage; section: InkFlowSection } {
-  return rust().inkAnchorPage(page, blocks, Uint32Array.from(hashes));
+  return rust().inkAnchorPage(page, blocks, asU32(hashes));
 }
 
 /** A stored page placed on the current layout; `strokeBlocks` must match `blocks` (`inkReanchorSection`). */
@@ -107,8 +117,11 @@ export function inkPlacePage(
 }
 
 /** A stored section moved onto the blocks the note has now; ink of a deleted block is kept. */
-export function inkReanchorSection(section: InkFlowSection, hashes: readonly number[]): InkFlowSection {
-  return rust().inkReanchorSection(section, Uint32Array.from(hashes));
+export function inkReanchorSection(
+  section: InkFlowSection,
+  hashes: Uint32Array | readonly number[],
+): InkFlowSection {
+  return rust().inkReanchorSection(section, asU32(hashes));
 }
 
 /** A note's text split into the top-level markdown blocks ink anchors to. */
@@ -184,22 +197,22 @@ export interface InkStoredSheet {
 /** The sheets to show from stored chunks, laid on today's `blocks` (fingerprints `hashes`); at least `count`. */
 export function inkSheetsFromChunks(
   chunks: readonly InkStoredSheet[],
-  hashes: readonly number[],
+  hashes: Uint32Array | readonly number[],
   blocks: readonly InkFlowBlock[],
   sheetHeight: number,
   count: number,
 ): InkPage[] {
-  return rust().inkSheetsFromChunks(chunks, Uint32Array.from(hashes), blocks, sheetHeight, count);
+  return rust().inkSheetsFromChunks(chunks, asU32(hashes), blocks, sheetHeight, count);
 }
 
 /** The chunks to store for a flowing note's sheets, one per sheet, anchored to `blocks`. */
 export function inkChunksFromSheets(
   sheets: readonly InkPage[],
   blocks: readonly InkFlowBlock[],
-  hashes: readonly number[],
+  hashes: Uint32Array | readonly number[],
   sheetHeight: number,
 ): InkStoredSheet[] {
-  return rust().inkChunksFromSheets(sheets, blocks, Uint32Array.from(hashes), sheetHeight);
+  return rust().inkChunksFromSheets(sheets, blocks, asU32(hashes), sheetHeight);
 }
 
 /** A flowing note laid out on sheets (Rust `NoteLayout`). */
@@ -219,13 +232,13 @@ export interface InkNoteLayout {
  */
 export function inkNoteLayout(
   text: string,
-  lineRows: readonly number[],
+  lineRows: Float64Array | readonly number[],
   rowHeight: number,
   sheetHeight: number,
   padTop: number,
   left: number,
 ): InkNoteLayout {
-  return rust().inkNoteLayout(text, Float64Array.from(lineRows), rowHeight, sheetHeight, padTop, left);
+  return rust().inkNoteLayout(text, asF64(lineRows), rowHeight, sheetHeight, padTop, left);
 }
 
 /** A whole version 2 chunk file, compressed by the same rule as version 1. */
@@ -235,20 +248,11 @@ export async function encodeInkFlowChunk(
   codec: InkChunkCodec = identityInkChunkCodec,
 ): Promise<Uint8Array> {
   const core = rust();
-  const body = encodeInkFlowChunkBody(page, section);
-  let payload = body;
-  let compressed = false;
-  if (core.inkChunkShouldTryCompress(body.length)) {
-    const packed = await codec.compress(body);
-    if (core.inkChunkStoresCompressed(body.length, packed.length)) {
-      payload = packed;
-      compressed = true;
-    }
-  }
-  const chunk = new Uint8Array(INK_CHUNK_HEADER_BYTES + payload.length);
-  chunk.set(core.inkFlowChunkHeaderBytes(body.length, payload.length, compressed), 0);
-  chunk.set(payload, INK_CHUNK_HEADER_BYTES);
-  return chunk;
+  return packInkChunk(
+    encodeInkFlowChunkBody(page, section),
+    (bodySize, payloadSize, compressed) => core.inkFlowChunkHeaderBytes(bodySize, payloadSize, compressed),
+    codec,
+  );
 }
 
 /** Read a version 2 chunk file back into its page and section; a version 1 file is refused. */
@@ -256,12 +260,11 @@ export async function decodeInkFlowChunk(
   bytes: Uint8Array,
   codec: InkChunkCodec = identityInkChunkCodec,
 ): Promise<InkStoredSheet> {
-  const header = flowCall(() => rust().readInkFlowChunkHeader(bytes));
-  const payload = bytes.subarray(INK_CHUNK_HEADER_BYTES);
-  const body = header.compressed ? await codec.decompress(payload) : payload;
-  if (body.length !== header.bodySize) {
-    throw new InkChunkError(`ink: inflate produced ${body.length} bytes, the header says ${header.bodySize}`);
-  }
+  const { body } = await unpackInkChunk(
+    bytes,
+    (raw) => flowCall(() => rust().readInkFlowChunkHeader(raw)),
+    codec,
+  );
   const { baseLength, section } = checkInkFlowChunkBody(body);
   return { page: pageFromChunkBytes(body.subarray(0, baseLength)), section };
 }

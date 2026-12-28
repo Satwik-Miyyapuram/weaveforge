@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/vault/application/onenote-import.ts
   - apps/web/src/features/vault/ui/vault-screen/vault-screen.tsx
   - crates/wf-core/src/onenote
-checked: 2026-12-11
+checked: 2026-12-26
 ---
 # Import a OneNote section
 
@@ -61,8 +61,8 @@ rename, move and delete like any other page.
 - If the import stops part way because a page could not be written, the pages
   it had already made are removed again, so no half-imported section is left.
   Your existing pages are not touched.
-- Handwriting is kept as ink strokes. Pressure is stored but not drawn yet, so
-  strokes look the same at every pressure.
+- Handwriting is kept as ink strokes and renders with the pen pressure stored
+  in the OneNote section.
 
 ## Related
 

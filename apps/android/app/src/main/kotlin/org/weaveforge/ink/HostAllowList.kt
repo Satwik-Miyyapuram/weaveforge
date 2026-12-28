@@ -7,6 +7,8 @@ package org.weaveforge.ink
  * so they cannot drift apart. Free of Android types, so it is a JVM test.
  */
 object HostAllowList {
+    private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "sms")
+
     /** The comma-separated build list, trimmed and lower-cased, blanks dropped. */
     fun parse(csv: String): Set<String> =
         csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
@@ -16,4 +18,30 @@ object HostAllowList {
         val h = host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
         return hosts.any { h == it || h.endsWith(".$it") }
     }
+
+    /**
+     * Whether a URL with [scheme] and [host] may load inside the shell.
+     *
+     * Requires `https`, except `http` is permitted strictly for the configured
+     * development [cleartextHost] (exact host match).
+     */
+    fun allowsUrl(
+        scheme: String?,
+        host: String?,
+        hosts: Collection<String>,
+        cleartextHost: String? = null,
+    ): Boolean {
+        val s = scheme?.lowercase() ?: return false
+        val h = host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        if (!allows(h, hosts)) return false
+        return when (s) {
+            "https" -> true
+            "http" -> cleartextHost != null && h == cleartextHost.lowercase()
+            else -> false
+        }
+    }
+
+    /** Schemes permitted for external `ACTION_VIEW` handoffs out of the WebView. */
+    fun isAllowedExternalScheme(scheme: String?): Boolean =
+        scheme?.lowercase()?.let { it in EXTERNAL_SCHEMES } == true
 }

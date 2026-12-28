@@ -165,3 +165,60 @@ test("a body with no blob refs comes back unchanged and without a fetch", async 
     globalThis.fetch = original;
   }
 });
+
+test("duplicate blob URLs upload once and rewrite every occurrence with its own alt text", async () => {
+  const original = globalThis.fetch;
+  let fetches = 0;
+  let uploads = 0;
+  globalThis.fetch = (async () => {
+    fetches += 1;
+    return { ok: true, blob: async () => new Blob(["x"], { type: "image/png" }) };
+  }) as never;
+  try {
+    const { body: out, uploadError } = await materializeBlobImages(
+      "![first](blob:http://x/1) middle ![second](blob:http://x/1)",
+      "p1",
+      async () => {
+        uploads += 1;
+        return `user-1/p1/${uploads}.png`;
+      },
+      "vault:",
+      rust().normalizeMarkdownImageSyntax,
+    );
+    assert.equal(fetches, 1);
+    assert.equal(uploads, 1);
+    assert.equal(uploadError, undefined);
+    assert.equal(
+      out,
+      `${markdownImage("vault:user-1/p1/1.png", "first")} middle ${markdownImage("vault:user-1/p1/1.png", "second")}`,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("identical refs where the first upload fails replace only the occurrence that succeeded", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => ({ ok: true, blob: async () => new Blob(["x"], { type: "image/png" }) })) as never;
+  try {
+    let attempts = 0;
+    const { body: out, uploadError } = await materializeBlobImages(
+      "![same](blob:http://x/1) gap ![same](blob:http://x/1)",
+      "p1",
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("transient");
+        return "user-1/p1/ok.png";
+      },
+      "vault:",
+      rust().normalizeMarkdownImageSyntax,
+    );
+    assert.equal(
+      out,
+      `![same](blob:http://x/1) gap ${markdownImage("vault:user-1/p1/ok.png", "same")}`,
+    );
+    assert.match(String(uploadError?.message), /transient/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

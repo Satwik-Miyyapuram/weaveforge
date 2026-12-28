@@ -62,9 +62,19 @@ test("the title-bar menu drops from its button at every width and is fitted to t
   const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
   const sheet = read("../../app/styles/overlays.css").split("\n").find((l) => l.includes("top: auto !important") || /:is\(\.popover-panel/.test(l));
   assert.match(sheet ?? "", /\.popover-panel:not\(\.title-bar-menu\)/);
+  const titleBarCss = read("../../app/styles/title-bar.css");
+  assert.doesNotMatch(titleBarCss, /\.title-bar-menus\s*\{[^}]*overflow(?:-[xy])?:\s*(?:hidden|clip)/);
   const bar = read("../desktop-title-bar.tsx");
   assert.match(bar, /panel\.style\.left = /);
   assert.match(bar, /panel\.style\.maxHeight = /);
+});
+
+test("icon popover triggers in .screen-actions keep their standard square .wf-icon width", () => {
+  const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
+  const rulesCss = read("../../app/styles/rules.css");
+  const dashboardCss = read("../../app/styles/dashboard.css");
+  assert.doesNotMatch(rulesCss, /\.screen-actions\s*>\s*\.popover:has\(>\s*\.wf-icon\)\s*>\s*button\s*\{[^}]*width:\s*auto/);
+  assert.match(dashboardCss, /\.screen-actions\s*>\s*\.popover:not\(:has\(>\s*\.wf-icon\)\)\s*>\s*button\s*\{\s*width:\s*100%;\s*\}/);
 });
 
 test("checkbox checkmarks are centered and forms.css has no legacy tick collision", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { formatError } from "@/lib/format-error";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { localIsoDate } from "@weaveforge/core";
@@ -144,7 +145,7 @@ export function LocalApiTokenCreate({
   const [issued, setIssued] = useState<{ name: string; token: string } | null>(
     null,
   );
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copiedKey: copied, copy: copyWithFeedback } = useCopyFeedback(1200);
   const [error, setError] = useState<string | null>(null);
   const count = state.tokens?.length ?? 0;
 
@@ -179,15 +180,8 @@ export function LocalApiTokenCreate({
     }
   };
 
-  const copy = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      window.setTimeout(() => setCopied(null), 1200);
-    } catch (err) {
-      setError(`Copying was blocked. (${formatError(err)})`);
-    }
-  };
+  const copy = (key: string, value: string) =>
+    copyWithFeedback(key, value, (err) => setError(`Copying was blocked. (${formatError(err)})`));
 
   return (
     <div className="local-api-tokens">
@@ -313,7 +307,14 @@ export function LocalApiTokenTable({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tokens = state.tokens ?? [];
-  const now = Date.now();
+  const hasExpiries = tokens.some((t) => Boolean(t.expiresAt));
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    setNow(Date.now());
+    if (!hasExpiries) return;
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, [hasExpiries]);
 
   const [pending, setPending] = useState<{ id: string; name: string } | null>(null);
 
@@ -350,7 +351,7 @@ export function LocalApiTokenTable({
         }
       >
             {tokens.map((t) => {
-              const expired = !!t.expiresAt && Date.parse(t.expiresAt) <= now;
+              const expired = now > 0 && !!t.expiresAt && Date.parse(t.expiresAt) <= now;
               return (
                 <tr key={t.id}>
                   <td>

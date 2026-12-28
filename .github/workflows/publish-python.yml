@@ -60,10 +60,12 @@ jobs:
       # that branch decides what runs with this job's OIDC token — the same
       # argument that has this repository lockfile its npm and Python
       # dependencies applies to the action that uploads to PyPI. The SHA is the
-      # tip of `release/v1`, and it is also the commit the current release
-      # `v1.14.2` is tagged at, which is the version recorded here. Bumping it is
-      # a deliberate commit, reviewed like any other — not something a re-run
-      # picks up on its own.
+      # commit tagged `v1.14.3` on `release/v1`. Bumping it is a deliberate
+      # commit, reviewed like any other — not something a re-run picks up on its
+      # own.
+      # Auth: pypa/gh-action-pypi-publish uses Trusted Publishing (OIDC via the
+      # `pypi` environment) whenever `password` is empty/unset, and falls back to
+      # `secrets.PYPI_API_TOKEN` only if that secret is configured.
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:

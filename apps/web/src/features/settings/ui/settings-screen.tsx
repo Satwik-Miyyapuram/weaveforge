@@ -105,22 +105,30 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
   tabs: readonly SettingsTabId[];
 })[] = [
   {
-    id: "account", label: "Account", icon: "person",
-    tabs: ["account", "tokens"], hints: [["account", "profile, password"], ["tokens", "tokens"]],
+    id: "account", label: "Account & security", icon: "person",
+    tabs: ["account", "tokens"], hints: [["account", "profile, password, GitHub, danger zone"], ["tokens", "access tokens"]],
   },
   { id: "org", label: "Organization", icon: "people", tabs: ["org"], hints: [["org", "lab, members, roles"]] },
-  { id: "appearance", label: "Appearance", icon: "palette", tabs: ["appearance"], hints: [["appearance", "theme, tint, text"]] },
   {
-    id: "editor", label: "Editor and writing", icon: "pen",
-    tabs: ["editor", "paste", "workspace", "modules", "mods"],
-    hints: [["editor", "editor"], ["paste", "paste"], ["workspace", "workspace"], ["modules", "modules"], ["mods", "mods"]],
+    id: "appearance", label: "Appearance & modules", icon: "palette",
+    tabs: ["appearance", "modules", "mods"],
+    hints: [["appearance", "theme, tint, text"], ["modules", "tabs"], ["mods", "extensions"]],
   },
-  { id: "ai", label: "Search and AI", icon: "search", tabs: ["search", "ai"], hints: [["search", "search"], ["ai", "models, API keys"]] },
   {
-    id: "sync", label: "Sync and integrations", icon: "sync",
-    tabs: ["sync", "integrations", "calendar"], hints: [["sync", "cloud"], ["integrations", ""], ["calendar", "calendar"]],
+    id: "editor", label: "Editor & paste", icon: "pen",
+    tabs: ["editor", "paste"],
+    hints: [["editor", "writing, stylus"], ["paste", "paste format"]],
   },
-  { id: "data", label: "Data and updates", icon: "data", tabs: ["data", "updates"], hints: [["data", "backups, export"], ["updates", "version"]] },
+  {
+    id: "sync", label: "Workspace & sync", icon: "sync",
+    tabs: ["workspace", "sync", "integrations", "calendar"],
+    hints: [["workspace", "folder, git backup"], ["sync", "cloud"], ["integrations", ""], ["calendar", "calendar"]],
+  },
+  {
+    id: "data", label: "Search, AI & data", icon: "data",
+    tabs: ["search", "ai", "data", "updates"],
+    hints: [["search", "search"], ["ai", "models, MCP"], ["data", "export, storage"], ["updates", "version"]],
+  },
 ];
 
 const GROUP_ICONS = {
@@ -367,6 +375,9 @@ export function SettingsScreen() {
     // one — it is not there, because a section that can never say anything is
     // a section a reader opens once and learns to distrust.
     if (t.id === "updates") return isDesktop;
+    // The desktop wallpaper deadlines widget only exists in the desktop app;
+    // hide the dead tombstone Calendar tab on web (SET-1).
+    if (t.id === "calendar") return isDesktop;
     // Nothing behind these without an account: no lab to administer, no server
     // to issue a token, no second device to reconcile with.
     if (t.id === "org") return hasOrgs;
@@ -403,7 +414,15 @@ export function SettingsScreen() {
       <div className={`settings-layout${drilled ? " is-drilled" : ""}`}>
       {/* Phone (mock B): the account card heads the list and opens Account. */}
       {hasAccount && (
-        <a className="settings-account-link" href="#settings-account">
+        <a
+          className="settings-account-link"
+          href="#settings-account"
+          onClick={(e) => {
+            e.preventDefault();
+            selectTab("account");
+            setDrilled(true);
+          }}
+        >
           <AccountHero />
         </a>
       )}
@@ -475,7 +494,13 @@ export function SettingsScreen() {
         </div>
       )}
 
-      {tab === "account" && <AccountInfoPanel />}
+      {tab === "account" && (
+        <div id="settings-account-panel" role="tabpanel" aria-labelledby="settings-tab-account">
+          <AccountInfoPanel />
+          {hasAccount && <GitHubLinkCard />}
+          {hasAccount && <DeleteAccountPanel />}
+        </div>
+      )}
 
       {tab === "org" && (
         <div id="settings-org" className="settings-anchor" role="tabpanel" aria-labelledby="settings-tab-org">
@@ -646,9 +671,12 @@ export function SettingsScreen() {
               </div>
             )}
             {error && <FormError>{error}</FormError>}
-            <Button type="submit" variant="primary" disabled={busy}>
-              {busy ? "Saving…" : "Save connection"}
-            </Button>
+            <ModalActions>
+              <Button variant="ghost" disabled={busy} onClick={() => setActiveProvider(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? "Saving…" : "Save connection"}
+              </Button>
+            </ModalActions>
           </form>
         </Modal>
       )}
@@ -694,9 +722,6 @@ export function SettingsScreen() {
           <AppLogPanel />
           <StoragePanel />
           <PrivacyNotice />
-          {/* Linking a provider and deleting an account both need the account. */}
-          {hasAccount && <GitHubLinkCard />}
-          {hasAccount && <DeleteAccountPanel />}
           <CoreVersion />
         </div>
       )}

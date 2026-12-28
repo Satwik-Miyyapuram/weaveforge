@@ -42,7 +42,7 @@ import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
 import { navTransition } from "@/lib/view-transition";
 import { Button } from "@/components/button";
-import { AddButton, MoreMenu } from "@/components/header-actions";
+import { AddMenu, MoreMenu } from "@/components/header-actions";
 import { useRegistry } from "@/components/contributed-ui";
 import { importerAccept, importerMenuItems, importerRegistry, type ImporterContribution } from "@/lib/contributions";
 
@@ -239,14 +239,21 @@ export function VaultScreen() {
 
   /** New note: an Untitled note, opened, title focused to type over (DA-71). */
   async function createUntitled() {
+    await createVaultItem("note");
+  }
+
+  async function createVaultItem(kind: "note" | "canvas" | "folder") {
     setError(null);
     try {
-      const page = await getContainer().vault.manageVaultPage.add({
-        title: readyCore().uniqueTitle("Untitled", new Set(flat.map((p) => p.title).map(readyCore().normalizeTitleKey))),
-      });
-      setNewPageId(page.id);
+      const taken = new Set(flat.map((p) => readyCore().normalizeTitleKey(p.title)));
+      const base = kind === "canvas" ? "Untitled canvas" : kind === "folder" ? "New folder" : "Untitled";
+      const title = readyCore().uniqueTitle(base, taken);
+      const page = await getContainer().vault.manageVaultPage.add(
+        kind === "canvas" ? { title, kind: "canvas" } : kind === "folder" ? { title, folder: true } : { title },
+      );
+      if (kind !== "folder") setNewPageId(page.id);
       await load();
-      openPage(page.id);
+      if (kind !== "folder") openPage(page.id);
     } catch (err) {
       setError(formatError(err));
     }
@@ -403,7 +410,15 @@ export function VaultScreen() {
         eyebrow={hasNotes ? `${ownedNotes.length} ${ownedNotes.length === 1 ? "note" : "notes"}` : undefined}
         search={hasNotes ? { value: search, onChange: setSearch, label: "Search notes", helpId: "notes-search" } : undefined}
       >
-        <AddButton label={importing ? "Importing…" : "New note"} helpId="notes-new" disabled={importing} onClick={() => void createUntitled()} />
+        <AddMenu
+          label={importing ? "Importing…" : "New"}
+          disabled={importing}
+          items={[
+            { id: "new-note", label: "New note", onSelect: () => void createUntitled() },
+            { id: "new-canvas", label: "New canvas", onSelect: () => void createVaultItem("canvas") },
+            { id: "new-folder", label: "New folder", onSelect: () => void createVaultItem("folder") },
+          ]}
+        />
         {/* Imports and the wiki sit one click away, as on Papers: the wiki
             reads notes *and* papers, so neither screen owns it. */}
         <MoreMenu
@@ -498,15 +513,6 @@ export function VaultScreen() {
           search={{ value: search, onChange: setSearch, label: "Search notes" }}
           resultsLabel={`Show ${visibleCount} ${visibleCount === 1 ? "note" : "notes"}`}
           helpId="notes-filters"
-          lead={
-            <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
-              {NOTE_SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-          }
           facets={[
             {
               id: "fntype",
@@ -544,7 +550,17 @@ export function VaultScreen() {
                 ]
               : []),
           ]}
-        />
+        >
+          <span className="filter-row-trail">
+            <Select className="filter-select" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {NOTE_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          </span>
+        </FilterRow>
       )}
 
       {!error && (
@@ -609,6 +625,8 @@ export function VaultScreen() {
               <ClearFiltersButton
                 onClear={() => {
                   setSearch("");
+                  setTypeFilter([]);
+                  setFolderFilter([]);
                   setListFilter([]);
                   setTagFilter([]);
                 }}

@@ -1,6 +1,6 @@
 # WeaveForge — Design Document
 
-**Status:** Draft v1 · **Owner:** Satwik · **Last updated:** 2026-07-12
+**Status:** 1.0.0 Architecture · **Owner:** Satwik · **Last updated:** 2026-12-25
 **License:** AGPL-3.0-only (entire repository) · **Goal:** an open-source, reusable, modular tracker for a masters thesis on latent representation spaces.
 
 This document defines the architecture and the **design principles the codebase must hold to**. Product scope and feature inventory live in the root [`README.md`](../../README.md); this document covers *how the code is structured* so the system stays modular and extensible.
@@ -68,25 +68,35 @@ features/<feature>/
 ```
 weaveforge/
 ├── apps/
-│   └── web/                      # Next.js PWA
-│       ├── src/features/<feature>/{domain,application,infrastructure,ui}
-│       ├── src/lib/{hooks,cache,theme,desktop}/   # shared, grouped by purpose
-│       └── src/components/       # shared UI, markdown editor in components/markdown/
+│   ├── web/                      # Next.js static export + desktop UI
+│   │   ├── src/features/<feature>/{domain,application,infrastructure,ui}
+│   │   ├── src/lib/{hooks,cache,theme,desktop}/   # shared, grouped by purpose
+│   │   └── src/components/       # shared UI, markdown editor in components/markdown/
+│   ├── shell/                    # Tauri desktop shell (Rust + bridge)
+│   ├── relay/                    # OCI HTTP/WebSocket relay server (`wf-relay`, `server`)
+│   ├── pitch/                    # Public static pitch site
+│   ├── android/                  # Native Android WebView + ink shell
+│   └── ios/                      # Native iOS WKWebView shell
+├── crates/                       # Shared Rust core: wf-core, wf-ink, wf-store, wf-wasm, wf-bindings
 ├── packages/
-│   ├── core/                     # shared domain contracts + types (TS)
+│   ├── core/                     # shared domain contracts + TS use-cases
 │   │   └── test/                 # mirrors core/src, area for area
-│   └── config/                   # shared lint/tsconfig
+│   ├── mod-api/                  # workspace mod API & manifest validator
+│   └── wf-wasm/                  # generated WASM wrapper for wf-core + wf-ink
+├── plugins/                      # weaveforge-research (local MCP bridge) & create-weaveforge-mod
 ├── python/
-│   └── weaveforge/           # CLI/SDK, same module shape
+│   └── weaveforge/               # CLI/SDK, same module shape
 │       └── features/<feature>/{domain,application,infrastructure}
 ├── db/
 │   └── migrations/               # the single source of truth for the schema
 ├── docs/
-│   ├── DESIGN.md                 # this file
-│   ├── CONTRIBUTING.md, CHANGELOG.md, SECURITY.md, …
-│   └── dev.md, extensions.md, …
+│   ├── building/design.md        # this file
+│   ├── using/, building/, running/
+│   └── SECURITY.md, CODE_OF_CONDUCT.md
 ├── LICENSE                       # AGPL-3.0-only (entire repository)
 ├── NOTICE
+├── CONTRIBUTING.md
+├── CHANGELOG.md
 └── README.md
 ```
 
@@ -101,7 +111,7 @@ apps/web/src/
 │   ├── hooks/       # the shared use-* React hooks
 │   ├── cache/       # screen and blob caches, IndexedDB backing, invalidation
 │   ├── theme/       # theme state, persistence, the change event
-│   ├── desktop/     # the Electron bridge, its auth, device teardown
+│   ├── desktop/     # the Tauri desktop bridge, its auth, device teardown
 │   └── *.ts         # anything belonging to no group
 ├── components/
 │   ├── markdown/    # the markdown editor, its extensions, paste, renderers
@@ -127,8 +137,8 @@ features/reader/ui/pdf-reader/
 └── index.ts
 ```
 
-The same applies to a page assembled from independent parts: `app/pitch/` has
-one module per scene and a `page.tsx` that puts them in order.
+The same applies to a large page assembled from independent parts: `app/pitch/page.tsx`
+keeps its scenes modularised alongside shared components and links (`app/pitch/links.ts`).
 
 ### 3.2.3 Tests sit where their subject sits
 
@@ -243,8 +253,13 @@ A `MetadataResolver` holds a list of sources and delegates to the first that `su
 
 Third-party **bibliography, citation, notification, and log-sync** providers follow the same pattern via ports in `packages/core/src/features/integrations/` and env-driven wiring in `apps/web/src/integrations/`. See [`integrations.md`](../using/integrations.md).
 
-### 5.3 Sync / realtime / offline contracts
-Kept separate (ISP): `IRealtimeChannel` (subscribe to table changes), `IOfflineCache` (read-through cache + write outbox), `IFileStorage` (PDF blobs). A module opts into each independently. The offline strategy (last-write-wins on `updated_at`) lives behind `IOfflineCache` so it can evolve without touching features.
+### 5.3 Files-first persistence, realtime, and storage contracts
+Personal workspaces are plain files on disk (read/written directly via the
+workspace filesystem adapters in desktop and browser file-mode); legacy
+client-side offline-sync (`IOfflineCache` / outbox) was removed in 0.9.8.
+Shared collaboration (`IRealtimeChannel` and the relay Yjs WebSocket provider)
+and object storage (`IBlobStore`) remain separate interfaces so each module
+opts in independently.
 
 ### 5.4 Keeping the two clients consistent
 The migrations in `db/migrations/` (the folder keeps its original name) are the **single source of truth** for the schema. TypeScript types are generated from the live schema; Python models mirror the same tables. Domain *behavior* (validation, dedupe rules) is duplicated intentionally per language but documented in one place (this doc + docstrings) so the contract is shared even though the runtime isn't.
@@ -286,8 +301,8 @@ This way the very first module sets the pattern every later one copies — which
 
 ---
 
-## 9. Open questions / decisions to confirm
+## 9. Finalised architectural decisions
 
-- Web framework: **Next.js** (assumed in plan) vs **SvelteKit** — both fit this architecture; confirm before scaffolding `apps/web`.
-- Auto-discovery vs explicit registry array for modules (§3.3) — start explicit (simpler), revisit if it gets noisy.
-- How much domain logic to duplicate in Python vs. expose via a thin shared API — current call: duplicate the small amount that exists, keep schema as the shared contract (§5.4).
+- **Web framework:** **Next.js** (static export in `apps/web` and `apps/pitch`), paired with Rust crates (`crates/wf-core`, `crates/wf-ink`) compiled to WebAssembly (`packages/wf-wasm`) and linked natively into `apps/shell` and `apps/relay`.
+- **Module registry:** Explicit `ALL_MODULES` registry array in `apps/web/src/registry.ts` (plus deploy-time plugins via `weaveforge.config.ts` and runtime workspace mods via `packages/mod-api`).
+- **Python SDK contract:** Thin HTTP client targeting the local desktop API or relay `/api/sdk/*` endpoints, sharing the database/schema contract without importing database drivers.

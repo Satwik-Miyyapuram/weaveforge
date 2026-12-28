@@ -43,5 +43,6 @@
 @import "./motion.css"; /* The reactive motion variant. */
 @import "./brutal.css"; /* Neo-brutalist + CRT look, scoped to those themes. */
 @import "./states.css"; /* Control states and motion from the design system. */
+@import "./glass.css"; /* The tinted Liquid Glass surfaces variant (after states.css). */
 @import "./card-tint.css"; /* Status tint for every theme. Last: wins ties. */
 @import "./rules.css"; /* Design rules layer (chips, header, controls). Last. */

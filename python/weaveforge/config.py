@@ -41,7 +41,9 @@ def _desktop_connection() -> tuple[str, str] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    token = data.get("token")
     url = data.get("apiUrl") or str(data.get("url") or "").removesuffix("/mcp")
     if not isinstance(token, str) or not token or not isinstance(url, str) or not url:
         return None

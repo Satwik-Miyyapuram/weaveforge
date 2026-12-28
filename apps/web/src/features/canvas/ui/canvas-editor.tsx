@@ -18,10 +18,12 @@ import { isTextEntry } from "./use-space-held";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import { useBlobObjectUrls, type BlobFetchers } from "@/lib/hooks/use-blob-object-urls";
 import { Button } from "@/components/button";
+import { OptionButton } from "@/components/controls";
+import { Modal, ModalActions } from "@/components/modal";
 import { InkHost, type InkHostDeps } from "@/features/ink/host";
 import { makeNode, parseCanvasFile, pictureOf, type CanvasFile } from "../application/canvas-doc";
 import { addNode, moveItems, removeItems } from "../application/freeform-edit";
-import { pictureSize, placeText, type Size } from "../application/freeform-geometry";
+import { pictureSize, type Size } from "../application/freeform-geometry";
 import { BOARD_SIZE, canvasPointAt, migrateCanvasInk, settlingChunks } from "../application/canvas-board";
 import { canRedo, canUndo, createHistory, record, redo, undo, type History } from "../application/canvas-history";
 import { CanvasSaver } from "../application/canvas-save";
@@ -61,6 +63,39 @@ const GROUP_SIZE: Size = { width: 320, height: 200 };
 
 function isImage(file: File): boolean {
   return file.type.startsWith("image/");
+}
+
+function sameRecords(a: readonly Record<string, unknown>[], b: readonly Record<string, unknown>[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (left === right) continue;
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (const key of leftKeys) {
+      if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+      const lv = left[key];
+      const rv = right[key];
+      if (lv === rv) continue;
+      if (typeof lv === "object" && lv !== null && typeof rv === "object" && rv !== null) {
+        if (JSON.stringify(lv) !== JSON.stringify(rv)) return false;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function sameCanvasFile(a: CanvasFile, b: CanvasFile): boolean {
+  if (a === b) return true;
+  return (
+    sameRecords(a.nodes as unknown as readonly Record<string, unknown>[], b.nodes as unknown as readonly Record<string, unknown>[]) &&
+    sameRecords(a.edges as unknown as readonly Record<string, unknown>[], b.edges as unknown as readonly Record<string, unknown>[])
+  );
 }
 
 /** Resolves once React has committed what was just set and run the cleanups it brought. */
@@ -105,6 +140,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   const editBaseRef = useRef<CanvasFile | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [filePath, setFilePath] = useState("");
+  const [fileCursor, setFileCursor] = useState(-1);
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState<"file" | "link" | null>(null);
   /** The board's chunk store, whose writes an import can wait for. */
@@ -233,7 +269,7 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   }, []);
   const commit = useCallback((base: CanvasFile) => {
     setHist((h) => {
-      if (JSON.stringify(base) === JSON.stringify(h.present)) return h.present === base ? h : { ...h, present: base };
+      if (sameCanvasFile(base, h.present)) return h.present === base ? h : { ...h, present: base };
       return record({ ...h, present: base }, h.present);
     });
   }, []);
@@ -382,20 +418,53 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   };
 
   const addGroup = () => {
-    const at = centre();
-    const raw = makeNode("group", { x: at.x - 160, y: at.y - 100 }, GROUP_SIZE);
-    edit((f) => addNode(f, raw));
+    const picked = fileRef.current.nodes.filter((n) => live.has(n.id));
+    let x: number;
+    let y: number;
+    let width: number;
+    let height: number;
+    if (picked.length > 0) {
+      const minX = Math.min(...picked.map((n) => n.x));
+      const minY = Math.min(...picked.map((n) => n.y));
+      const maxX = Math.max(...picked.map((n) => n.x + n.width));
+      const maxY = Math.max(...picked.map((n) => n.y + n.height));
+      x = Math.round(minX - 24);
+      y = Math.round(minY - 36);
+      width = Math.max(GROUP_SIZE.width, Math.round(maxX - minX + 48));
+      height = Math.max(GROUP_SIZE.height, Math.round(maxY - minY + 60));
+    } else {
+      const at = centre();
+      x = at.x - 160;
+      y = at.y - 100;
+      width = GROUP_SIZE.width;
+      height = GROUP_SIZE.height;
+    }
+    const raw = makeNode("group", { x, y }, { width, height });
+    // Put groups behind cards so cards inside remain directly clickable and draggable.
+    edit((f) => ({ ...f, nodes: [raw, ...f.nodes] }));
     setSelected(new Set([raw.id]));
+  };
+
+  const filteredFilePaths = useMemo(() => {
+    const q = filePath.trim().toLowerCase();
+    if (!q) return filePaths;
+    return filePaths.filter((p) => p.toLowerCase().includes(q));
+  }, [filePaths, filePath]);
+
+  const commitFilePath = (rawPath: string) => {
+    const next = rawPath.trim();
+    if (!next) return;
+    const at = centre();
+    edit((f) => addNode(f, makeNode("file", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { file: next })));
+    setFilePath("");
+    setFileCursor(-1);
+    setAdding(null);
   };
 
   const addFile = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const path = filePath.trim();
-    if (!path) return;
-    const at = centre();
-    edit((f) => addNode(f, makeNode("file", { x: at.x - 160, y: at.y - 60 }, CARD_SIZE, { file: path })));
-    setFilePath("");
-    setAdding(null);
+    const picked = fileCursor >= 0 && fileCursor < filteredFilePaths.length ? filteredFilePaths[fileCursor]! : filePath;
+    commitFilePath(picked);
   };
   const addLink = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -525,11 +594,27 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
                 />
               );
             },
+            insertItems: [
+              {
+                label: "Note or file…",
+                title: "Add a workspace note, paper, or file card",
+                icon: <CanvasFileGlyph />,
+                onSelect: () => setAdding("file"),
+              },
+              {
+                label: "Link…",
+                title: "Add a web link card",
+                icon: <CanvasLinkGlyph />,
+                onSelect: () => setAdding("link"),
+              },
+              {
+                label: "Group",
+                title: "Wrap selected cards (or add an empty labeled frame to move cards together)",
+                icon: <CanvasGroupGlyph />,
+                onSelect: addGroup,
+              },
+            ],
             moreSections: canvasMoreSections({
-              onAddText: () => createText(placeText(centre())),
-              onAddGroup: addGroup,
-              onAddFile: () => setAdding("file"),
-              onAddLink: () => setAdding("link"),
               onImport: () => drawingInputRef.current?.click(),
               onExport: () => void exportDrawingFile(),
             }),
@@ -549,65 +634,153 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
               },
             },
             barEnd: (
-              <>
-                {adding === "file" ? (
-                  <form onSubmit={addFile} className="canvas-editor__add">
-                    <input
-                      aria-label="Note or file path"
-                      placeholder="Note or file…"
-                      list="canvas-file-paths"
-                      autoFocus
-                      value={filePath}
-                      onChange={(event) => setFilePath(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") setAdding(null);
-                      }}
-                    />
-                    <datalist id="canvas-file-paths">
-                      {filePaths.map((path) => (
-                        <option key={path} value={path} />
-                      ))}
-                    </datalist>
-                    <Button type="submit" size="sm">
-                      Add file
-                    </Button>
-                  </form>
-                ) : null}
-                {adding === "link" ? (
-                  <form onSubmit={addLink} className="canvas-editor__add">
-                    <input
-                      aria-label="Web address"
-                      placeholder="https://…"
-                      type="url"
-                      autoFocus
-                      value={url}
-                      onChange={(event) => setUrl(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") setAdding(null);
-                      }}
-                    />
-                    <Button type="submit" size="sm">
-                      Add link
-                    </Button>
-                  </form>
-                ) : null}
-                <input
-                  ref={drawingInputRef}
-                  type="file"
-                  accept=".excalidraw,.md,.json,application/json"
-                  hidden
-                  aria-label="Excalidraw drawing"
-                  onChange={(event) => {
-                    const drawing = event.target.files?.[0];
-                    event.target.value = "";
-                    if (drawing) void importDrawingFile(drawing);
-                  }}
-                />
-              </>
+              <input
+                ref={drawingInputRef}
+                type="file"
+                accept=".excalidraw,.md,.json,application/json"
+                hidden
+                aria-label="Excalidraw drawing"
+                onChange={(event) => {
+                  const drawing = event.target.files?.[0];
+                  event.target.value = "";
+                  if (drawing) void importDrawingFile(drawing);
+                }}
+              />
             ),
           }}
         />
       ) : null}
+      {adding === "file" ? (
+        <Modal
+          title="Add note or file"
+          onClose={() => {
+            setFilePath("");
+            setFileCursor(-1);
+            setAdding(null);
+          }}
+        >
+          <form onSubmit={addFile} className="canvas-add-modal">
+            <label className="canvas-add-modal__field">
+              <span>Note or file</span>
+              <input
+                aria-label="Note or file path"
+                placeholder="Filter workspace files or type a path…"
+                autoFocus
+                value={filePath}
+                onChange={(event) => {
+                  setFilePath(event.target.value);
+                  setFileCursor(-1);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" && filteredFilePaths.length > 0) {
+                    event.preventDefault();
+                    setFileCursor((i) => Math.min(filteredFilePaths.length - 1, i + 1));
+                  } else if (event.key === "ArrowUp" && filteredFilePaths.length > 0) {
+                    event.preventDefault();
+                    setFileCursor((i) => Math.max(-1, i - 1));
+                  }
+                }}
+              />
+            </label>
+            {filePaths.length > 0 ? (
+              <div className="canvas-file-picker-list" role="listbox" aria-label="Workspace files">
+                {filteredFilePaths.length > 0 ? (
+                  filteredFilePaths.map((p, index) => (
+                    <OptionButton
+                      key={p}
+                      selected={index === fileCursor || p === filePath.trim()}
+                      onClick={() => commitFilePath(p)}
+                    >
+                      {p}
+                    </OptionButton>
+                  ))
+                ) : (
+                  <p className="muted canvas-file-picker-empty">No matching files — press Enter to link this path.</p>
+                )}
+              </div>
+            ) : null}
+            <ModalActions>
+              <Button
+                variant="cancel"
+                onClick={() => {
+                  setFilePath("");
+                  setFileCursor(-1);
+                  setAdding(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Add file
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      ) : null}
+      {adding === "link" ? (
+        <Modal
+          title="Add web link"
+          onClose={() => {
+            setUrl("");
+            setAdding(null);
+          }}
+        >
+          <form onSubmit={addLink} className="canvas-add-modal">
+            <label className="canvas-add-modal__field">
+              <span>Web address</span>
+              <input
+                aria-label="Web address"
+                placeholder="https://…"
+                type="url"
+                autoFocus
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+            <ModalActions>
+              <Button
+                variant="cancel"
+                onClick={() => {
+                  setUrl("");
+                  setAdding(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Add link
+              </Button>
+            </ModalActions>
+          </form>
+        </Modal>
+      ) : null}
     </div>
+  );
+}
+
+function CanvasFileGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+    </svg>
+  );
+}
+
+function CanvasLinkGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+function CanvasGroupGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="15" rx="2" strokeDasharray="3 2" />
+      <path d="M6 2h6" />
+    </svg>
   );
 }

@@ -50,6 +50,16 @@ class GoogleAccountPicker(private val activity: Activity) {
         handler.postDelayed({ if (pending === pick && pick.abandon()) pending = null }, RESUME_GRACE_MS)
     }
 
+    /** Release callbacks, pending credential requests, and the WebView listener on destroy. */
+    fun release(webView: WebView) {
+        handler.removeCallbacksAndMessages(null)
+        pending?.abandon()
+        pending = null
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.removeWebMessageListener(webView, CHANNEL)
+        }
+    }
+
     private fun pick(reply: JavaScriptReplyProxy) {
         pending?.abandon()
         val signal = CancellationSignal()

@@ -207,7 +207,18 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
                   <div className="auth-label-row">
                     <label htmlFor="password">Password</label>
                     {!isSignUp && (
-                      <Button variant="link" size="sm" onClick={() => void sendPasswordReset()} disabled={busy || !email.trim()}>
+                      <Button
+                        variant="link"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          if (!email.trim()) {
+                            setError("Enter your email address above first to reset your password.");
+                            return;
+                          }
+                          void sendPasswordReset();
+                        }}
+                      >
                         Forgot password?
                       </Button>
                     )}
@@ -222,6 +233,7 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
                     required
                   />
                 </div>
+                {error && <FormError>{error}</FormError>}
                 <Button type="submit" variant="primary" disabled={busy}>
                   {busy && !opening ? (isSignUp ? "Creating account…" : "Signing in…") : (isSignUp ? "Create account" : "Sign in")}
                 </Button>
@@ -284,8 +296,6 @@ export function LoginScreen({ offerNoAccount = true }: { offerNoAccount?: boolea
                   </Button>
                 </div>
               )}
-
-              {error && <FormError>{error}</FormError>}
 
               <p className="auth-fine">By signing in you agree to the privacy notice shown next.</p>
             </>

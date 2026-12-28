@@ -5,7 +5,9 @@ import {
   ConflictError,
   ExecuteAiProposalUseCase,
   NotFoundError,
+  ValidationError,
   appendPaperNote,
+  httpStatusForError,
   type AiProposalExecution,
   type AiWriteProposal,
   type IAiPaperNoteAppender,
@@ -167,9 +169,17 @@ test("an append whose revision moved on is a conflict and keeps the note", async
   assert.deepEqual(audits, ["conflicted"]);
 });
 
-test("a kind with no executor fails and leaves the proposal pending", async () => {
+test("a kind with no executor fails with ValidationError and leaves the proposal pending", async () => {
   const store = proposalStore(appendProposal);
-  await assert.rejects(useCaseOver(store, new AiProposalExecutorRegistry([])).execute("proposal-1"), /No proposal executor/);
+  await assert.rejects(
+    useCaseOver(store, new AiProposalExecutorRegistry([])).execute("proposal-1"),
+    (err: unknown) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(httpStatusForError(err), 400);
+      assert.match(err.message, /No proposal executor/);
+      return true;
+    },
+  );
   assert.equal(store.row.status, "pending");
 });
 
@@ -213,4 +223,42 @@ test("an outcome that cannot be saved says the change was applied", async () => 
   assert.equal(runs, 1);
   // Never back to pending: approving again would apply it twice.
   assert.notEqual(store.row.status, "pending");
+});
+
+test("a rollback save failure does not mask the original executor error", async () => {
+  const store = proposalStore(logProposal);
+  const brokenReset = {
+    getById: store.getById,
+    listPending: store.listPending,
+    claimPending: store.claimPending,
+    async save() {
+      throw new Error("rollback db down");
+    },
+  };
+  await assert.rejects(
+    useCaseOver(brokenReset, running(async () => { throw new Error("executor exploded"); })).execute("proposal-1"),
+    /executor exploded/,
+  );
+});
+
+test("a transient rollback save failure retries and still propagates the original executor error", async () => {
+  const store = proposalStore(logProposal);
+  let failures = 1;
+  const flakyReset = {
+    getById: store.getById,
+    listPending: store.listPending,
+    claimPending: store.claimPending,
+    async save(value: AiWriteProposal) {
+      if (value.status === "pending" && failures > 0) {
+        failures -= 1;
+        throw new Error("transient reset error");
+      }
+      await store.save(value);
+    },
+  };
+  await assert.rejects(
+    useCaseOver(flakyReset, running(async () => { throw new Error("executor exploded"); })).execute("proposal-1"),
+    /executor exploded/,
+  );
+  assert.equal(store.row.status, "pending");
 });

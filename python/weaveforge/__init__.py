@@ -32,7 +32,7 @@ from .tracking import track, track_experiment
 # Hatch reads this as the package version (see pyproject [tool.hatch.version]).
 # The PyPI publish runs off the repo's vX.Y.Z tag, so this must be bumped in
 # step with it — PyPI refuses a re-upload of a version it already has.
-__version__ = "0.7.1"
+__version__ = "1.0.0"
 
 __all__ = [
     "Experiment",
@@ -56,8 +56,8 @@ __all__ = [
 
 def __getattr__(name: str):
     """Lazily expose the connection layer so ``import weaveforge`` (and the
-    decorator) work without the ``supabase`` package installed — it's only
-    needed when you actually ``connect()``."""
+    decorator) stay lightweight — ``httpx`` is only loaded when you actually
+    ``connect()``."""
     if name == "Run":
         from .features.experiments.application.run import Run
 

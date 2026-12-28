@@ -35,6 +35,18 @@ export const run = async (expr) => {
   if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? "eval failed");
   return r.result.result.value;
 };
+export const callFn = async (fnDeclaration, ...args) => {
+  const globalObj = await send("Runtime.evaluate", { expression: "globalThis", returnByValue: false });
+  const r = await send("Runtime.callFunctionOn", {
+    objectId: globalObj.result.result.objectId,
+    functionDeclaration: fnDeclaration,
+    arguments: args.map((value) => ({ value })),
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? "callFn failed");
+  return r.result.result.value;
+};
 export const shot = async (file, clip) => {
   const r = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip: { scale: 1, ...clip } }) });
   writeFileSync(file, Buffer.from(r.result.data, "base64"));

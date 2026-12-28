@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 process.env.ANALYZE = "true";
-const cwd = path.dirname(fileURLToPath(import.meta.url));
+const cwd = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const result = spawnSync("npx", ["next", "build"], {
   cwd,
   stdio: "inherit",

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { typedCore } from "@/lib/rust-core";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import { formatError } from "@/lib/format-error";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
@@ -119,47 +120,49 @@ export function RelatedPapersPanel({
             </Button>
           )}
           <ul className="related-papers-list">
-            {hits.map((h) => (
-              <li key={`${h.doi ?? h.arxivId ?? h.title}`}>
-                <strong className="related-paper-title">{h.title}</strong>
-                <p className="muted related-paper-meta">
-                  {h.authors.slice(0, 3).join(", ")}
-                  {h.authors.length > 3 ? " et al." : ""}
-                  {h.year ? ` · ${h.year}` : ""}
-                  {typeof h.citationCount === "number"
-                    ? ` · ${h.citationCount.toLocaleString()} citation${h.citationCount === 1 ? "" : "s"}`
-                    : ""}
-                </p>
-                {h.url ? (
-                  <a
-                    className="related-paper-url"
-                    href={h.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={h.url}
-                  >
-                    {h.url}
-                  </a>
-                ) : (
-                  <p className="muted related-paper-url">No URL available</p>
-                )}
-                <div className="related-paper-actions">
-                  {h.url && (
-                    <Button variant="link"
-                     
-                      href={h.url}
+            {hits.map((h) => {
+              const safeUrl = sanitizeExternalHref(h.url);
+              return (
+                <li key={`${h.doi ?? h.arxivId ?? h.title}`}>
+                  <strong className="related-paper-title">{h.title}</strong>
+                  <p className="muted related-paper-meta">
+                    {h.authors.slice(0, 3).join(", ")}
+                    {h.authors.length > 3 ? " et al." : ""}
+                    {h.year ? ` · ${h.year}` : ""}
+                    {typeof h.citationCount === "number"
+                      ? ` · ${h.citationCount.toLocaleString()} citation${h.citationCount === 1 ? "" : "s"}`
+                      : ""}
+                  </p>
+                  {safeUrl ? (
+                    <a
+                      className="related-paper-url"
+                      href={safeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      title={safeUrl}
                     >
-                      Open paper
-                    </Button>
+                      {safeUrl}
+                    </a>
+                  ) : (
+                    <p className="muted related-paper-url">No URL available</p>
                   )}
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void addHit(h)}>
-                    Add to library
-                  </Button>
-                </div>
-              </li>
-            ))}
+                  <div className="related-paper-actions">
+                    {safeUrl && (
+                      <Button variant="link"
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open paper
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => void addHit(h)}>
+                      Add to library
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

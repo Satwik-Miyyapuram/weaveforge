@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AiModelRouter, type AiModelAdapter } from "../../../src/index.js";
+import { AiModelRouter, ValidationError, httpStatusForError, type AiModelAdapter } from "../../../src/index.js";
 
 function adapter(provider: AiModelAdapter["provider"], available: boolean): AiModelAdapter {
   return {
@@ -35,19 +35,37 @@ test("no provider is preferred — selection is always explicit", () => {
 test("an unavailable provider fails loudly and names what is configured", () => {
   assert.throws(
     () => new AiModelRouter([adapter("openai", true)], "anthropic"),
-    /not available.*openai/s,
+    (err) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(httpStatusForError(err), 400);
+      assert.match(err.message, /not available.*openai/s);
+      return true;
+    },
   );
 });
 
 test("a registered but unavailable adapter is not silently substituted", () => {
   assert.throws(
     () => new AiModelRouter([adapter("openai", false), adapter("anthropic", true)], "openai"),
-    /openai.*not available/s,
+    (err) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(httpStatusForError(err), 400);
+      assert.match(err.message, /openai.*not available/s);
+      return true;
+    },
   );
 });
 
 test("an empty selection points the user at settings", () => {
-  assert.throws(() => new AiModelRouter([adapter("openai", true)], ""), /Settings/);
+  assert.throws(
+    () => new AiModelRouter([adapter("openai", true)], ""),
+    (err) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(httpStatusForError(err), 400);
+      assert.match(err.message, /Settings/);
+      return true;
+    },
+  );
 });
 
 test("any endpoint id is valid, so a local or self-hosted provider works", () => {

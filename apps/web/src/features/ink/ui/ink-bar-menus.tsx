@@ -31,6 +31,7 @@ export interface InkMenuAction {
   onSelect: () => void;
   checked?: boolean;
   title?: string;
+  icon?: ReactNode;
 }
 
 /** A headed group of a document's own entries in More. */
@@ -56,19 +57,31 @@ export function placeBarMenu(
   const pad = 8;
   let top = mr.bottom + 6;
   let left = mr.right - lw;
+  let sideDocked = false;
 
   if (dock === "left" || (dock.includes("left") && mr.left < 100)) {
     left = mr.right + 6;
     top = mr.top;
+    sideDocked = true;
   } else if (dock === "right" || (dock.includes("right") && mr.right > vw - 100)) {
     left = mr.left - lw - 6;
     top = mr.top;
+    sideDocked = true;
   } else if (dock === "bottom" || mr.top > vh / 2) {
-    top = mr.top - lh - 6;
+    top = Math.max(pad, mr.top - lh - 6);
+    const maxHeight = Math.max(120, mr.top - 6 - top);
+    left = Math.max(pad, Math.min(left, vw - lw - pad));
+    return { top: Math.round(top), left: Math.round(left), maxHeight: Math.round(maxHeight) };
   }
 
   left = Math.max(pad, Math.min(left, vw - lw - pad));
-  top = Math.max(pad, Math.min(top, vh - lh - pad));
+  // Side-docked palettes shift vertically to fit; top-bar drop-downs stay anchored below their
+  // trigger button and scroll inside `maxHeight` instead of sliding up over the toolbar/title bar.
+  if (sideDocked) {
+    top = Math.max(pad, Math.min(top, vh - lh - pad));
+  } else {
+    top = Math.max(pad, top);
+  }
   top = Math.round(top);
   return { top, left: Math.round(left), maxHeight: Math.max(0, vh - top - pad) };
 }
@@ -182,9 +195,9 @@ export function BarMenuList({
         width: "max-content",
         maxWidth: "min(340px, calc(100vw - 16px))",
         // A list taller than the room below its top scrolls inside it rather than off the window.
-        maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : "calc(100vh - 16px)",
+        maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : "calc(100dvh - 16px)",
         overflowY: "auto",
-        zIndex: 100,
+        zIndex: "var(--z-menu)",
         transform: "none",
       }}
     >

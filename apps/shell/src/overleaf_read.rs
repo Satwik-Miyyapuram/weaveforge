@@ -19,6 +19,8 @@ pub const FILE_LIMIT: &str = "Overleaf project exceeds the supported file limit.
 pub const SIZE_LIMIT: &str = "Overleaf project exceeds the supported text size limit.";
 /// Shown when a checkout path escapes the checkout folder.
 pub const UNSAFE_PATH: &str = "Overleaf checkout contained an unsafe path.";
+/// Shown when the checkout directory tree exceeds the maximum nesting depth.
+pub const DEPTH_LIMIT: &str = "Overleaf project exceeds the supported folder depth.";
 /// The start of the message when the entry file is missing; the file name follows it.
 pub const ENTRY_NOT_FOUND: &str = "Entry file not found: ";
 /// Shown when Overleaf refuses the token or the project id.
@@ -35,6 +37,7 @@ pub const CLONE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_CLONE_BYTES: usize = 200_000_000;
 
 const MAX_FILES: usize = 250;
+const MAX_DEPTH: usize = 32;
 const MAX_FILE_BYTES: u64 = 2_000_000;
 const MAX_TOTAL_BYTES: u64 = 20_000_000;
 const TEXT_EXTENSIONS: [&str; 7] = ["tex", "bib", "sty", "cls", "txt", "md", "cfg"];
@@ -108,27 +111,15 @@ fn dir_builder() -> fs::DirBuilder {
 impl Drop for Checkout {
     fn drop(&mut self) {
         // Git pack files are read-only, and Windows refuses to delete those.
-        clear_read_only(&self.0);
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn clear_read_only(path: &Path) {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if meta.is_dir()
-        && let Ok(entries) = fs::read_dir(path)
-    {
-        for entry in entries.flatten() {
-            clear_read_only(&entry.path());
+        crate::util::clear_read_only(&self.0);
+        if let Err(error) = fs::remove_dir_all(&self.0)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "[overleaf-read] failed to remove temporary checkout: {}",
+                error.kind()
+            );
         }
-    }
-    let mut permissions = meta.permissions();
-    if permissions.readonly() {
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-        let _ = fs::set_permissions(path, permissions);
     }
 }
 
@@ -164,11 +155,47 @@ fn is_refusal(message: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-/// Answers the token once; a second request is refused so libgit2 does not loop.
-fn credentials(token: String) -> git2::RemoteCallbacks<'static> {
+/// Whether `asked_url` is permitted to receive the Overleaf token for `expected_url`.
+/// Requires an exact scheme + host + port match, and only allows `https` (plus explicit loopback
+/// `http` when tests clone against a local listener).
+#[must_use]
+pub fn credential_url_allowed(expected_url: &str, asked_url: &str) -> bool {
+    let (Ok(expected), Ok(asked)) = (
+        reqwest::Url::parse(expected_url),
+        reqwest::Url::parse(asked_url),
+    ) else {
+        return false;
+    };
+    let scheme_ok = match expected.scheme() {
+        "https" => asked.scheme() == "https",
+        "http" => {
+            asked.scheme() == "http"
+                && matches!(
+                    expected.host_str().map(str::to_ascii_lowercase).as_deref(),
+                    Some("127.0.0.1" | "localhost" | "[::1]")
+                )
+        }
+        _ => false,
+    };
+    if !scheme_ok {
+        return false;
+    }
+    let (Some(exp_host), Some(ask_host)) = (expected.host_str(), asked.host_str()) else {
+        return false;
+    };
+    exp_host.eq_ignore_ascii_case(ask_host)
+        && expected.port_or_known_default() == asked.port_or_known_default()
+}
+
+/// Answers the token once for the expected origin; a second request or origin mismatch is refused
+/// so libgit2 does not loop or leak credentials across hosts/schemes.
+fn credentials(expected_url: String, token: String) -> git2::RemoteCallbacks<'static> {
     let mut asked = false;
     let mut callbacks = git2::RemoteCallbacks::new();
-    let _ = callbacks.credentials(move |_url, _user, _kinds| {
+    let _ = callbacks.credentials(move |url, _user, _kinds| {
+        if !credential_url_allowed(&expected_url, url) {
+            return Err(git2::Error::from_str("The token was refused."));
+        }
         if asked {
             return Err(git2::Error::from_str("The token was refused."));
         }
@@ -187,11 +214,12 @@ fn clone_shallow(
     deadline: Instant,
 ) -> Result<(), git2::Error> {
     let mut fetch = git2::FetchOptions::new();
+    let _ = fetch.follow_redirects(git2::RemoteRedirect::None);
     // libgit2's local transport cannot fetch shallow; only network clones are shallow.
     if url.starts_with("http://") || url.starts_with("https://") {
         let _ = fetch.depth(1);
     }
-    let mut callbacks = credentials(token.to_owned());
+    let mut callbacks = credentials(url.to_owned(), token.to_owned());
     let _ = callbacks.transfer_progress(move |stats| {
         stats.received_bytes() <= MAX_CLONE_BYTES && Instant::now() < deadline
     });
@@ -252,27 +280,31 @@ fn read_text(root: &Path, full: &Path, total: &mut u64) -> Result<OverleafFile, 
     })
 }
 
-/// Walks `dir` for text files; symlinks are not followed and `.git` is skipped.
+/// Walks `dir` for text files; symlinks are not followed, `.git` is skipped, and depth is bounded.
 fn visit(
     root: &Path,
     dir: &Path,
+    depth: usize,
     files: &mut Vec<OverleafFile>,
     total: &mut u64,
 ) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err(DEPTH_LIMIT.to_owned());
+    }
     for entry in fs::read_dir(dir).map_err(error_text)? {
         let entry = entry.map_err(error_text)?;
-        if files.len() >= MAX_FILES {
-            return Err(FILE_LIMIT.to_owned());
-        }
         let full = entry.path();
         let kind = entry.file_type().map_err(error_text)?;
         if kind.is_dir() {
             if entry.file_name().to_str() != Some(".git") {
-                visit(root, &full, files, total)?;
+                visit(root, &full, depth + 1, files, total)?;
             }
             continue;
         }
         if kind.is_file() && is_text(&full) {
+            if files.len() >= MAX_FILES {
+                return Err(FILE_LIMIT.to_owned());
+            }
             files.push(read_text(root, &full, total)?);
         }
     }
@@ -282,11 +314,11 @@ fn visit(
 /// Every text file under `root`: relative paths with `/`, `.git` skipped, sorted by path.
 ///
 /// # Errors
-/// Returns the page-safe limit message when there are too many files or too much text.
+/// Returns the page-safe limit message when there are too many files, too much text, or too deep nesting.
 pub fn collect_text_files(root: &Path) -> Result<Vec<OverleafFile>, String> {
     let mut files = Vec::new();
     let mut total = 0_u64;
-    visit(root, root, &mut files, &mut total)?;
+    visit(root, root, 0, &mut files, &mut total)?;
     // Close to the TS `localeCompare`: case-insensitive first, then exact.
     files.sort_by(|a, b| {
         a.path

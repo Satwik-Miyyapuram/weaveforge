@@ -6,6 +6,7 @@ import { BackButton } from "@/components/back-button";
 import { Button } from "@/components/button";
 import { OpenIcon } from "@/components/view-icons";
 import { useFoldNav } from "@/lib/hooks/use-nav-fold";
+import { sanitizeExternalHref } from "@/lib/safe-external-href";
 import type { WorkshopClientDeps } from "@/features/overleaf/infrastructure/workshop-session-client";
 import type { OverleafProjectRow } from "../lib/parts";
 import type { LinkedReport } from "./linked-overleaf-api";
@@ -84,7 +85,8 @@ export function OverleafProjectDetail({
   }
 
   const canWrite = blockers.write === null && Boolean(sessionId);
-  const overleafUrl = report?.external_url ?? `https://www.overleaf.com/project/${encodeURIComponent(row.id)}`;
+  const fallbackOverleafUrl = `https://www.overleaf.com/project/${encodeURIComponent(row.id)}`;
+  const overleafUrl = sanitizeExternalHref(report?.external_url) ?? fallbackOverleafUrl;
   const meta = [
     row.inAccount ? "In your Overleaf account" : "Not in the signed-in account",
     ...(report ? [`Linked to this project`, report.entry_file] : []),
@@ -103,8 +105,8 @@ export function OverleafProjectDetail({
         confirmUnlink ? (
           <>
             <span className="muted">Remove the link? Overleaf keeps the project.</span>
-            <Button variant="ghost" size="sm" disabled={unlinking} onClick={() => void confirmUnlinkOnce()}>Confirm</Button>
-            <Button variant="cancel" size="sm" onClick={() => setConfirmUnlink(false)}>Cancel</Button>
+            <Button variant="ghost" size="sm" disabled={unlinking} onClick={() => setConfirmUnlink(false)}>Cancel</Button>
+            <Button variant="danger" size="sm" disabled={unlinking} onClick={() => void confirmUnlinkOnce()}>Confirm</Button>
           </>
         ) : (
           <>

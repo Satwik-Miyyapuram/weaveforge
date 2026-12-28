@@ -10,6 +10,7 @@ use serde::Deserialize;
 use url::form_urlencoded::Serializer;
 
 use super::redact::{utf16_len, utf16_prefix};
+use crate::search::js_text::js_trim;
 
 /// The longest address this builds, comfortably under GitHub's limit.
 pub const MAX_URL_LENGTH: usize = 7_500;
@@ -50,12 +51,6 @@ pub struct ReportMarkdown {
     #[serde(default)]
     #[cfg_attr(feature = "specta", specta(optional))]
     pub with_heading: Option<bool>,
-}
-
-/// JavaScript's `String.prototype.trim`, which Rust's `str::trim` differs from
-/// on U+0085 (NEL, not trimmed in JS) and U+FEFF (trimmed in JS).
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{0085}') || c == '\u{FEFF}')
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {

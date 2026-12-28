@@ -1,4 +1,4 @@
-import { NotFoundError } from "../../../shared/errors.js";
+import { NotFoundError, ValidationError } from "../../../shared/errors.js";
 import type { Clock, IdGenerator } from "../../../shared/parts.js";
 import { rust } from "../../../shared/rust.js";
 import type { INotificationIntegration } from "../../integrations/domain/parts.js";
@@ -153,9 +153,9 @@ export class CheckCitationAlertsUseCase {
     }
 
     const ref = rust().primaryPaperRef(paper.arxivId, paper.doi);
-    if (!ref) throw new Error("Citation alerts require a DOI or arXiv ID.");
+    if (!ref) throw new ValidationError("Citation alerts require a DOI or arXiv ID.");
     const source = this.deps.sources.find((item) => item.supports(ref) && item.citations);
-    if (!source?.citations) throw new Error("No citation-alert provider is configured.");
+    if (!source?.citations) throw new ValidationError("No citation-alert provider is configured.");
 
     // Baseline existing citations when tracking starts so only future citations alert.
     const now = this.deps.clock.nowIso();

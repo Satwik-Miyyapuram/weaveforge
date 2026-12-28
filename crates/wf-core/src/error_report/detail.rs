@@ -4,11 +4,7 @@
 //! The TypeScript caller reads the fields off the thrown `Error` (guarding the `stack` getter,
 //! which may throw) and passes them in; the layout of the block lives here.
 
-/// JavaScript's `String.prototype.trim` strips whitespace and the byte-order mark; Rust's
-/// `str::trim` strips Unicode White_Space only, so the mark is added.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-}
+use crate::search::js_text::js_trim;
 
 /// Message, digest and stack, one per line.
 ///

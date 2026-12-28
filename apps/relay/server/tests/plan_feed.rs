@@ -347,10 +347,7 @@ fn assert_conditional_writes(sent: &[Seen]) {
         update.target
     );
     assert!(update.target.contains("owner=eq.u1"), "{}", update.target);
-    assert!(
-        sent.iter().all(|seen| seen.method != "GET"),
-        "no owner select"
-    );
+    assert!(update.target.contains("kind=eq.feed"), "{}", update.target);
 }
 
 #[tokio::test]
@@ -359,8 +356,13 @@ async fn publish_refuses_other_owner_403() {
         (AUTH_USER, vec![json_reply(200, r#"{"id":"u1"}"#)]),
         (
             SHARED_DOCS,
-            // The insert is skipped (u2 owns the row); the owner-filtered update matches nothing.
-            vec![json_reply(201, ""), json_reply(200, "[]")],
+            // The insert is skipped (u2 owns the row); the owner+kind update matches nothing,
+            // and the follow-up kind check confirms u1 does not own the item.
+            vec![
+                json_reply(201, ""),
+                json_reply(200, "[]"),
+                json_reply(200, "[]"),
+            ],
         ),
     ])
     .await;
@@ -368,7 +370,36 @@ async fn publish_refuses_other_owner_403() {
     let (status, _, reply) = send(&up, "POST", PUBLISH, Some(SESSION), &body).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(reply, r#"{"error":"Not your feed."}"#);
-    assert_conditional_writes(&calls(&up, SHARED_DOCS));
+    let sent = calls(&up, SHARED_DOCS);
+    assert_eq!(sent.len(), 3);
+    assert_conditional_writes(&sent[..2]);
+    assert_eq!(sent[2].method, "GET");
+}
+
+#[tokio::test]
+async fn publish_refuses_non_feed_item_409() {
+    let up = serve(vec![
+        (AUTH_USER, vec![json_reply(200, r#"{"id":"u1"}"#)]),
+        (
+            SHARED_DOCS,
+            vec![
+                json_reply(201, ""),
+                json_reply(200, "[]"),
+                json_reply(200, r#"[{"kind":"note"}]"#),
+            ],
+        ),
+    ])
+    .await;
+    let body = publish_body(FEED_TOKEN, ONE_ITEM);
+    let (status, _, reply) = send(&up, "POST", PUBLISH, Some(SESSION), &body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{reply}");
+    assert_eq!(
+        reply,
+        r#"{"error":"Item already exists with a non-feed kind."}"#
+    );
+    let sent = calls(&up, SHARED_DOCS);
+    assert_eq!(sent.len(), 3);
+    assert_conditional_writes(&sent[..2]);
 }
 
 #[tokio::test]

@@ -88,6 +88,8 @@ export function useIsDetailView(): boolean {
 
   if (pathname.startsWith("/papers") && params.get("paper")) return true;
   if (pathname.startsWith("/notes") && params.get("page")) return true;
+  if (pathname.startsWith("/reader")) return true;
+  if (pathname.startsWith("/report") && params.get("section")) return true;
   // /experiments/<id> — a segment after the base path. The bare list is
   // "/experiments" (optionally with a query string), never "/experiments/".
   if (/^\/experiments\/[^/?#]+/.test(pathname)) return true;

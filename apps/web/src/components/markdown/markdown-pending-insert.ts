@@ -25,6 +25,7 @@ export interface PendingRegion {
   id: number;
   from: number;
   to: number;
+  dim?: boolean;
 }
 
 let nextId = 0;
@@ -35,8 +36,6 @@ const dropPending = StateEffect.define<number>();
 /** Dims a region so it reads as "not yet part of the note". */
 const PENDING_MARK = Decoration.mark({ class: "cm-pending-insert" });
 
-const decorated = new Set<number>();
-
 const pendingInserts = StateField.define<PendingRegion[]>({
   create: () => [],
   update(current, tr) {
@@ -46,6 +45,7 @@ const pendingInserts = StateField.define<PendingRegion[]>({
         id: region.id,
         from: tr.changes.mapPos(region.from, 1),
         to: tr.changes.mapPos(region.to, -1),
+        dim: region.dim,
       }));
     }
     for (const effect of tr.effects) {
@@ -56,7 +56,7 @@ const pendingInserts = StateField.define<PendingRegion[]>({
   },
   provide: (field) =>
     EditorView.decorations.from(field, (list) => {
-      const marks = list.filter((region) => region.to > region.from && decorated.has(region.id));
+      const marks = list.filter((region) => region.to > region.from && region.dim);
       return marks.length === 0
         ? Decoration.none
         : (Decoration.set(
@@ -71,6 +71,22 @@ const pendingTheme = EditorView.baseTheme({
 });
 
 /**
+ * Inserts nobody has edited around yet, scoped per EditorView so torn-down
+ * views release their references automatically (DA-108).
+ */
+type UntouchedInsert = { doc: Text; before: string; after: string };
+const untouchedByView = new WeakMap<EditorView, Map<number, UntouchedInsert>>();
+
+function untouchedFor(view: EditorView): Map<number, UntouchedInsert> {
+  let map = untouchedByView.get(view);
+  if (!map) {
+    map = new Map();
+    untouchedByView.set(view, map);
+  }
+  return map;
+}
+
+/**
  * Replaces the selection with `text` and starts tracking where it went.
  *
  * `dim` decides whether it also reads as pending. A placeholder should; a URL
@@ -82,25 +98,16 @@ export function insertPending(view: EditorView, text: string, { dim = true, ownL
   const range = view.state.selection.main;
   const { before, after } = ownLine ? ownLinePadding(view.state.doc, range.from, range.to) : { before: "", after: "" };
   const from = range.from + before.length;
-  if (dim) decorated.add(id);
 
   view.dispatch({
     changes: { from: range.from, to: range.to, insert: before + text + after },
     selection: EditorSelection.cursor(from + text.length + after.length),
-    effects: addPending.of({ id, from, to: from + text.length }),
+    effects: addPending.of({ id, from, to: from + text.length, dim }),
     userEvent: "input.paste",
   });
-  untouched.set(id, { doc: view.state.doc, before, after });
+  untouchedFor(view).set(id, { doc: view.state.doc, before, after });
   return id;
 }
-
-/**
- * Inserts nobody has edited around yet, keyed by id, with the document right
- * after the insert. While the document is still that exact object, the
- * insert is the newest undo step, so `resolvePending` can fold the
- * replacement into it (DA-108).
- */
-const untouched = new Map<number, { doc: Text; before: string; after: string }>();
 
 /**
  * The line breaks that put whatever replaces `from`–`to` in a paragraph of
@@ -124,8 +131,7 @@ export function ownLinePadding(doc: Text, from: number, to: number): { before: s
 /** Starts tracking a region that is already in the document. */
 export function trackPending(view: EditorView, from: number, to: number, { dim = false } = {}): number {
   const id = ++nextId;
-  if (dim) decorated.add(id);
-  view.dispatch({ effects: addPending.of({ id, from, to }) });
+  view.dispatch({ effects: addPending.of({ id, from, to, dim }) });
   return id;
 }
 
@@ -140,9 +146,9 @@ export function trackPending(view: EditorView, from: number, to: number, { dim =
  * just cleared is worse than a fetch nobody used.
  */
 export function resolvePending(view: EditorView, id: number, replacement: string): void {
-  decorated.delete(id);
-  const fresh = untouched.get(id);
-  untouched.delete(id);
+  const untouched = untouchedByView.get(view);
+  const fresh = untouched?.get(id);
+  untouched?.delete(id);
   const region = view.state.field(pendingInserts, false)?.find((entry) => entry.id === id);
   if (!region) return;
   if (region.to <= region.from) {

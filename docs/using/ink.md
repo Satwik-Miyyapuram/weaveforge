@@ -1,9 +1,10 @@
 ---
 covers:
   - apps/web/src/features/ink
+  - crates/wf-ink
   - crates/wf-core/src/ink
   - apps/web/src/features/notes/infrastructure/file-note-repo.ts
-checked: 2026-12-19
+checked: 2026-12-25
 ---
 # Handwriting
 

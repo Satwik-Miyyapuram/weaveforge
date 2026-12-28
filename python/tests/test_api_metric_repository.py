@@ -87,3 +87,24 @@ def test_history_refuses_with_a_typed_error() -> None:
         repo.history("exp")
     with pytest.raises(MetricHistoryUnavailable):
         repo.history("exp", "loss")
+
+
+def test_append_streams_generator_in_chunks() -> None:
+    yielded = 0
+
+    def gen():
+        nonlocal yielded
+        for i in range(MAX_POINTS_PER_REQUEST + 5):
+            yielded += 1
+            yield MetricPoint(experiment_id="exp", metric="loss", step=i, value=float(i))
+
+    seen_yielded_at_post: list[int] = []
+
+    class SpyApi(RecordingApi):
+        def post(self, path, json, timeout=None):
+            seen_yielded_at_post.append(yielded)
+            return super().post(path, json, timeout=timeout)
+
+    api = SpyApi()
+    ApiMetricRepository(api).append(gen())  # type: ignore[arg-type]
+    assert seen_yielded_at_post == [MAX_POINTS_PER_REQUEST, MAX_POINTS_PER_REQUEST + 5]
