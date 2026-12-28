@@ -282,10 +282,8 @@ export function TabBar({
         // it is the control at the top.
         <div className="desktop-only nav-bottom">
           {/* Expanded sidebar holds ProjectSwitcher in .nav-head and a full-width
-              Account row here; collapsed rail stacks a compact centered project
-              monogram right above the Account icon (SHELL-1). */}
+              Account row here; collapsed rail keeps only the Account icon. */}
           <div className="nav-account-row">
-            {collapsed && <ProjectSwitcher compact />}
             <HeaderActions inbox={false} alone={Boolean(collapsed)} showName={!collapsed} />
           </div>
           <AfterIdle>
