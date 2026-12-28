@@ -9,7 +9,7 @@
 /* AMOLED keeps crisp borders on popovers, inputs, buttons, and chrome,
  * while cards themselves stay cleanly borderless in borderless mode. */
 :root[data-surfaces="borderless"][data-theme="amoled"] :is(
-  .card,
+  .card:not(.popover-panel),
   .entity-card,
   .paper-card,
   .dashboard-card,

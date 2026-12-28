@@ -605,7 +605,7 @@
 /* ---------- Soft bevel ---------- */
 /* Soft themes draw a 1px light top edge and dark bottom edge from the button's own fill, and a
  * shadow tinted by it. Set on the element: the unified motion's --u-* defaults resolve on :root. */
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .wf-btn {
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-surfaces="glass"]) .wf-btn {
   --wf-fill: var(--wf-bg);
   --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
   --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
@@ -628,20 +628,21 @@
 /* Entity cards are std cards: bevel and shadow from the card's own (tinted) fill, no outline.
  * Papers and vault rows stay flat on purpose (papers.css). Private --wf-card-* tokens, so child
  * buttons keep their own --wf-sh-flat and --wf-lift. Ink themes keep their offset shadows. */
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card) {
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-surfaces="glass"]) .card.entity-card:not(.paper-card) {
   --wf-fill: var(--card-tint, var(--surface));
   --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
   --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
   --wf-sh: oklch(from var(--wf-fill) calc(l * 0.35) min(0.15, c) h);
   --wf-s1: calc(var(--wf-sh-k) * 9%); --wf-s2: calc(var(--wf-sh-k) * 12%);
-  --wf-card-rest: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent);
-  --wf-card-up: inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 2px 5px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 14px 30px -14px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 2), transparent);
-  --wf-card-down: inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent);
+  --wf-card-rest: var(--card-clay, inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 1px 3px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 8px 20px -10px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 1.3), transparent));
+  --wf-card-up: var(--card-clay-hover, inset 0 1px 0.5px var(--wf-hi), inset 0 -1px 0.5px var(--wf-lo), 0 2px 5px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent), 0 14px 30px -14px color-mix(in oklab, var(--wf-sh) calc(var(--wf-s2) * 2), transparent));
+  --wf-card-down: var(--card-clay-press, inset 0 1px 1.5px var(--wf-lo), inset 0 -1px 0.5px color-mix(in oklab, var(--wf-hi) 50%, transparent), 0 1px 2px color-mix(in oklab, var(--wf-sh) var(--wf-s1), transparent));
   box-shadow: var(--wf-card-rest);
 }
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-theme="amoled"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
 :root:root:root[data-theme="contrast"] .card.entity-card:not(.paper-card) { border-color: var(--border-strong); }
-:root:root:root[data-theme="amoled"] .card.entity-card:not(.paper-card) { border-color: var(--border); }
+:root:root:root[data-theme="amoled"][data-surfaces="bordered"] .card.entity-card:not(.paper-card) { border-color: var(--border); }
+:root:root:root[data-theme="amoled"] .card.entity-card:not(.paper-card) { box-shadow: none; }
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:hover, [data-force~="hover"]) {
   translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
 }
