@@ -41,7 +41,7 @@
   flex-direction: row;
   gap: 2px;
   padding: 4px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: var(--glass-fill);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
