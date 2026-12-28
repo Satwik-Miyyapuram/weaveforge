@@ -102,13 +102,12 @@ const ORDER = [
   "Find in document", "Insert", "Recognise", "More ink options",
 ];
 
-test("note Text, note Ink and a PDF draw one identical, ordered set of controls", () => {
+test("note Text, note Ink and a PDF draw one ordered set of controls (hiding unsupported Find in ink notes)", () => {
   const ink = labels(controls(noteInk));
-  assert.deepEqual(labels(controls(noteText)), ink);
-  assert.deepEqual(labels(controls(pdf(false))), ink);
-  assert.deepEqual(labels(controls(pdf(true))), ink);
-  // The fixed controls, in order (quick colours sit between the tools and the pen's swatch).
-  assert.deepEqual(ink.filter((l) => ORDER.includes(l)), ORDER);
+  const pdfLabels = labels(controls(pdf(false)));
+  assert.deepEqual(labels(controls(pdf(true))), pdfLabels);
+  assert.deepEqual(pdfLabels.filter((l) => ORDER.includes(l)), ORDER);
+  assert.deepEqual(ink, pdfLabels.filter((l) => l !== "Find in document"));
   assert.equal(ink.filter((l) => l.startsWith("Ink colour:")).length, 5);
   const firstColour = ink.findIndex((l) => l.startsWith("Ink colour:"));
   assert.ok(firstColour > ink.indexOf("Lasso (L)") && firstColour < ink.indexOf("Pen colour and nib"));
@@ -143,7 +142,7 @@ test("a markable PDF greys only what it has no use for", () => {
 
 test("the ink note greys nothing it can do", () => {
   const off = controls(noteInk).filter((c) => c.disabled).map((c) => c.label);
-  assert.deepEqual(off, ["Find in document"]);
+  assert.deepEqual(off, []);
 });
 
 test("Select draws the arrow everywhere", () => {

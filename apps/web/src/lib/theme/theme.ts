@@ -349,12 +349,13 @@ export function readStoredThemeIds(): { light: string; dark: string } {
 }
 
 function buildThemeBootScript(): string {
-  const lt = JSON.stringify([...LIGHT_THEMES]);
-  const dt = JSON.stringify([...DARK_THEMES]);
-  const cs = JSON.stringify([...CONTROL_SIZES]);
-  const dl = JSON.stringify(DEFAULT_LIGHT_THEME);
-  const dd = JSON.stringify(DEFAULT_DARK_THEME);
-  const vn = JSON.stringify(customVarNames());
+  const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+  const lt = safeJson([...LIGHT_THEMES]);
+  const dt = safeJson([...DARK_THEMES]);
+  const cs = safeJson([...CONTROL_SIZES]);
+  const dl = safeJson(DEFAULT_LIGHT_THEME);
+  const dd = safeJson(DEFAULT_DARK_THEME);
+  const vn = safeJson(customVarNames());
   // Surfaces, motion and any uploaded palette have to land before first paint
   // for the same reason the theme does — otherwise the page renders bordered
   // and un-themed for a frame and then jumps. The config was validated on
