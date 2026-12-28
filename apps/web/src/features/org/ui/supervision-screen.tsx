@@ -224,7 +224,13 @@ function SupervisionOverview({
                 </span>
               </span>
               {days.map((d) => (
-                <span key={d.iso} className={`superv-week-cell${d.today ? " is-today" : ""}`} role="cell">
+                <span
+                  key={d.iso}
+                  className={`superv-week-cell${d.today ? " is-today" : ""}`}
+                  role="cell"
+                  onClick={() => onOpen(w.member.id)}
+                  style={{ cursor: "pointer" }}
+                >
                   {marks.get(d.iso)?.map((m) => (
                     <span key={m.label} className="state-chip" data-state={m.tone === "checkin" ? "done" : "idle"}>{m.label}</span>
                   ))}
@@ -320,11 +326,11 @@ function SuperviseePanel({ member, prefetched }: { member: Member; prefetched?: 
               </label>
               <div className="wf-seg" role="group" aria-label="View mode">
                 <Button
-                  variant={showFrozen ? "primary" : "ghost"}
+                  variant={showFrozen && selectedSnapshotId === snapshots[0]?.id ? "primary" : "ghost"}
                   size="sm"
-                  onClick={() => setSelectedSnapshotId(selectedSnapshotId ?? snapshots[0]?.id ?? null)}
+                  onClick={() => setSelectedSnapshotId(snapshots[0]?.id ?? null)}
                 >
-                  Check-in
+                  Latest check-in
                 </Button>
                 <Button
                   variant={!showFrozen ? "primary" : "ghost"}
@@ -335,19 +341,21 @@ function SuperviseePanel({ member, prefetched }: { member: Member; prefetched?: 
                 </Button>
               </div>
             </div>
-            <Select
-              id="superv-snapshot"
-              value={selectedSnapshotId ?? ""}
-              onChange={(event) => setSelectedSnapshotId(event.target.value || null)}
-              aria-label="Reviewing"
-            >
-              <option value="">Live workspace (current)</option>
-              {snapshots.map((snap) => (
-                <option key={snap.id} value={snap.id}>
-                  {snap.title} · {snap.publishedAt.slice(0, 10)}
-                </option>
-              ))}
-            </Select>
+            {snapshots.length > 1 && (
+              <Select
+                id="superv-snapshot"
+                value={selectedSnapshotId ?? ""}
+                onChange={(event) => setSelectedSnapshotId(event.target.value || null)}
+                aria-label="Past check-ins"
+              >
+                {!showFrozen && <option value="">Choose a past check-in…</option>}
+                {snapshots.map((snap) => (
+                  <option key={snap.id} value={snap.id}>
+                    {snap.title} · {snap.publishedAt.slice(0, 10)}
+                  </option>
+                ))}
+              </Select>
+            )}
             {selectedSnapshot?.content.aiAssisted !== undefined && (
               <p className="muted superv-meta">
                 AI-assisted: {selectedSnapshot.content.aiAssisted} accepted{" "}

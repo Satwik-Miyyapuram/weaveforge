@@ -39,14 +39,25 @@ function membersInTreeOrder(members: Member[]): Member[] {
   return out;
 }
 
-/** The state chip colour for a role: professors red, PhD supervisors green, the rest grey. */
-export function roleChipState(role: Role): "problem" | "done" | "idle" {
-  if (role === "professor") return "problem";
+/** How far below the nearest root supervisor a member sits (0 for roots). */
+function depthOf(member: Member, byId: ReadonlyMap<string, Member>): number {
+  let depth = 0;
+  let cur = member;
+  while (cur.supervisorId && cur.supervisorId !== cur.id && byId.has(cur.supervisorId) && depth < 8) {
+    cur = byId.get(cur.supervisorId)!;
+    depth++;
+  }
+  return depth;
+}
+
+/** The state chip colour for a role: professors info/progress (not danger-red), PhDs green, the rest grey. */
+export function roleChipState(role: Role): "progress" | "done" | "idle" {
+  if (role === "professor") return "progress";
   if (role === "phd") return "done";
   return "idle";
 }
 
-/** The lab's Members card: one row per person, their role as a chip. */
+/** The lab's Members card: indented supervisor tree, one row per person with their role chip. */
 export function MemberList({
   members,
   meId,
@@ -57,6 +68,7 @@ export function MemberList({
   inLab?: boolean;
 }) {
   const ordered = useMemo(() => membersInTreeOrder(members), [members]);
+  const byId = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   if (ordered.length === 0) return null;
   return (
     <section className="org-members">
@@ -64,11 +76,22 @@ export function MemberList({
       <ul className="org-member-list">
         {ordered.map((m) => {
           const role = typedCore().memberRoleLabel(m, { inLab });
+          const depth = depthOf(m, byId);
+          const supervisor = m.supervisorId ? byId.get(m.supervisorId) : undefined;
           return (
-            <li key={m.id} className="org-member-row">
+            <li
+              key={m.id}
+              className="org-member-row"
+              style={depth > 0 ? { paddingLeft: depth * 18 } : undefined}
+            >
               <span className="org-member-name">
                 {memberLabel(m)}
                 {m.id === meId && " (you)"}
+                {supervisor && (
+                  <span className="muted" style={{ display: "block", fontSize: "var(--fs-xs)", fontWeight: 400 }}>
+                    Supervised by {memberLabel(supervisor)}
+                  </span>
+                )}
               </span>
               {role && <span className="state-chip" data-state={roleChipState(m.role)}>{role}</span>}
             </li>

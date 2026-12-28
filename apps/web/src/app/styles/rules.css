@@ -161,9 +161,10 @@
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > .search-input { order: 1; flex: 1 1 100%; width: auto; }
   :root:root .screen-head.is-searching .screen-actions:has(> .search-input) > :not(.wf-icon, .search-input, .popover:has(> .wf-icon)) { order: 2; }
   :root:root .screen-actions > .popover:has(> .wf-icon) { flex: 0 0 auto; }
-  /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav). */
-  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
-  html:has(.reader-screen, .workspace-shell, .vault-note-page, .section-note) .layout.has-nav .nav { display: none; }
+  /* Focused document/reader/workspace views keep ONE bottom layer on phones: hide global 5-tab bar (back/explorer handles nav).
+     Ignore hidden keep-alive routes so navigating away from a note restores the bottom bar. */
+  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(.keep-alive-host:not([data-shown]) *)) .layout.has-nav { --nav-clear: 0px; padding-bottom: env(safe-area-inset-bottom); }
+  html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(.keep-alive-host:not([data-shown]) *)) .layout.has-nav .nav { display: none; }
 }
 
 /* A combined view (/view?id=): its modules as tabs above the picked screen. */

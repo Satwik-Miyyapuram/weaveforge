@@ -66,7 +66,7 @@ export function ReportSectionMarkdown({
     if (skipArtifactResolve) {
       return body.replace(
         /!?\[[^\]]*\]\((?:expartifact|exptable):[^)]+\)/gi,
-        "> ⚠️ Experiment artifacts are unavailable in shared view.",
+        "> Note: Experiment artifacts are unavailable in shared view.",
       );
     }
     // Wait until load finishes — never flash false "missing experiment" warnings.

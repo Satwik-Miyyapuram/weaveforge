@@ -222,10 +222,10 @@
   transition: translate var(--wf-t) var(--wf-ease-hover), box-shadow var(--wf-t) var(--wf-ease-hover),
     background-color var(--wf-t) var(--wf-ease), border-color var(--wf-t) var(--wf-ease);
 }
-:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:hover, [data-force~="hover"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root .hg-tile:is(:hover, [data-force~="hover"]) {
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:hover, [data-force~="hover"]), :root:root .hg-tile:is(:hover, [data-force~="hover"]) {
   translate: var(--wf-lift-x) var(--wf-lift); box-shadow: var(--wf-sh-card-up);
 }
-:root:root :is(.entity-card, .paper-card)[role="presentation"]:is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
+:root:root :is(.entity-card, .paper-card)[role="presentation"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root :is(.entity-card, .paper-card)[role="button"]:not(.entity-card--nested, .section-item):is(:active, [data-force~="press"]), :root:root .hg-tile:is(:active, [data-force~="press"]) {
   translate: var(--wf-press-card-x) var(--wf-press-card); box-shadow: var(--wf-sh-flat); transition-duration: var(--wf-t-press);
 }
 
@@ -641,10 +641,10 @@
 }
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
 :root:root:root[data-theme="contrast"] .card.entity-card:not(.paper-card) { border-color: var(--border-strong); }
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:hover, [data-force~="hover"]) {
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:hover, [data-force~="hover"]) {
   translate: 0 -2px; box-shadow: var(--wf-card-up); background-color: var(--wf-fill);
 }
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):is([role="presentation"], [role="button"]:not(.entity-card--nested, .section-item)):is(:active, [data-force~="active"]) {
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"]) .card.entity-card:not(.paper-card):not(.entity-card--nested, .section-item):is([role="presentation"], [role="button"]):is(:active, [data-force~="active"]) {
   translate: 0 1px; box-shadow: var(--wf-card-down); transition-duration: var(--wf-t-press);
 }
 :root:root .entity-card:is([aria-selected="true"], [aria-current="true"]) { outline: 2px solid var(--wf-focus); outline-offset: 3px; }

@@ -91,8 +91,10 @@ export function RelaySharedNote({ shareKey }: { shareKey: string }) {
       <article className="record relay-shared-note">
         <nav className="record-bar" aria-label="Shared note">
           <BackButton label="Shared" onClick={() => router.push("/shared")} />
-          {state.status === "live" && !state.canEdit && (
-            <span className="state-chip" data-state="idle">Read-only</span>
+          {state.status === "live" && (
+            <span className="state-chip" data-state={state.canEdit ? "done" : "idle"}>
+              {state.canEdit ? "Live co-editing" : "Read-only"}
+            </span>
           )}
           <div className="record-actions">
             {editing ? (

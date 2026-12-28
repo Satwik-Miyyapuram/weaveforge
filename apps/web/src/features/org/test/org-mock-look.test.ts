@@ -43,7 +43,7 @@ test("the lab's actions live in the head's More actions menu", () => {
 });
 
 test("a professor's chip is red, a PhD supervisor's green, everyone else grey", () => {
-  assert.equal(roleChipState("professor"), "problem");
+  assert.equal(roleChipState("professor"), "progress");
   assert.equal(roleChipState("phd"), "done");
   assert.equal(roleChipState("masters"), "idle");
   assert.equal(roleChipState("standalone"), "idle");

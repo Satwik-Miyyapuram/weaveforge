@@ -5,7 +5,7 @@ import { localOffset } from "@/lib/parts-1";
 import { readyCore } from "@/lib/rust-core";
 import { useEffect, useState } from "react";
 import { getContainer } from "@/bootstrap";
-import { Modal } from "@/components/modal";
+import { Modal, ModalActions } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Select } from "@/components/select";
 import { FormError } from "@/components/form-error";
@@ -174,9 +174,12 @@ export function ApiTokensPanel() {
               </Select>
             </div>
             <FormError>{error}</FormError>
-            <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-              {busy ? "Creating…" : "Create token"}
-            </Button>
+            <ModalActions>
+              <Button variant="ghost" disabled={busy} onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+                {busy ? "Creating…" : "Create token"}
+              </Button>
+            </ModalActions>
           </form>
         </Modal>
       ) : null}
@@ -189,18 +192,21 @@ export function ApiTokensPanel() {
           <div className="field">
             <input className="mono" value={revealed} readOnly aria-label="New API token" />
           </div>
-          <Button
-            variant="primary"
-            onClick={() => {
-              void copyText(revealed).then((ok) => {
-                if (!ok) return;
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1200);
-              });
-            }}
-          >
-            {copied ? "Copied" : "Copy token"}
-          </Button>
+          <ModalActions>
+            <Button variant="ghost" onClick={() => setRevealed(null)}>Done</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                void copyText(revealed).then((ok) => {
+                  if (!ok) return;
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1200);
+                });
+              }}
+            >
+              {copied ? "Copied" : "Copy token"}
+            </Button>
+          </ModalActions>
         </Modal>
       ) : null}
     </div>

@@ -290,14 +290,46 @@ export function AiProposalReviewScreen() {
     finally { setBusy(null); }
   }
   const [grouping, setGrouping] = useState<ProposalGrouping | "newest">("newest");
+  const [filterText, setFilterText] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
   const undoWindow = useUndoWindow();
   const scheduled = undoWindow.scheduled;
   // Proposals waiting out the undo window leave the list, so the bulk action
   // reads as done; undo brings them back.
-  const visible = useMemo(
-    () => items.filter((item) => !scheduled?.ids.has(item.id)),
-    [items, scheduled],
-  );
+  const visible = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    return items.filter((item) => {
+      if (scheduled?.ids.has(item.id)) return false;
+      if (!q) return true;
+      return `${label[item.kind]} ${reviewHeading(item)} ${item.content}`.toLowerCase().includes(q);
+    });
+  }, [items, scheduled, filterText]);
+
+  function dismissWithUndo(id: string) {
+    setError(null);
+    setCreated(null);
+    undoWindow.schedule("Dismissing suggestion…", [id], () => void run(id, "reject"));
+  }
+
+  // Keyboard triage: j/k move between suggestions, a accepts, d dismisses (AI-2).
+  useEffect(() => {
+    if (visible.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "j") { e.preventDefault(); setActiveIdx((i) => Math.min(visible.length - 1, i + 1)); }
+      else if (e.key === "k") { e.preventDefault(); setActiveIdx((i) => Math.max(0, i - 1)); }
+      else if (e.key === "a" && busy === null) {
+        const cur = visible[Math.min(activeIdx, visible.length - 1)];
+        if (cur) { e.preventDefault(); void run(cur.id, "approve"); }
+      } else if (e.key === "d" && busy === null) {
+        const cur = visible[Math.min(activeIdx, visible.length - 1)];
+        if (cur) { e.preventDefault(); dismissWithUndo(cur.id); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, activeIdx, busy]);
   // Bulk approve only touches what the user sees, so it follows the filtered list.
   const appendOnly = visible.filter((item) => item.kind === "append_paper_note");
   function approveAll() {
@@ -378,13 +410,22 @@ export function AiProposalReviewScreen() {
       )}
       <MoreMenu items={more} />
     </ScreenHead>
-    {visible.length > 0 && (
+    {items.length > 0 && (
       <div className="filter-row" role="group" aria-label="Organise suggestions">
+        <input
+          type="search"
+          className="search-input"
+          placeholder="Filter suggestions…"
+          aria-label="Filter suggestions"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+        />
         <div className="wf-seg" role="group" aria-label="Group suggestions">
           <Button variant={grouping === "newest" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("newest")}>Newest</Button>
           <Button variant={grouping === "document" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("document")}>By document</Button>
           <Button variant={grouping === "kind" ? "primary" : "ghost"} size="sm" onClick={() => setGrouping("kind")}>By kind</Button>
         </div>
+        <span className="muted" style={{ fontSize: "var(--fs-xs)", marginLeft: "auto" }}>Keys: j/k · a accept · d dismiss</span>
       </div>
     )}
     {error && <FormError>{error}</FormError>}
@@ -438,7 +479,7 @@ export function AiProposalReviewScreen() {
               </p>
             )}
           </div>
-          <div className="ai-review-actions"><Button variant="ghost" disabled={busy !== null} onClick={() => void run(item.id, "reject")}>Dismiss</Button><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button></div>
+          <div className="ai-review-actions"><Button variant="ghost" disabled={busy !== null} onClick={() => dismissWithUndo(item.id)}>Dismiss</Button><Button variant="primary" disabled={busy !== null} onClick={() => void run(item.id, "approve")}>{busy === item.id ? "Applying…" : approveLabel(item)}</Button></div>
         </li>;
       })}</ul>
     </section>)}

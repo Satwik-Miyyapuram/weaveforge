@@ -43,6 +43,10 @@
 .extraction-table th {
   font-weight: 600; white-space: nowrap;
 }
+.extraction-table th:first-child,
+.extraction-table td:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--surface);
+}
 .extraction-table .paper-field-input,
 .extraction-table .custom-select-container {
   width: 100%; min-width: 0; max-width: 220px;

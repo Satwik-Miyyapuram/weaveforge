@@ -149,7 +149,18 @@ export function PlanScreen() {
   const next = nextMilestone(ordered);
   const doneCount = items.filter((m) => m.status === "done").length;
   const remainingCount = items.length - doneCount;
+  const [showCompleted, setShowCompleted] = useState(false);
   const autoScrolled = useRef(false);
+
+  // Preserve the chained rail: optionally fold leading completed milestones when
+  // >3 exist (unless searching or deep-linked) so the active milestone is first in view.
+  const leadingDoneCount = useMemo(() => {
+    if (search.trim() || focusFromUrl || !next) return 0;
+    const idx = ordered.findIndex((m) => m.id === next.id);
+    if (idx <= 3) return 0;
+    return ordered.slice(0, idx).every((m) => m.status === "done") ? idx : 0;
+  }, [ordered, next, search, focusFromUrl]);
+  const railItems = leadingDoneCount > 0 && !showCompleted ? ordered.slice(leadingDoneCount) : ordered;
 
   // Preserve the chained rail and scroll straight to the active `next` milestone
   // on initial load when finished milestones sit above it (no URL focus).
@@ -294,7 +305,23 @@ export function PlanScreen() {
           action={<ClearFiltersButton onClear={() => setSearch("")} />}
         />
       )}
-      {ordered.length > 0 && <ol className="exp-list plan-list plan-rail">{ordered.map(renderStep)}</ol>}
+      {ordered.length > 0 && (
+        <>
+          {leadingDoneCount > 0 && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+              <span className="muted" style={{ fontSize: "var(--fs-sm)" }}>
+                {showCompleted
+                  ? `Showing ${leadingDoneCount} completed milestones on the chain`
+                  : `${leadingDoneCount} completed milestones above`}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => setShowCompleted((v) => !v)}>
+                {showCompleted ? "Fold completed" : "Show completed"}
+              </Button>
+            </div>
+          )}
+          <ol className="exp-list plan-list plan-rail">{railItems.map(renderStep)}</ol>
+        </>
+      )}
     </section>
   );
 }

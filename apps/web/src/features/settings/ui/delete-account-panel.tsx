@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { relayUrl } from "@/lib/parts";
 import { useAuth } from "@/features/auth";
-import { Modal } from "@/components/modal";
+import { Modal, ModalActions } from "@/components/modal";
 import { FormError } from "@/components/form-error";
 import { formatError } from "@/lib/format-error";
 import { authHeaders } from "@/lib/auth-headers";
@@ -99,8 +99,8 @@ export function DeleteAccountPanel() {
   const deleteDisabled = busy || sendingOtp || confirmation !== CONFIRMATION || !otp.trim();
 
   return (
-    <div className="add-form delete-account-panel">
-      <h3 className="settings-group">Delete account</h3>
+    <div className="add-form delete-account-panel delete-account-panel--danger">
+      <h3 className="settings-group">Danger zone</h3>
       <p className="muted">
         {DELETE_ACCOUNT_SCOPE} We email a one-time code to confirm it is you. This cannot be
         undone.
@@ -172,14 +172,26 @@ export function DeleteAccountPanel() {
           </div>
 
           {error && <FormError>{error}</FormError>}
-          <Button
-            variant="danger"
-            disabled={deleteDisabled}
-            title={deleteDisabled ? "Type the confirmation text and enter the emailed code first" : undefined}
-            onClick={() => void handleDelete()}
-          >
-            {busy ? "Deleting…" : "Delete my account permanently"}
-          </Button>
+          <ModalActions>
+            <Button
+              variant="ghost"
+              disabled={busy || sendingOtp}
+              onClick={() => {
+                setOpen(false);
+                resetModal();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteDisabled}
+              title={deleteDisabled ? "Type the confirmation text and enter the emailed code first" : undefined}
+              onClick={() => void handleDelete()}
+            >
+              {busy ? "Deleting…" : "Delete my account permanently"}
+            </Button>
+          </ModalActions>
         </Modal>
       )}
     </div>

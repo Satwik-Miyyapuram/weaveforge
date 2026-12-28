@@ -19,6 +19,10 @@ import { Button } from "@/components/button";
 import { RowButton } from "@/components/controls";
 import { Select } from "@/components/select";
 import { MoreMenu } from "@/components/header-actions";
+import { ViewSwitch } from "@/components/view-switch";
+import { desktop } from "@/lib/desktop/desktop-bridge";
+import { remoteSyncAvailable } from "@/features/workspace/application/parts-2";
+import { FolderRemoteSyncPanel } from "@/features/settings/ui/folder-remote-sync-panel";
 
 function repoWebUrl(i: Integration): string {
   const { repo } = readyCore().gitConnection(i);
@@ -33,6 +37,13 @@ export function GitScreen() {
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [commits, setCommits] = useState<GitCommit[]>([]);
+  const [hasVaultSync, setHasVaultSync] = useState(false);
+  const [gitTab, setGitTab] = useState<"vault" | "code">("code");
+  useEffect(() => {
+    const available = desktop() !== null && remoteSyncAvailable();
+    setHasVaultSync(available);
+    if (available) setGitTab("vault");
+  }, []);
   const [search, setSearch] = useState("");
   const match = useScreenSearch(search);
   const [branch, setBranch] = useState<string>("");
@@ -148,6 +159,23 @@ export function GitScreen() {
           />
         )}
       </ScreenHead>
+      {hasVaultSync && (
+        <div className="filter-row" role="group" aria-label="Git view">
+          <ViewSwitch
+            label="Git view"
+            value={gitTab}
+            onChange={(next) => setGitTab(next)}
+            options={[
+              { value: "vault", label: "Workspace Vault Sync" },
+              { value: "code", label: "Code Repository" },
+            ]}
+          />
+        </div>
+      )}
+      {hasVaultSync && gitTab === "vault" ? (
+        <FolderRemoteSyncPanel />
+      ) : (
+        <>
       {loading && !integration && <ScreenLoader status="Loading git history…" />}
       {!loading && !integration && (
         <EmptyState
@@ -264,6 +292,8 @@ export function GitScreen() {
               <p className="muted git-branches-note">A tracked branch shows up as an experiment, with its runs.</p>
             </aside>
           </div>
+        </>
+      )}
         </>
       )}
     </section>

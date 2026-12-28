@@ -147,7 +147,11 @@ export function HeaderActions({
           return (
             <div key={link.id}>
               <div className="wf-sep" role="separator" />
-              <MenuItemButton onClick={() => void signOut()} title={link.id === "signout" ? user.email : undefined}>
+              <MenuItemButton
+                danger={link.id === "signout"}
+                onClick={() => void signOut()}
+                title={link.id === "signout" ? user.email : undefined}
+              >
                 <Icon /><span>{link.label}</span>
               </MenuItemButton>
             </div>

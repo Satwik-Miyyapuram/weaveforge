@@ -187,7 +187,7 @@ export function ScreeningPanel({
     });
     try {
       await navigator.clipboard.writeText(tex);
-      setMsg("PRISMA figure copied — paste it into a report section.");
+      setMsg("Screening flow figure copied — paste it into a report section.");
     } catch (e) {
       setError(formatError(e));
     }
@@ -219,7 +219,7 @@ export function ScreeningPanel({
           ))}
         </span>
         <Button variant="ghost" size="sm" onClick={copyFigure} disabled={!summary}>
-          Copy PRISMA figure
+          Copy screening figure
         </Button>
       </div>
 
@@ -236,7 +236,7 @@ export function ScreeningPanel({
             const others = decisionsFor(item.id).filter((d) => d.reviewerId !== me);
             const paper = item.paperId ? papersById.get(item.paperId) : undefined;
             const rowTitle = paper?.title || "Untitled record";
-            const abstractOpen = Boolean(expandedAbstract[item.id]);
+            const abstractOpen = expandedAbstract[item.id] ?? true;
             return (
               <li
                 key={item.id}
@@ -255,16 +255,22 @@ export function ScreeningPanel({
                     )}
                     {item.duplicateOfItemId && <em> — duplicate</em>}
                   </span>
-                  {paper && (paper.year || paper.venue || paper.abstract) && (
+                  {(paper || item.paperId) && (
                     <span className="screening-row-meta">
-                      {paper.venue ? <span className="muted">{paper.venue}</span> : null}
-                      {paper.year ? <span className="muted mono">{paper.year}</span> : null}
-                      {paper.abstract && (
+                      {paper?.authors && paper.authors.length > 0 ? (
+                        <span className="muted">
+                          {paper.authors.slice(0, 3).join(", ")}
+                          {paper.authors.length > 3 ? " et al." : ""}
+                        </span>
+                      ) : null}
+                      {paper?.venue ? <span className="muted">{paper.venue}</span> : null}
+                      {paper?.year ? <span className="muted mono">{paper.year}</span> : null}
+                      {paper?.abstract && (
                         <Button
                           variant="link"
                           size="sm"
                           onClick={() =>
-                            setExpandedAbstract((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                            setExpandedAbstract((prev) => ({ ...prev, [item.id]: !(prev[item.id] ?? true) }))
                           }
                         >
                           {abstractOpen ? "Hide abstract" : "Abstract"}

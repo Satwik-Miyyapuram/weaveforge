@@ -106,7 +106,7 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
 })[] = [
   {
     id: "account", label: "Account & security", icon: "person",
-    tabs: ["account", "tokens"], hints: [["account", "profile, password, danger zone"], ["tokens", "access tokens"]],
+    tabs: ["account", "tokens"], hints: [["account", "profile, password, GitHub, danger zone"], ["tokens", "access tokens"]],
   },
   { id: "org", label: "Organization", icon: "people", tabs: ["org"], hints: [["org", "lab, members, roles"]] },
   {
@@ -375,6 +375,9 @@ export function SettingsScreen() {
     // one — it is not there, because a section that can never say anything is
     // a section a reader opens once and learns to distrust.
     if (t.id === "updates") return isDesktop;
+    // The desktop wallpaper deadlines widget only exists in the desktop app;
+    // hide the dead tombstone Calendar tab on web (SET-1).
+    if (t.id === "calendar") return isDesktop;
     // Nothing behind these without an account: no lab to administer, no server
     // to issue a token, no second device to reconcile with.
     if (t.id === "org") return hasOrgs;
@@ -411,7 +414,15 @@ export function SettingsScreen() {
       <div className={`settings-layout${drilled ? " is-drilled" : ""}`}>
       {/* Phone (mock B): the account card heads the list and opens Account. */}
       {hasAccount && (
-        <a className="settings-account-link" href="#settings-account">
+        <a
+          className="settings-account-link"
+          href="#settings-account"
+          onClick={(e) => {
+            e.preventDefault();
+            selectTab("account");
+            setDrilled(true);
+          }}
+        >
           <AccountHero />
         </a>
       )}

@@ -405,6 +405,7 @@ export function DashboardScreen() {
       {quickModal === "paper" && (
         <Modal title="Add paper" onClose={() => setQuickModal(null)}>
           <AddPaperForm
+            onCancel={() => setQuickModal(null)}
             onAdded={(paper, created) => {
               setQuickModal(null);
               showToast(created ? "Paper added" : "Already in library");
@@ -417,6 +418,7 @@ export function DashboardScreen() {
       {quickModal === "log" && (
         <Modal title="Log entry" onClose={() => setQuickModal(null)}>
           <AddLogEntryForm
+            onCancel={() => setQuickModal(null)}
             onAdded={() => {
               setQuickModal(null);
               showToast("Log entry saved");

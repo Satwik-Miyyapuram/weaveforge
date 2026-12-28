@@ -20,6 +20,12 @@
 .wiki-layout .screen-actions { flex-wrap: wrap; }
 .wiki-pages { grid-area: pages; align-self: stretch; }
 .wiki-draft { grid-area: draft; }
+.wiki-draft:not(.is-open) { display: none; }
+.wiki-layout:not(:has(.wiki-draft.is-open)) {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-areas: "pages health";
+  grid-template-rows: auto;
+}
 .wiki-health { grid-area: health; }
 @media (max-width: 699px) {
   .wiki-layout {
@@ -28,7 +34,10 @@
     grid-template-rows: none;
     gap: 16px;
   }
-  .wiki-draft:not(.is-open) { display: none; }
+  .wiki-layout:not(:has(.wiki-draft.is-open)) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "pages" "health";
+  }
   .wiki-health-actions { display: none; }
 }
 /* Pages and Health rows are the dashboard's list rows (mock B); a Health row is a button that opens its fixes. */

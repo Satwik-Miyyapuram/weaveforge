@@ -8,19 +8,20 @@ import { RowButton } from "@/components/controls";
  * which group the theme lives in.
  */
 const SETTINGS_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
-  account: ["Profile", "Name", "Email", "Password", "Sign out", "Delete account"],
+  account: ["Profile", "Name", "Email", "Password", "Sign out", "GitHub", "GitHub link", "Delete account", "Danger zone"],
   org: ["Lab", "Members", "Invite", "Supervisor", "Organisation"],
   appearance: ["Theme", "Dark mode", "Light mode", "Card tint", "Control size", "Surfaces", "Motion", "Font"],
   search: ["Search index", "Semantic search", "Embeddings"],
   paste: ["Paste", "Clipboard", "Paste as markdown"],
   editor: ["Editor", "Spell check", "Line width", "Vim", "Ink", "Page spacing"],
-  workspace: ["Workspace folder", "Local files", "Notes folder"],
+  workspace: ["Workspace folder", "Local files", "Notes folder", "Git", "Git backup", "Remote", "Overleaf", "Backup"],
   modules: ["Modules", "Turn off", "Hide", "Features"],
   mods: ["Mods", "Community mods", "Plugins", "Extensions", "Install mod"],
   ai: ["AI provider", "Model", "API key", "MCP", "MCP token", "Local API", "Claude"],
   tokens: ["API tokens", "Access token", "Python SDK", "SDK token", "Experiments upload", "Local API"],
   integrations: ["Zotero", "Overleaf", "GitHub"],
   sync: ["Connections", "Sync", "GitHub", "GitLab", "Mattermost", "Cloud", "Conflicts", "Offline"],
+  calendar: ["Calendar", "Desktop widget", "Deadlines"],
   data: ["Backup", "Export", "Import", "App log"],
   updates: ["Updates", "Version", "Release notes"],
 };

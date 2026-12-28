@@ -66,6 +66,7 @@ export function GraphCanvas({
   lists,
   fill = false,
   fitRequest = 0,
+  selectedNodeId = null,
   localSeed,
   localDepth,
   pinned,
@@ -89,6 +90,8 @@ export function GraphCanvas({
   fill?: boolean;
   /** Each bump re-frames the whole graph, taking the camera back from the user. */
   fitRequest?: number;
+  /** Currently inspected node ID; keeps its 1-hop neighborhood lit after pointer leaves (GRAPH-1). */
+  selectedNodeId?: string | null;
   localSeed: string | null;
   localDepth: number;
   pinned: Map<string, { x: number; y: number }>;
@@ -311,22 +314,22 @@ export function GraphCanvas({
    */
   const lit = useCallback(
     (id: string): boolean => {
-      const hovered = hoverRef.current.nodeId;
-      if (!hovered) return true;
-      if (id === hovered) return true;
-      return neighbors.get(hovered)?.has(id) ?? false;
+      const active = hoverRef.current.nodeId ?? selectedNodeId;
+      if (!active) return true;
+      if (id === active) return true;
+      return neighbors.get(active)?.has(id) ?? false;
     },
-    [neighbors, hoverRef],
+    [neighbors, hoverRef, selectedNodeId],
   );
 
-  /** A link survives the hover dim only if it is one of the hovered node's own. */
+  /** A link survives the hover/selection dim only if it is one of the active node's own. */
   const linkLit = useCallback((l: GLink): boolean => {
-    const hovered = hoverRef.current.nodeId;
-    if (!hovered) return true;
+    const active = hoverRef.current.nodeId ?? selectedNodeId;
+    if (!active) return true;
     const src = readyCore().linkNodeId(l.source);
     const tgt = readyCore().linkNodeId(l.target);
-    return src === hovered || tgt === hovered;
-  }, [hoverRef]);
+    return src === active || tgt === active;
+  }, [hoverRef, selectedNodeId]);
 
   // The stamp's outline eats into a small shape, so the brutal themes draw
   // every node a size up; hit areas and labels follow the drawn size.

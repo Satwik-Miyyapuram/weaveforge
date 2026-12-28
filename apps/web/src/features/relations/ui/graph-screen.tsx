@@ -228,6 +228,9 @@ export function GraphScreen() {
     URL.revokeObjectURL(url);
   }
 
+  const activeSelectedNodeId =
+    selectedPaperId ?? selectedNoteId ?? selectedSectionId ?? (selectedConcept ? `tag:${selectedConcept}` : null);
+
   const canvas = !loading && hasVisibleItems ? (
     <GraphCanvas
       papers={visiblePapers}
@@ -240,6 +243,7 @@ export function GraphScreen() {
       lists={lists}
       fill={focus}
       fitRequest={fitRequest}
+      selectedNodeId={activeSelectedNodeId}
       localSeed={localSeed}
       localDepth={localDepth}
       pinned={pinned}

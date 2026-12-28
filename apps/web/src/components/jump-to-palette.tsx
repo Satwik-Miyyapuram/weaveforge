@@ -21,6 +21,7 @@ import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
+import { CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
 import { ViewSwitch } from "./view-switch";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
@@ -559,23 +560,8 @@ export function JumpToPalette() {
             { value: "commands", label: "Commands" },
           ]}
         />
+        <CloseButton size="sm" label="Close search" onClick={() => setOpen(false)} />
       </div>
-      {mode === "search" && query.trim() && filtered.length > 1 && (
-        <div className="jump-to-history" role="group" aria-label="Sort results">
-          {HIT_SORTS.map((option) => (
-            <Chip
-              key={option.value}
-              pressed={sort === option.value}
-              onClick={() => {
-                setSort(option.value);
-                setActive(0);
-              }}
-            >
-              {option.label}
-            </Chip>
-          ))}
-        </div>
-      )}
       {mode === "search" && !query.trim() && history.length > 0 && (
         <ul className="jump-to-history" aria-label="Recent searches">
           {history.slice(0, 6).map((entry) => (
@@ -592,10 +578,26 @@ export function JumpToPalette() {
         </ul>
       )}
       <ul className="jump-to-list" role="listbox">
-        {entries.map((group) => (
+        {entries.map((group, groupIndex) => (
           <li key={group.label} role="presentation">
-            <div className="jump-to-group" role="presentation">
-              {group.label}
+            <div className="jump-to-group" role="presentation" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <span>{group.label}</span>
+              {groupIndex === 0 && mode === "search" && query.trim() && filtered.length > 1 && (
+                <span role="group" aria-label="Sort results" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  {HIT_SORTS.map((option) => (
+                    <Chip
+                      key={option.value}
+                      pressed={sort === option.value}
+                      onClick={() => {
+                        setSort(option.value);
+                        setActive(0);
+                      }}
+                    >
+                      {option.label}
+                    </Chip>
+                  ))}
+                </span>
+              )}
             </div>
             <ul role="group" aria-label={group.label}>
               {group.rows.map((c) => {
