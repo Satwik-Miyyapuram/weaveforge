@@ -8,6 +8,7 @@ import { Button } from "@/components/button";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { desktop } from "@/lib/desktop/desktop-bridge";
 import { appModRuntime } from "@/lib/mods/app-mods";
 import { ALLOW_MODS_KEY, ENABLED_MODS_KEY, readModSwitches } from "@/lib/mods/app-settings";
 import { fetchGithubMod, installMod, modFromFolder, parseGithubRepo, type ModFilesToInstall } from "@/lib/mods/install";
@@ -42,11 +43,13 @@ function PluginSettingsModal({ tab, onClose }: { tab: ObsidianSettingTabHandle; 
 function InstallModModal({
   entry,
   busy,
+  error,
   onConfirm,
   onClose,
 }: {
   entry: RegistryModEntry;
   busy: boolean;
+  error: string | null;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -91,6 +94,11 @@ function InstallModModal({
         <p className="mod-card-meta">
           Mods run in-process with workspace access. Only install mods from authors you trust.
         </p>
+        {error && (
+          <p className="github-connect-reauth" role="alert">
+            {error}
+          </p>
+        )}
         <div className="mod-install-modal-actions">
           <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
@@ -232,7 +240,15 @@ export function ModsPanel() {
   const [catalog, setCatalog] = useState<readonly RegistryModEntry[]>(FALLBACK_MOD_CATALOG);
   const [activeSettingsTab, setActiveSettingsTab] = useState<ObsidianSettingTabHandle | null>(null);
   const [pendingInstall, setPendingInstall] = useState<RegistryModEntry | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+
+  const githubFetch = (url: string, init?: { headers?: Record<string, string> }) => {
+    if (desktop()) {
+      return fetch(`/api/github-mod?url=${encodeURIComponent(url)}`);
+    }
+    return fetch(url, init);
+  };
 
   async function refreshCatalog() {
     setBrowseBusy(true);
@@ -286,7 +302,9 @@ export function ModsPanel() {
   async function install(load: () => Promise<ModFilesToInstall | null>, autoEnable = false) {
     const fs = activeWorkspaceFs();
     if (!fs) {
-      setMessage({ ok: false, text: "Open a workspace folder first." });
+      const text = "Open a workspace folder first.";
+      setMessage({ ok: false, text });
+      setInstallError(text);
       return false;
     }
     setBusy(true);
@@ -307,7 +325,9 @@ export function ModsPanel() {
       });
       return true;
     } catch (error) {
-      setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      const text = error instanceof Error ? error.message : String(error);
+      setMessage({ ok: false, text });
+      setInstallError(text);
       return false;
     } finally {
       setBusy(false);
@@ -318,8 +338,14 @@ export function ModsPanel() {
     if (!pendingInstall) return;
     const parsed = parseGithubRepo(pendingInstall.repo);
     if (!parsed) return;
-    const ok = await install(() => fetchGithubMod(parsed, (url, init) => fetch(url, init)), true);
-    if (ok) setPendingInstall(null);
+    setInstallError(null);
+    const ok = await install(() => fetchGithubMod(parsed, githubFetch), true);
+    if (ok) {
+      setPendingInstall(null);
+      setInstallError(null);
+    } else {
+      setInstallError((prev) => prev ?? "Could not install this mod. Check your workspace folder and network.");
+    }
   }
 
   function installFromGithub() {
@@ -399,8 +425,12 @@ export function ModsPanel() {
         <InstallModModal
           entry={pendingInstall}
           busy={busy}
+          error={installError}
           onConfirm={() => void confirmPendingInstall()}
-          onClose={() => setPendingInstall(null)}
+          onClose={() => {
+            setPendingInstall(null);
+            setInstallError(null);
+          }}
         />
       )}
 

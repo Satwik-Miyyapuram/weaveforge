@@ -146,6 +146,11 @@ pub async fn route(routes: &AppRoutes, request: tauri::http::Request<Vec<u8>>) -
     {
         return crate::github_file::serve(client, prefs, secrets, parts.uri.query()).await;
     }
+    if path == crate::github_file::MOD_ROUTE
+        && let Some(client) = routes.relay_client.as_ref()
+    {
+        return crate::github_file::serve_mod_asset(client, parts.uri.query()).await;
+    }
     if path.starts_with(crate::overleaf_workshop::PREFIX)
         && let Some(client) = routes.relay_client.as_ref()
     {
