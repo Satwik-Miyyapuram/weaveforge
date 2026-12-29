@@ -120,6 +120,10 @@ export function PdfInkPen(props: PdfInkPenProps) {
       );
   };
 
+  // Match `projectPageAnnotationGeometry`'s 0.5 CSS px floor so fine nibs
+  // (e.g. 0.1 mm) draw at the exact same thickness wet as they do once saved.
+  const wetPenWidth = Math.max(width, (0.5 / Math.max(0.1, scale)) * PEN_UNITS_PER_PT);
+
   const { pen, penHandlers } = useInkPen({
     canvasRef,
     sheetRef,
@@ -134,7 +138,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
     flatPressure: true,
     pageIndex,
     tool,
-    width,
+    width: wetPenWidth,
     highlighterWidth,
     colour,
     hand: "right",
