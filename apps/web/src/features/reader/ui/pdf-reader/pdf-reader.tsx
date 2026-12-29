@@ -243,11 +243,12 @@ export function PdfReader({
   const quickHexes = quickColours.map(hexOf);
   const createColor = hexOf(drawColour);
   const setQuickColour = (slot: number, colour: InkColour) => setToolQuickSlot(colourTool, slot, colour);
-  /** A selection makes a highlight or an underline, each in its own colour. */
+  /** Highlight and underline share the same active colour from the toolbar. */
   const highlightHex = hexOf(toolColours.highlight.colour);
-  const underlineHex = hexOf(toolColours.underline.colour);
-  /** The swatches a mark is recoloured from: the list of the tool that made it. */
-  const markQuickHexes = (type: string) => toolColours[markColourTool(type)].quick.map(hexOf);
+  const underlineHex = highlightHex;
+  /** The swatches a mark is recoloured from: highlight and underline share one palette. */
+  const markQuickHexes = (type: string) =>
+    toolColours[type === "underline" ? "highlight" : markColourTool(type)].quick.map(hexOf);
   /** The nib in PDF points, from the note's 0.1 mm — one nib set for both surfaces. */
   // A quick colour can carry its own nib; without one, the reader's saved width applies.
   const inkWidth = widthInForce(toolColours.pen, pen.prefs.width);
@@ -1858,7 +1859,11 @@ export function PdfReader({
               colour={markPopover.ann.color}
               colours={markQuickHexes(markPopover.ann.type)}
               onColour={(colour) => {
-                rememberRecolour(markPopover.ann.type, colour, inkPalette);
+                rememberRecolour(
+                  markPopover.ann.type === "underline" ? "highlight" : markPopover.ann.type,
+                  colour,
+                  inkPalette,
+                );
                 void updateLocal(markPopover.ann.id, { color: colour });
               }}
               quote={markPopover.ann.text}
