@@ -28,7 +28,7 @@ out what the reference points to, so you do not have to type the metadata.
 5. For paywalled papers without an open-access PDF, use **Open publisher page** or
    **Drop PDF** to attach a local file directly.
 
-### Add a paper by pasting a DOI, arXiv ID, or URL
+### Add a paper by pasting its reference
 
 1. In the same **Add or discover papers** box, paste any DOI (`10.1145/3592979` or a `doi.org` link),
    arXiv ID (`2305.12345`, `arXiv:2305.12345`, or `arxiv.org/abs|pdf|html/…`), or article URL.
