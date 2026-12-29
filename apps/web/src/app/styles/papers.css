@@ -372,6 +372,9 @@
   background-clip: padding-box;
   background-color: var(--status-fill, color-mix(in srgb, var(--surface) 45%, var(--bg)));
 }
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-tint="border"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card {
+  border-width: 0;
+}
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.papers-screen, .vault-screen) .card.entity-card.paper-card {
   box-shadow: var(--card-clay);
 }
