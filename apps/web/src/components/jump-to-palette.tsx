@@ -158,9 +158,17 @@ const HIT_GROUP: Record<JumpItem["kind"], PaletteGroup> = {
   paper: "Papers",
   note: "Notes",
   section: "Report sections",
-  pdf: "In papers",
-  annotation: "In papers",
+  pdf: "Papers",
+  annotation: "Papers",
 };
+
+/** Format matched PDF/highlight pages concisely (e.g. "p. 3, 6" or "p. 3, 6, 9 +2"). */
+function formatMatchedPages(pages: readonly number[]): string {
+  const uniq = Array.from(new Set(pages)).sort((a, b) => a - b);
+  if (uniq.length === 0) return "";
+  if (uniq.length <= 3) return `p. ${uniq.join(", ")}`;
+  return `p. ${uniq.slice(0, 3).join(", ")} +${uniq.length - 3}`;
+}
 
 const HISTORY_KEY = "thesis.search.history";
 
@@ -494,31 +502,54 @@ export function JumpToPalette() {
     (hits: readonly SearchHit[]): JumpItem[] => {
       if (hits.length === 0) return [];
       const byKey = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
-      // Cap in-document (PDF page / highlight) hits per paper so one long PDF
-      // never floods the palette with dozens of near-identical page rows.
-      const perPaperDocCount = new Map<string, number>();
+      // Fold every paper hit (paper metadata + PDF pages + highlights) into ONE
+      // canonical row per paper, collecting matched page numbers ("p. 3, 6").
+      const paperPages = new Map<string, number[]>();
+      const paperRows = new Map<string, JumpItem>();
       const out: JumpItem[] = [];
       const seen = new Set<string>();
+
       for (const hit of hits) {
         const kind = hit.kind as JumpItem["kind"];
-        const inDocument = isInDocument(kind);
-        if (inDocument) {
-          const count = perPaperDocCount.get(hit.entityId) ?? 0;
-          if (count >= 2) continue;
-          perPaperDocCount.set(hit.entityId, count + 1);
+        if (kind === "paper" || isInDocument(kind)) {
+          const paperId = hit.entityId;
+          const page = isInDocument(kind) ? (hit.page ?? 0) + 1 : null;
+          if (page !== null) {
+            const list = paperPages.get(paperId) ?? [];
+            list.push(page);
+            paperPages.set(paperId, list);
+          }
+          const existing = paperRows.get(paperId);
+          if (existing) {
+            if (!existing.excerpt?.text && hit.excerpt?.text) existing.excerpt = hit.excerpt;
+            if (!existing.updatedAt && hit.updatedAt) existing.updatedAt = hit.updatedAt;
+            continue;
+          }
+          const known = byKey.get(`paper:${paperId}`);
+          const row: JumpItem = {
+            ...(known ?? {
+              title: hit.title,
+              label: hit.title,
+              detail: "paper",
+              id: paperId,
+              kind: "paper" as const,
+              href: hit.href,
+            }),
+            // If matched only inside the PDF/highlight, jumping lands on that page.
+            href: known && kind === "paper" ? known.href : hit.href,
+            excerpt: hit.excerpt,
+            updatedAt: hit.updatedAt,
+          };
+          paperRows.set(paperId, row);
+          out.push(row);
+          continue;
         }
-        const known = inDocument ? undefined : byKey.get(`${kind}:${hit.entityId}`);
-        const page = (hit.page ?? 0) + 1;
+        const known = byKey.get(`${kind}:${hit.entityId}`);
         const base = known ?? {
           title: hit.title,
           label: hit.title,
-          detail:
-            kind === "pdf"
-              ? `PDF · page ${page}`
-              : kind === "annotation"
-                ? `highlight · page ${page}`
-                : kind,
-          id: inDocument ? hit.id : hit.entityId,
+          detail: kind,
+          id: hit.entityId,
           kind,
           href: hit.href,
         };
@@ -526,6 +557,13 @@ export function JumpToPalette() {
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
         out.push({ ...base, excerpt: hit.excerpt, updatedAt: hit.updatedAt });
+      }
+
+      for (const [paperId, pages] of paperPages) {
+        const row = paperRows.get(paperId);
+        if (!row) continue;
+        const pageLabel = formatMatchedPages(pages);
+        if (pageLabel) row.detail = `paper · ${pageLabel}`;
       }
       return out;
     },
@@ -595,7 +633,11 @@ export function JumpToPalette() {
       if (seen.has(k)) continue;
       seen.add(k);
       const indexed = indexByKey.get(k);
-      merged.push(indexed ? { ...item, excerpt: indexed.excerpt, updatedAt: indexed.updatedAt } : item);
+      merged.push(
+        indexed
+          ? { ...item, detail: indexed.detail ?? item.detail, excerpt: indexed.excerpt, updatedAt: indexed.updatedAt }
+          : item,
+      );
     }
     for (const row of indexRows) {
       const k = `${row.kind}:${row.id}`;

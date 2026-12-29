@@ -128,7 +128,8 @@
   overflow: hidden;
 }
 /* `mark` defaults to a yellow the themes never use; tint the accent instead. */
-.jump-to-excerpt mark {
+.jump-to-excerpt mark,
+.jump-to-row-title mark {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
   color: var(--ink);
   border-radius: var(--r-sm);
