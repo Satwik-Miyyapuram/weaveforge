@@ -66,6 +66,8 @@ export type InkWorkerMessage =
        * it has to be known before the first `getContext` (§6.2.6, §6.2.8).
        */
       delegating?: boolean;
+      /** Ignore stylus pressure on wet ink (PDF reader flat-width marks). */
+      flatPressure?: boolean;
     }
   | { type: "stroke-begin"; header: InkStrokeHeader; sample: InkSamplePayload; sentAt?: number; tuning?: InkStrokeTuning }
   | {

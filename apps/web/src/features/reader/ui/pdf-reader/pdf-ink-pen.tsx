@@ -131,6 +131,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
     },
     filterScale: () => latest.current.scale,
     trailPageWidthPx: () => latest.current.scale * (2100 / PEN_UNITS_PER_PT),
+    flatPressure: true,
     pageIndex,
     tool,
     width,

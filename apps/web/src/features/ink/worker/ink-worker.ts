@@ -473,6 +473,9 @@ function handleMessage(message: InkWorkerMessage): void {
         state.dpr = message.dpr;
         state.mode = message.mode;
         state.codec = inkChunkCodec(message.codec);
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+        }
         startRenderer();
         ensureLoop();
         break;

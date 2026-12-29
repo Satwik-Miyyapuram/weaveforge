@@ -156,6 +156,8 @@ export interface UsePenCaptureOptions {
    * when neither this nor the hook's own presenter is (§6.2.6).
    */
   delegating?: () => boolean;
+  /** Ignore stylus pressure on wet ink (PDF reader flat-width marks). */
+  flatPressure?: boolean;
   /** Where the worker comes from. Injected so tests need no bundler. */
   createWorker?: () => InkWorkerLike;
   /** Where the canvas is transferred. Injected for the same reason. */
@@ -396,6 +398,7 @@ export function usePenCapture(options: UsePenCaptureOptions): PenCaptureHandle {
           codec: "deflate-raw",
           // Immutable once the context exists, so it is decided here (§6.2.6).
           delegating: presenter !== null,
+          ...(callbacksRef.current.flatPressure ? { flatPressure: true } : {}),
         },
         offscreen ? [offscreen] : [],
       );

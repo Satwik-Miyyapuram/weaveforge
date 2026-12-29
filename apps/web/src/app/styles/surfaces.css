@@ -87,14 +87,23 @@
 }
 
 /* Interactive cards animate between levels. Declared separately from the
-   resting set so the transition is not paid for by static panels. */
+   resting set so the transition is not paid for by static panels.
+   `background-clip: padding-box` keeps the 1px transparent border from
+   painting a solid white outer ring outside the inset clay shadow. */
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card) {
   border-color: transparent;
+  background-clip: padding-box;
   box-shadow: var(--card-clay);
   transition:
     box-shadow var(--dur-base) var(--layout-ease),
     transform var(--dur-base) var(--layout-ease),
     background var(--dur-base);
+}
+
+/* Untinted cards in borderless mode blend softly with the page ground rather
+   than standing out as stark white slabs against warm themes like Paper. */
+:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card):not([data-status], [data-tag-tone]) {
+  background-color: color-mix(in srgb, var(--surface) 45%, var(--bg));
 }
 
 /* Nested cards stay flat and recessed — a card inside a card that also lifts
