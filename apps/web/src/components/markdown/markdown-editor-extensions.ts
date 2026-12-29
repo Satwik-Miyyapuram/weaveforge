@@ -354,19 +354,25 @@ export function markdownEditorExtensions(opts: MarkdownEditorExtensionOptions): 
     keymap.of([...markdownTabKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...markdownHistoryKeymap, ...searchKeymap]),
     drawSelection(),
     EditorView.lineWrapping,
+    // When line count changes inside a growing/flex container, force CodeMirror
+    // to re-measure its viewport and gutter immediately so line numbers never
+    // stall or glitch past the initial viewport height.
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged && update.startState.doc.lines !== update.state.doc.lines) {
+        update.view.requestMeasure();
+      }
+    }),
     opts.editableCompartment.of(EditorView.editable.of(!opts.disabled)),
     EditorView.theme({
       "&": { height: "100%" },
       ".cm-scroller": { overflow: "auto" },
-      // The content and gutter fill the pane rather than stopping at the last
+      // The content and gutters fill the pane rather than stopping at the last
       // line: a one-line note otherwise rendered as a one-line strip with the
       // pane's background under it, and read as a text field rather than a
       // page. Clicking anywhere below the text now lands the cursor on it.
       ".cm-content": { padding: "10px 0", minHeight: "100%" },
-      ".cm-gutter": { minHeight: "100%" },
+      ".cm-gutters": { minHeight: "100%", borderRight: "1px solid var(--line)" },
       ".cm-line": { padding: "0 4px 0 2px" },
-      // A grey rule parts the line numbers from the text.
-      ".cm-gutters": { borderRight: "1px solid var(--line)" },
     }),
   ];
 
