@@ -53,6 +53,8 @@ export interface InkPenDeps {
   onStrokeEnd: () => void;
   /** The actuator, where the platform can drive one; `null` elsewhere. */
   haptics?: () => Promise<PenHaptics | null>;
+  /** Override the CSS width of an A4 page (2100 units) for the delegated ink trail diameter. */
+  trailPageWidthPx?: () => number;
 }
 
 export function useInkPen(deps: InkPenDeps) {
@@ -111,7 +113,8 @@ export function useInkPen(deps: InkPenDeps) {
           colour,
           tool: inkTool,
           width: liveWidth,
-          pageWidthPx: sheetRef.current ? cachedRect(sheetRef.current).width : 0,
+          pageWidthPx:
+            deps.trailPageWidthPx?.() ?? (sheetRef.current ? cachedRect(sheetRef.current).width : 0),
           palette,
         }),
     },

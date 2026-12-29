@@ -130,6 +130,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
       return clientToPenUnits(clientX, clientY, cachedRect(page), latest.current.scale, cachedRect(canvas));
     },
     filterScale: () => latest.current.scale,
+    trailPageWidthPx: () => latest.current.scale * (2100 / PEN_UNITS_PER_PT),
     pageIndex,
     tool,
     width,
