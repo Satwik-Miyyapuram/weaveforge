@@ -12,6 +12,7 @@ import {
   TextComponent,
   ToggleComponent,
   ValueComponent,
+  createObsidianDomGlobals,
   createObsidianFragment,
   createObsidianMoment,
   enhanceEl,
@@ -699,37 +700,15 @@ export function runObsidianPluginBundle(
     throw new Error(`Obsidian plugin "${manifest.id}" requested unsupported module "${specifier}"`);
   };
 
-  const createDiv = (opts?: string | { cls?: string | string[]; text?: string }) => {
-    const d = makeEl("div", typeof opts === "string" ? opts : undefined);
-    if (opts && typeof opts === "object") {
-      if (opts.cls) d.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
-      if (opts.text !== undefined) d.textContent = opts.text;
-    }
-    return d;
-  };
-  const createSpan = (opts?: string | { cls?: string | string[]; text?: string }) => {
-    const s = makeEl("span", typeof opts === "string" ? opts : undefined);
-    if (opts && typeof opts === "object") {
-      if (opts.cls) s.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
-      if (opts.text !== undefined) s.textContent = opts.text;
-    }
-    return s;
-  };
-  const createEl = (tag: string, opts?: string | { cls?: string | string[]; text?: string }) => {
-    const el = makeEl(tag, typeof opts === "string" ? opts : undefined);
-    if (opts && typeof opts === "object") {
-      if (opts.cls) el.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
-      if (opts.text !== undefined) el.textContent = opts.text;
-    }
-    return el;
-  };
-
+  const domGlobals = createObsidianDomGlobals();
   const factory = new Function(
     "require",
     "module",
     "exports",
     "app",
     "moment",
+    "activeDocument",
+    "activeWindow",
     "createFragment",
     "createDiv",
     "createSpan",
@@ -741,10 +720,12 @@ export function runObsidianPluginBundle(
     exp: unknown,
     app: unknown,
     moment: unknown,
+    activeDocument: Document | undefined,
+    activeWindow: Window | undefined,
     createFragment: typeof createObsidianFragment,
-    createDiv: (opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
-    createSpan: (opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
-    createEl: (tag: string, opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
+    createDiv: typeof domGlobals.createDiv,
+    createSpan: typeof domGlobals.createSpan,
+    createEl: typeof domGlobals.createEl,
   ) => void;
   factory(
     customRequire,
@@ -752,10 +733,12 @@ export function runObsidianPluginBundle(
     cjsModule.exports,
     env.app,
     env.obsidian["moment"],
-    createObsidianFragment,
-    createDiv,
-    createSpan,
-    createEl,
+    domGlobals.activeDocument,
+    domGlobals.activeWindow,
+    domGlobals.createFragment,
+    domGlobals.createDiv,
+    domGlobals.createSpan,
+    domGlobals.createEl,
   );
 
   const exported = cjsModule.exports as { default?: unknown } | (new (app: unknown, manifest: ModManifest) => { load(): void; unload(): void; onload?(): void | Promise<void> });

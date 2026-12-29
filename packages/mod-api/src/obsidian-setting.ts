@@ -37,6 +37,38 @@ export function enhanceEl<T extends HTMLElement>(el: T): T {
   if (typeof target["isShown"] !== "function") {
     target["isShown"] = () => el.style.display !== "none";
   }
+  if (typeof target["hasClass"] !== "function") {
+    target["hasClass"] = (cls: string) => el.classList.contains(cls);
+  }
+  if (typeof target["setAttr"] !== "function") {
+    target["setAttr"] = (name: string, value: string | number | boolean | null) => {
+      if (value === null || value === false) el.removeAttribute(name);
+      else el.setAttribute(name, String(value));
+    };
+  }
+  if (typeof target["setAttrs"] !== "function") {
+    target["setAttrs"] = (attrs: Record<string, string | number | boolean | null>) => {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === null || v === false) el.removeAttribute(k);
+        else el.setAttribute(k, String(v));
+      }
+    };
+  }
+  if (typeof target["setCssProps"] !== "function") {
+    target["setCssProps"] = (props: Record<string, string>) => {
+      for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v);
+    };
+  }
+  if (typeof target["setCssStyles"] !== "function") {
+    target["setCssStyles"] = (styles: Partial<CSSStyleDeclaration>) => {
+      Object.assign(el.style, styles);
+    };
+  }
+  if (typeof target["appendText"] !== "function") {
+    target["appendText"] = (text: string) => {
+      el.append(document.createTextNode(text));
+    };
+  }
   if (typeof target["createEl"] !== "function") {
     target["createEl"] = (
       tag: string,
@@ -156,7 +188,7 @@ export class ObsidianSetting {
       onChange: (fn: (v: string) => unknown) => unknown;
     }) => unknown,
   ): this {
-    const inputEl = document.createElement("input");
+    const inputEl = enhanceEl(document.createElement("input"));
     inputEl.type = "text";
     const comp = {
       inputEl,
@@ -186,7 +218,7 @@ export class ObsidianSetting {
       onChange: (fn: (v: string) => unknown) => unknown;
     }) => unknown,
   ): this {
-    const inputEl = document.createElement("textarea");
+    const inputEl = enhanceEl(document.createElement("textarea"));
     const comp = {
       inputEl,
       setValue(v: string) {
@@ -214,7 +246,7 @@ export class ObsidianSetting {
       onChange: (fn: (v: boolean) => unknown) => unknown;
     }) => unknown,
   ): this {
-    const toggleEl = document.createElement("input");
+    const toggleEl = enhanceEl(document.createElement("input"));
     toggleEl.type = "checkbox";
     toggleEl.className = "wf-check";
     const comp = {
@@ -242,7 +274,7 @@ export class ObsidianSetting {
       onChange: (fn: (v: string) => unknown) => unknown;
     }) => unknown,
   ): this {
-    const selectEl = document.createElement("select");
+    const selectEl = enhanceEl(document.createElement("select"));
     const comp = {
       selectEl,
       addOption(v: string, label: string) {
@@ -280,7 +312,7 @@ export class ObsidianSetting {
       onClick: (fn: (evt: MouseEvent) => unknown) => unknown;
     }) => unknown,
   ): this {
-    const buttonEl = document.createElement("button");
+    const buttonEl = enhanceEl(document.createElement("button"));
     buttonEl.type = "button";
     buttonEl.className = "wf-btn wf-sm";
     const comp = {
@@ -570,4 +602,42 @@ export function createObsidianMoment() {
     },
   );
   return momentFn;
+}
+
+/** Obsidian global DOM helpers injected into CommonJS plugin bundles. */
+export function createObsidianDomGlobals() {
+  const applyOpts = (el: HTMLElement, opts?: string | { cls?: string | string[]; text?: string }) => {
+    if (opts && typeof opts === "object") {
+      if (opts.cls) el.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
+      if (opts.text !== undefined) el.textContent = opts.text;
+    }
+    return el;
+  };
+  const createDiv = (opts?: string | { cls?: string | string[]; text?: string }) =>
+    applyOpts(makeEl("div", typeof opts === "string" ? opts : undefined), opts);
+  const createSpan = (opts?: string | { cls?: string | string[]; text?: string }) =>
+    applyOpts(makeEl("span", typeof opts === "string" ? opts : undefined), opts);
+  const createEl = (tag: string, opts?: string | { cls?: string | string[]; text?: string }) =>
+    applyOpts(makeEl(tag, typeof opts === "string" ? opts : undefined), opts);
+  const activeDocument: Document | undefined =
+    typeof document === "undefined"
+      ? undefined
+      : new Proxy(document, {
+          get(target, prop) {
+            if (prop === "createDocumentFragment") return () => createObsidianFragment();
+            if (prop === "createElement") {
+              return (tag: string, options?: ElementCreationOptions) => enhanceEl(target.createElement(tag, options));
+            }
+            const val = Reflect.get(target, prop, target);
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        });
+  return {
+    activeDocument,
+    activeWindow: typeof window !== "undefined" ? window : undefined,
+    createFragment: createObsidianFragment,
+    createDiv,
+    createSpan,
+    createEl,
+  };
 }

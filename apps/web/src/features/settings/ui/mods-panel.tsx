@@ -20,21 +20,44 @@ const MODS_REGISTRY_URL = "https://mods.weaveforge.org/index.json";
 
 const STATE_LABEL: Record<ModStatus["state"], string> = { off: "Off", running: "Running", error: "Failed" };
 
-/** Mounts an Obsidian plugin's `PluginSettingTab` inside a WeaveForge Modal. */
-function PluginSettingsModal({ tab, onClose }: { tab: ObsidianSettingTabHandle; onClose: () => void }) {
+function ObsidianSettingHost({ tab }: { tab: ObsidianSettingTabHandle }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    tab.display(el);
+    setError(null);
+    try {
+      tab.display(el);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
     return () => {
-      tab.hide();
+      try {
+        tab.hide();
+      } catch {
+        // Ignore teardown errors from third-party plugins.
+      }
       el.replaceChildren();
     };
   }, [tab]);
   return (
-    <Modal title={`${tab.pluginName} — Settings`} onClose={onClose}>
+    <>
+      {error && (
+        <p className="github-connect-reauth" role="alert">
+          Plugin settings failed to render: {error}
+        </p>
+      )}
       <div ref={hostRef} className="obsidian-settings-host" />
+    </>
+  );
+}
+
+/** Mounts an Obsidian plugin's `PluginSettingTab` inside a WeaveForge Modal. */
+function PluginSettingsModal({ tab, onClose }: { tab: ObsidianSettingTabHandle; onClose: () => void }) {
+  return (
+    <Modal title={`${tab.pluginName} — Settings`} onClose={onClose}>
+      <ObsidianSettingHost tab={tab} />
     </Modal>
   );
 }

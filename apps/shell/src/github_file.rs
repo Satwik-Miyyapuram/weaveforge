@@ -188,18 +188,46 @@ fn query_url(query: Option<&str>) -> Option<Url> {
 }
 
 /// Serves a public GitHub mod/plugin asset (`manifest.json`, `main.js`, `styles.css`)
-/// for `/api/github-mod?url=<encoded https github url>`.
+/// for `/api/github-mod?url=<encoded https github url>`, following up to 3 allowlisted
+/// HTTPS GitHub redirects (`github.com` → `release-assets.githubusercontent.com`).
 pub async fn serve_mod_asset(client: &reqwest::Client, query: Option<&str>) -> Answer {
-    let Some(url) = query_url(query) else {
+    let Some(mut current) = query_url(query) else {
         return bare(400);
     };
-    let mut request = client
-        .get(url.clone())
-        .header("user-agent", "WeaveForge-Desktop");
-    if url.host_str() == Some("api.github.com") && url.path().contains("/releases/assets/") {
-        request = request.header("accept", "application/octet-stream");
+    let mut response = None;
+    for _ in 0..4 {
+        let mut request = client
+            .get(current.clone())
+            .header("user-agent", "WeaveForge-Desktop");
+        if current.host_str() == Some("api.github.com")
+            && current.path().contains("/releases/assets/")
+        {
+            request = request.header("accept", "application/octet-stream");
+        }
+        let Ok(res) = request.send().await else {
+            return bare(502);
+        };
+        if res.status().is_redirection() {
+            let Some(loc) = res
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+            else {
+                return bare(502);
+            };
+            let Ok(next) = current.join(loc) else {
+                return bare(502);
+            };
+            if !is_allowed_mod_url(&next) {
+                return bare(403);
+            }
+            current = next;
+            continue;
+        }
+        response = Some(res);
+        break;
     }
-    let Ok(response) = request.send().await else {
+    let Some(response) = response else {
         return bare(502);
     };
     let status = response.status().as_u16();
