@@ -7,6 +7,7 @@
  * move, so a stored choice still reads.
  */
 
+import { desktop } from "@/lib/desktop/desktop-bridge";
 import { readStored, removeStored, writeStored } from "@/lib/safe-storage";
 import { readyCore } from "@/lib/rust-core";
 
@@ -15,6 +16,9 @@ const choiceKey = (): string => readyCore().localModeKey();
 
 /** Whether this window is working on the computer rather than on an account. */
 export function isLocalMode(): boolean {
+  // The static docs/pitch demo always runs in local mode, even when browser
+  // storage is blocked (e.g. strict privacy mode or cross-origin iframes).
+  if (desktop()?.version === "docs-demo") return true;
   // A window with storage denied cannot remember a choice, so it has none.
   return readyCore().localIsLocalMode(readStored(choiceKey()) ?? undefined);
 }
