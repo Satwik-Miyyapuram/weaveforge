@@ -2,20 +2,31 @@
 
 import { createElement, useEffect, useRef } from "react";
 import type { AiToolName } from "@weaveforge/core";
-import type { ModHost, Mount } from "@weaveforge/mod-api";
+import type { ModDetailContext, ModHost, Mount } from "@weaveforge/mod-api";
 
 import { codeBlockRendererRegistry } from "@/lib/code-block-renderers";
 import {
   commandRegistry,
   contextMenuRegistry,
+  detailSectionRegistry,
   exporterRegistry,
   homeCardRegistry,
   importerRegistry,
   modPageRegistry,
+  paletteProviderRegistry,
   sidePanelRegistry,
+  statusBarItemRegistry,
+  themeRegistry,
   toolbarButtonRegistry,
 } from "@/lib/contributions";
 import { type FileViewProps, fileViewRegistry } from "@/lib/file-views";
+import { goToRoute } from "@/lib/parts";
+import { showToast } from "@/lib/toast";
+import type { ThemeConfig } from "@/lib/theme/theme";
+
+import { createModDomainApis } from "./domain-bridge";
+import { onModEvent } from "./mod-events";
+import { openModModal } from "./mod-modal-store";
 
 /** What the host needs from the rest of the app; the registries it owns. */
 export interface ModHostDeps {
@@ -43,15 +54,17 @@ export function ModMount<Ctx>({ mount, ctx }: { mount: Mount<Ctx>; ctx: Ctx }) {
 }
 
 /**
- * The mod API's host over the app's registries: what a mod registers shows up
- * where the built-in contributions do. Mount-style contributions become React
- * components that hand the mod an empty box.
+ * The mod API's host over the app's registries and domain facades: what a mod
+ * registers shows up where the built-in contributions do, and direct domain
+ * calls run against the active container.
  */
 export function createAppModHost(deps: ModHostDeps): ModHost {
   const box = (mount: Mount) =>
     function ModBox() {
       return createElement(ModMount<void>, { mount, ctx: undefined });
     };
+  const domains = createModDomainApis();
+
   return {
     callTool: deps.callTool,
     getSetting: deps.getSetting,
@@ -63,6 +76,37 @@ export function createAppModHost(deps: ModHostDeps): ModHost {
     registerHomeCard: (c) => homeCardRegistry.register({ id: c.id, label: c.label, render: box(c.mount) }),
     registerSidePanel: (p) => sidePanelRegistry.register({ id: p.id, where: p.where, label: p.label, render: box(p.mount) }),
     registerPage: (p) => modPageRegistry.register({ id: p.id, label: p.label, mount: (el) => p.mount(el, undefined) }),
+    registerDetailSection: (s) =>
+      detailSectionRegistry.register({
+        id: s.id,
+        screen: s.screen,
+        label: s.label,
+        render: (ctx: ModDetailContext) => createElement(ModMount<ModDetailContext>, { key: ctx.id, mount: s.mount, ctx }),
+      }),
+    registerPaletteProvider: (p) => paletteProviderRegistry.register(p),
+    registerStatusBarItem: (item) =>
+      statusBarItemRegistry.register({
+        id: item.id,
+        align: item.align ?? "right",
+        render: box(item.mount),
+      }),
+    registerTheme: (t) =>
+      themeRegistry.register({
+        id: t.id,
+        label: t.label,
+        config: t.config as unknown as ThemeConfig,
+      }),
+    navigate: (path) => {
+      goToRoute(path, (to) => {
+        if (typeof window !== "undefined") window.location.assign(to);
+      });
+    },
+    toast: (message, action) => {
+      showToast(message, action);
+    },
+    openModal: (options) => openModModal(options),
+    onEvent: (event, handler) => onModEvent(event, handler),
+    networkFetch: (url, init) => fetch(url, init),
     registerView: (v) => {
       // The view mounts once per file; `text` is the body it opened with.
       function ModFileView({ doc, onSave }: FileViewProps) {
@@ -74,5 +118,6 @@ export function createAppModHost(deps: ModHostDeps): ModHost {
     registerImporter: (i) => importerRegistry.register(i),
     registerExporter: (e) => exporterRegistry.register(e),
     registerCodeBlock: (b) => codeBlockRendererRegistry.register({ id: b.language, render: b.render }),
+    ...domains,
   };
 }

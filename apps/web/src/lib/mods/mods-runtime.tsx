@@ -1,14 +1,17 @@
 "use client";
 
 import { MODS_DIR } from "@weaveforge/mod-api";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
+import { ModModalHost } from "@/components/mod-modal-host";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 
 import { appModRuntime } from "./app-mods";
 import { readModSwitches } from "./app-settings";
+import { emitModEvent } from "./mod-events";
 
 const RELOAD_DELAY_MS = 400;
 
@@ -17,6 +20,11 @@ const RELOAD_DELAY_MS = 400;
  * the mod switches change, or a file under `.weaveforge/mods/` changes.
  */
 export function ModsRuntime() {
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname) emitModEvent("route:changed", { path: pathname });
+  }, [pathname]);
+
   useEffect(() => {
     const runtime = appModRuntime();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,5 +55,5 @@ export function ModsRuntime() {
       runtime.stopAll();
     };
   }, []);
-  return null;
+  return <ModModalHost />;
 }

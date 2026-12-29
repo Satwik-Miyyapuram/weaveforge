@@ -57,6 +57,7 @@ import { isEditableTarget, openContextMenu } from "@/components/context-menu-sto
 import { paperNoteMenuItems } from "./paper-note-menu";
 import { copyPaperAs } from "./copy-paper";
 import { Markdown } from "@/components/markdown/markdown";
+import { ModDetailSections } from "@/components/mod-detail-sections";
 
 /** The modes the switch offers, as the Editor's toolbar does. */
 const NOTE_MODES = ["edit", "ink"] as const;
@@ -669,6 +670,7 @@ export function PaperNote({
           <RecordSection label="Activity">
             <RecordActivity events={activity} />
           </RecordSection>
+          <ModDetailSections screen="paper" id={paper.id} entity={paper} />
           </>
           )}
         </aside>

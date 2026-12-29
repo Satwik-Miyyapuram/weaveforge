@@ -80,6 +80,7 @@ import { ContributedSidePanels } from "@/components/contributed-ui";
 import { canvasSize } from "./canvas-size";
 import { sameOnScreen } from "./render-order";
 import { multiplyTransform } from "./pdf-text-layer";
+import { collectPageSelectionRects, type ClientBox } from "./selection-rects";
 import { pageViewport } from "@/lib/pdf-viewport";
 import { layoutMarginNotes } from "../../application/parts-2";
 import { useAnnotationContext } from "./use-annotation-context";
@@ -1395,50 +1396,54 @@ export function PdfReader({
       return;
     }
 
-    // Capture exact PDF user-space rects from active DOM selection client rects
+    // Capture exact PDF user-space rects from active DOM selection text nodes only
+    // (never wrapper containers or the writing margin on cross-page drags).
     const exactRects: number[][] = [];
     const nextPageRects: number[][] = [];
+    const selectedBoxes: ClientBox[] = [];
     const domRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
     if (domRange) {
       const startPageEl = root.querySelector<HTMLElement>(`[data-page="${startPage}"] .pdf-reader-page`);
       const endPageEl = isCrossPage
         ? root.querySelector<HTMLElement>(`[data-page="${endPage}"] .pdf-reader-page`)
         : null;
+      const endLayer = isCrossPage
+        ? root.querySelector(`[data-page="${endPage}"] .pdf-reader-textlayer`)
+        : null;
+
       if (startPageEl) {
         const startBox = startPageEl.getBoundingClientRect();
-        const endBox = endPageEl?.getBoundingClientRect();
         const pStart = pageProjection(startPage);
-        const pEnd = isCrossPage ? pageProjection(endPage) : pStart;
-        const clientRects = domRange.getClientRects();
+        for (const cr of collectPageSelectionRects(domRange, layer, startBox)) {
+          selectedBoxes.push(cr);
+          const left = cr.left - startBox.left;
+          const top = cr.top - startBox.top;
+          const p1 = readyCore().screenPointToPdf(left, top, pStart);
+          const p2 = readyCore().screenPointToPdf(left + cr.width, top + cr.height, pStart);
+          exactRects.push([
+            Math.min(p1.x, p2.x),
+            Math.min(p1.y, p2.y),
+            Math.max(p1.x, p2.x),
+            Math.max(p1.y, p2.y),
+          ]);
+        }
+      }
 
-        for (let i = 0; i < clientRects.length; i++) {
-          const cr = clientRects[i]!;
-          if (cr.width < 1 || cr.height < 1) continue;
-          const midY = cr.top + cr.height / 2;
-
-          if (isCrossPage && endBox && midY >= endBox.top - 1) {
-            const left = cr.left - endBox.left;
-            const top = cr.top - endBox.top;
-            const p1 = readyCore().screenPointToPdf(left, top, pEnd);
-            const p2 = readyCore().screenPointToPdf(left + cr.width, top + cr.height, pEnd);
-            nextPageRects.push([
-              Math.min(p1.x, p2.x),
-              Math.min(p1.y, p2.y),
-              Math.max(p1.x, p2.x),
-              Math.max(p1.y, p2.y),
-            ]);
-          } else {
-            const left = cr.left - startBox.left;
-            const top = cr.top - startBox.top;
-            const p1 = readyCore().screenPointToPdf(left, top, pStart);
-            const p2 = readyCore().screenPointToPdf(left + cr.width, top + cr.height, pStart);
-            exactRects.push([
-              Math.min(p1.x, p2.x),
-              Math.min(p1.y, p2.y),
-              Math.max(p1.x, p2.x),
-              Math.max(p1.y, p2.y),
-            ]);
-          }
+      if (isCrossPage && endPageEl && endLayer) {
+        const endBox = endPageEl.getBoundingClientRect();
+        const pEnd = pageProjection(endPage);
+        for (const cr of collectPageSelectionRects(domRange, endLayer, endBox)) {
+          selectedBoxes.push(cr);
+          const left = cr.left - endBox.left;
+          const top = cr.top - endBox.top;
+          const p1 = readyCore().screenPointToPdf(left, top, pEnd);
+          const p2 = readyCore().screenPointToPdf(left + cr.width, top + cr.height, pEnd);
+          nextPageRects.push([
+            Math.min(p1.x, p2.x),
+            Math.min(p1.y, p2.y),
+            Math.max(p1.x, p2.x),
+            Math.max(p1.y, p2.y),
+          ]);
         }
       }
     }
@@ -1460,19 +1465,18 @@ export function PdfReader({
 
     let at: SelectionAnchor | null = null;
     if (domRange) {
-      const clientRects = domRange.getClientRects();
-      if (isCrossPage && clientRects.length > 0) {
-        let bestRect = clientRects[clientRects.length - 1]!;
+      if (isCrossPage && selectedBoxes.length > 0) {
+        let bestRect = selectedBoxes[selectedBoxes.length - 1]!;
         let bestDist = Math.abs(bestRect.top + bestRect.height / 2 - event.clientY);
-        for (let i = 0; i < clientRects.length; i++) {
-          const cr = clientRects[i]!;
+        for (let i = 0; i < selectedBoxes.length; i++) {
+          const cr = selectedBoxes[i]!;
           const dist = Math.abs(cr.top + cr.height / 2 - event.clientY);
           if (dist < bestDist) {
             bestDist = dist;
             bestRect = cr;
           }
         }
-        at = boxAnchor(bestRect, root);
+        at = boxAnchor(bestRect as DOMRect, root);
       } else {
         at = selectionAnchor(domRange, root);
       }

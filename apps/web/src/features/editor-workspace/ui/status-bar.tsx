@@ -11,7 +11,9 @@
  * than adding a branch here.
  */
 
+import { useSyncExternalStore } from "react";
 import { CheckIcon } from "@/components/view-icons";
+import { statusBarItemRegistry } from "@/lib/contributions";
 
 /**
  * What the save indicator says.
@@ -71,6 +73,13 @@ export function StatusBar({
   const shown = segments
     .map((key) => ({ key, value: values[key] }))
     .filter((segment): segment is { key: SegmentKey; value: string } => Boolean(segment.value));
+  const modItems = useSyncExternalStore(
+    statusBarItemRegistry.subscribe,
+    statusBarItemRegistry.list,
+    statusBarItemRegistry.list,
+  );
+  const leftModItems = modItems.filter((item) => item.align === "left");
+  const rightModItems = modItems.filter((item) => item.align !== "left");
 
   return (
     <footer
@@ -89,7 +98,17 @@ export function StatusBar({
         )}
         {saveLabel(save)}
       </span>
+      {leftModItems.map((item) => (
+        <span className="status-bar-segment" key={item.id} data-mod-status={item.id}>
+          {item.render()}
+        </span>
+      ))}
       <span className="status-bar-spacer" />
+      {rightModItems.map((item) => (
+        <span className="status-bar-segment" key={item.id} data-mod-status={item.id}>
+          {item.render()}
+        </span>
+      ))}
       {shown.map(({ key, value }) => (
         <span className="status-bar-segment" key={key} data-segment={key}>
           {value}

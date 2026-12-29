@@ -16,7 +16,8 @@ import { JumpToCreateRow } from "@/components/jump-to-create-row";
 import { AskLibraryRow } from "@/components/ask-library-row";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { builtinCommands } from "@/lib/builtin-commands";
-import { commandRegistry, paletteCommands } from "@/lib/contributions";
+import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib/contributions";
+import type { ModPaletteHit } from "@weaveforge/mod-api";
 import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
@@ -187,6 +188,34 @@ export function JumpToPalette() {
   // The shell menu's workspace, docs and update entries; none in a browser.
   const [menuActions, setMenuActions] = useState<MenuPaletteAction[]>([]);
   const commands = useSyncExternalStore(commandRegistry.subscribe, commandRegistry.list, commandRegistry.list);
+  const paletteProviders = useSyncExternalStore(
+    paletteProviderRegistry.subscribe,
+    paletteProviderRegistry.list,
+    paletteProviderRegistry.list,
+  );
+  const [modPaletteHits, setModPaletteHits] = useState<ModPaletteHit[]>([]);
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || mode !== "search" || q.length < 2 || paletteProviders.length === 0) {
+      setModPaletteHits([]);
+      return;
+    }
+    let live = true;
+    void Promise.all(
+      paletteProviders.map(async (p) => {
+        try {
+          return await p.search(q);
+        } catch {
+          return [];
+        }
+      }),
+    ).then((groups) => {
+      if (live) setModPaletteHits(groups.flat());
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, mode, query, paletteProviders]);
   // The palette's own commands go in through the registry, like a mod's.
   useEffect(() => {
     const disposers = builtinCommands({
@@ -491,10 +520,17 @@ export function JumpToPalette() {
             }),
           }]
         : []),
+      ...modPaletteHits.map((hit) => ({
+        group: "Actions" as const,
+        key: `mod-palette:${hit.id}`,
+        label: hit.label,
+        meta: hit.meta,
+        run: leave(hit.run),
+      })),
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
     return groupPaletteRows(rows);
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, history, saveHistory]);
+  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, history, saveHistory, modPaletteHits]);
   const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
   const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
 

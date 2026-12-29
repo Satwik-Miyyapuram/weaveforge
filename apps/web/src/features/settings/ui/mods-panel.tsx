@@ -1,8 +1,8 @@
 "use client";
 
-import { MODS_DIR } from "@weaveforge/mod-api";
+import { describePermission, MODS_DIR } from "@weaveforge/mod-api";
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/button";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
@@ -49,7 +49,20 @@ export function ModRows({
             {row.author && <> · {row.author}</>} · {STATE_LABEL[row.state]} · <Link href={`/mods?id=${encodeURIComponent(row.id)}`}>Open</Link>
           </span>
           {row.description && <p className="muted api-token-intro">{row.description}</p>}
-          {row.permissions.length > 0 && <p className="muted api-token-intro">Can use: {row.permissions.join(", ")}</p>}
+          {row.permissions.length > 0 && (
+            <p className="muted api-token-intro">
+              Permissions:{" "}
+              {row.permissions.map((p, idx) => {
+                const desc = describePermission(p);
+                return (
+                  <span key={p} title={desc.summary}>
+                    {idx > 0 ? ", " : ""}
+                    <strong>{desc.label}</strong> (<code>{p}</code>)
+                  </span>
+                );
+              })}
+            </p>
+          )}
           {row.errors.length > 0 && (
             <div className="theme-config-errors" role="alert">
               {row.errors.map((e, i) => (
@@ -85,6 +98,16 @@ export function ModsPanel() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const folderInputRef = useRef<HTMLInputElement>(null);
+
+  // Support 1-click install handoff from mods.weaveforge.org (?install=owner/repo).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const pending = params.get("install");
+    if (pending && parseGithubRepo(pending)) {
+      setRepo(pending);
+    }
+  }, []);
 
   function toggle(id: string, on: boolean) {
     const next = on ? [...new Set([...enabled, id])] : enabled.filter((x) => x !== id);

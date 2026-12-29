@@ -5,7 +5,7 @@ covers:
   - apps/web/src/components/mod-page-screen.tsx
   - packages/mod-api
   - plugins/create-weaveforge-mod
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # Mods
 
@@ -18,9 +18,10 @@ Mods live in your workspace, in `.weaveforge/mods/`, one folder per mod. They
 travel with the workspace, so every computer that opens it has the same mods.
 
 > **Only turn on mods you trust.** A mod is code from another person. It runs
-> with the same access as the app itself: it can read your notes and suggest
-> changes, and nothing keeps it in a box. Changes a mod suggests to your files
-> still wait for you in the review queue.
+> with the same access as the app itself, gated by the permissions declared in
+> its `manifest.json` (`workspace:read`, `workspace:write`, `ui:theme`,
+> `clipboard`, `ai`, and `network:<host>`). Every mod's required permissions
+> are shown on its row in **Settings → Mods** and on `mods.weaveforge.org`.
 
 ## Turn mods on
 
@@ -54,11 +55,15 @@ To remove a mod, untick it, then delete its folder from `.weaveforge/mods/`.
 
 | A mod adds | You find it |
 | --- | --- |
-| A page | In the sidebar under **Mods** (desktop), and from **Open** in Settings → Editor and writing → Mods |
+| A page | In the sidebar under **Mods** (desktop), and from **Open** in Settings → Mods |
 | A command | In the search box (Ctrl+K, ⌘K on a Mac), and on its own keys if the mod gives it some |
+| A palette provider | Dynamic rows in the Ctrl+K / ⌘K search palette as you type |
 | A Home card | On Home, under the usual cards |
-| A side panel | Beside the reader or beside a note |
-| An ink bar button | On the ink bar, after the built-in tools |
+| A side panel | Beside the reader, notes, papers, experiments, plan, logbook, report, or graph |
+| A detail section | Inside a paper, note, experiment, milestone, or report section record |
+| A status bar item | In the workspace editor status bar |
+| A theme | In **Settings → Appearance** (requires `ui:theme`) |
+| A toolbar button | On the ink bar or screen toolbars |
 | A right-click row | In the right-click menu of what the mod names |
 | An exporter | In a note card's menu, as "Export as …"; the file downloads |
 | An importer | In the Notes menu, as "Import …"; the file becomes a new note |
@@ -104,14 +109,21 @@ start from one of the examples instead:
   per line as bars.
 - **plain-text-export** adds "Export as Plain text" to a note's menu.
 
-Inside `onload`, `api` has:
+Inside `onload`, `api` has direct access to every WeaveForge domain (gated by manifest permissions):
 
 | Part | What it does |
 | --- | --- |
-| `api.ui` | `registerPage`, `registerCommand`, `registerHomeCard`, `registerSidePanel`, `registerToolbarButton`, `registerContextMenu` |
+| `api.papers`, `api.notes`, `api.canvases` | Direct read/write CRUD for papers (including PDF attachments & annotations), notes, and canvases (`workspace:read` / `workspace:write`) |
+| `api.readingLists`, `api.relations`, `api.tags` | Manage reading lists, paper graph relations, and tags |
+| `api.experiments`, `api.plan`, `api.logbook`, `api.report` | Direct CRUD for experiments/metrics, milestones, logbook entries, and report sections |
+| `api.projects`, `api.search`, `api.workspace` | Switch/list projects, search the workspace, and read/write workspace files (`.weaveforge/local/` secrets are always blocked) |
+| `api.ui` | `registerPage`, `registerCommand`, `registerHomeCard`, `registerSidePanel`, `registerDetailSection`, `registerPaletteProvider`, `registerStatusBarItem`, `registerToolbarButton`, `registerContextMenu`, `navigate`, `toast`, `openModal` |
+| `api.themes` | `register` custom Light or Dark themes (`ui:theme`) |
+| `api.events` | `on` workspace lifecycle events (`paper:created`, `note:saved`, `experiment:updated`, `plan:updated`, `logbook:created`, `report:updated`, `project:switched`, `route:changed`, etc.) |
+| `api.network` | Permission-checked `fetch` (`network:<host>`) |
 | `api.files` | `registerView`, `registerImporter`, `registerExporter` |
 | `api.markdown` | `registerCodeBlock` |
-| `api.tools.call(name, input)` | The same tools the AI assistant and the MCP plugin use, such as `search_workspace`; `suggest_*` tools need `files:write` |
+| `api.tools.call(name, input)` | Interoperate with AI assistant / MCP tools |
 | `api.settings` | `get` and `set` for the mod's own settings, kept in the workspace settings file |
 
 The full list of types is in `packages/mod-api/src/api.ts`.
@@ -120,5 +132,4 @@ The full list of types is in `packages/mod-api/src/api.ts`.
 
 - Mods are not sandboxed; see the warning above.
 - The **Mods** group in the sidebar is on desktop only. On a phone, open a
-  mod's page from Settings → Editor and writing → Mods.
-- A theme cannot come from a mod yet.
+  mod's page from Settings → Mods.
