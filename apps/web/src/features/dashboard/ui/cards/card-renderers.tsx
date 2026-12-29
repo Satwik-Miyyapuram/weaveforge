@@ -87,7 +87,7 @@ function NeedsAttention({ items, limit }: { items: DashboardStats["attention"]; 
           <Link href={r.href} className="hg-row" data-state={r.state}>
             <NavIcon name={r.icon} />
             <span className="hg-t" title={r.label}>{r.label}</span>
-            <span className="hg-act">{r.action}</span>
+            <span className="wf-btn wf-sm">{r.action}</span>
           </Link>
         </li>
       ))}

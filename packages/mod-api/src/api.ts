@@ -171,6 +171,8 @@ export type ModEventName =
   | "report:updated"
   | "project:switched"
   | "route:changed"
+  | "file:opened"
+  | "file:modified"
   | "theme:changed";
 
 export interface ModWorkspaceEntry {

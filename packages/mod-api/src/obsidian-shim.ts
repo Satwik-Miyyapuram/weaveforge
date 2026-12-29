@@ -2,6 +2,13 @@ import type { Disposer, ModApi } from "./api.js";
 import type { ModManifest } from "./manifest.js";
 import type { ModModule } from "./loader.js";
 import {
+  ObsidianMarkdownRenderer,
+  ObsidianMenu,
+  createObsidianPlatform,
+  installObsidianPrototypes,
+  obsidianRequestUrl,
+} from "./obsidian-helpers.js";
+import {
   BaseComponent,
   ButtonComponent,
   DropdownComponent,
@@ -85,12 +92,16 @@ export function createObsidianEnvironment(
   const vault = new ObsidianVault(api, "WeaveForge");
   const metadataCache = new ObsidianMetadataCache(vault);
   const settingTabs: ObsidianSettingTabHandle[] = [];
+  const routeByPath = new Map<string, string>();
+  let activeFile: TFile | null = null;
 
   class WorkspaceLeaf {
     view: ItemView | null = null;
     async setViewState(_state: unknown): Promise<void> {}
     async openFile(file: TFile): Promise<void> {
-      api.ui.navigate(`/notes?path=${encodeURIComponent(file.path)}`);
+      const route = routeByPath.get(file.path);
+      if (route) api.ui.navigate(route);
+      else api.ui.navigate(`/notes?path=${encodeURIComponent(file.path)}`);
     }
   }
 
@@ -111,7 +122,7 @@ export function createObsidianEnvironment(
     }
 
     getActiveFile(): TFile | null {
-      return vault.getMarkdownFiles()[0] ?? null;
+      return activeFile ?? vault.getMarkdownFiles()[0] ?? null;
     }
 
     getActiveViewOfType<T>(_type: new (...args: unknown[]) => T): T | null {
@@ -122,6 +133,11 @@ export function createObsidianEnvironment(
       const leaf = new WorkspaceLeaf();
       this.leaves.push(leaf);
       return leaf;
+    }
+
+    detachLeaf(leaf: WorkspaceLeaf): void {
+      const idx = this.leaves.indexOf(leaf);
+      if (idx >= 0) this.leaves.splice(idx, 1);
     }
 
     getMostRecentLeaf(): WorkspaceLeaf | null {
@@ -138,12 +154,51 @@ export function createObsidianEnvironment(
 
     async openLinkText(linktext: string, sourcePath = ""): Promise<void> {
       const target = metadataCache.getFirstLinkpathDest(linktext, sourcePath);
-      if (target) api.ui.navigate(`/notes?path=${encodeURIComponent(target.path)}`);
+      const route = target ? routeByPath.get(target.path) : routeByPath.get(normalizePath(linktext));
+      if (route) api.ui.navigate(route);
+      else if (target) api.ui.navigate(`/notes?path=${encodeURIComponent(target.path)}`);
       else api.ui.navigate(`/notes?q=${encodeURIComponent(linktext)}`);
     }
   }
 
   const workspace = new Workspace();
+
+  // Bridge WeaveForge's live file open / save events into Obsidian's Workspace & Vault events.
+  track(
+    api.events.on("file:opened", (payload) => {
+      const info = payload as { path?: unknown; title?: unknown; kind?: unknown; href?: unknown } | null;
+      if (!info || typeof info !== "object") return;
+      const rawPath =
+        typeof info.path === "string" && info.path.trim()
+          ? info.path.trim()
+          : typeof info.title === "string" && info.title.trim()
+            ? `${info.title.trim()}${info.kind === "paper" ? ".pdf" : ".md"}`
+            : "";
+      if (!rawPath) return;
+      const file = vault.registerFile(rawPath);
+      if (typeof info.href === "string" && info.href) routeByPath.set(file.path, info.href);
+      activeFile = file;
+      workspace.trigger("file-open", file);
+      workspace.trigger("active-leaf-change", workspace.getMostRecentLeaf());
+    }),
+  );
+
+  track(
+    api.events.on("file:modified", (payload) => {
+      const info = payload as { paths?: unknown; path?: unknown } | null;
+      const paths = Array.isArray(info?.paths)
+        ? info.paths.filter((p): p is string => typeof p === "string")
+        : typeof info?.path === "string"
+          ? [info.path]
+          : [];
+      for (const p of paths) {
+        const norm = normalizePath(p);
+        if (!norm || norm.startsWith(".weaveforge/")) continue;
+        const file = vault.registerFile(norm);
+        vault.trigger("modify", file);
+      }
+    }),
+  );
 
   const app = {
     vault,
@@ -159,6 +214,7 @@ export function createObsidianEnvironment(
     internalPlugins: {
       plugins: {} as Record<string, unknown>,
       getPluginById: (_id: string) => null,
+      getEnabledPluginById: (_id: string) => null,
     },
     setting: {
       open() {},
@@ -259,10 +315,19 @@ export function createObsidianEnvironment(
     app = app;
     leaf: WorkspaceLeaf;
     containerEl: HTMLElement;
+    contentEl: HTMLElement;
     constructor(leaf: WorkspaceLeaf) {
       super();
       this.leaf = leaf;
-      this.containerEl = typeof document !== "undefined" ? makeEl("div", "obsidian-item-view") : ({} as HTMLElement);
+      if (typeof document !== "undefined") {
+        this.containerEl = makeEl("div", "obsidian-item-view");
+        this.containerEl.append(makeEl("div", "view-header"));
+        this.contentEl = makeEl("div", "view-content");
+        this.containerEl.append(this.contentEl);
+      } else {
+        this.containerEl = {} as HTMLElement;
+        this.contentEl = {} as HTMLElement;
+      }
     }
     getViewType(): string {
       return "unknown";
@@ -441,9 +506,16 @@ export function createObsidianEnvironment(
             const leaf = workspace.getLeaf();
             const view = viewCreator(leaf);
             leaf.view = view;
-            view.containerEl = enhanceEl(el);
+            const host = enhanceEl(el);
+            host.replaceChildren();
+            host.append(makeEl("div", "view-header"));
+            const content = makeEl("div", "view-content");
+            host.append(content);
+            view.containerEl = host;
+            view.contentEl = content;
             void view.onOpen();
             return () => {
+              workspace.detachLeaf(leaf);
               void view.onClose();
             };
           },
@@ -501,77 +573,7 @@ export function createObsidianEnvironment(
     }
   }
 
-  class Menu {
-    private readonly items: { title: string; cb?: () => void }[] = [];
-    addItem(cb: (item: { setTitle: (t: string) => unknown; setIcon: (i: string) => unknown; onClick: (fn: () => void) => unknown }) => unknown): this {
-      const entry: { title: string; cb?: () => void } = { title: "" };
-      const builder = {
-        setTitle(t: string) {
-          entry.title = t;
-          return builder;
-        },
-        setIcon() {
-          return builder;
-        },
-        onClick(fn: () => void) {
-          entry.cb = fn;
-          return builder;
-        },
-      };
-      cb(builder);
-      this.items.push(entry);
-      return this;
-    }
-    addSeparator(): this {
-      return this;
-    }
-    showAtMouseEvent(): void {}
-    showAtPosition(): void {}
-  }
-
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const Platform = {
-    isDesktop: !/Android|iPhone|iPad/i.test(ua),
-    isDesktopApp: !/Android|iPhone|iPad/i.test(ua),
-    isMobile: /Android|iPhone|iPad/i.test(ua),
-    isMobileApp: /Android|iPhone|iPad/i.test(ua),
-    isWin: /Windows/i.test(ua),
-    isMacOS: /Macintosh|Mac OS/i.test(ua),
-    isLinux: /Linux/i.test(ua) && !/Android/i.test(ua),
-    isIosApp: /iPhone|iPad/i.test(ua),
-    isAndroidApp: /Android/i.test(ua),
-    isSafari: /Safari/i.test(ua) && !/Chrome/i.test(ua),
-  };
-
-  async function requestUrl(
-    request: string | { url: string; method?: string; headers?: Record<string, string>; body?: string },
-  ) {
-    const url = typeof request === "string" ? request : request.url;
-    const init = typeof request === "string" ? undefined : { method: request.method, headers: request.headers, body: request.body };
-    const res = await fetch(url, init);
-    const text = await res.text();
-    let json: unknown = undefined;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      // Non-JSON response body.
-    }
-    const headers: Record<string, string> = {};
-    res.headers.forEach((v, k) => {
-      headers[k] = v;
-    });
-    return { status: res.status, headers, text, json, arrayBuffer: new TextEncoder().encode(text).buffer };
-  }
-
-  const MarkdownRenderer = {
-    async render(_app: unknown, markdown: string, el: HTMLElement): Promise<void> {
-      el.textContent = markdown;
-    },
-    async renderMarkdown(markdown: string, el: HTMLElement): Promise<void> {
-      el.textContent = markdown;
-    },
-  };
-
+  const Platform = createObsidianPlatform();
   const customIcons = new Map<string, string>();
   const momentFn = createObsidianMoment();
 
@@ -589,10 +591,23 @@ export function createObsidianEnvironment(
     ExtraButtonComponent,
     FileView,
     ItemView,
+    Keymap: {
+      isModEvent: (evt?: { metaKey?: boolean; ctrlKey?: boolean; button?: number }) =>
+        Boolean(evt?.metaKey || evt?.ctrlKey || evt?.button === 1),
+      isModifier: (evt?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }, mod?: string) => {
+        if (!evt) return false;
+        if (mod === "Mod") return Boolean(evt.metaKey || evt.ctrlKey);
+        if (mod === "Ctrl") return Boolean(evt.ctrlKey);
+        if (mod === "Meta") return Boolean(evt.metaKey);
+        if (mod === "Alt") return Boolean(evt.altKey);
+        if (mod === "Shift") return Boolean(evt.shiftKey);
+        return false;
+      },
+    },
     MarkdownRenderChild,
     MarkdownView,
-    MarkdownRenderer,
-    Menu,
+    MarkdownRenderer: ObsidianMarkdownRenderer,
+    Menu: ObsidianMenu,
     Modal,
     FuzzySuggestModal,
     SuggestModal,
@@ -622,7 +637,7 @@ export function createObsidianEnvironment(
     stringifyYaml,
     prepareSimpleSearch,
     prepareFuzzySearch,
-    requestUrl,
+    requestUrl: obsidianRequestUrl,
     getLinkpath: (linktext: string) => linktext.split("#")[0]!.split("|")[0]!.trim(),
     parseLinktext: (linktext: string) => {
       const [path = "", subpath = ""] = linktext.split("#");
@@ -692,6 +707,7 @@ export function runObsidianPluginBundle(
   manifest: ModManifest,
   hooks: ObsidianHostHooks = {},
 ): ModModule {
+  installObsidianPrototypes();
   const env = createObsidianEnvironment(api, manifest, hooks);
   const cjsModule: { exports: unknown } = { exports: {} };
   const customRequire = (specifier: string): unknown => {

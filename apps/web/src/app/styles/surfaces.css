@@ -220,6 +220,16 @@
   }
 }
 
+/* Soft / borderless buttons and selects: drop the hard `--wf-line` outline so
+   every control uses the same soft bevel + shadow language as cards. */
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-danger),
+  .wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary, .wf-danger):is(:hover, :active, [data-force~="hover"], [data-force~="press"], [aria-expanded="true"]),
+  .wf-select
+) {
+  border-color: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(.entity-card, .paper-card) {
     transition: box-shadow var(--dur-base) var(--layout-ease);

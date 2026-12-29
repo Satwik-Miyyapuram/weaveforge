@@ -69,6 +69,36 @@ export function enhanceEl<T extends HTMLElement>(el: T): T {
       el.append(document.createTextNode(text));
     };
   }
+  if (typeof target["setChildrenInPlace"] !== "function") {
+    target["setChildrenInPlace"] = (children: Node[]) => {
+      el.replaceChildren(...children);
+    };
+  }
+  if (typeof target["setChildren"] !== "function") {
+    target["setChildren"] = (children: Node[]) => {
+      el.replaceChildren(...children);
+    };
+  }
+  if (typeof target["detach"] !== "function") {
+    target["detach"] = () => {
+      el.remove();
+    };
+  }
+  if (typeof target["onClickEvent"] !== "function") {
+    target["onClickEvent"] = (cb: (evt: MouseEvent) => unknown) => {
+      el.addEventListener("click", (evt) => cb(evt as MouseEvent));
+    };
+  }
+  if (typeof target["find"] !== "function") {
+    target["find"] = (selector: string) => {
+      const hit = el.querySelector<HTMLElement>(selector);
+      return hit ? enhanceEl(hit) : null;
+    };
+  }
+  if (typeof target["findAll"] !== "function") {
+    target["findAll"] = (selector: string) =>
+      [...el.querySelectorAll<HTMLElement>(selector)].map((n) => enhanceEl(n));
+  }
   if (typeof target["createEl"] !== "function") {
     target["createEl"] = (
       tag: string,

@@ -404,12 +404,7 @@
 }
 .hg-row > .nav-icon { flex: none; width: 18px; height: 18px; color: var(--state-fg); }
 .hg-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hg-act {
-  flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s3);
-  font-size: var(--fs-xs); font-weight: 600; color: var(--text); background: var(--surface);
-  border: 1px solid var(--text); border-radius: var(--wf-rc);
-}
-.hg-row:hover .hg-act { background: var(--text); color: var(--surface); }
+.hg-row > .wf-btn { flex: none; }
 .hg-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .hg-prog { display: flex; align-items: center; gap: 16px; margin: 4px 0 12px; }
 .hg-prog-l { display: flex; flex-direction: column; }

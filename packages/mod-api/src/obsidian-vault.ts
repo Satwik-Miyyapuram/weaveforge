@@ -231,6 +231,10 @@ export class ObsidianVault extends Events {
     return this.name;
   }
 
+  getConfig(_key: string): unknown {
+    return undefined;
+  }
+
   /** Preload file index from WeaveForge's workspace so sync getters work immediately. */
   async refreshIndex(): Promise<void> {
     try {
@@ -244,6 +248,16 @@ export class ObsidianVault extends Events {
     } catch {
       // Workspace may not be open yet or read permission omitted.
     }
+  }
+
+  /** Ensure `path` is present in the sync file cache and return its `TFile`. */
+  registerFile(path: string): TFile {
+    const norm = normalizePath(path);
+    const existing = this.fileCache.get(norm);
+    if (existing) return existing;
+    const file = new TFile(this, norm);
+    this.fileCache.set(norm, file);
+    return file;
   }
 
   getAbstractFileByPath(path: string): TAbstractFile | null {

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/button";
+import { Chip } from "@/components/controls";
+import { EntityCard } from "@/components/entity-card";
 import { Modal } from "@/components/modal";
 import { Select } from "@/components/select";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
@@ -79,42 +81,38 @@ function InstallModModal({
   return (
     <Modal title={`Install ${entry.name}`} onClose={onClose}>
       <div className="mod-install-modal">
-        <div className="mod-card-badges">
-          {entry.format === "obsidian" ? (
-            <span className="mod-badge mod-badge--obsidian">Obsidian plugin</span>
-          ) : (
-            <span className="mod-badge">WeaveForge mod</span>
-          )}
-          {entry.version && <span className="mod-badge">v{entry.version}</span>}
+        <div className="tag-chips">
+          <Chip>{entry.format === "obsidian" ? "Obsidian plugin" : "WeaveForge mod"}</Chip>
+          {entry.version && <Chip>v{entry.version}</Chip>}
         </div>
-        <p className="mod-card-meta">
+        <p className="entity-card-meta">
           {entry.author ? `By ${entry.author} · ` : ""}
           GitHub:{" "}
           <a href={`https://github.com/${entry.repo}`} target="_blank" rel="noopener noreferrer">
             {entry.repo}
           </a>
         </p>
-        {entry.description && <p className="mod-card-desc">{entry.description}</p>}
+        {entry.description && <p className="entity-card-snippet">{entry.description}</p>}
         <div>
-          <p className="mod-card-meta" style={{ marginBottom: 6 }}>
+          <p className="entity-card-meta" style={{ marginBottom: 6 }}>
             <strong>Required permissions</strong>
           </p>
-          <div className="mod-perms">
+          <div className="tag-chips">
             {entry.permissions.length === 0 ? (
-              <span className="mod-perm-pill">No special permissions</span>
+              <Chip>No special permissions</Chip>
             ) : (
               entry.permissions.map((p) => {
                 const desc = describePermission(p);
                 return (
-                  <span key={p} className="mod-perm-pill" title={desc.summary}>
+                  <Chip key={p} title={desc.summary}>
                     {desc.label}
-                  </span>
+                  </Chip>
                 );
               })
             )}
           </div>
         </div>
-        <p className="mod-card-meta">
+        <p className="entity-card-meta">
           Mods run in-process with workspace access. Only install mods from authors you trust.
         </p>
         {error && (
@@ -160,47 +158,34 @@ export function ModRows({
   return (
     <ul className="mod-list">
       {rows.map((row) => (
-        <li key={row.id} className="mod-card" data-state={row.state}>
-          <div className="mod-card-head">
-            <label className="mod-card-title">
-              <input
-                className="wf-check"
-                type="checkbox"
-                aria-label={row.name}
-                checked={enabled.includes(row.id)}
-                disabled={!allowed}
-                onChange={(e) => onToggle(row.id, e.target.checked)}
-              />
-              <span>{row.name}</span>
-            </label>
-            <div className="mod-card-badges">
-              {row.format === "obsidian" && <span className="mod-badge mod-badge--obsidian">Obsidian</span>}
-              <span
-                className={
-                  row.state === "running"
-                    ? "mod-badge mod-badge--running"
-                    : row.state === "error"
-                      ? "mod-badge mod-badge--error"
-                      : "mod-badge"
-                }
-              >
-                {STATE_LABEL[row.state]}
-              </span>
-            </div>
-          </div>
-          <p className="mod-card-meta">
-            {row.version ? `v${row.version}` : "Local mod"}
-            {row.author ? ` · ${row.author}` : ""}
-          </p>
-          {row.description && <p className="mod-card-desc">{row.description}</p>}
+        <EntityCard
+          key={row.id}
+          as="li"
+          tone={row.state === "error" ? "blocked" : undefined}
+          leading={
+            <input
+              className="wf-check"
+              type="checkbox"
+              aria-label={row.name}
+              checked={enabled.includes(row.id)}
+              disabled={!allowed}
+              onChange={(e) => onToggle(row.id, e.target.checked)}
+            />
+          }
+          title={row.name}
+          badge={row.format === "obsidian" ? <Chip>Obsidian</Chip> : undefined}
+          status={<Chip>{STATE_LABEL[row.state]}</Chip>}
+          meta={`${row.version ? `v${row.version}` : "Local mod"}${row.author ? ` · ${row.author}` : ""}`}
+        >
+          {row.description && <p className="entity-card-snippet">{row.description}</p>}
           {row.permissions.length > 0 && (
-            <div className="mod-perms">
+            <div className="tag-chips">
               {row.permissions.map((p) => {
                 const desc = describePermission(p);
                 return (
-                  <span key={p} className="mod-perm-pill" title={desc.summary}>
+                  <Chip key={p} title={desc.summary}>
                     {desc.label}
-                  </span>
+                  </Chip>
                 );
               })}
             </div>
@@ -222,7 +207,7 @@ export function ModRows({
               </Button>
             )}
           </div>
-        </li>
+        </EntityCard>
       ))}
     </ul>
   );
@@ -491,32 +476,33 @@ export function ModsPanel() {
           {filteredCatalog.map((m) => {
             const installed = rows.some((r) => r.id === m.id);
             return (
-              <li key={m.id} className="mod-card">
-                <div className="mod-card-head">
-                  <span className="mod-card-title">{m.name}</span>
-                  <div className="mod-card-badges">
-                    {m.format === "obsidian" && <span className="mod-badge mod-badge--obsidian">Obsidian</span>}
-                    {installed && <span className="mod-badge mod-badge--running">Installed</span>}
-                  </div>
-                </div>
-                <p className="mod-card-meta">
-                  v{m.version}
-                  {m.author ? ` · ${m.author}` : ""} ·{" "}
-                  <a href={`https://github.com/${m.repo}`} target="_blank" rel="noopener noreferrer">
-                    GitHub
-                  </a>
-                </p>
-                {m.description && <p className="mod-card-desc">{m.description}</p>}
-                <div className="mod-perms">
+              <EntityCard
+                key={m.id}
+                as="li"
+                title={m.name}
+                badge={m.format === "obsidian" ? <Chip>Obsidian</Chip> : undefined}
+                status={installed ? <Chip>Installed</Chip> : undefined}
+                meta={
+                  <>
+                    v{m.version}
+                    {m.author ? ` · ${m.author}` : ""} ·{" "}
+                    <a href={`https://github.com/${m.repo}`} target="_blank" rel="noopener noreferrer">
+                      GitHub
+                    </a>
+                  </>
+                }
+              >
+                {m.description && <p className="entity-card-snippet">{m.description}</p>}
+                <div className="tag-chips">
                   {m.permissions.length === 0 ? (
-                    <span className="mod-perm-pill">No special permissions</span>
+                    <Chip>No special permissions</Chip>
                   ) : (
                     m.permissions.map((p) => {
                       const d = describePermission(p);
                       return (
-                        <span key={p} className="mod-perm-pill" title={d.summary}>
+                        <Chip key={p} title={d.summary}>
                           {d.label}
-                        </span>
+                        </Chip>
                       );
                     })
                   )}
@@ -531,7 +517,7 @@ export function ModsPanel() {
                     {installed ? "Reinstall" : "Install"}
                   </Button>
                 </div>
-              </li>
+              </EntityCard>
             );
           })}
         </ul>

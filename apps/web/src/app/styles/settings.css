@@ -283,66 +283,12 @@
   gap: 12px;
 }
 .mod-catalog-grid { margin: 12px 0 0; }
-.mod-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  min-width: 0;
-}
-.mod-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.mod-card-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: var(--fs);
-  min-width: 0;
-}
-.mod-card-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; flex: none; }
-.mod-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1.4;
-  background: var(--surface2);
-  color: var(--muted);
-  border: 1px solid var(--line);
-  white-space: nowrap;
-}
-.mod-badge--running { background: var(--good-bg, var(--surface2)); color: var(--good, var(--ink)); border-color: transparent; }
-.mod-badge--error { background: var(--danger-bg, var(--surface2)); color: var(--danger, var(--ink)); border-color: transparent; }
-.mod-badge--obsidian { background: var(--info-bg, var(--surface2)); color: var(--info, var(--ink)); border-color: transparent; }
-.mod-card-meta { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
-.mod-card-desc { margin: 0; font-size: var(--fs-sm); color: var(--text); line-height: 1.45; }
-.mod-perms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mod-perm-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: var(--r-sm);
-  font-size: var(--fs-micro);
-  background: var(--surface2);
-  color: var(--muted);
-}
 .mod-card-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: auto;
-  padding-top: 6px;
+  margin-top: 10px;
 }
 .mod-toolbar {
   display: flex;
