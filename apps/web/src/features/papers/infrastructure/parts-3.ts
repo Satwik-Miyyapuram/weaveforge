@@ -251,6 +251,56 @@ export async function fetchZoteroItemKeys(req: ZoteroPageRequest): Promise<Set<s
   );
 }
 
+/**
+ * Every collection key under `rootKey` (including `rootKey` itself), walked via
+ * `parentCollection`. Zotero's `/collections/<key>/items/top` only returns items
+ * placed directly in `<key>`, whereas Zotero Desktop shows subcollection items
+ * too. Falls back to `[rootKey]` if `/collections` cannot be read.
+ */
+export async function fetchZoteroSubcollectionKeys(
+  baseUrl: string,
+  rootKey: string,
+  headers: Record<string, string>,
+  fetchFn: typeof fetch,
+): Promise<string[]> {
+  try {
+    const rows = await fetchAllZoteroItems<{
+      key?: string;
+      data?: { key?: string; parentCollection?: string | false | null };
+    }>({
+      baseUrl,
+      path: "/collections",
+      headers,
+      fetchFn,
+      label: "collections",
+    });
+    if (!Array.isArray(rows) || rows.length === 0) return [rootKey];
+    const childrenByParent = new Map<string, string[]>();
+    for (const row of rows) {
+      const k = row.data?.key ?? row.key;
+      const parent = row.data?.parentCollection;
+      if (!k || typeof parent !== "string" || !parent) continue;
+      const list = childrenByParent.get(parent) ?? [];
+      list.push(k);
+      childrenByParent.set(parent, list);
+    }
+    const seen = new Set<string>([rootKey]);
+    const queue = [rootKey];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const child of childrenByParent.get(current) ?? []) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          queue.push(child);
+        }
+      }
+    }
+    return [...seen];
+  } catch {
+    return [rootKey];
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -288,23 +338,39 @@ export class ZoteroSync {
     const libraryUrl = zoteroLibraryUrl(creds.library, this.baseUrl);
     const col = creds.collection;
 
-    // Read ALL remote items (paginated; scoped to the project's collection).
-    // Reading only the first page would make items past the page size look
-    // "missing" and get re-pushed every sync → duplicates. Pages after the
-    // first go out together — see `fetchAllZoteroItems`.
-    const remoteRaw = await fetchAllZoteroItems<{ data?: ZoteroItemData }>({
-      baseUrl: libraryUrl,
-      // Top-level items only. `/items` also returns attachments, notes and
-      // annotations, and a Zotero PDF attachment is titled "Preprint PDF" or
-      // "Full Text PDF" — which passed the `has a title` filter below, carried
-      // no DOI or arXiv id, and so keyed on its own title and was imported as
-      // though it were a paper. That is where the "Preprint PDF" entries in the
-      // library came from.
-      path: zoteroTopLevelPath(col),
-      headers,
-      fetchFn: this.fetchFn,
-      label: "list",
-    });
+    // Read ALL remote items (paginated; scoped to the project's collection AND
+    // its subcollections, matching Zotero Desktop's view).
+    let remoteRaw: { data?: ZoteroItemData }[];
+    if (col) {
+      const colKeys = await fetchZoteroSubcollectionKeys(libraryUrl, col, headers, this.fetchFn);
+      const batches = await mapWithConcurrency(colKeys, CONCURRENCY, (k) =>
+        fetchAllZoteroItems<{ data?: ZoteroItemData }>({
+          baseUrl: libraryUrl,
+          path: zoteroTopLevelPath(k),
+          headers,
+          fetchFn: this.fetchFn,
+          label: "list",
+        }),
+      );
+      const seenKeys = new Set<string>();
+      remoteRaw = [];
+      for (const item of batches.flat()) {
+        const k = item.data?.key;
+        if (k) {
+          if (seenKeys.has(k)) continue;
+          seenKeys.add(k);
+        }
+        remoteRaw.push(item);
+      }
+    } else {
+      remoteRaw = await fetchAllZoteroItems<{ data?: ZoteroItemData }>({
+        baseUrl: libraryUrl,
+        path: zoteroTopLevelPath(undefined),
+        headers,
+        fetchFn: this.fetchFn,
+        label: "list",
+      });
+    }
     const remote = remoteRaw
       .map((r) => r.data)
       .filter((d): d is ZoteroItemData => !!d && !!d.title)
@@ -337,10 +403,16 @@ export class ZoteroSync {
    */
   private async pullItems(remote: ZoteroItemData[], indices: readonly number[]): Promise<number> {
     const pulledItems: ZoteroItemData[] = [];
+    let added = 0;
     for (const i of indices) {
       const d = remote[i]!;
-      await this.deps.addPaper(paperInputWithoutNulls(readyCore().zoteroRemoteToInput(d)));
-      if (this.deps.onItemTags && d.key) pulledItems.push(d);
+      try {
+        await this.deps.addPaper(paperInputWithoutNulls(readyCore().zoteroRemoteToInput(d)));
+        added += 1;
+        if (this.deps.onItemTags && d.key) pulledItems.push(d);
+      } catch (err) {
+        console.warn(`Could not import Zotero item "${d.title ?? d.key ?? "unknown"}":`, err);
+      }
     }
 
     if (pulledItems.length > 0 && this.deps.onItemTags) {
@@ -351,10 +423,16 @@ export class ZoteroSync {
       }
       for (const d of pulledItems) {
         const created = d.key ? byZoteroKey.get(d.key) : undefined;
-        if (created) await this.deps.onItemTags(created, d);
+        if (created) {
+          try {
+            await this.deps.onItemTags(created, d);
+          } catch (err) {
+            console.warn(`Could not sync tags for "${created.title}":`, err);
+          }
+        }
       }
     }
-    return indices.length;
+    return added;
   }
 
   /**

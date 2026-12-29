@@ -23,6 +23,7 @@ import type { ZoteroAnnotationPull } from "../domain/zotero";
 import {
   fetchAllZoteroItems,
   fetchZoteroItemKeys,
+  fetchZoteroSubcollectionKeys,
   isChildItem,
   zoteroHeaders,
   type ZoteroItemData,
@@ -297,9 +298,19 @@ export class ZoteroAnnotations {
 
     const [allowedPaperKeys, attachments, annotations, notes] = await Promise.all([
       col
-        // Top-level only: this set gates which parents count as papers, so
-        // letting attachment keys into it would defeat the collection scope.
-        ? fetchZoteroItemKeys({ baseUrl, path: zoteroTopLevelPath(col), headers, fetchFn: this.fetchFn })
+        // Top-level only across the collection and its subcollections, so
+        // annotations for papers in subcollections are included too.
+        ? (async () => {
+            const colKeys = await fetchZoteroSubcollectionKeys(baseUrl, col, headers, this.fetchFn);
+            const sets = await Promise.all(
+              colKeys.map((k) =>
+                fetchZoteroItemKeys({ baseUrl, path: zoteroTopLevelPath(k), headers, fetchFn: this.fetchFn }),
+              ),
+            );
+            const merged = new Set<string>();
+            for (const s of sets) for (const k of s) merged.add(k);
+            return merged;
+          })()
         : Promise.resolve(null),
       items("attachment"),
       items("annotation"),
