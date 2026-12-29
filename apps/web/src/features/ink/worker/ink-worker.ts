@@ -596,6 +596,9 @@ function handleMessage(message: InkWorkerMessage): void {
         state.width = message.width;
         state.height = message.height;
         state.dpr = message.dpr;
+        if (message.pageSize) {
+          state.renderer?.setPage(message.pageSize, state.buffer.paper);
+        }
         state.renderer?.resize(message.width, message.height, message.dpr);
         break;
       }

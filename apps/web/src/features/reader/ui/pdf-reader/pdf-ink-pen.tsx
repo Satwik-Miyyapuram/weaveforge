@@ -29,7 +29,7 @@ import { inkWetDpr, readInkTuning } from "@/features/ink/application/ink-tuning"
 import { backingRatio, type InkPalette } from "@/features/ink/render/parts-1";
 import { useInkPen } from "@/features/ink";
 import { cachedRect } from "@/features/ink";
-import { WetInkClear, clientToPenUnits, penPointsToPdfPath, penViewportScale } from "../../application/pdf-ink-pen";
+import { WetInkClear, PEN_UNITS_PER_PT, clientToPenUnits, penPointsToPdfPath, penViewportScale } from "../../application/pdf-ink-pen";
 
 export interface PdfInkPenProps {
   pageNumber: number;
@@ -141,8 +141,27 @@ export function PdfInkPen(props: PdfInkPenProps) {
     onStrokeEnd: () => {},
   });
   const { send, backend, session } = pen;
+  const rowPageSize = useCallback(() => {
+    const canvas = canvasRef.current;
+    const box = canvas?.getBoundingClientRect();
+    const page = pageBoxIn(sheetRef.current)?.getBoundingClientRect() ?? box;
+    if (!box || box.width < 1 || box.height < 1) {
+      return {
+        width: Math.max(2100, latest.current.projection.pageWidth * PEN_UNITS_PER_PT * 2.5),
+        height: Math.max(2970, latest.current.projection.pageHeight * PEN_UNITS_PER_PT),
+      };
+    }
+    const ox = page ? page.left - box.left : 0;
+    const oy = page ? page.top - box.top : 0;
+    const s = Math.max(0.1, latest.current.scale);
+    return {
+      width: Math.max(2100, ((box.width - ox) / s) * PEN_UNITS_PER_PT + 50),
+      height: Math.max(2970, ((box.height - oy) / s) * PEN_UNITS_PER_PT + 50),
+    };
+  }, []);
+
   wet.current ??= new WetInkClear(
-    () => send({ type: "load-page", pageIndex, chunk: null }),
+    () => send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize() }),
     () => session.active,
   );
 
@@ -161,8 +180,8 @@ export function PdfInkPen(props: PdfInkPenProps) {
   /** The page and the paper's palette, again for a renderer that came up late. */
   useEffect(() => {
     send({ type: "palette", colours: palette });
-    send({ type: "load-page", pageIndex, chunk: null });
-  }, [backend, send, palette, pageIndex]);
+    send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize() });
+  }, [backend, send, palette, pageIndex, rowPageSize]);
 
   /** Sync the wet-ink canvas backing size and page-corner camera offset. */
   const lastLayout = useRef<{ w: number; h: number; ox: number; oy: number; scale: number; dpr: number } | null>(null);
@@ -190,7 +209,11 @@ export function PdfInkPen(props: PdfInkPenProps) {
         return;
       }
       lastLayout.current = { w: box.width, h: box.height, ox, oy, scale, dpr };
-      send({ type: "resize", width: box.width, height: box.height, dpr });
+      const pageSize = {
+        width: Math.max(2100, ((box.width - ox) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
+        height: Math.max(2970, ((box.height - oy) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
+      };
+      send({ type: "resize", width: box.width, height: box.height, dpr, pageSize });
       send({
         type: "viewport",
         transform: {
