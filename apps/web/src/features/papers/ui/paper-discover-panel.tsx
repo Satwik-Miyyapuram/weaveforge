@@ -38,6 +38,9 @@ const SORT_OPTIONS: readonly { value: DiscoverSort; label: string }[] = [
 ];
 
 const SOURCE_LABELS: Record<DiscoverPaperHit["sources"][number], string> = {
+  huggingface: "Hugging Face",
+  europepmc: "Europe PMC",
+  crossref: "Crossref",
   openalex: "OpenAlex",
   "semantic-scholar": "Semantic Scholar",
   arxiv: "arXiv",
@@ -164,7 +167,7 @@ export function PaperDiscoverResults({
     setActiveIndex(0);
     const timer = window.setTimeout(() => {
       void runSearch(trimmed, controller.signal);
-    }, 180);
+    }, 280);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -390,13 +393,13 @@ export function PaperDiscoverResults({
         </Chip>
       </div>
 
-      {warnings.length > 0 && (
+      {warnings.length > 0 && hits.length === 0 && (
         <p className="muted discover-warning" role="status">
           {warnings.join(" · ")}
         </p>
       )}
       {error && <FormError>{error}</FormError>}
-      {busy && <p className="muted" role="status">Searching OpenAlex, Semantic Scholar, and arXiv…</p>}
+      {busy && <p className="muted" role="status">Searching literature…</p>}
       {!busy && !error && searchedQuery && hits.length === 0 && (
         <p className="muted">No matching papers found for “{searchedQuery}”.</p>
       )}
