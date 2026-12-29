@@ -59,11 +59,14 @@ function chordOf(e: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKe
   return { key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey };
 }
 
+type PaletteSort = HitSort | "type";
+
 /** The sort chips' labels (UI copy). */
-const HIT_SORTS: readonly { value: HitSort; label: string }[] = [
+const HIT_SORTS: readonly { value: PaletteSort; label: string }[] = [
   { value: "relevance", label: "Best match" },
   { value: "newest", label: "Newest" },
   { value: "title", label: "A–Z" },
+  { value: "type", label: "By type" },
 ];
 
 /** The three palette tabs in cycle order. */
@@ -313,7 +316,7 @@ export function JumpToPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const openRef = useRef(false);
   openRef.current = open;
-  const [sort, setSort] = useState<HitSort>("relevance");
+  const [sort, setSort] = useState<PaletteSort>("relevance");
   const [preview, setPreview] = useState(false);
   // Warmed on open, not on mount: the palette is in the shell of every screen.
   //
@@ -650,7 +653,7 @@ export function JumpToPalette() {
 
   /** The chosen order applies to search results only, not the empty-query list. */
   const sorted = useMemo(
-    () => (mode === "search" && query.trim() ? sortHits(filtered, sort) : filtered),
+    () => (mode === "search" && query.trim() ? sortHits(filtered, sort === "type" ? "relevance" : sort) : filtered),
     [mode, query, filtered, sort],
   );
 
@@ -729,22 +732,22 @@ export function JumpToPalette() {
       ]);
     }
     if (mode === "literature") return [];
-    const rows: Entry[] = [
-      ...matchingPages(pages, query).map((page) => ({
-        group: "Pages" as const,
-        key: `page:${page.path}`,
-        label: page.label,
-        run: leave(() => router.push(page.path)),
-      })),
-      ...sorted.map((c) => ({
-        group: !query.trim() && c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
-        key: `${c.kind}-${c.id}`,
-        label: c.label,
-        meta: c.detail,
-        excerpt: c.excerpt,
-        updatedAt: c.updatedAt,
-        run: () => go(c),
-      })),
+    const hitRows: Entry[] = sorted.map((c) => ({
+      group: !query.trim() && c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
+      key: `${c.kind}-${c.id}`,
+      label: c.label,
+      meta: c.detail,
+      excerpt: c.excerpt,
+      updatedAt: c.updatedAt,
+      run: () => go(c),
+    }));
+    const pageRows: Entry[] = matchingPages(pages, query).map((page) => ({
+      group: "Pages" as const,
+      key: `page:${page.path}`,
+      label: page.label,
+      run: leave(() => router.push(page.path)),
+    }));
+    const actionRows: Entry[] = [
       ...modPaletteHits.map((hit) => ({
         group: "Actions" as const,
         key: `mod-palette:${hit.id}`,
@@ -754,8 +757,19 @@ export function JumpToPalette() {
       })),
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
-    return groupPaletteRows(rows);
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, modPaletteHits]);
+
+    // Active search defaults to a single relevance-ranked Results list across
+    // papers, notes, and sections; choosing "By type" splits them into buckets.
+    if (query.trim() && sort !== "type") {
+      const grouped: { label: string; rows: Entry[] }[] = [];
+      if (hitRows.length > 0) grouped.push({ label: "Results", rows: hitRows });
+      if (pageRows.length > 0) grouped.push({ label: "Pages", rows: pageRows });
+      if (actionRows.length > 0) grouped.push({ label: "Actions", rows: actionRows });
+      return grouped;
+    }
+
+    return groupPaletteRows([...pageRows, ...hitRows, ...actionRows]);
+  }, [mode, pages, query, sorted, sort, router, menuActions, mac, commands, go, modPaletteHits]);
 
   /** Turn a fruitless search into the note it was looking for. */
   const createFromQuery = useCallback(async () => {
@@ -877,6 +891,9 @@ export function JumpToPalette() {
       </div>
       {mode === "search" && !query.trim() && history.length > 0 && (
         <ul className="jump-to-history" aria-label="Recent searches">
+          <li className="jump-to-meta" style={{ alignSelf: "center" }} aria-hidden="true">
+            Recent searches:
+          </li>
           {history.slice(0, 6).map((entry) => (
             <li key={entry}>
               <Chip
