@@ -35,14 +35,31 @@ Each mod shows its version, its author, what it **can use** (for example
 A mod that fails shows its error in red under its name; the rest of the app
 keeps working. **Open** goes to the mod's page.
 
-## Install a mod
+## Install a mod or Obsidian plugin
 
-In **Settings → Editor and writing → Mods**, under **Install a mod**:
+In **Settings → Mods**, under **Install a mod or Obsidian plugin**:
 
-- **Install from GitHub**: type the repository as `owner/repo` or paste its
-  address, then click the button. WeaveForge downloads the mod's files from the
-  repository's default branch.
-- **Install from folder**: pick the mod's folder on your computer.
+- **Install from GitHub**: type any WeaveForge mod or Obsidian community plugin
+  repository as `owner/repo` or paste its address, then click the button.
+  WeaveForge downloads `manifest.json`, `main.js`, and optional `styles.css`
+  from the latest release (or default branch).
+- **Install from folder**: pick a local mod or Obsidian plugin folder containing
+  `manifest.json` and `main.js`.
+- **Browse mods.weaveforge.org**: search the community catalog and inspect
+  required permissions before installing.
+
+### Obsidian community plugins
+
+WeaveForge natively detects standard Obsidian plugin manifests and runs their
+CommonJS `main.js` bundles through an in-process `obsidian` compatibility layer
+(supporting `Plugin`, `PluginSettingTab`, `Setting`, `Modal`, `Notice`,
+`app.vault`, `app.workspace`, `app.metadataCache`, commands, status bar items,
+markdown code block processors, and `@codemirror/*` modules).
+
+- Obsidian plugins appear with an **Obsidian plugin** badge on their row in
+  **Settings → Mods**.
+- When an Obsidian plugin registers a settings tab (`addSettingTab`), click
+  **Configure** on its row to open its settings dialog.
 
 Either way the mod is copied into `.weaveforge/mods/<its id>/` and starts off.
 Tick it to turn it on. You can also copy a mod's folder into

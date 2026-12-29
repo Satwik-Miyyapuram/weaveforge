@@ -3,13 +3,18 @@ import {
   checkManifest,
   createModApi,
   findMods,
+  looksLikeObsidianBundle,
+  runObsidianPluginBundle,
   startMod,
+  type ModApi,
   type ModFiles,
+  type ModFormat,
   type ModHost,
   type ModManifest,
   type ModModule,
   type ModPermission,
   type ModPlatform,
+  type ObsidianSettingTabHandle,
 } from "@weaveforge/mod-api";
 
 export interface ModSwitches {
@@ -25,8 +30,10 @@ export interface ModRuntimeDeps {
   switches: () => ModSwitches;
   /** The host one mod's API is built over; `report` puts an error on its row. */
   host: (manifest: ModManifest, report: (error: unknown) => void) => ModHost;
-  /** Evaluates a bundle as an ES module and returns its namespace. */
+  /** Evaluates a native ESM bundle and returns its namespace. */
   importCode: (code: string) => Promise<unknown>;
+  /** Optional extra CommonJS modules exposed to Obsidian plugins via `require(...)`. */
+  obsidianModules?: Record<string, unknown>;
   /** Adds a mod's stylesheet; returns its remover. */
   addStyle: (modId: string, css: string) => () => void;
 }
@@ -38,7 +45,9 @@ export interface ModStatus {
   version?: string;
   description?: string;
   author?: string;
+  format?: ModFormat;
   permissions: readonly ModPermission[];
+  settingTabs?: readonly ObsidianSettingTabHandle[];
   state: "off" | "running" | "error";
   errors: string[];
 }
@@ -70,14 +79,21 @@ async function describe(files: ModFiles, folder: string): Promise<ModStatus> {
   return row(check.manifest, "off");
 }
 
-function row(m: ModManifest, state: ModStatus["state"], errors: string[] = []): ModStatus {
+function row(
+  m: ModManifest,
+  state: ModStatus["state"],
+  errors: string[] = [],
+  settingTabs?: readonly ObsidianSettingTabHandle[],
+): ModStatus {
   return {
     id: m.id,
     name: m.name,
     version: m.version,
     description: m.description,
     author: m.author,
+    format: m.format,
     permissions: m.permissions,
+    ...(settingTabs && settingTabs.length > 0 ? { settingTabs } : {}),
     state,
     errors,
   };
@@ -117,15 +133,6 @@ export function createModRuntime(deps: ModRuntimeDeps) {
     const code = await files.readText(`${base}/${m.entry}`).catch(() => null);
     if (runId !== activeRunId) return null;
     if (code === null) return row(m, "error", [`${m.entry} is missing`]);
-    let mod: ModModule | null;
-    try {
-      mod = asModule(await deps.importCode(code));
-    } catch (error) {
-      if (runId !== activeRunId) return null;
-      return row(m, "error", [message(error)]);
-    }
-    if (runId !== activeRunId) return null;
-    if (!mod) return row(m, "error", [`${m.entry} exports no onload`]);
 
     const report = (error: unknown) => {
       if (runId !== activeRunId) return;
@@ -136,6 +143,42 @@ export function createModRuntime(deps: ModRuntimeDeps) {
     if (runId !== activeRunId) return null;
     const removeStyle = css ? deps.addStyle(m.id, css) : () => {};
     const { api, disposeAll } = createModApi(m, deps.host(m, report));
+
+    const registeredTabs: ObsidianSettingTabHandle[] = [];
+    let mod: ModModule | null = null;
+    const isObsidian = m.format === "obsidian" || looksLikeObsidianBundle(code);
+    try {
+      if (isObsidian) {
+        mod = runObsidianPluginBundle(code, api as ModApi, m, {
+          extraModules: deps.obsidianModules,
+          onSettingTab: (tab) => {
+            registeredTabs.push(tab);
+            return () => {
+              const idx = registeredTabs.indexOf(tab);
+              if (idx >= 0) registeredTabs.splice(idx, 1);
+            };
+          },
+        });
+      } else {
+        mod = asModule(await deps.importCode(code));
+      }
+    } catch (error) {
+      disposeAll();
+      removeStyle();
+      if (runId !== activeRunId) return null;
+      return row(m, "error", [message(error)]);
+    }
+    if (runId !== activeRunId) {
+      disposeAll();
+      removeStyle();
+      return null;
+    }
+    if (!mod) {
+      disposeAll();
+      removeStyle();
+      return row(m, "error", [`${m.entry} exports no onload`]);
+    }
+
     const started = await startMod(mod, api);
     if (runId !== activeRunId) {
       if (started.ok) {
@@ -162,7 +205,7 @@ export function createModRuntime(deps: ModRuntimeDeps) {
         removeStyle();
       }
     });
-    return row(m, "running");
+    return row(isObsidian ? { ...m, format: "obsidian" } : m, "running", [], [...registeredTabs]);
   }
 
   return {

@@ -2,6 +2,9 @@
  * The app's one mod runtime, wired to the open workspace folder, the
  * workspace settings file and the MCP tool layer.
  */
+import * as cmLanguage from "@codemirror/language";
+import * as cmState from "@codemirror/state";
+import * as cmView from "@codemirror/view";
 import { hasPermission, type ModPlatform } from "@weaveforge/mod-api";
 
 import { getContainer } from "@/bootstrap";
@@ -86,6 +89,11 @@ export function appModRuntime(): ModRuntime {
       });
     },
     importCode,
+    obsidianModules: {
+      "@codemirror/view": cmView,
+      "@codemirror/state": cmState,
+      "@codemirror/language": cmLanguage,
+    },
     addStyle,
   });
   return runtime;

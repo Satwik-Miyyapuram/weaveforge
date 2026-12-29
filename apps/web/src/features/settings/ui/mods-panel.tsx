@@ -1,8 +1,9 @@
 "use client";
 
-import { describePermission, MODS_DIR, type ModPermission } from "@weaveforge/mod-api";
+import { describePermission, MODS_DIR, type ModPermission, type ObsidianSettingTabHandle } from "@weaveforge/mod-api";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Modal } from "@/components/modal";
 
 const MODS_REGISTRY_URL = "https://mods.weaveforge.org/index.json";
 
@@ -29,20 +30,41 @@ import { workspaceSettings } from "../application/workspace-settings";
 
 const STATE_LABEL: Record<ModStatus["state"], string> = { off: "Off", running: "Running", error: "Failed" };
 
+/** Mounts an Obsidian plugin's `PluginSettingTab` inside a WeaveForge Modal. */
+function PluginSettingsModal({ tab, onClose }: { tab: ObsidianSettingTabHandle; onClose: () => void }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    tab.display(el);
+    return () => {
+      tab.hide();
+      el.replaceChildren();
+    };
+  }, [tab]);
+  return (
+    <Modal title={`${tab.pluginName} — Settings`} onClose={onClose}>
+      <div ref={hostRef} className="obsidian-settings-host" />
+    </Modal>
+  );
+}
+
 /** The installed mods, each with its switch, details and errors. */
 export function ModRows({
   rows,
   allowed,
   enabled,
   onToggle,
+  onConfigure,
 }: {
   rows: readonly ModStatus[];
   allowed: boolean;
   enabled: readonly string[];
   onToggle: (id: string, on: boolean) => void;
+  onConfigure?: (tab: ObsidianSettingTabHandle) => void;
 }) {
   if (rows.length === 0) {
-    return <p className="muted api-token-intro">No mods installed. Install one below, or put its folder in <code>{MODS_DIR}/</code>.</p>;
+    return <p className="muted api-token-intro">No mods installed. Install a WeaveForge mod or Obsidian plugin below, or put its folder in <code>{MODS_DIR}/</code>.</p>;
   }
   return (
     <ul className="module-switches mod-list">
@@ -60,8 +82,17 @@ export function ModRows({
             {row.name}
           </label>
           <span className="muted">
+            {row.format === "obsidian" && <>Obsidian plugin · </>}
             {row.version && <> v{row.version}</>}
             {row.author && <> · {row.author}</>} · {STATE_LABEL[row.state]} · <Link href={`/mods?id=${encodeURIComponent(row.id)}`}>Open</Link>
+            {row.state === "running" && row.settingTabs && row.settingTabs.length > 0 && onConfigure && (
+              <>
+                {" "}·{" "}
+                <Button size="sm" variant="ghost" onClick={() => onConfigure(row.settingTabs![0]!)}>
+                  Configure
+                </Button>
+              </>
+            )}
           </span>
           {row.description && <p className="muted api-token-intro">{row.description}</p>}
           {row.permissions.length > 0 && (
@@ -117,6 +148,7 @@ export function ModsPanel() {
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [browseQuery, setBrowseQuery] = useState("");
   const [catalog, setCatalog] = useState<RegistryModEntry[]>([]);
+  const [activeSettingsTab, setActiveSettingsTab] = useState<ObsidianSettingTabHandle | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
   async function loadCatalog() {
@@ -202,13 +234,26 @@ export function ModsPanel() {
         />
         Allow community mods
       </label>
-      <ModRows rows={rows} allowed={allowCommunityMods} enabled={enabled} onToggle={toggle} />
+      <ModRows
+        rows={rows}
+        allowed={allowCommunityMods}
+        enabled={enabled}
+        onToggle={toggle}
+        onConfigure={setActiveSettingsTab}
+      />
+      {activeSettingsTab && (
+        <PluginSettingsModal tab={activeSettingsTab} onClose={() => setActiveSettingsTab(null)} />
+      )}
       <div className="module-presets">
         <Button size="sm" onClick={() => void appModRuntime().reload()}>
           Reload mods
         </Button>
       </div>
-      <h3 className="settings-group">Install a mod</h3>
+      <h3 className="settings-group">Install a mod or Obsidian plugin</h3>
+      <p className="muted api-token-intro">
+        Paste any WeaveForge mod or Obsidian community plugin GitHub repo (<code>owner/repo</code>), or pick a local
+        plugin folder containing <code>manifest.json</code> and <code>main.js</code>.
+      </p>
       <label className="field">
         <span>GitHub repo</span>
         <input value={repo} placeholder="owner/repo" onChange={(e) => setRepo(e.target.value)} />
