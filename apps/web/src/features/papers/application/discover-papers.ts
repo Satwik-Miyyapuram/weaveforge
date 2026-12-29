@@ -1,6 +1,6 @@
 import type { PaperSummary } from "@weaveforge/core";
 import { relayUrl } from "@/lib/parts";
-import { fetchSemanticScholar, semanticScholarUrl } from "@/lib/semantic-scholar-fetch";
+import { semanticScholarUrl } from "@/lib/semantic-scholar-fetch";
 
 export type DiscoverSource = "openalex" | "semantic-scholar" | "arxiv";
 export type DiscoverSort = "relevance" | "citations" | "newest";
@@ -39,6 +39,10 @@ export interface DiscoverQueryOptions {
   openAlexBaseUrl?: string;
   s2BaseUrl?: string;
   signal?: AbortSignal;
+  /** Per-source timeout in ms (defaults to 5000ms so a slow source never stalls search). */
+  timeoutMs?: number;
+  /** Called progressively as each source resolves so the UI shows hits immediately. */
+  onPartial?: (partial: DiscoverSearchResult) => void;
 }
 
 export interface DiscoverSearchResult {
@@ -47,6 +51,35 @@ export interface DiscoverSearchResult {
 }
 
 const OPENALEX_URL = "https://api.openalex.org/works";
+const DEFAULT_SOURCE_TIMEOUT_MS = 5000;
+const CACHE_TTL_MS = 2 * 60 * 1000;
+const searchCache = new Map<string, { at: number; combined: DiscoverPaperHit[]; warnings: string[] }>();
+
+function withSourceTimeout(parent: AbortSignal | undefined, timeoutMs: number): {
+  signal: AbortSignal;
+  wasTimeout: () => boolean;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) controller.abort(parent.reason);
+    else parent.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error("timeout"));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    wasTimeout: () => timedOut,
+    cleanup: () => {
+      globalThis.clearTimeout(timer);
+      parent?.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
 const OPENALEX_SELECT =
   "id,title,doi,publication_year,authorships,cited_by_count,abstract_inverted_index,primary_location,open_access,best_oa_location,ids";
 const S2_SEARCH_FIELDS =
@@ -444,7 +477,9 @@ async function querySemanticScholar(
     signal: opts.signal,
     ...(opts.apiKey ? { headers: { "x-api-key": opts.apiKey } } : {}),
   };
-  const res = await fetchSemanticScholar(fetchFn, `${base}/paper/search?${params.toString()}`, init);
+  // Direct fetch (no multi-second 429 retry loop) so live search fails fast on rate-limit
+  // and falls back immediately to OpenAlex + arXiv.
+  const res = await fetchFn(`${base}/paper/search?${params.toString()}`, init);
   if (!res.ok) throw new Error(`Semantic Scholar returned ${res.status}`);
   const body = (await res.json()) as { data?: S2SearchPaper[] };
   return (body.data ?? [])
@@ -475,48 +510,101 @@ async function queryArxiv(
 
 /**
  * Federated literature search across OpenAlex, Semantic Scholar, and arXiv in parallel.
- * Deduplicates across sources, tags papers already in the user's library, and gracefully
- * falls back when individual sources fail or rate-limit.
+ * Streams partial results via `onPartial` as each source finishes, enforces a per-source
+ * timeout so a slow/rate-limited source never stalls results, and caches recent queries.
  */
 export async function searchLiterature(opts: DiscoverQueryOptions): Promise<DiscoverSearchResult> {
   const query = opts.query.trim();
   if (!query) return { hits: [], warnings: [] };
 
+  const useCache = !opts.fetchFn;
+  const cacheKey = `${query.toLowerCase()}|${opts.yearFrom ?? ""}|${opts.sort ?? "relevance"}`;
+  if (useCache) {
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+      const deduped = dedupeAndMatchLibrary(cached.combined, opts.library ?? []);
+      const hits = filterAndSortDiscoverHits(deduped, {
+        yearFrom: opts.yearFrom,
+        openAccessOnly: opts.openAccessOnly,
+        sort: opts.sort,
+        limit: opts.limit ?? 25,
+      });
+      return { hits, warnings: cached.warnings };
+    }
+  }
+
   const fetchFn: typeof fetch = opts.fetchFn ?? ((...args) => fetch(...args));
   const limit = opts.limit ?? 25;
   const perSource = Math.min(20, Math.max(10, Math.ceil(limit * 0.8)));
-
-  const settled = await Promise.allSettled([
-    queryOpenAlex(query, perSource, opts, fetchFn),
-    querySemanticScholar(query, perSource, opts, fetchFn),
-    queryArxiv(query, perSource, opts, fetchFn),
-  ]);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
 
   const labels = ["OpenAlex", "Semantic Scholar", "arXiv"] as const;
   const combined: DiscoverPaperHit[] = [];
   const warnings: string[] = [];
   let succeeded = 0;
 
-  settled.forEach((result, i) => {
-    if (result.status === "fulfilled") {
+  const emitPartial = () => {
+    if (!opts.onPartial || opts.signal?.aborted) return;
+    const deduped = dedupeAndMatchLibrary(combined, opts.library ?? []);
+    const hits = filterAndSortDiscoverHits(deduped, {
+      yearFrom: opts.yearFrom,
+      openAccessOnly: opts.openAccessOnly,
+      sort: opts.sort,
+      limit,
+    });
+    opts.onPartial({ hits, warnings: [...warnings] });
+  };
+
+  const runSource = async (
+    index: 0 | 1 | 2,
+    fn: (signal: AbortSignal) => Promise<DiscoverPaperHit[]>,
+  ): Promise<void> => {
+    const guard = withSourceTimeout(opts.signal, timeoutMs);
+    try {
+      const rows = await fn(guard.signal);
       succeeded += 1;
-      combined.push(...result.value);
-    } else {
-      const err = result.reason;
-      if (err instanceof DOMException && err.name === "AbortError") {
+      combined.push(...rows);
+      emitPartial();
+    } catch (err) {
+      if (!guard.wasTimeout() && (opts.signal?.aborted || (err instanceof DOMException && err.name === "AbortError"))) {
         throw err;
       }
       const msg = err instanceof Error ? err.message : String(err);
       warnings.push(
-        msg.includes("429")
-          ? `${labels[i]} rate-limited — showing results from other sources`
-          : `${labels[i]} unavailable`,
+        guard.wasTimeout()
+          ? `${labels[index]} timed out — showing results from other sources`
+          : msg.includes("429")
+            ? `${labels[index]} rate-limited — showing results from other sources`
+            : `${labels[index]} unavailable`,
       );
+      if (succeeded > 0) emitPartial();
+    } finally {
+      guard.cleanup();
     }
-  });
+  };
+
+  const settled = await Promise.allSettled([
+    runSource(0, (signal) => queryOpenAlex(query, perSource, { ...opts, signal }, fetchFn)),
+    runSource(1, (signal) => querySemanticScholar(query, perSource, { ...opts, signal }, fetchFn)),
+    runSource(2, (signal) => queryArxiv(query, perSource, { ...opts, signal }, fetchFn)),
+  ]);
+
+  for (const res of settled) {
+    if (res.status === "rejected") {
+      throw res.reason;
+    }
+  }
 
   if (succeeded === 0) {
     throw new Error("Could not reach OpenAlex, Semantic Scholar, or arXiv. Check your connection and try again.");
+  }
+
+  if (useCache) {
+    searchCache.set(cacheKey, { at: Date.now(), combined: [...combined], warnings: [...warnings] });
+    if (searchCache.size > 40) {
+      const oldest = searchCache.keys().next().value;
+      if (oldest) searchCache.delete(oldest);
+    }
   }
 
   const deduped = dedupeAndMatchLibrary(combined, opts.library ?? []);
@@ -565,13 +653,21 @@ export async function fetchDiscoverNeighbours(
       .map((f) => `${nestedKey}.${f}`)
       .join(",");
     const url = `${base}/paper/${encodeURIComponent(paperId)}/${edge}?fields=${encodeURIComponent(fields)}&limit=${limit + 5}`;
-    const init: RequestInit | undefined = opts.apiKey ? { headers: { "x-api-key": opts.apiKey } } : undefined;
-    const res = await fetchSemanticScholar(fetchFn, url, init);
-    if (res.ok) {
-      const body = (await res.json()) as { data?: Record<string, S2SearchPaper | null>[] };
-      hits = (body.data ?? [])
-        .map((row) => semanticScholarPaperToHit(row[nestedKey] ?? {}))
-        .filter((h): h is DiscoverPaperHit => h !== null);
+    const guard = withSourceTimeout(undefined, DEFAULT_SOURCE_TIMEOUT_MS);
+    try {
+      const init: RequestInit = {
+        signal: guard.signal,
+        ...(opts.apiKey ? { headers: { "x-api-key": opts.apiKey } } : {}),
+      };
+      const res = await fetchFn(url, init);
+      if (res.ok) {
+        const body = (await res.json()) as { data?: Record<string, S2SearchPaper | null>[] };
+        hits = (body.data ?? [])
+          .map((row) => semanticScholarPaperToHit(row[nestedKey] ?? {}))
+          .filter((h): h is DiscoverPaperHit => h !== null);
+      }
+    } finally {
+      guard.cleanup();
     }
   } catch {
     // Fall through to OpenAlex

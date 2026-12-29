@@ -128,10 +128,16 @@ export function PaperDiscoverResults({
           apiKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "apiKey"),
           openAlexKey: typedCore().getUserIntegrationField(settings, "semantic-scholar", "openAlexKey"),
           signal,
+          onPartial: (partial) => {
+            if (signal?.aborted) return;
+            setHits(partial.hits);
+            setWarnings(partial.warnings);
+            setSearchedQuery(trimmed);
+            if (partial.hits.length > 0) setBusy(false);
+          },
         });
         if (signal?.aborted) return;
         setHits(result.hits);
-        setActiveIndex(0);
         setWarnings(result.warnings);
         setSearchedQuery(trimmed);
       } catch (err) {
@@ -155,9 +161,10 @@ export function PaperDiscoverResults({
       return;
     }
     const controller = new AbortController();
+    setActiveIndex(0);
     const timer = window.setTimeout(() => {
       void runSearch(trimmed, controller.signal);
-    }, 320);
+    }, 180);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
