@@ -2,7 +2,7 @@
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import s from "./scrolly.module.css";
-import { APP_URL, APP_VERSION, DOCS_URL, MODS_URL, REPO_URL, RELEASES_URL } from "./links";
+import { APP_URL, APP_VERSION, DEMO_URL, DOCS_URL, MODS_URL, REPO_URL, RELEASES_URL } from "./links";
 import "./looks.css";
 import { BrandMark, GitHubMark, ThemePicker, themeAttrs, useSiteTheme } from "./site-chrome";
 import { useScrolly } from "./use-scrolly";
@@ -67,7 +67,8 @@ export default function PitchPage() {
           <h2 className={s.h2}>Start with one paper.</h2>
           <p className={s.lede}>Paste a DOI. By the time it reaches section 3.2 it will still remember where it came from.</p>
           <div className={s.row} style={{ justifyContent: "center" }}>
-            <a className={k("btn cta-main btn-lg")} href={APP_URL}>Open the app</a>
+            <a className={k("btn cta-main btn-lg")} href={DEMO_URL}>Try live demo</a>
+            <a className={k("btn cta-alt btn-lg")} href={APP_URL}>Open the app</a>
             <a className={k("btn cta-alt btn-lg")} href={REPO_URL}>Read the source</a>
           </div>
           <p className={s.lede} style={{ marginTop: 24 }}>
@@ -224,7 +225,8 @@ function Hero({ crt }: { crt: boolean }) {
           the other five. WeaveForge keeps the thread.
         </p>
         <div className={s.row}>
-          <a className={k("btn cta-main btn-lg")} href={APP_URL}>Open the app</a>
+          <a className={k("btn cta-main btn-lg")} href={DEMO_URL}>Try live demo</a>
+          <a className={k("btn cta-alt btn-lg")} href={APP_URL}>Open the app</a>
           <a className={k("btn cta-alt btn-lg")} href="#chain">Follow one paper</a>
         </div>
         <div className={s.aud}>

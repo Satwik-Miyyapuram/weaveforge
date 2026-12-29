@@ -13,6 +13,8 @@ export const APP_VERSION = pkg.version;
  */
 export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "/";
 
+/** Interactive in-browser demo (zero sign-in, in-memory workspace). */
+export const DEMO_URL = process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.weaveforge.org/";
 /**
  * Documentation. The help docs live on their own host; the pitch's /docs
  * route only redirects there.
