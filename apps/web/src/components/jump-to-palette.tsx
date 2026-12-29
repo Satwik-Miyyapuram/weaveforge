@@ -367,50 +367,86 @@ export function JumpToPalette() {
     return () => window.removeEventListener("keydown", onPaletteTab, true);
   }, [open, mode]);
 
-  /**
-   * Ranked hits as palette rows, shared by both search paths.
-   *
-   * Extracted because the keyword pass and the hybrid pass produce the same
-   * `SearchHit` shape and must render identically — a semantic hit that looked
-   * different from a keyword hit would tell the reader which arm found it, which
-   * is not a distinction they asked for.
-   */
+/**
+ * Direct title/label matches from the live catalog (`items`), scored so exact
+ * phrase matches and all-token title matches always rank ahead of fuzzy or
+ * body-only search-index hits (and newly added papers appear immediately
+ * without waiting for a full index rebuild).
+ */
+function rankTitleMatches(items: readonly JumpItem[], query: string): JumpItem[] {
+  const lower = query.trim().toLowerCase();
+  if (!lower) return [];
+  const tokens = lower.split(/\s+/).filter((t) => t.length >= 2);
+  const scored: { item: JumpItem; score: number }[] = [];
+  for (const item of items) {
+    const title = item.title.toLowerCase();
+    const label = item.label.toLowerCase();
+    let score = 0;
+    if (title.startsWith(lower)) score = 100;
+    else if (title.includes(lower)) score = 80;
+    else if (label.includes(lower)) score = 70;
+    else if (tokens.length > 0) {
+      let matched = 0;
+      for (const tok of tokens) {
+        if (title.includes(tok) || label.includes(tok)) matched += 1;
+      }
+      if (matched === tokens.length) score = 60;
+      else if (tokens.length >= 2 && matched >= Math.ceil(tokens.length * 0.6)) {
+        score = 30 + Math.round((matched / tokens.length) * 20);
+      }
+    }
+    if (score > 0) scored.push({ item, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
+  return scored.slice(0, 20).map((s) => s.item);
+}
+
+/**
+ * Ranked hits as palette rows, shared by both search paths.
+ *
+ * Extracted because the keyword pass and the hybrid pass produce the same
+ * `SearchHit` shape and must render identically — a semantic hit that looked
+ * different from a keyword hit would tell the reader which arm found it, which
+ * is not a distinction they asked for.
+ */
   const rowsFromHits = useCallback(
     (hits: readonly SearchHit[]): JumpItem[] => {
       if (hits.length === 0) return [];
       const byKey = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
-      return hits.map((hit) => {
+      // Cap in-document (PDF page / highlight) hits per paper so one long PDF
+      // never floods the palette with dozens of near-identical page rows.
+      const perPaperDocCount = new Map<string, number>();
+      const out: JumpItem[] = [];
+      const seen = new Set<string>();
+      for (const hit of hits) {
         const kind = hit.kind as JumpItem["kind"];
         const inDocument = isInDocument(kind);
-        // An in-document hit never reuses the paper's catalog entry: it has to
-        // keep its own page-specific href, or every highlight would navigate to
-        // the top of the paper.
+        if (inDocument) {
+          const count = perPaperDocCount.get(hit.entityId) ?? 0;
+          if (count >= 2) continue;
+          perPaperDocCount.set(hit.entityId, count + 1);
+        }
         const known = inDocument ? undefined : byKey.get(`${kind}:${hit.entityId}`);
         const page = (hit.page ?? 0) + 1;
         const base = known ?? {
           title: hit.title,
           label: hit.title,
-          // "PDF · page 12" reads better than a bare kind for a page hit.
           detail:
             kind === "pdf"
               ? `PDF · page ${page}`
               : kind === "annotation"
                 ? `highlight · page ${page}`
                 : kind,
-          // The hit's own document id for in-document rows. The old
-          // `${entityId}#${kind}${page}` was shared by every highlight on the
-          // same page of the same paper, so React got duplicate keys and drew
-          // one highlight five times in place of five different ones.
           id: inDocument ? hit.id : hit.entityId,
           kind,
           href: hit.href,
         };
-        return { ...base, excerpt: hit.excerpt, updatedAt: hit.updatedAt };
-      }).filter((row, index, rows) =>
-        // One row per key: two hits resolving to the same entity (a note found
-        // by its title and its body) would otherwise render twice.
-        rows.findIndex((other) => other.kind === row.kind && other.id === row.id) === index,
-      );
+        const dedupeKey = `${base.kind}:${base.id}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        out.push({ ...base, excerpt: hit.excerpt, updatedAt: hit.updatedAt });
+      }
+      return out;
     },
     [items],
   );
@@ -436,7 +472,7 @@ export function JumpToPalette() {
     setSemanticRows(null);
     if (!q || !indexReady) return;
     let live = true;
-    void searchHybrid(q, { limit: 30, kinds: PALETTE_KINDS, excerpts: true })
+    void searchHybrid(q, { limit: 60, kinds: PALETTE_KINDS, excerpts: true })
       .then((hits) => {
         if (!live) return;
         // An empty answer is kept too: the fused ranking drops keyword hits that
@@ -457,22 +493,36 @@ export function JumpToPalette() {
     const q = query.trim();
     if (!q) return items.slice(0, 30);
 
-    // Index not built yet, or genuinely no ranked match: the substring pass
-    // still answers, so a title typed out is never hidden.
-    const lower = q.toLowerCase();
-    const bySubstring = () =>
-      items
-        .filter((c) => c.label.toLowerCase().includes(lower) || c.title.toLowerCase().includes(lower))
-        .slice(0, 30);
+    // Direct title matches always come first (exact phrase / all-token title
+    // matches beat fuzzy body hits and include newly added papers immediately).
+    const titleMatches = rankTitleMatches(items, q);
+    const indexRows =
+      semanticRows !== null
+        ? semanticRows
+        : rowsFromHits(searchIndex(q, { limit: 60, kinds: PALETTE_KINDS, excerpts: true }));
 
-    // The hybrid answer wins when it has arrived: the keyword ranking, stricter
-    // about partial matches, fused with the encoder's nearest passages.
-    if (semanticRows) return semanticRows.length > 0 ? semanticRows : bySubstring();
+    if (titleMatches.length === 0) return indexRows.slice(0, 30);
+    if (indexRows.length === 0) return titleMatches;
 
-    const hits = searchIndex(q, { limit: 30, kinds: PALETTE_KINDS, excerpts: true });
-    const ranked = rowsFromHits(hits);
-    if (ranked.length > 0) return ranked;
-    return bySubstring();
+    // Enrich title matches with any excerpt/updatedAt from the index, then
+    // append remaining non-duplicate index hits.
+    const indexByKey = new Map(indexRows.map((row) => [`${row.kind}:${row.id}`, row]));
+    const seen = new Set<string>();
+    const merged: JumpItem[] = [];
+    for (const item of titleMatches) {
+      const k = `${item.kind}:${item.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const indexed = indexByKey.get(k);
+      merged.push(indexed ? { ...item, excerpt: indexed.excerpt, updatedAt: indexed.updatedAt } : item);
+    }
+    for (const row of indexRows) {
+      const k = `${row.kind}:${row.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(row);
+    }
+    return merged.slice(0, 30);
   }, [items, query, searchIndex, rowsFromHits, semanticRows]);
 
   /** The chosen order applies to search results only, not the empty-query list. */

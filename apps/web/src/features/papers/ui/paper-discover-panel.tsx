@@ -191,6 +191,9 @@ export function PaperDiscoverResults({
     if (result.created) {
       const saved = await scaffoldNewPaperNote(result.paper, papers.updatePaper);
       await getContainer().zotero.autoPush(saved);
+      // Invalidate the workspace search index so the new paper is searchable immediately.
+      getContainer().search.invalidate();
+      void getContainer().search.ensure().catch(() => undefined);
     }
     setAddedByKey((prev) => ({ ...prev, [hit.key]: result.paper.id }));
     onAdded?.(result.paper, result.created);
