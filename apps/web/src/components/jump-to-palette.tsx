@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PaperSummary, SearchExcerpt, SearchHit } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
@@ -171,6 +171,121 @@ function readHistory(): string[] {
 /** Storage disabled or full: history is a convenience, not state. */
 function writeHistory(history: readonly string[]): void {
   writeStoredJson(HISTORY_KEY, history);
+}
+
+/** Strip punctuation/hyphens into spaces, lowercased. */
+function normWords(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Strip all non-alphanumerics, lowercased (so "COCO-Bench" matches "CoCoBench"). */
+function normCompact(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Direct title/label matches from the live catalog (`items`), scored so exact
+ * phrase, hyphen-insensitive ("COCO-Bench" ↔ "CoCoBench"), and all-token title
+ * matches always rank ahead of fuzzy or body-only search-index hits.
+ */
+function rankTitleMatches(items: readonly JumpItem[], query: string): JumpItem[] {
+  const lower = query.trim().toLowerCase();
+  const words = normWords(query);
+  const compact = normCompact(query);
+  if (!lower || !compact) return [];
+  const tokens = words.split(/\s+/).filter((t) => t.length >= 2);
+  const scored: { item: JumpItem; score: number }[] = [];
+  for (const item of items) {
+    const title = item.title.toLowerCase();
+    const label = item.label.toLowerCase();
+    const titleWords = normWords(item.title);
+    const labelWords = normWords(item.label);
+    const titleCompact = normCompact(item.title);
+    const labelCompact = normCompact(item.label);
+    let score = 0;
+    if (title.startsWith(lower) || titleCompact.startsWith(compact)) score = 110;
+    else if (title.includes(lower) || titleWords.includes(words)) score = 95;
+    else if (compact.length >= 3 && titleCompact.includes(compact)) score = 90;
+    else if (label.includes(lower) || labelWords.includes(words) || (compact.length >= 3 && labelCompact.includes(compact))) score = 80;
+    else if (tokens.length > 0) {
+      let matched = 0;
+      for (const tok of tokens) {
+        if (titleWords.includes(tok) || titleCompact.includes(tok) || labelWords.includes(tok) || labelCompact.includes(tok)) {
+          matched += 1;
+        }
+      }
+      if (matched === tokens.length) score = 65;
+      else if (tokens.length >= 2 && matched >= Math.ceil(tokens.length * 0.6)) {
+        score = 30 + Math.round((matched / tokens.length) * 20);
+      }
+    }
+    if (score > 0) scored.push({ item, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
+  return scored.slice(0, 20).map((s) => s.item);
+}
+
+/**
+ * Case- and punctuation-insensitive highlight inside a row title so searching
+ * "COCO-Bench" highlights "CoCoBench" directly in the title.
+ */
+function renderHighlightedTitle(text: string, query: string): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const compact = normCompact(q);
+  const ranges: [number, number][] = [];
+
+  if (compact.length >= 2) {
+    const chars: { ch: string; idx: number }[] = [];
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]!;
+      if (/[a-z0-9]/i.test(ch)) chars.push({ ch: ch.toLowerCase(), idx: i });
+    }
+    const flatText = chars.map((c) => c.ch).join("");
+    let pos = 0;
+    while (pos < flatText.length) {
+      const hit = flatText.indexOf(compact, pos);
+      if (hit < 0) break;
+      ranges.push([chars[hit]!.idx, chars[hit + compact.length - 1]!.idx + 1]);
+      pos = hit + compact.length;
+    }
+  }
+
+  if (ranges.length === 0) {
+    const tokens = Array.from(new Set(normWords(q).split(/\s+/).filter((t) => t.length >= 2)));
+    if (tokens.length > 0) {
+      const lower = text.toLowerCase();
+      for (const tok of tokens) {
+        let pos = 0;
+        while (pos < lower.length) {
+          const hit = lower.indexOf(tok, pos);
+          if (hit < 0) break;
+          ranges.push([hit, hit + tok.length]);
+          pos = hit + tok.length;
+        }
+      }
+    }
+  }
+
+  if (ranges.length === 0) return text;
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const r of ranges) {
+    const prev = merged[merged.length - 1];
+    if (prev && r[0] <= prev[1]) prev[1] = Math.max(prev[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < merged.length; i++) {
+    const [start, end] = merged[i]!;
+    if (start > cursor) out.push(<span key={`t${i}`}>{text.slice(cursor, start)}</span>);
+    out.push(<mark key={`m${i}`}>{text.slice(start, end)}</mark>);
+    cursor = end;
+  }
+  if (cursor < text.length) out.push(<span key="tail">{text.slice(cursor)}</span>);
+  return out;
 }
 
 /**
@@ -367,42 +482,8 @@ export function JumpToPalette() {
     return () => window.removeEventListener("keydown", onPaletteTab, true);
   }, [open, mode]);
 
-/**
- * Direct title/label matches from the live catalog (`items`), scored so exact
- * phrase matches and all-token title matches always rank ahead of fuzzy or
- * body-only search-index hits (and newly added papers appear immediately
- * without waiting for a full index rebuild).
- */
-function rankTitleMatches(items: readonly JumpItem[], query: string): JumpItem[] {
-  const lower = query.trim().toLowerCase();
-  if (!lower) return [];
-  const tokens = lower.split(/\s+/).filter((t) => t.length >= 2);
-  const scored: { item: JumpItem; score: number }[] = [];
-  for (const item of items) {
-    const title = item.title.toLowerCase();
-    const label = item.label.toLowerCase();
-    let score = 0;
-    if (title.startsWith(lower)) score = 100;
-    else if (title.includes(lower)) score = 80;
-    else if (label.includes(lower)) score = 70;
-    else if (tokens.length > 0) {
-      let matched = 0;
-      for (const tok of tokens) {
-        if (title.includes(tok) || label.includes(tok)) matched += 1;
-      }
-      if (matched === tokens.length) score = 60;
-      else if (tokens.length >= 2 && matched >= Math.ceil(tokens.length * 0.6)) {
-        score = 30 + Math.round((matched / tokens.length) * 20);
-      }
-    }
-    if (score > 0) scored.push({ item, score });
-  }
-  scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
-  return scored.slice(0, 20).map((s) => s.item);
-}
-
-/**
- * Ranked hits as palette rows, shared by both search paths.
+  /**
+   * Ranked hits as palette rows, shared by both search paths.
  *
  * Extracted because the keyword pass and the hybrid pass produce the same
  * `SearchHit` shape and must render identically — a semantic hit that looked
@@ -614,7 +695,7 @@ function rankTitleMatches(items: readonly JumpItem[], query: string): JumpItem[]
         run: leave(() => router.push(page.path)),
       })),
       ...sorted.map((c) => ({
-        group: c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
+        group: !query.trim() && c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
         key: `${c.kind}-${c.id}`,
         label: c.label,
         meta: c.detail,
@@ -825,7 +906,9 @@ function rankTitleMatches(items: readonly JumpItem[], query: string): JumpItem[]
                   <RowButton current={i === clampedActive} onClick={c.run}>
                     <div className="jump-to-row-body">
                       <div className="jump-to-row-head">
-                        <span className="jump-to-row-title">{c.label}</span>
+                        <span className="jump-to-row-title">
+                          {mode === "search" && query.trim() ? renderHighlightedTitle(c.label, query) : c.label}
+                        </span>
                         {c.meta && <span className="jump-to-meta">{c.meta}</span>}
                         {c.hint && <kbd className="jump-to-hint">{c.hint}</kbd>}
                       </div>

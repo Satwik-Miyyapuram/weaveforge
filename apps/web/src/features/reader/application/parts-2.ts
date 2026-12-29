@@ -257,6 +257,9 @@ export class ReferenceLookupService {
     private readonly papers: IPaperIdentityLookup & Pick<IPaperRepository, "listSummaries">,
     private readonly cache?: ReferenceLookupCache,
     private readonly now: () => number = () => Date.now(),
+    private readonly fallbackSearch?: (
+      ref: ParsedReference,
+    ) => Promise<{ metadata: PaperMetadata; sourceId: string } | null>,
   ) {}
 
   resolve(documentKey: string, ref: ParsedReference): Promise<ResolvedReference> {
@@ -322,6 +325,16 @@ export class ReferenceLookupService {
         continue; // try the next form of the same entry
       }
       return { status: "resolved", ...found, inLibrary: await this.libraryMatch(found.metadata) };
+    }
+    if (this.fallbackSearch) {
+      try {
+        const fallback = await this.fallbackSearch(ref);
+        if (fallback) {
+          return { status: "resolved", ...fallback, inLibrary: await this.libraryMatch(fallback.metadata) };
+        }
+      } catch {
+        // Fallback failed too; remain unresolved.
+      }
     }
     return { status: "unresolved" };
   }

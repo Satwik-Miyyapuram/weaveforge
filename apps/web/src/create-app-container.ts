@@ -43,6 +43,7 @@ import {
   type WiredBackend,
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
+import { searchLiterature } from "@/features/papers/application/discover-papers";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
 import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { keyedCreateShareLink, keyedManageShareLinks } from "./container/facades/share-link-paper-keys";
@@ -307,7 +308,44 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   });
 
   const readerReferences = new ReaderReferencesFacade({
-    lookup: new ReferenceLookupService(readerResolver, paperRepository, new IdbReferenceLookupCache()),
+    lookup: new ReferenceLookupService(
+      readerResolver,
+      paperRepository,
+      new IdbReferenceLookupCache(),
+      undefined,
+      async (ref) => {
+        const cleanRaw = (ref.title || ref.raw || "").replace(/[()[\]]+/g, " ").replace(/\s+/g, " ").trim();
+        const query = [cleanRaw, ref.authors[0], ref.year].filter(Boolean).join(" ").trim();
+        if (query.length < 3) return null;
+        const { hits } = await searchLiterature({
+          query,
+          yearFrom: ref.year ? ref.year - 1 : undefined,
+          limit: 6,
+          timeoutMs: 5000,
+        });
+        if (hits.length === 0) return null;
+        const firstSurname = ref.authors[0]?.trim().split(/\s+/).pop()?.toLowerCase();
+        const best =
+          hits.find((h) => {
+            const yearOk = !ref.year || !h.year || Math.abs(h.year - ref.year) <= 1;
+            const authorOk = !firstSurname || h.authors.some((a) => a.toLowerCase().includes(firstSurname));
+            return yearOk && authorOk;
+          }) ?? hits[0]!;
+        return {
+          sourceId: best.sources[0] ?? "discover",
+          metadata: {
+            title: best.title,
+            authors: best.authors,
+            year: best.year,
+            venue: best.venue,
+            doi: best.doi,
+            arxivId: best.arxivId,
+            url: best.url,
+            abstract: best.abstract,
+          },
+        };
+      },
+    ),
     actions: createReferenceActions({
       importPaper,
       addPaper,
