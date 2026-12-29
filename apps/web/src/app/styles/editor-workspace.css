@@ -497,10 +497,10 @@
 
 .focus-exit {
   position: absolute;
-  inset-block-start: 6px;
-  /* Clear of the overlay scrollbar's 12px track, and above it: a thumb
-     parked at the top of a scrolled page must not sit over the way out. */
-  inset-inline-end: 16px;
+  inset-block-start: 10px;
+  /* Parked at top-left so exiting full-screen focus mode never coincides with
+     the top-right window Close (×) button or the right-hand overlay scrollbar. */
+  inset-inline-start: 12px;
   z-index: calc(var(--z-overlay) + 1);
   display: inline-flex;
   opacity: 0.55;
