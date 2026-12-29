@@ -150,10 +150,14 @@
 /* ---- L3: floating & sticky chrome --------------------------------------- */
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .sub-nav,
+  .wf-pop,
   .custom-select-menu,
   .popover-panel,
   .proj-menu,
   .header-menu,
+  .card-menu-flyout,
+  .menu-flyout,
+  .ink-menu-list,
   .graph-link-tooltip,
   .graph-settings-drawer,
   .pdf-reader-chrome,
@@ -162,6 +166,7 @@
   .pdf-reader-sidebar
 ) {
   border-color: transparent;
+  border-width: 0;
   box-shadow: var(--e3), var(--rim);
 }
 /* The settings tab strip is deliberately absent from the lists above: it is a
@@ -220,26 +225,49 @@
   }
 }
 
-/* Soft / borderless buttons and selects: drop the hard `--wf-line` outline so
-   every control uses the same soft bevel + shadow language as cards, with clear
-   surface contrast against both the page ground and white card rows. */
+/* Soft / borderless buttons and selects: drop the 1px border completely
+   (`border-width: 0` + `background-clip: padding-box` prevents the 1px white
+   halo gap around colored chips like `To read ▾`), and give neutral dropdowns
+   and `.hg-row` Open buttons clear tonal contrast. */
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .wf-btn:not(.wf-danger),
   .wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary, .wf-danger):is(:hover, :active, [data-force~="hover"], [data-force~="press"], [aria-expanded="true"]),
   .wf-select
 ) {
+  border-width: 0;
   border-color: transparent;
+  background-clip: padding-box;
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-ghost, .wf-icon, .wf-danger),
+  .wf-btn.wf-icon.wf-primary,
+  .wf-select
+) {
+  box-shadow: var(--card-clay);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-ghost, .wf-icon, .wf-danger),
+  .wf-btn.wf-icon.wf-primary,
+  .wf-select
+):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow: var(--card-clay-hover);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-ghost, .wf-icon, .wf-danger),
+  .wf-btn.wf-icon.wf-primary,
+  .wf-select
+):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow: var(--card-clay-press);
 }
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .wf-select:not([data-status]) {
-  --wf-bg: var(--surface2);
-  background: var(--surface2);
+  --wf-bg: color-mix(in srgb, var(--text) 7%, var(--surface));
+  background: var(--wf-bg);
 }
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row > .wf-btn {
-  --wf-bg: var(--surface2);
+  --wf-bg: color-mix(in srgb, var(--text) 7%, var(--surface));
 }
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row:hover > .wf-btn {
-  --wf-bg: var(--accent);
-  --wf-fg: var(--accent-fg);
+  --wf-bg: color-mix(in srgb, var(--text) 12%, var(--surface));
 }
 
 @media (prefers-reduced-motion: reduce) {

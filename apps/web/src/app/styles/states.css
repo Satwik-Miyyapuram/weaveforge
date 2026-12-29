@@ -605,7 +605,7 @@
 /* ---------- Soft bevel ---------- */
 /* Soft themes draw a 1px light top edge and dark bottom edge from the button's own fill, and a
  * shadow tinted by it. Set on the element: the unified motion's --u-* defaults resolve on :root. */
-:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-surfaces="glass"]) :is(.wf-btn, .wf-select) {
+:root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-surfaces="glass"]) :is(.wf-btn, .wf-select:not([data-status])) {
   --wf-fill: var(--wf-bg, var(--surface));
   --wf-hi: oklch(from var(--wf-fill) min(1, calc(l + var(--wf-bev-hi))) c h);
   --wf-lo: oklch(from var(--wf-fill) max(0, calc(l - var(--wf-bev-lo))) c h);
