@@ -18,6 +18,8 @@ export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "/";
  * route only redirects there.
  */
 export const DOCS_URL = "https://docs.weaveforge.org/";
+/** Community mods registry. */
+export const MODS_URL = "https://mods.weaveforge.org/";
 /** Source code. */
 export const REPO_URL = "https://github.com/Satwik-Miyyapuram/weaveforge";
 /** GitHub's latest release page. */

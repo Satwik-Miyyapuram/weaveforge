@@ -2,7 +2,7 @@
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import s from "./scrolly.module.css";
-import { APP_URL, APP_VERSION, DOCS_URL, REPO_URL, RELEASES_URL } from "./links";
+import { APP_URL, APP_VERSION, DOCS_URL, MODS_URL, REPO_URL, RELEASES_URL } from "./links";
 import "./looks.css";
 import { BrandMark, GitHubMark, ThemePicker, themeAttrs, useSiteTheme } from "./site-chrome";
 import { useScrolly } from "./use-scrolly";
@@ -45,6 +45,8 @@ export default function PitchPage() {
           </a>
           <div className={s["top-end"]}>
             <a className={s["top-link"]} href={DOCS_URL}>Docs</a>
+            <a className={s["top-link"]} href={MODS_URL}>Mods</a>
+            <ThemePicker theme={theme} onPick={pickTheme} />
             <a className={s["repo-link"]} href={REPO_URL} aria-label="WeaveForge on GitHub" title="GitHub">
               <GitHubMark />
             </a>
@@ -84,9 +86,9 @@ export default function PitchPage() {
           <nav aria-label="Project">
             <a href={REPO_URL}>Source</a>
             <a href={DOCS_URL}>Docs</a>
+            <a href={MODS_URL}>Mods</a>
             <a href={`${REPO_URL}/issues`}>Issues</a>
           </nav>
-          <ThemePicker theme={theme} onPick={pickTheme} />
         </div>
       </footer>
     </div>
