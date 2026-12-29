@@ -508,18 +508,6 @@ export function JumpToPalette() {
         updatedAt: c.updatedAt,
         run: () => go(c),
       })),
-      ...(query.trim().length >= 2
-        ? [{
-            group: "Actions" as const,
-            key: "discover-literature",
-            label: `Search literature for “${query.trim()}”`,
-            meta: "OpenAlex · Semantic Scholar · arXiv",
-            run: leave(() => {
-              saveHistory(readyCore().rememberSearchQuery(history, query.trim()));
-              router.push(`/papers?discover=${encodeURIComponent(query.trim())}`);
-            }),
-          }]
-        : []),
       ...modPaletteHits.map((hit) => ({
         group: "Actions" as const,
         key: `mod-palette:${hit.id}`,
@@ -530,7 +518,7 @@ export function JumpToPalette() {
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
     return groupPaletteRows(rows);
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, history, saveHistory, modPaletteHits]);
+  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, modPaletteHits]);
   const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
   const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
 
@@ -653,20 +641,24 @@ export function JumpToPalette() {
                 return (
                 <li key={c.key} role="option" aria-selected={i === active}>
                   <RowButton onClick={c.run}>
-                    <div>{c.label}</div>
-                    {c.excerpt && c.excerpt.text && (
-                      <div className="jump-to-excerpt">
-                        {readyCore().excerptSegments(c.excerpt).map((segment, index) =>
-                          segment.highlighted ? (
-                            <mark key={index}>{segment.text}</mark>
-                          ) : (
-                            <span key={index}>{segment.text}</span>
-                          ),
-                        )}
+                    <div className="jump-to-row-body">
+                      <div className="jump-to-row-head">
+                        <span className="jump-to-row-title">{c.label}</span>
+                        {c.meta && <span className="jump-to-meta">{c.meta}</span>}
+                        {c.hint && <kbd className="jump-to-hint">{c.hint}</kbd>}
                       </div>
-                    )}
-                    {c.meta && <div className="jump-to-meta">{c.meta}</div>}
-                    {c.hint && <kbd className="jump-to-hint">{c.hint}</kbd>}
+                      {c.excerpt && c.excerpt.text && (
+                        <div className="jump-to-excerpt">
+                          {readyCore().excerptSegments(c.excerpt).map((segment, index) =>
+                            segment.highlighted ? (
+                              <mark key={index}>{segment.text}</mark>
+                            ) : (
+                              <span key={index}>{segment.text}</span>
+                            ),
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </RowButton>
                 </li>
                 );
@@ -676,6 +668,25 @@ export function JumpToPalette() {
         ))}
         {mode === "search" && filtered.length === 0 && <JumpToCreateRow query={query} onCreate={() => void createFromQuery()} />}
       </ul>
+      {mode === "search" && query.trim().length >= 2 && (
+        <div className="jump-to-discover">
+          <RowButton
+            onClick={() => {
+              const q = query.trim();
+              saveHistory(readyCore().rememberSearchQuery(history, q));
+              setOpen(false);
+              router.push(`/papers?discover=${encodeURIComponent(q)}`);
+            }}
+          >
+            <div className="jump-to-row-body">
+              <div className="jump-to-row-head">
+                <span className="jump-to-row-title">Search literature for “{query.trim()}”</span>
+                <span className="jump-to-meta">OpenAlex · Semantic Scholar · arXiv</span>
+              </div>
+            </div>
+          </RowButton>
+        </div>
+      )}
       {mode === "search" && indexReady && (
         <AskLibraryRow
           query={query}
