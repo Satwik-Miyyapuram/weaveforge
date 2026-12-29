@@ -96,17 +96,17 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 | Where | Size | What lives there |
 | --- | --- | --- |
 | `packages/core` | 23,078 lines | Domain and application logic shared by every surface |
-| `apps/web` | 312,636 lines | The app itself: screens, features, API routes, backend wiring |
+| `apps/web` | 316,532 lines | The app itself: screens, features, API routes, backend wiring |
 | `apps/shell` | 51,877 lines | The Tauri shell — what only an installed app can do |
 | `crates` | 230,934 lines | Rust core, store, WASM, bindings, and ink crates |
-| `apps/relay` | 43,221 lines | Collaboration and sync relay server |
+| `apps/relay` | 43,315 lines | Collaboration and sync relay server |
 | `apps/pitch` | 555 lines | The public site and this documentation |
 | `python/weaveforge` | 3,607 lines | The SDK training scripts import |
 | `python/tests` | 2,814 lines | Its tests |
 | `db/migrations` | 166 files | The schema, as an ordered sequence |
 | `docs` | 157 files | Documentation, this page included |
 
-**668,722 lines of code in all**, across 4,021 source files.
+**672,712 lines of code in all**, across 4,034 source files.
 
 <!-- /generated:code-map -->
 

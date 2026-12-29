@@ -7,11 +7,11 @@ covers:
   - apps/shell/src/github_connect.rs
   - apps/web/src/backend/parts.ts
   - crates/wf-core/src/sync
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # How your work is stored and synced
 
-This page covers where your work lives and how it syncs in 0.9.8. It describes only what the code on this branch does.
+This page covers where your work lives and how it syncs between your local workspace folder and Git remotes.
 
 ## Where your work lives
 
@@ -19,7 +19,7 @@ Your notes, papers, plans and logbook are files in the workspace folder you chos
 
 ## Syncing with GitHub
 
-Sync goes through **your own private GitHub repository**, one per workspace folder. In 0.9.8, GitHub sync works in the desktop app only; the web app does not sync a workspace with GitHub.
+Sync goes through **your own private GitHub repository**, one per workspace folder. GitHub sync runs in the desktop app (and via the GitHub App relay flow where configured).
 
 1. Connect GitHub from the desktop app. It signs you in with GitHub's device flow, asks only for the `repo` scope, and creates a private repository. Type a name for it in the panel, or leave the field empty for `<your GitHub name>-weaveforge`; a reconnect with the field empty keeps the repository you already sync to. To rename it later, rename it on GitHub, or connect again with a new name. If a private repository with that name already exists under your account, the app uses it. It refuses a public repository, and one owned by someone else.
 2. The app uploads the workspace and shows **Uploading your workspace…**, then the status dot reads **Synced <time>**.
@@ -66,5 +66,4 @@ Sharing and live collaboration still go through the WeaveForge server. See [Coll
 ## Related
 
 - [The workspace folder](workspace-folder.md): the folder layout.
-- [Upgrading to 0.9.8](upgrading-to-098.md): what changed for keys.
 - [Collaborative editing](collaborative-editing.md): two people in one document.

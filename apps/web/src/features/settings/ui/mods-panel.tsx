@@ -1,8 +1,23 @@
 "use client";
 
-import { MODS_DIR } from "@weaveforge/mod-api";
+import { describePermission, MODS_DIR, type ModPermission } from "@weaveforge/mod-api";
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+const MODS_REGISTRY_URL = "https://mods.weaveforge.org/index.json";
+
+interface RegistryModEntry {
+  id: string;
+  name: string;
+  author?: string;
+  repo: string;
+  version: string;
+  minAppVersion?: string;
+  description?: string;
+  categories?: string[];
+  permissions: ModPermission[];
+  verified?: boolean;
+}
 
 import { Button } from "@/components/button";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
@@ -49,7 +64,20 @@ export function ModRows({
             {row.author && <> · {row.author}</>} · {STATE_LABEL[row.state]} · <Link href={`/mods?id=${encodeURIComponent(row.id)}`}>Open</Link>
           </span>
           {row.description && <p className="muted api-token-intro">{row.description}</p>}
-          {row.permissions.length > 0 && <p className="muted api-token-intro">Can use: {row.permissions.join(", ")}</p>}
+          {row.permissions.length > 0 && (
+            <p className="muted api-token-intro">
+              Permissions:{" "}
+              {row.permissions.map((p, idx) => {
+                const desc = describePermission(p);
+                return (
+                  <span key={p} title={desc.summary}>
+                    {idx > 0 ? ", " : ""}
+                    <strong>{desc.label}</strong> (<code>{p}</code>)
+                  </span>
+                );
+              })}
+            </p>
+          )}
           {row.errors.length > 0 && (
             <div className="theme-config-errors" role="alert">
               {row.errors.map((e, i) => (
@@ -84,7 +112,38 @@ export function ModsPanel() {
   const [repo, setRepo] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [browseBusy, setBrowseBusy] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
+  const [browseQuery, setBrowseQuery] = useState("");
+  const [catalog, setCatalog] = useState<RegistryModEntry[]>([]);
   const folderInputRef = useRef<HTMLInputElement>(null);
+
+  async function loadCatalog() {
+    setBrowseOpen(true);
+    setBrowseBusy(true);
+    setBrowseError(null);
+    try {
+      const res = await fetch(MODS_REGISTRY_URL);
+      if (!res.ok) throw new Error(`Registry responded ${res.status}`);
+      const data = (await res.json()) as { mods?: RegistryModEntry[] };
+      setCatalog(Array.isArray(data.mods) ? data.mods : []);
+    } catch (err) {
+      setBrowseError(err instanceof Error ? err.message : "Could not reach mods.weaveforge.org");
+    } finally {
+      setBrowseBusy(false);
+    }
+  }
+
+  // Support 1-click install handoff from mods.weaveforge.org (?install=owner/repo).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const pending = params.get("install");
+    if (pending && parseGithubRepo(pending)) {
+      setRepo(pending);
+    }
+  }, []);
 
   function toggle(id: string, on: boolean) {
     const next = on ? [...new Set([...enabled, id])] : enabled.filter((x) => x !== id);
@@ -161,6 +220,9 @@ export function ModsPanel() {
         <Button size="sm" disabled={busy} onClick={() => folderInputRef.current?.click()}>
           Install from folder
         </Button>
+        <Button size="sm" variant="ghost" disabled={browseBusy} onClick={() => void loadCatalog()}>
+          {browseBusy ? "Loading registry…" : "Browse mods.weaveforge.org"}
+        </Button>
         <input
           ref={folderInputRef}
           type="file"
@@ -174,6 +236,77 @@ export function ModsPanel() {
           }}
         />
       </div>
+      {browseOpen && (
+        <div className="add-form" aria-label="Community mod registry">
+          <label className="field">
+            <span>Search community mods</span>
+            <input
+              value={browseQuery}
+              placeholder="Filter by name, category, or permission…"
+              onChange={(e) => setBrowseQuery(e.target.value)}
+            />
+          </label>
+          {browseError && <p className="github-connect-reauth" role="alert">{browseError}</p>}
+          {!browseBusy && !browseError && catalog.length === 0 && (
+            <p className="muted api-token-intro">No mods listed yet.</p>
+          )}
+          {catalog.length > 0 && (
+            <ul className="module-switches mod-list">
+              {catalog
+                .filter((m) => {
+                  const q = browseQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return [m.name, m.id, m.author ?? "", m.description ?? "", ...(m.categories ?? []), ...m.permissions]
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .map((m) => {
+                  const installed = rows.some((r) => r.id === m.id);
+                  return (
+                    <li key={m.id} className="mod-row">
+                      <div>
+                        <strong>{m.name}</strong>{" "}
+                        <span className="muted">
+                          v{m.version}
+                          {m.author ? ` · ${m.author}` : ""}
+                        </span>
+                      </div>
+                      {m.description && <p className="muted api-token-intro">{m.description}</p>}
+                      <p className="muted api-token-intro">
+                        Required permissions:{" "}
+                        {m.permissions.length === 0
+                          ? "None"
+                          : m.permissions.map((p, idx) => {
+                              const d = describePermission(p);
+                              return (
+                                <span key={p} title={d.summary}>
+                                  {idx > 0 ? ", " : ""}
+                                  <strong>{d.label}</strong> (<code>{p}</code>)
+                                </span>
+                              );
+                            })}
+                      </p>
+                      <div className="module-presets">
+                        <Button
+                          size="sm"
+                          variant={installed ? "ghost" : "primary"}
+                          disabled={busy}
+                          onClick={() => {
+                            const parsed = parseGithubRepo(m.repo);
+                            if (parsed) void install(() => fetchGithubMod(parsed, (url, init) => fetch(url, init)));
+                          }}
+                        >
+                          {installed ? "Reinstall" : "Install"}
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+            </ul>
+          )}
+        </div>
+      )}
       {message && (
         <p className={message.ok ? "muted" : "github-connect-reauth"} role={message.ok ? "status" : "alert"}>
           {message.text}

@@ -132,8 +132,8 @@ export async function loadPage(
         ),
       );
     const empty = (): InkPage => ({
-      width: INK_A4_WIDTH,
-      height: INK_A4_HEIGHT,
+      width: message.pageSize?.width ?? INK_A4_WIDTH,
+      height: message.pageSize?.height ?? INK_A4_HEIGHT,
       paper: "blank" as const,
       background: 0,
       strokes: [],

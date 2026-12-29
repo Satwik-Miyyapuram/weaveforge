@@ -4,7 +4,7 @@ covers:
   - apps/web/src/components/document-toolbar.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Notes
 
@@ -17,7 +17,7 @@ with `#hashtags`.
 
 ### Create a note
 
-1. On the Notes screen, click **New note** (the + at the head of the list).
+1. On the Notes screen, click **New note** (or open the split `+▾` create menu at the head of the list for **New note**, **New canvas**, and imports).
 2. WeaveForge makes a note titled `Untitled`. If that title is taken, it picks
    a unique title.
 3. The note opens with its title selected, so you can type over it.
@@ -46,16 +46,17 @@ same **More actions** menu. See [Import a OneNote section](onenote-import.md).
 ### Find a note
 
 1. Type in the **Search notes** box to search titles and text.
-2. Open the **Type**, **Folder** or **Tags** filter beside the list and pick
+2. Open the **Type**, **Folder** or **Tag** filter beside the list and pick
    values (**Lists** joins them while a list from the Lists screen filters the notes). **Type** keeps notes, canvases or folders; **Folder** keeps the notes directly
-   in a folder. **Folder** appears once a project has a folder, **Tags** once a note has a
+   in a folder. **Folder** appears once a project has a folder, **Tag** once a note has a
    tag. Click **Clear** to remove the chosen values.
-3. Pick an order in the sort menu at the start of the row: **Sort: Edited** (newest edit
+3. Pick an order in the sort menu at the end of the filter row: **Sort: Edited** (newest edit
    first, the default), **Sort: Added** or **Sort: Title**.
 4. If nothing matches, click **Clear filters**.
 
 On a phone, tap **Filters** under the search box to pick filters and the sort;
-**Reset** clears them.
+**Reset** clears them. When you open a note on a phone, the mobile bottom navigation bar
+hides automatically so the editor gets the full screen.
 
 ### Rename a note
 
@@ -133,22 +134,21 @@ before you open it in WeaveForge.
 
 | Label | Where |
 |---|---|
-| **New note** | The + at the head of the list, and the empty state |
+| **New note** | The split `+▾` create menu at the head of the list, and the empty state |
 | **More actions** | The ⋯ at the head of the list. Opens the import and wiki items |
 | **Import zip…** | **More actions** menu |
 | **Import folder…** | **More actions** menu |
 | **Wiki** | **More actions** menu, and Library in the sidebar. Opens the wiki |
 | **Search notes** | Search box in the head |
-| **Type**, **Folder**, **Lists**, **Tags** | Filter row beside the list, after the sort menu. A filter with no values is hidden; **Lists** shows only while a list from the Lists screen filters the notes |
-| **Sort: Edited**, **Sort: Added**, **Sort: Title** | Sort menu at the start of the filter row |
+| **Type**, **Folder**, **Lists**, **Tag** | Filter row beside the list, before the trailing sort menu. A filter with no values is hidden; **Lists** shows only while a list from the Lists screen filters the notes |
+| **Sort: Edited**, **Sort: Added**, **Sort: Title** | Sort menu at the trailing end of the filter row |
 | **Clear** | Filter row, once a filter value is chosen |
 | **Clear filters** | Empty state after a filter matches nothing |
 | **Delete note** | Note bar, and the card action |
 | **Remove from library** | Card action on a note shared with you |
 | **Open in editor** | Note bar. Opens the full Editor |
-| **Preview**, **Visual editing** | Right end of the note bar, in Text. **Preview** shows the drawn note next to the text; **Visual editing** hides Markdown marks except where you type |
-| **Text**, **Ink**, **Focus** | Right end of the note bar, after **Preview**. **Text** and **Ink** switch the mode; **Focus**, in Ink, shows only the page |
-| **Preview beside**, **Preview below** | The note bar's **More** menu, while **Preview** is on |
+| **Visual editing**, **Layout ▾** | Right end of the note bar, in Text. **Visual editing** hides Markdown marks except where you type; **Layout ▾** switches between editor-only, **Preview beside**, and **Preview below** |
+| **Text**, **Ink**, **Focus** | Right end of the note bar. **Text** and **Ink** switch the mode; **Focus**, in Ink, shows only the page |
 | **Undo** | Delete toast |
 
 ### Messages
@@ -193,7 +193,7 @@ before you open it in WeaveForge.
 | **Ink** | You, when you can edit the body. A handwritten note opens here |
 | **Read** | People without edit rights. The Text and Ink switch is not shown |
 
-A handwritten (Ink) note, or a shared note, cannot change its title on this screen.
+A shared note cannot change its title on this screen. To rename an Ink note, switch it to **Text** mode first and edit the title field.
 
 ## How it works
 

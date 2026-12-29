@@ -53,6 +53,10 @@ export interface InkPenDeps {
   onStrokeEnd: () => void;
   /** The actuator, where the platform can drive one; `null` elsewhere. */
   haptics?: () => Promise<PenHaptics | null>;
+  /** Override the CSS width of an A4 page (2100 units) for the delegated ink trail diameter. */
+  trailPageWidthPx?: () => number;
+  /** Ignore stylus pressure on wet ink (PDF reader flat-width marks). */
+  flatPressure?: boolean;
 }
 
 export function useInkPen(deps: InkPenDeps) {
@@ -111,7 +115,8 @@ export function useInkPen(deps: InkPenDeps) {
           colour,
           tool: inkTool,
           width: liveWidth,
-          pageWidthPx: sheetRef.current ? cachedRect(sheetRef.current).width : 0,
+          pageWidthPx:
+            deps.trailPageWidthPx?.() ?? (sheetRef.current ? cachedRect(sheetRef.current).width : 0),
           palette,
         }),
     },
@@ -120,6 +125,7 @@ export function useInkPen(deps: InkPenDeps) {
     onLive: (sample) => hapticsRef.current?.update(sample),
     onStrokeEnd: deps.onStrokeEnd,
     onEvent: deps.onEvent,
+    flatPressure: deps.flatPressure,
     // The pen arriving selects a pen mode (see `toolOnPenApproach`). It has to be
     // wired here rather than to a tool-bar click, because ink is gated on the tool
     // in force: a stroke that began while the eraser or the lasso was up would be

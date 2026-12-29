@@ -151,3 +151,20 @@ test("zotero keys: parses the newline list and skips blanks", async () => {
   });
   assert.deepEqual([...keys].sort(), ["AAA", "BBB", "CCC"]);
 });
+
+test("zotero paginator: honours a smaller server page cap when Total-Results exceeds the first page", async () => {
+  const all = Array.from({ length: 50 }, (_, i) => ({ key: `K${i}` }));
+  const fetchFn = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const start = Number(url.searchParams.get("start") ?? "0");
+    // Simulate a server that caps each page at 25 items even when limit=100 is asked.
+    return new Response(JSON.stringify(all.slice(start, start + 25)), {
+      status: 200,
+      headers: { "Total-Results": String(all.length) },
+    });
+  }) as unknown as typeof fetch;
+
+  const items = await fetchAllZoteroItems<{ key: string }>(req(fetchFn));
+  assert.equal(items.length, 50);
+  assert.deepEqual(items.map((x) => x.key), all.map((x) => x.key));
+});

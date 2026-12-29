@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/release-notices
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # Release notices
 
@@ -22,5 +22,7 @@ dismiss it.
 | You dismissed it | It stays hidden on this device/browser (stored locally, not synced to your account) |
 | No notice, or it could not be loaded | No banner. Nothing else changes |
 
-Notices are plain text. Only the newest unseen notice shows; older ones are
-not queued behind it.
+Notices support Markdown formatting (headings, lists, links, and inline code).
+Only the newest unseen notice shows; older ones are not queued behind it.
+In the desktop app, a separate update notice banner also appears when a newer
+desktop release is ready to install.

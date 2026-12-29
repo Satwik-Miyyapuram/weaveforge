@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/app/ai-review
   - apps/web/src/features/ai-assistant/ui
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # AI review queue
 
@@ -22,9 +22,12 @@ is in [The AI assistant](ai-assistant.md).
 ### Read a suggestion
 
 1. The suggestions are rows of one card, newest first. The line under the title
-   says how they are ordered and how many are waiting.
+   says how they are ordered and how many are waiting. Use the inline **Filter suggestions…**
+   box to narrow the list by title, kind, or content, and switch grouping between
+   **Newest**, **By document**, and **By kind**.
 2. The left of a row shows the kind icon and label, such as **Paper update**,
-   over the title. The title is the suggestion's own title; without one, it falls
+   over the title, plus a green **New** chip for suggestions that create a new
+   note or record. The title is the suggestion's own title; without one, it falls
    back to the kind's name, or a sentence for a paper note append or a paper field.
 3. The middle shows the change. **After** is the text the suggestion writes. A
    suggestion that creates a note or a log entry also shows **Before** with
@@ -42,24 +45,24 @@ is in [The AI assistant](ai-assistant.md).
 3. The row leaves the list when the write is done. If the write cannot be
    applied, see [Edge cases](#edge-cases).
 
+### Keyboard triage & quick actions
+
+- Press `j` / `k` to move selection down or up through suggestions.
+- Press `a` to accept the focused suggestion, or `d` to dismiss it.
+
 ### Dismiss a suggestion
 
-1. Click **Dismiss** on the row. The suggestion is removed without any change.
+1. Click **Dismiss** on the row (or press `d`). The suggestion leaves the list and
+   shows a 5-second **Undo** toast before the dismissal commits.
 
 ### Accept or dismiss many at once
 
-1. Open the **⋯** menu next to the title.
-2. Pick **Group by document** or **Group by kind** to group the rows. **Newest first**
-   puts them back in one list.
-3. Each group with more than one suggestion has **Dismiss N** and **Accept N** buttons, where N is the group size.
-4. When more than one suggestion is shown, the menu has **Accept all** and
-   **Dismiss all**.
-5. When more than one paper note append is shown, the menu also has
-   "Accept the N that only add". It applies only the appends.
-6. A bulk action waits 5 seconds before it runs. Click **Undo** in the bar
+1. Switch grouping between **Newest**, **By document**, and **By kind**.
+2. Each group with more than one suggestion has **Dismiss N** and **Accept N** buttons, where N is the group size.
+3. Click **Accept safe (N)** in the header to apply all additive/non-destructive suggestions at once.
+4. Open the **⋯** menu for **Accept all**, **Dismiss all**, and **AI settings**.
+5. A bulk action waits 5 seconds before it runs. Click **Undo** in the bar
    that appears to cancel it. The rows stay out of the list while the bar is shown.
-
-The **⋯** menu also has **AI settings**, which opens Settings.
 
 ### Edit a suggestion before accepting
 

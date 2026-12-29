@@ -3,7 +3,7 @@ covers:
   - apps/web/src/app/supervision
   - apps/web/src/features/org/ui/supervision-screen.tsx
   - apps/web/src/features/sharing/infrastructure/relay-supervision-feed.ts
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Supervision
 
@@ -37,15 +37,15 @@ The Supervision screen shows a supervisor the work of the students below them in
 4. Choose **Send check-in**. The button reads "Sending…" while it sends.
 5. The check-in freezes your current milestones and log entries. It does not change after you send it.
 
-### What "Live" shows when your work is in files (0.9.12)
+### What "Live" shows when your work is in files
 
 When your plan and logbook are files in your workspace, the server holds no
 copy of them. Each check-in you send also puts your milestones and log entries
 from the open project on the sharing relay, where only the supervisors above
 you can read them. Your supervisors' **Live** cards show that copy, so they are
 as current as your last check-in. If the copy can't be put on the relay, the
-check-in is still sent. A supervisor whose student has sent no check-in since
-0.9.12, or who can't reach the relay, sees what the server has instead.
+check-in is still sent. A supervisor whose student has not yet sent a check-in,
+or who can't reach the relay, sees what the server has instead.
 
 ## Reference
 

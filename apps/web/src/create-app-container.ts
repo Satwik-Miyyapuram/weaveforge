@@ -29,7 +29,7 @@ import {
   PushPaperToZoteroUseCase,
   AiProposalExecutorRegistry,
 } from "@weaveforge/core";
-import type { AiToolName } from "@weaveforge/core";
+import type { AiToolName, PaperMetadata } from "@weaveforge/core";
 import {
   createContainerLifecycle,
   createLibraryTidy,
@@ -43,6 +43,7 @@ import {
   type WiredBackend,
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
+import { searchReferenceAcrossSources } from "@/container/wire-reader-references";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
 import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { keyedCreateShareLink, keyedManageShareLinks } from "./container/facades/share-link-paper-keys";
@@ -307,7 +308,13 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
   });
 
   const readerReferences = new ReaderReferencesFacade({
-    lookup: new ReferenceLookupService(readerResolver, paperRepository, new IdbReferenceLookupCache()),
+    lookup: new ReferenceLookupService(
+      readerResolver,
+      paperRepository,
+      new IdbReferenceLookupCache(),
+      undefined,
+      searchReferenceAcrossSources,
+    ),
     actions: createReferenceActions({
       importPaper,
       addPaper,

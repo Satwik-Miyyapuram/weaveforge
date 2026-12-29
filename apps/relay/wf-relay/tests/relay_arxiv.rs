@@ -307,3 +307,46 @@ async fn unreachable_is_502() {
     .await;
     assert_refused(&answer, 502, "Upstream fetch failed");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_query_forwarding_and_limits() {
+    let up = serve(vec![("/api/query", vec![response(200, &[], b"<feed/>")])]).await;
+    let client = relay_client().unwrap();
+    let good = format!("http://127.0.0.1:{}/api/query", up.port);
+
+    let answer = proxy_arxiv(
+        &client,
+        &page_request(
+            "GET",
+            &[
+                ("search_query", "all:attention is all you need"),
+                ("max_results", "20"),
+                ("sortBy", "submittedDate"),
+                ("sortOrder", "descending"),
+            ],
+            HeaderMap::new(),
+        ),
+        &good,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        up.seen()[0].target,
+        "/api/query?search_query=all%3Aattention%20is%20all%20you%20need&max_results=20&sortBy=submittedDate&sortOrder=descending"
+    );
+
+    let too_long = "a".repeat(513);
+    let refused = proxy_arxiv(
+        &client,
+        &page_request("GET", &[("search_query", &too_long)], HeaderMap::new()),
+        &good,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert_refused(
+        &refused,
+        400,
+        "search_query must be at most 512 characters.",
+    );
+}

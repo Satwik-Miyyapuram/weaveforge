@@ -49,7 +49,10 @@
       const at = entry.modifiedAt;
       store.set(path, "text" in entry ? { text: entry.text, at } : { url: BASE + entry.file, at });
     }
-    if (pdfPaper && params.has("paper")) await cachePdf(pdfPaper).catch(() => {});
+    if (pdfPaper) {
+      if (params.has("paper")) await cachePdf(pdfPaper).catch(() => {});
+      else void cachePdf(pdfPaper).catch(() => {});
+    }
     return ws;
   })();
 

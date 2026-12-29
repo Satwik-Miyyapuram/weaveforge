@@ -1,6 +1,6 @@
 {
   "name": "@weaveforge/pitch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Statically exported product pitch site, published to GitHub Pages.",
   "scripts": {

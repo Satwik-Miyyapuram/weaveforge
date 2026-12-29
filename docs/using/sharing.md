@@ -13,7 +13,7 @@ covers:
   - apps/web/src/features/papers/infrastructure/paper-summary-bodies.ts
   - apps/web/src/backend/providers/files/experiment-share-keys.ts
   - apps/web/src/features/sharing/infrastructure/republish-experiments.ts
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Sharing
 
@@ -39,7 +39,7 @@ to Can edit.
 Comments are left on a paper, a passage, or a page. A reply belongs to its
 thread, and a comment needs text before it can be posted.
 On a note or paper kept as a file in your workspace, comments live in its
-shared copy (0.9.12); see [Comments on a shared copy](#comments-on-a-shared-copy).
+shared copy; see [Comments on a shared copy](#comments-on-a-shared-copy).
 
 ### See what others shared with you
 
@@ -55,9 +55,9 @@ to read it. A paper shows **Open note** instead.
 If more than one type is shared, **Filter by type** appears. Pick **All** or one
 type.
 
-To share your own items in bulk, click **Share** at the top right of
+To share your own items in bulk, click **Share my work** at the top right of
 **Shared with you**. The **Supervision** page is in its **More actions** menu (⋯)
-when you supervise someone. **Share** opens **Share my work**, which offers **All notes**,
+when you supervise someone. **Share my work** offers **All notes**,
 **All papers**, **All experiments**, **Whole report**, **Whole plan** and **All
 reading lists**.
 
@@ -100,7 +100,7 @@ or moving the note in the app, or renaming its project, keeps the share. A note
 moved to another project takes its share key and history along. The note's text goes to the relay as the shared copy, and the member you picked
 gets access there. A note that is not shared never leaves your folder.
 
-### Your file stays yours (0.9.12)
+### Your file stays yours
 
 While a note is shared, everyone with access edits the shared copy live, you
 included. Your file is not changed by their edits. A bar above the editor
@@ -135,8 +135,7 @@ from History. **Close** goes back to the bar. The versions are kept on your
 device, in `<project>/.weaveforge/local/share-history/`, and are deleted when you stop
 sharing.
 
-Notes shared before 0.9.12 have no starting text kept. Their first bring-in
-shows any difference as one part to pick for.
+Shared notes with no starting snapshot show any difference as one part to pick for on their first bring-in.
 
 If the relay can't be reached when you open a shared note, the note opens
 from your file as usual and a line under the editor says live sync is
@@ -174,7 +173,7 @@ A paper can be shared for viewing or commenting only. Tags and the other
 fields of the paper are not shared. The person you share with sees it on
 `/shared` like a shared note.
 
-### Sharing an experiment from your workspace folder (0.9.12)
+### Sharing an experiment from your workspace folder
 
 An experiment in your workspace is shared as a read-only snapshot: its
 hypothesis, status and metrics as they are when you save. The snapshot goes to
@@ -194,7 +193,7 @@ changed.
 Supervision updates also travel over the relay, but they are not listed on
 `/shared`.
 
-### View links for a note or paper (0.9.12)
+### View links for a note or paper
 
 A note or paper from your workspace folder can also be shared with a link,
 from **Public link** in its share dialog.

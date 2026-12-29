@@ -117,9 +117,62 @@ test("zotero sync: a collection scopes to that collection's top-level items", as
   await sync.sync();
 
   assert.ok(
-    requested[0]!.includes("/collections/COL9/items/top"),
-    `expected the collection's top-level endpoint, got ${requested[0]}`,
+    requested.some((u) => u.includes("/collections/COL9/items/top")),
+    `expected the collection's top-level endpoint, got ${JSON.stringify(requested)}`,
   );
+});
+
+test("zotero sync: a collection also pulls items from nested subcollections without duplicates", async () => {
+  const added: string[] = [];
+  const fetchFn = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes("/collections?")) {
+      return new Response(
+        JSON.stringify([
+          { key: "ROOT", data: { key: "ROOT", name: "Thesis", parentCollection: false } },
+          { key: "SUB1", data: { key: "SUB1", name: "Background", parentCollection: "ROOT" } },
+          { key: "SUB2", data: { key: "SUB2", name: "Deep", parentCollection: "SUB1" } },
+          { key: "OTHER", data: { key: "OTHER", name: "Unrelated", parentCollection: false } },
+        ]),
+        { status: 200, headers: { "Total-Results": "4" } },
+      );
+    }
+    if (url.includes("/collections/ROOT/items/top")) {
+      return new Response(
+        JSON.stringify([{ data: { key: "P1", itemType: "journalArticle", title: "Root Paper" } }]),
+        { status: 200, headers: { "Total-Results": "1" } },
+      );
+    }
+    if (url.includes("/collections/SUB1/items/top")) {
+      return new Response(
+        JSON.stringify([
+          { data: { key: "P1", itemType: "journalArticle", title: "Root Paper" } },
+          { data: { key: "P2", itemType: "journalArticle", title: "Sub1 Paper" } },
+        ]),
+        { status: 200, headers: { "Total-Results": "2" } },
+      );
+    }
+    if (url.includes("/collections/SUB2/items/top")) {
+      return new Response(
+        JSON.stringify([{ data: { key: "P3", itemType: "journalArticle", title: "Sub2 Paper" } }]),
+        { status: 200, headers: { "Total-Results": "1" } },
+      );
+    }
+    return new Response("[]", { status: 200, headers: { "Total-Results": "0" } });
+  }) as unknown as typeof fetch;
+
+  const sync = new ZoteroSync({
+    credentials: async () => ({ apiKey: "k", library: "users/1", collection: "ROOT" }),
+    listPapers: async () => [],
+    addPaper: async (p) => {
+      added.push(p.title);
+    },
+    fetchFn,
+    baseUrl: "https://api.zotero.org",
+  });
+  const count = await sync.pull();
+  assert.equal(count, 3);
+  assert.deepEqual(added.sort(), ["Root Paper", "Sub1 Paper", "Sub2 Paper"]);
 });
 
 test("zotero sync: a leftover attachment row is deleted, never pushed back", async () => {

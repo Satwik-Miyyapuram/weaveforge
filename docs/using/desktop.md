@@ -2,7 +2,8 @@
 covers:
   - apps/shell
   - apps/android
-checked: 2026-12-26
+  - apps/ios
+checked: 2026-12-29
 ---
 # The desktop app
 
@@ -98,6 +99,20 @@ installing:
    adb install -r WeaveForge-<version>-Android.apk
    ```
 
+## Installing on iOS / iPadOS (sideloading `.ipa`)
+
+For iPhone and iPad (including Apple Pencil support), download `WeaveForge-<version>-iOS.ipa`
+from the [releases page](https://github.com/Satwik-Miyyapuram/weaveforge/releases).
+
+Because the `.ipa` is unsigned and distributed outside the App Store, install it with a
+sideloading tool such as **AltStore**, **SideStore**, or **Sideloadly**:
+
+1. Download `WeaveForge-<version>-iOS.ipa` to your computer or directly onto your iPhone/iPad.
+2. Sign and install the `.ipa` with your Apple ID using AltStore, SideStore, or Sideloadly.
+3. On your device, open Settings → General → VPN & Device Management, select your
+   Apple ID developer profile, and tap Trust.
+4. Open WeaveForge. (Free Apple IDs require refreshing the sideloaded app every 7 days in AltStore/SideStore.)
+
 ## Signing in with Google
 
 Pick **Continue with Google** and your normal browser opens on Google's own
@@ -128,9 +143,7 @@ both are on the same computer.
 waiting for the browser to arrive. If it was closed or restarted mid-way,
 start the sign-in again from the app.
 
-**Something else is on the port.** WeaveForge listens on port 53682, and only
-while a sign-in is in flight. If another program holds it, the sign-in has
-nowhere to land. Quitting the other program is enough; nothing needs configuring.
+**Something else is on the port.** WeaveForge listens on port 53682 while a sign-in is in flight. If another program holds that port (or the browser callback cannot reach `127.0.0.1`), WeaveForge offers a **paste-URL fallback**: copy the final redirect URL from your browser's address bar and paste it into the desktop sign-in prompt to finish signing in.
 
 **You took too long.** The code the browser brings back expires and can only be
 used once. If it no longer works, start again.
@@ -176,65 +189,21 @@ ready the section says **Version X is ready to install.** with the same
 **Update now** button.
 
 - If an update fails, the error is shown and the button reads **Try again**.
-- **This update is held: export your data first, then try again.** means the
-  update waits for the 0.9.7 move of your data to be verified (see
-  [Upgrading to 0.9.7](#upgrading-to-097)); from an older version, install
-  0.9.7 first. There is no install button while it is held. Once the move is
-  verified, press **Check for updates** and **Update now** comes back.
 - **Automatic updates are not set up in this build.** means this copy cannot
   update itself; install the new version from the release page instead.
 
 The section is not there in a browser, because a browser has no window to
 update — whatever it loads is already current.
 
-### Coming from 0.8
+### Files-first workspace and keychain
 
-This version no longer brings over the offline data that 0.8 kept in its own
-local database. If you still have 0.8 data you need, open it in 0.9.3 (or an
-earlier 0.9 release) first, which brings it over once, and then update. The old data is
-never changed or deleted, so it stays where 0.8 left it.
+WeaveForge keeps your notes, papers, ink, and settings as ordinary files in your
+workspace folder, and stores device passwords and tokens in your operating
+system's keychain (never in a file). On Linux, install a keyring that provides
+Secret Service (`gnome-keyring` / `libsecret-1-0`) and unlock it before signing in.
 
-### Upgrading to 0.9.7
-
-0.9.7 keeps your notes, papers, ink and settings as ordinary files in a
-workspace folder instead of the app's internal database. A workspace folder is
-now required: choose a folder for your workspace before you start working.
-
-The first time you open 0.9.7, an upgrade screen shows the move's progress and
-then a report. The report is saved as
-`.weaveforge/migration-0.9.7/report-<device id>.json` in your workspace (one
-per computer), and lists how many items moved for each kind, any conflict
-copies, and where the backup is.
-
-Nothing is deleted automatically. A backup is kept in
-`.weaveforge/migration-0.9.7/`. Once the move is verified, a **Remove old data**
-button appears; nothing is removed until you press it. It does not appear
-before the move is verified. Pressing it deletes the old local database on this
-computer and its `local-db-backups` folder. A leftover `local-db` folder from an
-older version is harmless; nothing reads it any more.
-
-Passwords and tokens are kept in your operating system's keychain, never in a
-file. On Linux, install a keyring that provides Secret Service first, for
-example:
-
-```
-sudo apt install gnome-keyring libsecret-1-0
-```
-
-then unlock the keyring and try again.
-
-### Upgrading to 0.9.8 and 1.0.0
-
-0.9.8 does not move old database data itself.
-
-- **0.9.8** keeps your device passwords and tokens only in your operating
-  system's keychain. The no-account copy of your data runs on your workspace
-  files, not on the local database.
-- **1.0.0** is the first stable release. Everything in 0.9.8–0.9.15 is included,
-  along with Tauri CSP hardening, performance and accessibility fixes, and
-  Windows x64/arm64 desktop installers (Tauri-updater signed; not Windows
-  Authenticode signed). The server's personal-table removal stays held until a
-  post-1.0.0 release cycle.
+WeaveForge `1.0.0`+ is the stable release series across Windows (x64/arm64), Android,
+iOS, and the Python SDK.
 
 ## A folder on your disk
 
@@ -306,4 +275,4 @@ what it can rebuild, and gives the normal level back when you return.
 
 Menu navigation happens inside the page, not with `loadURL` — a load driven from
 the main process starts a fresh document, which would log an account-less copy
-straight back out.
+straight back out and drop the active workspace session.

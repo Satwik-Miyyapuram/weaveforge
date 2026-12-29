@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { PAPER_STATUSES, type Paper, type PaperRef, type PaperStatus } from "@weaveforge/core";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { PAPER_STATUSES, type Paper, type PaperRef, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import type { PaperRef as WasmPaperRef } from "@weaveforge/wasm";
 import { loadCore, readyCore } from "@/lib/rust-core";
 import { getContainer } from "@/bootstrap";
@@ -16,23 +16,9 @@ import { formatError } from "@/lib/format-error";
 import type { BibImportOutcome, PdfDropOutcome } from "../application/parts-2";
 import { addPdfFiles } from "./pdf-drop";
 import { addBibFile } from "./bib-import";
-
+import { PaperDiscoverResults } from "./paper-discover-panel";
 
 type RefKind = Exclude<PaperRef["kind"], "bibliographic">;
-
-const REF_LABELS: Record<RefKind, string> = {
-  url: "URL",
-  arxiv: "arXiv id",
-  doi: "DOI",
-  zotero: "Zotero key",
-};
-
-const REF_PLACEHOLDERS: Record<RefKind, string> = {
-  url: "https://arxiv.org/abs/2305.12345",
-  arxiv: "2305.12345 — or an abs/pdf link",
-  doi: "10.1145/3592979 — or a doi.org link",
-  zotero: "ABCD1234",
-};
 
 /** What the pasted value actually resolves to, for the hint under the field. */
 const DETECTED_LABELS: Record<PaperRef["kind"], string> = {
@@ -43,7 +29,20 @@ const DETECTED_LABELS: Record<PaperRef["kind"], string> = {
   bibliographic: "title search",
 };
 
-const REF_ORDER: RefKind[] = ["url", "arxiv", "doi", "zotero"];
+/**
+ * Determine whether the unified input is a direct identifier/URL (exact lookup)
+ * rather than a plain-text literature search query.
+ */
+export function inferDirectRefKind(raw: string): RefKind | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return "url";
+  if (/^(?:doi:\s*)?10\.\d{4,9}\/\S+$/i.test(s)) return "doi";
+  if (/^(?:arxiv:\s*)?(?:\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)$/i.test(s)) {
+    return "arxiv";
+  }
+  return null;
+}
 
 /** The toast after Add paper: a duplicate is found, not added (E10). */
 export function addedPaperMessage(created: boolean): string {
@@ -51,17 +50,27 @@ export function addedPaperMessage(created: boolean): string {
 }
 
 /**
- * Add-paper form. UI only: it collects input and delegates to the AddPaper /
- * ImportPaper use-cases via the container. The import source (arXiv, DOI,
- * Zotero) is chosen here; the resolver picks the matching IMetadataSource.
+ * Unified Add / Discover paper form:
+ * - Paste a DOI, arXiv ID, or URL for exact metadata lookup
+ * - Type a title, topic, or author for live multi-source literature search (OpenAlex + Semantic Scholar + arXiv)
+ * - Or add a paper manually by title, or import PDF / BibTeX files
  */
 export function AddPaperForm({
+  library = [],
+  initialQuery = "",
   onAdded,
+  onDiscoveredAdded,
+  onOpenPaper,
   onPdfs,
   onBib,
   onCancel,
 }: {
+  library?: readonly PaperSummary[];
+  initialQuery?: string;
   onAdded?: (paper: Paper, created: boolean) => void;
+  /** Called when a paper is added from live literature search (keeps the modal open so more can be added). */
+  onDiscoveredAdded?: (paper: Paper, created: boolean) => void;
+  onOpenPaper?: (paperId: string) => void;
   /** Offers a PDF picker; the outcomes are the caller's to announce. */
   onPdfs?: (outcomes: PdfDropOutcome[]) => void;
   /** Offers a `.bib` picker; the form lists what was skipped, the caller announces the rest. */
@@ -70,10 +79,9 @@ export function AddPaperForm({
 }) {
   const [sourceTab, setSourceTab] = useState<"lookup" | "pdf" | "bib">("lookup");
   const fieldId = useId();
+  const queryId = `${fieldId}-query`;
+  const queryHintId = `${fieldId}-queryHint`;
   const titleId = `${fieldId}-title`;
-  const refKindId = `${fieldId}-refKind`;
-  const refValueId = `${fieldId}-refValue`;
-  const refValueHintId = `${fieldId}-refValueHint`;
   const statusId = `${fieldId}-status`;
   const pdfFileId = `${fieldId}-pdfFile`;
   const pdfFileHintId = `${fieldId}-pdfFileHint`;
@@ -85,42 +93,48 @@ export function AddPaperForm({
   const pdfRef = useRef<HTMLInputElement>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [refKind, setRefKind] = useState<RefKind>("url");
-  const [refValue, setRefValue] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  const [titleOverride, setTitleOverride] = useState("");
   const [status, setStatus] = useState<PaperStatus>("to_read");
 
-  // The picker states intent; the parser decides what was actually pasted, so
-  // an abs link in the arXiv box resolves as arXiv. Shown so the researcher
-  // sees which source will answer before submitting.
+  useEffect(() => {
+    if (initialQuery) setQuery(initialQuery);
+  }, [initialQuery]);
+
+  const directKind = useMemo(() => inferDirectRefKind(query), [query]);
+
   const [detected, setDetected] = useState<WasmPaperRef | null>(null);
   useEffect(() => {
-    if (!refValue.trim()) {
+    if (!directKind || !query.trim()) {
       setDetected(null);
       return;
     }
     let live = true;
     loadCore().then(
-      (core) => { if (live) setDetected(core.parsePaperRef(refKind, refValue)); },
-      () => { if (live) setDetected(null); },
+      (core) => {
+        if (live) setDetected(core.parsePaperRef(directKind, query));
+      },
+      () => {
+        if (live) setDetected(null);
+      },
     );
-    return () => { live = false; };
-  }, [refKind, refValue]);
+    return () => {
+      live = false;
+    };
+  }, [directKind, query]);
 
   const { busy, error, submit } = useSubmit(async () => {
     const papers = getContainer().papers;
-    const { paper, created } = refValue.trim()
-      ? await papers.importPaper.importRef({ kind: refKind, value: refValue.trim() }, status)
-      : await papers.addPaper.add({ title, status });
-    // A duplicate is the library's own paper: its note and Zotero item exist.
+    const trimmed = query.trim();
+    const { paper, created } = directKind
+      ? await papers.importPaper.importRef({ kind: directKind, value: trimmed }, status)
+      : await papers.addPaper.add({ title: (titleOverride.trim() || trimmed), status });
     if (created) {
       const saved = await scaffoldNewPaperNote(paper, papers.updatePaper);
-      // Zotero is its own facade now: the push is a bibliography concern, not a
-      // property of the shelf.
       await getContainer().zotero.autoPush(saved);
     }
-    setTitle("");
-    setRefValue("");
+    setTitleOverride("");
+    setQuery("");
     onAdded?.(paper, created);
   });
 
@@ -159,10 +173,12 @@ export function AddPaperForm({
 
   const bibIssues = bibOutcome ? [...bibOutcome.skipped, ...bibOutcome.problems] : [];
   const tabOptions = [
-    { value: "lookup" as const, label: "DOI / arXiv / URL" },
+    { value: "lookup" as const, label: "Search / DOI / URL" },
     ...(onPdfs ? [{ value: "pdf" as const, label: "PDF files" }] : []),
     ...(onBib ? [{ value: "bib" as const, label: "BibTeX" }] : []),
   ];
+
+  const isLiveSearch = sourceTab === "lookup" && !directKind && query.trim().length >= 2;
 
   return (
     <form className="add-form" onSubmit={submit}>
@@ -177,49 +193,25 @@ export function AddPaperForm({
 
       {sourceTab === "lookup" && (
         <>
-          <div className="field-row import-row">
-            <div className="field">
-              <label htmlFor={refKindId}>Source</label>
-              <Select
-                id={refKindId}
-                value={refKind}
-                onChange={(e) => setRefKind(e.target.value as RefKind)}
-              >
-                {REF_ORDER.map((k) => (
-                  <option key={k} value={k}>{REF_LABELS[k]}</option>
-                ))}
-              </Select>
-            </div>
-            <div className="field">
-              <label htmlFor={refValueId}>{REF_LABELS[refKind]}</label>
+          <div className="discover-search-row">
+            <div className="field discover-search-field">
+              <label htmlFor={queryId}>Search or paste DOI / arXiv / URL</label>
               <input
-                id={refValueId}
-                value={refValue}
-                onChange={(e) => setRefValue(e.target.value)}
-                placeholder={REF_PLACEHOLDERS[refKind]}
-                aria-describedby={detected ? refValueHintId : undefined}
+                id={queryId}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Title, topic, author — or 10.1145/…, 2305.12345, URL"
+                aria-describedby={detected ? queryHintId : undefined}
                 autoFocus
               />
               {detected && (
-                <p id={refValueHintId} className="muted field-hint">
+                <p id={queryHintId} className="muted field-hint">
                   Recognized as {DETECTED_LABELS[detected.kind]}
                   {detected.kind !== "url" ? ` — ${detected.value}` : ""}
                 </p>
               )}
             </div>
-          </div>
-          <div className="field-row import-row">
-            <div className="field">
-              <label htmlFor={titleId}>Title {refValue.trim() ? "(optional override)" : ""}</label>
-              <input
-                id={titleId}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Or enter a paper title manually"
-                required={!refValue.trim()}
-              />
-            </div>
-            <div className="field">
+            <div className="field discover-status-field">
               <label htmlFor={statusId}>Status</label>
               <Select
                 id={statusId}
@@ -234,6 +226,30 @@ export function AddPaperForm({
               </Select>
             </div>
           </div>
+
+          {directKind && (
+            <div className="field">
+              <label htmlFor={titleId}>Title (optional override)</label>
+              <input
+                id={titleId}
+                value={titleOverride}
+                onChange={(e) => setTitleOverride(e.target.value)}
+                placeholder="Leave blank to use fetched metadata title"
+              />
+            </div>
+          )}
+
+          {isLiveSearch && (
+            <PaperDiscoverResults
+              query={query}
+              status={status}
+              library={library}
+              onAdded={(paper, created) => {
+                onDiscoveredAdded?.(paper, created);
+              }}
+              onOpenPaper={onOpenPaper}
+            />
+          )}
         </>
       )}
 
@@ -256,7 +272,9 @@ export function AddPaperForm({
               {pdfBusy ? "Reading PDF…" : "Choose PDFs…"}
             </Button>
           </div>
-          <p id={pdfFileHintId} className="muted field-hint">The DOI or title on its first page finds the paper. You can also drop PDFs anywhere on Papers.</p>
+          <p id={pdfFileHintId} className="muted field-hint">
+            The DOI or title on its first page finds the paper. You can also drop PDFs anywhere on Papers.
+          </p>
         </div>
       )}
 
@@ -284,7 +302,9 @@ export function AddPaperForm({
           {bibIssues.length > 0 && (
             <ul className="muted field-hint bib-import-issues" aria-label="Entries not imported">
               {bibIssues.map((i, n) => (
-                <li key={n}>{i.key ? `${i.key} (line ${i.line})` : `Line ${i.line}`}: {i.reason}</li>
+                <li key={n}>
+                  {i.key ? `${i.key} (line ${i.line})` : `Line ${i.line}`}: {i.reason}
+                </li>
               ))}
             </ul>
           )}
@@ -295,12 +315,12 @@ export function AddPaperForm({
       <ModalActions>
         {onCancel && (
           <Button variant="ghost" onClick={onCancel} disabled={busy || pdfBusy || bibBusy}>
-            Cancel
+            {isLiveSearch ? "Done" : "Cancel"}
           </Button>
         )}
-        {sourceTab === "lookup" && (
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? "Adding…" : "Add paper"}
+        {sourceTab === "lookup" && query.trim() && (
+          <Button type="submit" variant={directKind ? "primary" : undefined} disabled={busy}>
+            {busy ? "Adding…" : directKind ? "Add paper" : "Add manually by title"}
           </Button>
         )}
       </ModalActions>

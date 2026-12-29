@@ -1,4 +1,10 @@
 import type { ReactNode } from "react";
+import type {
+  ModDetailContext,
+  ModDetailScreen,
+  ModPaletteHit,
+  ModSidePanelLocation,
+} from "@weaveforge/mod-api";
 
 import type { MenuItem } from "@/components/menu";
 import { createRegistry } from "@/lib/contribution-registry";
@@ -42,8 +48,29 @@ export interface HomeCardContribution {
 /** A tab a feature or mod adds to a right-hand side panel. */
 export interface SidePanelContribution {
   id: string;
-  where: "reader" | "notes";
+  where: ModSidePanelLocation;
   label: string;
+  render: () => ReactNode;
+}
+
+/** A collapsible section a mod adds to a detail view (paper, note, experiment, milestone, report section). */
+export interface DetailSectionContribution {
+  id: string;
+  screen: ModDetailScreen;
+  label: string;
+  render: (ctx: ModDetailContext) => ReactNode;
+}
+
+/** Dynamic command palette provider contributed by a mod. */
+export interface PaletteProviderContribution {
+  id: string;
+  search: (query: string) => ModPaletteHit[] | Promise<ModPaletteHit[]>;
+}
+
+/** Live status bar widget contributed by a mod. */
+export interface StatusBarItemContribution {
+  id: string;
+  align: "left" | "right";
   render: () => ReactNode;
 }
 
@@ -88,6 +115,16 @@ export const themeRegistry = createRegistry<ThemeContribution>();
 export const importerRegistry = createRegistry<ImporterContribution>();
 export const exporterRegistry = createRegistry<ExporterContribution>();
 export const modPageRegistry = createRegistry<ModPageContribution>();
+export const detailSectionRegistry = createRegistry<DetailSectionContribution>();
+export const paletteProviderRegistry = createRegistry<PaletteProviderContribution>();
+export const statusBarItemRegistry = createRegistry<StatusBarItemContribution>();
+
+export function detailSections(
+  screen: ModDetailScreen,
+  sections: readonly DetailSectionContribution[] = detailSectionRegistry.list(),
+): DetailSectionContribution[] {
+  return sections.filter((s) => s.screen === screen);
+}
 
 /** The first importer that reads `fileName`'s extension. */
 export function importerFor(

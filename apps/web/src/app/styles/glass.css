@@ -16,10 +16,10 @@
 }
 
 :root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) {
-  --glass-fill: rgba(255, 255, 255, 0.30);
-  --glass-fill-float: rgba(255, 255, 255, 0.52);
-  --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.11);
-  --glass-specular: inset 1px 1px 0 rgba(255, 255, 255, 0.55), inset -1px -1px 0 rgba(255, 255, 255, 0.18), inset 0 0 12px rgba(255, 255, 255, 0.18);
+  --glass-fill: color-mix(in srgb, var(--surface) 44%, transparent);
+  --glass-fill-float: color-mix(in srgb, var(--surface) 66%, transparent);
+  --glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.10);
+  --glass-specular: inset 0 1px 2px rgba(255, 255, 255, 0.28), inset 0 0 14px color-mix(in srgb, var(--surface) 22%, transparent);
   --glass-drift-a: color-mix(in srgb, var(--accent) 20%, transparent);
   --glass-drift-b: color-mix(in srgb, var(--s-good, var(--accent)) 16%, transparent);
   --wf-sh-rest: none;
@@ -189,7 +189,7 @@
   pointer-events: none;
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
-  filter: url(#glass-card-distortion) saturate(135%) brightness(1.06);
+  filter: url(#glass-card-distortion) saturate(130%) brightness(1.02);
 }
 
 :root:root[data-surfaces="glass"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"]) :is(

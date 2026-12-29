@@ -66,6 +66,8 @@ export type InkWorkerMessage =
        * it has to be known before the first `getContext` (§6.2.6, §6.2.8).
        */
       delegating?: boolean;
+      /** Ignore stylus pressure on wet ink (PDF reader flat-width marks). */
+      flatPressure?: boolean;
     }
   | { type: "stroke-begin"; header: InkStrokeHeader; sample: InkSamplePayload; sentAt?: number; tuning?: InkStrokeTuning }
   | {
@@ -85,7 +87,7 @@ export type InkWorkerMessage =
   | { type: "stroke-abort"; header: InkStrokeHeader }
   | { type: "samples-returned"; buffers: ArrayBuffer[] }
   | { type: "viewport"; transform: InkViewportTransform }
-  | { type: "resize"; width: number; height: number; dpr: number }
+  | { type: "resize"; width: number; height: number; dpr: number; pageSize?: { width: number; height: number }; flatPressure?: boolean }
   /**
    * Load a page's stored geometry.
    *
@@ -96,6 +98,10 @@ export type InkWorkerMessage =
   | {
       type: "load-page";
       pageIndex: number;
+      /** Optional clip bounds in page units (e.g. PDF page + writing margin). */
+      pageSize?: { width: number; height: number };
+      /** Ignore stylus pressure on wet ink so it matches flat-width saved strokes (PDF reader). */
+      flatPressure?: boolean;
       /** One compressed chunk, exactly as the sidecar holds it. */
       chunk: Uint8Array | null;
       /** Strokes the sheet's static ink already draws; the canvas skips them. */

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/plan
   - crates/wf-core/src/plan
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Plan
 
@@ -13,7 +13,9 @@ target date, a status, and optional dependencies and compute needs.
 The milestones run down a line on the left, in date order. Each one has a dot on the
 line: filled when it is done, ringed for the next one, hollow for the ones after it.
 Each row shows its date (such as "14 Oct"), its title and its status. The next
-milestone, the first one that is not done, opens up into a larger card.
+milestone, the first one that is not done, opens up into a larger card. Completed
+milestones fold into a collapsible **Completed** section below, and the header count
+shows both remaining and done milestones (e.g., `3 remaining · 2 done`).
 
 ## How to
 

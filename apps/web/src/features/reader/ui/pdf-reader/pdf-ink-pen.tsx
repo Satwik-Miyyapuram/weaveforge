@@ -21,7 +21,7 @@
  * replaces it.
  */
 
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, type PointerEvent } from "react";
 import type { InkColour, PageProjection } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import type { InkWorkerEvent } from "@/features/ink/application/capture-protocol";
@@ -29,7 +29,7 @@ import { inkWetDpr, readInkTuning } from "@/features/ink/application/ink-tuning"
 import { backingRatio, type InkPalette } from "@/features/ink/render/parts-1";
 import { useInkPen } from "@/features/ink";
 import { cachedRect } from "@/features/ink";
-import { WetInkClear, clientToPenUnits, penPointsToPdfPath, penViewportScale } from "../../application/pdf-ink-pen";
+import { WetInkClear, PEN_UNITS_PER_PT, clientToPenUnits, penPointsToPdfPath, penViewportScale } from "../../application/pdf-ink-pen";
 
 export interface PdfInkPenProps {
   pageNumber: number;
@@ -120,6 +120,10 @@ export function PdfInkPen(props: PdfInkPenProps) {
       );
   };
 
+  // Match `projectPageAnnotationGeometry`'s 0.5 CSS px floor so fine nibs
+  // (e.g. 0.1 mm) draw at the exact same thickness wet as they do once saved.
+  const wetPenWidth = Math.max(width, (0.5 / Math.max(0.1, scale)) * PEN_UNITS_PER_PT);
+
   const { pen, penHandlers } = useInkPen({
     canvasRef,
     sheetRef,
@@ -130,9 +134,11 @@ export function PdfInkPen(props: PdfInkPenProps) {
       return clientToPenUnits(clientX, clientY, cachedRect(page), latest.current.scale, cachedRect(canvas));
     },
     filterScale: () => latest.current.scale,
+    trailPageWidthPx: () => latest.current.scale * (2100 / PEN_UNITS_PER_PT),
+    flatPressure: true,
     pageIndex,
     tool,
-    width,
+    width: wetPenWidth,
     highlighterWidth,
     colour,
     hand: "right",
@@ -141,8 +147,27 @@ export function PdfInkPen(props: PdfInkPenProps) {
     onStrokeEnd: () => {},
   });
   const { send, backend, session } = pen;
+  const rowPageSize = useCallback(() => {
+    const canvas = canvasRef.current;
+    const box = canvas?.getBoundingClientRect();
+    const page = pageBoxIn(sheetRef.current)?.getBoundingClientRect() ?? box;
+    if (!box || box.width < 1 || box.height < 1) {
+      return {
+        width: Math.max(2100, latest.current.projection.pageWidth * PEN_UNITS_PER_PT * 2.5),
+        height: Math.max(2970, latest.current.projection.pageHeight * PEN_UNITS_PER_PT),
+      };
+    }
+    const ox = page ? page.left - box.left : 0;
+    const oy = page ? page.top - box.top : 0;
+    const s = Math.max(0.1, latest.current.scale);
+    return {
+      width: Math.max(2100, ((box.width - ox) / s) * PEN_UNITS_PER_PT + 50),
+      height: Math.max(2970, ((box.height - oy) / s) * PEN_UNITS_PER_PT + 50),
+    };
+  }, []);
+
   wet.current ??= new WetInkClear(
-    () => send({ type: "load-page", pageIndex, chunk: null }),
+    () => send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize(), flatPressure: true }),
     () => session.active,
   );
 
@@ -161,28 +186,65 @@ export function PdfInkPen(props: PdfInkPenProps) {
   /** The page and the paper's palette, again for a renderer that came up late. */
   useEffect(() => {
     send({ type: "palette", colours: palette });
-    send({ type: "load-page", pageIndex, chunk: null });
-  }, [backend, send, palette, pageIndex]);
+    send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize(), flatPressure: true });
+  }, [backend, send, palette, pageIndex, rowPageSize]);
+
+  /** Sync the wet-ink canvas backing size and page-corner camera offset. */
+  const lastLayout = useRef<{ w: number; h: number; ox: number; oy: number; scale: number; dpr: number } | null>(null);
+  const syncCanvas = useCallback(
+    (force = false) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const box = canvas.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) return;
+      const page = pageBoxIn(sheetRef.current)?.getBoundingClientRect() ?? box;
+      const dpr = backingRatio(box.width, box.height, inkWetDpr(readInkTuning().wetDpr, window.devicePixelRatio || 1));
+      const ox = page.left - box.left;
+      const oy = page.top - box.top;
+      const prev = lastLayout.current;
+      if (
+        !force &&
+        prev &&
+        prev.w === box.width &&
+        prev.h === box.height &&
+        prev.ox === ox &&
+        prev.oy === oy &&
+        prev.scale === scale &&
+        prev.dpr === dpr
+      ) {
+        return;
+      }
+      lastLayout.current = { w: box.width, h: box.height, ox, oy, scale, dpr };
+      const pageSize = {
+        width: Math.max(2100, ((box.width - ox) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
+        height: Math.max(2970, ((box.height - oy) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
+      };
+      send({ type: "resize", width: box.width, height: box.height, dpr, pageSize, flatPressure: true });
+      send({
+        type: "viewport",
+        transform: {
+          scale: penViewportScale(scale),
+          offsetX: ox,
+          offsetY: oy,
+          devicePixelRatio: dpr,
+        },
+      });
+    },
+    [send, scale],
+  );
 
   /** The canvas is the row (page and margin strip); the camera sits at the page box's corner. */
   useEffect(() => {
+    syncCanvas(true);
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const box = canvas.getBoundingClientRect();
-    const page = pageBoxIn(sheetRef.current)?.getBoundingClientRect() ?? box;
-    const dpr = backingRatio(box.width, box.height, inkWetDpr(readInkTuning().wetDpr, window.devicePixelRatio || 1));
-    send({ type: "resize", width: box.width, height: box.height, dpr });
-    send({
-      type: "viewport",
-      transform: {
-        scale: penViewportScale(scale),
-        offsetX: page.left - box.left,
-        offsetY: page.top - box.top,
-        devicePixelRatio: dpr,
-      },
-    });
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => syncCanvas(false));
+    ro.observe(canvas);
+    const pageEl = pageBoxIn(sheetRef.current);
+    if (pageEl && pageEl !== canvas) ro.observe(pageEl);
+    return () => ro.disconnect();
     // The page box's own size, not the projection object, which is new each render.
-  }, [backend, send, scale, props.projection.pageWidth, props.projection.pageHeight, props.projection.rotation]);
+  }, [backend, syncCanvas, props.projection.pageWidth, props.projection.pageHeight, props.projection.rotation]);
 
   // A finger pans and pinches the paper; the eraser end and the barrel button
   // are the page's eraser and lasso. All fall through to the row's handlers.
@@ -192,12 +254,13 @@ export function PdfInkPen(props: PdfInkPenProps) {
     readyCore().isPenBarrelPointer(e.pointerType, e.button, e.buttons);
 
   return (
-    <div ref={sheetRef} className="pdf-reader-ink-pen" style={{ position: "absolute", inset: 0, zIndex: 2 }}>
+    <div ref={sheetRef} className="pdf-reader-ink-pen" style={{ position: "absolute", inset: 0, zIndex: 4 }}>
       <canvas
         ref={canvasRef}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none" }}
         onPointerDown={(e) => {
           if (notThePen(e)) return;
+          syncCanvas(false);
           penPointer.current = e.pointerId;
           penHandlers.onPointerDown(flat(e));
         }}

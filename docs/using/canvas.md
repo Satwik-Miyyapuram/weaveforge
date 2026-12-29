@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/editor-workspace/ui/canvas-document.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/canvas
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Canvas
 
@@ -20,8 +20,9 @@ opens in Obsidian and the reverse. Handwriting is kept beside the file, in a
 
 ### Create a canvas
 
-Click **New page** in the Explorer header, or **New page here** in the menu of
-the Notes row. Give it a name and press Enter; the canvas is saved as
+You can create a canvas from **Notes** (via the split `+▾` create menu → **New canvas**),
+from **Home** (**Quick add → New canvas**), or in the **Workspace** Explorer (**New page**
+or **New page here** on the Notes row). Give it a name and press Enter; the canvas is saved as
 `<name>.canvas` in your notes folder. You can delete it the same way as a note.
 To rename it, rename its file in your workspace folder; the app picks the change
 up. A canvas sits at the top of the notes tree, not inside a folder or a note, so
@@ -51,16 +52,16 @@ not fit in one row moves into the **More ink options** menu (⋯), as it does fo
 
 ### Add things
 
-- **Insert**, then **Text box**, arms the text tool. Drag out a box where you
+All card creation lives in the **Insert** menu on the toolbar:
+
+- **Insert → Text box** arms the text tool. Drag out a box where you
   want it, or click for a box of the usual size. The box opens for typing.
-- The **More ink options** menu (⋯) at the end of the bar adds the rest:
-  - **Text card** puts a text box in the middle of the view.
-  - **Group** adds a labelled frame. Type its label in place.
-  - **Note or file…** adds a card for a note, paper or attachment by its path.
-    Pick a path from the list or type one. Double-click the card to open that
-    file. If it is not in this workspace, the card says so.
-  - **Link…** adds a card for a web address. Only `http://` and `https://`
-    addresses are allowed, and the address opens in your browser.
+- **Insert → Note or file…** opens a live-filtering file picker modal to insert
+  a card for a note, paper, or attachment in your workspace. Double-click the card
+  to open that file. If it is not in this workspace, the card says so.
+- **Insert → Link…** adds a card for a web address. Only `http://` and `https://`
+  addresses are allowed, and the address opens in your browser.
+- **Insert → Group** adds a labelled frame. Type its label in place.
 - **Pictures** are added by pasting an image or dragging one onto the page. A
   picture is shown at its natural size, up to 640 px wide.
 
@@ -73,8 +74,8 @@ you write over them.
   selection. Drag a group to move the cards inside it with it.
 - Click a text box to type in it, in Markdown. Its text wraps at the box's
   width. Press Escape to finish.
-- Select a card to show its resize corner, then drag the corner. A picture
-  keeps its shape while you resize it.
+- Select a card to show its **8-way resize handles** (corners and edges), then drag
+  any handle to resize. A picture keeps its aspect ratio while you resize it.
 - Drag the empty board to pan.
 
 ### Pan and zoom

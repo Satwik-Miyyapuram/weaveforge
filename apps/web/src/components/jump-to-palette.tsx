@@ -1,160 +1,62 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { SearchExcerpt, SearchHit } from "@weaveforge/core";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { PaperSummary, SearchExcerpt, SearchHit } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
-import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
-import { DOCS_URL, type MenuPaletteAction, menuPaletteActions, pinRecentTargets, readRecentTargets, type RecentTargetKind, rememberRecentTarget, requestShortcuts, settingsPaletteActions } from "@/lib/parts-2";
+import { DOCS_URL, type MenuPaletteAction, menuPaletteActions, pinRecentTargets, readRecentTargets, rememberRecentTarget, requestShortcuts, settingsPaletteActions } from "@/lib/parts-2";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
-import { loadCiteLinkCatalog, type CiteCompletion } from "@/lib/hooks/use-cite-links";
+import { loadCiteLinkCatalog } from "@/lib/hooks/use-cite-links";
 import { getContainer } from "@/bootstrap";
 import { useHybridSearchIndex } from "@/lib/hooks/use-search-index";
 import { createNoteFromQuery, goToRoute, isMacPlatform } from "@/lib/parts";
 import { FormError } from "@/components/form-error";
 import { JumpToCreateRow } from "@/components/jump-to-create-row";
 import { AskLibraryRow } from "@/components/ask-library-row";
+const PaperDiscoverResults = dynamic(
+  () => import("@/features/papers/ui/paper-discover-panel").then((m) => m.PaperDiscoverResults),
+  { ssr: false },
+);
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { builtinCommands } from "@/lib/builtin-commands";
-import { commandRegistry, paletteCommands } from "@/lib/contributions";
+import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib/contributions";
+import type { ModPaletteHit } from "@weaveforge/mod-api";
 import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
-import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
+import type { PaletteGroup } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
 import { CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
+import { OverlayScrollbar } from "./overlay-scrollbar";
 import { ViewSwitch } from "./view-switch";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
-
-/** Search-hit order: Rust gives the indices; the rows stay the component's own. */
-function sortHits<T extends { title: string; updatedAt?: string }>(rows: readonly T[], order: HitSort): T[] {
-  const keys = rows.map(({ title, updatedAt }) => ({ title, updatedAt }));
-  return readyCore().sortHitOrder(keys, order).map((i) => rows[i]!);
-}
-
-/** Command rows: every one for an empty query, else the page rule (Rust). */
-function commandMatches<T extends { label: string }>(rows: readonly T[], query: string): T[] {
-  return readyCore().commandMatchIndices(rows.map((r) => r.label), query).map((i) => rows[i]!);
-}
-
-/** Pages whose name holds the query, names that start with it first (Rust). */
-function matchingPages<T extends { label: string }>(pages: readonly T[], query: string): T[] {
-  return readyCore().matchingPageIndices(pages.map((p) => p.label), query).map((i) => pages[i]!);
-}
-
-/** Rows under their headings, in display order (Rust). */
-function groupPaletteRows<T extends { group: PaletteGroup }>(
-  rows: readonly T[],
-): { label: PaletteGroup; rows: T[] }[] {
-  return readyCore()
-    .groupPaletteRows(rows.map((r) => r.group))
-    .map(({ label, rows: at }) => ({ label, rows: at.map((i) => rows[i]!) }));
-}
-
-/** A key event as the Rust key rules read it. */
-function chordOf(e: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">): PaletteKey {
-  return { key: e.key, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey };
-}
-
-/** The sort chips' labels (UI copy). */
-const HIT_SORTS: readonly { value: HitSort; label: string }[] = [
-  { value: "relevance", label: "Best match" },
-  { value: "newest", label: "Newest" },
-  { value: "title", label: "A–Z" },
-];
-
-/** The footer's key chips, with the platform's own modifier (UI copy). */
-function paletteKeys(mac: boolean): { keys: string[]; label: string }[] {
-  return [
-    { keys: ["↑", "↓"], label: "move" },
-    { keys: ["Enter"], label: "open" },
-    { keys: ["Esc"], label: "close" },
-    { keys: [readyCore().shortcutLabel("⌘K", mac)], label: "from anywhere" },
-  ];
-}
-/** Kinds recorded as recent targets when opened. */
-const RECENT_KINDS = ["paper", "note", "section"] as const satisfies readonly RecentTargetKind[];
-
-/**
- * Kinds the palette shows. PDF pages and highlights are locations inside a
- * paper rather than entities of their own, which is why they are listed here
- * but never recorded as recent targets.
- */
-const PALETTE_KINDS = [...RECENT_KINDS, "pdf", "annotation"] as const;
-
-/**
- * Hits that point into a document rather than at one.
- *
- * A type predicate rather than a `Set.has` so what remains narrows to a
- * `RecentTargetKind` — the recent-targets list only accepts entity kinds, and
- * the compiler should be the thing enforcing that.
- */
-function isInDocument(kind: JumpItem["kind"]): kind is "pdf" | "annotation" {
-  return kind === "pdf" || kind === "annotation";
-}
-
-type JumpItem = CiteCompletion & {
-  id: string;
-  kind: RecentTargetKind | "pdf" | "annotation";
-  href: string;
-  recent?: boolean;
-  excerpt?: SearchExcerpt;
-  /** ISO time the hit last changed, for the "Newest" sort and the preview. */
-  updatedAt?: string;
-};
-
-/** One palette row: a search hit, a page or an action, under its heading. */
-interface Entry {
-  group: PaletteGroup;
-  key: string;
-  label: string;
-  meta?: string;
-  excerpt?: SearchExcerpt;
-  updatedAt?: string;
-  /** The command's own shortcut, shown at the row's end. */
-  hint?: string;
-  run: () => void;
-}
-
-/** The highlighted row in full: name, kind, last change and the whole snippet. */
-function JumpPreview({ entry }: { entry: Entry }) {
-  const changed = entry.updatedAt ? new Date(entry.updatedAt) : null;
-  return (
-    <aside className="jump-to-preview" aria-label="Preview" aria-live="polite">
-      <strong>{entry.label}</strong>
-      {entry.meta && <div className="jump-to-meta">{entry.meta}</div>}
-      {changed && !Number.isNaN(changed.getTime()) && (
-        <div className="jump-to-meta">Changed {changed.toLocaleString()}</div>
-      )}
-      {entry.excerpt?.text && (
-        <p>
-          {readyCore().excerptSegments(entry.excerpt).map((segment, index) =>
-            segment.highlighted ? <mark key={index}>{segment.text}</mark> : <span key={index}>{segment.text}</span>,
-          )}
-        </p>
-      )}
-    </aside>
-  );
-}
-
-const HIT_GROUP: Record<JumpItem["kind"], PaletteGroup> = {
-  paper: "Papers",
-  note: "Notes",
-  section: "Report sections",
-  pdf: "In papers",
-  annotation: "In papers",
-};
-
-const HISTORY_KEY = "thesis.search.history";
-
-function readHistory(): string[] {
-  return readyCore().normalizeSearchHistory(readStoredJson<unknown>(HISTORY_KEY, []));
-}
-
-/** Storage disabled or full: history is a convenience, not state. */
-function writeHistory(history: readonly string[]): void {
-  writeStoredJson(HISTORY_KEY, history);
-}
+import {
+  chordOf,
+  commandMatches,
+  formatMatchedPages,
+  groupPaletteRows,
+  HIT_GROUP,
+  HIT_SORTS,
+  isInDocument,
+  isLiteratureChord,
+  JumpPreview,
+  JumpToDiscoverRow,
+  JumpToFooter,
+  JumpToHistory,
+  matchingPages,
+  PALETTE_KINDS,
+  PALETTE_MODES,
+  rankTitleMatches,
+  readHistory,
+  renderHighlightedTitle,
+  sortHits,
+  writeHistory,
+  type ActivePaletteMode,
+  type Entry,
+  type JumpItem,
+  type PaletteSort,
+} from "./jump-to-palette-helpers";
 
 /**
  * Ctrl/Cmd+K jump palette across papers, notes, report sections, pages and a
@@ -164,10 +66,16 @@ export function JumpToPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<PaletteMode>("search");
+  const [mode, setMode] = useState<ActivePaletteMode>("search");
   const [items, setItems] = useState<JumpItem[]>([]);
+  const [libraryPapers, setLibraryPapers] = useState<PaperSummary[]>([]);
   const [active, setActive] = useState(0);
-  const [sort, setSort] = useState<HitSort>("relevance");
+  const listRef = useRef<HTMLUListElement>(null);
+  const literatureRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const openRef = useRef(false);
+  openRef.current = open;
+  const [sort, setSort] = useState<PaletteSort>("relevance");
   const [preview, setPreview] = useState(false);
   // Warmed on open, not on mount: the palette is in the shell of every screen.
   //
@@ -187,6 +95,34 @@ export function JumpToPalette() {
   // The shell menu's workspace, docs and update entries; none in a browser.
   const [menuActions, setMenuActions] = useState<MenuPaletteAction[]>([]);
   const commands = useSyncExternalStore(commandRegistry.subscribe, commandRegistry.list, commandRegistry.list);
+  const paletteProviders = useSyncExternalStore(
+    paletteProviderRegistry.subscribe,
+    paletteProviderRegistry.list,
+    paletteProviderRegistry.list,
+  );
+  const [modPaletteHits, setModPaletteHits] = useState<ModPaletteHit[]>([]);
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || mode !== "search" || q.length < 2 || paletteProviders.length === 0) {
+      setModPaletteHits([]);
+      return;
+    }
+    let live = true;
+    void Promise.all(
+      paletteProviders.map(async (p) => {
+        try {
+          return await p.search(q);
+        } catch {
+          return [];
+        }
+      }),
+    ).then((groups) => {
+      if (live) setModPaletteHits(groups.flat());
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, mode, query, paletteProviders]);
   // The palette's own commands go in through the registry, like a mod's.
   useEffect(() => {
     const disposers = builtinCommands({
@@ -232,9 +168,17 @@ export function JumpToPalette() {
     ];
     const projectId = getContainer().projects.context.projectId;
     setItems(pinRecentTargets(all, readRecentTargets(projectId)));
+    void getContainer().papers.loadScreenData().then((d) => setLibraryPapers(d.papers)).catch(() => undefined);
   }, []);
 
-  const openPalette = useCallback((next: PaletteMode = "search") => {
+  const openPalette = useCallback((next: ActivePaletteMode = "search") => {
+    if (openRef.current) {
+      // Already open: switch tabs without wiping what the user typed.
+      setMode(next);
+      setActive(0);
+      requestAnimationFrame(() => inputRef.current?.focus());
+      return;
+    }
     setMode(next);
     setOpen(true);
     setQuery("");
@@ -255,8 +199,9 @@ export function JumpToPalette() {
     function onKey(e: KeyboardEvent) {
       // In a document `⌘K` inserts a link; the editor has handled it already.
       if (e.defaultPrevented) return;
-      // `⌘⇧P` lists commands, as in VS Code; `⌘⇧F` searches the workspace.
-      const next = readyCore().paletteModeFor(chordOf(e));
+      // `⌘⇧P` lists commands, `⌘⇧L` searches literature, `⌘K`/`⌘⇧F` searches workspace.
+      const next: ActivePaletteMode | null =
+        readyCore().paletteModeFor(chordOf(e)) ?? (isLiteratureChord(e) ? "literature" : null);
       if (next) {
         e.preventDefault();
         openPalette(next);
@@ -275,50 +220,121 @@ export function JumpToPalette() {
     };
   }, [openPalette]);
 
+  // Capture-phase Tab / Shift+Tab & Alt/Ctrl+1/2/3 tab-switching while open,
+  // running before Modal's focus-trap so Tab switches modes cleanly.
+  useEffect(() => {
+    if (!open) return;
+    function onPaletteTab(e: KeyboardEvent) {
+      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const inSearchBox = e.target === inputRef.current;
+        if (mode !== "literature" || inSearchBox) {
+          e.preventDefault();
+          e.stopPropagation();
+          const dir = e.shiftKey ? -1 : 1;
+          setMode((cur) => {
+            const idx = PALETTE_MODES.indexOf(cur);
+            return PALETTE_MODES[(idx + dir + PALETTE_MODES.length) % PALETTE_MODES.length]!;
+          });
+          setActive(0);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        requestShortcuts();
+        return;
+      }
+      if ((e.altKey || e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setMode(PALETTE_MODES[Number(e.key) - 1]!);
+        setActive(0);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
+    }
+    window.addEventListener("keydown", onPaletteTab, true);
+    return () => window.removeEventListener("keydown", onPaletteTab, true);
+  }, [open, mode]);
+
   /**
    * Ranked hits as palette rows, shared by both search paths.
-   *
-   * Extracted because the keyword pass and the hybrid pass produce the same
-   * `SearchHit` shape and must render identically — a semantic hit that looked
-   * different from a keyword hit would tell the reader which arm found it, which
-   * is not a distinction they asked for.
-   */
+ *
+ * Extracted because the keyword pass and the hybrid pass produce the same
+ * `SearchHit` shape and must render identically — a semantic hit that looked
+ * different from a keyword hit would tell the reader which arm found it, which
+ * is not a distinction they asked for.
+ */
   const rowsFromHits = useCallback(
     (hits: readonly SearchHit[]): JumpItem[] => {
       if (hits.length === 0) return [];
       const byKey = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
-      return hits.map((hit) => {
+      // Fold every paper hit (paper metadata + PDF pages + highlights) into ONE
+      // canonical row per paper, collecting matched page numbers ("p. 3, 6").
+      const paperPages = new Map<string, number[]>();
+      const paperRows = new Map<string, JumpItem>();
+      const out: JumpItem[] = [];
+      const seen = new Set<string>();
+
+      for (const hit of hits) {
         const kind = hit.kind as JumpItem["kind"];
-        const inDocument = isInDocument(kind);
-        // An in-document hit never reuses the paper's catalog entry: it has to
-        // keep its own page-specific href, or every highlight would navigate to
-        // the top of the paper.
-        const known = inDocument ? undefined : byKey.get(`${kind}:${hit.entityId}`);
-        const page = (hit.page ?? 0) + 1;
+        if (kind === "paper" || isInDocument(kind)) {
+          const paperId = hit.entityId;
+          const page = isInDocument(kind) ? (hit.page ?? 0) + 1 : null;
+          if (page !== null) {
+            const list = paperPages.get(paperId) ?? [];
+            list.push(page);
+            paperPages.set(paperId, list);
+          }
+          const existing = paperRows.get(paperId);
+          if (existing) {
+            if (!existing.excerpt?.text && hit.excerpt?.text) existing.excerpt = hit.excerpt;
+            if (!existing.updatedAt && hit.updatedAt) existing.updatedAt = hit.updatedAt;
+            continue;
+          }
+          const known = byKey.get(`paper:${paperId}`);
+          const row: JumpItem = {
+            ...(known ?? {
+              title: hit.title,
+              label: hit.title,
+              detail: "paper",
+              id: paperId,
+              kind: "paper" as const,
+              href: hit.href,
+            }),
+            // If matched only inside the PDF/highlight, jumping lands on that page.
+            href: known && kind === "paper" ? known.href : hit.href,
+            excerpt: hit.excerpt,
+            updatedAt: hit.updatedAt,
+          };
+          paperRows.set(paperId, row);
+          out.push(row);
+          continue;
+        }
+        const known = byKey.get(`${kind}:${hit.entityId}`);
         const base = known ?? {
           title: hit.title,
           label: hit.title,
-          // "PDF · page 12" reads better than a bare kind for a page hit.
-          detail:
-            kind === "pdf"
-              ? `PDF · page ${page}`
-              : kind === "annotation"
-                ? `highlight · page ${page}`
-                : kind,
-          // The hit's own document id for in-document rows. The old
-          // `${entityId}#${kind}${page}` was shared by every highlight on the
-          // same page of the same paper, so React got duplicate keys and drew
-          // one highlight five times in place of five different ones.
-          id: inDocument ? hit.id : hit.entityId,
+          detail: kind,
+          id: hit.entityId,
           kind,
           href: hit.href,
         };
-        return { ...base, excerpt: hit.excerpt, updatedAt: hit.updatedAt };
-      }).filter((row, index, rows) =>
-        // One row per key: two hits resolving to the same entity (a note found
-        // by its title and its body) would otherwise render twice.
-        rows.findIndex((other) => other.kind === row.kind && other.id === row.id) === index,
-      );
+        const dedupeKey = `${base.kind}:${base.id}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        out.push({ ...base, excerpt: hit.excerpt, updatedAt: hit.updatedAt });
+      }
+
+      for (const [paperId, pages] of paperPages) {
+        const row = paperRows.get(paperId);
+        if (!row) continue;
+        const pageLabel = formatMatchedPages(pages);
+        if (pageLabel) row.detail = `paper · ${pageLabel}`;
+      }
+      return out;
     },
     [items],
   );
@@ -344,7 +360,7 @@ export function JumpToPalette() {
     setSemanticRows(null);
     if (!q || !indexReady) return;
     let live = true;
-    void searchHybrid(q, { limit: 30, kinds: PALETTE_KINDS, excerpts: true })
+    void searchHybrid(q, { limit: 60, kinds: PALETTE_KINDS, excerpts: true })
       .then((hits) => {
         if (!live) return;
         // An empty answer is kept too: the fused ranking drops keyword hits that
@@ -365,27 +381,45 @@ export function JumpToPalette() {
     const q = query.trim();
     if (!q) return items.slice(0, 30);
 
-    // Index not built yet, or genuinely no ranked match: the substring pass
-    // still answers, so a title typed out is never hidden.
-    const lower = q.toLowerCase();
-    const bySubstring = () =>
-      items
-        .filter((c) => c.label.toLowerCase().includes(lower) || c.title.toLowerCase().includes(lower))
-        .slice(0, 30);
+    // Direct title matches always come first (exact phrase / all-token title
+    // matches beat fuzzy body hits and include newly added papers immediately).
+    const titleMatches = rankTitleMatches(items, q);
+    const indexRows =
+      semanticRows !== null
+        ? semanticRows
+        : rowsFromHits(searchIndex(q, { limit: 60, kinds: PALETTE_KINDS, excerpts: true }));
 
-    // The hybrid answer wins when it has arrived: the keyword ranking, stricter
-    // about partial matches, fused with the encoder's nearest passages.
-    if (semanticRows) return semanticRows.length > 0 ? semanticRows : bySubstring();
+    if (titleMatches.length === 0) return indexRows.slice(0, 30);
+    if (indexRows.length === 0) return titleMatches;
 
-    const hits = searchIndex(q, { limit: 30, kinds: PALETTE_KINDS, excerpts: true });
-    const ranked = rowsFromHits(hits);
-    if (ranked.length > 0) return ranked;
-    return bySubstring();
+    // Enrich title matches with any excerpt/updatedAt from the index, then
+    // append remaining non-duplicate index hits.
+    const indexByKey = new Map(indexRows.map((row) => [`${row.kind}:${row.id}`, row]));
+    const seen = new Set<string>();
+    const merged: JumpItem[] = [];
+    for (const item of titleMatches) {
+      const k = `${item.kind}:${item.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const indexed = indexByKey.get(k);
+      merged.push(
+        indexed
+          ? { ...item, detail: indexed.detail ?? item.detail, excerpt: indexed.excerpt, updatedAt: indexed.updatedAt }
+          : item,
+      );
+    }
+    for (const row of indexRows) {
+      const k = `${row.kind}:${row.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(row);
+    }
+    return merged.slice(0, 30);
   }, [items, query, searchIndex, rowsFromHits, semanticRows]);
 
   /** The chosen order applies to search results only, not the empty-query list. */
   const sorted = useMemo(
-    () => (mode === "search" && query.trim() ? sortHits(filtered, sort) : filtered),
+    () => (mode === "search" && query.trim() ? sortHits(filtered, sort === "type" ? "relevance" : sort) : filtered),
     [mode, query, filtered, sort],
   );
 
@@ -463,28 +497,45 @@ export function JumpToPalette() {
         ...commandMatches(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
       ]);
     }
-    const rows: Entry[] = [
-      ...matchingPages(pages, query).map((page) => ({
-        group: "Pages" as const,
-        key: `page:${page.path}`,
-        label: page.label,
-        run: leave(() => router.push(page.path)),
-      })),
-      ...sorted.map((c) => ({
-        group: c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
-        key: `${c.kind}-${c.id}`,
-        label: c.label,
-        meta: c.detail,
-        excerpt: c.excerpt,
-        updatedAt: c.updatedAt,
-        run: () => go(c),
+    if (mode === "literature") return [];
+    const hitRows: Entry[] = sorted.map((c) => ({
+      group: !query.trim() && c.recent ? ("Recent" as const) : HIT_GROUP[c.kind],
+      key: `${c.kind}-${c.id}`,
+      label: c.label,
+      meta: c.detail,
+      excerpt: c.excerpt,
+      updatedAt: c.updatedAt,
+      run: () => go(c),
+    }));
+    const pageRows: Entry[] = matchingPages(pages, query).map((page) => ({
+      group: "Pages" as const,
+      key: `page:${page.path}`,
+      label: page.label,
+      run: leave(() => router.push(page.path)),
+    }));
+    const actionRows: Entry[] = [
+      ...modPaletteHits.map((hit) => ({
+        group: "Actions" as const,
+        key: `mod-palette:${hit.id}`,
+        label: hit.label,
+        meta: hit.meta,
+        run: leave(hit.run),
       })),
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
-    return groupPaletteRows(rows);
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go]);
-  const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
-  const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
+
+    // Active search defaults to a single relevance-ranked Results list across
+    // papers, notes, and sections; choosing "By type" splits them into buckets.
+    if (query.trim() && sort !== "type") {
+      const grouped: { label: string; rows: Entry[] }[] = [];
+      if (hitRows.length > 0) grouped.push({ label: "Results", rows: hitRows });
+      if (pageRows.length > 0) grouped.push({ label: "Pages", rows: pageRows });
+      if (actionRows.length > 0) grouped.push({ label: "Actions", rows: actionRows });
+      return grouped;
+    }
+
+    return groupPaletteRows([...pageRows, ...hitRows, ...actionRows]);
+  }, [mode, pages, query, sorted, sort, router, menuActions, mac, commands, go, modPaletteHits]);
 
   /** Turn a fruitless search into the note it was looking for. */
   const createFromQuery = useCallback(async () => {
@@ -501,6 +552,36 @@ export function JumpToPalette() {
     setOpen(false);
     router.push(`/notes?page=${encodeURIComponent(page.id)}`);
   }, [query, history, router, saveHistory]);
+
+  // Include the Create Note fallback and Literature Search row in keyboard navigation
+  // so Up/Down arrows and Enter work on every visible option.
+  const extraActions = useMemo(() => {
+    if (mode !== "search") return [] as { key: string; run: () => void }[];
+    const list: { key: string; run: () => void }[] = [];
+    if (filtered.length === 0 && query.trim()) {
+      list.push({ key: "__create_note__", run: () => void createFromQuery() });
+    }
+    if (query.trim().length >= 2) {
+      list.push({
+        key: "__search_literature__",
+        run: () => {
+          saveHistory(readyCore().rememberSearchQuery(history, query.trim()));
+          setMode("literature");
+        },
+      });
+    }
+    return list;
+  }, [mode, filtered.length, query, createFromQuery, history, saveHistory]);
+
+  const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
+  const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
+  const totalNavigable = flat.length + extraActions.length;
+  const clampedActive = totalNavigable > 0 ? Math.min(active, totalNavigable - 1) : 0;
+
+  useEffect(() => {
+    const selected = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    selected?.scrollIntoView({ block: "nearest" });
+  }, [clampedActive, open, mode]);
 
   if (!open) return null;
 
@@ -524,22 +605,33 @@ export function JumpToPalette() {
         } else if (mode === "search" && readyCore().isPreviewKey(chordOf(e), e.target instanceof HTMLInputElement)) {
           e.preventDefault();
           setPreview((now) => !now);
-        } else if (e.key === "ArrowDown" || vimDown) {
+        } else if (mode !== "literature" && (e.key === "ArrowDown" || vimDown)) {
           e.preventDefault();
-          setActive((i) => Math.min(i + 1, flat.length - 1));
-        } else if (e.key === "ArrowUp" || vimUp) {
+          setActive((i) => (totalNavigable > 0 ? Math.min(i + 1, totalNavigable - 1) : 0));
+        } else if (mode !== "literature" && (e.key === "ArrowUp" || vimUp)) {
           e.preventDefault();
           setActive((i) => Math.max(i - 1, 0));
-        } else if (e.key === "Enter" && flat[active]) {
+        } else if (mode !== "literature" && e.key === "Enter" && totalNavigable > 0) {
           e.preventDefault();
-          flat[active]!.run();
+          if (clampedActive < flat.length) {
+            flat[clampedActive]!.run();
+          } else {
+            extraActions[clampedActive - flat.length]?.run();
+          }
         }
       }}
     >
       <div className="jump-to-head">
         <input
+          ref={inputRef}
           autoFocus
-          placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
+          placeholder={
+            mode === "commands"
+              ? "Run a command…"
+              : mode === "literature"
+                ? "Search OpenAlex, Semantic Scholar, arXiv…"
+                : "Jump to paper, note, or section…"
+          }
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -557,27 +649,48 @@ export function JumpToPalette() {
           }}
           options={[
             { value: "search", label: "Search" },
+            { value: "literature", label: "Literature" },
             { value: "commands", label: "Commands" },
           ]}
         />
         <CloseButton size="sm" label="Close search" onClick={() => setOpen(false)} />
       </div>
       {mode === "search" && !query.trim() && history.length > 0 && (
-        <ul className="jump-to-history" aria-label="Recent searches">
-          {history.slice(0, 6).map((entry) => (
-            <li key={entry}>
-              <Chip
-                onClick={() => setQuery(entry)}
-                onRemove={() => saveHistory(readyCore().forgetSearchQuery(history, entry))}
-                removeLabel={`Remove “${entry}” from recent searches`}
-              >
-                {entry}
-              </Chip>
-            </li>
-          ))}
-        </ul>
+        <JumpToHistory
+          history={history}
+          onPick={setQuery}
+          onRemove={(entry) => saveHistory(readyCore().forgetSearchQuery(history, entry))}
+        />
       )}
-      <ul className="jump-to-list" role="listbox">
+      {mode === "literature" ? (
+        <div className="jump-to-scroll-wrap">
+          <div ref={literatureRef} className="jump-to-literature">
+            {query.trim().length < 2 ? (
+              <p className="muted" style={{ margin: "8px 4px" }}>
+                Type at least 2 characters to search OpenAlex, Semantic Scholar, and arXiv directly.
+              </p>
+            ) : (
+              <PaperDiscoverResults
+                query={query}
+                status="to_read"
+                library={libraryPapers}
+                keyboardNav
+                onAdded={() => {
+                  void reload();
+                }}
+                onOpenPaper={(paperId) => {
+                  setOpen(false);
+                  router.push(`/papers?paper=${encodeURIComponent(paperId)}`);
+                }}
+              />
+            )}
+          </div>
+          <OverlayScrollbar scrollRef={literatureRef} />
+        </div>
+      ) : (
+      <>
+      <div className="jump-to-scroll-wrap">
+      <ul ref={listRef} className="jump-to-list" role="listbox">
         {entries.map((group, groupIndex) => (
           <li key={group.label} role="presentation">
             <div className="jump-to-group" role="presentation" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -603,22 +716,28 @@ export function JumpToPalette() {
               {group.rows.map((c) => {
                 const i = flatIndex.get(c) ?? -1;
                 return (
-                <li key={c.key} role="option" aria-selected={i === active}>
-                  <RowButton onClick={c.run}>
-                    <div>{c.label}</div>
-                    {c.excerpt && c.excerpt.text && (
-                      <div className="jump-to-excerpt">
-                        {readyCore().excerptSegments(c.excerpt).map((segment, index) =>
-                          segment.highlighted ? (
-                            <mark key={index}>{segment.text}</mark>
-                          ) : (
-                            <span key={index}>{segment.text}</span>
-                          ),
-                        )}
+                <li key={c.key} role="option" aria-selected={i === clampedActive}>
+                  <RowButton current={i === clampedActive} onClick={c.run}>
+                    <div className="jump-to-row-body">
+                      <div className="jump-to-row-head">
+                        <span className="jump-to-row-title">
+                          {mode === "search" && query.trim() ? renderHighlightedTitle(c.label, query) : c.label}
+                        </span>
+                        {c.meta && <span className="jump-to-meta">{c.meta}</span>}
+                        {c.hint && <kbd className="jump-to-hint">{c.hint}</kbd>}
                       </div>
-                    )}
-                    {c.meta && <div className="jump-to-meta">{c.meta}</div>}
-                    {c.hint && <kbd className="jump-to-hint">{c.hint}</kbd>}
+                      {c.excerpt && c.excerpt.text && (
+                        <div className="jump-to-excerpt">
+                          {readyCore().excerptSegments(c.excerpt).map((segment, index) =>
+                            segment.highlighted ? (
+                              <mark key={index}>{segment.text}</mark>
+                            ) : (
+                              <span key={index}>{segment.text}</span>
+                            ),
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </RowButton>
                 </li>
                 );
@@ -626,8 +745,25 @@ export function JumpToPalette() {
             </ul>
           </li>
         ))}
-        {mode === "search" && filtered.length === 0 && <JumpToCreateRow query={query} onCreate={() => void createFromQuery()} />}
+        {mode === "search" && filtered.length === 0 && query.trim() && (
+          <JumpToCreateRow query={query} selected={clampedActive === flat.length} onCreate={() => void createFromQuery()} />
+        )}
       </ul>
+      <OverlayScrollbar scrollRef={listRef} />
+      </div>
+      {mode === "search" && query.trim().length >= 2 && (
+        <JumpToDiscoverRow
+          query={query.trim()}
+          selected={clampedActive === flat.length + (filtered.length === 0 && query.trim() ? 1 : 0)}
+          onOpen={() => {
+            const q = query.trim();
+            saveHistory(readyCore().rememberSearchQuery(history, q));
+            setMode("literature");
+          }}
+        />
+      )}
+      </>
+      )}
       {mode === "search" && indexReady && (
         <AskLibraryRow
           query={query}
@@ -639,23 +775,14 @@ export function JumpToPalette() {
         />
       )}
       {createError ? <FormError reportable={false}>{createError}</FormError> : null}
-      {preview && flat[active] && <JumpPreview entry={flat[active]!} />}
-      <p className="muted jump-to-meta jump-to-keys">
-        {paletteKeys(mac).map((hint) => (
-          <span key={hint.label}>
-            {hint.keys.map((key) => (
-              <kbd key={key}>{key}</kbd>
-            ))}{" "}
-            {hint.label}
-          </span>
-        ))}
-        {mode === "search" && (
-          <span>
-            <kbd>Shift</kbd>
-            <kbd>Space</kbd> preview
-          </span>
-        )}
-      </p>
+      {preview && flat[clampedActive] && <JumpPreview entry={flat[clampedActive]!} />}
+      <JumpToFooter
+        mac={mac}
+        onShortcuts={() => {
+          setOpen(false);
+          requestShortcuts();
+        }}
+      />
     </Modal>
   );
 }

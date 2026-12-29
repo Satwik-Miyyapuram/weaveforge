@@ -257,6 +257,9 @@ export class ReferenceLookupService {
     private readonly papers: IPaperIdentityLookup & Pick<IPaperRepository, "listSummaries">,
     private readonly cache?: ReferenceLookupCache,
     private readonly now: () => number = () => Date.now(),
+    private readonly fallbackSearch?: (
+      ref: ParsedReference,
+    ) => Promise<{ metadata: PaperMetadata; sourceId: string } | null>,
   ) {}
 
   resolve(documentKey: string, ref: ParsedReference): Promise<ResolvedReference> {
@@ -304,9 +307,9 @@ export class ReferenceLookupService {
   }
 
   private async lookup(ref: ParsedReference): Promise<ResolvedReference> {
-    // Every shape the entry can be asked for, strongest identifier first; a
-    // form that fails (unknown DOI, no search match) hands over to the next.
-    // No form at all means the entry is unresolved.
+    // Race the primary resolver against the multi-source fallback search so the
+    // fastest source wins immediately instead of waiting on a slow/rate-limited
+    // primary provider.
     const attempts: PaperRef[] = readyCore().referenceLookupAttempts({
       doi: ref.doi,
       arxivId: ref.arxivId,
@@ -314,16 +317,32 @@ export class ReferenceLookupService {
       year: ref.year,
       firstAuthor: ref.authors[0],
     });
-    for (const attempt of attempts) {
-      let found: { metadata: PaperMetadata; sourceId: string };
-      try {
-        found = await this.resolver.resolveWithSource(attempt);
-      } catch {
-        continue; // try the next form of the same entry
+    const runPrimary = async (): Promise<{ metadata: PaperMetadata; sourceId: string }> => {
+      for (const attempt of attempts) {
+        try {
+          return await this.resolver.resolveWithSource(attempt);
+        } catch {
+          continue;
+        }
       }
-      return { status: "resolved", ...found, inLibrary: await this.libraryMatch(found.metadata) };
+      throw new Error("primary unresolved");
+    };
+    const racers: Promise<{ metadata: PaperMetadata; sourceId: string }>[] = [runPrimary()];
+    if (this.fallbackSearch) {
+      const fb = this.fallbackSearch;
+      racers.push(
+        fb(ref).then((hit) => {
+          if (!hit) throw new Error("fallback unresolved");
+          return hit;
+        }),
+      );
     }
-    return { status: "unresolved" };
+    try {
+      const found = await Promise.any(racers);
+      return { status: "resolved", ...found, inLibrary: await this.libraryMatch(found.metadata) };
+    } catch {
+      return { status: "unresolved" };
+    }
   }
 
   /**

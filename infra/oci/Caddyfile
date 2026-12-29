@@ -202,3 +202,24 @@
 	try_files {path} {path}.html {path}/index.html
 	file_server
 }
+
+# The community mods registry & gallery (built by weaveforge-mods), for
+# mods.weaveforge.org. Serves static HTML + index.json (with CORS for the app's
+# in-app Browse mods panel).
+:8083 {
+	encode zstd gzip
+	root * /srv/mods
+
+	@index path /index.json
+	header @index Cache-Control "public, max-age=300"
+	header @index Access-Control-Allow-Origin "*"
+
+	@assets path *.css *.js
+	header @assets Cache-Control "public, max-age=3600"
+
+	header Content-Security-Policy "frame-ancestors 'none'"
+	header X-Content-Type-Options "nosniff"
+
+	try_files {path} {path}.html {path}/index.html
+	file_server
+}

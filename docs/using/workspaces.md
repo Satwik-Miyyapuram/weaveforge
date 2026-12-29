@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/editor-workspace
   - crates/wf-core/src/editor_workspace
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # The workspace editor
 
@@ -47,10 +47,12 @@ you have. To search inside notes instead of their names, press Ctrl+Shift+F.
 ### Write next to the preview
 
 1. Open a note.
-2. Click **Preview**. The note is shown as it will read, with headings, lists
-   and links drawn, and it updates as you type.
+2. Toggle **Visual editing** (live rendered Markdown) or open **Layout ▾** to switch
+   between **Preview beside** and **Preview below**. The preview updates as you type.
 
-Ctrl+E switches the note between writing and reading.
+Ctrl+E switches the note between writing and reading. On a phone, the mobile bottom
+navigation bar hides automatically on the focused workspace editor screen so your
+document uses the full height.
 
 ### Put two notes side by side
 

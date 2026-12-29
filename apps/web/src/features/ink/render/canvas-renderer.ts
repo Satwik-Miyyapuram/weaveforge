@@ -90,6 +90,7 @@ export class CanvasInkRenderer implements InkRenderer {
   private paper = "blank";
   private palette: InkPalette = INK_RENDER_COLOURS;
   private seamless = false;
+  private flatPressure = false;
   private background: InkBackgroundImage | null = null;
   private width = 0;
   private height = 0;
@@ -139,6 +140,10 @@ export class CanvasInkRenderer implements InkRenderer {
 
   setSeamless(on: boolean): void {
     this.seamless = on;
+  }
+
+  setFlatPressure(on: boolean): void {
+    this.flatPressure = on;
   }
 
   setPalette(palette: InkPalette): void {
@@ -329,7 +334,7 @@ export class CanvasInkRenderer implements InkRenderer {
       halo?: { alpha: number; grow: number },
     ): number =>
       paintFreehandStroke(
-        context, stroke.x, stroke.y, stroke.pressure, look, highlighter,
+        context, stroke.x, stroke.y, this.flatPressure ? undefined : stroke.pressure, look, highlighter,
         this.palette, halo, true, { cache: this.outlines, id: index }, shape,
       );
     // The selection's halo first, under everything: the same outlines grown
@@ -378,7 +383,7 @@ export class CanvasInkRenderer implements InkRenderer {
       // `last` (true): the freehand outline is closed at the newest point and
       // redrawn from scratch each frame. It is not passed `last: false`.
       this.drawn += paintFreehandStroke(
-        context, live.x, live.y, live.pressure, live.header,
+        context, live.x, live.y, this.flatPressure ? undefined : live.pressure, live.header,
         highlighter, this.palette, undefined, true, undefined, shape,
       );
     }
@@ -398,7 +403,7 @@ export function paintFreehandStroke(
   context: Context2dLike,
   x: Float32Array,
   y: Float32Array,
-  pressure: Uint8Array,
+  pressure: Uint8Array | undefined,
   stroke: { width: number; tool: string; colour: InkColour },
   highlighter: boolean,
   palette: InkPalette = INK_RENDER_COLOURS,

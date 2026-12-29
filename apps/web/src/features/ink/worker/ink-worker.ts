@@ -172,6 +172,9 @@ const state = {
   width: INK_A4_WIDTH,
   height: INK_A4_HEIGHT,
   dpr: 1,
+  pageSize: null as { width: number; height: number } | null,
+  flatPressure: false,
+  transform: null as { scale: number; offsetX: number; offsetY: number; devicePixelRatio: number } | null,
   mode: "transfer" as InkTransferMode,
   /**
    * The freehand shape knobs of the last stroke-begin, kept as one object while
@@ -356,13 +359,15 @@ function startRenderer(): void {
   }
   state.renderer = renderer;
   renderer.setPage(
-    { width: state.width, height: state.height },
+    state.pageSize ?? { width: state.buffer.width, height: state.buffer.height },
     state.buffer.paper,
   );
   renderer.setBackground(state.background);
   if (state.palette) renderer.setPalette(state.palette);
   renderer.setSeamless(state.seamless);
+  renderer.setFlatPressure?.(state.flatPressure);
   renderer.resize(state.width, state.height, state.dpr);
+  if (state.transform) renderer.setTransform(state.transform);
   renderer.setStrokes(state.buffer.allStrokes());
   renderer.setSelection(state.selection, { x: 0, y: 0 });
   // Built at the first pick (`readyIndex`), against whatever page is then loaded.
@@ -468,12 +473,19 @@ function handleMessage(message: InkWorkerMessage): void {
         state.dpr = message.dpr;
         state.mode = message.mode;
         state.codec = inkChunkCodec(message.codec);
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+        }
         startRenderer();
         ensureLoop();
         break;
       }
       case "load-page":
         endLiveStroke();
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+          state.renderer?.setFlatPressure?.(message.flatPressure);
+        }
         void loadPage(state, message, post).then(() => {
           // A load queued behind another returns at once; only the last one
           // to finish finds the page in place.
@@ -596,6 +608,14 @@ function handleMessage(message: InkWorkerMessage): void {
         state.width = message.width;
         state.height = message.height;
         state.dpr = message.dpr;
+        if (message.pageSize) {
+          state.pageSize = message.pageSize;
+          state.renderer?.setPage(message.pageSize, state.buffer.paper);
+        }
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+          state.renderer?.setFlatPressure?.(message.flatPressure);
+        }
         state.renderer?.resize(message.width, message.height, message.dpr);
         break;
       }
@@ -610,6 +630,7 @@ function handleMessage(message: InkWorkerMessage): void {
         break;
       }
       case "viewport": {
+        state.transform = message.transform;
         state.renderer?.setTransform(message.transform);
         break;
       }

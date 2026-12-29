@@ -321,9 +321,19 @@ export function SettingsScreen() {
    * overwrite the list for the finished one.
    */
   // Reopening the dialog must not show the previous provider's verdict.
+  // When opening the bibliography dialog without cloud credentials, refresh
+  // collections so desktop users pulling from local Zotero see their local
+  // collections immediately without entering an API key.
   useEffect(() => {
     setCollectionsProbe("idle");
-  }, [activeProvider?.providerId]);
+    if (
+      bibliographyProviderId &&
+      activeProvider?.providerId === bibliographyProviderId &&
+      !credentialsKey
+    ) {
+      void loadCollections();
+    }
+  }, [activeProvider?.providerId, bibliographyProviderId, credentialsKey, loadCollections]);
 
   useEffect(() => {
     if (!credentialsKey) return;
@@ -665,7 +675,8 @@ export function SettingsScreen() {
                 {collectionsProbe === "idle" && collections.length === 0 && (
                   <span className="muted">
                     Enter {activeProvider.fields.map((f) => f.label.toLowerCase()).join(" and ")} to
-                    list collections.
+                    list cloud collections, or open Zotero on this computer to list local collections
+                    without an API key.
                   </span>
                 )}
               </div>

@@ -640,6 +640,7 @@
   box-shadow: var(--wf-card-rest);
 }
 :root:root:root:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-color: transparent; }
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"], [data-tint="border"]) .card.entity-card:not(.paper-card) { border-width: 0; }
 :root:root:root[data-theme="contrast"] .card.entity-card:not(.paper-card) { border-color: var(--border-strong); }
 :root:root:root[data-theme="amoled"][data-surfaces="bordered"] .card.entity-card:not(.paper-card) { border-color: var(--border); }
 :root:root:root[data-theme="amoled"] .card.entity-card:not(.paper-card) { box-shadow: none; }

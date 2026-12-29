@@ -2,7 +2,7 @@
  * The app's one mod runtime, wired to the open workspace folder, the
  * workspace settings file and the MCP tool layer.
  */
-import type { ModPlatform } from "@weaveforge/mod-api";
+import { hasPermission, type ModPlatform } from "@weaveforge/mod-api";
 
 import { getContainer } from "@/bootstrap";
 import { workspaceSettings } from "@/features/settings/application/workspace-settings";
@@ -70,7 +70,7 @@ export function appModRuntime(): ModRuntime {
       const ai = getContainer().aiAssistant;
       const bridge = createModToolBridge({ ai, host: ai, workspaceName: "WeaveForge" });
       return createAppModHost({
-        callTool: bridge(manifest.id, { canWrite: manifest.permissions.includes("files:write") }),
+        callTool: bridge(manifest.id, { canWrite: hasPermission(manifest.permissions, "workspace:write") }),
         getSetting: (key) => {
           const path = modDataPath(key);
           return path ? workspaceSettings.get(path) : undefined;

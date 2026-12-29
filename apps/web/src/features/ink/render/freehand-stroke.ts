@@ -100,7 +100,7 @@ export class FreehandOutlineCache {
     id: number,
     x: ArrayLike<number>,
     y: ArrayLike<number>,
-    pressure: ArrayLike<number>,
+    pressure: ArrayLike<number> | undefined,
     width: number,
     last: boolean,
     shape?: FreedrawShape,

@@ -59,9 +59,9 @@
   --bg: #E7CFA6; --surface: #FFE7C1; --surface2: #F1D5A7; --well: #D9C095;
   --ink: #2B222B; --muted: #6A585E; --line: #2B222B; --hair: rgba(43,34,43,0.25);
   --bw: 3px; --r: 12px; --rs: 8px;
-  --primary: #1F6DAB; --primary-ink: #FFE7C1; --sh-primary: 0 5px 0 #12466E;
-  --secondary: #F29731; --secondary-ink: #2B222B; --sh-secondary: 0 5px 0 #A85F0F;
-  --sh-card: 0 6px 0 #2B222B; --sh-sm: 0 3px 0 #2B222B; --sh-lift: 0 10px 0 #2B222B;
+  --primary: #1F6DAB; --primary-ink: #FFE7C1; --sh-primary: 5px 5px 0 #12466E;
+  --secondary: #F29731; --secondary-ink: #2B222B; --sh-secondary: 5px 5px 0 #A85F0F;
+  --sh-card: 6px 6px 0 #2B222B; --sh-sm: 3px 3px 0 #2B222B; --sh-lift: 8px 8px 0 #2B222B;
   --to-read: #F29731; --reading: #8DB7D0; --read: #6CBF81; --chip-ink: #2B222B;
   --hl0: #F29731; --hl1: #8DB7D0; --hl2: #F2929C; --hl3: #6CBF81;
   --danger: #C73729; --danger-text: #B3241A;
@@ -70,7 +70,7 @@
   --display: var(--font-face-pixel), 'Jersey 10', var(--font-face-sans), 'Rubik', system-ui, sans-serif; --disp-w: 400; --disp-track: 0;
   --title-shadow: 1px 0 rgba(199,55,41,0.45), -1px 0 rgba(31,109,171,0.45), 0 3px 0 rgba(43,34,43,0.18);
   --btn-font: var(--font-face-pixel), 'Jersey 10', var(--font-face-sans), 'Rubik', system-ui, sans-serif; --btn-w: 400; --btn-fs: 24px;
-  --tilt: 0deg; --press: translateY(5px);
+  --tilt: 0deg; --press: translate(5px, 5px);
   --code-kw: #1F6DAB; --scanline: rgba(43,34,43,0.06);
   color-scheme: light;
 }

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/org
   - crates/wf-core/src/org.rs
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Organisations (labs)
 
@@ -14,7 +14,7 @@ A lab is a shared group, usually a research group, with professors, PhD supervis
 
 1. Open **Settings → Organization**.
 2. The card at the top shows your lab's name and how many members it has.
-3. The **Members** card lists everyone, each supervisor followed by the people they supervise, with a role chip on the right: red for a professor, green for a PhD supervisor, grey for a master's student.
+3. The **Members** card lists everyone, each supervisor followed by the people they supervise, with a role chip on the right: blue for a professor, green for a PhD supervisor, grey for a master's student.
 
 ### Create a lab
 

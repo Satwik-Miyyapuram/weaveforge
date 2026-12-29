@@ -13,6 +13,20 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
+Desktop (`v1.0.1`), Python SDK (`py-v1.0.1`), Android (`android-v1.0.1`), and iOS (`ios-v1.0.1`) aligned to `1.0.1`.
+
+### Desktop & Web
+- **Added:** Universal Mod API (`@weaveforge/mod-api`) with direct CRUD across every workspace domain (`papers`, `notes`, `canvases`, `readingLists`, `relations`, `experiments`, `plan`, `logbook`, `report`, `tags`, `projects`, `search`, `workspace`), reactive lifecycle events (`api.events`), mod theme registration (`api.themes`), permission-checked `api.network.fetch`, new UI extension slots (`registerDetailSection`, `registerPaletteProvider`, `registerStatusBarItem`, `openModal`, `navigate`, `toast`), plain-English permission badges in **Settings → Mods**, and `?install=owner/repo` handoff for `mods.weaveforge.org`.
+- **Added:** Built-in multi-source literature search across OpenAlex, Semantic Scholar, and arXiv directly in the unified **Add or discover papers** dialog (auto-detecting DOI/arXiv/URL vs. live text search) and via the `Ctrl+K` command palette (**Search literature for “…”**). Results deduplicate across sources, mark papers already **In library**, filter by year and open-access PDF, sort by relevance/citations/newest, expand abstracts/TL;DR, support **Add**, **Add & Read**, inline **Cited by / References** exploration before adding, and **Open publisher page** / **Drop PDF** for paywalled papers.
+- **Added:** Extended `/api/arxiv` in `wf-relay` to support `search_query` alongside `id_list`.
+- **Fixed:** PDF wet-ink strokes now render live while drawing (added `ResizeObserver` + pre-stroke canvas/viewport sync and raised `.pdf-reader-ink-pen` above the annotation/margin layers).
+- **Fixed:** Cross-page PDF highlights no longer pick up page container or writing-margin wrapper rects; selection rects are extracted strictly from intersecting text nodes inside each page's text layer and clamped to page bounds.
+- **Fixed:** Tightened the desktop sidebar footer spacing and styled the Git sync status indicator cleanly without wasted bottom space.
+- **Changed:** Pitch page now reads its release version automatically from `package.json`, fixes Python SDK examples, shortcuts, storage/sharing architecture claims, and self-hosting commands, and highlights `1.0.x` features.
+- **Docs:** Updated all stale `docs/using/` pages (Settings surfaces/VS Code themes, Getting Started/Projects navigation, Desktop/iOS sideloading, Canvas Insert menu, Dashboard Customize/Reset, Review Queue keyboard triage, Git tabs, Experiments SDK auto-discovery, Papers multi-source discovery, Notes/Workspaces/Ink/Reader, Plan, Reports, Logbook, Organisations, Supervision, Sharing, Release Notices, and Sync).
+
 ## [1.0.0] - 2026-12-25
 
 Desktop (`v1.0.0`), Python SDK (`py-v1.0.0`), Android (`android-v1.0.0`), iOS (`ios-v1.0.0`), and workspace plugins aligned to `1.0.0`.
