@@ -58,12 +58,15 @@ export function PaperDiscoverResults({
   query,
   status,
   library,
+  keyboardNav = false,
   onAdded,
   onOpenPaper,
 }: {
   query: string;
   status: PaperStatus;
   library: readonly PaperSummary[];
+  /** Enable Up/Down + Enter / Shift+Enter keyboard navigation (used inside Ctrl+K palette). */
+  keyboardNav?: boolean;
   onAdded?: (paper: Paper, created: boolean) => void;
   onOpenPaper?: (paperId: string) => void;
 }) {
@@ -81,8 +84,26 @@ export function PaperDiscoverResults({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [expandedAbstracts, setExpandedAbstracts] = useState<Record<string, boolean>>({});
   const [neighbours, setNeighbours] = useState<Record<string, NeighbourState>>({});
+  const [activeIndex, setActiveIndex] = useState(0);
+  const resultsListRef = useRef<HTMLUListElement>(null);
   const dropPdfInputRef = useRef<HTMLInputElement>(null);
   const dropPdfTargetRef = useRef<DiscoverPaperHit | null>(null);
+  const actionsRef = useRef<{
+    hits: DiscoverPaperHit[];
+    activeIndex: number;
+    addedByKey: Record<string, string>;
+    busyKey: string | null;
+    handleAdd: (hit: DiscoverPaperHit) => Promise<void>;
+    handleAddAndRead: (hit: DiscoverPaperHit) => Promise<void>;
+    onOpenPaper?: (paperId: string) => void;
+  }>({
+    hits: [],
+    activeIndex: 0,
+    addedByKey: {},
+    busyKey: null,
+    handleAdd: async () => undefined,
+    handleAddAndRead: async () => undefined,
+  });
 
   const runSearch = useCallback(
     async (q: string, signal?: AbortSignal) => {
@@ -110,6 +131,7 @@ export function PaperDiscoverResults({
         });
         if (signal?.aborted) return;
         setHits(result.hits);
+        setActiveIndex(0);
         setWarnings(result.warnings);
         setSearchedQuery(trimmed);
       } catch (err) {
@@ -262,6 +284,57 @@ export function PaperDiscoverResults({
     }
   }
 
+  const clampedActive = hits.length > 0 ? Math.min(activeIndex, hits.length - 1) : 0;
+  actionsRef.current = {
+    hits,
+    activeIndex: clampedActive,
+    addedByKey,
+    busyKey,
+    handleAdd,
+    handleAddAndRead,
+    onOpenPaper,
+  };
+
+  useEffect(() => {
+    if (!keyboardNav || hits.length === 0) return;
+    const selected = resultsListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    selected?.scrollIntoView({ block: "nearest" });
+  }, [keyboardNav, clampedActive, hits.length]);
+
+  useEffect(() => {
+    if (!keyboardNav) return;
+    function onKey(e: KeyboardEvent) {
+      const cur = actionsRef.current;
+      if (cur.hits.length === 0) return;
+      // Don't hijack arrow keys when a dropdown or menu has focus.
+      if (e.target instanceof HTMLSelectElement) return;
+      if (e.target instanceof HTMLElement && e.target.closest('[role="menu"]')) return;
+      const vimDown = e.ctrlKey && (e.key === "j" || e.key === "n");
+      const vimUp = e.ctrlKey && (e.key === "k" || e.key === "p");
+      if (e.key === "ArrowDown" || vimDown) {
+        e.preventDefault();
+        setActiveIndex((i) => Math.min(i + 1, cur.hits.length - 1));
+      } else if (e.key === "ArrowUp" || vimUp) {
+        e.preventDefault();
+        setActiveIndex((i) => Math.max(i - 1, 0));
+      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) {
+        const hit = cur.hits[cur.activeIndex];
+        if (!hit || cur.busyKey === hit.key) return;
+        e.preventDefault();
+        const existingId = cur.addedByKey[hit.key] ?? hit.inLibraryId;
+        if (e.shiftKey && hit.pdfUrl) {
+          void cur.handleAddAndRead(hit);
+        } else if (existingId) {
+          cur.onOpenPaper?.(existingId);
+        } else {
+          void cur.handleAdd(hit);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keyboardNav]);
+
   return (
     <div className="discover-panel">
       <input
@@ -322,8 +395,8 @@ export function PaperDiscoverResults({
       )}
 
       {hits.length > 0 && (
-        <ul className="discover-results" aria-label="Literature search results">
-          {hits.map((hit) => {
+        <ul ref={resultsListRef} className="discover-results" role={keyboardNav ? "listbox" : undefined} aria-label="Literature search results">
+          {hits.map((hit, hitIndex) => {
             const existingId = addedByKey[hit.key] ?? hit.inLibraryId;
             const isBusy = busyKey === hit.key;
             const safeUrl = sanitizeExternalHref(hit.url);
@@ -331,9 +404,16 @@ export function PaperDiscoverResults({
             const expanded = Boolean(expandedAbstracts[hit.key]);
             const canExplore = Boolean(hit.doi || hit.arxivId);
             const neighbour = neighbours[hit.key];
+            const isSelected = keyboardNav && hitIndex === clampedActive;
 
             return (
-              <li key={hit.key} className="discover-result-card">
+              <li
+                key={hit.key}
+                className="discover-result-card"
+                role={keyboardNav ? "option" : undefined}
+                aria-selected={keyboardNav ? isSelected : undefined}
+                onMouseEnter={keyboardNav ? () => setActiveIndex(hitIndex) : undefined}
+              >
                 <div className="discover-result-head">
                   <strong className="discover-result-title">{hit.title}</strong>
                   <div className="discover-badges">

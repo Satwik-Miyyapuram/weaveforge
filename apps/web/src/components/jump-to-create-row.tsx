@@ -16,7 +16,7 @@ export function JumpToCreateRow({
   if (!title) return null;
   return (
     <li role="option" aria-selected={selected}>
-      <RowButton onClick={onCreate}>
+      <RowButton current={selected} onClick={onCreate}>
         Create note “{title}”
       </RowButton>
     </li>

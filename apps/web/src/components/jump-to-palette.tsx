@@ -726,6 +726,7 @@ export function JumpToPalette() {
               query={query}
               status="to_read"
               library={libraryPapers}
+              keyboardNav
               onAdded={() => {
                 void reload();
               }}
@@ -765,7 +766,7 @@ export function JumpToPalette() {
                 const i = flatIndex.get(c) ?? -1;
                 return (
                 <li key={c.key} role="option" aria-selected={i === clampedActive}>
-                  <RowButton onClick={c.run}>
+                  <RowButton current={i === clampedActive} onClick={c.run}>
                     <div className="jump-to-row-body">
                       <div className="jump-to-row-head">
                         <span className="jump-to-row-title">{c.label}</span>
@@ -795,15 +796,17 @@ export function JumpToPalette() {
           <JumpToCreateRow query={query} selected={clampedActive === flat.length} onCreate={() => void createFromQuery()} />
         )}
       </ul>
-      {mode === "search" && query.trim().length >= 2 && (
+      {mode === "search" && query.trim().length >= 2 && (() => {
+        const discoverSelected =
+          clampedActive === flat.length + (filtered.length === 0 && query.trim() ? 1 : 0);
+        return (
         <div
           className="jump-to-discover"
           role="option"
-          aria-selected={
-            clampedActive === flat.length + (filtered.length === 0 && query.trim() ? 1 : 0)
-          }
+          aria-selected={discoverSelected}
         >
           <RowButton
+            current={discoverSelected}
             onClick={() => {
               const q = query.trim();
               saveHistory(readyCore().rememberSearchQuery(history, q));
@@ -818,7 +821,8 @@ export function JumpToPalette() {
             </div>
           </RowButton>
         </div>
-      )}
+        );
+      })()}
       </>
       )}
       {mode === "search" && indexReady && (
@@ -846,6 +850,12 @@ export function JumpToPalette() {
           <span>
             <kbd>Shift</kbd>
             <kbd>Space</kbd> preview
+          </span>
+        )}
+        {mode === "literature" && (
+          <span>
+            <kbd>Shift</kbd>
+            <kbd>Enter</kbd> add &amp; read
           </span>
         )}
       </p>
