@@ -43,7 +43,7 @@ import {
   type WiredBackend,
 } from "@/container/parts";
 import { createReferenceActions, ReferenceLookupService } from "@/features/reader/application/parts-2";
-import { searchLiterature } from "@/features/papers/application/discover-papers";
+import { searchReferenceAcrossSources } from "@/container/wire-reader-references";
 import { localZoteroCollection } from "@/features/papers/infrastructure/parts";
 import { asPaperShareKeys } from "@/features/papers/infrastructure/paper-share-key-repository";
 import { keyedCreateShareLink, keyedManageShareLinks } from "./container/facades/share-link-paper-keys";
@@ -313,59 +313,7 @@ export async function createAppContainer(): Promise<CreatedAppContainer> {
       paperRepository,
       new IdbReferenceLookupCache(),
       undefined,
-      async (ref) => {
-        const cleanRaw = (ref.title || ref.raw || "").replace(/[()[\]]+/g, " ").replace(/\s+/g, " ").trim();
-        const query = [cleanRaw, ref.authors[0], ref.year].filter(Boolean).join(" ").trim();
-        if (query.length < 3) return null;
-        const firstSurname = ref.authors[0]?.trim().split(/\s+/).pop()?.toLowerCase();
-        const pickBest = (hits: Awaited<ReturnType<typeof searchLiterature>>["hits"]) => {
-          if (hits.length === 0) return null;
-          const match = hits.find((h) => {
-            const yearOk = !ref.year || !h.year || Math.abs(h.year - ref.year) <= 1;
-            const authorOk = !firstSurname || h.authors.some((a) => a.toLowerCase().includes(firstSurname));
-            return yearOk && authorOk;
-          });
-          const best = match ?? hits[0]!;
-          return {
-            sourceId: best.sources[0] ?? "discover",
-            metadata: {
-              title: best.title,
-              authors: best.authors,
-              year: best.year,
-              venue: best.venue,
-              doi: best.doi,
-              arxivId: best.arxivId,
-              url: best.url,
-              abstract: best.abstract,
-            },
-          };
-        };
-        // Resolve on the very first source that returns a matching hit (no waiting
-        // for slower providers), and abort the remaining requests immediately.
-        const controller = new AbortController();
-        return new Promise((resolve) => {
-          let settled = false;
-          const done = (val: { metadata: PaperMetadata; sourceId: string } | null) => {
-            if (settled) return;
-            settled = true;
-            controller.abort();
-            resolve(val);
-          };
-          void searchLiterature({
-            query,
-            yearFrom: ref.year ? ref.year - 1 : undefined,
-            limit: 6,
-            timeoutMs: 5000,
-            signal: controller.signal,
-            onPartial: (partial) => {
-              const found = pickBest(partial.hits);
-              if (found) done(found);
-            },
-          })
-            .then((res) => done(pickBest(res.hits)))
-            .catch(() => done(null));
-        });
-      },
+      searchReferenceAcrossSources,
     ),
     actions: createReferenceActions({
       importPaper,

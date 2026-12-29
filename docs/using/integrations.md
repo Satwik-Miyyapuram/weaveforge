@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # Integrations
 
@@ -41,11 +41,12 @@ the browser and desktop) and direct local loopback to Zotero 7 (desktop only).
    - Under **Zotero**, enter your **API key** and **Library** (`users/<id>` or `groups/<id>`), then click **Save**.
 3. **Select a Collection (Optional)**:
    - In **Settings → Integrations**, choose which Zotero collection to mirror for the
-     current project, or leave it blank to sync your entire library.
+     current project (nested subcollections are included automatically), or leave it
+     blank to sync your entire library.
 4. **Syncing your library**:
    - In the **Papers** screen, open the **Add paper** menu and click **Sync Zotero**.
-   - Items in your collection are imported into your library with metadata, DOIs,
-     arXiv IDs, and PDF attachments.
+   - Items in your collection and its subcollections are imported into your library
+     with metadata, DOIs, arXiv IDs, and PDF attachments.
    - Highlights and notes made in Zotero's PDF reader are pulled in as read-only
      annotations on the paper.
 
@@ -54,6 +55,9 @@ the browser and desktop) and direct local loopback to Zotero 7 (desktop only).
 If you have Zotero 7 running on the same PC or Mac, WeaveForge Desktop can read from
 it directly without needing an API key:
 
+- Optionally open **Settings → Integrations** and choose a **Collection** for this
+  project — WeaveForge reads your local Zotero collections directly even when no API
+  key or User ID is set, and automatically includes nested subcollections.
 - Open the **Papers** screen.
 - Click **More → Read Zotero on this computer**.
 - WeaveForge connects to Zotero's local loopback API (`http://127.0.0.1:23119`)
