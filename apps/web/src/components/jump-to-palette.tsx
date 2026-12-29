@@ -21,7 +21,7 @@ import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib
 import type { ModPaletteHit } from "@weaveforge/mod-api";
 import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
-import type { HitSort, PaletteGroup, PaletteKey, PaletteMode } from "@weaveforge/wasm";
+import type { HitSort, PaletteGroup, PaletteKey } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
 import { CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
@@ -65,13 +65,27 @@ const HIT_SORTS: readonly { value: HitSort; label: string }[] = [
   { value: "title", label: "A–Z" },
 ];
 
+/** The three palette tabs in cycle order. */
+const PALETTE_MODES = ["search", "literature", "commands"] as const;
+type ActivePaletteMode = (typeof PALETTE_MODES)[number];
+
+/** Global chord for jumping straight to Literature search (⌘⇧L / Ctrl+Shift+L). */
+function isLiteratureChord(
+  e: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">,
+): boolean {
+  return (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "l";
+}
+
 /** The footer's key chips, with the platform's own modifier (UI copy). */
 function paletteKeys(mac: boolean): { keys: string[]; label: string }[] {
   return [
     { keys: ["↑", "↓"], label: "move" },
+    { keys: ["Tab"], label: "switch tab" },
     { keys: ["Enter"], label: "open" },
     { keys: ["Esc"], label: "close" },
-    { keys: [readyCore().shortcutLabel("⌘K", mac)], label: "from anywhere" },
+    { keys: [readyCore().shortcutLabel("⌘K", mac)], label: "search" },
+    { keys: [readyCore().shortcutLabel("⌘⇧L", mac)], label: "literature" },
+    { keys: [readyCore().shortcutLabel("⌘⇧P", mac)], label: "commands" },
   ];
 }
 /** Kinds recorded as recent targets when opened. */
@@ -166,11 +180,14 @@ export function JumpToPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<PaletteMode | "literature">("search");
+  const [mode, setMode] = useState<ActivePaletteMode>("search");
   const [items, setItems] = useState<JumpItem[]>([]);
   const [libraryPapers, setLibraryPapers] = useState<PaperSummary[]>([]);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const openRef = useRef(false);
+  openRef.current = open;
   const [sort, setSort] = useState<HitSort>("relevance");
   const [preview, setPreview] = useState(false);
   // Warmed on open, not on mount: the palette is in the shell of every screen.
@@ -267,7 +284,14 @@ export function JumpToPalette() {
     void getContainer().papers.loadScreenData().then((d) => setLibraryPapers(d.papers)).catch(() => undefined);
   }, []);
 
-  const openPalette = useCallback((next: PaletteMode = "search") => {
+  const openPalette = useCallback((next: ActivePaletteMode = "search") => {
+    if (openRef.current) {
+      // Already open: switch tabs without wiping what the user typed.
+      setMode(next);
+      setActive(0);
+      requestAnimationFrame(() => inputRef.current?.focus());
+      return;
+    }
     setMode(next);
     setOpen(true);
     setQuery("");
@@ -288,8 +312,9 @@ export function JumpToPalette() {
     function onKey(e: KeyboardEvent) {
       // In a document `⌘K` inserts a link; the editor has handled it already.
       if (e.defaultPrevented) return;
-      // `⌘⇧P` lists commands, as in VS Code; `⌘⇧F` searches the workspace.
-      const next = readyCore().paletteModeFor(chordOf(e));
+      // `⌘⇧P` lists commands, `⌘⇧L` searches literature, `⌘K`/`⌘⇧F` searches workspace.
+      const next: ActivePaletteMode | null =
+        readyCore().paletteModeFor(chordOf(e)) ?? (isLiteratureChord(e) ? "literature" : null);
       if (next) {
         e.preventDefault();
         openPalette(next);
@@ -307,6 +332,38 @@ export function JumpToPalette() {
       window.removeEventListener(OPEN_SEARCH_EVENT, onSearch);
     };
   }, [openPalette]);
+
+  // Capture-phase Tab / Shift+Tab & Alt/Ctrl+1/2/3 tab-switching while open,
+  // running before Modal's focus-trap so Tab switches modes cleanly.
+  useEffect(() => {
+    if (!open) return;
+    function onPaletteTab(e: KeyboardEvent) {
+      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const inSearchBox = e.target === inputRef.current;
+        if (mode !== "literature" || inSearchBox) {
+          e.preventDefault();
+          e.stopPropagation();
+          const dir = e.shiftKey ? -1 : 1;
+          setMode((cur) => {
+            const idx = PALETTE_MODES.indexOf(cur);
+            return PALETTE_MODES[(idx + dir + PALETTE_MODES.length) % PALETTE_MODES.length]!;
+          });
+          setActive(0);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }
+        return;
+      }
+      if ((e.altKey || e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
+        e.preventDefault();
+        e.stopPropagation();
+        setMode(PALETTE_MODES[Number(e.key) - 1]!);
+        setActive(0);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
+    }
+    window.addEventListener("keydown", onPaletteTab, true);
+    return () => window.removeEventListener("keydown", onPaletteTab, true);
+  }, [open, mode]);
 
   /**
    * Ranked hits as palette rows, shared by both search paths.
@@ -611,6 +668,7 @@ export function JumpToPalette() {
     >
       <div className="jump-to-head">
         <input
+          ref={inputRef}
           autoFocus
           placeholder={
             mode === "commands"

@@ -16,7 +16,7 @@ out what the reference points to, so you do not have to type the metadata.
 ### Search and discover papers (OpenAlex, Semantic Scholar, arXiv)
 
 1. In the Papers list, click **Add paper** (from the split `+▾` create menu, or the `+` FAB on mobile).
-   You can also press `Ctrl+K` (`⌘K`) anywhere, type a query, and choose the "Search literature for …" action.
+   You can also press `Ctrl+Shift+L` (`⌘⇧L`) anywhere to open Literature search directly in the command palette, or press `Ctrl+K` (`⌘K`) and press `Tab` (or `Alt+1`/`2`/`3`) to switch between **Search**, **Literature**, and **Commands**.
 2. Type a paper title, topic, or author in the unified search box. WeaveForge queries
    **OpenAlex**, **Semantic Scholar**, and **arXiv** in parallel, deduplicates results,
    and marks papers already in your library with an **In library** link.
