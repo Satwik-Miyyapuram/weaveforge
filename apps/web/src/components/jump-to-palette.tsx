@@ -23,7 +23,7 @@ import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 import type { HitSort, PaletteGroup, PaletteKey } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
-import { CloseButton } from "./button";
+import { Button, CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
 import { OverlayScrollbar } from "./overlay-scrollbar";
 import { ViewSwitch } from "./view-switch";
@@ -80,16 +80,13 @@ function isLiteratureChord(
   return (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "l";
 }
 
-/** The footer's key chips, with the platform's own modifier (UI copy). */
-function paletteKeys(mac: boolean): { keys: string[]; label: string }[] {
+/** The footer's basic key chips (one clean line; full list lives under Ctrl+/). */
+function paletteKeys(): { keys: string[]; label: string }[] {
   return [
     { keys: ["↑", "↓"], label: "move" },
-    { keys: ["Tab"], label: "switch tab" },
+    { keys: ["Tab"], label: "switch" },
     { keys: ["Enter"], label: "open" },
     { keys: ["Esc"], label: "close" },
-    { keys: [readyCore().shortcutLabel("⌘K", mac)], label: "search" },
-    { keys: [readyCore().shortcutLabel("⌘⇧L", mac)], label: "literature" },
-    { keys: [readyCore().shortcutLabel("⌘⇧P", mac)], label: "commands" },
   ];
 }
 /** Kinds recorded as recent targets when opened. */
@@ -479,6 +476,13 @@ export function JumpToPalette() {
           setActive(0);
           requestAnimationFrame(() => inputRef.current?.focus());
         }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        requestShortcuts();
         return;
       }
       if ((e.altKey || e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
@@ -1036,9 +1040,9 @@ export function JumpToPalette() {
         />
       )}
       {createError ? <FormError reportable={false}>{createError}</FormError> : null}
-      {preview && flat[active] && <JumpPreview entry={flat[active]!} />}
-      <p className="muted jump-to-meta jump-to-keys">
-        {paletteKeys(mac).map((hint) => (
+      {preview && flat[clampedActive] && <JumpPreview entry={flat[clampedActive]!} />}
+      <div className="muted jump-to-meta jump-to-keys">
+        {paletteKeys().map((hint) => (
           <span key={hint.label}>
             {hint.keys.map((key) => (
               <kbd key={key}>{key}</kbd>
@@ -1046,19 +1050,19 @@ export function JumpToPalette() {
             {hint.label}
           </span>
         ))}
-        {mode === "search" && (
-          <span>
-            <kbd>Shift</kbd>
-            <kbd>Space</kbd> preview
-          </span>
-        )}
-        {mode === "literature" && (
-          <span>
-            <kbd>Shift</kbd>
-            <kbd>Enter</kbd> add &amp; read
-          </span>
-        )}
-      </p>
+        <span className="jump-to-keys-shortcuts">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              requestShortcuts();
+            }}
+          >
+            <kbd>{readyCore().shortcutLabel("⌘/", mac)}</kbd> Shortcuts
+          </Button>
+        </span>
+      </div>
     </Modal>
   );
 }

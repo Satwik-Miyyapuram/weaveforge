@@ -1788,6 +1788,14 @@
 .md-live-host > .workspace-editor {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.md-live-host > .workspace-editor > .cm-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 /* The editor is a text field: it rings while it has focus, inset so the pane
    edge does not clip it. */
