@@ -193,14 +193,14 @@ export function AddPaperForm({
 
       {sourceTab === "lookup" && (
         <>
-          <div className="field-row import-row">
-            <div className="field">
-              <label htmlFor={queryId}>Search literature or paste DOI / arXiv / URL</label>
+          <div className="discover-search-row">
+            <div className="field discover-search-field">
+              <label htmlFor={queryId}>Search or paste DOI / arXiv / URL</label>
               <input
                 id={queryId}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search title, topic, or author — or paste 10.1145/…, 2305.12345, or URL"
+                placeholder="Title, topic, author — or 10.1145/…, 2305.12345, URL"
                 aria-describedby={detected ? queryHintId : undefined}
                 autoFocus
               />
@@ -211,7 +211,7 @@ export function AddPaperForm({
                 </p>
               )}
             </div>
-            <div className="field">
+            <div className="field discover-status-field">
               <label htmlFor={statusId}>Status</label>
               <Select
                 id={statusId}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { SearchExcerpt, SearchHit } from "@weaveforge/core";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { PaperSummary, SearchExcerpt, SearchHit } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
 import { DOCS_URL, type MenuPaletteAction, menuPaletteActions, pinRecentTargets, readRecentTargets, type RecentTargetKind, rememberRecentTarget, requestShortcuts, settingsPaletteActions } from "@/lib/parts-2";
@@ -14,6 +14,7 @@ import { createNoteFromQuery, goToRoute, isMacPlatform } from "@/lib/parts";
 import { FormError } from "@/components/form-error";
 import { JumpToCreateRow } from "@/components/jump-to-create-row";
 import { AskLibraryRow } from "@/components/ask-library-row";
+import { PaperDiscoverResults } from "@/features/papers/ui/paper-discover-panel";
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { builtinCommands } from "@/lib/builtin-commands";
 import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib/contributions";
@@ -165,9 +166,11 @@ export function JumpToPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<PaletteMode>("search");
+  const [mode, setMode] = useState<PaletteMode | "literature">("search");
   const [items, setItems] = useState<JumpItem[]>([]);
+  const [libraryPapers, setLibraryPapers] = useState<PaperSummary[]>([]);
   const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
   const [sort, setSort] = useState<HitSort>("relevance");
   const [preview, setPreview] = useState(false);
   // Warmed on open, not on mount: the palette is in the shell of every screen.
@@ -261,6 +264,7 @@ export function JumpToPalette() {
     ];
     const projectId = getContainer().projects.context.projectId;
     setItems(pinRecentTargets(all, readRecentTargets(projectId)));
+    void getContainer().papers.loadScreenData().then((d) => setLibraryPapers(d.papers)).catch(() => undefined);
   }, []);
 
   const openPalette = useCallback((next: PaletteMode = "search") => {
@@ -492,6 +496,7 @@ export function JumpToPalette() {
         ...commandMatches(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
       ]);
     }
+    if (mode === "literature") return [];
     const rows: Entry[] = [
       ...matchingPages(pages, query).map((page) => ({
         group: "Pages" as const,
@@ -519,8 +524,6 @@ export function JumpToPalette() {
     ];
     return groupPaletteRows(rows);
   }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, modPaletteHits]);
-  const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
-  const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
 
   /** Turn a fruitless search into the note it was looking for. */
   const createFromQuery = useCallback(async () => {
@@ -537,6 +540,36 @@ export function JumpToPalette() {
     setOpen(false);
     router.push(`/notes?page=${encodeURIComponent(page.id)}`);
   }, [query, history, router, saveHistory]);
+
+  // Include the Create Note fallback and Literature Search row in keyboard navigation
+  // so Up/Down arrows and Enter work on every visible option.
+  const extraActions = useMemo(() => {
+    if (mode !== "search") return [] as { key: string; run: () => void }[];
+    const list: { key: string; run: () => void }[] = [];
+    if (filtered.length === 0 && query.trim()) {
+      list.push({ key: "__create_note__", run: () => void createFromQuery() });
+    }
+    if (query.trim().length >= 2) {
+      list.push({
+        key: "__search_literature__",
+        run: () => {
+          saveHistory(readyCore().rememberSearchQuery(history, query.trim()));
+          setMode("literature");
+        },
+      });
+    }
+    return list;
+  }, [mode, filtered.length, query, createFromQuery, history, saveHistory]);
+
+  const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
+  const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
+  const totalNavigable = flat.length + extraActions.length;
+  const clampedActive = totalNavigable > 0 ? Math.min(active, totalNavigable - 1) : 0;
+
+  useEffect(() => {
+    const selected = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    selected?.scrollIntoView({ block: "nearest" });
+  }, [clampedActive, open, mode]);
 
   if (!open) return null;
 
@@ -560,22 +593,32 @@ export function JumpToPalette() {
         } else if (mode === "search" && readyCore().isPreviewKey(chordOf(e), e.target instanceof HTMLInputElement)) {
           e.preventDefault();
           setPreview((now) => !now);
-        } else if (e.key === "ArrowDown" || vimDown) {
+        } else if (mode !== "literature" && (e.key === "ArrowDown" || vimDown)) {
           e.preventDefault();
-          setActive((i) => Math.min(i + 1, flat.length - 1));
-        } else if (e.key === "ArrowUp" || vimUp) {
+          setActive((i) => (totalNavigable > 0 ? Math.min(i + 1, totalNavigable - 1) : 0));
+        } else if (mode !== "literature" && (e.key === "ArrowUp" || vimUp)) {
           e.preventDefault();
           setActive((i) => Math.max(i - 1, 0));
-        } else if (e.key === "Enter" && flat[active]) {
+        } else if (mode !== "literature" && e.key === "Enter" && totalNavigable > 0) {
           e.preventDefault();
-          flat[active]!.run();
+          if (clampedActive < flat.length) {
+            flat[clampedActive]!.run();
+          } else {
+            extraActions[clampedActive - flat.length]?.run();
+          }
         }
       }}
     >
       <div className="jump-to-head">
         <input
           autoFocus
-          placeholder={mode === "commands" ? "Run a command…" : "Jump to paper, note, or section…"}
+          placeholder={
+            mode === "commands"
+              ? "Run a command…"
+              : mode === "literature"
+                ? "Search OpenAlex, Semantic Scholar, arXiv…"
+                : "Jump to paper, note, or section…"
+          }
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -593,6 +636,7 @@ export function JumpToPalette() {
           }}
           options={[
             { value: "search", label: "Search" },
+            { value: "literature", label: "Literature" },
             { value: "commands", label: "Commands" },
           ]}
         />
@@ -613,7 +657,30 @@ export function JumpToPalette() {
           ))}
         </ul>
       )}
-      <ul className="jump-to-list" role="listbox">
+      {mode === "literature" ? (
+        <div className="jump-to-literature">
+          {query.trim().length < 2 ? (
+            <p className="muted" style={{ margin: "8px 4px" }}>
+              Type at least 2 characters to search OpenAlex, Semantic Scholar, and arXiv directly.
+            </p>
+          ) : (
+            <PaperDiscoverResults
+              query={query}
+              status="to_read"
+              library={libraryPapers}
+              onAdded={() => {
+                void reload();
+              }}
+              onOpenPaper={(paperId) => {
+                setOpen(false);
+                router.push(`/papers?paper=${encodeURIComponent(paperId)}`);
+              }}
+            />
+          )}
+        </div>
+      ) : (
+      <>
+      <ul ref={listRef} className="jump-to-list" role="listbox">
         {entries.map((group, groupIndex) => (
           <li key={group.label} role="presentation">
             <div className="jump-to-group" role="presentation" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -639,7 +706,7 @@ export function JumpToPalette() {
               {group.rows.map((c) => {
                 const i = flatIndex.get(c) ?? -1;
                 return (
-                <li key={c.key} role="option" aria-selected={i === active}>
+                <li key={c.key} role="option" aria-selected={i === clampedActive}>
                   <RowButton onClick={c.run}>
                     <div className="jump-to-row-body">
                       <div className="jump-to-row-head">
@@ -666,16 +733,23 @@ export function JumpToPalette() {
             </ul>
           </li>
         ))}
-        {mode === "search" && filtered.length === 0 && <JumpToCreateRow query={query} onCreate={() => void createFromQuery()} />}
+        {mode === "search" && filtered.length === 0 && query.trim() && (
+          <JumpToCreateRow query={query} selected={clampedActive === flat.length} onCreate={() => void createFromQuery()} />
+        )}
       </ul>
       {mode === "search" && query.trim().length >= 2 && (
-        <div className="jump-to-discover">
+        <div
+          className="jump-to-discover"
+          role="option"
+          aria-selected={
+            clampedActive === flat.length + (filtered.length === 0 && query.trim() ? 1 : 0)
+          }
+        >
           <RowButton
             onClick={() => {
               const q = query.trim();
               saveHistory(readyCore().rememberSearchQuery(history, q));
-              setOpen(false);
-              router.push(`/papers?discover=${encodeURIComponent(q)}`);
+              setMode("literature");
             }}
           >
             <div className="jump-to-row-body">
@@ -686,6 +760,8 @@ export function JumpToPalette() {
             </div>
           </RowButton>
         </div>
+      )}
+      </>
       )}
       {mode === "search" && indexReady && (
         <AskLibraryRow
