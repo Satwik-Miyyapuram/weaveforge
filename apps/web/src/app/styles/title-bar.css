@@ -43,18 +43,19 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
   app-region: drag;
 }
 
-/* Compact floating OS caption buttons in the top-right corner. */
+/* Compact floating OS caption pill in the top-right corner (no sharp box corners). */
 .title-bar-window {
   position: fixed;
-  top: 0;
-  right: 0;
-  height: 30px;
+  top: 4px;
+  right: 6px;
+  height: 28px;
   display: flex;
   align-items: stretch;
   pointer-events: auto;
-  border-bottom-left-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(8px);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 58%, transparent);
+  backdrop-filter: blur(12px);
 }
 
 /* Shared IconButtons restyled as OS caption buttons; the :root chain beats theme button rules. */
