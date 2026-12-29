@@ -25,6 +25,7 @@ import type { HitSort, PaletteGroup, PaletteKey } from "@weaveforge/wasm";
 import { showNewProject, useProject } from "@/features/projects";
 import { CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
+import { OverlayScrollbar } from "./overlay-scrollbar";
 import { ViewSwitch } from "./view-switch";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 
@@ -185,6 +186,7 @@ export function JumpToPalette() {
   const [libraryPapers, setLibraryPapers] = useState<PaperSummary[]>([]);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const literatureRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const openRef = useRef(false);
   openRef.current = open;
@@ -716,29 +718,33 @@ export function JumpToPalette() {
         </ul>
       )}
       {mode === "literature" ? (
-        <div className="jump-to-literature">
-          {query.trim().length < 2 ? (
-            <p className="muted" style={{ margin: "8px 4px" }}>
-              Type at least 2 characters to search OpenAlex, Semantic Scholar, and arXiv directly.
-            </p>
-          ) : (
-            <PaperDiscoverResults
-              query={query}
-              status="to_read"
-              library={libraryPapers}
-              keyboardNav
-              onAdded={() => {
-                void reload();
-              }}
-              onOpenPaper={(paperId) => {
-                setOpen(false);
-                router.push(`/papers?paper=${encodeURIComponent(paperId)}`);
-              }}
-            />
-          )}
+        <div className="jump-to-scroll-wrap">
+          <div ref={literatureRef} className="jump-to-literature">
+            {query.trim().length < 2 ? (
+              <p className="muted" style={{ margin: "8px 4px" }}>
+                Type at least 2 characters to search OpenAlex, Semantic Scholar, and arXiv directly.
+              </p>
+            ) : (
+              <PaperDiscoverResults
+                query={query}
+                status="to_read"
+                library={libraryPapers}
+                keyboardNav
+                onAdded={() => {
+                  void reload();
+                }}
+                onOpenPaper={(paperId) => {
+                  setOpen(false);
+                  router.push(`/papers?paper=${encodeURIComponent(paperId)}`);
+                }}
+              />
+            )}
+          </div>
+          <OverlayScrollbar scrollRef={literatureRef} />
         </div>
       ) : (
       <>
+      <div className="jump-to-scroll-wrap">
       <ul ref={listRef} className="jump-to-list" role="listbox">
         {entries.map((group, groupIndex) => (
           <li key={group.label} role="presentation">
@@ -796,6 +802,8 @@ export function JumpToPalette() {
           <JumpToCreateRow query={query} selected={clampedActive === flat.length} onCreate={() => void createFromQuery()} />
         )}
       </ul>
+      <OverlayScrollbar scrollRef={listRef} />
+      </div>
       {mode === "search" && query.trim().length >= 2 && (() => {
         const discoverSelected =
           clampedActive === flat.length + (filtered.length === 0 && query.trim() ? 1 : 0);
