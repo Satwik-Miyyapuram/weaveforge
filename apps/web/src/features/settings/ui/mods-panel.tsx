@@ -4,6 +4,7 @@ import { describePermission, MODS_DIR, type ModPermission, type ObsidianSettingT
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "@/components/modal";
+import { Select } from "@/components/select";
 
 const MODS_REGISTRY_URL = "https://mods.weaveforge.org/index.json";
 
@@ -14,6 +15,8 @@ interface RegistryModEntry {
   repo: string;
   version: string;
   minAppVersion?: string;
+  format?: "weaveforge" | "obsidian";
+  downloads?: number;
   description?: string;
   categories?: string[];
   permissions: ModPermission[];
@@ -147,6 +150,7 @@ export function ModsPanel() {
   const [browseBusy, setBrowseBusy] = useState(false);
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [browseQuery, setBrowseQuery] = useState("");
+  const [browseSource, setBrowseSource] = useState<"all" | "weaveforge" | "obsidian">("all");
   const [catalog, setCatalog] = useState<RegistryModEntry[]>([]);
   const [activeSettingsTab, setActiveSettingsTab] = useState<ObsidianSettingTabHandle | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -283,14 +287,28 @@ export function ModsPanel() {
       </div>
       {browseOpen && (
         <div className="add-form" aria-label="Community mod registry">
-          <label className="field">
-            <span>Search community mods</span>
-            <input
-              value={browseQuery}
-              placeholder="Filter by name, category, or permission…"
-              onChange={(e) => setBrowseQuery(e.target.value)}
-            />
-          </label>
+          <div className="module-presets">
+            <label className="field" style={{ flex: 1 }}>
+              <span>Search community mods</span>
+              <input
+                value={browseQuery}
+                placeholder="Filter by name, author, category, or permission…"
+                onChange={(e) => setBrowseQuery(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Source</span>
+              <Select
+                aria-label="Filter registry by source"
+                value={browseSource}
+                onChange={(e) => setBrowseSource(e.target.value as "all" | "weaveforge" | "obsidian")}
+              >
+                <option value="all">All</option>
+                <option value="weaveforge">WeaveForge</option>
+                <option value="obsidian">Obsidian</option>
+              </Select>
+            </label>
+          </div>
           {browseError && <p className="github-connect-reauth" role="alert">{browseError}</p>}
           {!browseBusy && !browseError && catalog.length === 0 && (
             <p className="muted api-token-intro">No mods listed yet.</p>
@@ -299,9 +317,11 @@ export function ModsPanel() {
             <ul className="module-switches mod-list">
               {catalog
                 .filter((m) => {
+                  if (browseSource === "obsidian" && m.format !== "obsidian") return false;
+                  if (browseSource === "weaveforge" && m.format === "obsidian") return false;
                   const q = browseQuery.trim().toLowerCase();
                   if (!q) return true;
-                  return [m.name, m.id, m.author ?? "", m.description ?? "", ...(m.categories ?? []), ...m.permissions]
+                  return [m.name, m.id, m.author ?? "", m.repo, m.description ?? "", ...(m.categories ?? []), ...m.permissions]
                     .join(" ")
                     .toLowerCase()
                     .includes(q);
@@ -313,8 +333,11 @@ export function ModsPanel() {
                       <div>
                         <strong>{m.name}</strong>{" "}
                         <span className="muted">
-                          v{m.version}
-                          {m.author ? ` · ${m.author}` : ""}
+                          {m.format === "obsidian" ? "Obsidian plugin · " : ""}v{m.version}
+                          {m.author ? ` · ${m.author}` : ""} ·{" "}
+                          <a href={`https://github.com/${m.repo}`} target="_blank" rel="noopener noreferrer">
+                            {m.repo}
+                          </a>
                         </span>
                       </div>
                       {m.description && <p className="muted api-token-intro">{m.description}</p>}
