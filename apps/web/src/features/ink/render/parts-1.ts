@@ -162,6 +162,8 @@ export interface InkRenderer {
    * the ink is then clipped at the sheet's sides, not its top and bottom.
    */
   setSeamless(on: boolean): void;
+  /** Ignore stylus pressure on wet ink (PDF reader flat-width marks). */
+  setFlatPressure?(on: boolean): void;
   /**
    * The page's background image — an inserted PDF page (§4.8) — stretched to
    * the page and drawn under every stroke, on screen and in an export. `null`

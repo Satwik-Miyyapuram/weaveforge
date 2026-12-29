@@ -162,7 +162,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
   }, []);
 
   wet.current ??= new WetInkClear(
-    () => send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize() }),
+    () => send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize(), flatPressure: true }),
     () => session.active,
   );
 
@@ -181,7 +181,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
   /** The page and the paper's palette, again for a renderer that came up late. */
   useEffect(() => {
     send({ type: "palette", colours: palette });
-    send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize() });
+    send({ type: "load-page", pageIndex, chunk: null, pageSize: rowPageSize(), flatPressure: true });
   }, [backend, send, palette, pageIndex, rowPageSize]);
 
   /** Sync the wet-ink canvas backing size and page-corner camera offset. */
@@ -214,7 +214,7 @@ export function PdfInkPen(props: PdfInkPenProps) {
         width: Math.max(2100, ((box.width - ox) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
         height: Math.max(2970, ((box.height - oy) / Math.max(0.1, scale)) * PEN_UNITS_PER_PT + 50),
       };
-      send({ type: "resize", width: box.width, height: box.height, dpr, pageSize });
+      send({ type: "resize", width: box.width, height: box.height, dpr, pageSize, flatPressure: true });
       send({
         type: "viewport",
         transform: {

@@ -85,7 +85,7 @@ export type InkWorkerMessage =
   | { type: "stroke-abort"; header: InkStrokeHeader }
   | { type: "samples-returned"; buffers: ArrayBuffer[] }
   | { type: "viewport"; transform: InkViewportTransform }
-  | { type: "resize"; width: number; height: number; dpr: number; pageSize?: { width: number; height: number } }
+  | { type: "resize"; width: number; height: number; dpr: number; pageSize?: { width: number; height: number }; flatPressure?: boolean }
   /**
    * Load a page's stored geometry.
    *
@@ -98,6 +98,8 @@ export type InkWorkerMessage =
       pageIndex: number;
       /** Optional clip bounds in page units (e.g. PDF page + writing margin). */
       pageSize?: { width: number; height: number };
+      /** Ignore stylus pressure on wet ink so it matches flat-width saved strokes (PDF reader). */
+      flatPressure?: boolean;
       /** One compressed chunk, exactly as the sidecar holds it. */
       chunk: Uint8Array | null;
       /** Strokes the sheet's static ink already draws; the canvas skips them. */

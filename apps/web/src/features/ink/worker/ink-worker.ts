@@ -173,6 +173,7 @@ const state = {
   height: INK_A4_HEIGHT,
   dpr: 1,
   pageSize: null as { width: number; height: number } | null,
+  flatPressure: false,
   transform: null as { scale: number; offsetX: number; offsetY: number; devicePixelRatio: number } | null,
   mode: "transfer" as InkTransferMode,
   /**
@@ -364,6 +365,7 @@ function startRenderer(): void {
   renderer.setBackground(state.background);
   if (state.palette) renderer.setPalette(state.palette);
   renderer.setSeamless(state.seamless);
+  renderer.setFlatPressure?.(state.flatPressure);
   renderer.resize(state.width, state.height, state.dpr);
   if (state.transform) renderer.setTransform(state.transform);
   renderer.setStrokes(state.buffer.allStrokes());
@@ -477,6 +479,10 @@ function handleMessage(message: InkWorkerMessage): void {
       }
       case "load-page":
         endLiveStroke();
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+          state.renderer?.setFlatPressure?.(message.flatPressure);
+        }
         void loadPage(state, message, post).then(() => {
           // A load queued behind another returns at once; only the last one
           // to finish finds the page in place.
@@ -602,6 +608,10 @@ function handleMessage(message: InkWorkerMessage): void {
         if (message.pageSize) {
           state.pageSize = message.pageSize;
           state.renderer?.setPage(message.pageSize, state.buffer.paper);
+        }
+        if (typeof message.flatPressure === "boolean") {
+          state.flatPressure = message.flatPressure;
+          state.renderer?.setFlatPressure?.(message.flatPressure);
         }
         state.renderer?.resize(message.width, message.height, message.dpr);
         break;
