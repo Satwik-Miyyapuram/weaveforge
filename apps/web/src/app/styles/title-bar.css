@@ -90,8 +90,8 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
 /* Keep top-edge full-height toolbars and graph focus bar clear of the floating top-right caption buttons. */
 html[data-titlebar] .reader-screen > .document-toolbar,
 html[data-titlebar] .workspace-tabs {
-  padding-right: calc(var(--window-controls-w, 0px) + 8px);
+  padding-right: calc(var(--window-controls-w, 0px) + 16px);
 }
 html[data-titlebar] .graph-focus-bar {
-  right: calc(var(--window-controls-w, 0px) + 14px);
+  right: calc(var(--window-controls-w, 0px) + 20px);
 }
