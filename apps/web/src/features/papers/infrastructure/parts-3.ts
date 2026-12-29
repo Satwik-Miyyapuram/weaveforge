@@ -216,11 +216,16 @@ export async function fetchAllZoteroItems<T>(req: ZoteroPageRequest): Promise<T[
     return all as T[];
   }
 
-  if (total <= first.items.length) return first.items as T[];
+  if (total <= first.items.length || first.items.length === 0) return first.items as T[];
 
-  const starts = readyCore().zoteroPageStarts(total, ZOTERO_PAGE);
+  // Honour the server's actual page size: if the endpoint caps a page below
+  // `ZOTERO_PAGE` (e.g. Zotero 7 local API returning 25 items when `Total-Results`
+  // is 50), stepping by `ZOTERO_PAGE` (100) would produce an empty offset list
+  // and silently drop everything after the first page.
+  const pageSize = Math.min(ZOTERO_PAGE, first.items.length);
+  const starts = readyCore().zoteroPageStarts(total, pageSize);
   const rest = await mapWithConcurrency(starts, CONCURRENCY, async (start) =>
-    (await getPage(req, gate, start)).items,
+    (await getPage(req, gate, start, pageSize)).items,
   );
 
   return [...first.items, ...rest.flat()] as T[];

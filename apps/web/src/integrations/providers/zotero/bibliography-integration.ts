@@ -58,7 +58,29 @@ export class ZoteroBibliographyIntegration implements IBibliographyIntegration {
       library = library || typedCore().getUserIntegrationField(s, "zotero", "library");
     }
     library = normalizeZoteroLibrary(library);
-    if (!apiKey || !library) return [];
+    if (!apiKey || !library) {
+      // No cloud API key/library configured: on desktop, read collections
+      // directly from Zotero on this computer so local-only users can still
+      // scope their project to a specific collection without creating a key.
+      try {
+        const { desktop } = await import("@/lib/desktop/desktop-bridge");
+        const bridge = desktop();
+        if (!bridge || typeof bridge.zoteroLocal !== "function") return [];
+        const { ZOTERO_LOCAL_API, ZOTERO_LOCAL_LIBRARY, zoteroLocalFetch } = await import(
+          "@/features/papers/infrastructure/parts-2"
+        );
+        const res = await zoteroLocalFetch(bridge)(
+          `${ZOTERO_LOCAL_API}/${ZOTERO_LOCAL_LIBRARY}/collections?limit=100`,
+        );
+        if (!res.ok) return [];
+        const data = (await res.json()) as { key?: string; data?: { key?: string; name?: string } }[];
+        return data
+          .map((c) => ({ key: c.data?.key ?? c.key ?? "", name: c.data?.name ?? "" }))
+          .filter((c) => c.key);
+      } catch {
+        return [];
+      }
+    }
     if (!this.deps.fetchFn) {
       // No account: there is no session to relay with, so there are no collections to list.
       if (isLocalMode()) return [];
