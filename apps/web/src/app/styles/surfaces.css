@@ -221,13 +221,25 @@
 }
 
 /* Soft / borderless buttons and selects: drop the hard `--wf-line` outline so
-   every control uses the same soft bevel + shadow language as cards. */
+   every control uses the same soft bevel + shadow language as cards, with clear
+   surface contrast against both the page ground and white card rows. */
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .wf-btn:not(.wf-danger),
   .wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary, .wf-danger):is(:hover, :active, [data-force~="hover"], [data-force~="press"], [aria-expanded="true"]),
   .wf-select
 ) {
   border-color: transparent;
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .wf-select:not([data-status]) {
+  --wf-bg: var(--surface2);
+  background: var(--surface2);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row > .wf-btn {
+  --wf-bg: var(--surface2);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row:hover > .wf-btn {
+  --wf-bg: var(--accent);
+  --wf-fg: var(--accent-fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
