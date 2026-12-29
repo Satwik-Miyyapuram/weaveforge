@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/logbook
   - crates/wf-core/src/logbook
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Logbook
 
@@ -16,12 +16,12 @@ calendar, and **Filters** (pick a kind); Kinds and Past check-ins follow the lis
 
 ### Add an entry
 
-1. Open **Logbook** and click **New entry** (the + at the top). The dialog is titled "New entry".
-2. Type in the field labelled **What did you do?**. It starts with the
-   placeholder "Today I… (markdown supported)".
-3. Choose a kind in the **Kind** dropdown. It starts as **Daily**.
-4. Click **Create**. The button reads "Creating…" while the entry is saved.
-5. The new entry goes on today's day in the timeline.
+1. Use the inline quick-log box right at the top of the **Logbook** screen to jot
+   down a quick entry and press **Post** — or click **New entry** (`+` at the top) to
+   open the full dialog.
+2. Type in **What did you do?** (placeholder "Today I… (markdown supported)").
+3. Choose a kind in the **Kind** dropdown (**Daily** or **Weekly**).
+4. Click **Create** (or **Post** in quick-log). The new entry goes on today's day in the timeline.
 
 ### Draft an entry from today's reading
 

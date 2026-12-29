@@ -103,6 +103,55 @@ a.related-paper-url:hover { text-decoration: underline; }
   display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; min-width: 0;
 }
 
+/* Multi-source paper discovery (inside Add paper modal). */
+.discover-modal { max-width: 720px; width: min(720px, 94vw); }
+.discover-panel { display: grid; gap: 10px; min-width: 0; }
+.discover-controls {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+}
+.discover-control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.discover-warning { margin: 0; font-size: var(--fs-xs); }
+.discover-results {
+  list-style: none; padding: 0; margin: 0; display: grid; gap: 10px;
+  max-height: 46vh; overflow-y: auto; padding-right: 2px;
+}
+.discover-result-card {
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 10px 12px; display: grid; gap: 6px; min-width: 0;
+  background: var(--surface);
+}
+.discover-result-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.discover-result-title { overflow-wrap: anywhere; word-break: break-word; }
+.discover-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; }
+.discover-badge {
+  font-size: var(--fs-xs); padding: 2px 7px; border-radius: var(--radius-pill);
+  border: 1px solid var(--line); color: var(--ink-muted); white-space: nowrap;
+}
+.discover-badge-pdf {
+  border-color: var(--accent); color: var(--accent-ink);
+}
+.discover-result-meta { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.discover-abstract-wrap { display: grid; gap: 4px; justify-items: start; }
+.discover-abstract-body { font-size: var(--fs-sm); display: grid; gap: 4px; }
+.discover-abstract-body p { margin: 0; }
+.discover-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.discover-neighbours {
+  margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line);
+  display: grid; gap: 6px;
+}
+.discover-neighbours-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.discover-neighbours-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.discover-neighbour-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.discover-neighbour-info {
+  display: grid; gap: 2px; min-width: 0; font-size: var(--fs-sm);
+}
+
 /* Paper image attachments (expanded card view). */
 .paper-images { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
 .image-grid {

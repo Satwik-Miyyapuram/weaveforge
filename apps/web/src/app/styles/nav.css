@@ -196,17 +196,16 @@
   /* Home stands apart from the groups under it. */
   :root:root .nav-links > .wf-nav:first-child { margin-bottom: 8px; }
   .nav-bottom.desktop-only {
-    display: flex; flex-direction: column; gap: 8px;
-    margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 6px;
+    margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line);
     /* Takes its full height while the column has room -- the links above give
        way first -- and scrolls only once it alone is taller than the window,
        instead of running off the bottom with Help and Sign out out of reach. */
     flex: 0 1 auto; min-height: 0;
     overflow-y: auto; overflow-x: visible; flex: none; scrollbar-width: none;
-    /* The scroll box clips at its padding edge, and the account row and sync
-       badge are its last children: provide ample room below so brutalist
-       drop shadows (3px–5px) and press nudges are never cut off. */
-    padding-bottom: 16px;
+    /* Enough room below for brutalist drop shadows (3px-5px) without leaving
+       dead space under the footer. */
+    padding-bottom: 10px;
   }
   /* Account links stack in the sidebar instead of wrapping. `.header-actions`
      is a wrapping pill row, which is right for the mobile top bar and wrong in
@@ -362,15 +361,17 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
 /* Git auto-sync: the folder and its remote. In the sidebar's foot on a desktop
    and in the phone's top bar, so it shows on every screen; the rail and the
    phone keep the dot and drop the words, which stay in its tooltip. */
-.git-sync-dot { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); }
-.nav-bottom .git-sync-dot { align-self: flex-start; margin: 0 16px 8px; }
-.git-sync-dot > [role="status"] { display: inline-flex; align-items: center; gap: 4px; }
+.git-sync-dot { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); line-height: 1.2; min-width: 0; }
+.nav-bottom .git-sync-dot { align-self: flex-start; margin: 0 16px; max-width: calc(100% - 32px); }
+.git-sync-dot > [role="status"] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .git-sync-dot-mark { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.git-sync-dot-text { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .git-sync-dot[data-tone="good"] { color: var(--s-good); }
 .git-sync-dot[data-tone="info"] { color: var(--s-info); }
 .git-sync-dot[data-tone="muted"] { color: var(--muted); }
 .git-sync-dot[data-tone="danger"] { color: var(--s-danger); }
-.layout.nav-collapsed .nav-bottom .git-sync-dot { align-self: center; margin: 0 0 8px; }
+.git-sync-dot[data-tone="danger"] .git-sync-dot-text { color: var(--s-danger); }
+.layout.nav-collapsed .nav-bottom .git-sync-dot { align-self: center; margin: 0; }
 .layout.nav-collapsed .git-sync-dot-text,
 .brand-right .git-sync-dot-text { display: none; }
 

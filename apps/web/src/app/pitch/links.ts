@@ -1,3 +1,8 @@
+import pkg from "../../../package.json";
+
+/** Current release version, read automatically from package.json. */
+export const APP_VERSION = pkg.version;
+
 /**
  * Where "Open the app" points.
  *
@@ -15,5 +20,5 @@ export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "/";
 export const DOCS_URL = "https://docs.weaveforge.org/";
 /** Source code. */
 export const REPO_URL = "https://github.com/Satwik-Miyyapuram/weaveforge";
-/** GitHub's latest release page; 0.9.1 is marked Latest and 0.9.0 is a pre-release. */
+/** GitHub's latest release page. */
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;

@@ -6,7 +6,7 @@ covers:
   - apps/web/src/app/styles/states.css
   - apps/web/src/app/styles/buttons.css
   - apps/web/src/app/styles/base.css
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Settings
 
@@ -20,7 +20,8 @@ on the computer you are using.
 
 1. Pick a light theme and a dark theme, and set **Button size**. Changes apply at once.
 2. To use your own theme, click **Template** under **Theme file** to download the
-   starter file, edit it, and upload it again. A file with a problem is refused, and
+   starter file, edit it, and upload it again — or import a VS Code `.json` / JSONC
+   color theme file directly (up to 512 KB). A file with a problem is refused, and
    the list of problems tells you what to fix. The app never applies half a theme.
 3. Enter an integration key (for example Zotero or Semantic Scholar). In the web app,
    keys are stored with your settings and read back the same way for every feature
@@ -30,9 +31,9 @@ on the computer you are using.
    the app opens.
 
 On a phone, Settings opens with your account card (your initials, name and
-email) above a list of groups. Tap the card to open Account, or tap a group to
-open it. Tap **All settings** at the top to go back to the list. To search
-settings, use a wider screen: the phone list has no find field.
+email) above a persistent **Find a setting** search bar and the list of groups.
+Tap the card to open Account, tap a group to open it, or type in **Find a setting**
+to jump straight to a control. Tap **All settings** at the top to go back to the list.
 
 ## Button size
 
@@ -58,8 +59,10 @@ The tabs appear in this order.
   (not shown for a local-only account). Below it, the **This account** card lists
   your Account ID, role and org, and a way to change your password.
 - **Organization**: a group of its own in the list. A card with your lab's name and member count, the **Members** card, and the invite codes. **New account**, **Create or join another lab** and **Leave** are in **More actions** (⋯) at the top right.
-- **Appearance**: your light and dark themes, **Button size**, **Animation speed**
-  and the **Theme file** described above.
+- **Appearance**: your light and dark themes, **Surfaces** (**Borderless**,
+  **Liquid Glass**, or **Bordered**), **Card tint**, **Button size**,
+  **Animation speed**, **Reactive animations**, **Tilted cards**, **Scanlines**,
+  and the **Theme file** (WeaveForge JSON or VS Code `.json`/JSONC import).
 - **Search**: how much each field counts in search results. **Push these down the
   results** lets you pick the items that should rank lower.
 - **Paste**: the switches for cleaning up text when you paste it. See [Paste](paste.md).
@@ -90,8 +93,11 @@ The tabs appear in this order.
 - **Connections**: the open project's git and chat services that
   version its work and post plan updates. Click one to set it up; its token is
   kept with that project only.
-- **Calendar**: the desktop deadlines card, and a note that old calendar links
-  stopped working. See the calendar section below.
+- **Calendar**: desktop-only deadlines card on Windows wallpaper, plus a note that
+  old calendar links stopped working. See the calendar section below.
+- **Pen** (desktop): stylus, palm rejection, and ink hardware preferences.
+- **Local MCP** (desktop): local Model Context Protocol server settings and client setup
+  for connecting coding agents on this computer.
 - **Data**: **Your data** to export, the **Application log**, **Space on this
   computer**, and **Delete account** at the bottom if you have an account.
   It asks for a one-time code from your email, then removes your files on the
@@ -113,7 +119,7 @@ and the app follows your computer's light or dark setting.
 
 <!-- /generated:themes -->
 
-Amoled keeps the page and the side panel true black, with cards one grey step
+Amoled keeps the page and the side panel pure `#000000` black, with cards one grey step
 up. Its colours come from the Radix Colors dark scales, so every card, chip and
 button reads clearly.
 
@@ -203,8 +209,9 @@ folder is open.
 
 ## Reference
 
-Theme files are capped at 64 KB. The file can set up to 24 colours, three
-fonts and three corner radii. Colours must be hex, rgb or hsl, or one of
+Theme files are capped at 64 KB for WeaveForge theme JSON and 512 KB for direct
+VS Code `.json` / JSONC theme imports. A WeaveForge theme file can set up to 24 colours,
+three fonts and three corner radii. Colours must be hex, rgb or hsl, or one of
 four keywords. Font stacks name up to five families, and values with stylesheet
 syntax are rejected. A file reports at most 50 problems.
 

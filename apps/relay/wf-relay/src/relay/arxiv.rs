@@ -40,7 +40,12 @@ pub fn encode_uri_component(text: &str) -> String {
     out
 }
 
-/// Answers one arXiv request.
+/// Longest `search_query`, in UTF-16 units.
+pub const MAX_SEARCH_QUERY_CHARS: usize = 512;
+/// Maximum `max_results` allowed for arXiv search queries.
+pub const MAX_ARXIV_RESULTS: u32 = 50;
+
+/// Answers one arXiv request (`id_list` lookup or `search_query` search).
 pub async fn proxy_arxiv(
     client: &reqwest::Client,
     request: &RelayRequest,
@@ -50,28 +55,74 @@ pub async fn proxy_arxiv(
     if !request.method.eq_ignore_ascii_case("GET") {
         return Answer::from(refuse(405, "Method not allowed"));
     }
-    let id_list = match request.url.query_pairs().find(|(k, _)| k == "id_list") {
-        Some((_, v)) if !v.is_empty() => v.into_owned(),
-        _ => return Answer::from(refuse(400, "id_list is required")),
+    let id_list = request
+        .url
+        .query_pairs()
+        .find(|(k, _)| k == "id_list")
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| !v.is_empty());
+    let search_query = request
+        .url
+        .query_pairs()
+        .find(|(k, _)| k == "search_query")
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| !v.is_empty());
+
+    let query = if let Some(id_list) = id_list {
+        if id_list.encode_utf16().count() > MAX_ID_LIST_CHARS {
+            let error = format!("id_list must be at most {MAX_ID_LIST_CHARS} characters.");
+            return Answer::from(refuse(400, &error));
+        }
+        format!("id_list={}", encode_uri_component(&id_list))
+    } else if let Some(search_query) = search_query {
+        if search_query.encode_utf16().count() > MAX_SEARCH_QUERY_CHARS {
+            let error =
+                format!("search_query must be at most {MAX_SEARCH_QUERY_CHARS} characters.");
+            return Answer::from(refuse(400, &error));
+        }
+        let max_results = request
+            .url
+            .query_pairs()
+            .find(|(k, _)| k == "max_results")
+            .and_then(|(_, v)| v.parse::<u32>().ok())
+            .unwrap_or(15)
+            .clamp(1, MAX_ARXIV_RESULTS);
+        let mut q = format!(
+            "search_query={}&max_results={max_results}",
+            encode_uri_component(&search_query)
+        );
+        if let Some((_, sort_by)) = request.url.query_pairs().find(|(k, _)| k == "sortBy")
+            && matches!(
+                sort_by.as_ref(),
+                "relevance" | "lastUpdatedDate" | "submittedDate"
+            )
+        {
+            q.push_str(&format!("&sortBy={sort_by}"));
+        }
+        if let Some((_, sort_order)) = request.url.query_pairs().find(|(k, _)| k == "sortOrder")
+            && matches!(sort_order.as_ref(), "ascending" | "descending")
+        {
+            q.push_str(&format!("&sortOrder={sort_order}"));
+        }
+        q
+    } else {
+        return Answer::from(refuse(400, "id_list is required"));
     };
-    if id_list.encode_utf16().count() > MAX_ID_LIST_CHARS {
-        let error = format!("id_list must be at most {MAX_ID_LIST_CHARS} characters.");
-        return Answer::from(refuse(400, &error));
-    }
-    match fetch_atom(client, &id_list, upstream, timeout).await {
+
+    match fetch_atom(client, &query, upstream, timeout).await {
         Ok(answer) => answer,
         Err(refusal) => Answer::from(refusal),
     }
 }
 
-/// Fetches the feed for `id_list`. Any non-2xx or redirect is a refusal.
+/// Fetches the feed for `query`. Any non-2xx or redirect is a refusal.
 async fn fetch_atom(
     client: &reqwest::Client,
-    id_list: &str,
+    query: &str,
     upstream: &str,
     timeout: Duration,
 ) -> Result<Answer, Refusal> {
-    let target = format!("{upstream}?id_list={}", encode_uri_component(id_list));
+    let target = format!("{upstream}?{query}");
     let response = client
         .get(target)
         .header(USER_AGENT, USER_AGENT_VALUE)

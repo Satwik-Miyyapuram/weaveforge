@@ -2,17 +2,18 @@
 covers:
   - apps/web/src/app/git
   - crates/wf-core/src/repos
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # Git
 
-The Git screen lists the branches and recent commits of the repository your
-project lives in. You can track a commit or a whole branch as an experiment, so
-the code behind a result stays one click away. The screen only reads: it never
-writes to the repository.
+The Git screen has two tabs:
 
-This is not the folder history. To commit your workspace folder after each
-write, see [The workspace folder](workspace-folder.md#keeping-a-history).
+- **Workspace Vault Sync**: shows the Git sync status, commit history, and remote
+  sync controls for your local workspace folder on disk.
+- **Code Repository**: lists the branches and recent commits of the connected
+  GitHub or GitLab code repository your project lives in. You can track a commit
+  or a whole branch as an experiment, so the code behind a result stays one click
+  away. The **⋯** menu holds quick actions for repository settings and refresh.
 
 ## How to
 

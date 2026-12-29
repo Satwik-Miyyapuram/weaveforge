@@ -479,10 +479,22 @@ export function JumpToPalette() {
         updatedAt: c.updatedAt,
         run: () => go(c),
       })),
+      ...(query.trim().length >= 2
+        ? [{
+            group: "Actions" as const,
+            key: "discover-literature",
+            label: `Search literature for “${query.trim()}”`,
+            meta: "OpenAlex · Semantic Scholar · arXiv",
+            run: leave(() => {
+              saveHistory(readyCore().rememberSearchQuery(history, query.trim()));
+              router.push(`/papers?discover=${encodeURIComponent(query.trim())}`);
+            }),
+          }]
+        : []),
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
     return groupPaletteRows(rows);
-  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go]);
+  }, [mode, pages, query, sorted, router, menuActions, mac, commands, go, history, saveHistory]);
   const flat = useMemo(() => entries.flatMap((group) => group.rows), [entries]);
   const flatIndex = useMemo(() => new Map(flat.map((row, index) => [row, index])), [flat]);
 

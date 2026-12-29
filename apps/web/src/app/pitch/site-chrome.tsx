@@ -9,9 +9,9 @@ import { MenuItemButton } from "@/components/controls";
 import { Button } from "@/components/button";
 
 /**
- * The pieces the pitch and the docs share: the brand mark, the theme and its
- * picker, and the GitHub link. The docs live in another tree (apps/pitch) but
- * are the same site, so a theme picked on one is the theme on the other.
+ * The pieces the pitch and docs share: the brand mark, the theme and its
+ * picker, and the GitHub link. User docs live in `docs/using/` and deploy to
+ * `docs.weaveforge.org`.
  */
 
 /**

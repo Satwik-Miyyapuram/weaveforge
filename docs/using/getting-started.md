@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/startup
   - apps/web/src/app/page.tsx
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Getting started
 
@@ -41,9 +41,10 @@ once, then continue. [Your account](account.md) has the details.
 
 ## 3. Find your way around
 
-The sidebar on the left lists the main screens. These are the ones you will use
+The sidebar on the left lists **Search** and the main screens. These are the ones you will use
 first:
 
+- **Search** opens the quick jump palette (`Ctrl+K` / `⌘K`).
 - **Home** is your dashboard. See [The dashboard](dashboard.md).
 - **Papers** is your library of papers.
 - **Notes** holds your notes.
@@ -51,27 +52,27 @@ first:
 
 Later you will also meet **Log**, **Plan**, **Experiments** and **Graph**.
 
-Your projects are not in the sidebar. Open **Projects** from your account menu,
-which sits in the top bar behind your account button.
+The **project switcher** sits at the **top of the sidebar** on desktop (and in the
+top brand bar on mobile). Your **account menu** sits at the **bottom of the sidebar**
+on desktop. Primary screens also use a split `+▾` create menu in the header for quick
+creation and import actions.
 
 ## 4. Make a project
 
 A project holds the papers, notes and experiments of one piece of work, such as
 a thesis. See [Projects](projects.md) for more.
 
-1. Open **Projects** from your account menu.
-2. Select **New project**.
-3. In **Name**, type a name, for example Latent Spaces Thesis.
-4. Select **Create project**. The new project opens, and everything you add from
+1. Open the **project switcher** at the top of the sidebar (or in the top brand bar on mobile) and choose **All projects** or **New project**.
+2. In **Name**, type a name, for example Latent Spaces Thesis.
+3. Select **Create project**. The new project opens straight away, and everything you add from
    now on goes into it.
 
 ## 5. Add a paper
 
 1. Open **Papers**.
-2. Select **Add paper**.
-3. Under **Source**, choose **DOI**.
-4. Paste a DOI, for example 10.1145/3592979. A doi.org link works too.
-5. Select **Add paper**. The title, authors and year are filled in for you, and
+2. Select **Add paper** (from the split `+▾` create menu).
+3. Type a paper title, topic, or author to search OpenAlex, Semantic Scholar, and arXiv live — or paste a DOI (for example `10.1145/3592979`), arXiv ID, or URL.
+4. Select **Add** (or **Add & Read** for open-access PDFs). The title, authors, year, and PDF are filled in for you, and
    the paper appears in the list.
 
 You can also add a paper from an arXiv id, a URL or a Zotero key. You can switch to

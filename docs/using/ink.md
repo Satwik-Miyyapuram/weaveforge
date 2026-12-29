@@ -4,7 +4,7 @@ covers:
   - crates/wf-ink
   - crates/wf-core/src/ink
   - apps/web/src/features/notes/infrastructure/file-note-repo.ts
-checked: 2026-12-25
+checked: 2026-12-29
 ---
 # Handwriting
 
@@ -22,7 +22,9 @@ Every note can hold handwriting; there is no separate kind of note for it.
 3. Write with a mouse, a pen or a finger. Press P at any time to get back to
    the **Pen (P)** tool.
 
-A note that already has handwriting opens on its page.
+A note that already has handwriting opens on its page. To rename a handwritten note,
+switch to **Text** mode in the mode toggle and edit the title field. On a phone, the
+mobile bottom navigation bar hides while you are writing on an Ink note.
 
 The page is one long sheet: keep writing down and it keeps growing, and a
 stroke can run anywhere on it. You only see pages when you print or save a

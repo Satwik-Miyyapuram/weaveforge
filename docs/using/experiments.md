@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Experiments
 
@@ -28,12 +28,11 @@ or a training script can log it for you with the Python SDK.
 
 ### Log a run from Python
 
-1. Make a token in the app. On the desktop app, click **More actions** (⋯), then **Python SDK
-   token**. It opens Settings → Access tokens. A new token starts with the
-   Experiments permission.
-2. Give the script the token and the API address in its environment:
-   `WEAVEFORGE_TOKEN` and `WEAVEFORGE_API_URL`. If the desktop app is connected
-   (Settings → AI & MCP, then Connect), the script can find it without them.
+1. Make a token in **Settings → Access tokens** (or on the desktop app, click **More actions** (⋯) → **Python SDK token**). A new token starts with the Experiments permission.
+2. Give the script the token and API address via `WEAVEFORGE_TOKEN` and `WEAVEFORGE_API_URL`,
+   or rely on automatic discovery: the SDK reads `~/.weaveforge/mcp.json` when the
+   desktop app's local server is running, and reads `WEAVEFORGE_PROJECT` to target a
+   specific project folder or ID.
 3. Wrap the code you want recorded with the decorator, or use the context manager:
 
    ```python

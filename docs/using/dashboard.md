@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/dashboard
   - crates/wf-core/src/dashboard
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # The dashboard
 
@@ -19,17 +19,18 @@ you stopped. Below it, the default cards are **Needs attention**, **Progress**
 1. Open the dashboard. Each card shows its numbers and links to the page behind it.
    The progress cards show "done of total" with a bar; **Experiments** adds a chip
    for how many are running.
-2. Choose **Quick add** (+▾) and pick Note, Paper or Log entry to jump there. On a
+2. Choose **Quick add** (+▾) and pick **Note**, **New canvas**, **Paper** or **Log entry** to jump there. On a
    phone the button floats above the bottom bar.
-3. Choose ⋯ then **Customize** to change the cards. Drag a card by its grip to move
+3. Click **Customize** directly in the page header to change the cards. Drag a card by its grip to move
    it, or drag an edge to resize it; widths snap to S, M, L or W. Each card's ⋯
    menu also picks a size, and **Remove card** takes it away. **Continue** and the
    links on each card's head stay in view while you customize. On a phone, drag
    the grip to move a card and pick its size in the card's ⋮ menu.
 4. Choose **Add card** to open the **Add card** list, grouped as Progress,
    Activity, Library and Team. Pick a card to add it.
-5. Choose **Done** to save the layout to the project. ⋯ then **Reset layout** puts
-   the default cards back at once, without asking.
+5. Choose **Done** to save the layout to the project. Inside Customize mode,
+   **Reset layout** puts the default cards back and shows an **Undo** toast in case
+   you want your previous layout back.
 6. The Team cards (`team-roster`, `team-attention`, `supervisee-snapshot`) are
    listed only if people sit beneath you in the lab tree, and then they are also in
    the default layout.

@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/projects
   - apps/web/src/backend/providers/files/file-project-repo.ts
   - crates/wf-core/src/projects.rs
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Projects
 
@@ -45,7 +45,7 @@ its own, named after the project.
 ### Create a project
 
 1. Click **New project**. You will find it as the + on the projects screen, and in the
-   project menu at the bottom of the sidebar.
+   project switcher at the top of the sidebar on desktop (or in the top brand bar on mobile). Your account menu sits at the bottom of the sidebar.
 2. In the window titled **New project**, type a **Name**.
 3. Click **Create project**. The new project opens straight away.
 
@@ -100,7 +100,7 @@ takes it too. The colour is saved in the project's `project.json`.
 
 ### Switch projects
 
-1. Click the name of the current project at the bottom of the sidebar. A menu
+1. Click the name of the current project in the project switcher at the top of the sidebar on desktop (or in the top brand bar on mobile). A menu
    opens with every project in it. The project you have open is marked.
 2. Click another project to switch to it.
 
@@ -164,7 +164,7 @@ Look at the **Name** box. If it is empty, or only spaces, WeaveForge refuses the
 name and says "Project name is required." Type a name, then try again.
 
 *My project opened, but my papers are not there.*
-Papers belong to one project. Open the project menu at the bottom of the sidebar
+Papers belong to one project. Open the project switcher at the top of the sidebar (or top brand bar on mobile)
 and check which project is marked. Switch to the project that holds your papers.
 
 *I deleted a project by mistake.*

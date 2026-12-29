@@ -2,13 +2,21 @@
 covers:
   - apps/web/src/features/report
   - crates/wf-core/src/report
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Reports
 
 Reports turn your notes and library into a thesis or paper draft. They hold the outline with a status for each section, check the bibliography before you export, and convert Markdown to LaTeX for Overleaf.
 
 ## How to
+
+### Write and organize sections on the Report screen
+
+1. Open **Report** in the sidebar to see your thesis or paper outline with per-section
+   status, word counts, and progress.
+2. Click any section to open its **SectionNote** editor, where you draft in Markdown
+   with `[[wikilinks]]`, citations, and attached experiment figures, or switch into the
+   embedded Overleaf IDE for full LaTeX editing and Git sync.
 
 ### Check a bibliography before export
 

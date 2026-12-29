@@ -3,7 +3,7 @@ covers:
   - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Papers
 
@@ -13,30 +13,31 @@ out what the reference points to, so you do not have to type the metadata.
 
 ## How to
 
-### Add a paper by pasting its reference
+### Search and discover papers (OpenAlex, Semantic Scholar, arXiv)
 
-1. In the Papers list, click **Add paper** (the +▾ at the top), then **Add paper** in its menu. The dialog is titled "Add paper".
-2. In the **Source** dropdown, choose **DOI**, **arXiv id**, **URL** or
-   **Zotero key**. The field next to it takes the value, and its label and
-   placeholder follow the kind you chose.
-3. Paste the reference. Any text that contains a DOI works, for example `10.1145/3592979` or a link to a DOI on any site.
-   An arXiv id (`2305.12345`, `arXiv:2305.12345`) or an arXiv link
-   (`arxiv.org/abs/…`, `arxiv.org/pdf/…`, `arxiv.org/html/…`) works the same way.
-4. Leave **Title** empty. It is required only when the reference field is empty.
-   **Status** sets where you are with the paper; it starts as **To read**.
-5. Click **Add paper**. The button reads "Adding…" while the paper is added.
-6. If the reference names both an arXiv paper and a DOI, the arXiv id wins.
-7. An arXiv link with a version (`v2`) and the same paper without one resolve to
-   the same id, so they refer to one paper.
+1. In the Papers list, click **Add paper** (from the split `+▾` create menu, or the `+` FAB on mobile).
+   You can also press `Ctrl+K` (`⌘K`) anywhere, type a query, and choose the "Search literature for …" action.
+2. Type a paper title, topic, or author in the unified search box. WeaveForge queries
+   **OpenAlex**, **Semantic Scholar**, and **arXiv** in parallel, deduplicates results,
+   and marks papers already in your library with an **In library** link.
+3. Filter by **Year**, toggle **Has open-access PDF**, or sort by **Relevance**,
+   **Most cited**, or **Newest**.
+4. Expand **Abstract** (or **TL;DR & abstract**), explore **Cited by** or **References** directly on any
+   result before adding it, then click **Add** (saves metadata and downloads open-access
+   PDFs in the background) or **Add & Read** (opens straight in the PDF Reader).
+5. For paywalled papers without an open-access PDF, use **Open publisher page** or
+   **Drop PDF** to attach a local file directly.
 
-### Add a paper from a web page
+### Add a paper by pasting a DOI, arXiv ID, or URL
 
-1. In **Source**, choose **URL**.
-2. Paste the page address into the field labelled **URL**. WeaveForge reads the
-   citation tags, Dublin Core, JSON-LD or OpenGraph data on the page.
-3. Click **Add paper**.
-4. If the page carries no title, or does not look like an article, the import is
-   refused with the message in the Reference table below.
+1. In the same **Add or discover papers** box, paste any DOI (`10.1145/3592979` or a `doi.org` link),
+   arXiv ID (`2305.12345`, `arXiv:2305.12345`, or `arxiv.org/abs|pdf|html/…`), or article URL.
+   WeaveForge auto-detects the identifier kind and shows what it recognized.
+2. **Status** sets where you are with the paper (defaults to **To read**). You can optionally
+   override the fetched title.
+3. Click **Add paper** (or **Add manually by title** if you typed a plain title without selecting a search hit).
+4. If the reference names both an arXiv paper and a DOI, the arXiv id wins, and versioned
+   arXiv links (`v2`) normalize to the same paper.
 
 ### Add a paper from a PDF or a BibTeX file
 
@@ -46,19 +47,23 @@ out what the reference points to, so you do not have to type the metadata.
    Entries with the same DOI or citation key as a paper already in the project are
    skipped.
 
-### Sort the list
+### Filter, sort, and inspect a paper record
 
-Pick an order in the sort menu at the end of the filter row: **Sort: Added**
-(newest first, the default), **Sort: Edited**, **Sort: Title** or **Sort: Year**
-(newest first; papers with no year go last). The choice stays when you come back.
+Filter your library by **Status**, **Lists**, **Tags**, and **Year**, and pick an order
+in the sort menu at the end of the filter row: **Sort: Added** (newest first, the default),
+**Sort: Edited**, **Sort: Title** or **Sort: Year** (newest first; papers with no year go last).
+The choice stays when you come back.
 
-On a phone the filter row folds into the search box and a **Filters** button, which
-shows how many values are picked. Tap it to open the filters, the sort menu and the
-layout switch. **Reset** clears the filters; the Show button at the bottom names
-how many papers match and closes the sheet.
+On a phone, tap the search toggle to search, use the floating `+` FAB to add or discover papers,
+and tap **Filters** to open the filters, sort menu, and layout switch. **Reset** clears the
+filters; the Show button at the bottom names how many papers match and closes the sheet.
 
 On a phone the **More actions** menu (⋯) also holds **Sync Zotero** and, in the
 desktop app, **Read Zotero on this computer**, next to **Wiki** and **Check citations**.
+
+Opening a paper shows its detail record bar with quick actions — **Read**, **Cite**,
+**Share**, **Comment**, and **⋯** (including **Edit identifiers** to update a paper's
+DOI, arXiv ID, or URL).
 
 ### Check whether a paper is already in your project
 

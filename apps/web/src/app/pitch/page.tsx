@@ -2,7 +2,7 @@
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import s from "./scrolly.module.css";
-import { APP_URL, DOCS_URL, REPO_URL, RELEASES_URL } from "./links";
+import { APP_URL, APP_VERSION, DOCS_URL, REPO_URL, RELEASES_URL } from "./links";
 import "./looks.css";
 import { BrandMark, GitHubMark, ThemePicker, themeAttrs, useSiteTheme } from "./site-chrome";
 import { useScrolly } from "./use-scrolly";
@@ -69,8 +69,10 @@ export default function PitchPage() {
             <a className={k("btn cta-alt btn-lg")} href={REPO_URL}>Read the source</a>
           </div>
           <p className={s.lede} style={{ marginTop: 24 }}>
-            Get 0.9.1 from <a href={RELEASES_URL}>the latest release</a>.
-            New in 0.9.1: freeform pages, with ink and Excalidraw import and export.
+            Get {APP_VERSION} from <a href={RELEASES_URL}>the latest release</a> for Windows, Android, and iOS.
+            Files-first local workspaces (no account required) with Git sync, built-in multi-source literature search,
+            embedded Overleaf IDE, 31-tool local MCP server + AI Review, Mods, and Borderless / Liquid Glass / Bordered
+            surfaces with direct VS Code <code>.json</code> theme import.
           </p>
         </section>
       </main>
@@ -200,8 +202,6 @@ function Scrolly({ name, label, w, h, inner, flip, steps, children }: {
   );
 }
 
-const Kbd = ({ children }: { children: ReactNode }) => <span className={s.kbd}>{children}</span>;
-
 /* ---------- hero ---------- */
 
 const DECK = [
@@ -255,14 +255,14 @@ const CHAIN_STEPS: StepText[] = [
   {
     idx: "01 · Paper",
     title: "You read Higgins et al., 2017.",
-    body: "Paste a DOI and it arrives with metadata, abstract and the Zotero annotations you already made. It opens in the reader where you left off.",
-    how: <><Kbd>Ctrl V</Kbd> anywhere · DOI, arXiv, BibTeX or a PDF</>,
+    body: "Search OpenAlex, Semantic Scholar, and arXiv inside WeaveForge — or drop a PDF or paste a DOI/arXiv/URL. Metadata, open-access PDFs, and Zotero annotations arrive ready to read.",
+    how: "Add paper · integrated literature search, PDF drop, DOI/arXiv/URL, or BibTeX",
   },
   {
     idx: "02 · Note",
     title: "A highlight becomes something you can argue with.",
     body: "The excerpt is its own object. Quote it in a note, disagree with it, and the note keeps a link back to page 4.",
-    how: <>Highlight, then <Kbd>Q</Kbd> to quote into a note</>,
+    how: "Highlight in the reader, then Copy quote + cite from the selection bar",
   },
   {
     idx: "03 · Plan",
@@ -274,13 +274,13 @@ const CHAIN_STEPS: StepText[] = [
     idx: "04 · Experiment",
     title: "The milestone becomes a run that remembers its source.",
     body: "One decorator in the training script. The run lands beside the paper it tests, pinned to a commit.",
-    how: <span className={s.mono}>@track_experiment(implements=…)</span>,
+    how: <span className={s.mono}>@track_experiment(related_paper=…)</span>,
   },
   {
     idx: "05 · Section",
     title: "And the run becomes section 3.2.",
-    body: "The figure and the citation are already resolved, so the LaTeX export needs no fixing. Months later, the paragraph still points back to page 4.",
-    how: "Export · .tex, .bib and figures in one folder",
+    body: "Write in Markdown or the embedded Overleaf IDE with Git sync. Figures and citations stay resolved so LaTeX export needs no fixing, and months later the paragraph still points back to page 4.",
+    how: "Embedded Overleaf IDE + Git sync · .tex, .bib and figures in one folder",
   },
 ];
 
@@ -389,12 +389,12 @@ function ExperimentsAct() {
             <div className={k("cap label")}>train.py</div>
             <Ln n={1} hot="1"><span className={kw}>from</span> weaveforge <span className={kw}>import</span> track_experiment</Ln>
             <Ln n={2} />
-            <Ln n={3} hot="1 4"><span className={kw}>@track_experiment</span>(implements=<span className={s.st}>&quot;higgins-2017-bvae&quot;</span>)</Ln>
+            <Ln n={3} hot="1 4"><span className={kw}>@track_experiment</span>(related_paper=<span className={s.st}>&quot;higgins-2017-bvae&quot;</span>)</Ln>
             <Ln n={4}><span className={kw}>def</span> train(cfg, run):</Ln>
             <Ln n={5}>{"    model = BetaVAE(beta=cfg.beta)"}</Ln>
             <Ln n={6}>{"    "}<span className={kw}>for</span> epoch <span className={kw}>in</span> range(cfg.epochs):</Ln>
             <Ln n={7}>{"        loss = step(model, batch)"}</Ln>
-            <Ln n={8} hot="2">{"        run.log(val_loss=loss, epoch=epoch)"}</Ln>
+            <Ln n={8} hot="2">{"        run.log_metrics({\"val_loss\": loss}, step=epoch)"}</Ln>
             <Ln n={9} hot="3"><span className={s.cm}># branch, commit and config travel with the run</span></Ln>
           </div>
           <Card at={2} style={{ left: 0, top: 318, width: 300, height: 236 }}>
@@ -438,10 +438,10 @@ function ExperimentsAct() {
 /* ---------- act II: labs ---------- */
 
 const LABS_STEPS: StepText[] = [
-  { idx: "01 · Share", title: "Share objects, not screenshots.", body: "Share a note, a paper, a run or one report section. Your labmate opens the object itself, with the access you gave: here, edit on the note and read only on the run." },
-  { idx: "02 · Write", title: "Write the note together.", body: "Both cursors on screen, both sets of keystrokes land. The text merges as a CRDT, so there is no save button and no conflict dialog." },
-  { idx: "03 · Scope", title: "Scoped by the database.", body: "Postgres row-level security is the access boundary. A bug in a screen cannot leak a row." },
-  { idx: "04 · Alone", title: "Or nobody at all.", body: "Standalone is first class: the whole product, with the collaboration surface out of the way." },
+  { idx: "01 · Local first", title: "Plain files on disk, no account needed.", body: "Your notes, papers, and experiments live as plain local workspace files on your machine — usable completely offline with optional Git sync." },
+  { idx: "02 · Co-edit", title: "Share a copy and write together.", body: "When you share a note, paper, run, or report section, the shared copy lives on the relay with live CRDT co-editing, and brings changes back into your local files via 3-way merge with conflict resolution." },
+  { idx: "03 · Scope", title: "Scoped by Postgres RLS + relay.", body: "Organisation and sharing boundaries are enforced by Postgres row-level security and the relay, so a bug in a screen cannot leak a shared record." },
+  { idx: "04 · Alone", title: "Or nobody at all.", body: "Standalone is first class: desktop (Windows), Android, and iOS apps with zero features withheld and the collaboration surface out of the way." },
 ];
 
 function LabsAct() {
@@ -507,11 +507,11 @@ function LabsAct() {
 
 const COMMANDS: [string, string][] = [
   [`git clone ${REPO_URL}`, "the whole thing"],
-  ["cd weaveforge && npm install", ""],
-  ["cp .env.example .env", "your Postgres URL"],
-  ["npm run db:migrate", "row-level security included"],
-  ["npm run build", ""],
-  ["npm start", "open localhost:3000"],
+  ["cd weaveforge && npm ci && npm run generate", "Rust bindings + WASM"],
+  ["cp apps/web/.env.local.example apps/web/.env.local", "configure endpoints"],
+  ["docker compose -f infra/oci/docker-compose.yml up -d", "Postgres, PostgREST & relay"],
+  ["npm run migrate:schema", "apply schema & RLS policies"],
+  ["npm run build && npm start", "open localhost:3000"],
 ];
 
 function SelfHostAct() {
@@ -546,20 +546,22 @@ const TOOLS = ["WeaveForge", "Zotero", "Obsidian", "Notion", "W&B", "Overleaf"];
 
 /** One row per need; the marks are y (yes), p (partly) or n (no), one per tool above. */
 const ROWS: [string, string, string][] = [
-  ["Reference library and metadata", "DOI, arXiv, URL or a whole Zotero library", "yyppnp"],
-  ["PDF reading with durable annotations", "highlights and comments that survive re-imports", "yyppnn"],
+  ["Files-first local workspace + Git sync", "plain files on disk, usable without an account, desktop/Android/iOS", "ynypnn"],
+  ["Multi-source literature discovery", "live search across OpenAlex, Semantic Scholar, arXiv + DOI/PDF/Zotero", "yyppnp"],
+  ["PDF reading with durable annotations", "highlights, Copy quote + cite, writing margin, ink", "yyppnn"],
   ["Excerpts as objects you can argue with", "links to its paper, note and section", "yppnnn"],
-  ["Markdown notes with wikilinks", "nested pages, backlinks, images", "ynypnn"],
+  ["Markdown notes with wikilinks", "nested pages, backlinks, freeform canvas, images", "ynypnn"],
   ["Typed relations between papers", "cites, extends, contradicts, builds on", "ynnnnn"],
   ["One graph over papers, notes, tags and sections", "a graph of the work, not of files", "ynnpnn"],
   ["Plan with dependencies and compute", "milestones that know what blocks them", "ynpynn"],
-  ["Experiment tracking", "one decorator, Lightning and Keras callbacks", "ynnnyn"],
+  ["Experiment tracking", "@track_experiment(related_paper=…), Lightning and Keras callbacks", "ynnnyn"],
   ["Live metrics while a run is going", "curves stream in beside the paper", "ynnnyn"],
   ["Runs pinned to branch and commit", "a number traces back to code that existed", "ynnnyn"],
-  ["Run to figure to section, no screenshot", "the figure exports with the LaTeX", "ynnnnp"],
-  ["LaTeX export with the bibliography resolved", "outline, .bib, figures, cite keys", "yppnny"],
-  ["Share objects, not screenshots", "papers, runs and sections, scoped per person", "ypnypy"],
-  ["Access enforced by the database", "Postgres row-level security", "ynnnnn"],
+  ["Embedded Overleaf IDE & LaTeX export", "live LaTeX + Git sync, .tex, .bib, figures, cite keys", "yppnny"],
+  ["Local MCP server (31 tools) + AI Review", "connect coding agents locally with human-in-the-loop review queue", "ynpnnn"],
+  ["Surfaces, VS Code themes & Mods", "Borderless, Liquid Glass, Bordered, direct .json theme import, Mods", "ynpnnn"],
+  ["Shared copies with CRDT + 3-way merge", "live co-editing on relay, conflict-resolved sync back to local files", "ypnypy"],
+  ["Org & sharing boundaries in Postgres RLS", "enforced by Postgres row-level security and the relay", "ynnnnn"],
   ["Self-hostable, all of it", "AGPL-3.0-only, nothing hosted-only", "yppnpp"],
 ];
 

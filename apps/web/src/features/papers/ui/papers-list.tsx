@@ -73,6 +73,7 @@ export function PapersScreen() {
   const [checkingAlerts, setCheckingAlerts] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [discoverInitialQuery, setDiscoverInitialQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestPaper, setGuestPaper] = useState<Paper | null>(null);
   const isSharedView = searchParams.get("shared") === "1";
@@ -119,6 +120,18 @@ export function PapersScreen() {
   }, [loadError]);
 
   useEffect(() => setHasShell(typeof desktop()?.zoteroLocal === "function"), []);
+
+  // Command palette ("Search literature for '…'") opens Discover with ?discover=<query>.
+  const discoverParam = searchParams.get("discover");
+  useEffect(() => {
+    if (!discoverParam) return;
+    setDiscoverInitialQuery(discoverParam);
+    setComposeOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("discover");
+    const qs = params.toString();
+    router.replace(qs ? `/papers?${qs}` : "/papers");
+  }, [discoverParam, router, searchParams]);
 
   const papers = data?.papers ?? emptyArray<PaperSummary>();
   const lists = data?.lists ?? emptyArray<ReadingList>();
@@ -501,9 +514,29 @@ export function PapersScreen() {
       </ScreenHead>
 
       {composeOpen && (
-        <Modal title="Add paper" onClose={() => setComposeOpen(false)}>
+        <Modal
+          title="Add or discover papers"
+          className="discover-modal"
+          onClose={() => {
+            setComposeOpen(false);
+            setDiscoverInitialQuery("");
+          }}
+        >
           <AddPaperForm
-            onCancel={() => setComposeOpen(false)}
+            library={papers}
+            initialQuery={discoverInitialQuery}
+            onCancel={() => {
+              setComposeOpen(false);
+              setDiscoverInitialQuery("");
+            }}
+            onOpenPaper={(id) => {
+              setComposeOpen(false);
+              setDiscoverInitialQuery("");
+              openPaperById(id);
+            }}
+            onDiscoveredAdded={() => {
+              void refresh();
+            }}
             onPdfs={onPdfsAdded}
             onBib={(outcome) => {
               // Keep the form open while it lists skipped or broken entries.
@@ -512,6 +545,7 @@ export function PapersScreen() {
             }}
             onAdded={(paper, created) => {
               setComposeOpen(false);
+              setDiscoverInitialQuery("");
               void refresh();
               showToast(addedPaperMessage(created), { label: "Open", run: () => openPaperById(paper.id) });
             }}

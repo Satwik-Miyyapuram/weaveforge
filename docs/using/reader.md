@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reader
   - crates/wf-core/src/reader
-checked: 2026-12-26
+checked: 2026-12-29
 ---
 # Reader
 
@@ -21,12 +21,16 @@ follow its citations to the reference list, and jump back to any mark you made.
 ### Annotate a passage
 
 1. Select text on the page.
-2. Pick a tool from the **Annotate** toolbar, and a colour from **Annotation colour**.
+2. Pick a tool from the **Annotate** toolbar, a colour from **Annotation colour**, or
+   use **Copy quote + cite** on the selection bar to paste a linked quotation into a note.
 
-### Draw with the pen
+### Draw with the pen and Writing margin
 
 1. Pick the pen or the highlighter from the **Annotate** toolbar.
 2. Draw on the page. Strokes drawn within 2 s of each other count as one group.
+3. Toggle **Writing margin** on the reader toolbar to expand a blank margin beside each
+   PDF page for handwritten margin notes and sketches. On a phone, the bottom navigation
+   bar hides automatically while the reader is open.
 
 ### Follow a citation
 
