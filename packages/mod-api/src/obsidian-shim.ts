@@ -2,6 +2,22 @@ import type { Disposer, ModApi } from "./api.js";
 import type { ModManifest } from "./manifest.js";
 import type { ModModule } from "./loader.js";
 import {
+  BaseComponent,
+  ButtonComponent,
+  DropdownComponent,
+  ExtraButtonComponent,
+  ObsidianSetting,
+  SliderComponent,
+  TextAreaComponent,
+  TextComponent,
+  ToggleComponent,
+  ValueComponent,
+  createObsidianFragment,
+  createObsidianMoment,
+  enhanceEl,
+  makeEl,
+} from "./obsidian-setting.js";
+import {
   Component,
   Events,
   ObsidianMetadataCache,
@@ -39,66 +55,6 @@ export interface ObsidianCommand {
   checkCallback?: (checking: boolean) => boolean | void;
   editorCallback?: (editor: unknown, ctx: unknown) => unknown;
   hotkeys?: { modifiers: string[]; key: string }[];
-}
-
-function makeEl(tag: string, cls?: string, text?: string): HTMLElement {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  enhanceEl(el);
-  return el;
-}
-
-/**
- * Adds Obsidian's ubiquitous `HTMLElement` helper methods (`empty`, `createEl`,
- * `createDiv`, `createSpan`, `addClass`, `removeClass`, `toggleClass`, `setText`)
- * onto a container element without mutating global `HTMLElement.prototype`.
- */
-function enhanceEl<T extends HTMLElement>(el: T): T {
-  const target = el as unknown as Record<string, unknown>;
-  if (typeof target["empty"] !== "function") {
-    target["empty"] = () => {
-      el.replaceChildren();
-    };
-  }
-  if (typeof target["setText"] !== "function") {
-    target["setText"] = (text: string) => {
-      el.textContent = text;
-    };
-  }
-  if (typeof target["addClass"] !== "function") {
-    target["addClass"] = (...classes: string[]) => el.classList.add(...classes.filter(Boolean));
-  }
-  if (typeof target["removeClass"] !== "function") {
-    target["removeClass"] = (...classes: string[]) => el.classList.remove(...classes.filter(Boolean));
-  }
-  if (typeof target["toggleClass"] !== "function") {
-    target["toggleClass"] = (cls: string, force?: boolean) => el.classList.toggle(cls, force);
-  }
-  if (typeof target["createEl"] !== "function") {
-    target["createEl"] = (tag: string, opts?: string | { cls?: string | string[]; text?: string; attr?: Record<string, string> }) => {
-      const child = document.createElement(tag);
-      if (typeof opts === "string") child.className = opts;
-      else if (opts) {
-        if (opts.cls) child.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
-        if (opts.text !== undefined) child.textContent = opts.text;
-        if (opts.attr) {
-          for (const [k, v] of Object.entries(opts.attr)) child.setAttribute(k, v);
-        }
-      }
-      el.append(child);
-      return enhanceEl(child);
-    };
-  }
-  if (typeof target["createDiv"] !== "function") {
-    target["createDiv"] = (opts?: string | { cls?: string | string[]; text?: string }) =>
-      (target["createEl"] as (t: string, o?: unknown) => HTMLElement)("div", opts);
-  }
-  if (typeof target["createSpan"] !== "function") {
-    target["createSpan"] = (opts?: string | { cls?: string | string[]; text?: string }) =>
-      (target["createEl"] as (t: string, o?: unknown) => HTMLElement)("span", opts);
-  }
-  return el;
 }
 
 export interface ObsidianEnvironment {
@@ -139,6 +95,8 @@ export function createObsidianEnvironment(
 
   class Workspace extends Events {
     layoutReady = true;
+    containerEl: HTMLElement =
+      typeof document !== "undefined" ? makeEl("div", "obsidian-workspace") : ({ ownerDocument: null } as unknown as HTMLElement);
     private readonly leaves: WorkspaceLeaf[] = [];
 
     onLayoutReady(cb: () => unknown): void {
@@ -190,8 +148,26 @@ export function createObsidianEnvironment(
     vault,
     workspace,
     metadataCache,
-    keymap: {},
-    scope: {},
+    keymap: { pushScope() {}, popScope() {} },
+    scope: { register() {} },
+    plugins: {
+      enabledPlugins: new Set<string>(),
+      plugins: {} as Record<string, unknown>,
+      getPlugin: (_id: string) => null,
+    },
+    internalPlugins: {
+      plugins: {} as Record<string, unknown>,
+      getPluginById: (_id: string) => null,
+    },
+    setting: {
+      open() {},
+      openTabById(_id: string) {},
+    },
+    commands: {
+      executeCommandById(_id: string) {
+        return false;
+      },
+    },
     fileManager: {
       processFrontMatter: async (file: TFile, fn: (fm: Record<string, unknown>) => void) => {
         const content = await vault.read(file);
@@ -297,11 +273,65 @@ export function createObsidianEnvironment(
     async onClose(): Promise<void> {}
   }
 
-  class MarkdownView extends ItemView {
+  class FileView extends ItemView {
     file: TFile | null = null;
+    allowNoFile = false;
+    async onLoadFile(_file: TFile): Promise<void> {}
+    async onUnloadFile(_file: TFile): Promise<void> {}
+    canAcceptExtension(_ext: string): boolean {
+      return false;
+    }
+  }
+
+  class EditableFileView extends FileView {}
+
+  class TextFileView extends EditableFileView {
+    data = "";
+    getViewData(): string {
+      return this.data;
+    }
+    setViewData(data: string, _clear: boolean): void {
+      this.data = data;
+    }
+    clear(): void {
+      this.data = "";
+    }
+  }
+
+  class MarkdownView extends TextFileView {
     override getViewType(): string {
       return "markdown";
     }
+  }
+
+  class MarkdownRenderChild extends Component {
+    containerEl: HTMLElement;
+    constructor(containerEl: HTMLElement) {
+      super();
+      this.containerEl = containerEl;
+    }
+  }
+
+  class AbstractInputSuggest<T> {
+    app = app;
+    textInputEl: HTMLInputElement | HTMLDivElement;
+    constructor(_app = app, textInputEl?: HTMLInputElement | HTMLDivElement) {
+      this.app = _app;
+      this.textInputEl = textInputEl ?? ({} as HTMLInputElement);
+    }
+    getSuggestions(_query: string): T[] | Promise<T[]> {
+      return [];
+    }
+    renderSuggestion(_value: T, _el: HTMLElement): void {}
+    selectSuggestion(_value: T, _evt: MouseEvent | KeyboardEvent): void {}
+    close(): void {}
+  }
+
+  class Scope {
+    register(_modifiers: string[], _key: string | null, _func: () => unknown) {
+      return {};
+    }
+    unregister(_key: unknown): void {}
   }
 
   class PluginSettingTab {
@@ -319,239 +349,7 @@ export function createObsidianEnvironment(
     hide(): void {}
   }
 
-  class Setting {
-    settingEl: HTMLElement;
-    infoEl: HTMLElement;
-    nameEl: HTMLElement;
-    descEl: HTMLElement;
-    controlEl: HTMLElement;
-
-    constructor(containerEl: HTMLElement) {
-      this.settingEl = makeEl("div", "obsidian-setting-item");
-      this.settingEl.style.cssText =
-        "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line, #333);";
-      this.infoEl = makeEl("div", "obsidian-setting-info");
-      this.nameEl = makeEl("div", "obsidian-setting-name");
-      this.nameEl.style.fontWeight = "600";
-      this.descEl = makeEl("div", "obsidian-setting-desc muted");
-      this.descEl.style.fontSize = "0.85em";
-      this.controlEl = makeEl("div", "obsidian-setting-control");
-      this.controlEl.style.cssText = "display:flex;align-items:center;gap:8px;flex:none;";
-      this.infoEl.append(this.nameEl, this.descEl);
-      this.settingEl.append(this.infoEl, this.controlEl);
-      containerEl.append(this.settingEl);
-    }
-
-    setName(name: string | DocumentFragment): this {
-      if (typeof name === "string") this.nameEl.textContent = name;
-      else this.nameEl.replaceChildren(name);
-      return this;
-    }
-
-    setDesc(desc: string | DocumentFragment): this {
-      if (typeof desc === "string") this.descEl.textContent = desc;
-      else this.descEl.replaceChildren(desc);
-      return this;
-    }
-
-    setHeading(): this {
-      this.nameEl.style.fontSize = "1.05em";
-      return this;
-    }
-
-    setClass(cls: string): this {
-      this.settingEl.classList.add(cls);
-      return this;
-    }
-
-    setTooltip(tooltip: string): this {
-      this.settingEl.title = tooltip;
-      return this;
-    }
-
-    addText(cb: (component: { inputEl: HTMLInputElement; setValue: (v: string) => unknown; setPlaceholder: (p: string) => unknown; onChange: (fn: (v: string) => unknown) => unknown }) => unknown): this {
-      const inputEl = document.createElement("input");
-      inputEl.type = "text";
-      const comp = {
-        inputEl,
-        setValue(v: string) {
-          inputEl.value = v;
-          return comp;
-        },
-        setPlaceholder(p: string) {
-          inputEl.placeholder = p;
-          return comp;
-        },
-        onChange(fn: (v: string) => unknown) {
-          inputEl.addEventListener("input", () => fn(inputEl.value));
-          return comp;
-        },
-      };
-      this.controlEl.append(inputEl);
-      cb(comp);
-      return this;
-    }
-
-    addTextArea(cb: (component: { inputEl: HTMLTextAreaElement; setValue: (v: string) => unknown; setPlaceholder: (p: string) => unknown; onChange: (fn: (v: string) => unknown) => unknown }) => unknown): this {
-      const inputEl = document.createElement("textarea");
-      const comp = {
-        inputEl,
-        setValue(v: string) {
-          inputEl.value = v;
-          return comp;
-        },
-        setPlaceholder(p: string) {
-          inputEl.placeholder = p;
-          return comp;
-        },
-        onChange(fn: (v: string) => unknown) {
-          inputEl.addEventListener("input", () => fn(inputEl.value));
-          return comp;
-        },
-      };
-      this.controlEl.append(inputEl);
-      cb(comp);
-      return this;
-    }
-
-    addToggle(cb: (component: { toggleEl: HTMLInputElement; setValue: (v: boolean) => unknown; onChange: (fn: (v: boolean) => unknown) => unknown }) => unknown): this {
-      const toggleEl = document.createElement("input");
-      toggleEl.type = "checkbox";
-      toggleEl.className = "wf-check";
-      const comp = {
-        toggleEl,
-        setValue(v: boolean) {
-          toggleEl.checked = v;
-          return comp;
-        },
-        onChange(fn: (v: boolean) => unknown) {
-          toggleEl.addEventListener("change", () => fn(toggleEl.checked));
-          return comp;
-        },
-      };
-      this.controlEl.append(toggleEl);
-      cb(comp);
-      return this;
-    }
-
-    addDropdown(cb: (component: { selectEl: HTMLSelectElement; addOption: (v: string, label: string) => unknown; addOptions: (opts: Record<string, string>) => unknown; setValue: (v: string) => unknown; onChange: (fn: (v: string) => unknown) => unknown }) => unknown): this {
-      const selectEl = document.createElement("select");
-      const comp = {
-        selectEl,
-        addOption(v: string, label: string) {
-          const opt = document.createElement("option");
-          opt.value = v;
-          opt.textContent = label;
-          selectEl.append(opt);
-          return comp;
-        },
-        addOptions(opts: Record<string, string>) {
-          for (const [k, v] of Object.entries(opts)) comp.addOption(k, v);
-          return comp;
-        },
-        setValue(v: string) {
-          selectEl.value = v;
-          return comp;
-        },
-        onChange(fn: (v: string) => unknown) {
-          selectEl.addEventListener("change", () => fn(selectEl.value));
-          return comp;
-        },
-      };
-      this.controlEl.append(selectEl);
-      cb(comp);
-      return this;
-    }
-
-    addButton(cb: (component: { buttonEl: HTMLButtonElement; setButtonText: (t: string) => unknown; setCta: () => unknown; setWarning: () => unknown; setDisabled: (d: boolean) => unknown; onClick: (fn: (evt: MouseEvent) => unknown) => unknown }) => unknown): this {
-      const buttonEl = document.createElement("button");
-      buttonEl.type = "button";
-      buttonEl.className = "wf-btn wf-sm";
-      const comp = {
-        buttonEl,
-        setButtonText(t: string) {
-          buttonEl.textContent = t;
-          return comp;
-        },
-        setCta() {
-          buttonEl.classList.add("wf-primary");
-          return comp;
-        },
-        setWarning() {
-          buttonEl.classList.add("wf-danger");
-          return comp;
-        },
-        setDisabled(d: boolean) {
-          buttonEl.disabled = d;
-          return comp;
-        },
-        onClick(fn: (evt: MouseEvent) => unknown) {
-          buttonEl.addEventListener("click", (evt) => fn(evt));
-          return comp;
-        },
-      };
-      this.controlEl.append(buttonEl);
-      cb(comp);
-      return this;
-    }
-
-    addExtraButton(cb: (component: { extraSettingsEl: HTMLButtonElement; setIcon: (i: string) => unknown; setTooltip: (t: string) => unknown; onClick: (fn: () => unknown) => unknown }) => unknown): this {
-      const el = document.createElement("button");
-      el.type = "button";
-      el.className = "wf-btn wf-ghost wf-sm";
-      const comp = {
-        extraSettingsEl: el,
-        setIcon(i: string) {
-          el.textContent = i;
-          return comp;
-        },
-        setTooltip(t: string) {
-          el.title = t;
-          return comp;
-        },
-        onClick(fn: () => unknown) {
-          el.addEventListener("click", () => fn());
-          return comp;
-        },
-      };
-      this.controlEl.append(el);
-      cb(comp);
-      return this;
-    }
-
-    addSlider(cb: (component: { sliderEl: HTMLInputElement; setLimits: (min: number, max: number, step: number | "any") => unknown; setValue: (v: number) => unknown; setDynamicTooltip: () => unknown; onChange: (fn: (v: number) => unknown) => unknown }) => unknown): this {
-      const sliderEl = document.createElement("input");
-      sliderEl.type = "range";
-      const comp = {
-        sliderEl,
-        setLimits(min: number, max: number, step: number | "any") {
-          sliderEl.min = String(min);
-          sliderEl.max = String(max);
-          sliderEl.step = String(step);
-          return comp;
-        },
-        setValue(v: number) {
-          sliderEl.value = String(v);
-          return comp;
-        },
-        setDynamicTooltip() {
-          return comp;
-        },
-        onChange(fn: (v: number) => unknown) {
-          sliderEl.addEventListener("input", () => fn(Number(sliderEl.value)));
-          return comp;
-        },
-      };
-      this.controlEl.append(sliderEl);
-      cb(comp);
-      return this;
-    }
-
-    clear(): this {
-      this.controlEl.replaceChildren();
-      return this;
-    }
-  }
+  const Setting = ObsidianSetting;
 
   class Plugin extends Component {
     app = app;
@@ -688,6 +486,10 @@ export function createObsidianEnvironment(
 
     registerObsidianProtocolHandler(_action: string, _handler: (params: Record<string, string>) => unknown): void {}
 
+    registerHoverLinkSource(_id: string, _info: { display: string; defaultMod?: boolean }): void {}
+
+    registerCliHandler(_command: string, _description: string, _flags: unknown, _handler: unknown): void {}
+
     async loadData<T = unknown>(): Promise<T | null> {
       const value = api.settings.get("obsidian:data") as T | undefined;
       return value === undefined ? null : value;
@@ -769,11 +571,24 @@ export function createObsidianEnvironment(
     },
   };
 
+  const customIcons = new Map<string, string>();
+  const momentFn = createObsidianMoment();
+
   const obsidian = {
     apiVersion: "1.7.0",
+    requireApiVersion: (_version: string) => true,
+    getLanguage: () => "en",
+    AbstractInputSuggest,
+    BaseComponent,
+    ButtonComponent,
     Component,
+    DropdownComponent,
+    EditableFileView,
     Events,
+    ExtraButtonComponent,
+    FileView,
     ItemView,
+    MarkdownRenderChild,
     MarkdownView,
     MarkdownRenderer,
     Menu,
@@ -784,14 +599,22 @@ export function createObsidianEnvironment(
     Platform,
     Plugin,
     PluginSettingTab,
+    Scope,
     Setting,
+    SliderComponent,
     TAbstractFile,
     TFile,
     TFolder,
+    TextAreaComponent,
+    TextComponent,
+    TextFileView,
+    ToggleComponent,
+    ValueComponent,
     Vault: ObsidianVault,
     Workspace,
     WorkspaceLeaf,
     MetadataCache: ObsidianMetadataCache,
+    moment: momentFn,
     debounce,
     normalizePath,
     parseYaml,
@@ -799,8 +622,31 @@ export function createObsidianEnvironment(
     prepareSimpleSearch,
     prepareFuzzySearch,
     requestUrl,
+    getLinkpath: (linktext: string) => linktext.split("#")[0]!.split("|")[0]!.trim(),
+    parseLinktext: (linktext: string) => {
+      const [path = "", subpath = ""] = linktext.split("#");
+      return { path, subpath: subpath ? `#${subpath}` : "" };
+    },
+    stripHeading: (h: string) => h.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim(),
+    stripHeadingForLink: (h: string) => h.replace(/[\\/:*?"<>|#[\]^]/g, " ").replace(/\s+/g, " ").trim(),
+    addIcon(iconId: string, svgContent: string): void {
+      customIcons.set(iconId, svgContent);
+    },
+    removeIcon(iconId: string): void {
+      customIcons.delete(iconId);
+    },
+    getIcon(iconId: string): SVGSVGElement | null {
+      void iconId;
+      return null;
+    },
+    getIconIds(): string[] {
+      return [...customIcons.keys()];
+    },
     setIcon(parent: HTMLElement, iconId: string): void {
       parent.setAttribute("data-obsidian-icon", iconId);
+    },
+    setTooltip(el: HTMLElement, tooltip: string): void {
+      el.title = tooltip;
     },
     sanitizeHTMLToDom(html: string): DocumentFragment {
       const frag = document.createDocumentFragment();
@@ -853,13 +699,64 @@ export function runObsidianPluginBundle(
     throw new Error(`Obsidian plugin "${manifest.id}" requested unsupported module "${specifier}"`);
   };
 
-  const factory = new Function("require", "module", "exports", "app", code) as (
+  const createDiv = (opts?: string | { cls?: string | string[]; text?: string }) => {
+    const d = makeEl("div", typeof opts === "string" ? opts : undefined);
+    if (opts && typeof opts === "object") {
+      if (opts.cls) d.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
+      if (opts.text !== undefined) d.textContent = opts.text;
+    }
+    return d;
+  };
+  const createSpan = (opts?: string | { cls?: string | string[]; text?: string }) => {
+    const s = makeEl("span", typeof opts === "string" ? opts : undefined);
+    if (opts && typeof opts === "object") {
+      if (opts.cls) s.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
+      if (opts.text !== undefined) s.textContent = opts.text;
+    }
+    return s;
+  };
+  const createEl = (tag: string, opts?: string | { cls?: string | string[]; text?: string }) => {
+    const el = makeEl(tag, typeof opts === "string" ? opts : undefined);
+    if (opts && typeof opts === "object") {
+      if (opts.cls) el.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
+      if (opts.text !== undefined) el.textContent = opts.text;
+    }
+    return el;
+  };
+
+  const factory = new Function(
+    "require",
+    "module",
+    "exports",
+    "app",
+    "moment",
+    "createFragment",
+    "createDiv",
+    "createSpan",
+    "createEl",
+    code,
+  ) as (
     req: (id: string) => unknown,
     mod: { exports: unknown },
     exp: unknown,
     app: unknown,
+    moment: unknown,
+    createFragment: typeof createObsidianFragment,
+    createDiv: (opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
+    createSpan: (opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
+    createEl: (tag: string, opts?: string | { cls?: string | string[]; text?: string }) => HTMLElement,
   ) => void;
-  factory(customRequire, cjsModule, cjsModule.exports, env.app);
+  factory(
+    customRequire,
+    cjsModule,
+    cjsModule.exports,
+    env.app,
+    env.obsidian["moment"],
+    createObsidianFragment,
+    createDiv,
+    createSpan,
+    createEl,
+  );
 
   const exported = cjsModule.exports as { default?: unknown } | (new (app: unknown, manifest: ModManifest) => { load(): void; unload(): void; onload?(): void | Promise<void> });
   const PluginCtor =
@@ -878,6 +775,7 @@ export function runObsidianPluginBundle(
   return {
     async onload(_api, track) {
       track(() => env.dispose());
+      if (typeof document !== "undefined" && document.body) enhanceEl(document.body);
       await env.vault.refreshIndex();
       // Pre-index markdown metadata for fast `metadataCache.getFileCache` access.
       await Promise.all(env.vault.getMarkdownFiles().slice(0, 200).map((f) => env.metadataCache.indexFile(f)));
