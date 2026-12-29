@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { PaperSummary, SearchExcerpt, SearchHit } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { DOCS_URL, type MenuPaletteAction, menuPaletteActions, pinRecentTargets, readRecentTargets, rememberRecentTarget, requestShortcuts, settingsPaletteActions } from "@/lib/parts-2";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/modal";
 import { loadCiteLinkCatalog } from "@/lib/hooks/use-cite-links";
@@ -13,7 +14,10 @@ import { createNoteFromQuery, goToRoute, isMacPlatform } from "@/lib/parts";
 import { FormError } from "@/components/form-error";
 import { JumpToCreateRow } from "@/components/jump-to-create-row";
 import { AskLibraryRow } from "@/components/ask-library-row";
-import { PaperDiscoverResults } from "@/features/papers/ui/paper-discover-panel";
+const PaperDiscoverResults = dynamic(
+  () => import("@/features/papers/ui/paper-discover-panel").then((m) => m.PaperDiscoverResults),
+  { ssr: false },
+);
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { builtinCommands } from "@/lib/builtin-commands";
 import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib/contributions";

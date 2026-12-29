@@ -1,5 +1,5 @@
 import type { PaperMetadata, ParsedReference } from "@weaveforge/core";
-import { searchLiterature } from "@/features/papers/application/discover-papers";
+import type { DiscoverPaperHit } from "@/features/papers/application/discover-papers-parse";
 
 /**
  * Multi-source fastest-wins reference fallback for PDF citation popovers:
@@ -16,8 +16,9 @@ export async function searchReferenceAcrossSources(
   const query = [cleanRaw, ref.authors[0], ref.year].filter(Boolean).join(" ").trim();
   if (query.length < 3) return null;
   const firstSurname = ref.authors[0]?.trim().split(/\s+/).pop()?.toLowerCase();
+  const { searchLiterature } = await import("@/features/papers/application/discover-papers");
 
-  const pickBest = (hits: Awaited<ReturnType<typeof searchLiterature>>["hits"]) => {
+  const pickBest = (hits: readonly DiscoverPaperHit[]) => {
     if (hits.length === 0) return null;
     const match = hits.find((h) => {
       const yearOk = !ref.year || !h.year || Math.abs(h.year - ref.year) <= 1;

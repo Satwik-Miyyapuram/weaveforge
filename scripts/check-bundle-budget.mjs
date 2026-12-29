@@ -51,9 +51,11 @@ const ROUTE_ALLOWANCES_KB = {
   // its settings drawer (tabs, relation chips, reading lists).
   "/graph": 473,
   "/experiments": 478,
-  // The review panel and the PDF reader shell each sit a little above the default.
+  // The review panel and the PDF reader shell each sit a little above the default;
+  // /reader also carries cross-page highlight clamping, wet-ink smoothing, and
+  // the shared command palette's title-first search ranking.
   "/ai-review": 446,
-  "/reader": 453,
+  "/reader": 463,
   // The dashboard's widgets pull the inline markdown renderer.
   "/dashboard": 479,
   // Lists screen carries reading lists, membership management, and EntityCardMenu.

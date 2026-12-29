@@ -9,7 +9,6 @@ import { workspaceSettings } from "@/features/settings/application/workspace-set
 import { onFolderConnected } from "@/features/workspace/application/workspace-folder";
 import { desktop } from "@/lib/desktop/desktop-bridge";
 
-import { appModRuntime } from "./app-mods";
 import { readModSwitches } from "./app-settings";
 import { emitModEvent } from "./mod-events";
 
@@ -26,11 +25,19 @@ export function ModsRuntime() {
   }, [pathname]);
 
   useEffect(() => {
-    const runtime = appModRuntime();
+    let disposed = false;
+    let runtime: { reload(): Promise<unknown>; stopAll(): void } | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const reload = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void runtime.reload(), RELOAD_DELAY_MS);
+      timer = setTimeout(() => {
+        if (disposed) return;
+        void import("./app-mods").then(({ appModRuntime }) => {
+          if (disposed) return;
+          runtime = appModRuntime();
+          void runtime.reload();
+        });
+      }, RELOAD_DELAY_MS);
     };
     const switchesNow = () => JSON.stringify(readModSwitches((key) => workspaceSettings.get(key)));
     let switches = switchesNow();
@@ -48,11 +55,12 @@ export function ModsRuntime() {
       }) ?? (() => {});
     reload();
     return () => {
+      disposed = true;
       clearTimeout(timer);
       stopSettings();
       stopFolder();
       stopWatch();
-      runtime.stopAll();
+      runtime?.stopAll();
     };
   }, []);
   return <ModModalHost />;
