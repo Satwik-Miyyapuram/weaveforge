@@ -68,11 +68,12 @@ pub fn mod_install_url(repo: &str) -> Option<tauri::Url> {
     } else {
         "app://localhost"
     };
-    let mut url = tauri::Url::parse(&format!("{origin}/settings")).ok()?;
+    let mut url = tauri::Url::parse(&format!("{origin}/settings/")).ok()?;
     let _ = url
         .query_pairs_mut()
         .append_pair("tab", "mods")
         .append_pair("install", repo);
+    url.set_fragment(Some("settings-mods"));
     Some(url)
 }
 
@@ -115,7 +116,9 @@ mod tests {
         let url = mod_install_url("tgrosinger/recent-files-obsidian");
         assert!(url.is_some());
         let s = url.map(|u| u.to_string()).unwrap_or_default();
-        assert!(s.contains("/settings?tab=mods&install=tgrosinger%2Frecent-files-obsidian"));
+        assert!(
+            s.contains("/settings/?tab=mods&install=tgrosinger%2Frecent-files-obsidian#settings-mods")
+        );
     }
 
     #[test]

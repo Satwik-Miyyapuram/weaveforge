@@ -13,6 +13,13 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-30
+
+Desktop (`v1.0.4`), Android (`android-v1.0.4`), and iOS (`ios-v1.0.4`) aligned to `1.0.4` (Python SDK unchanged).
+
+### Desktop & Mods
+- **Fixed:** `weaveforge://install?repo=<owner/repo>` deep-links from `mods.weaveforge.org` now open **Settings → Mods & plugins** directly (reading both `?tab=mods`/`?install=` and `#settings-mods`) and display the 1-click **Install & enable** confirmation modal on both cold start and already-running launches, clearing `?install=` cleanly on close or completion.
+
 ## [1.0.3] - 2026-12-30
 
 Desktop (`v1.0.3`), Android (`android-v1.0.3`), and iOS (`ios-v1.0.3`) aligned to `1.0.3` (Python SDK unchanged).
