@@ -207,13 +207,31 @@ export function SettingsScreen() {
   // ignores it on a wide screen, where rail and section sit side by side.
   const [drilled, setDrilled] = useState(false);
 
-  // Read on mount and on real hash navigations (the sync badge); `selectTab`'s
-  // replaceState fires no `hashchange`, so it never fights the click.
+  // Read on mount and on real hash/popstate navigations (the sync badge, mod deep-links);
+  // `selectTab`'s replaceState fires no `hashchange`, so it never fights the click.
   useEffect(() => {
-    const read = () => { const fromHash = tabFromHash(window.location.hash); if (fromHash) { setTab(fromHash); setDrilled(true); } };
+    const read = () => {
+      const fromHash = tabFromHash(window.location.hash);
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = params.get("install")
+        ? "mods"
+        : (() => {
+            const q = params.get("tab");
+            return q && SETTINGS_TAB_IDS.has(q) ? (q as SettingsTabId) : null;
+          })();
+      const next = fromHash ?? fromQuery;
+      if (next) {
+        setTab(next);
+        setDrilled(true);
+      }
+    };
     read();
     window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
+    window.addEventListener("popstate", read);
+    return () => {
+      window.removeEventListener("hashchange", read);
+      window.removeEventListener("popstate", read);
+    };
   }, []);
 
   function selectTab(next: SettingsTabId) {

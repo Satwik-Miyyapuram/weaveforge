@@ -342,6 +342,16 @@ export function ModsPanel() {
     }
   }
 
+  function clearPendingInstall() {
+    setPendingInstall(null);
+    setInstallError(null);
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("install")) {
+      const next = new URL(window.location.href);
+      next.searchParams.delete("install");
+      history.replaceState(null, "", next.pathname + next.search + next.hash);
+    }
+  }
+
   async function confirmPendingInstall() {
     if (!pendingInstall) return;
     const parsed = parseGithubRepo(pendingInstall.repo);
@@ -349,8 +359,7 @@ export function ModsPanel() {
     setInstallError(null);
     const ok = await install(() => fetchGithubMod(parsed, githubFetch), true);
     if (ok) {
-      setPendingInstall(null);
-      setInstallError(null);
+      clearPendingInstall();
     } else {
       setInstallError((prev) => prev ?? "Could not install this mod. Check your workspace folder and network.");
     }
@@ -435,10 +444,7 @@ export function ModsPanel() {
           busy={busy}
           error={installError}
           onConfirm={() => void confirmPendingInstall()}
-          onClose={() => {
-            setPendingInstall(null);
-            setInstallError(null);
-          }}
+          onClose={clearPendingInstall}
         />
       )}
 
