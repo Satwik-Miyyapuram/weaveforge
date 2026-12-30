@@ -13,6 +13,7 @@
  *   DOCS_DEMO_URL=... overrides both.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { marked } from "marked";
@@ -38,6 +39,9 @@ import {
 
 const SRC = path.join(ROOT, "docs/using");
 const OUT = path.join(ROOT, "docs/.site");
+const fileHash = (p) => createHash("sha256").update(fs.readFileSync(p)).digest("hex").slice(0, 8);
+const SITE_CSS_V = fileHash(path.join(ROOT, "scripts/user-docs/site.css"));
+const SITE_JS_V = fileHash(path.join(ROOT, "scripts/user-docs/site.js"));
 const DEMO = demoUrl(process.env, process.argv.slice(2));
 marked.use({ renderer: { html: ({ text }) => rawHtml(text) } });
 // page -> { route, do, tasks: { <how-to id>: { route, do } } }: where its demo opens.
@@ -123,7 +127,7 @@ function shell({ stem, title, main, home = false }) {
 <title>${esc(title)} · WeaveForge help</title>
 <script>${noFlash}</script>
 ${css.map((file) => `<link rel="stylesheet" href="app/${file}">`).join("\n")}
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="site.css?v=${SITE_CSS_V}">
 </head>
 <body class="docs${home ? " docs-home" : ""}" data-page="${stem}">
 <header class="docs-wrap docs-top">
@@ -146,8 +150,8 @@ ${main}
 <dialog class="docs-palette" data-docs-palette aria-label="Search help">
 <div class="docs-palette-box"><input data-docs-palette-input placeholder="Search help" aria-label="Search help" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="docs-palette-list"><ul id="docs-palette-list" data-docs-palette-list role="listbox"></ul></div>
 </dialog>
-<script src="search-index.js"></script>
-<script src="site.js"></script>
+<script src="search-index.js?v=${SITE_JS_V}"></script>
+<script src="site.js?v=${SITE_JS_V}"></script>
 </body>
 </html>
 `;
