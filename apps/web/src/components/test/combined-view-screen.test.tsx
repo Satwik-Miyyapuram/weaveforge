@@ -3,19 +3,25 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement } from "react";
+import { createElement, useContext } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FeatureModule } from "@weaveforge/core";
 
 import { CombinedViewBody } from "../combined-view-screen";
+import { PageHeaderTitleSlot } from "../screen-head";
 
 const mod = (id: string, title: string): FeatureModule => ({ id, title, navItems: [], routes: [] });
 const modules = [mod("papers", "Papers"), mod("vault", "Notes")];
 const view = { id: "library", label: "Library", modules: ["vault", "papers", "plan"] };
 
+function Screen() {
+  const titleSlot = useContext(PageHeaderTitleSlot);
+  return createElement("div", null, titleSlot, createElement("p", null, "SCREEN"));
+}
+
 function render(props: Partial<Parameters<typeof CombinedViewBody>[0]>) {
   return renderToStaticMarkup(
-    createElement(CombinedViewBody, { view, modules, active: "papers", onPick: () => {}, ...props }, createElement("p", null, "SCREEN")),
+    createElement(CombinedViewBody, { view, modules, active: "papers", onPick: () => {}, ...props }, createElement(Screen)),
   );
 }
 
