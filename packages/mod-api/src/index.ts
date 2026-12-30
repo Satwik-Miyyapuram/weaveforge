@@ -6,3 +6,5 @@ export * from "./api.js";
 export * from "./manifest.js";
 export * from "./loader.js";
 export * from "./create-api.js";
+export * from "./obsidian-vault.js";
+export * from "./obsidian-shim.js";

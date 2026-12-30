@@ -33,10 +33,16 @@ if (!reuse || !existsSync(path.join(demo, "workspace.json"))) {
   });
 }
 if (!reuse || !existsSync(path.join(exported, "index.html"))) {
-  // The demo never signs in: placeholder Supabase values, never real keys.
+  // The demo never signs in or hits live APIs: placeholder values, never real keys.
   run("node", ["apps/shell/scripts/build-web.mjs"], {
     cwd: root,
-    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "https://demo.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "docs-demo" },
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_SUPABASE_URL: "https://demo.invalid",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "docs-demo",
+      NEXT_PUBLIC_DATA_URL: "https://demo.invalid",
+      NEXT_PUBLIC_REALTIME_URL: "wss://demo.invalid",
+    },
   });
 }
 

@@ -126,19 +126,12 @@ export function TabBar({
     <nav className={navClass} aria-label="Primary" {...railTip.handlers}>
       {railTip.element}
       {onToggle && (
-        // Approved sidebar header (SHELL-2): expanded shows active ProjectSwitcher
-        // beside an explicit flat collapse toggle; collapsed shows only the expand
-        // icon (no stacked second WeaveForge logo under DesktopTitleBar).
         <div className="nav-head desktop-only">
           {!collapsed && (
-            activeProject ? (
-              <ProjectSwitcher compact={false} />
-            ) : (
-              <span className="nav-head-brand">
-                <WeaveForgeLogo className="app-logo" />
-                <span className="app-name">WeaveForge</span>
-              </span>
-            )
+            <span className="nav-head-brand">
+              <WeaveForgeLogo className="app-logo" />
+              <span className="app-name">WeaveForge</span>
+            </span>
           )}
           <ToolButton
             label={collapsed ? "Expand menu" : "Collapse menu"}
@@ -281,10 +274,10 @@ export function TabBar({
         // as a different app from the sidebar. The brand is not here any more —
         // it is the control at the top.
         <div className="desktop-only nav-bottom">
-          {/* Expanded sidebar holds ProjectSwitcher in .nav-head and a full-width
-              Account row here; collapsed rail keeps only the Account icon. */}
+          {/* Bottom bar holds the active ProjectSwitcher alongside the compact Account icon button. */}
           <div className="nav-account-row">
-            <HeaderActions inbox={false} alone={Boolean(collapsed)} showName={!collapsed} />
+            {activeProject && <ProjectSwitcher compact={Boolean(collapsed)} />}
+            <HeaderActions inbox={false} alone={true} showName={false} />
           </div>
           <AfterIdle>
             <PdfIndexChip />

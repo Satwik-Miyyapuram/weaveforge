@@ -23,8 +23,8 @@ test("each mod shows its name, version, permissions and a link to its page", () 
   const out = html(true, ["word-count", "broken"]);
   assert.match(out, /Word count/);
   assert.match(out, /1\.2\.0/);
-  assert.match(out, /files:read/);
-  assert.match(out, /network:api\.example\.org/);
+  assert.match(out, /Read workspace/);
+  assert.match(out, /api\.example\.org/);
   assert.match(out, /href="\/mods\?id=word-count"/);
 });
 

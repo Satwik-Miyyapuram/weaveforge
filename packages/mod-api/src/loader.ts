@@ -40,7 +40,9 @@ async function readMod(files: ModFiles, folder: string, ctx: FindModsContext): P
   const check = checkManifest(raw, folder);
   if (!check.ok) return failed(folder, check.errors);
   const { manifest } = check;
-  if (!appVersionAtLeast(manifest.minAppVersion, ctx.appVersion)) {
+  // Obsidian plugin manifests declare an Obsidian minAppVersion (e.g. "1.4.0"),
+  // not a WeaveForge version, so only enforce minAppVersion on native mods.
+  if (manifest.format !== "obsidian" && !appVersionAtLeast(manifest.minAppVersion, ctx.appVersion)) {
     return failed(folder, [`needs WeaveForge ${manifest.minAppVersion} or newer`]);
   }
   if (!manifest.platforms.includes(ctx.platform)) {

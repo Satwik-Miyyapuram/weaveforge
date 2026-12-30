@@ -83,9 +83,12 @@
 .settings-rail-tabs { display: grid; gap: 2px; margin: 8px 0 8px 32px; padding-left: 12px; border-left: 2px solid var(--line); }
 .settings-rail-tabs > .wf-tab { text-align: start; }
 :root:root .settings-rail-tabs > .wf-tab { font-size: var(--fs-sm); font-weight: 500; line-height: 19.5px; padding: var(--s1) var(--s3); }
-.settings-body { min-width: 0; display: grid; gap: 16px; align-content: start; }
+.settings-body { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 /* The gap spaces the cards; a card's own margin would drop the first one below the rail. */
-.settings-body > * { margin: 0; }
+.settings-body > * { margin: 0; min-width: 0; max-width: 100%; }
+/* `.jump-to-meta` sets `white-space: nowrap` for short inline timestamps, but
+   Settings reuses it on full-sentence helper paragraphs. Always wrap them here. */
+.settings-body .jump-to-meta { white-space: normal; }
 /* Find a setting: a field at the top of the rail; while it has text, the
    matches replace the groups. */
 .settings-find { width: 100%; margin-bottom: 8px; }

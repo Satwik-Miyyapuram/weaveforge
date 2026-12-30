@@ -257,6 +257,58 @@
 .calendar-feed-check { display: inline-flex; align-items: center; gap: 8px; }
 .module-switches { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .module-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+/* Settings → Mods: structured cards, badges, permissions, and community catalog grid. */
+.mods-gate-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.mods-gate-copy { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.mods-gate-copy p { margin: 0; font-size: var(--fs-sm); }
+.mod-list,
+.mod-catalog-grid {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.mod-catalog-grid { margin: 12px 0 0; }
+.mod-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.mod-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.mod-install-modal { display: grid; gap: 12px; }
+.mod-install-modal p { margin: 0; }
+.mod-install-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.mod-manual-fold {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.mod-manual-fold > summary { cursor: pointer; font-weight: 600; font-size: var(--fs-sm); }
+.mod-manual-body { display: grid; gap: 10px; margin-top: 12px; }
 .calendar-feed-desktop { margin-top: 24px; padding-top: 16px; border-top: var(--bw, 1px) solid var(--hair, var(--border)); }
 
 /* A long job beside the setting that starts it: one bar per stage, stacked under 720px. */

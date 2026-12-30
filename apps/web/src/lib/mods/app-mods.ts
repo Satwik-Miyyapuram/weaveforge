@@ -86,6 +86,18 @@ export function appModRuntime(): ModRuntime {
       });
     },
     importCode,
+    obsidianModules: async () => {
+      const [cmView, cmState, cmLanguage] = await Promise.all([
+        import("@codemirror/view"),
+        import("@codemirror/state"),
+        import("@codemirror/language"),
+      ]);
+      return {
+        "@codemirror/view": cmView,
+        "@codemirror/state": cmState,
+        "@codemirror/language": cmLanguage,
+      };
+    },
     addStyle,
   });
   return runtime;

@@ -22,13 +22,18 @@ export interface PermissionDescription {
   risk: "low" | "medium" | "high";
 }
 
+/** Whether a mod uses native WeaveForge ESM format or Obsidian CJS plugin format. */
+export type ModFormat = "weaveforge" | "obsidian";
+
 /** `<workspace>/.weaveforge/mods/<id>/manifest.json`. */
 export interface ModManifest {
   id: string;
   name: string;
   version: string;
   minAppVersion: string;
+  format?: ModFormat;
   author?: string;
+  authorUrl?: string;
   description?: string;
   homepage?: string;
   repository?: string;
@@ -36,6 +41,7 @@ export interface ModManifest {
   categories?: string[];
   icon?: string;
   screenshots?: string[];
+  isDesktopOnly?: boolean;
   permissions: ModPermission[];
   platforms: ModPlatform[];
   /** Path of the bundle inside the mod folder, e.g. `main.js`. */
@@ -45,7 +51,8 @@ export interface ModManifest {
 export type ManifestCheck = { ok: true; manifest: ModManifest } | { ok: false; errors: string[] };
 
 const ID = /^[a-z0-9][a-z0-9-]{1,63}$/;
-const VERSION = /^\d+\.\d+\.\d+$/;
+const OBSIDIAN_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const PORT = /^[1-9]\d{0,4}$/;
 
@@ -151,17 +158,33 @@ function stringList(value: unknown): unknown[] | null {
 }
 
 /**
- * Checks a parsed manifest.json from the folder `folder`. Reports every
- * problem at once so an author fixes them in one pass.
+ * True when a parsed manifest.json looks like an Obsidian community plugin
+ * manifest (has id/name/version/minAppVersion, omits WeaveForge's permissions,
+ * platforms, and entry fields — or explicitly sets `isDesktopOnly`).
+ */
+export function isObsidianManifestShape(m: Record<string, unknown>): boolean {
+  return (
+    m.permissions === undefined &&
+    m.platforms === undefined &&
+    m.entry === undefined &&
+    (typeof m.isDesktopOnly === "boolean" || typeof m.minAppVersion === "string")
+  );
+}
+
+/**
+ * Checks a parsed manifest.json from the folder `folder`. Accepts both native
+ * WeaveForge mod manifests and standard Obsidian community plugin manifests
+ * (normalized with `format: "obsidian"`, `entry: "main.js"`).
  */
 export function checkManifest(raw: unknown, folder: string): ManifestCheck {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return { ok: false, errors: ["manifest.json must be a JSON object"] };
   }
   const m = raw as Record<string, unknown>;
+  const isObsidian = isObsidianManifestShape(m);
   const errors: string[] = [];
 
-  if (typeof m.id !== "string" || !ID.test(m.id)) {
+  if (typeof m.id !== "string" || !(isObsidian ? OBSIDIAN_ID : ID).test(m.id)) {
     errors.push("id must be 2-64 lowercase letters, digits or dashes");
   } else if (m.id !== folder) {
     errors.push(`id "${m.id}" must match its folder "${folder}"`);
@@ -171,7 +194,7 @@ export function checkManifest(raw: unknown, folder: string): ManifestCheck {
   if (typeof m.minAppVersion !== "string" || !VERSION.test(m.minAppVersion)) {
     errors.push("minAppVersion must be x.y.z");
   }
-  for (const key of ["author", "description", "homepage", "repository", "license", "icon"] as const) {
+  for (const key of ["author", "authorUrl", "description", "homepage", "repository", "license", "icon"] as const) {
     if (m[key] !== undefined && typeof m[key] !== "string") errors.push(`${key} must be text`);
   }
   for (const key of ["categories", "screenshots"] as const) {
@@ -182,6 +205,27 @@ export function checkManifest(raw: unknown, folder: string): ManifestCheck {
       }
     }
   }
+
+  if (isObsidian) {
+    if (errors.length > 0) return { ok: false, errors };
+    const manifest: ModManifest = {
+      id: m.id as string,
+      name: m.name as string,
+      version: m.version as string,
+      minAppVersion: m.minAppVersion as string,
+      format: "obsidian",
+      ...(typeof m.author === "string" ? { author: m.author } : {}),
+      ...(typeof m.authorUrl === "string" ? { authorUrl: m.authorUrl } : {}),
+      ...(typeof m.description === "string" ? { description: m.description } : {}),
+      ...(typeof m.authorUrl === "string" && !m.homepage ? { homepage: m.authorUrl } : {}),
+      ...(typeof m.isDesktopOnly === "boolean" ? { isDesktopOnly: m.isDesktopOnly } : {}),
+      permissions: ["workspace:read", "workspace:write"],
+      platforms: m.isDesktopOnly === true ? ["desktop"] : ["desktop", "web", "phone"],
+      entry: "main.js",
+    };
+    return { ok: true, manifest };
+  }
+
   const permissions = stringList(m.permissions);
   if (!permissions || !permissions.every(isPermission)) {
     errors.push(`permissions must be a list of ${MOD_PERMISSIONS.join(", ")} or network:<host>`);
@@ -198,7 +242,9 @@ export function checkManifest(raw: unknown, folder: string): ManifestCheck {
     errors.push("entry must be a .js file inside the mod folder");
   }
 
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, manifest: m as unknown as ModManifest };
+  return errors.length > 0
+    ? { ok: false, errors }
+    : { ok: true, manifest: { ...(m as unknown as ModManifest), format: "weaveforge" } };
 }
 
 const SEMVER_TUPLE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

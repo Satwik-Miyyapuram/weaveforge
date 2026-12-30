@@ -20,9 +20,9 @@ const pages = [page("word-count:main", "Word count"), page("stats:week", "This w
 
 const html = (id: string | null) => renderToStaticMarkup(<ModPageBody id={id} mods={mods} pages={pages} />);
 
-test("a mod with one page mounts it under the mod's name", () => {
+test("a mod with one page mounts it without duplicating the mod's name", () => {
   const out = html("word-count");
-  assert.match(out, /Word count/);
+  assert.doesNotMatch(out, /<h2[^>]*>Word count<\/h2>/);
   assert.match(out, /class="mod-mount"/);
 });
 

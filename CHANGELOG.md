@@ -13,6 +13,17 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-30
+
+Desktop (`v1.0.2`), Android (`android-v1.0.2`), and iOS (`ios-v1.0.2`) aligned to `1.0.2` (Python SDK unchanged).
+
+### Desktop & Web
+- **Added:** Direct **Obsidian community plugin compatibility** in `@weaveforge/mod-api` (`Plugin`, `PluginSettingTab`, `Setting`, `Modal`, `Notice`, `ItemView`, `Vault`, `MetadataCache`, `Workspace`, `Keymap`, `@codemirror/*`, commands, status bar items, code block processors, and `loadData`/`saveData`), bridged to WeaveForge's live file-open and vault-change events with persisted route resolution.
+- **Added:** Top-level **Settings → Mods & plugins** section using native `<EntityCard>` and `<Chip>` primitives, built-in community catalog with source filter (`All | WeaveForge | Obsidian`), 1-click **Install & enable** confirmation popup, CORS-free `/api/github-mod` GitHub release proxy with allowlisted redirect following in `apps/shell`, and in-app **Configure** modals for Obsidian plugin settings.
+- **Changed:** Chromeless desktop window on Windows and Linux — removed the full-width top menu bar in favour of a clean 28px top drag lane with a soft floating `− □ ×` caption pill, restored the **WeaveForge** brand logo at the top of the sidebar with the project switcher and compact account button at the bottom, and positioned fullscreen exit controls safely below the close button.
+- **Changed:** Unified Borderless (Soft) surfaces across cards, buttons, dropdowns (`--card-clay` onset/lift/inset), recessed Continue tiles and chips (`--well-clay` / `--chip-well`), soft sidebar edge, strengthened dark-mode pressed bottom catch-light, and inline `Papers | Notes` tabs in the Library header title slot.
+- **Fixed:** Settings horizontal overflow on `.add-form` grid tracks and `.settings-body .jump-to-meta` helper paragraphs; Recent log hover highlight corners; `build-demo-app.mjs` placeholder data/realtime env vars for `docs.weaveforge.org`.
+
 ## [1.0.1] - 2026-12-29
 
 Desktop (`v1.0.1`), Python SDK (`py-v1.0.1`), Android (`android-v1.0.1`), and iOS (`ios-v1.0.1`) aligned to `1.0.1`.

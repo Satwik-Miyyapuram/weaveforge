@@ -97,22 +97,37 @@ export async function fetchGithubMod(
 ): Promise<ModFilesToInstall> {
   const api = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
   const text = async (url: string, headers?: Record<string, string>) => {
-    const res = await fetch(url, headers ? { headers } : undefined);
-    return res.ok ? res.text() : null;
+    try {
+      const res = await fetch(url, headers ? { headers } : undefined);
+      return res.ok ? res.text() : null;
+    } catch {
+      return null;
+    }
   };
 
-  const release = await fetch(`${api}/releases/latest`);
-  if (release.ok) {
-    const assets = ((await release.json()) as { assets?: { name: string; url: string }[] }).assets ?? [];
-    const asset = (name: string) => {
-      const hit = assets.find((a) => a.name === name);
-      return hit ? text(hit.url, { Accept: "application/octet-stream" }) : Promise.resolve(null);
-    };
-    const manifest = await asset("manifest.json");
-    if (manifest !== null) {
-      const entry = await asset(entryOf(manifest));
-      if (entry !== null) return { manifest, entry, styles: await asset("styles.css") };
+  try {
+    const release = await fetch(`${api}/releases/latest`);
+    if (release.ok) {
+      const assets =
+        ((await release.json()) as { assets?: { name: string; url: string; browser_download_url?: string }[] })
+          .assets ?? [];
+      const asset = async (name: string) => {
+        const hit = assets.find((a) => a.name === name);
+        if (!hit) return null;
+        if (hit.browser_download_url) {
+          const direct = await text(hit.browser_download_url);
+          if (direct !== null) return direct;
+        }
+        return text(hit.url, { Accept: "application/octet-stream" });
+      };
+      const manifest = await asset("manifest.json");
+      if (manifest !== null) {
+        const entry = await asset(entryOf(manifest));
+        if (entry !== null) return { manifest, entry, styles: await asset("styles.css") };
+      }
     }
+  } catch {
+    // Fall through to default branch raw files.
   }
 
   const raw = `https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/HEAD`;

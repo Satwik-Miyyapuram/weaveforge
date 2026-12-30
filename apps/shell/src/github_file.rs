@@ -10,6 +10,13 @@ use crate::secrets::Secrets;
 /// The same-origin route the reader's GitHub step asks.
 pub const ROUTE: &str = "/api/github-file";
 
+/// Same-origin proxy for downloading public GitHub mod / Obsidian plugin release files
+/// without WebView2 cross-origin redirect CORS blocks.
+pub const MOD_ROUTE: &str = "/api/github-mod";
+
+/// Maximum size for a downloaded mod bundle or stylesheet (4 MiB).
+const MAX_MOD_BYTES: usize = 4 * 1024 * 1024;
+
 /// The branch Git sync pushes to (`DEFAULT_SYNC_BRANCH` in packages/core).
 const BRANCH: &str = "main";
 
@@ -152,6 +159,103 @@ pub async fn serve(
     }
 }
 
+/// True when `url` points to a public GitHub release / raw content host allowed for mod downloads.
+#[must_use]
+pub fn is_allowed_mod_url(url: &Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    matches!(
+        url.host_str(),
+        Some(
+            "api.github.com"
+                | "github.com"
+                | "raw.githubusercontent.com"
+                | "objects.githubusercontent.com"
+                | "release-assets.githubusercontent.com"
+        )
+    )
+}
+
+fn query_url(query: Option<&str>) -> Option<Url> {
+    let parsed = Url::parse(&format!("http://x/?{}", query?)).ok()?;
+    let raw = parsed
+        .query_pairs()
+        .find(|(name, _)| name == "url")
+        .map(|(_, value)| value.into_owned())?;
+    let target = Url::parse(&raw).ok()?;
+    is_allowed_mod_url(&target).then_some(target)
+}
+
+/// Serves a public GitHub mod/plugin asset (`manifest.json`, `main.js`, `styles.css`)
+/// for `/api/github-mod?url=<encoded https github url>`, following up to 3 allowlisted
+/// HTTPS GitHub redirects (`github.com` → `release-assets.githubusercontent.com`).
+pub async fn serve_mod_asset(client: &reqwest::Client, query: Option<&str>) -> Answer {
+    let Some(mut current) = query_url(query) else {
+        return bare(400);
+    };
+    let mut response = None;
+    for _ in 0..4 {
+        let mut request = client
+            .get(current.clone())
+            .header("user-agent", "WeaveForge-Desktop");
+        if current.host_str() == Some("api.github.com")
+            && current.path().contains("/releases/assets/")
+        {
+            request = request.header("accept", "application/octet-stream");
+        }
+        let Ok(res) = request.send().await else {
+            return bare(502);
+        };
+        if res.status().is_redirection() {
+            let Some(loc) = res
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+            else {
+                return bare(502);
+            };
+            let Ok(next) = current.join(loc) else {
+                return bare(502);
+            };
+            if !is_allowed_mod_url(&next) {
+                return bare(403);
+            }
+            current = next;
+            continue;
+        }
+        response = Some(res);
+        break;
+    }
+    let Some(response) = response else {
+        return bare(502);
+    };
+    let status = response.status().as_u16();
+    if status == 404 {
+        return bare(404);
+    }
+    if !response.status().is_success() {
+        return bare(status);
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    let Ok(Some(body)) = read_capped(response, MAX_MOD_BYTES).await else {
+        return bare(502);
+    };
+    Answer {
+        status: 200,
+        headers: vec![
+            ("content-type".to_owned(), content_type),
+            ("cache-control".to_owned(), "no-store".to_owned()),
+        ],
+        body,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +316,21 @@ mod tests {
         );
         assert_eq!(query_path(Some("other=1")), None);
         assert_eq!(query_path(None), None);
+    }
+
+    #[test]
+    fn mod_url_allowlist_accepts_only_https_github_hosts() {
+        assert!(is_allowed_mod_url(
+            &Url::parse("https://github.com/a/b/releases/download/1.0.0/main.js").unwrap()
+        ));
+        assert!(is_allowed_mod_url(
+            &Url::parse("https://api.github.com/repos/a/b/releases/latest").unwrap()
+        ));
+        assert!(!is_allowed_mod_url(
+            &Url::parse("http://github.com/a/b/releases/download/1.0.0/main.js").unwrap()
+        ));
+        assert!(!is_allowed_mod_url(
+            &Url::parse("https://evil.example.com/main.js").unwrap()
+        ));
     }
 }

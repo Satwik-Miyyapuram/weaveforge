@@ -1,4 +1,4 @@
-.add-form { display: grid; gap: 12px; margin: 16px 0 24px; }
+.add-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0 24px; min-width: 0; }
 /* min-width:0 lets a field shrink inside its grid track instead of being forced
    wide by a long select value (would otherwise overflow the card on the edge/
    add forms). Pairs with min-width:0 on .custom-select-container below. */

@@ -3,6 +3,7 @@
  * Kept on this device only: it changes on every open, so it stays out of the
  * workspace's settings file and its git history.
  */
+import { emitModEvent } from "@/lib/mods/mod-events";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
 
 export type OpenedKind = "paper" | "note" | "experiment";
@@ -46,4 +47,10 @@ export function recordOpened(
   const prev = Array.isArray(all[projectId]) ? all[projectId].filter(isItem) : [];
   all[projectId] = [{ ...item, title, at: now().toISOString() }, ...prev.filter((i) => i.href !== item.href)].slice(0, KEEP);
   writeStoredJson(KEY, all);
+  emitModEvent("file:opened", {
+    kind: item.kind,
+    href: item.href,
+    title,
+    path: `${title}${item.kind === "paper" ? ".pdf" : ".md"}`,
+  });
 }

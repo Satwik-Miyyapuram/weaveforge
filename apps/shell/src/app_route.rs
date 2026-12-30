@@ -109,6 +109,24 @@ fn range_header(parts: &tauri::http::request::Parts) -> Option<String> {
         .map(str::to_owned)
 }
 
+async fn route_github_api(routes: &AppRoutes, path: &str, query: Option<&str>) -> Option<Answer> {
+    if path == crate::github_file::ROUTE
+        && let (Some(client), Some(prefs), Some(secrets)) = (
+            routes.relay_client.as_ref(),
+            routes.prefs.as_ref(),
+            routes.secrets.as_ref(),
+        )
+    {
+        return Some(crate::github_file::serve(client, prefs, secrets, query).await);
+    }
+    if path == crate::github_file::MOD_ROUTE
+        && let Some(client) = routes.relay_client.as_ref()
+    {
+        return Some(crate::github_file::serve_mod_asset(client, query).await);
+    }
+    None
+}
+
 /// The answer to one `app://` request.
 pub async fn route(routes: &AppRoutes, request: tauri::http::Request<Vec<u8>>) -> Answer {
     let (parts, body) = request.into_parts();
@@ -137,14 +155,8 @@ pub async fn route(routes: &AppRoutes, request: tauri::http::Request<Vec<u8>>) -
         let (root, rest) = (routes.artifacts.clone(), format!("/{rest}"));
         return blocking(move || serve_local_artifact(&root, &rest, range.as_deref())).await;
     }
-    if path == crate::github_file::ROUTE
-        && let (Some(client), Some(prefs), Some(secrets)) = (
-            routes.relay_client.as_ref(),
-            routes.prefs.as_ref(),
-            routes.secrets.as_ref(),
-        )
-    {
-        return crate::github_file::serve(client, prefs, secrets, parts.uri.query()).await;
+    if let Some(answer) = route_github_api(routes, &path, parts.uri.query()).await {
+        return answer;
     }
     if path.starts_with(crate::overleaf_workshop::PREFIX)
         && let Some(client) = routes.relay_client.as_ref()

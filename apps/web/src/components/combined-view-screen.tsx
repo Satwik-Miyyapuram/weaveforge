@@ -4,6 +4,7 @@ import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import type { FeatureModule } from "@weaveforge/core";
 
 import { EmptyState } from "@/components/empty-state";
+import { PageHeaderTitleSlot } from "@/components/screen-head";
 import { ViewSwitch } from "@/components/view-switch";
 import { type CombinedView, viewModules } from "@/lib/combined-views";
 
@@ -26,10 +27,17 @@ export function CombinedViewBody({
   if (members.length === 0) {
     return <EmptyState variant="no-results" body="None of this view's modules are on. Turn one on in Settings → Modules." />;
   }
+  const switcher = (
+    <ViewSwitch
+      label={view.label}
+      value={active ?? null}
+      onChange={onPick}
+      options={members.map((m) => ({ value: m.id, label: m.title }))}
+    />
+  );
   return (
     <div className="combined-view">
-      <ViewSwitch label={view.label} value={active ?? null} onChange={onPick} options={members.map((m) => ({ value: m.id, label: m.title }))} />
-      {children}
+      {children ? <PageHeaderTitleSlot.Provider value={switcher}>{children}</PageHeaderTitleSlot.Provider> : switcher}
     </div>
   );
 }

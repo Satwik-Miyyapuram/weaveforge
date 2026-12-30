@@ -51,7 +51,10 @@ export function ModsRuntime() {
     const stopFolder = onFolderConnected(reload);
     const stopWatch =
       desktop()?.onVaultChange((paths) => {
-        if (paths.some((p) => p.replace(/\\/g, "/").includes(`${MODS_DIR}/`))) reload();
+        const normalized = paths.map((p) => p.replace(/\\/g, "/"));
+        if (normalized.some((p) => p.includes(`${MODS_DIR}/`))) reload();
+        const userFiles = normalized.filter((p) => !p.startsWith(".weaveforge/") && !p.includes("/.weaveforge/"));
+        if (userFiles.length > 0) emitModEvent("file:modified", { paths: userFiles });
       }) ?? (() => {});
     reload();
     return () => {

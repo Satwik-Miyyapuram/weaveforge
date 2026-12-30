@@ -255,19 +255,19 @@ SECURITY: the app installs an update only after checking it against the
 signing key built into this copy. A copy built without a key does no checks
 and says **Automatic updates are not set up in this build.**
 
-## The window's menu
+## The chromeless window
 
-The window has its own menu bar:
+On Windows and Linux, the desktop window runs chromeless without a full-width
+top menu bar so your sidebar, notes, and reader reach the very top of the
+screen:
 
-- **File**: the workspace-folder entries (**Choose workspace folder…** when none
-  is set; otherwise **Show in file explorer** and **Change workspace folder…**),
-  **Settings** (`Ctrl+,`) and **Quit**.
-- **Edit**: Undo, Redo, Cut, Copy, Paste and Select all.
-- **Go**: the sidebar pages, from Home and Search… down to Settings.
-- **View**: Reload, Actual size, Zoom in, Zoom out and Full screen.
-- **Window**: Minimize, Maximize and Close window.
-- **Help**: Documentation, Keyboard shortcuts, Check for updates… and the
-  version number, greyed out.
+- **Drag or maximize**: grab or double-click the thin drag strip along the top
+  edge of the window.
+- **Window controls**: compact **Minimize**, **Maximize / Restore**, and
+  **Close** buttons float in the top-right corner.
+- **All commands and shortcuts**: press `Ctrl+K` (`⌘K` on macOS) and switch to
+  **Commands** (`Tab` / `Alt+3`) to run workspace, navigation, zoom, reload,
+  update, and settings actions — or press `Ctrl+/` (`⌘/`) to view all shortcuts.
 
 On Windows, minimizing the window — or leaving it unfocused for 5 minutes or
 idle without input for 30 seconds — tells WebView2 to use less memory: it trims

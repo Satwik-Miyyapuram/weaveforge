@@ -58,15 +58,14 @@ test("a segmented control is separate chips, with no second frame drawn around t
   assert.match(styles("states.css"), /^:root:root \.wf-seg \{\n  display: inline-flex; gap: 2px; padding: 3px;/m);
 });
 
-test("the title-bar menu drops from its button at every width and is fitted to the window", () => {
+test("the chromeless desktop window overlay reserves zero titlebar height and keeps drag + window controls", () => {
   const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
-  const sheet = read("../../app/styles/overlays.css").split("\n").find((l) => l.includes("top: auto !important") || /:is\(\.popover-panel/.test(l));
-  assert.match(sheet ?? "", /\.popover-panel:not\(\.title-bar-menu\)/);
   const titleBarCss = read("../../app/styles/title-bar.css");
-  assert.doesNotMatch(titleBarCss, /\.title-bar-menus\s*\{[^}]*overflow(?:-[xy])?:\s*(?:hidden|clip)/);
+  assert.match(titleBarCss, /--titlebar-h:\s*0px/);
+  assert.match(titleBarCss, /\.title-bar-window\s*\{/);
   const bar = read("../desktop-title-bar.tsx");
-  assert.match(bar, /panel\.style\.left = /);
-  assert.match(bar, /panel\.style\.maxHeight = /);
+  assert.match(bar, /title-bar-drag/);
+  assert.match(bar, /title-bar-window/);
 });
 
 test("icon popover triggers in .screen-actions keep their standard square .wf-icon width", () => {

@@ -111,8 +111,13 @@ const SETTINGS_GROUPS: readonly (RailGroupWords & {
   { id: "org", label: "Organization", icon: "people", tabs: ["org"], hints: [["org", "lab, members, roles"]] },
   {
     id: "appearance", label: "Appearance & modules", icon: "palette",
-    tabs: ["appearance", "modules", "mods"],
-    hints: [["appearance", "theme, tint, text"], ["modules", "tabs"], ["mods", "extensions"]],
+    tabs: ["appearance", "modules"],
+    hints: [["appearance", "theme, tint, text"], ["modules", "tabs"]],
+  },
+  {
+    id: "mods", label: "Mods & plugins", icon: "puzzle",
+    tabs: ["mods"],
+    hints: [["mods", "community mods, Obsidian plugins"]],
   },
   {
     id: "editor", label: "Editor & paste", icon: "pen",
@@ -135,6 +140,7 @@ const GROUP_ICONS = {
   person: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5" /></>,
   people: <><circle cx="9" cy="8" r="3" /><path d="M3 19c.9-3 3.1-4.6 6-4.6s5.1 1.6 6 4.6" /><circle cx="16.5" cy="9" r="2.5" /><path d="M16 14.4c2.4.1 4.2 1.6 5 4.1" /></>,
   palette: <><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.5-2.1-.6-1.2.2-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.5 8.5 0 0 0 12 3Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="14.5" cy="7" r="1" /></>,
+  puzzle: <><path d="M19.4 13.5a2 2 0 1 0 0-3h-1.4V7a1 1 0 0 0-1-1h-3.5V4.6a2 2 0 1 0-3 0V6H7a1 1 0 0 0-1 1v3.5h1.4a2 2 0 1 1 0 3H6V17a1 1 0 0 0 1 1h3.5v-1.4a2 2 0 1 1 3 0V18H17a1 1 0 0 0 1-1v-3.5h1.4Z" /></>,
   pen: <><path d="M4 20l1-4L16 5l3 3L8 19l-4 1Z" /><path d="M14 7l3 3" /></>,
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /><path d="M11 8v6M8 11h6" /></>,
   sync: <><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15" /><path d="M4 20v-5h5" /></>,

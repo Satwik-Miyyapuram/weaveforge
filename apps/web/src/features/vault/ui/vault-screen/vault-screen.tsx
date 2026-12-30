@@ -26,6 +26,7 @@ import { useProject } from "@/features/projects";
 import { projectScopedKey, usePersistedState } from "@/lib/hooks/parts";
 import { formatError } from "@/lib/format-error";
 import { readyCore } from "@/lib/rust-core";
+import { recordOpened } from "@/features/dashboard/application/recent-opened";
 import { rememberRecentTarget } from "@/lib/parts-2";
 import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { noteBodyText, isHydratedPage } from "./note-card";
@@ -149,11 +150,18 @@ export function VaultScreen() {
 
   useEffect(() => {
     if (!selected) return;
-    rememberRecentTarget(getContainer().projects.context.projectId, {
+    const pid = getContainer().projects.context.projectId;
+    const href = `/notes?page=${encodeURIComponent(selected.id)}`;
+    rememberRecentTarget(pid, {
       kind: "note",
       id: selected.id,
       title: selected.title,
-      href: `/notes?page=${encodeURIComponent(selected.id)}`,
+      href,
+    });
+    recordOpened(pid, {
+      kind: "note",
+      href,
+      title: selected.title,
     });
   }, [selected]);
 

@@ -23,8 +23,12 @@
 }
 
 /* ---- L1: resting surfaces ---------------------------------------------- */
-:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .card,
+  .account-hero,
+  .account-card,
+  .mods-gate,
+  .mod-manual-fold,
   .graph-wrap,
   .github-link-card,
   .api-token-env-hint,
@@ -49,7 +53,9 @@
   .dashboard-card,
   .screening-row
 ) {
+  border-width: 0;
   border-color: transparent;
+  background-clip: padding-box;
   box-shadow: var(--card-clay);
 }
 
@@ -150,10 +156,14 @@
 /* ---- L3: floating & sticky chrome --------------------------------------- */
 :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .sub-nav,
+  .wf-pop,
   .custom-select-menu,
   .popover-panel,
   .proj-menu,
   .header-menu,
+  .card-menu-flyout,
+  .menu-flyout,
+  .ink-menu-list,
   .graph-link-tooltip,
   .graph-settings-drawer,
   .pdf-reader-chrome,
@@ -162,6 +172,7 @@
   .pdf-reader-sidebar
 ) {
   border-color: transparent;
+  border-width: 0;
   box-shadow: var(--e3), var(--rim);
 }
 /* The settings tab strip is deliberately absent from the lists above: it is a
@@ -215,9 +226,105 @@
 
 @media (min-width: 900px) {
   :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .nav {
-    border-right-color: transparent;
-    box-shadow: var(--sh-nav), var(--nav-line, 0 0 transparent);
+    border-right: 0;
+    box-shadow: var(--nav-clay, var(--sh-nav));
   }
+}
+
+/* Soft / borderless buttons and selects: drop the 1px border completely
+   (`border-width: 0` + `background-clip: padding-box` prevents the 1px white
+   halo gap around colored chips like `To read ▾`), and give neutral dropdowns
+   and `.hg-row` Open buttons clear tonal contrast. */
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-danger),
+  .wf-btn:is(.wf-ghost, .wf-icon):not(.wf-primary, .wf-danger):is(:hover, :active, [data-force~="hover"], [data-force~="press"], [aria-expanded="true"]),
+  .wf-select
+) {
+  border-width: 0;
+  border-color: transparent;
+  background-clip: padding-box;
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-primary, .wf-ghost, .wf-icon, .wf-danger),
+  .wf-select:not([data-status])
+) {
+  box-shadow: var(--card-clay);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-primary, .wf-ghost, .wf-icon, .wf-danger),
+  .wf-select:not([data-status])
+):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow: var(--card-clay-hover);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn:not(.wf-primary, .wf-ghost, .wf-icon, .wf-danger),
+  .wf-select:not([data-status])
+):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow: var(--card-clay-press);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+) {
+  box-shadow:
+    3px 5px 12px rgba(28, 25, 18, 0.16),
+    inset -2px -2.5px 5px rgba(0, 0, 0, 0.18),
+    inset 2px 2.5px 4px rgba(255, 255, 255, 0.18);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow:
+    5px 7px 16px rgba(28, 25, 18, 0.22),
+    inset -2px -2.5px 5px rgba(0, 0, 0, 0.20),
+    inset 2px 2.5px 4px rgba(255, 255, 255, 0.24);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow:
+    inset 3px 4px 7px rgba(0, 0, 0, 0.30),
+    inset -2px -2.5px 5px rgba(255, 255, 255, 0.16);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .wf-select:not([data-status]) {
+  --wf-bg: color-mix(in srgb, var(--text) 7%, var(--surface));
+  background: var(--wf-bg);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row > .wf-btn {
+  --wf-bg: color-mix(in srgb, var(--text) 7%, var(--surface));
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-row:hover > .wf-btn {
+  --wf-bg: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+/* Recessed wells in borderless mode: Continue tiles use the deeper `--well-clay`,
+   while small pill chips use the tight `--chip-well` so dark-mode chips stay crisp. */
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-tile {
+  border-width: 0;
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: var(--well-clay);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-chip,
+  .chip,
+  .status,
+  .state-chip
+) {
+  border-width: 0;
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: var(--chip-well);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .state-chip[data-state]:not([data-state="idle"]),
+  .status[class*="status-"]
+) {
+  box-shadow:
+    inset 1px 1.5px 3px rgba(0, 0, 0, 0.22),
+    inset -0.5px -1px 2px rgba(255, 255, 255, 0.14);
 }
 
 @media (prefers-reduced-motion: reduce) {
