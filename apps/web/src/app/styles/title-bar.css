@@ -8,7 +8,7 @@
  * buttons float in the top-right corner (`--window-controls-w`).
  */
 html[data-titlebar] {
-  --titlebar-h: 32px;
+  --titlebar-h: 0px;
   --window-controls-w: 114px;
 }
 /* Focus mode takes the window full screen and hides the caption buttons too. */
@@ -37,10 +37,21 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
   top: 0;
   left: 0;
   right: calc(var(--window-controls-w, 0px) + 12px);
-  height: var(--titlebar-h, 32px);
+  height: 32px;
   pointer-events: auto;
   -webkit-app-region: drag;
   app-region: drag;
+}
+
+/* Keep sidebar and main content flush to top: 0 (no notch above the sidebar),
+   while giving both a clean top inset below the 32px drag lane. */
+@media (min-width: 900px) {
+  html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .nav {
+    padding-top: 28px;
+  }
+  html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .app-shell {
+    padding-top: 32px;
+  }
 }
 
 /* Compact floating OS caption pill in the top-right corner (no sharp box corners). */
