@@ -18,6 +18,13 @@ import { HeadCountInTitle, HeadCountRow } from "./head-count-view";
 export const PageHeaderAccount = createContext<ReactNode>(null);
 
 /**
+ * Optional replacement for the screen's title text (e.g. a combined view's
+ * `Papers | Notes` `<ViewSwitch>`), so the tabs sit inline on the header row
+ * right where the title belongs instead of adding a second row above it.
+ */
+export const PageHeaderTitleSlot = createContext<ReactNode>(null);
+
+/**
  * The header every list screen opens with: an optional title, a row of
  * actions, and whatever status line the screen wants under them.
  *
@@ -59,6 +66,7 @@ export function ScreenHead({
   const pathname = usePathname() ?? "/";
   const registry = useModuleRegistry();
   const account = useContext(PageHeaderAccount);
+  const titleSlot = useContext(PageHeaderTitleSlot);
   const [searchOpen, setSearchOpen] = useState(false);
   const hidden = title
     ? null
@@ -66,7 +74,15 @@ export function ScreenHead({
   return (
     <header className={["screen-head page-header", className, searchOpen && "is-searching"].filter(Boolean).join(" ")}>
       <div className="head-row">
-        {title || hidden ? (
+        {titleSlot ? (
+          <div className="screen-title-block">
+            <div className="screen-title">
+              {titleSlot}
+              <HeadCountInTitle line={eyebrow} />
+            </div>
+            <HeadCountRow line={eyebrow} />
+          </div>
+        ) : title || hidden ? (
           <div className="screen-title-block">
             <h1 className={title ? "screen-title" : "screen-title screen-title--auto"}>
               {title && phoneTitle ? (

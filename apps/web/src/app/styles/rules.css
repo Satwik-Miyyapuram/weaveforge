@@ -168,8 +168,16 @@
   html:has(:is(.reader-screen, .workspace-shell, .vault-note-page, .section-note):not(:is(.keep-alive-host, .workspace-host):not([data-shown]) *)) .layout.has-nav .nav { display: none; }
 }
 
-/* A combined view (/view?id=): align tabs flush with the picked screen below with compact spacing. */
-.combined-view { display: flex; flex-direction: column; max-width: min(1200px, 100%); margin-inline: auto; }
-.combined-view > .view-switch { margin: 0 0 10px; align-self: flex-start; }
-.combined-view > .screen { padding-top: 0; }
-.combined-view .screen-head { margin-top: 0; }
+/* A combined view (/view?id=): tabs render inline inside ScreenHead's title slot. */
+.combined-view { display: flex; flex-direction: column; }
+
+/* Obsidian plugin file-list views (e.g. Recent Files): give tree rows clean native hover & spacing. */
+.mod-page .view-content { display: flex; flex-direction: column; gap: 2px; max-width: 680px; }
+.mod-page .nav-file-title,
+.mod-page .tree-item-self {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-radius: var(--radius-sm); cursor: pointer; color: var(--text);
+  transition: background-color var(--wf-t) var(--wf-ease);
+}
+.mod-page .nav-file-title:hover,
+.mod-page .tree-item-self:hover { background: var(--wf-hover); }
