@@ -127,8 +127,8 @@ export class Component {
 
 /** Normalize a vault-relative path the way Obsidian's `normalizePath` does. */
 export function normalizePath(path: string): string {
-  const cleaned = path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
-  return cleaned || "/";
+  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.length > 0 ? parts.join("/") : "/";
 }
 
 export class TAbstractFile {
