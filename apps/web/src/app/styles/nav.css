@@ -575,12 +575,11 @@ html[data-workspace-focus] .layout.editor-route .nav { display: none; }
   .nav-account-row .header-overflow { flex: none; display: flex; align-items: center; }
   /* The account button is shorter than the chip: centre it on the chip's line. */
   .nav-account-row > .popover { align-self: center; }
-  /* Expanded sidebar footer: full-width Account button (project switcher now lives at top). */
-  .layout:not(.nav-collapsed) .nav-account-row { min-height: 0; }
-  .layout:not(.nav-collapsed) .nav-account-row > .popover { flex: 1 1 0; min-width: 0; align-self: center; display: flex; }
-  :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn { height: auto; width: 100%; aspect-ratio: auto; justify-content: flex-start; }
+  /* Expanded sidebar footer: ProjectSwitcher takes the row, Account stays a compact icon button. */
+  .layout:not(.nav-collapsed) .nav-account-row { min-height: 0; gap: 8px; }
+  .layout:not(.nav-collapsed) .nav-account-row > .popover { flex: none; align-self: center; display: flex; }
+  :root:root .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn { height: var(--wf-h); width: var(--wf-h); justify-content: center; }
   .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn > .action-icon { width: var(--icon-size); height: var(--icon-size); flex: none; }
-  .layout:not(.nav-collapsed) .nav-account-row > .popover > .wf-btn > .popover-caret { margin-left: auto; flex: none; }
   /* One line, then an ellipsis; the full name is the label's tooltip. */
   .nav-account-row .proj-switcher .wf-btn > span:not(.project-dot, .popover-caret) {
     min-width: 0; overflow: hidden; text-align: left;

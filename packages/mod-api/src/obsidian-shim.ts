@@ -2,8 +2,10 @@ import type { Disposer, ModApi } from "./api.js";
 import type { ModManifest } from "./manifest.js";
 import type { ModModule } from "./loader.js";
 import {
+  ObsidianKeymap,
   ObsidianMarkdownRenderer,
   ObsidianMenu,
+  ObsidianScope,
   createObsidianPlatform,
   installObsidianPrototypes,
   obsidianRequestUrl,
@@ -93,6 +95,20 @@ export function createObsidianEnvironment(
   const metadataCache = new ObsidianMetadataCache(vault);
   const settingTabs: ObsidianSettingTabHandle[] = [];
   const routeByPath = new Map<string, string>();
+  const savedRoutes = api.settings.get("obsidian:routes");
+  if (savedRoutes && typeof savedRoutes === "object" && !Array.isArray(savedRoutes)) {
+    for (const [p, href] of Object.entries(savedRoutes as Record<string, unknown>)) {
+      if (typeof href === "string" && href) {
+        const norm = normalizePath(p);
+        routeByPath.set(norm, href);
+        vault.registerFile(norm);
+      }
+    }
+  }
+  const persistRoutes = () => {
+    const entries = [...routeByPath.entries()].slice(-100);
+    api.settings.set("obsidian:routes", Object.fromEntries(entries));
+  };
   let activeFile: TFile | null = null;
 
   class WorkspaceLeaf {
@@ -176,7 +192,10 @@ export function createObsidianEnvironment(
             : "";
       if (!rawPath) return;
       const file = vault.registerFile(rawPath);
-      if (typeof info.href === "string" && info.href) routeByPath.set(file.path, info.href);
+      if (typeof info.href === "string" && info.href) {
+        routeByPath.set(file.path, info.href);
+        persistRoutes();
+      }
       activeFile = file;
       workspace.trigger("file-open", file);
       workspace.trigger("active-leaf-change", workspace.getMostRecentLeaf());
@@ -393,13 +412,6 @@ export function createObsidianEnvironment(
     close(): void {}
   }
 
-  class Scope {
-    register(_modifiers: string[], _key: string | null, _func: () => unknown) {
-      return {};
-    }
-    unregister(_key: unknown): void {}
-  }
-
   class PluginSettingTab {
     app = app;
     plugin: Plugin;
@@ -591,19 +603,7 @@ export function createObsidianEnvironment(
     ExtraButtonComponent,
     FileView,
     ItemView,
-    Keymap: {
-      isModEvent: (evt?: { metaKey?: boolean; ctrlKey?: boolean; button?: number }) =>
-        Boolean(evt?.metaKey || evt?.ctrlKey || evt?.button === 1),
-      isModifier: (evt?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }, mod?: string) => {
-        if (!evt) return false;
-        if (mod === "Mod") return Boolean(evt.metaKey || evt.ctrlKey);
-        if (mod === "Ctrl") return Boolean(evt.ctrlKey);
-        if (mod === "Meta") return Boolean(evt.metaKey);
-        if (mod === "Alt") return Boolean(evt.altKey);
-        if (mod === "Shift") return Boolean(evt.shiftKey);
-        return false;
-      },
-    },
+    Keymap: ObsidianKeymap,
     MarkdownRenderChild,
     MarkdownView,
     MarkdownRenderer: ObsidianMarkdownRenderer,
@@ -615,7 +615,7 @@ export function createObsidianEnvironment(
     Platform,
     Plugin,
     PluginSettingTab,
-    Scope,
+    Scope: ObsidianScope,
     Setting,
     SliderComponent,
     TAbstractFile,
@@ -776,6 +776,11 @@ export function runObsidianPluginBundle(
       track(() => env.dispose());
       if (typeof document !== "undefined" && document.body) enhanceEl(document.body);
       await env.vault.refreshIndex();
+      // Re-register any persisted virtual/opened routes so Recent Files & links resolve immediately after reload.
+      const saved = api.settings.get("obsidian:routes");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        for (const p of Object.keys(saved as Record<string, unknown>)) env.vault.registerFile(p);
+      }
       // Pre-index markdown metadata for fast `metadataCache.getFileCache` access.
       await Promise.all(env.vault.getMarkdownFiles().slice(0, 200).map((f) => env.metadataCache.indexFile(f)));
       instance = new PluginCtor(env.app, manifest);

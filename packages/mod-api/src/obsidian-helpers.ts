@@ -79,6 +79,30 @@ export async function obsidianRequestUrl(
   return { status: res.status, headers, text, json, arrayBuffer: new TextEncoder().encode(text).buffer };
 }
 
+export class ObsidianScope {
+  register(_modifiers: string[], _key: string | null, _func: () => unknown) {
+    return {};
+  }
+  unregister(_key: unknown): void {}
+}
+
+export const ObsidianKeymap = {
+  isModEvent: (evt?: { metaKey?: boolean; ctrlKey?: boolean; button?: number }) =>
+    Boolean(evt?.metaKey || evt?.ctrlKey || evt?.button === 1),
+  isModifier: (
+    evt?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean },
+    mod?: string,
+  ) => {
+    if (!evt) return false;
+    if (mod === "Mod") return Boolean(evt.metaKey || evt.ctrlKey);
+    if (mod === "Ctrl") return Boolean(evt.ctrlKey);
+    if (mod === "Meta") return Boolean(evt.metaKey);
+    if (mod === "Alt") return Boolean(evt.altKey);
+    if (mod === "Shift") return Boolean(evt.shiftKey);
+    return false;
+  },
+};
+
 export const ObsidianMarkdownRenderer = {
   async render(_app: unknown, markdown: string, el: HTMLElement): Promise<void> {
     el.textContent = markdown;

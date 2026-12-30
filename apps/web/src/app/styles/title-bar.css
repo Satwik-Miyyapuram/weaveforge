@@ -37,20 +37,20 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
   top: 0;
   left: 0;
   right: calc(var(--window-controls-w, 0px) + 12px);
-  height: 32px;
+  height: 28px;
   pointer-events: auto;
   -webkit-app-region: drag;
   app-region: drag;
 }
 
 /* Keep sidebar and main content flush to top: 0 (no notch above the sidebar),
-   while giving both a clean top inset below the 32px drag lane. */
+   with just enough top padding for the 28px drag lane without wasting vertical space. */
 @media (min-width: 900px) {
   html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .nav {
-    padding-top: 28px;
+    padding-top: 16px;
   }
   html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .app-shell {
-    padding-top: 32px;
+    padding-top: 18px;
   }
 }
 

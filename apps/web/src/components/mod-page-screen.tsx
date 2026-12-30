@@ -51,7 +51,7 @@ export function ModPageBody({
   }
   return (
     <div className="mod-page">
-      {own.length === 1 && <h2 className="mod-page-title">{own[0]!.label}</h2>}
+      {own.length === 1 && own[0]!.label !== mod.name && <h2 className="mod-page-title">{own[0]!.label}</h2>}
       {mod.errors.length > 0 && (
         <div className="theme-config-errors" role="alert">
           {mod.errors.map((e, i) => (

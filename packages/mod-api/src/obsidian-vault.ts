@@ -262,7 +262,17 @@ export class ObsidianVault extends Events {
 
   getAbstractFileByPath(path: string): TAbstractFile | null {
     const norm = normalizePath(path);
-    return this.fileCache.get(norm) ?? null;
+    const exact = this.fileCache.get(norm);
+    if (exact) return exact;
+    // Match by normalized basename/slug for virtual title paths (e.g. "My Note.md" -> "notes/my-note.note.md").
+    const stem = norm.split("/").pop()?.replace(/\.(md|pdf)$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-") ?? "";
+    if (stem) {
+      for (const file of this.fileCache.values()) {
+        const fStem = file.basename.replace(/\.note$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        if (fStem === stem) return file;
+      }
+    }
+    return null;
   }
 
   getFileByPath(path: string): TFile | null {
