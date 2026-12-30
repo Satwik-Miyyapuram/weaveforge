@@ -305,12 +305,21 @@
   .hg-tile,
   .wf-chip,
   .chip,
-  .status
+  .status,
+  .state-chip
 ) {
   border-width: 0;
   border-color: transparent;
   background-clip: padding-box;
   box-shadow: var(--well-clay);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .state-chip[data-state]:not([data-state="idle"]),
+  .status[class*="status-"]
+) {
+  box-shadow:
+    inset 2px 3px 5px rgba(0, 0, 0, 0.22),
+    inset -1.5px -2px 4px rgba(255, 255, 255, 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {
