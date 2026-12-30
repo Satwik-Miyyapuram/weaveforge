@@ -56,13 +56,17 @@ export interface JsonDiff {
   counts: Record<ImportAction, number>;
 }
 
-let core: unknown = null;
+// Store on globalThis via Symbol.for so dual CJS/ESM copies of @weaveforge/core
+// (e.g., tsx scripts importing .mts alongside CJS web modules) share the same
+// registered WASM core.
+const RUST_CORE_KEY = Symbol.for("weaveforge.rustCore");
 
 export function setRustCore(module: unknown): void {
-  core = module;
+  (globalThis as Record<symbol, unknown>)[RUST_CORE_KEY] = module;
 }
 
 export function rust(): typeof import("@weaveforge/wasm") {
+  const core = (globalThis as Record<symbol, unknown>)[RUST_CORE_KEY];
   if (!core) throw new Error("Rust core not registered yet: the app calls setRustCore() after loading it");
   return core as typeof import("@weaveforge/wasm");
 }
