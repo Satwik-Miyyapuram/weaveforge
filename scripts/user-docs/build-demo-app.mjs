@@ -64,6 +64,6 @@ inject(OUT);
 const assets = path.join(OUT, "_demo");
 mkdirSync(assets, { recursive: true });
 for (const f of ["workspace.json", "demo-paper.pdf"]) cpSync(path.join(demo, f), path.join(assets, f));
-cpSync(path.join(demo, "assets"), path.join(assets, "assets"), { recursive: true });
+if (existsSync(path.join(demo, "assets"))) cpSync(path.join(demo, "assets"), path.join(assets, "assets"), { recursive: true });
 cpSync(path.join(here, "demo-bridge.js"), path.join(assets, "bridge.js"));
 console.log(`demo app -> ${path.relative(root, OUT)}`);
