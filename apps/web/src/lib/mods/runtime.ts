@@ -32,8 +32,8 @@ export interface ModRuntimeDeps {
   host: (manifest: ModManifest, report: (error: unknown) => void) => ModHost;
   /** Evaluates a native ESM bundle and returns its namespace. */
   importCode: (code: string) => Promise<unknown>;
-  /** Optional extra CommonJS modules exposed to Obsidian plugins via `require(...)`. */
-  obsidianModules?: Record<string, unknown>;
+  /** Optional extra CommonJS modules (or lazy loader) exposed to Obsidian plugins via `require(...)`. */
+  obsidianModules?: Record<string, unknown> | (() => Promise<Record<string, unknown>>);
   /** Adds a mod's stylesheet; returns its remover. */
   addStyle: (modId: string, css: string) => () => void;
 }
@@ -149,8 +149,15 @@ export function createModRuntime(deps: ModRuntimeDeps) {
     const isObsidian = m.format === "obsidian" || looksLikeObsidianBundle(code);
     try {
       if (isObsidian) {
+        const extraModules =
+          typeof deps.obsidianModules === "function" ? await deps.obsidianModules() : deps.obsidianModules;
+        if (runId !== activeRunId) {
+          disposeAll();
+          removeStyle();
+          return null;
+        }
         mod = runObsidianPluginBundle(code, api as ModApi, m, {
-          extraModules: deps.obsidianModules,
+          extraModules,
           onSettingTab: (tab) => {
             registeredTabs.push(tab);
             return () => {
