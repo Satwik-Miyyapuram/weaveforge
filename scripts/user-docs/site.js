@@ -33,20 +33,13 @@
     refreshViews();
   });
 
-  // Steps: one active step per list (the filled circle). Beside each how-to sits the
-  // demo app: it opens where the how-to starts, does each step's **bold** control up
-  // to the active step, and rings the active step's control. Under the title, the
-  // same app shows the page's screen. Readers watch it; it takes no input.
-  // The page runs ONE app: a single frame that moves to the figure most in view and
-  // switches screens inside the app, so the app and its database load once per page.
+  // Steps: one active step per list (the filled circle). Beside each how-to sits a
+  // live demo iframe: it lazy-loads as it approaches the viewport and stays open,
+  // doing each step's **bold** control up to the active step and ringing it.
   const steps = [...document.querySelectorAll("ol.docs-steps:not(.docs-steps--static) > li.docs-step")];
   const boxes = [...document.querySelectorAll(".docs-view-frame")];
-  const views = new Map(); // box -> { ol, src, start, title, at: step it shows, want: step asked for }
-  const demo = document.createElement("iframe");
-  demo.tabIndex = -1;
-  let cur = null;   // the box the demo sits in
-  let ticket = 0;   // the switch the demo is busy with; older answers are ignored
-  let booted = false;
+  const views = new Map(); // box -> { ol, src, start, title, iframe, booted, ticket, at, want }
+  const byWin = new Map(); // contentWindow -> box
 
   function mode() {
     const opt = sel && sel.selectedOptions[0];
@@ -58,95 +51,114 @@
     const bold = li && li.querySelector("strong");
     return bold ? bold.textContent.split("→").map(s => s.trim()).filter(Boolean) : [];
   }
-  function send(msg) {
-    if (demo.contentWindow) demo.contentWindow.postMessage(msg, "*");
+  function send(v, msg) {
+    if (v.iframe && v.iframe.contentWindow) v.iframe.contentWindow.postMessage(msg, "*");
   }
-  function busy(box) {
-    views.get(box).at = 0;
+  function scale(box) {
+    const v = views.get(box);
+    if (!v || !v.iframe) return;
+    const w = parseFloat(v.iframe.style.width) || 1280;
+    v.iframe.style.transform = "scale(" + box.clientWidth / w + ")";
+  }
+  function title(box) {
+    const v = views.get(box);
+    if (!v || !v.iframe) return;
+    const li = v.ol && v.ol.querySelector(":scope > li.is-active");
+    v.iframe.title = li ? li.textContent.trim() : v.title;
+  }
+  // (Re)load a box's demo iframe in the current docs theme.
+  function loadBox(box) {
+    const v = views.get(box);
+    if (!v) return;
+    v.at = 0;
+    v.booted = false;
+    v.ticket++;
     box.dataset.demo = "loading";
-    ticket++;
-  }
-  // (Re)load the app at the box's screen in the docs theme, from the same demo data.
-  function reload(box) {
-    busy(box);
-    booted = false;
-    const url = new URL(views.get(box).src);
+    if (!v.iframe) {
+      const frame = document.createElement("iframe");
+      frame.tabIndex = -1;
+      frame.style.cssText = v.cssText;
+      box.appendChild(frame);
+      v.iframe = frame;
+      scale(box);
+      title(box);
+    }
+    const url = new URL(v.src);
     url.searchParams.set("docsTheme", theme);
     url.searchParams.set("docsMode", mode());
-    demo.src = url.href;
+    v.iframe.src = url.href;
+    if (v.iframe.contentWindow) byWin.set(v.iframe.contentWindow, box);
   }
-  // Show the box's screen in the running app: no new page, no new database.
-  function switchTo(box) {
-    busy(box);
-    const v = views.get(box);
-    send({ docsStart: ticket, docsGo: v.src, docsDo: v.start });
-  }
-  // moveBefore keeps the frame running; browsers without it reload it in its new place.
-  function moveTo(box) {
-    if (cur && cur !== box) cur.dataset.demo = "idle";
-    const keeps = typeof box.moveBefore === "function" && demo.isConnected;
-    if (keeps) box.moveBefore(demo, null); else box.appendChild(demo);
-    cur = box;
-    title(box);
-    scale(box);
-    if (keeps && booted) switchTo(box); else reload(box);
-  }
-  const seen = new Map(); // box -> how much of it is on screen
-  let settle;
   const near = new IntersectionObserver(entries => {
-    entries.forEach(e => seen.set(e.target, e.isIntersecting ? e.intersectionRatio : 0));
-    clearTimeout(settle);
-    settle = setTimeout(pick, 250);
-  }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
-  function pick() {
-    let best = null, most = 0;
-    seen.forEach((r, b) => { if (r > most) { best = b; most = r; } });
-    if (best && best !== cur) moveTo(best); // none on screen: the demo stays where it is
-  }
-  // The app says when it has drawn (true), and when it has done a switch (its ticket).
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      const box = e.target;
+      near.unobserve(box);
+      const v = views.get(box);
+      if (v && !v.iframe) loadBox(box);
+    });
+  }, { rootMargin: "400px 0px" });
+
+  // Each demo iframe says when it has drawn (true), and when it has done its start steps (its ticket).
   window.addEventListener("message", e => {
-    if (e.source !== demo.contentWindow || !cur || !e.data || !("docsReady" in e.data)) return;
-    const v = views.get(cur);
+    if (!e.data || !("docsReady" in e.data)) return;
+    let box = byWin.get(e.source);
+    if (!box) {
+      for (const [b, v] of views) {
+        if (v.iframe && v.iframe.contentWindow === e.source) {
+          box = b;
+          byWin.set(e.source, b);
+          break;
+        }
+      }
+    }
+    if (!box) return;
+    const v = views.get(box);
     if (e.data.docsReady === true) {
-      booted = true;
-      send({ docsStart: ticket, docsDo: v.start });
-    } else if (e.data.docsReady === ticket) {
-      delete cur.dataset.demo;
+      v.booted = true;
+      send(v, { docsStart: v.ticket, docsDo: v.start });
+    } else if (e.data.docsReady === v.ticket) {
+      delete box.dataset.demo;
       v.at = 1;
-      go(cur, v.want);
+      go(box, v.want);
     }
   });
-  // Walk the demo forward to step `n`; going back means starting the how-to over.
+
+  // Walk the demo forward to step `n`; going back reloads the box cleanly and replays.
   function go(box, n) {
     const v = views.get(box);
+    if (!v) return;
     v.want = n;
-    if (box !== cur || !v.at) return;
-    if (!v.ol) return send({ docsRing: null });
-    if (n < v.at) return booted ? switchTo(box) : reload(box);
+    if (!v.iframe) { loadBox(box); return; }
+    if (!v.at) return;
+    if (!v.ol) return send(v, { docsRing: null });
+    if (n < v.at) return loadBox(box);
     const lis = [...v.ol.children];
     const todo = lis.slice(v.at - 1, n - 1).flatMap(controls);
     v.at = n;
     const ring = controls(lis[n - 1]);
-    send({ docsDo: todo, docsRing: ring[ring.length - 1] || null });
+    send(v, { docsDo: todo, docsRing: ring[ring.length - 1] || null });
   }
-  // The demo keeps a desktop size; scaling it down keeps the layout true at every width.
-  function scale(box) {
-    demo.style.transform = "scale(" + box.clientWidth / parseFloat(demo.style.width) + ")";
-  }
-  const fit = new ResizeObserver(entries => entries.forEach(e => { if (e.target === cur) scale(cur); }));
-  function title(box) {
-    const v = views.get(box);
-    const li = v.ol && v.ol.querySelector(":scope > li.is-active");
-    demo.title = li ? li.textContent.trim() : v.title;
-  }
+  const fit = new ResizeObserver(entries => entries.forEach(e => scale(e.target)));
+
   boxes.forEach(box => {
     const ph = box.querySelector("iframe");
     const fig = box.closest("figure");
     const howto = fig.parentElement.matches(".docs-howto") ? fig.parentElement : null;
-    views.set(box, { ol: howto && howto.querySelector("ol.docs-steps"), src: ph.dataset.src, start: JSON.parse(ph.dataset.docsDo || "[]"), title: ph.title, at: 0, want: 1 });
-    if (!demo.style.width) demo.style.cssText = ph.style.cssText;
+    views.set(box, {
+      ol: howto && howto.querySelector("ol.docs-steps"),
+      src: ph.dataset.src,
+      start: JSON.parse(ph.dataset.docsDo || "[]"),
+      title: ph.title,
+      cssText: ph.style.cssText,
+      iframe: null,
+      booted: false,
+      ticket: 0,
+      at: 0,
+      want: 1,
+    });
     ph.remove();
-    box.dataset.demo = "idle";
+    box.dataset.demo = "loading";
     fit.observe(box);
     near.observe(box);
   });
@@ -171,11 +183,13 @@
     const box = fig.querySelector(".docs-view-frame");
     const cap = fig.querySelector("[data-docs-view-caption]");
     go(box, Number(li.dataset.step));
-    if (box === cur) title(box);
+    title(box);
     if (cap) cap.textContent = heading(li) + " · step " + li.dataset.step;
   }
   function refreshViews() {
-    if (cur) reload(cur);
+    for (const [box, v] of views) {
+      if (v.iframe) loadBox(box);
+    }
   }
 
   // Interactive steps use a native <button type="button"> for keyboard/AT operability

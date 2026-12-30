@@ -291,9 +291,14 @@
     }
     show(null);
     for (const t of [document.activeElement, document]) t && t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    window.next.router.push(url.pathname + url.search);
-    await until(() => location.pathname === url.pathname && document.querySelector("button"), 5000);
-    await new Promise((r) => setTimeout(r, 300));
+    if (window.next && window.next.router && typeof window.next.router.push === "function") {
+      window.next.router.push(url.pathname + url.search);
+      await until(() => location.pathname === url.pathname && document.querySelector("button"), 5000);
+      await new Promise((r) => setTimeout(r, 300));
+    } else {
+      location.href = url.href;
+      return new Promise(() => {});
+    }
   }
   // Nothing runs before the demo workspace is loaded and the app has drawn a control.
   let queue = ready.then(() => until(() => document.querySelector("button"), 15000), () => {})
