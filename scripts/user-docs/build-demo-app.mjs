@@ -50,8 +50,9 @@ rmSync(OUT, { recursive: true, force: true });
 cpSync(exported, OUT, { recursive: true });
 
 // The bridge opens the demo project before the app's scripts ask for one.
+// Cache-bust bridge.js with projectId so CDN caches (e.g. Cloudflare) never serve a stale bridge.
 const { projectId, pdfPaperId } = JSON.parse(readFileSync(path.join(demo, "workspace.json"), "utf8"));
-const TAG = `<script src="/_demo/bridge.js" data-project="${projectId}" data-pdf-paper="${pdfPaperId}"></script>`;
+const TAG = `<script src="/_demo/bridge.js?v=${projectId.slice(0, 8)}" data-project="${projectId}" data-pdf-paper="${pdfPaperId}"></script>`;
 function inject(dir) {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
