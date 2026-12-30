@@ -1,6 +1,6 @@
 {
   "name": "@weaveforge/core",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Shared, framework-agnostic domain contracts and types for WeaveForge.",
   "license": "AGPL-3.0-only",
   "private": true,

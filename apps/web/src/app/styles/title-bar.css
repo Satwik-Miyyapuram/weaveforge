@@ -47,10 +47,10 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
    with just enough top padding for the 28px drag lane without wasting vertical space. */
 @media (min-width: 900px) {
   html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .nav {
-    padding-top: 16px;
+    padding-top: 24px;
   }
   html[data-titlebar]:not([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .app-shell {
-    padding-top: 18px;
+    padding-top: 36px;
   }
 }
 

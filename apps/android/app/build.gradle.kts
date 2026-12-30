@@ -177,8 +177,8 @@ android {
         applicationId = "org.weaveforge.ink"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.0.1"
+        versionCode = 19
+        versionName = "1.0.2"
         buildConfigField("String", "APP_URL", javaStringLiteral(appUrl))
         // Comma-separated. The navigation policy reads this; nothing in the page
         // can add to it.
