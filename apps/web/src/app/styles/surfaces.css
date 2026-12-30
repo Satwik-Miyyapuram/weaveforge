@@ -262,6 +262,32 @@
 ):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   box-shadow: var(--card-clay-press);
 }
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+) {
+  box-shadow:
+    3px 5px 12px rgba(28, 25, 18, 0.16),
+    inset -2px -2.5px 5px rgba(0, 0, 0, 0.18),
+    inset 2px 2.5px 4px rgba(255, 255, 255, 0.18);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+):is(:hover, [data-force~="hover"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow:
+    5px 7px 16px rgba(28, 25, 18, 0.22),
+    inset -2px -2.5px 5px rgba(0, 0, 0, 0.20),
+    inset 2px 2.5px 4px rgba(255, 255, 255, 0.24);
+}
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
+  .wf-btn.wf-primary,
+  .wf-select[data-status]
+):is(:active, [data-force~="press"], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  box-shadow:
+    inset 3px 4px 7px rgba(0, 0, 0, 0.30),
+    inset -2px -2.5px 5px rgba(255, 255, 255, 0.16);
+}
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .wf-select:not([data-status]) {
   --wf-bg: color-mix(in srgb, var(--text) 7%, var(--surface));
   background: var(--wf-bg);
@@ -273,11 +299,13 @@
   --wf-bg: color-mix(in srgb, var(--text) 12%, var(--surface));
 }
 
-/* Recessed wells in borderless mode: Continue tiles and tag chips sit gently
+/* Recessed wells in borderless mode: Continue tiles and all chips sit gently
    recessed into their parent surface with no hard borders. */
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .hg-tile,
-  .wf-chip
+  .wf-chip,
+  .chip,
+  .status
 ) {
   border-width: 0;
   border-color: transparent;
