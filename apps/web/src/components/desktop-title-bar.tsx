@@ -196,14 +196,15 @@ export function DesktopTitleBar() {
   const windowButtons = windowButtonItems(groups);
 
   return (
-    <div
-      ref={barRef}
-      className="title-bar"
-      onMouseDown={(event) => event.preventDefault()}
-    >
+    <div ref={barRef} className="title-bar">
       <div className="title-bar-drag" data-tauri-drag-region="" aria-hidden="true" />
       {windowButtons ? (
-        <div className="title-bar-window" role="group" aria-label="Window">
+        <div
+          className="title-bar-window"
+          role="group"
+          aria-label="Window"
+          onMouseDown={(event) => event.preventDefault()}
+        >
           {windowButtons.map((item) => (
             <IconButton
               key={item.id}

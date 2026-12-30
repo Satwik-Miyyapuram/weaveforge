@@ -8,7 +8,7 @@
  * buttons float in the top-right corner (`--window-controls-w`).
  */
 html[data-titlebar] {
-  --titlebar-h: 0px;
+  --titlebar-h: 32px;
   --window-controls-w: 114px;
 }
 /* Focus mode takes the window full screen and hides the caption buttons too. */
@@ -30,14 +30,14 @@ html:is([data-workspace-focus], [data-reader-focus], [data-ink-focus]) .title-ba
   user-select: none;
 }
 
-/* Thin top-edge drag strip across the window so dragging or double-clicking
-   the top edge moves or maximizes the frameless window without taking height. */
+/* Full-width top drag lane at the exact level of the top-right caption pill,
+   so dragging or double-clicking anywhere along the top moves/maximizes reliably. */
 .title-bar-drag {
   position: fixed;
   top: 0;
   left: 0;
-  right: var(--window-controls-w, 0px);
-  height: 10px;
+  right: calc(var(--window-controls-w, 0px) + 12px);
+  height: var(--titlebar-h, 32px);
   pointer-events: auto;
   -webkit-app-region: drag;
   app-region: drag;

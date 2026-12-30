@@ -226,8 +226,8 @@
 
 @media (min-width: 900px) {
   :root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .nav {
-    border-right-color: transparent;
-    box-shadow: var(--sh-nav), var(--nav-line, 0 0 transparent);
+    border-right: 0;
+    box-shadow: var(--nav-clay, var(--sh-nav));
   }
 }
 
@@ -299,10 +299,15 @@
   --wf-bg: color-mix(in srgb, var(--text) 12%, var(--surface));
 }
 
-/* Recessed wells in borderless mode: Continue tiles and all chips sit gently
-   recessed into their parent surface with no hard borders. */
+/* Recessed wells in borderless mode: Continue tiles use the deeper `--well-clay`,
+   while small pill chips use the tight `--chip-well` so dark-mode chips stay crisp. */
+:root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) .hg-tile {
+  border-width: 0;
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: var(--well-clay);
+}
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
-  .hg-tile,
   .wf-chip,
   .chip,
   .status,
@@ -311,15 +316,15 @@
   border-width: 0;
   border-color: transparent;
   background-clip: padding-box;
-  box-shadow: var(--well-clay);
+  box-shadow: var(--chip-well);
 }
 :root:root:root[data-surfaces="borderless"]:not([data-theme="brutal"], [data-theme="brutal-dark"], [data-theme="crt"], [data-theme="amoled"], [data-theme="contrast"]) :is(
   .state-chip[data-state]:not([data-state="idle"]),
   .status[class*="status-"]
 ) {
   box-shadow:
-    inset 2px 3px 5px rgba(0, 0, 0, 0.22),
-    inset -1.5px -2px 4px rgba(255, 255, 255, 0.16);
+    inset 1px 1.5px 3px rgba(0, 0, 0, 0.22),
+    inset -0.5px -1px 2px rgba(255, 255, 255, 0.14);
 }
 
 @media (prefers-reduced-motion: reduce) {
