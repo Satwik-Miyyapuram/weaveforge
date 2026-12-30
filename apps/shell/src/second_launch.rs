@@ -116,9 +116,9 @@ mod tests {
         let url = mod_install_url("tgrosinger/recent-files-obsidian");
         assert!(url.is_some());
         let s = url.map(|u| u.to_string()).unwrap_or_default();
-        assert!(
-            s.contains("/settings/?tab=mods&install=tgrosinger%2Frecent-files-obsidian#settings-mods")
-        );
+        assert!(s.contains(
+            "/settings/?tab=mods&install=tgrosinger%2Frecent-files-obsidian#settings-mods"
+        ));
     }
 
     #[test]
