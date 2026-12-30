@@ -6,6 +6,7 @@
 //   node scripts/user-docs/build-demo-app.mjs           build everything
 //   node scripts/user-docs/build-demo-app.mjs --reuse   reuse apps/shell/dist/web and docs/.demo
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,9 +51,10 @@ rmSync(OUT, { recursive: true, force: true });
 cpSync(exported, OUT, { recursive: true });
 
 // The bridge opens the demo project before the app's scripts ask for one.
-// Cache-bust bridge.js with projectId so CDN caches (e.g. Cloudflare) never serve a stale bridge.
+// Cache-bust bridge.js with its content hash so CDN caches (e.g. Cloudflare) never serve a stale bridge.
 const { projectId, pdfPaperId } = JSON.parse(readFileSync(path.join(demo, "workspace.json"), "utf8"));
-const TAG = `<script src="/_demo/bridge.js?v=${projectId.slice(0, 8)}" data-project="${projectId}" data-pdf-paper="${pdfPaperId}"></script>`;
+const bridgeHash = createHash("sha256").update(readFileSync(path.join(here, "demo-bridge.js"))).digest("hex").slice(0, 8);
+const TAG = `<script src="/_demo/bridge.js?v=${bridgeHash}" data-project="${projectId}" data-pdf-paper="${pdfPaperId}"></script>`;
 function inject(dir) {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);

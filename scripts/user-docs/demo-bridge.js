@@ -14,9 +14,21 @@
   const project = params.get("docsProject") === "none" ? null : document.currentScript && document.currentScript.dataset.project;
   try {
     localStorage.setItem("weaveforge.local-mode", "1");
+    localStorage.setItem("thesis.cardTint", "full");
+    localStorage.setItem("thesis.cardTilt", "0");
     if (project) localStorage.setItem("thesis.projectId", project);
     else localStorage.removeItem("thesis.projectId");
   } catch { /* no storage: sign-in screen */ }
+  document.documentElement.dataset.tint = "full";
+  document.documentElement.dataset.tilt = "off";
+
+  // Serve the bundled demo PDF whenever the reader requests /api/pdf-proxy in static demo mode.
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const u = typeof input === "string" ? input : input && input.url ? input.url : "";
+    if (u.includes("/api/pdf-proxy")) return nativeFetch(BASE + "demo-paper.pdf");
+    return nativeFetch(input, init);
+  };
 
   // The one paper with a PDF (demo-workspace.mts). The docs name it ?paper=demo, since
   // its id changes with every build; swapped before the app reads the URL.
@@ -219,7 +231,7 @@
   // A control by what the reader sees on it: its text, its label or its title.
   function find(label) {
     const want = words(label);
-    const all = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=menuitem], [role=option], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
+    const all = [...document.querySelectorAll("[role=menuitem], [role=option], button, a, [role=button], [role=tab], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
     const name = (el) => words(el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.textContent);
     return all.find((el) => name(el) === want) || all.find((el) => name(el).startsWith(want)) || all.find((el) => name(el).includes(want)) || null;
   }
@@ -271,8 +283,16 @@
       el.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    const el = await until(() => find(step.replace(/^open:/, "")));
-    el?.click();
+    const clean = step.replace(/^open:/, "");
+    const el = await until(() => find(clean));
+    if (!el) return;
+    const wasCollapsed = el.getAttribute("aria-expanded") === "false";
+    el.click();
+    if (wasCollapsed) {
+      await new Promise((r) => setTimeout(r, 120));
+      const item = find(clean);
+      if (item && item !== el && item.getAttribute("role") === "menuitem") item.click();
+    }
   }
   // Another how-to's screen, in the running app: the router, not a new page, so the
   // app and its in-memory workspace stay. Only a different open project needs a fresh start.
