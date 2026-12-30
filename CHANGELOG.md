@@ -13,6 +13,16 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-30
+
+Desktop (`v1.0.3`), Android (`android-v1.0.3`), and iOS (`ios-v1.0.3`) aligned to `1.0.3` (Python SDK unchanged).
+
+### Desktop & Mods
+- **Added:** `weaveforge://install?repo=<owner/repo>` desktop deep-link protocol registered by the Windows NSIS installer (`HKCU\Software\Classes\weaveforge`) and handled on both cold start and already-running launches so clicking **Install** on `mods.weaveforge.org` opens WeaveForge Desktop directly on the 1-click mod install dialog.
+
+### Docs & Demo
+- **Fixed:** Static demo PDF loading via `/api/pdf-proxy` intercept in `demo-bridge.js`, default full-color cards with tilt disabled, content-hash cache-busting for `site.css`, `site.js`, and `bridge.js`, and persistent per-section how-to demos on `docs.weaveforge.org`.
+
 ## [1.0.2] - 2026-12-30
 
 Desktop (`v1.0.2`), Android (`android-v1.0.2`), and iOS (`ios-v1.0.2`) aligned to `1.0.2` (Python SDK unchanged).

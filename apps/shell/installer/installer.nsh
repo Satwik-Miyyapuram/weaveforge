@@ -20,6 +20,17 @@
   !insertmacro WF_CLOSE_RUNNING
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "Software\Classes\weaveforge" "" "URL:WeaveForge Protocol"
+  WriteRegStr HKCU "Software\Classes\weaveforge" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\weaveforge\DefaultIcon" "" '"$INSTDIR\${MAINBINARYNAME}.exe",0'
+  WriteRegStr HKCU "Software\Classes\weaveforge\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro WF_CLOSE_RUNNING
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  DeleteRegKey HKCU "Software\Classes\weaveforge"
 !macroend

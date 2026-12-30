@@ -622,6 +622,15 @@ pub(crate) fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             #[cfg(windows)]
             close_flush::session_end::watch(&window);
             idle_memory::watch(&window);
+            #[cfg(desktop)]
+            {
+                let args = second_launch::forwarded_args(&std::env::args().collect::<Vec<_>>());
+                if let Some(url) = second_launch::mod_install_repo(&args)
+                    .and_then(|repo| second_launch::mod_install_url(&repo))
+                {
+                    let _ = window.navigate(url);
+                }
+            }
             boot_mark(app, "main window created");
         })
         .inspect_err(|error| {
@@ -764,6 +773,13 @@ fn on_second_launch(app: &tauri::AppHandle, argv: &[String]) {
     }
     bring_main_window_forward(app, "shell");
     let args = second_launch::forwarded_args(argv);
+    if let Some(url) = second_launch::mod_install_repo(&args)
+        .and_then(|repo| second_launch::mod_install_url(&repo))
+        && let Some(window) = app.get_webview_window(MAIN_WINDOW)
+    {
+        let _ = window.navigate(url);
+        return;
+    }
     if !args.is_empty()
         && let Err(error) = app.emit_to(MAIN_WINDOW, second_launch::SECOND_LAUNCH_EVENT, args)
     {
