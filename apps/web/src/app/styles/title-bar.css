@@ -107,3 +107,9 @@ html[data-titlebar] .workspace-tabs {
 html[data-titlebar] .graph-focus-bar {
   right: calc(var(--window-controls-w, 0px) + 20px);
 }
+
+/* On the reader at sizes where the document cannot scroll, keep the title bar
+   out of a separate fixed composited layer to stay within the 6-layer budget. */
+@media (min-width: 900px) and (min-height: 420px) {
+  html:has(.reader-screen) .title-bar { position: absolute; }
+}
