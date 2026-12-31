@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/startup
   - apps/web/src/app/page.tsx
-checked: 2026-12-29
+checked: 2026-12-31
 ---
 # Getting started
 
@@ -57,15 +57,28 @@ top brand bar on mobile). Your **account menu** sits at the **bottom of the side
 on desktop. Primary screens also use a split `+▾` create menu in the header for quick
 creation and import actions.
 
-## 4. Make a project
+## 4. Make a project (or explore the sample workspace)
 
-A project holds the papers, notes and experiments of one piece of work, such as
+A project holds the papers, notes, handwriting, and experiments of one piece of work, such as
 a thesis. See [Projects](projects.md) for more.
 
-1. Open the **project switcher** at the top of the sidebar (or in the top brand bar on mobile) and choose **All projects** or **New project**.
+On your first visit, a 4-step **Welcome to WeaveForge** setup guide opens automatically so you
+can pick your theme and surface style live, create your first project (or load a sample workspace),
+and optionally jump straight to Zotero, Obsidian plugins, or local AI/MCP setup. You can re-open
+the setup guide anytime from the **Getting started** card on **Home**.
+
+On a fresh workspace with no projects yet, you can either press **Explore sample project** to
+load a ready-made project right away, or create your own:
+
+1. Open the **project switcher** at the bottom of the sidebar (or in the top brand bar on mobile) and choose **All projects** or **New project**.
 2. In **Name**, type a name, for example Latent Spaces Thesis.
 3. Select **Create project**. The new project opens straight away, and everything you add from
    now on goes into it.
+
+On a brand-new project, **Home** also shows a dismissible **Getting started** checklist with
+quick actions for your first paper, note, log entry, and settings (themes, Obsidian plugins,
+and local MCP). It hides automatically once those core steps are done, or whenever you press
+**Dismiss**.
 
 ## 5. Add a paper
 

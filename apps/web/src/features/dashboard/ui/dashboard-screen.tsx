@@ -35,6 +35,7 @@ import { ContributedHomeCards } from "@/components/contributed-ui";
 const DashboardGrid = dynamic(() => import("./dashboard-grid").then((m) => m.DashboardGrid), { ssr: false });
 import { DashboardEditBar } from "./dashboard-edit-bar";
 import { ContinueCard } from "./continue-card";
+import { GettingStartedCard } from "./getting-started-card";
 import { HomeSubtitle } from "./home-subtitle";
 import { CardPickerSheet } from "./card-picker-sheet";
 import { useDashboardStats } from "./use-dashboard-stats";
@@ -367,6 +368,15 @@ export function DashboardScreen() {
               Customize
             </Button>
           }
+        />
+      )}
+
+      {showGrid && project && !editing && !statsLoading && (
+        <GettingStartedCard
+          stats={stats}
+          onQuickPaper={() => setQuickModal("paper")}
+          onQuickNote={() => void handleQuickCreateVault("note")}
+          onQuickLog={() => setQuickModal("log")}
         />
       )}
 

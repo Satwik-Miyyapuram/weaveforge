@@ -58,6 +58,45 @@ export function ProjectsScreen() {
     setProject(p.id);
   });
 
+  const {
+    busy: sampleBusy,
+    error: sampleError,
+    submit: loadSample,
+  } = useSubmit(async () => {
+    const { seedSampleProject } = await import("../application/seed-sample-project");
+    const { projectId } = await seedSampleProject({
+      createProject: (title) => getContainer().projects.manageProject.create({ name: title }),
+      seedStarterItems: async (pid) => {
+        setProject(pid);
+        const c = getContainer();
+        await Promise.allSettled([
+          c.papers.addPaper.addManual({
+            title: "Attention Is All You Need",
+            authors: ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar"],
+            year: 2017,
+            doi: "10.48550/arXiv.1706.03762",
+            url: "https://arxiv.org/abs/1706.03762",
+          }),
+          c.vault.manageVaultPage.add({
+            title: "Welcome to WeaveForge",
+            body: "# Welcome\n\nStart writing in Markdown or switch to the pen tool for handwritten notes.\n\nLink to papers and notes with `[[Attention Is All You Need]]`.\n",
+          }),
+          c.experiments.manageExperiment.add({
+            name: "baseline-run",
+            hypothesis: "Establish a clean baseline before iterating.",
+            status: "planned",
+          }),
+          c.logbook.addLogEntry.add({
+            body: "Created sample workspace to explore papers, notes, and experiments.",
+            kind: "daily",
+          }),
+        ]);
+      },
+    });
+    await refresh();
+    setProject(projectId);
+  });
+
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const { busy: removeBusy, error: removeError, submit: remove } = useSubmit(async () => {
     if (!removing) return;
@@ -167,12 +206,18 @@ export function ProjectsScreen() {
         <EmptyState
           variant="first-run"
           icon={<WeaveForgeLogo bare className="empty-logo" />}
-          title="No projects yet"
-          body="A project is one piece of research: a thesis, a paper, a lab rotation. Everything you add — papers, notes, runs, the report — belongs to one, and switching projects switches the whole workspace."
+          title="Welcome to WeaveForge"
+          body="Create a project to keep your notes, handwriting, PDFs, papers, experiments, and writing in one local folder — or load the sample workspace to explore everything right away."
           action={
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
-              + New project
-            </Button>
+            <>
+              <Button variant="primary" onClick={() => setAddOpen(true)} disabled={sampleBusy}>
+                + New project
+              </Button>
+              <Button variant="secondary" onClick={() => void loadSample()} disabled={sampleBusy}>
+                {sampleBusy ? "Loading sample…" : "Explore sample project"}
+              </Button>
+              {sampleError && <FormError>{sampleError}</FormError>}
+            </>
           }
         />
       )}
