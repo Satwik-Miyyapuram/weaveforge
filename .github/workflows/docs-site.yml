@@ -6,6 +6,13 @@ name: User docs build
 # until the go-live steps in docs/running/docs-hosting.md are done.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/using/**"
+      - "scripts/build-user-docs.mjs"
+      - "scripts/user-docs/**"
+      - ".github/workflows/docs-site.yml"
   workflow_dispatch:
     inputs:
       demo_url:
@@ -53,7 +60,7 @@ jobs:
       - name: Build the docs site
         env:
           # The demo frames in the docs load from this URL.
-          DOCS_DEMO_URL: ${{ inputs.demo_url }}
+          DOCS_DEMO_URL: ${{ inputs.demo_url || 'https://demo.weaveforge.org/' }}
         run: node scripts/build-user-docs.mjs
 
       - name: Upload docs site
@@ -75,21 +82,37 @@ jobs:
           include-hidden-files: true
 
   deploy:
-    if: ${{ inputs.deploy }}
+    if: ${{ github.event_name == 'push' || inputs.deploy }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Reviewers and the secrets below live on this environment, not the repo.
     environment: docs-hosting
     steps:
+      - name: Check docs-hosting configuration
+        id: cfg
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY_CONTENT: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY_CONTENT" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping deploy: configure DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH, DEPLOY_SSH_KEY, and DEPLOY_KNOWN_HOSTS in the docs-hosting environment."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v7
+        if: steps.cfg.outputs.configured == 'true'
 
       - uses: actions/download-artifact@v4
+        if: steps.cfg.outputs.configured == 'true'
         with:
           name: docs-site
           path: docs/.site
 
       - uses: actions/download-artifact@v4
+        if: steps.cfg.outputs.configured == 'true'
         with:
           name: docs-demo
           path: docs/.site-demo
@@ -97,6 +120,7 @@ jobs:
       # The key and host list come from secrets and go to files under the runner
       # temp dir. Nothing is echoed.
       - name: Write the deploy key
+        if: steps.cfg.outputs.configured == 'true'
         env:
           DEPLOY_SSH_KEY_CONTENT: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS_CONTENT: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -108,6 +132,7 @@ jobs:
           echo "DEPLOY_KNOWN_HOSTS=$RUNNER_TEMP/known_hosts" >> "$GITHUB_ENV"
 
       - name: Copy the sites to the OCI host
+        if: steps.cfg.outputs.configured == 'true'
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}

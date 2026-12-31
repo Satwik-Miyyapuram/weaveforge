@@ -58,6 +58,30 @@ export function ProjectsScreen() {
     setProject(p.id);
   });
 
+  const {
+    busy: sampleBusy,
+    error: sampleError,
+    submit: loadSample,
+  } = useSubmit(async () => {
+    const { seedSampleProject } = await import("../application/seed-sample-project");
+    const { projectId } = await seedSampleProject();
+    await refresh();
+    setProject(projectId);
+  });
+  const [canSeedSample, setCanSeedSample] = useState(false);
+  useEffect(() => {
+    if (projects.length > 0) return;
+    let active = true;
+    void import("../application/seed-sample-project")
+      .then((m) => {
+        if (active) setCanSeedSample(m.canSeedSampleProject());
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projects.length]);
+
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const { busy: removeBusy, error: removeError, submit: remove } = useSubmit(async () => {
     if (!removing) return;
@@ -167,12 +191,20 @@ export function ProjectsScreen() {
         <EmptyState
           variant="first-run"
           icon={<WeaveForgeLogo bare className="empty-logo" />}
-          title="No projects yet"
-          body="A project is one piece of research: a thesis, a paper, a lab rotation. Everything you add — papers, notes, runs, the report — belongs to one, and switching projects switches the whole workspace."
+          title="Welcome to WeaveForge"
+          body="Create a project to keep your notes, handwriting, PDFs, papers, experiments, and writing in one local folder — or load the sample workspace to explore everything right away."
           action={
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
-              + New project
-            </Button>
+            <>
+              <Button variant="primary" onClick={() => setAddOpen(true)} disabled={sampleBusy}>
+                + New project
+              </Button>
+              {canSeedSample && (
+                <Button variant="secondary" onClick={() => void loadSample()} disabled={sampleBusy}>
+                  {sampleBusy ? "Loading sample…" : "Explore sample project"}
+                </Button>
+              )}
+              {sampleError && <FormError>{sampleError}</FormError>}
+            </>
           }
         />
       )}
