@@ -46,7 +46,7 @@ total: 18 read tools, 15 `suggest_*` draft tools, and
 **Proposal-only** (0) — each saves an encrypted pending proposal, and
 `/ai-review` is the only approval path: 
 
-**The desktop workspace server** (31): `list_projects`, `search_workspace`, `list_workspace`, `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`, `get_log`, `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`, `suggest_note_create`, `suggest_note_edit`, `suggest_note_append`, `suggest_log_entry`, `suggest_milestone`, `suggest_milestone_status`, `suggest_experiment`, `suggest_experiment_update`, `suggest_paper_update`, `suggest_paper_note`, `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`, `suggest_report_edit`, `experiment_tracking_setup`
+**The desktop workspace server** (34): `list_projects`, `search_workspace`, `list_workspace`, `read_entry`, `get_note`, `get_ink_notes`, `get_paper`, `export_bibtex`, `get_paper_text`, `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`, `get_log`, `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`, `suggest_note_create`, `suggest_note_edit`, `suggest_note_append`, `suggest_log_entry`, `suggest_milestone`, `suggest_milestone_status`, `suggest_experiment`, `suggest_experiment_update`, `suggest_paper_add`, `suggest_paper_update`, `suggest_paper_note`, `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`, `suggest_report_edit`, `experiment_tracking_setup`
 
 <!-- /generated:mcp-tools -->
 

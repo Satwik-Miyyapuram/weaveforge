@@ -542,9 +542,9 @@
       into either one.
     </p>
     <div class="facts">
-      <div class="fact"><b>317,033</b><span>web app lines</span></div>
+      <div class="fact"><b>317,034</b><span>web app lines</span></div>
       <div class="fact"><b>23,082</b><span>core lines</span></div>
-      <div class="fact"><b>52,122</b><span>shell lines</span></div>
+      <div class="fact"><b>52,950</b><span>shell lines</span></div>
       <div class="fact"><b>3,607</b><span>python sdk</span></div>
       <div class="fact"><b>165</b><span>migrations</span></div>
       <div class="fact"><b>35</b><span>web features</span></div>
@@ -669,7 +669,7 @@ flowchart TB
 │   ├── config/                    <i>defineConfig + plugin contract</i>
 │   └── shared/                    <i>clock, dates, three-way-merge, tree, repository</i>
 │
-├── <b>apps/web/src/</b>                 <i>317,033 lines</i>
+├── <b>apps/web/src/</b>                 <i>317,034 lines</i>
 │   ├── <u>app/</u>                      <i>27 pages + 1 API routes</i>
 │   ├── <u>features/</u>                 <i>35 slices — core's 19 plus the web-only ones:</i>
 │   │                              <i>offline-sync, sync, workspace, editor-workspace,</i>
@@ -678,11 +678,11 @@ flowchart TB
 │   ├── backend/                   <i>provider wiring: postgrest | postgres | local</i>
 │   └── deployment/                <i>generated registry — the one composition root</i>
 │
-├── <b>apps/shell/src/</b>              <i>52,122 lines, 77 files, Tauri shell src/ only</i>
+├── <b>apps/shell/src/</b>              <i>52,950 lines, 78 files, Tauri shell src/ only</i>
 │   ├── main.ts  preload.ts  channels.ts
 │   ├── local-db.ts  local-db-host.ts     <i>PGlite in the main process</i>
 │   ├── local-api-server.ts  local-api.ts <i>127.0.0.1:27123</i>
-│   ├── local-sdk-api.ts  local-mcp.ts    <i>SDK routes + 31 MCP tools</i>
+│   ├── local-sdk-api.ts  local-mcp.ts    <i>SDK routes + 34 MCP tools</i>
 │   ├── vault-folder.ts  vault-watch.ts  vault-git.ts  vault-handlers.ts
 │   ├── auto-update.ts  update-check.ts  app-menu.ts  app-protocol.ts
 │   └── secret-store.ts  preference-store.ts  auth-loopback.ts  zotero-local.ts
@@ -698,7 +698,7 @@ flowchart TB
 ├── <b>db/migrations/</b>           <i>0001 → 0172, 9,031 lines</i>
 ├── <b>scripts/</b>                       <i>129 files — boundary gates, migration, seeding</i>
 ├── <b>plugins/weaveforge-research/</b>    <i>stdio MCP server, outside every workspace</i>
-└── <b>docs/</b>                          <i>157 files, 15,954 lines</i>
+└── <b>docs/</b>                          <i>157 files, 15,957 lines</i>
 </pre>
       </div>
     </section>
@@ -1123,7 +1123,7 @@ sequenceDiagram
             <li>Outside edits noticed and merged, not clobbered.</li>
             <li>Git history for the folder from inside the app.</li>
             <li>Loopback REST on the port Obsidian's REST plugin already uses.</li>
-            <li>31 MCP tools over the same server.</li>
+            <li>34 MCP tools over the same server.</li>
           </ul>
         </div>
         <div class="card">
