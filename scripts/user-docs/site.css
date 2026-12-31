@@ -222,8 +222,10 @@ body.docs .docs-tree a[aria-current="page"] { background: var(--docs-mark); font
   padding-block: 12px 48px;
 }
 .docs-wrap.docs-page--split {
-  max-width: min(1480px, calc(100vw - 32px));
-  grid-template-columns: minmax(0, 0.95fr) minmax(460px, 1.15fr);
+  max-width: none;
+  width: 100%;
+  padding-inline: 24px;
+  grid-template-columns: minmax(380px, 0.78fr) minmax(560px, 1.22fr);
   gap: 28px;
 }
 .docs-page-left {
